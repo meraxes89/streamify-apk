@@ -18,5 +18,6 @@ enum class PlaylistSource {
     YOUTUBE,
     SPOTIFY,
     APPLE_MUSIC,
+    AMAZON_MUSIC,
     UNKNOWN,
 }

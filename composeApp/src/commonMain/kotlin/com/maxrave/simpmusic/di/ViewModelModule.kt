@@ -50,7 +50,7 @@ val viewModelModule =
             StreamifyUpdateRepositoryImpl()
         }
         single {
-            ExternalPlaylistScraper()
+            ExternalPlaylistScraper(amazonCatalog = get())
         }
         single {
             PlaylistImportManager(

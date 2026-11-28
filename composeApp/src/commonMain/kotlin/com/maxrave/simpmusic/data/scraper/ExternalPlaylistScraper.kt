@@ -3,6 +3,8 @@ package com.maxrave.simpmusic.data.scraper
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.getPlatform
+import com.streamify.amazon.catalog.AmazonCatalogApi
+import com.streamify.amazon.catalog.AmazonTrack
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
@@ -28,6 +30,7 @@ class ExternalPlaylistScraper(
             socketTimeoutMillis = 20_000
         }
     },
+    private val amazonCatalog: AmazonCatalogApi? = null,
 ) {
     private val jsonParser = Json {
         ignoreUnknownKeys = true
@@ -36,14 +39,73 @@ class ExternalPlaylistScraper(
 
     suspend fun scrape(rawUrl: String): ScrapedPlaylist = withContext(Dispatchers.IO) {
         val url = rawUrl.trim()
+        if (isAmazonMusicUrl(url)) {
+            return@withContext scrapeAmazonMusic(url)
+        }
         if (getPlatform() == Platform.Web) {
             return@withContext scrapeViaServer(url)
         }
         when {
             url.contains("spotify.com") || url.startsWith("spotify:") -> scrapeSpotify(url)
             url.contains("music.apple.com") -> scrapeAppleMusic(url)
-            else -> throw IllegalArgumentException("Unsupported playlist URL. Please provide a Spotify or Apple Music link.")
+            else -> throw IllegalArgumentException("Unsupported playlist URL. Please provide a Spotify, Apple Music, or Amazon Music link.")
         }
+    }
+
+    internal fun isAmazonMusicUrl(url: String): Boolean =
+        url.contains("music.amazon.", ignoreCase = true)
+
+    private suspend fun scrapeAmazonMusic(url: String): ScrapedPlaylist {
+        val catalog = amazonCatalog
+            ?: throw IllegalStateException("Amazon Music catalog is unavailable.")
+
+        val isAlbumUrl =
+            url.contains("/albums/", ignoreCase = true) ||
+                url.contains("/album/", ignoreCase = true)
+
+        val playlistName: String
+        val rawTracks: List<AmazonTrack>
+        if (isAlbumUrl) {
+            val album = catalog.getAlbum(url)
+            playlistName = album?.title?.takeIf { it.isNotBlank() } ?: "Amazon Music Album"
+            rawTracks = album?.tracks.orEmpty()
+        } else {
+            val playlist = catalog.scrapePlaylist(url)
+            playlistName = playlist?.title?.takeIf { it.isNotBlank() } ?: "Amazon Music Playlist"
+            rawTracks = playlist?.tracks.orEmpty()
+        }
+
+        val tracks =
+            rawTracks.mapNotNull { track ->
+                val title = track.title.trim()
+                if (title.isBlank()) return@mapNotNull null
+                val artist =
+                    track.artists
+                        .joinToString(", ") { it.name.trim() }
+                        .ifBlank { "Unknown Artist" }
+                val thumb =
+                    track.thumbnails
+                        .lastOrNull()
+                        ?.url
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { catalog.getThumb(it, 500) }
+                ScrapedTrack(
+                    title = title,
+                    artist = artist,
+                    thumbnailUrl = thumb,
+                    durationSec = track.durationSeconds,
+                )
+            }
+
+        if (tracks.isEmpty()) {
+            throw IllegalStateException("Failed to extract tracks from Amazon Music link. Ensure the playlist is public.")
+        }
+
+        return ScrapedPlaylist(
+            name = playlistName,
+            tracks = tracks,
+            source = PlaylistSource.AMAZON_MUSIC,
+        )
     }
 
     private suspend fun scrapeViaServer(url: String): ScrapedPlaylist {
