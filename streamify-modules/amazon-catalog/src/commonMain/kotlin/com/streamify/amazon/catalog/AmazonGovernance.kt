@@ -3,7 +3,7 @@ package com.streamify.amazon.catalog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlinx.serialization.Serializable
 import kotlin.math.min
 import kotlin.math.roundToLong
