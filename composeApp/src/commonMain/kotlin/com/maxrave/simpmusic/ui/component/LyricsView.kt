@@ -965,7 +965,6 @@ fun RichSyncLyricsLineItem(
     romanizedWords: String? = null,
     currentTimeMs: Long,
     isCurrent: Boolean,
-    isSynthesizedTiming: Boolean = false,
     customFontSize: TextUnit? = null,
     customPadding: Dp = 12.dp,
     // Null for the Classic renderer, so nothing about it changes. The Apple Music style passes a
