@@ -21,6 +21,10 @@ import { AmazonDmlsSolver, DmlsSolveStatus } from './dmls-solver.mjs';
 import { resolveAmazonMusicCredential } from './credentials.mjs';
 import { LosslessFullSongService } from './lossless-fullsong.mjs';
 import { HttpAudioSource } from './audio-source.mjs';
+import { AmazonFireflyClient, extractEntityId } from './firefly.mjs';
+import { MusicXMagicClient } from './musicxmatch.mjs';
+import { YouTubeMusicTimedLyricsProvider } from './ytm-timed-lyrics.mjs';
+import { AmazonLyricsDeliveryService } from './lyrics-delivery.mjs';
 import {
   mapAmazonTrack,
   mapAmazonAlbum,
@@ -44,7 +48,10 @@ export class AmazonCatalogClient {
     losslessFullSongService = null,
     relayBaseUrl = null,
     credential = null,
-    dmlsSolver = null
+    dmlsSolver = null,
+    fireflyClient = null,
+    musicXMatchClient = null,
+    lyricsDelivery = null
   } = {}) {
     /**
      * Amazon Music credential (cookies/bearer). Defaults to env/file
@@ -57,11 +64,22 @@ export class AmazonCatalogClient {
     this.pacer = ratePacer;
     this.scraper = scraper;
     this.lyrics = lyricsService;
+    this.lyrics.setClient?.(this);
     this.resolver = streamResolver;
     this.podcasts = podcastService;
+    this.podcasts.setClient?.(this);
     this.stations = stationService;
     this.stations.setClient(this);
     this.videos = videoService || new AmazonVideoService({ resolver: this.resolver });
+    this.firefly = fireflyClient || new AmazonFireflyClient({ sessionManager: this.session });
+    this.musicXMatch = musicXMatchClient || new MusicXMagicClient();
+    this.ytm = new YouTubeMusicTimedLyricsProvider();
+    this.lyrics.setMusicXMatch?.(this.musicXMatch);
+    this.lyricsDelivery = lyricsDelivery || new AmazonLyricsDeliveryService({
+      firefly: this.firefly,
+      musicXMagic: this.musicXMatch,
+      ytm: this.ytm
+    });
 
     // Native DMLS delivery: capability probe + the REAL stream-link solver
     this.dmlsSolver = dmlsSolver || new AmazonDmlsSolver({ sessionManager: this.session });
@@ -73,8 +91,9 @@ export class AmazonCatalogClient {
       this.resolver.nativeDelivery = this.nativeDelivery;
     }
     this.audioSource = new HttpAudioSource({ baseUrl: relayBaseUrl });
+    // LosslessFullSongService expects a callable audio source fn; adapt HttpAudioSource.load.
     this.losslessFullSong = losslessFullSongService ||
-      new LosslessFullSongService({ audioSource: this.audioSource });
+      new LosslessFullSongService({ audioSource: (o) => this.audioSource.load(o) });
   }
 
   // -------------------------------------------------------------
@@ -233,7 +252,7 @@ export class AmazonCatalogClient {
   // -------------------------------------------------------------
   // API 3: Instant Suggest / Auto-Complete (/api/yt/suggest parity)
   // -------------------------------------------------------------
-  async instantSearch(query, { territory = 'US', limit = 5 } = {}) {
+  async instantSearch(query, { territory = 'US', limit = 5, contentTier = 'NIGHTWING' } = {}) {
     const terr = territory.toUpperCase();
 
     return this.breaker.execute(terr, async () => {
@@ -251,7 +270,10 @@ export class AmazonCatalogClient {
         locale: 'en_US',
         musicTerritory: session.musicTerritory,
         query,
-        maxResults: limit
+        maxResults: limit,
+        textSpec: { enabled: true },
+        activityId: `act-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        contentTier
       };
 
       const headers = this.session.buildHeaders(session, target);
@@ -266,7 +288,14 @@ export class AmazonCatalogClient {
         throw new Error(`Instant search failed with HTTP ${res.status}`);
       }
 
-      return res.json();
+      const data = await res.json();
+      const results = Array.isArray(data?.results) ? data.results : [];
+      return {
+        query,
+        suggestions: results.map(r => r?.term).filter(Boolean),
+        results,
+        queryId: data?.queryId || null
+      };
     });
   }
 
@@ -276,18 +305,18 @@ export class AmazonCatalogClient {
   async getBrowse(browseId, { territory = 'US' } = {}) {
     if (!browseId) throw new Error('browseId is required');
 
-    if (browseId.startsWith('amzn:album:') || browseId.includes('/album/')) {
-      const asin = browseId.replace('amzn:album:', '');
+    if (browseId.startsWith('amzn:album:') || browseId.includes('/album/') || browseId.includes('/albums/')) {
+      const asin = extractEntityId(browseId) || browseId.replace('amzn:album:', '');
       return this.getAlbum(asin, { territory });
     }
 
-    if (browseId.startsWith('amzn:playlist:') || browseId.includes('/playlist/')) {
-      const asin = browseId.replace('amzn:playlist:', '');
+    if (browseId.startsWith('amzn:playlist:') || browseId.includes('/playlist/') || browseId.includes('/playlists/')) {
+      const asin = extractEntityId(browseId) || browseId.replace('amzn:playlist:', '');
       return this.getPlaylist(asin, { territory });
     }
 
-    if (browseId.startsWith('amzn:artist:') || browseId.includes('/artist/')) {
-      const asin = browseId.replace('amzn:artist:', '');
+    if (browseId.startsWith('amzn:artist:') || browseId.includes('/artist/') || browseId.includes('/artists/')) {
+      const asin = extractEntityId(browseId) || browseId.replace('amzn:artist:', '');
       return this.getArtist(asin, { territory });
     }
 
@@ -343,15 +372,34 @@ export class AmazonCatalogClient {
   // -------------------------------------------------------------
   // API 7: External Playlist Scrape (/api/playlist/scrape parity)
   // -------------------------------------------------------------
-  async scrapePlaylist(url) {
-    return this.scraper.scrapeUrl(url);
+  async scrapePlaylist(url, { territory = 'US' } = {}) {
+    return this.getPlaylist(url, { territory });
   }
 
   // -------------------------------------------------------------
   // API 8: Synchronized Lyrics (/api/yt/lyrics parity)
   // -------------------------------------------------------------
-  async getLyrics(track, artist, durationSeconds = null) {
-    return this.lyrics.getLyrics(track, artist, durationSeconds);
+  async getLyrics(track, artist = '', durationSeconds = null, options = {}) {
+    return this.lyrics.getLyrics(track, artist, durationSeconds, options);
+  }
+
+  /**
+   * Tokenless synced-lyrics delivery card (AmazonLyricsDeliveryService):
+   * TIMED_LYRICS (tokenless guest vector -> real timed cues) /
+   * PLAIN_LYRICS / UNAVAILABLE, with provider evidence.
+   */
+  async getLyricsDelivery({ asin = null, title = '', artist = '', durationSeconds = null, territory = 'US' } = {}) {
+    const trackAsin = asin || (typeof title === 'object' ? title?.asin : null);
+    const cleanAsin = typeof trackAsin === 'string' ? trackAsin : (trackAsin ? String(trackAsin).replace('amzn:track:', '') : null);
+    const cleanTitle = typeof title === 'string' ? title : (title?.title || '');
+    const cleanArtist = typeof artist === 'string' ? artist : (artist?.name || '');
+    return this.lyricsDelivery.resolve({
+      asin: cleanAsin,
+      title: cleanTitle,
+      artist: cleanArtist,
+      durationSeconds: durationSeconds || null,
+      territory
+    });
   }
 
   /**
@@ -622,25 +670,38 @@ export class AmazonCatalogClient {
   // -------------------------------------------------------------
   // Entity Helpers
   // -------------------------------------------------------------
-  async getPlaylist(urlOrAsin, { territory = 'US' } = {}) {
+  async _browseWithFireflyFallback(kind, urlOrAsin, { territory = 'US' } = {}) {
+    const pathSeg = kind === 'album' ? 'albums' : kind === 'playlist' ? 'playlists' : 'artists';
     const url = urlOrAsin.startsWith('http')
       ? urlOrAsin
-      : `${this.session.protocol.hosts[territory] || this.session.protocol.hosts.US}/playlists/${urlOrAsin}`;
+      : `${this.session.protocol.hosts[territory] || this.session.protocol.hosts.US}/${pathSeg}/${urlOrAsin}`;
+
+    if (this.firefly) {
+      try {
+        const res = kind === 'album'
+          ? await this.firefly.getAlbum(urlOrAsin, { territory })
+          : kind === 'playlist'
+            ? await this.firefly.getPlaylist(urlOrAsin, { territory })
+            : await this.firefly.getArtist(urlOrAsin, { territory });
+        if (res) return res;
+      } catch {
+        // Fall through to HTML scraper
+      }
+    }
+
     return this.scraper.scrapeUrl(url);
+  }
+
+  async getPlaylist(urlOrAsin, { territory = 'US' } = {}) {
+    return this._browseWithFireflyFallback('playlist', urlOrAsin, { territory });
   }
 
   async getAlbum(urlOrAsin, { territory = 'US' } = {}) {
-    const url = urlOrAsin.startsWith('http')
-      ? urlOrAsin
-      : `${this.session.protocol.hosts[territory] || this.session.protocol.hosts.US}/albums/${urlOrAsin}`;
-    return this.scraper.scrapeUrl(url);
+    return this._browseWithFireflyFallback('album', urlOrAsin, { territory });
   }
 
   async getArtist(urlOrAsin, { territory = 'US' } = {}) {
-    const url = urlOrAsin.startsWith('http')
-      ? urlOrAsin
-      : `${this.session.protocol.hosts[territory] || this.session.protocol.hosts.US}/artists/${urlOrAsin}`;
-    return this.scraper.scrapeUrl(url);
+    return this._browseWithFireflyFallback('artist', urlOrAsin, { territory });
   }
 
   _formatSearchResults(data, query) {

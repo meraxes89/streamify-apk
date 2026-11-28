@@ -29,6 +29,7 @@ import { AmazonStreamResolver } from './resolver.mjs';
 import { LosslessFullSongService } from './lossless-fullsong.mjs';
 import { AmazonNativeDeliveryService } from './native-delivery.mjs';
 import { HttpAudioSource } from './audio-source.mjs';
+import { MusicXMagicClient } from './musicxmatch.mjs';
 import { Readable } from 'stream';
 
 export class AmazonIntegratedEngine {
@@ -42,7 +43,8 @@ export class AmazonIntegratedEngine {
     maxCacheMb = 256,
     relayBaseUrl = process.env.STREAMIFY_RELAY_BASE || null,
     sessionManager = null,
-    losslessFullSongService = null
+    losslessFullSongService = null,
+    musicXMatchClient = null
   } = {}) {
     this.country = country.toUpperCase();
 
@@ -64,7 +66,10 @@ export class AmazonIntegratedEngine {
     // 2. High-performance Infrastructure Primitives from server/src
     this.cache = new LruCache({ maxItems: cacheMaxItems });
     this.singleFlight = new SingleFlight();
-    this.lyricsService = new AmazonLyricsService({ cache: this.cache });
+    this.lyricsService = new AmazonLyricsService({
+      cache: this.cache,
+      musicXMatch: musicXMatchClient || new MusicXMagicClient()
+    });
     this.admission = new AsyncAdmission({ maxGlobal: maxGlobalStreams });
     this.pacer = new StreamPacer();
     this.pacingWheel = new PacingWheel();
@@ -139,6 +144,28 @@ export class AmazonIntegratedEngine {
     return this.singleFlight.do(key, async () => {
       const data = await this.lyricsService.getLyrics(track, artist, durationSeconds);
       this.cache.set(key, data, 7 * 86_400_000); // 7-day TTL for lyrics
+      return data;
+    });
+  }
+
+  /**
+   * Tokenless synced-lyrics delivery card (typed verdict + real timed cues).
+   */
+  async getLyricsDelivery({ asin = null, title = '', artist = '', durationSeconds = null, territory = null } = {}) {
+    const terr = (territory || this.country || 'US').toUpperCase();
+    const key = `lyrics-delivery:${(asin || '').toLowerCase()}:${(title || '').toLowerCase()}`;
+    const cached = this.cache.get(key);
+    if (cached) return cached;
+
+    return this.singleFlight.do(key, async () => {
+      const data = await this.client.lyricsDelivery.resolve({
+        asin,
+        title,
+        artist,
+        durationSeconds,
+        territory: terr
+      });
+      this.cache.set(key, data, 7 * 86_400_000);
       return data;
     });
   }

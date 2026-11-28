@@ -35,9 +35,34 @@ export function extractTrackCredits(track) {
     label,
     copyright: label.startsWith('℗') ? label : `℗ ${label}`,
     releaseDate,
-    releaseYear: track.releaseYear || (releaseDate ? parseInt(releaseDate.slice(0, 4), 10) : null),
+    releaseYear: track.releaseYear || deriveReleaseYear(releaseDate),
     isExplicit,
     language,
     audioSpecs
   };
+}
+
+
+/**
+ * Derives a 4-digit release year from any shape Amazon emits:
+ *  - number: Unix epoch (seconds <1e12, milliseconds >=1e12)
+ *  - string: ISO date ("2019-11-29"), year-first string, or leading 4-digit year
+ */
+function deriveReleaseYear(releaseDate) {
+  if (releaseDate == null || releaseDate === '') return null;
+  if (typeof releaseDate === 'number' && Number.isFinite(releaseDate)) {
+    const ms = releaseDate < 1e12 ? releaseDate * 1000 : releaseDate;
+    const y = new Date(ms).getUTCFullYear();
+    return Number.isFinite(y) ? y : null;
+  }
+  const s = String(releaseDate);
+  const iso = s.match(/^(\d{4})/);
+  if (iso) return parseInt(iso[1], 10);
+  const epoch = Number(s);
+  if (Number.isFinite(epoch)) {
+    const ms = epoch < 1e12 ? epoch * 1000 : epoch;
+    const y = new Date(ms).getUTCFullYear();
+    return Number.isFinite(y) ? y : null;
+  }
+  return null;
 }
