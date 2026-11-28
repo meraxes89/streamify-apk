@@ -304,6 +304,14 @@ class AmazonCatalogClient(
     override suspend fun getLyrics(track: String, artist: String, durationSeconds: Int?): AmazonLyricsResult =
         lyricsService.getLyrics(track, artist, durationSeconds)
 
+    override suspend fun getLyrics(
+        track: String,
+        artist: String,
+        durationSeconds: Int?,
+        videoId: String?
+    ): AmazonLyricsResult =
+        lyricsService.getLyrics(track, artist, durationSeconds, videoId)
+
     override suspend fun probe(territory: String): AmazonProbeResult {
         val session = sessionManager.getSession(territory)
         val state = breaker.getState(territory)

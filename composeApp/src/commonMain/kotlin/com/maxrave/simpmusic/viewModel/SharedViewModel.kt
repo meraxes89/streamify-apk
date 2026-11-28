@@ -162,6 +162,7 @@ class SharedViewModel(
     private val appIdentity: AppIdentity by inject()
     private val amazonCatalog: AmazonCatalogApi by inject()
     private val artUpgradeResolver by lazy { AmazonArtUpgradeResolver(amazonCatalog) }
+    private val ytAtvSlyrPipeline by lazy { YtAtvSlyrLyricsPipeline(amazonCatalog) }
     private var artUpgradeJob: Job? = null
 
     private val _autoInstallCountdownSeconds = MutableStateFlow<Int?>(null)
@@ -1948,18 +1949,42 @@ class SharedViewModel(
                     videoId,
                     data,
                 )
-            } else if (dataStoreManager.spotifyLyrics.first() == TRUE) {
-                getSpotifyLyrics(
-                    song.toTrack().copy(durationSeconds = duration),
-                    "${song.title} $artist",
-                    duration,
-                )
             } else {
-                getLrclibLyrics(
-                    song,
-                    (artist ?: ""),
-                    duration,
-                )
+                val ytAtvLyrics =
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        ytAtvSlyrPipeline.fetchAndCompile(
+                            videoId = videoId,
+                            title = song.title,
+                            artist = artist ?: "",
+                            durationSeconds = duration.takeIf { it > 0 },
+                        )
+                    }
+                if (ytAtvLyrics != null &&
+                    mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId == videoId
+                ) {
+                    Logger.d(tag, "Get YTM ATV -> SLYR Lyrics Success for $videoId")
+                    updateLyrics(
+                        videoId,
+                        duration,
+                        ytAtvLyrics,
+                        false,
+                        LyricsProvider.YTM_ATV,
+                    )
+                    insertLyrics(ytAtvLyrics.toLyricsEntity(videoId))
+                    getAITranslationLyrics(videoId, ytAtvLyrics)
+                } else if (dataStoreManager.spotifyLyrics.first() == TRUE) {
+                    getSpotifyLyrics(
+                        song.toTrack().copy(durationSeconds = duration),
+                        "${song.title} $artist",
+                        duration,
+                    )
+                } else {
+                    getLrclibLyrics(
+                        song,
+                        (artist ?: ""),
+                        duration,
+                    )
+                }
             }
         }
     }
@@ -2686,6 +2711,7 @@ sealed class UIEvent {
 enum class LyricsProvider {
     SIMPMUSIC,
     YOUTUBE,
+    YTM_ATV,
     SPOTIFY,
     LRCLIB,
     BETTER_LYRICS,

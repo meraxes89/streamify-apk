@@ -48,6 +48,14 @@ interface AmazonCatalogApi {
         durationSeconds: Int? = null
     ): AmazonLyricsResult
 
+    /** API 8b: Synchronized lyrics with optional direct YTM videoId lock (zero drift). */
+    suspend fun getLyrics(
+        track: String,
+        artist: String = "",
+        durationSeconds: Int? = null,
+        videoId: String?
+    ): AmazonLyricsResult = getLyrics(track, artist, durationSeconds)
+
     /** API 12: Multi-territory session & circuit-breaker probe. */
     suspend fun probe(territory: String = "US"): AmazonProbeResult
 
