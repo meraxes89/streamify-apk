@@ -844,15 +844,7 @@ fun App(
             },
             content = { innerPadding ->
                 Box(
-                    Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (isLiquidGlassEnabled == TRUE && !isTablet) {
-                                Modifier.layerBackdrop(backdrop)
-                            } else {
-                                Modifier
-                            },
-                        ),
+                    Modifier.fillMaxSize(),
                 ) {
                     val tabletMiniPlayer: @Composable (Modifier) -> Unit = { modifier ->
                         androidx.compose.animation.AnimatedVisibility(
@@ -976,9 +968,11 @@ fun App(
                                         Modifier
                                             .fillMaxSize()
                                             .then(
-                                                // Tablets record the capsule's source here; Desktop records it on
-                                                // the Row above, which takes in the sidebar as well.
-                                                if (isLiquidGlassEnabled == TRUE && !isDesktopShell && isTablet && !isInFullscreen) {
+                                                // Android (phone + tablet) records the glass backdrop on this single
+                                                // Box so `layerBackdrop(backdrop)` never migrates between two nodes
+                                                // when a phone rotates between Compact and Medium/Expanded widths;
+                                                // Desktop records it on the Row above, which includes the sidebar.
+                                                if (isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen) {
                                                     Modifier.layerBackdrop(backdrop)
                                                 } else {
                                                     Modifier
