@@ -99,6 +99,19 @@ Streamify keeps YouTube Music (`core/data` & `MusicDatabase`) as the single sour
 | **3. Zero-Drift 1:1 Art Upgrade** | `SharedViewModel` (`AmazonArtUpgradeResolver`) | Triggers only on non-video `i.ytimg.com` / `img.youtube.com` artwork (leaving `lh3.googleusercontent.com` untouched). Enforces title, artist, version/qualifier symmetry, `<=15s` duration drift, and `mediaId` cancellation lock before scaling via `getThumb(..., 600)`. |
 | **4. `ytm-atv` → SLYR Lyrics** | `SharedViewModel` (`YtAtvSlyrLyricsPipeline`), `SettingScreen`, `ModalBottomSheet`, `NowPlayingBottomSheetViewModel` | **YouTube Music (SLYR)** (`ytm_atv`) is the top Main Lyrics Provider option. Fetches timed LRC via direct `videoId` (with ATV search fallback), compiles via `SlyrBytecodeCompiler`, synthesizes `<mm:ss.xx>word` `RICH_SYNCED` timings off-UI, and emits atomically to `updateLyrics`. |
 
+### Unwired / Reserved Capabilities (Saved for Future)
+
+The following `AmazonCatalogApi` endpoints are implemented, tested in `commonTest`, and bound in `amazonCatalogModule`, but intentionally left unwired in `composeApp` for now to avoid split-brain `MusicDatabase` keys and ASIN → `videoId` resolution complexity:
+
+- **Editorial Home & Charts (`getHome`, `getBrowse`)**: Reserved for a potential logged-out anonymous Charts / New Releases shelf.
+- **Catalog Search & Instant Autocomplete (`search`, `instantSearch`)**: YTM remains primary for search (remixes, covers, live, direct `videoId` playback).
+- **Albums & Artists (`getAlbum`, `getArtist`)**: YTM remains primary for library saving and YouTube follow-sync (`getAlbum` is only used internally by Track Credits and Album URL import).
+- **Playlists, Autoplay Next & Stations (`getPlaylist`, `getNext`, `getGenreStations`, `createStation`)**: YTM `getRelatedData` / radio endpoints remain primary for playable `videoId` queues (`getPlaylist`/`scrapePlaylist` is used only for external link import).
+- **Podcasts (`searchPodcasts`, `getPodcastShow`, `getPodcastEpisode`)**: Reserved; YTM `PodcastRepository` handles directly playable podcast streams.
+- **Catalog Audio Badges (`getAudioBadges`)**: Implemented for `HD` / `Ultra HD` / `Dolby Atmos` / `360RA` metadata detection, intentionally omitted from UI.
+- **Music Videos Stub (`getMusicVideos`)**: Amazon-only stub returning `UNAVAILABLE`; YTM handles video search & streams.
+- **Session & Territory Probe (`probe`)**: Available for future diagnostics/telemetry; omitted from Settings UI.
+
 ---
 
 ## Current State & Testing
