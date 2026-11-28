@@ -5,7 +5,7 @@ tier: feature
 status: active
 owner: lyrics
 sources: [core/service/lyricsService/, streamify-modules/lyrics-slyr/, server/src/slices/lyrics/]
-tests: []
+tests: [streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics/slyr/]
 ---
 
 # S14 — Lyrics & alignment
@@ -23,6 +23,7 @@ tests: []
 ## Current truth
 
 - `SlyrClock` and `LatencyModel` are shared across Android/desktop; the active-route latency model is only partly wired.
+- SLYR (`SlyrBytecodeCompiler`, `LrcParser`, `TrackCadenceEstimator`, `SlyrWordTimingSynthesizer`, `GraphemeTokenizer`) implements a staged IR pipeline with `TimingProvenance` (`NONE`, `LINE_SYNCED`, `SYNTHESIZED_WORD`, `NATIVE_RICHSYNC`), `SYNTHESIS_ALGO_VERSION`, and provenance-gated ELRC export; `LyricsUiMapper` + `LyricsView` synthesize word-level richsync for `LINE_SYNCED` sheets with wider sweep feathering while leaving `RICH_SYNCED` sheets untouched.
 
 ## Interfaces
 
@@ -40,4 +41,4 @@ tests: []
 
 - Use the API 33+ active-route API and codec-aware constants.
 
-<!-- doc-verified-against: dd58e0b3b60e16bed71200d58c9b204431562349 -->
+<!-- doc-verified-against: d35976ac8c974abc5f862a149aee0c469dabfc44 -->
