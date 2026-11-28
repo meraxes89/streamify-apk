@@ -83,7 +83,10 @@ import com.maxrave.simpmusic.utils.decodePromos
 import com.maxrave.simpmusic.utils.shownPromoIds
 import com.maxrave.simpmusic.utils.withShownPromo
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import com.streamify.amazon.catalog.AmazonCatalogApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -157,6 +160,9 @@ class SharedViewModel(
     }
 
     private val appIdentity: AppIdentity by inject()
+    private val amazonCatalog: AmazonCatalogApi by inject()
+    private val artUpgradeResolver by lazy { AmazonArtUpgradeResolver(amazonCatalog) }
+    private var artUpgradeJob: Job? = null
 
     private val _autoInstallCountdownSeconds = MutableStateFlow<Int?>(null)
     val autoInstallCountdownSeconds: StateFlow<Int?> = _autoInstallCountdownSeconds.asStateFlow()
@@ -554,6 +560,7 @@ class SharedViewModel(
                     }
                     state.mediaItem.let { now ->
                         _canvas.value = null
+                        artUpgradeJob?.cancel()
                         getLikeStatus(now.mediaId)
                         getSongInfo(now.mediaId)
                         getFormat(now.mediaId)
@@ -562,6 +569,38 @@ class SharedViewModel(
                                 thumbnailURL = now.metadata.artworkUri,
                                 isVideo = now.isVideo(),
                             )
+                        }
+                        if (artUpgradeResolver.needsArtUpgrade(now.metadata.artworkUri, now.isVideo())) {
+                            val targetVideoId = now.mediaId
+                            val rawTitle = state.songEntity?.title ?: now.metadata.title ?: ""
+                            val rawArtist =
+                                state.songEntity?.artistName?.firstOrNull()
+                                    ?: now.metadata.artist
+                                    ?: ""
+                            val durationSec = state.songEntity?.durationSeconds ?: 0
+                            val artworkUri = now.metadata.artworkUri
+                            val isVideo = now.isVideo()
+                            artUpgradeJob =
+                                viewModelScope.launch {
+                                    val upgraded =
+                                        kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                            artUpgradeResolver.resolve(
+                                                videoId = targetVideoId,
+                                                title = rawTitle,
+                                                artist = rawArtist,
+                                                durationSeconds = durationSec,
+                                                currentArtworkUrl = artworkUri,
+                                                isVideo = isVideo,
+                                            )
+                                        }
+                                    if (upgraded != null &&
+                                        mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId == targetVideoId
+                                    ) {
+                                        _nowPlayingScreenData.update { current ->
+                                            current.copy(thumbnailURL = upgraded)
+                                        }
+                                    }
+                                }
                         }
                     }
                     state.songEntity?.let { song ->
