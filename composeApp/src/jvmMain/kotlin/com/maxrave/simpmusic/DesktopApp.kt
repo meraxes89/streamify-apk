@@ -221,6 +221,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         )
         loadKoinModules(viewModelModule)
         loadKoinModules(com.streamify.jam.di.streamifyAllModules)
+        loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
         loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
     }
 
