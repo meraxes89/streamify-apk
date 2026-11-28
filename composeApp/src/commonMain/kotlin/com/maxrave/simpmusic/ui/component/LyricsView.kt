@@ -560,6 +560,17 @@ fun LyricsView(
     // The Apple Music handover: rows set off one behind another instead of as one block. Per sheet,
     // so a new song's first line counts as the next line rather than as a jump.
     val stagger = remember(displayLines) { LyricsStagger() }
+    val synthesizedRichLines =
+        remember(displayLines, lyricsData.lyrics.syncType, timeLine.value.total) {
+            if (lyricsData.lyrics.syncType == "LINE_SYNCED") {
+                LyricsUiMapper.synthesizeLineSyncedSheet(
+                    lines = displayLines.lines,
+                    trackDurationMs = timeLine.value.total.takeIf { it > 0L },
+                )
+            } else {
+                emptyList()
+            }
+        }
 
     LaunchedEffect(currentLineIndex, lyricsData.lyrics.syncType, appleStyle, stagger) {
         if (currentLineIndex > -1 &&
@@ -636,13 +647,19 @@ fun LyricsView(
                         }
 
                     val renderLine: @Composable () -> Unit = {
+                        val synthesizedLine =
+                            if (lyricsData.lyrics.syncType == "LINE_SYNCED") {
+                                synthesizedRichLines.getOrNull(index)
+                            } else {
+                                null
+                            }
                         when {
-                            // Rich sync: parse and use RichSyncLyricsLineItem
-                            lyricsData.lyrics.syncType == "RICH_SYNCED" -> {
+                            // Rich sync (native ground-truth) OR synthesized word-level richsync for LINE_SYNCED
+                            lyricsData.lyrics.syncType == "RICH_SYNCED" || synthesizedLine != null -> {
+                                val isSynthesized = synthesizedLine != null
                                 val parsedLine =
-                                    remember(words, line.startTimeMs, line.endTimeMs) {
-                                        val result = parseRichSyncWords(words, line.startTimeMs, line.endTimeMs)
-                                        result
+                                    synthesizedLine ?: remember(words, line.startTimeMs, line.endTimeMs) {
+                                        parseRichSyncWords(words, line.startTimeMs, line.endTimeMs)
                                     }
 
                                 if (parsedLine != null) {
@@ -671,6 +688,7 @@ fun LyricsView(
                                             },
                                         customPadding = if (appleStyle) AppleMusicLyricGap else 12.dp,
                                         wrappedLineSpacing = if (appleStyle) AppleMusicWrappedLineSpacing else 0.dp,
+                                        isSynthesizedTiming = isSynthesized,
                                         // Apple takes its click from the wrapper Column below, which
                                         // covers the translation too; a click here as well would put
                                         // a second, smaller target on top of it.
@@ -947,6 +965,7 @@ fun RichSyncLyricsLineItem(
     romanizedWords: String? = null,
     currentTimeMs: Long,
     isCurrent: Boolean,
+    isSynthesizedTiming: Boolean = false,
     customFontSize: TextUnit? = null,
     customPadding: Dp = 12.dp,
     // Null for the Classic renderer, so nothing about it changes. The Apple Music style passes a
@@ -966,6 +985,7 @@ fun RichSyncLyricsLineItem(
     // Apple Music passes real spacing because its lines are large enough to wrap often, and
     // FlowRow ignores the lineHeight that spaces the non-wrapped renderer's lines.
     wrappedLineSpacing: Dp = 0.dp,
+    isSynthesizedTiming: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val playhead = rememberSmoothPlayhead(currentTimeMs, enabled = isCurrent)
@@ -1028,6 +1048,7 @@ fun RichSyncLyricsLineItem(
                         glow = glow,
                         isLastWord = index == parsedLine.words.lastIndex,
                         pendingColorOverride = pendingColorOverride,
+                        isSynthesizedTiming = isSynthesizedTiming,
                     )
                 }
             }
@@ -1073,6 +1094,7 @@ private fun AnimatedWord(
     isActive: Boolean,
     isPast: Boolean,
     isCurrent: Boolean,
+    isSynthesizedTiming: Boolean = false,
     customFontSize: TextUnit? = null,
     glow: Shadow? = null,
     // AMLL emphasises the closing word of a line more than the rest — that is where a singer holds.
@@ -1246,7 +1268,8 @@ private fun AnimatedWord(
                         // next one, which read as flicker. Fading by distance lets the brightness hand over
                         // between neighbours, so one travelling point of light moves across the word.
                         val charCenter = (charFrom + charTo) / 2f
-                        val reach = (FLARE_REACH_CHARS / charCount).coerceAtLeast(0.0001f)
+                        val effectiveReachChars = if (isSynthesizedTiming) FLARE_REACH_CHARS * 2.5f else FLARE_REACH_CHARS
+                        val reach = (effectiveReachChars / charCount).coerceAtLeast(0.0001f)
                         val charFlare =
                             if (flareGate <= 0f || glow == null) {
                                 0f
