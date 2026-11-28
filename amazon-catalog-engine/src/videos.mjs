@@ -5,9 +5,7 @@
  */
 
 export class AmazonVideoService {
-  constructor({ resolver = null } = {}) {
-    this.resolver = resolver;
-  }
+  constructor() {}
 
   /**
    * Returns an honest UNAVAILABLE response until native Amazon Music video

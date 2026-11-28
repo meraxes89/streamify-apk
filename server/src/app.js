@@ -56,7 +56,6 @@ import { CatalogService } from './slices/catalog/service.js';
 import { catalogRoutes } from './slices/catalog/routes.js';
 import { LyricsService } from './slices/lyrics/service.js';
 import { lyricsRoutes } from './slices/lyrics/routes.js';
-import { AmazonCatalogClient } from '../../amazon-catalog-engine/src/client.mjs';
 import { ThumbService } from './slices/thumb/service.js';
 import { thumbRoutes } from './slices/thumb/routes.js';
 import { StreamResolver } from './slices/stream/resolver.js';
@@ -83,7 +82,7 @@ export async function createApp({
   profile = resolveProfile(),
   dataDir = resolveDataDir(),
   catalogService = new CatalogService(),
-  lyricsService = new LyricsService({ catalogClient: new AmazonCatalogClient() }),
+  lyricsService = new LyricsService(),
   thumbService = new ThumbService(),
   streamResolver = new StreamResolver(),
   streamAdmission = new AsyncAdmission({ globalMax: profile.maxStreams, perIpMax: 4 }),

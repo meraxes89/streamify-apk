@@ -10,26 +10,17 @@ import { AmazonSessionManager } from './session.mjs';
 import { CircuitBreaker, RatePacer } from './governance.mjs';
 import { AmazonScraper } from './scraper.mjs';
 import { AmazonLyricsService } from './lyrics.mjs';
-import { AmazonStreamResolver } from './resolver.mjs';
 import { AmazonPodcastService } from './podcasts.mjs';
 import { AmazonStationService } from './stations.mjs';
 import { AmazonVideoService } from './videos.mjs';
 import { detectAudioBadges } from './badges.mjs';
 import { extractTrackCredits } from './credits.mjs';
-import { AmazonNativeDeliveryService } from './native-delivery.mjs';
-import { AmazonDmlsSolver, DmlsSolveStatus } from './dmls-solver.mjs';
-import { resolveAmazonMusicCredential } from './credentials.mjs';
-import { LosslessFullSongService } from './lossless-fullsong.mjs';
-import { HttpAudioSource } from './audio-source.mjs';
 import { AmazonFireflyClient, extractEntityId } from './firefly.mjs';
-import { MusicXMagicClient } from './musicxmatch.mjs';
-import { AmazonLyricsDeliveryService } from './lyrics-delivery.mjs';
 import {
   mapAmazonTrack,
   mapAmazonAlbum,
   mapAmazonPlaylist,
   mapAmazonArtist,
-  formatAmazonArtwork
 } from './mappers.mjs';
 
 export class AmazonCatalogClient {
@@ -39,58 +30,22 @@ export class AmazonCatalogClient {
     ratePacer = new RatePacer(),
     scraper = new AmazonScraper(),
     lyricsService = new AmazonLyricsService(),
-    streamResolver = new AmazonStreamResolver(),
     podcastService = new AmazonPodcastService(),
     stationService = new AmazonStationService(),
     videoService = null,
-    nativeDelivery = null,
-    losslessFullSongService = null,
-    relayBaseUrl = null,
-    credential = null,
-    dmlsSolver = null,
     fireflyClient = null,
-    musicXMatchClient = null,
-    lyricsDelivery = null
   } = {}) {
-    /**
-     * Amazon Music credential (cookies/bearer). Defaults to env/file
-     * resolution (AMAZON_MUSIC_COOKIES / ~/.streamify/amazon-music.cookies).
-     * When authenticated, the DMLS solver returns REAL FLAC Ultra HD links.
-     */
-    this.credential = credential;
     this.session = sessionManager;
     this.breaker = circuitBreaker;
     this.pacer = ratePacer;
     this.scraper = scraper;
     this.lyrics = lyricsService;
-    this.lyrics.setClient?.(this);
-    this.resolver = streamResolver;
     this.podcasts = podcastService;
     this.podcasts.setClient?.(this);
     this.stations = stationService;
     this.stations.setClient(this);
-    this.videos = videoService || new AmazonVideoService({ resolver: this.resolver });
+    this.videos = videoService || new AmazonVideoService();
     this.firefly = fireflyClient || new AmazonFireflyClient({ sessionManager: this.session });
-    this.musicXMatch = musicXMatchClient || new MusicXMagicClient();
-    this.lyrics.setMusicXMatch?.(this.musicXMatch);
-    this.lyricsDelivery = lyricsDelivery || new AmazonLyricsDeliveryService({
-      firefly: this.firefly,
-      musicXMagic: this.musicXMatch,
-    });
-
-    // Native DMLS delivery: capability probe + the REAL stream-link solver
-    this.dmlsSolver = dmlsSolver || new AmazonDmlsSolver({ sessionManager: this.session });
-    this.nativeDelivery = nativeDelivery ||
-      new AmazonNativeDeliveryService({ sessionManager: this.session, solver: this.dmlsSolver });
-    if (!this.resolver.nativeDelivery) {
-      // Wire the native surface into the resolver so the Amazon-first
-      // ladder (full-song links / guest sample URL) is always armed.
-      this.resolver.nativeDelivery = this.nativeDelivery;
-    }
-    this.audioSource = new HttpAudioSource({ baseUrl: relayBaseUrl });
-    // LosslessFullSongService expects a callable audio source fn; adapt HttpAudioSource.load.
-    this.losslessFullSong = losslessFullSongService ||
-      new LosslessFullSongService({ audioSource: (o) => this.audioSource.load(o) });
   }
 
   // -------------------------------------------------------------
@@ -374,212 +329,10 @@ export class AmazonCatalogClient {
   }
 
   // -------------------------------------------------------------
-  // API 8: Synchronized Lyrics (/api/yt/lyrics parity)
+  // API 8: Synchronized Lyrics (YT ATV)
   // -------------------------------------------------------------
-  async getLyrics(track, artist = '', durationSeconds = null, options = {}) {
-    return this.lyrics.getLyrics(track, artist, durationSeconds, options);
-  }
-
-  /**
-   * Tokenless synced-lyrics delivery card (AmazonLyricsDeliveryService):
-   * TIMED_LYRICS (tokenless guest vector -> real timed cues) /
-   * PLAIN_LYRICS / UNAVAILABLE, with provider evidence.
-   */
-  async getLyricsDelivery({ asin = null, title = '', artist = '', durationSeconds = null, territory = 'US' } = {}) {
-    const trackAsin = asin || (typeof title === 'object' ? title?.asin : null);
-    const cleanAsin = typeof trackAsin === 'string' ? trackAsin : (trackAsin ? String(trackAsin).replace('amzn:track:', '') : null);
-    const cleanTitle = typeof title === 'string' ? title : (title?.title || '');
-    const cleanArtist = typeof artist === 'string' ? artist : (artist?.name || '');
-    return this.lyricsDelivery.resolve({
-      asin: cleanAsin,
-      title: cleanTitle,
-      artist: cleanArtist,
-      durationSeconds: durationSeconds || null,
-      territory
-    });
-  }
-
-  /**
-   * Acquires the Amazon track ASIN for a track object via live Tenzing
-   * catalog search when missing - the Amazon-first prerequisite. Returns
-   * the track unchanged when it already carries an ASIN or search fails.
-   */
-  async _acquireAsin(track, { territory = 'US' } = {}) {
-    if (track.asin) return track;
-    const title = track.title || '';
-    const artistName = Array.isArray(track.artists)
-      ? track.artists.map(a => (typeof a === 'string' ? a : a.name)).join(' ')
-      : (track.artist || track.artistName || '');
-    const query = `${title} ${artistName}`.trim();
-    if (!query) return track;
-
-    try {
-      const results = await this.search(query, { territory, limit: 10 });
-      const tracks = results?.tracks || [];
-      if (tracks.length) {
-        const norm = (s) => String(s || '').toLowerCase().trim();
-        const best = tracks.find(t => norm(t.title) === norm(title)) || tracks[0];
-        return {
-          ...track,
-          asin: best.asin || best.id?.replace('amzn:track:', '') || null,
-          title: track.title || best.title || null,
-          artist: track.artist || track.artistName || (best.artists || []).map(a => a.name).join(', ') || null,
-          durationSeconds: track.durationSeconds || best.durationSeconds || 0,
-          artOriginal: best.artOriginal || track.artOriginal || null
-        };
-      }
-    } catch {
-      // Catalog search failure: the caller's track stays as-is; the resolver
-      // will report the loud typed failure instead of bridging silently.
-    }
-    return track;
-  }
-
-  // -------------------------------------------------------------
-  // API 9: Amazon-Native Audio Stream Resolver (/api/stream?id=... parity)
-  // -------------------------------------------------------------
-  // AMAZON-ONLY POLICY: resolution returns Amazon-native artifacts ONLY -
-  // authenticated DMLS full-song link graph, or the REAL guest sample URL
-  // (signed CloudFront MP3) with the honest AUTH_REQUIRED full-song verdict.
-  // Never touches YouTube servers.
-  async resolveAudio(trackOrAsin, { territory = 'US', credential = null, tier = 'best' } = {}) {
-    let track = typeof trackOrAsin === 'string'
-      ? {
-          asin: trackOrAsin.replace('amzn:track:', ''),
-          title: /^(amzn:|[A-Z0-9]{10})$/.test(trackOrAsin) ? '' : trackOrAsin,
-          territory
-        }
-      : { ...trackOrAsin, territory: trackOrAsin.territory || territory };
-
-    track = await this._acquireAsin(track, { territory });
-    return this.resolver.resolve(track, { credential, tier });
-  }
-
-  // -------------------------------------------------------------
-  // API 9b: Lossless Full-Song Stream Resolver (top-tier FLAC)
-  // -------------------------------------------------------------
-  // Amazon-only: authenticated sessions solve the REAL link graph down the
-  // tier ladder (Ultra HD FLAC -> HD FLAC -> V2 lossy manifest); guests get
-  // the REAL sample URL + the honest AUTH_REQUIRED full-song verdict.
-  async resolveLosslessAudio(trackOrAsin, { territory = 'US', credential = null, tier = 'best' } = {}) {
-    let track = typeof trackOrAsin === 'string'
-      ? { asin: trackOrAsin.replace('amzn:track:', ''), territory }
-      : { ...trackOrAsin, territory: trackOrAsin.territory || territory };
-
-    track = await this._acquireAsin(track, { territory });
-    const cred = credential || this.credential || null;
-
-    const resolved = await this.resolver.resolveLossless(track, {
-      credential: cred,
-      tier
-    });
-
-    return {
-      ...resolved,
-      requestedTier: tier,
-      lossless: resolved.isLossless !== false,
-      // Honest delivery card passthrough (actual delivered codec verdict lives here)
-      delivery: resolved.delivery || null,
-      native: resolved.native || null,
-    };
-  }
-
-  // -------------------------------------------------------------
-  // Native FLAC capability card (DMLS surface, typed honest verdict)
-  // -------------------------------------------------------------
-  async probeNativeFlacCapability(trackOrAsin, { territory = 'US', credential = null, forceWire = false } = {}) {
-    const track = typeof trackOrAsin === 'string'
-      ? { asin: trackOrAsin.replace('amzn:track:', '') }
-      : trackOrAsin;
-    return this.nativeDelivery.probeCapability(track, { territory, credential: credential || this.credential, forceWire });
-  }
-
-  // -------------------------------------------------------------
-  // THE REAL Amazon stream-link solver (DMLS getDashManifestsV2)
-  // -------------------------------------------------------------
-  // Solves the actual Amazon Music stream links for a track: inline DASH MPD,
-  // representation cards (FLAC UHD96/24-bit etc.), init + media segment CDN
-  // URLs, optional first-chunk URL, DRM pssh + license operation.
-  //
-  // tier: 'ultra'|'hd'|'best' -> FLAC/Opus SIREN_KATANA manifest path;
-  //       'lossy'|'v2'        -> V2 bitrateTypeList path (no content
-  //                              protection requested - the account's floor).
-  //
-  // Guests get the live-verified AUTH_REQUIRED verdict with the exact
-  // unlock recipe; authenticated credentials get real links.
-  async solveStreamLinks(trackOrAsin, { territory = 'US', tier = 'ultra', credential = null, includeFirstChunk = false, forceWire = false, noClearLead = false } = {}) {
-    const asin = typeof trackOrAsin === 'string'
-      ? trackOrAsin.replace('amzn:track:', '')
-      : (trackOrAsin.asin || trackOrAsin.id || '');
-    const cred = credential || this.credential || resolveAmazonMusicCredential();
-    return this.dmlsSolver.solveStreamLinks({
-      asin, territory, tier,
-      credential: cred,
-      includeFirstChunk,
-      noClearLead,
-      forceWire
-    });
-  }
-
-  // -------------------------------------------------------------
-  // REAL guest sample URLs (getStreamingURLsForSamples vector)
-  // -------------------------------------------------------------
-  // The one DMLS surface that serves anonymous guests: registered client
-  // 'WebCP' + real expiration -> signed CloudFront MP3 sample URLs
-  // (live-verified: audio/mpeg bytes end-to-end).
-  async getSampleStreamUrl(trackOrAsin, { territory = 'US', expirationSec = 3600 } = {}) {
-    let track = typeof trackOrAsin === 'string'
-      ? { asin: trackOrAsin.replace('amzn:track:', '') }
-      : trackOrAsin;
-    track = await this._acquireAsin(track, { territory });
-    const asin = track.asin || (track.id ? String(track.id).replace('amzn:track:', '') : null);
-    if (!asin) throw new Error('ASIN required for sample URL resolution (pass an ASIN or a searchable track)');
-    return this.dmlsSolver.solveSampleUrl({ asin, territory, expirationSec });
-  }
-
-  // -------------------------------------------------------------
-  // Whole raw lossless full-song acquisition (real bytes, sniffed codec)
-  // -------------------------------------------------------------
-  async acquireLosslessFullSong(trackOrAsin, { territory = 'US', relayBaseUrl = null } = {}) {
-    const track = typeof trackOrAsin === 'string'
-      ? { asin: trackOrAsin.replace('amzn:track:', ''), title: trackOrAsin }
-      : trackOrAsin;
-
-    const descriptor = await this.resolver.resolveLossless({ ...track, territory });
-    const artifact = await this.losslessFullSong.acquireFullSong({
-      streamUrl: descriptor.streamUrl,
-      tier: descriptor.tier,
-      codec: descriptor.codec,
-      ...(relayBaseUrl ? { audioSource: async (o) => this.audioSource.load({ ...o, baseUrl: relayBaseUrl }) } : {}),
-    });
-    return { descriptor, artifact };
-  }
-
-  // -------------------------------------------------------------
-  // API 10: Dynamic DASH MPD Manifest (/api/stream/:id/manifest.mpd)
-  // -------------------------------------------------------------
-  async getDashManifest(trackOrAsin) {
-    const resolved = await this.resolveAudio(trackOrAsin);
-    return {
-      videoId: resolved.videoId,
-      manifestUrl: resolved.manifestUrl,
-      durationSeconds: resolved.durationSeconds,
-      contentType: 'application/dash+xml'
-    };
-  }
-
-  // -------------------------------------------------------------
-  // API 11: Two-Stage Prefetch Descriptor (/api/stream/prefetch)
-  // -------------------------------------------------------------
-  async prefetchDescriptor(trackOrAsin) {
-    const resolved = await this.resolveAudio(trackOrAsin);
-    return {
-      status: 'warmed',
-      stage: 1,
-      asin: resolved.asin,
-      videoId: resolved.videoId,
-      streamUrl: resolved.streamUrl
-    };
+  async getLyrics(track, artist = '', durationSeconds = null) {
+    return this.lyrics.getLyrics(track, artist, durationSeconds);
   }
 
   // -------------------------------------------------------------
