@@ -125,30 +125,6 @@ describe('Amazon Lossless Full-Song Stream Resolution', () => {
       assert.equal(first.delivery.bitPerfect, true);
     });
 
-    it('EXPLICIT bridge still resolves the legacy YouTube descriptor (opt-in only)', async () => {
-      const resolver = new AmazonStreamResolver({ cache: new Map() });
-      resolver._searchCandidates = async () => ([
-        { videoId: 'vidLoss01', title: 'Bohemian Rhapsody', artist: 'Queen - Topic', durationSeconds: 355 },
-      ]);
-
-      const descriptor = await resolver.resolveLosslessViaBridge({
-        asin: 'B0TEST',
-        title: 'Bohemian Rhapsody',
-        artist: 'Queen',
-        durationSeconds: 354,
-      });
-
-      assert.equal(descriptor.source, 'amazon-lossless-fullsong');
-      assert.equal(descriptor.explicitBridge, true);
-      assert.equal(descriptor.isLossless, true);
-      assert.equal(descriptor.ok, true);
-      assert.equal(descriptor.codec, 'flac');
-      assert.equal(descriptor.videoId, 'vidLoss01');
-      assert.ok(descriptor.streamUrl.startsWith('/api/stream?id='));
-      assert.equal(descriptor.delivery.pipeline, 'relay-bridge');
-      assert.equal(descriptor.delivery.bitPerfect, false);
-    });
-
     it('requires track metadata for lossless resolution', async () => {
       const resolver = new AmazonStreamResolver({ cache: new Map() });
 

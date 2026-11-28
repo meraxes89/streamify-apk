@@ -51,11 +51,10 @@ function synthFromPlain(plainLyrics, durationSeconds) {
 }
 
 export class AmazonLyricsDeliveryService {
-  constructor({ firefly = null, musicXMagic = null, lrclib = null, ytm = null } = {}) {
+  constructor({ firefly = null, musicXMagic = null, lrclib = null } = {}) {
     this.firefly = firefly;
     this.musicXMagic = musicXMagic;
     this.lrclib = lrclib;
-    this.ytm = ytm;
   }
 
   /**
@@ -83,31 +82,6 @@ export class AmazonLyricsDeliveryService {
       instrumental: false,
       source: null
     };
-
-    // Tier 0: tokenless YouTube Music ATV timed lyrics (public innertube key).
-    // Real timed lyrics, 0.00 s drift vs the actual audio - tokenless guest vector.
-    if (this.ytm?.getTimedLyrics) {
-      try {
-        const lrc = await this.ytm.getTimedLyrics({ title, artist, durationSeconds });
-        const cues = this._parseSynced(lrc);
-        if (cues.length > 0) {
-          const syncedLyrics = cues.map((c) => `[${lrcTimestamp(c.startMs)}] ${c.text}`).join('\n');
-          return {
-            ...base,
-            status: LyricsDeliveryStatus.TIMED_LYRICS,
-            source: 'ytm-atv',
-            timed: true,
-            cues,
-            syncedLyrics,
-            plainLyrics: null,
-            instrumental: false,
-            evidence: { vector: 'ytm-atv-tokenless', rawLines: lrc?.split('\n').length || 0 }
-          };
-        }
-      } catch {
-        // fall through to the Amazon anonymous tier
-      }
-    }
 
     // Tier 1: tokenless Amazon Firefly anonymous timed vector.
     if (this.firefly?.getTrackLyrics) {

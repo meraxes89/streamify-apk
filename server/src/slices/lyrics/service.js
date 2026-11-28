@@ -1,18 +1,24 @@
 import { LrclibClient } from './lrclib-client.js';
+import { YouTubeMusicTimedLyricsProvider } from './ytm-timed-lyrics.js';
 import { LruCache } from '../../lib/cache.js';
 import { SingleFlight } from '../../lib/single-flight.js';
 
 export class LyricsService {
-  constructor({ client = new LrclibClient(), cache = new LruCache({ maxItems: 500 }), catalogClient = null } = {}) {
+  constructor({
+    client = new LrclibClient(),
+    cache = new LruCache({ maxItems: 500 }),
+    catalogClient = null,
+    ytmProvider = new YouTubeMusicTimedLyricsProvider(),
+  } = {}) {
     this.client = client;
     this.cache = cache;
     this.singleFlight = new SingleFlight();
     /**
-     * AmazonCatalogClient (tokenless delivery lane: YTM ATV -> Amazon Firefly ->
-     * MusicXMagic -> LRCLIB). When present, lyrics resolve through the typed
-     * delivery card first; falls back to the plain LRCLIB client.
+     * AmazonCatalogClient (Amazon-only delivery lane: Amazon Firefly ->
+     * MusicXMagic -> LRCLIB). Kept strictly separated from YouTube.
      */
     this.catalogClient = catalogClient || null;
+    this.ytmProvider = ytmProvider || null;
   }
 
   async getLyrics({ track, artist, duration }) {
@@ -32,7 +38,31 @@ export class LyricsService {
   }
 
   async #resolveSource({ track, artist, duration }) {
-    // Tokenless delivery lane: typed card with real timed cues when available.
+    // 1. Server-owned YouTube Music ATV timed-lyrics lane (separated from amazon-catalog-engine).
+    if (this.ytmProvider?.getTimedLyrics) {
+      try {
+        const lrc = await this.ytmProvider.getTimedLyrics({
+          title: track,
+          artist,
+          durationSeconds: parseInt(duration, 10) || null,
+        });
+        if (lrc) {
+          const mapped = this.#mapDeliveryCard({
+            status: 'TIMED_LYRICS',
+            syncedLyrics: lrc,
+            source: 'ytm-atv',
+            evidence: { vector: 'ytm-atv-tokenless' },
+          });
+          if (mapped && !mapped.error) {
+            return mapped;
+          }
+        }
+      } catch (_) {
+        // fall through to Amazon-only delivery / LRCLIB
+      }
+    }
+
+    // 2. Amazon-only delivery lane (Firefly -> MusicXMagic -> LRCLIB).
     const delivery = this.catalogClient?.lyricsDelivery;
     if (delivery?.resolve) {
       try {
