@@ -189,32 +189,47 @@ data class AmazonStation(
 )
 
 @Serializable
+enum class AmazonAudioTier {
+    ULTRA_HD,
+    HD,
+    STANDARD,
+    DOLBY_ATMOS,
+    SONY_360RA
+}
+
+@Serializable
 data class AmazonBadge(
     val id: String,
     val label: String,
-    val tier: String,
-    val description: String
+    val type: String,
+    val icon: String? = null,
+    val bitDepth: Int? = null,
+    val sampleRateKhz: Double? = null
 )
 
 @Serializable
 data class AmazonAudioBadgesResult(
+    val tier: AmazonAudioTier,
     val badges: List<AmazonBadge>,
     val isLossless: Boolean,
+    val isHiRes: Boolean,
     val isSpatial: Boolean,
-    val maxQualityLabel: String
+    val specLabel: String
 )
 
 @Serializable
 data class AmazonTrackCredits(
+    val asin: String = "",
     val title: String,
-    val primaryArtists: List<String>,
-    val album: String?,
-    val copyright: String?,
-    val label: String?,
+    val primaryArtists: List<AmazonArtistRef>,
+    val album: AmazonAlbumRef?,
+    val label: String,
+    val copyright: String,
     val releaseDate: String?,
     val releaseYear: Int?,
-    val explicit: Boolean,
-    val audioCapabilities: List<String>,
+    val isExplicit: Boolean,
+    val language: String = "English",
+    val audioSpecs: AmazonAudioBadgesResult,
     val source: String = "amazon:credits"
 )
 
