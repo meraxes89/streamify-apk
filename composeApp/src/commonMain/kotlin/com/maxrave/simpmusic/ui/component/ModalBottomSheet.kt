@@ -190,6 +190,7 @@ import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetUIEvent
 import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetUIState
 import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.maxrave.simpmusic.viewModel.YtAtvSlyrLyricsPipeline
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.map
@@ -1507,10 +1508,11 @@ fun NowPlayingBottomSheet(
         var selected by remember {
             mutableIntStateOf(
                 when (uiState.mainLyricsProvider) {
-                    DataStoreManager.SIMPMUSIC -> 0
-                    DataStoreManager.LRCLIB -> 1
-                    DataStoreManager.YOUTUBE -> 2
-                    DataStoreManager.BETTER_LYRICS -> 3
+                    YtAtvSlyrLyricsPipeline.PROVIDER_KEY -> 0
+                    DataStoreManager.SIMPMUSIC -> 1
+                    DataStoreManager.LRCLIB -> 2
+                    DataStoreManager.YOUTUBE -> 3
+                    DataStoreManager.BETTER_LYRICS -> 4
                     else -> 0
                 },
             )
@@ -1537,7 +1539,7 @@ fun NowPlayingBottomSheet(
                     ) {
                         RadioButton(selected = selected == 0, onClick = { selected = 0 })
                         Spacer(modifier = Modifier.size(10.dp))
-                        Text(text = stringResource(Res.string.simpmusic_lyrics), style = typo().labelSmall)
+                        Text(text = YtAtvSlyrLyricsPipeline.PROVIDER_DISPLAY_NAME, style = typo().labelSmall)
                     }
                     Row(
                         modifier =
@@ -1549,7 +1551,7 @@ fun NowPlayingBottomSheet(
                     ) {
                         RadioButton(selected = selected == 1, onClick = { selected = 1 })
                         Spacer(modifier = Modifier.size(10.dp))
-                        Text(text = stringResource(Res.string.lrclib), style = typo().labelSmall)
+                        Text(text = stringResource(Res.string.simpmusic_lyrics), style = typo().labelSmall)
                     }
                     Row(
                         modifier =
@@ -1561,7 +1563,7 @@ fun NowPlayingBottomSheet(
                     ) {
                         RadioButton(selected = selected == 2, onClick = { selected = 2 })
                         Spacer(modifier = Modifier.size(10.dp))
-                        Text(text = stringResource(Res.string.youtube_transcript), style = typo().labelSmall)
+                        Text(text = stringResource(Res.string.lrclib), style = typo().labelSmall)
                     }
                     Row(
                         modifier =
@@ -1573,6 +1575,18 @@ fun NowPlayingBottomSheet(
                     ) {
                         RadioButton(selected = selected == 3, onClick = { selected = 3 })
                         Spacer(modifier = Modifier.size(10.dp))
+                        Text(text = stringResource(Res.string.youtube_transcript), style = typo().labelSmall)
+                    }
+                    Row(
+                        modifier =
+                            Modifier
+                                .padding(horizontal = 4.dp)
+                                .fillMaxWidth()
+                                .clickable { selected = 4 },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = selected == 4, onClick = { selected = 4 })
+                        Spacer(modifier = Modifier.size(10.dp))
                         Text(text = stringResource(Res.string.better_lyrics), style = typo().labelSmall)
                     }
                 }
@@ -1583,11 +1597,12 @@ fun NowPlayingBottomSheet(
                         viewModel.onUIEvent(
                             NowPlayingBottomSheetUIEvent.ChangeLyricsProvider(
                                 when (selected) {
-                                    0 -> DataStoreManager.SIMPMUSIC
-                                    1 -> DataStoreManager.LRCLIB
-                                    2 -> DataStoreManager.YOUTUBE
-                                    3 -> DataStoreManager.BETTER_LYRICS
-                                    else -> DataStoreManager.SIMPMUSIC
+                                    0 -> YtAtvSlyrLyricsPipeline.PROVIDER_KEY
+                                    1 -> DataStoreManager.SIMPMUSIC
+                                    2 -> DataStoreManager.LRCLIB
+                                    3 -> DataStoreManager.YOUTUBE
+                                    4 -> DataStoreManager.BETTER_LYRICS
+                                    else -> YtAtvSlyrLyricsPipeline.PROVIDER_KEY
                                 },
                             ),
                         )

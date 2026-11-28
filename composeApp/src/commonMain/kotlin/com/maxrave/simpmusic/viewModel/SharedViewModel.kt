@@ -1887,6 +1887,15 @@ class SharedViewModel(
             resetLyricsVoteState()
             val lyricsProvider = dataStoreManager.lyricsProvider.first()
             when (lyricsProvider) {
+                YtAtvSlyrLyricsPipeline.PROVIDER_KEY -> {
+                    getYtAtvSlyrLyrics(
+                        videoId,
+                        song,
+                        (artist ?: ""),
+                        duration,
+                    )
+                }
+
                 DataStoreManager.SIMPMUSIC -> {
                     getSimpMusicLyrics(
                         videoId,
@@ -1921,6 +1930,44 @@ class SharedViewModel(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun getYtAtvSlyrLyrics(
+        videoId: String,
+        song: SongEntity,
+        artist: String?,
+        duration: Int,
+    ) {
+        val ytAtvLyrics =
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                ytAtvSlyrPipeline.fetchAndCompile(
+                    videoId = videoId,
+                    title = song.title,
+                    artist = artist ?: "",
+                    durationSeconds = duration.takeIf { it > 0 },
+                )
+            }
+        if (ytAtvLyrics != null &&
+            mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId == videoId
+        ) {
+            Logger.d(tag, "Get YTM ATV -> SLYR Lyrics Success for $videoId")
+            updateLyrics(
+                videoId,
+                duration,
+                ytAtvLyrics,
+                false,
+                LyricsProvider.YTM_ATV,
+            )
+            insertLyrics(ytAtvLyrics.toLyricsEntity(videoId))
+            getAITranslationLyrics(videoId, ytAtvLyrics)
+        } else {
+            getSimpMusicLyrics(
+                videoId,
+                song,
+                (artist ?: ""),
+                duration,
+            )
         }
     }
 
