@@ -116,6 +116,10 @@ class NowPlayingBottomSheetViewModel(
                 launch {
                     dataStoreManager.lyricsProvider.collectLatest { lyricsProvider ->
                         when (lyricsProvider) {
+                            YtAtvSlyrLyricsPipeline.PROVIDER_KEY -> {
+                                _uiState.update { it.copy(mainLyricsProvider = YtAtvSlyrLyricsPipeline.PROVIDER_KEY) }
+                            }
+
                             SIMPMUSIC -> {
                                 _uiState.update { it.copy(mainLyricsProvider = SIMPMUSIC) }
                             }
@@ -369,7 +373,7 @@ class NowPlayingBottomSheetViewModel(
                 }
 
                 is NowPlayingBottomSheetUIEvent.ChangeLyricsProvider -> {
-                    if (listOf(SIMPMUSIC, YOUTUBE, LRCLIB, BETTER_LYRICS).contains(ev.lyricsProvider)) {
+                    if (listOf(YtAtvSlyrLyricsPipeline.PROVIDER_KEY, SIMPMUSIC, YOUTUBE, LRCLIB, BETTER_LYRICS).contains(ev.lyricsProvider)) {
                         dataStoreManager.setLyricsProvider(ev.lyricsProvider)
                     } else {
                         return@launch

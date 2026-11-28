@@ -161,6 +161,7 @@ import com.maxrave.simpmusic.viewModel.SettingAlertState
 import com.maxrave.simpmusic.viewModel.SettingBasicAlertState
 import com.maxrave.simpmusic.viewModel.SettingsViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.maxrave.simpmusic.viewModel.YtAtvSlyrLyricsPipeline
 import com.mikepenz.aboutlibraries.entity.Library
 import com.mikepenz.aboutlibraries.ui.compose.ChipColors
 import com.mikepenz.aboutlibraries.ui.compose.LibraryDefaults
@@ -1965,6 +1966,7 @@ fun SettingScreen(
                     title = stringResource(Res.string.main_lyrics_provider),
                     subtitle =
                         when (mainLyricsProvider) {
+                            YtAtvSlyrLyricsPipeline.PROVIDER_KEY -> YtAtvSlyrLyricsPipeline.PROVIDER_DISPLAY_NAME
                             DataStoreManager.SIMPMUSIC -> stringResource(Res.string.simpmusic_lyrics)
                             DataStoreManager.YOUTUBE -> stringResource(Res.string.youtube_transcript)
                             DataStoreManager.LRCLIB -> stringResource(Res.string.lrclib)
@@ -1979,6 +1981,8 @@ fun SettingScreen(
                                     SettingAlertState.SelectData(
                                         listSelect =
                                             listOf(
+                                                (mainLyricsProvider == YtAtvSlyrLyricsPipeline.PROVIDER_KEY) to
+                                                    YtAtvSlyrLyricsPipeline.PROVIDER_DISPLAY_NAME,
                                                 (mainLyricsProvider == DataStoreManager.SIMPMUSIC) to
                                                     runBlocking { getString(Res.string.simpmusic_lyrics) },
                                                 (mainLyricsProvider == DataStoreManager.YOUTUBE) to
@@ -1992,11 +1996,12 @@ fun SettingScreen(
                                     runBlocking { getString(Res.string.change) } to { state ->
                                         viewModel.setLyricsProvider(
                                             when (state.selectOne?.getSelectedIndex()) {
-                                                0 -> DataStoreManager.SIMPMUSIC
-                                                1 -> DataStoreManager.YOUTUBE
-                                                2 -> DataStoreManager.LRCLIB
-                                                3 -> DataStoreManager.BETTER_LYRICS
-                                                else -> DataStoreManager.SIMPMUSIC
+                                                0 -> YtAtvSlyrLyricsPipeline.PROVIDER_KEY
+                                                1 -> DataStoreManager.SIMPMUSIC
+                                                2 -> DataStoreManager.YOUTUBE
+                                                3 -> DataStoreManager.LRCLIB
+                                                4 -> DataStoreManager.BETTER_LYRICS
+                                                else -> YtAtvSlyrLyricsPipeline.PROVIDER_KEY
                                             },
                                         )
                                     },

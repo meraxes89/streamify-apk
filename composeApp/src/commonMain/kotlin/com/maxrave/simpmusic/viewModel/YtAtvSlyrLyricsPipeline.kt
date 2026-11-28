@@ -104,6 +104,8 @@ internal class YtAtvSlyrLyricsPipeline(
     }
 
     companion object {
+        const val PROVIDER_KEY = "ytm_atv"
+        const val PROVIDER_DISPLAY_NAME = "YouTube Music (SLYR)"
         private const val MIN_LINE_DURATION_MS = 500L
         private val WHITESPACE_REGEX = Regex("""\s+""")
     }
