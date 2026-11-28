@@ -292,7 +292,7 @@ open class YouTubeMusicAtvLyricsProvider(
 
         fun cleanTitle(rawTitle: String?): String {
             if (rawTitle.isNullOrBlank()) return ""
-            var title = rawTitle
+            var title: String = rawTitle
             for (delim in DELIMITERS) {
                 if (title.contains(delim)) {
                     val parts = title.split(delim)
