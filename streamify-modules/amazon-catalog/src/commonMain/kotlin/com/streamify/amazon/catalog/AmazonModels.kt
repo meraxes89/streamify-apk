@@ -34,7 +34,9 @@ data class AmazonTrack(
     val releaseYear: Int? = null,
     val label: String? = null,
     val source: String = "amazon",
-    val rawAsin: String = ""
+    val rawAsin: String = "",
+    val isrc: String? = null,
+    val isExplicit: Boolean? = null
 )
 
 @Serializable

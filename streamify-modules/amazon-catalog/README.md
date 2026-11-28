@@ -111,6 +111,10 @@ The following `AmazonCatalogApi` endpoints are implemented, tested in `commonTes
 - **Catalog Audio Badges (`getAudioBadges`)**: Implemented for `HD` / `Ultra HD` / `Dolby Atmos` / `360RA` metadata detection, intentionally omitted from UI.
 - **Music Videos Stub (`getMusicVideos`)**: Amazon-only stub returning `UNAVAILABLE`; YTM handles video search & streams.
 - **Session & Territory Probe (`probe`)**: Available for future diagnostics/telemetry; omitted from Settings UI.
+- **Hardened ASIN → `videoId` Solver (`AmazonVideoIdSolver` / `HardenedAmazonVideoIdSolver`)**: Implemented and tested inside `:streamify-amazon-catalog` behind `YtmTrackSearchPort` (`DefaultYtmTrackSearchPort`), **not wired** into `AmazonCatalogApi`, Koin DI, or `composeApp`. Includes:
+  - Pass 0 ISRC direct probe (`ISRC_ATV`) + Album-Cluster batch shortcut (`ALBUM_BATCH` when `>= 4` tracks share an album) + escalating ATV/Broad passes.
+  - Per-dimension hard floors (`titleSim >= 0.55`, `artistSim >= 0.45`), `0.06` ambiguity margin check, suffix-only qualifiers, `MUSIC_EXPLICIT_BADGE` swap penalty (`-0.18`), `YtmVideoType` (`ATV`/`OMV`/`UGC`) weighting, and hybrid relative duration guard (`clamp(sec * 0.12, 10s, 28s)`).
+  - Decoupled `SupervisorJob` single-flight coalescing, region-keyed LRU hit cache + `NotFound`-only negative cache (`ResolveOutcome`), token-bucket rate limiter, and consecutive 429/403 circuit breaker.
 
 ---
 
@@ -123,6 +127,7 @@ The following `AmazonCatalogApi` endpoints are implemented, tested in `commonTes
   - `AmazonMappersAndBadgesTest.kt`
   - `AmazonSessionAndGovernanceTest.kt`
   - `AmazonCatalogAndYtAtvTest.kt`
+  - `AmazonVideoIdSolverTest.kt` (7 tests)
 - **Unit Tests (`:composeApp` `jvmTest`)** in `composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/`:
   - `viewModel/AmazonTrackCreditsResolverTest.kt` (6 tests)
   - `data/scraper/ExternalPlaylistScraperTest.kt` (5 tests)
