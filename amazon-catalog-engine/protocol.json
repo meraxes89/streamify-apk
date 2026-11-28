@@ -46,6 +46,28 @@
     "textsearch": "/{region}/api/textsearch/{type}/v1_1/",
     "msos": "/{region}/api/msos/"
   },
+  "firefly": {
+    "endpoint": "https://gql.music.amazon.com",
+    "anonymousApiKey": "amzn1.application.5d9d979e3a5f4e8ea83bc8536b4fde0b"
+  },
+  "musicxmatch": {
+    "endpoint": "https://apic-desktop.musixmatch.com",
+    "anonymousAppId": "web-desktop-app-v1.0",
+    "tokenPath": "/ws/1.1/token.get",
+    "lyricsPath": "/ws/1.1/track.lyrics.get",
+    "authHeaders": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+      "Accept": "application/json",
+      "Cookie": "x-mxm-token-id=<token>"
+    },
+    "delivery": "anonymous guest token + plain lyrics_body",
+    "syncedSurfaces": {
+      "richsync": "track.richsync.get?subtitle_format=mxm",
+      "subtitles": "track.subtitles.get?subtitle_format=lrc",
+      "status": "auth-gated (401 on api.musixmatch.com; endpoint-not-found on apic-desktop.musixmatch.com) - not anonymously reachable as of 2026-11"
+    },
+    "liveVerified": "2026-11: token.get + track.lyrics.get reachable anonymously via apic-desktop.musixmatch.com (HTTP 200); lyrics content served via guest token"
+  },
   "delivery": {
     "dmls": {
       "path": "/{region}/api/dmls/",
