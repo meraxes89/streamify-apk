@@ -161,6 +161,7 @@ import com.maxrave.simpmusic.ui.icon.DownloadForOfflineOutlined
 import com.maxrave.simpmusic.ui.icon.Downloading
 import com.maxrave.simpmusic.ui.icon.Edit
 import com.maxrave.simpmusic.ui.icon.FavoriteBorder
+import com.maxrave.simpmusic.ui.icon.Info
 import com.maxrave.simpmusic.ui.icon.KeyboardArrowDown
 import com.maxrave.simpmusic.ui.icon.KeyboardDoubleArrowDown
 import com.maxrave.simpmusic.ui.icon.KeyboardDoubleArrowUp
@@ -186,6 +187,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.ui.theme.typo
+import androidx.compose.ui.text.style.TextOverflow
 import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetUIEvent
 import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetUIState
 import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetViewModel
@@ -3584,13 +3586,13 @@ fun TrackCreditsBottomSheet(
                     Text(
                         text = listOf(songTitle, artistLine).filter { it.isNotBlank() }.joinToString(" • "),
                         style = typo().bodySmall,
-                        color = surfaceColors.contentMuted,
+                        color = surfaceColors.subtitle,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = surfaceColors.divider, thickness = 0.5.dp)
+                HorizontalDivider(color = surfaceColors.disabled, thickness = 0.5.dp)
                 Spacer(modifier = Modifier.height(12.dp))
 
                 when {
@@ -3613,32 +3615,32 @@ fun TrackCreditsBottomSheet(
                     state.credits != null -> {
                         val credits = state.credits
                         val artistsText = credits.primaryArtists.joinToString(", ") { it.name }.ifBlank { artistLine }
-                        TrackCreditRow("Title", credits.title, surfaceColors.content, surfaceColors.contentMuted)
+                        TrackCreditRow("Title", credits.title, surfaceColors.content, surfaceColors.subtitle)
                         if (artistsText.isNotBlank()) {
-                            TrackCreditRow("Performed by", artistsText, surfaceColors.content, surfaceColors.contentMuted)
+                            TrackCreditRow("Performed by", artistsText, surfaceColors.content, surfaceColors.subtitle)
                         }
                         credits.album?.name?.takeIf { it.isNotBlank() }?.let { albumName ->
-                            TrackCreditRow("Album", albumName, surfaceColors.content, surfaceColors.contentMuted)
+                            TrackCreditRow("Album", albumName, surfaceColors.content, surfaceColors.subtitle)
                         }
                         val releaseText =
                             credits.releaseDate?.takeIf { it.isNotBlank() }
                                 ?: credits.releaseYear?.toString()
                         if (!releaseText.isNullOrBlank()) {
-                            TrackCreditRow("Release Date", releaseText, surfaceColors.content, surfaceColors.contentMuted)
+                            TrackCreditRow("Release Date", releaseText, surfaceColors.content, surfaceColors.subtitle)
                         }
                         if (credits.label.isNotBlank()) {
-                            TrackCreditRow("Label", credits.label, surfaceColors.content, surfaceColors.contentMuted)
+                            TrackCreditRow("Label", credits.label, surfaceColors.content, surfaceColors.subtitle)
                         }
                         if (credits.copyright.isNotBlank()) {
-                            TrackCreditRow("Copyright", credits.copyright, surfaceColors.content, surfaceColors.contentMuted)
+                            TrackCreditRow("Copyright", credits.copyright, surfaceColors.content, surfaceColors.subtitle)
                         }
                         if (credits.language.isNotBlank()) {
-                            TrackCreditRow("Language", credits.language, surfaceColors.content, surfaceColors.contentMuted)
+                            TrackCreditRow("Language", credits.language, surfaceColors.content, surfaceColors.subtitle)
                         }
                         if (credits.asin.isNotBlank()) {
-                            TrackCreditRow("Catalog ASIN", credits.asin, surfaceColors.content, surfaceColors.contentMuted)
+                            TrackCreditRow("Catalog ASIN", credits.asin, surfaceColors.content, surfaceColors.subtitle)
                         }
-                        TrackCreditRow("Source", credits.source, surfaceColors.content, surfaceColors.contentMuted)
+                        TrackCreditRow("Source", credits.source, surfaceColors.content, surfaceColors.subtitle)
                     }
 
                     else -> {
@@ -3652,7 +3654,7 @@ fun TrackCreditsBottomSheet(
                             Text(
                                 text = state.error ?: "No catalog credits found for this track.",
                                 style = typo().bodyMedium,
-                                color = surfaceColors.contentMuted,
+                                color = surfaceColors.subtitle,
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             TextButton(onClick = onRetry) {
