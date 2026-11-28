@@ -74,6 +74,16 @@
 #     gitleaks scanning past PR commit history (a23326b8).
 # ─────────────────────────────────────────────────────────────────────────────
 
+# ─────────────────────────────────────────────────────────────────────────────
+# ALLOWLISTED (streamify-amazon-catalog): public Amazon Music web-client app ID
+#   amzn1.application.5d9d979e3a5f4e8ea83bc8536b4fde0b
+#
+# Why this is not a secret:
+#   * It is the public anonymous Firefly GraphQL client identifier shipped by
+#     music.amazon.com to every unauthenticated browser session (visible on
+#     gql.music.amazon.com requests without login or user credentials).
+# ─────────────────────────────────────────────────────────────────────────────
+
 [extend]
 useDefault = true
 
@@ -103,6 +113,7 @@ regexes = [
     '''AIzaSyC1xlRQImGslL28Q8HqTqD_o-w-r2Q_Z4''',
     '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+''',
     '''2a0c806ddadeaaaeac86f329041b41f60596a3b4bf651be6981cf3b08190f167''',
+    '''amzn1\.application\.5d9d979e3a5f4e8ea83bc8536b4fde0b''',
 ]
 paths = [
     '''front-end/feishin/src/i18n/locales/.*\.json''',
