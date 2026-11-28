@@ -70,7 +70,7 @@ class CatalogConsumer : KoinComponent {
 | `scrapePlaylist(urlOrAsin, territory)` | Import external Amazon Music playlist | `AmazonPlaylist?` |
 | `getNext(trackOrAsin, territory)` | Autoplay queue generation | `AmazonNextResult` |
 | `getThumb(url, size)` | Resize `m.media-amazon.com` artwork URLs (`._SX{size}_.`) | `String` |
-| `getLyrics(track, artist, durationSeconds)` | Tokenless YT ATV timed lyrics (`source = "ytm-atv"`) | `AmazonLyricsResult` |
+| `getLyrics(track, artist, durationSeconds, videoId)` | Tokenless YT ATV timed lyrics (`source = "ytm-atv"`; direct `videoId` lookup with search fallback) | `AmazonLyricsResult` |
 | `searchPodcasts` / `getPodcastShow` / `getPodcastEpisode` | Podcast discovery and direct enclosure metadata | `AmazonPodcastSearchResult` / `AmazonPodcastShow` / `AmazonPodcastEpisode` |
 | `getGenreStations` / `createStation` | Curated stations & search-seeded radio queue | `List<AmazonGenreStation>` / `AmazonStation` |
 | `getAudioBadges(input)` | Detect Ultra HD, HD, Dolby Atmos, 360RA tiers | `AmazonAudioBadgesResult` |
@@ -88,11 +88,34 @@ class CatalogConsumer : KoinComponent {
 
 ---
 
-## Notes & Testing
+## Live App Integrations (`composeApp` Sidecar Wiring)
 
-- **No Audio Streams / No User Tokens**: Stream resolution and Amazon/Musixmatch/LRCLIB lyrics paths were intentionally stripped; lyrics are served via `YouTubeMusicAtvLyricsProvider` (`ANDROID_MUSIC` `7.21.50`) and catalog queries run anonymously.
+Streamify keeps YouTube Music (`core/data` & `MusicDatabase`) as the single source of truth for playback, identity (`videoId`), search, albums, artists, library, and queues. `:streamify-amazon-catalog` is wired strictly as a **stateless, read-only sidecar** across four high-ROI surfaces:
+
+| Feature | App Consumer(s) | Behavior |
+|---|---|---|
+| **1. Lazy Track Credits** | `NowPlayingBottomSheetViewModel` (`AmazonTrackCreditsResolver`), `ModalBottomSheet` (`TrackCreditsBottomSheet`) | On tap of **Track Credits**, searches Amazon, enriches missing release dates via `getAlbum`, formats credits via `getTrackCredits`, and caches per `videoId` in memory. |
+| **2. Amazon Link Import** | `ExternalPlaylistScraper` (`PlaylistSource.AMAZON_MUSIC`) → `PlaylistImportManager` | Parses `music.amazon.*` playlist (`/playlists/`) and album (`/albums/`) links via `scrapePlaylist` / `getAlbum`, scaling art via `getThumb(..., 500)`. |
+| **3. Zero-Drift 1:1 Art Upgrade** | `SharedViewModel` (`AmazonArtUpgradeResolver`) | Triggers only on non-video `i.ytimg.com` / `img.youtube.com` artwork (leaving `lh3.googleusercontent.com` untouched). Enforces title, artist, version/qualifier symmetry, `<=15s` duration drift, and `mediaId` cancellation lock before scaling via `getThumb(..., 600)`. |
+| **4. `ytm-atv` → SLYR Lyrics** | `SharedViewModel` (`YtAtvSlyrLyricsPipeline`), `SettingScreen`, `ModalBottomSheet`, `NowPlayingBottomSheetViewModel` | **YouTube Music (SLYR)** (`ytm_atv`) is the top Main Lyrics Provider option. Fetches timed LRC via direct `videoId` (with ATV search fallback), compiles via `SlyrBytecodeCompiler`, synthesizes `<mm:ss.xx>word` `RICH_SYNCED` timings off-UI, and emits atomically to `updateLyrics`. |
+
+---
+
+## Current State & Testing
+
+- **Module Status**: Feature-complete 1:1 KMP port (`android`, `jvm`, `wasmJs`, `iosArm64`, `iosSimulatorArm64`) + `composeApp` sidecar wiring complete on `feat/amazon-catalog-engine`.
+- **No Audio Streams / No User Tokens**: Stream resolution and Amazon/Musixmatch/LRCLIB lyrics paths were stripped; lyrics are served via `YouTubeMusicAtvLyricsProvider` (`ANDROID_MUSIC` `7.21.50`) and catalog queries run anonymously.
 - **WasmJS CORS**: Upstream `music.amazon.*`, `gql.music.amazon.com`, and `music.youtube.com` endpoints do not expose browser CORS headers; native targets (`android`, `jvm`, `ios`) connect directly.
-- **Unit Tests (`commonTest`)**: Covered with Ktor `MockEngine` in `src/commonTest/kotlin/com/streamify/amazon/catalog/`:
+- **Unit Tests (`:streamify-amazon-catalog` `commonTest`)** in `src/commonTest/kotlin/com/streamify/amazon/catalog/`:
   - `AmazonMappersAndBadgesTest.kt`
   - `AmazonSessionAndGovernanceTest.kt`
   - `AmazonCatalogAndYtAtvTest.kt`
+- **Unit Tests (`:composeApp` `jvmTest`)** in `composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/`:
+  - `viewModel/AmazonTrackCreditsResolverTest.kt` (6 tests)
+  - `data/scraper/ExternalPlaylistScraperTest.kt` (5 tests)
+  - `viewModel/AmazonArtUpgradeResolverTest.kt` (5 tests)
+  - `viewModel/YtAtvSlyrLyricsPipelineTest.kt` (4 tests)
+- **Verification**:
+  - Live upstream Amazon + YT ATV endpoints verified reachable anonymously via Node `fetch` probe.
+  - JS test suites (`amazon-catalog-engine/test/*.test.mjs` + `server/test/unit/ytm-timed-lyrics.test.js`) verified (`40/40` passing).
+  - Kotlin/Gradle compilation & `commonTest`/`jvmTest` runs are not executed locally on Termux (run in CI or desktop dev environment).
