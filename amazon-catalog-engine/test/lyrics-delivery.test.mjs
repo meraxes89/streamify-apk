@@ -51,15 +51,14 @@ describe('AmazonLyricsDeliveryService (tokenless synced-lyrics delivery)', () =>
     assert.equal(card.cues.length, 1);
   });
 
-  test('serves YTM ATV timed lyrics as TIMED_LYRICS when the tokenless vector answers', async () => {
-    const ytm = { getTimedLyrics: async () => '[00:00.00] I\'ve been tryna call\n[00:05.00] Yeah' };
+  test('does not invoke YouTube Music even if a ytm property is passed', async () => {
+    let ytmCalled = false;
+    const ytm = { getTimedLyrics: async () => { ytmCalled = true; return '[00:00.00] Should not run'; } };
     const service = new AmazonLyricsDeliveryService({ ytm });
 
     const card = await service.resolve({ asin: 'B084WKYYC3', title: 'Blinding Lights', artist: 'The Weeknd', durationSeconds: 200 });
-    assert.equal(card.status, LyricsDeliveryStatus.TIMED_LYRICS);
-    assert.equal(card.source, 'ytm-atv');
-    assert.equal(card.timed, true);
-    assert.equal(card.cues.length, 2);
+    assert.equal(ytmCalled, false);
+    assert.equal(card.status, LyricsDeliveryStatus.UNAVAILABLE);
   });
 
   test('returns UNAVAILABLE when no tokenless source yields lyrics', async () => {

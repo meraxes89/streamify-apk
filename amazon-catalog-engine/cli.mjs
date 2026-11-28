@@ -153,17 +153,15 @@ async function main() {
     }
 
     case 'resolve': {
-      // AMAZON-FIRST: real DMLS links (authenticated) or the real guest
-      // sample URL. --bridge opts into the explicit YouTube path.
+      // AMAZON-ONLY: real DMLS links (authenticated) or the real guest sample URL.
       const trackName = args[1];
       const artistName = args[2] || '';
       if (!trackName) {
         console.error('Error: Please provide track title.');
         process.exit(1);
       }
-      const allowBridge = args.includes('--bridge');
       console.log(`Resolving REAL Amazon audio stream for "${trackName}" by "${artistName}"...`);
-      const resolved = await client.resolveAudio({ title: trackName, artist: artistName }, { allowYoutubeBridge: allowBridge });
+      const resolved = await client.resolveAudio({ title: trackName, artist: artistName });
 
       console.log('\n=================== AMAZON STREAM RESOLUTION ===================');
       console.log(` Source        : ${resolved.source}${resolved.explicitBridge ? ' (EXPLICIT opt-in)' : ''}`);
@@ -239,21 +237,6 @@ async function main() {
       }
 
       console.log(JSON.stringify({ ...sample, track: undefined }, null, 2));
-      break;
-    }
-
-    case 'resolve-youtube': {
-      // The EXPLICIT YouTube bridge (legacy hybrid path). Opt-in only - the
-      // default `resolve` never routes here.
-      const trackName = args[1];
-      const artistName = args[2] || '';
-      if (!trackName) {
-        console.error('Error: Please provide track title.');
-        process.exit(1);
-      }
-      console.log(`Resolving via the EXPLICIT YouTube bridge (opt-in) for "${trackName}" by "${artistName}"...`);
-      const resolved = await client.resolveAudioViaYoutubeBridge({ title: trackName, artist: artistName });
-      console.log(JSON.stringify(resolved, null, 2));
       break;
     }
 

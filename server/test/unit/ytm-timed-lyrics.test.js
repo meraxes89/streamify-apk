@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { YouTubeMusicTimedLyricsProvider } from '../src/ytm-timed-lyrics.mjs';
+import { YouTubeMusicTimedLyricsProvider } from '../../src/slices/lyrics/ytm-timed-lyrics.js';
 
 const SEARCH_PARAMS = 'EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D';
 const ANDR = { clientName: 'ANDROID_MUSIC', clientVersion: '7.21.50' };

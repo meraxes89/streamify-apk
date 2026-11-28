@@ -74,7 +74,7 @@ export class AmazonStreamResolver {
    * @param {string} [options.tier='best'] - starting tier of the native ladder
    * @returns {Promise<Object>} Amazon-native stream descriptor
    */
-  async resolve(track, { allowBridge = false, credential = null, tier = 'best' } = {}) {
+  async resolve(track, { credential = null, tier = 'best' } = {}) {
     if (!track) throw new Error('Track metadata is required for resolution');
 
     const asin = track.asin || (track.id ? track.id.replace('amzn:track:', '') : null);
@@ -83,7 +83,7 @@ export class AmazonStreamResolver {
     }
 
     // -----------------------------------------------------------------
-    // AMAZON-FIRST: native ladder (full-song links or guest sample).
+    // AMAZON-ONLY: native ladder (full-song links or guest sample).
     // -----------------------------------------------------------------
     if (asin && this.nativeDelivery) {
       const native = await this._resolveNative(track, asin, { lossless: false, credential, tier });
@@ -93,29 +93,24 @@ export class AmazonStreamResolver {
       }
     }
 
-    if (allowBridge) {
-      return this.resolveViaBridge(track);
-    }
-
     throw new Error(
       'Amazon-native resolution failed' +
       (asin ? ` for ASIN ${asin}` : ' (no ASIN - resolve via the catalog client so one can be attached)') +
-      '. The engine never silently substitutes another platform\'s audio. ' +
-      'Options: (a) supply an Amazon Music credential for full-song links ' +
-      '(AMAZON_MUSIC_COOKIES env / ~/.streamify/amazon-music.cookies), ' +
-      '(b) request the explicit YouTube bridge via { allowBridge: true }.'
+      '. The engine never substitutes another platform\'s audio. ' +
+      'Supply an Amazon Music credential for full-song links ' +
+      '(AMAZON_MUSIC_COOKIES env / ~/.streamify/amazon-music.cookies).'
     );
   }
 
   /**
-   * Lossless full-song resolution, Amazon-first.
+   * Lossless full-song resolution, Amazon-only.
    *
    * Authenticated: REAL FLAC Ultra HD link graph (manifest + representations
    * + segment CDN URLs + DRM card), falling down the tier ladder when the
    * account lacks KATANA (Ultra HD). Guest: REAL sample URL + the honest
-   * AUTH_REQUIRED full-song verdict. YouTube bridge only on explicit opt-in.
+   * AUTH_REQUIRED full-song verdict.
    */
-  async resolveLossless(track, { allowBridge = false, credential = null, tier = 'best' } = {}) {
+  async resolveLossless(track, { credential = null, tier = 'best' } = {}) {
     if (!track) throw new Error('Track metadata is required for lossless resolution');
 
     const asin = track.asin || (track.id ? track.id.replace('amzn:track:', '') : null);
@@ -124,7 +119,7 @@ export class AmazonStreamResolver {
     if (cached) return cached;
 
     // -----------------------------------------------------------------
-    // AMAZON-FIRST: native ladder with the lossless tier policy attached.
+    // AMAZON-ONLY: native ladder with the lossless tier policy attached.
     // -----------------------------------------------------------------
     if (asin && this.nativeDelivery) {
       const native = await this._resolveNative(track, asin, { lossless: true, credential, tier });
@@ -135,17 +130,12 @@ export class AmazonStreamResolver {
       }
     }
 
-    if (allowBridge) {
-      return this.resolveLosslessViaBridge(track);
-    }
-
     throw new Error(
       'Amazon-native lossless resolution failed' +
       (asin ? ` for ASIN ${asin}` : '') +
       '. Full-song FLAC requires an authenticated DMLS session (cookie or bearer); ' +
       'guests still get REAL signed sample URLs via the sample vector. ' +
-      'The engine never silently substitutes another platform\'s audio. ' +
-      'Explicit YouTube bridge: { allowBridge: true }.'
+      'The engine never substitutes another platform\'s audio.'
     );
   }
 
@@ -330,239 +320,6 @@ export class AmazonStreamResolver {
           'Full-song links require an authenticated DMLS session (cookies/bearer).'
       }
     };
-  }
-
-  // -----------------------------------------------------------------
-  // EXPLICIT YouTube bridge (opt-in only; never the default path)
-  // -----------------------------------------------------------------
-
-  /**
-   * Explicit YouTube Music bridge resolution (the legacy hybrid path).
-   * Callers must opt in; resolve()/resolveLossless() never route here silently.
-   */
-  async resolveViaBridge(track) {
-    if (!track) throw new Error('Track metadata is required for bridge resolution');
-
-    const asin = track.asin || (track.id ? track.id.replace('amzn:track:', '') : null);
-    if (asin && this.cache.has(asin)) {
-      const cached = this.cache.get(asin);
-      if (cached && cached.videoId) return cached; // bridge-shaped cache entry
-    }
-
-    const title = track.title || '';
-    const artistName = Array.isArray(track.artists)
-      ? track.artists.map(a => typeof a === 'string' ? a : a.name).join(' ')
-      : (track.artist || track.artistName || '');
-
-    const query = `${title} ${artistName}`.trim();
-    if (!query) throw new Error('Track title or artist is required for bridge resolution');
-
-    const candidates = await this._searchCandidates(query);
-    const bestMatch = this._rankCandidates(candidates, track);
-
-    if (!bestMatch) {
-      throw new Error(`Failed to resolve audio stream for track: "${title}" by ${artistName}`);
-    }
-
-    const descriptor = {
-      asin: asin || null,
-      videoId: bestMatch.videoId,
-      title: bestMatch.title || title,
-      artist: bestMatch.artist || artistName,
-      durationSeconds: bestMatch.durationSeconds || track.durationSeconds || 0,
-      streamUrl: `/api/stream?id=${bestMatch.videoId}`,
-      manifestUrl: `/api/stream/${bestMatch.videoId}/manifest.mpd`,
-      matchConfidence: bestMatch.score,
-      source: 'amazon->youtube-bridge',
-      explicitBridge: true
-    };
-
-    if (asin) {
-      this.cache.set(asin, descriptor);
-    }
-
-    return descriptor;
-  }
-
-  /**
-   * Explicit lossless-target bridge resolution (the legacy hybrid path
-   * decorated with the lossless tier policy and an honest delivery card).
-   */
-  async resolveLosslessViaBridge(track) {
-    if (!track) throw new Error('Track metadata is required for lossless bridge resolution');
-
-    const asin = track.asin || (track.id ? track.id.replace('amzn:track:', '') : null);
-    const title = track.title || '';
-    const artistName = Array.isArray(track.artists)
-      ? track.artists.map((a) => (typeof a === 'string' ? a : a.name)).join(' ')
-      : (track.artist || track.artistName || '');
-    const query = `${title} ${artistName}`.trim();
-    if (!query) throw new Error('Track title or artist is required for lossless bridge resolution');
-
-    const candidates = await this._searchCandidates(query);
-    const bestMatch = this._rankCandidates(candidates, track);
-    if (!bestMatch) throw new Error(`Failed to resolve lossless audio for track: "${title}" by ${artistName}`);
-
-    const lossless = selectTopLosslessTier(track);
-    const descriptor = {
-      asin: asin || null,
-      videoId: bestMatch.videoId,
-      title: bestMatch.title || title,
-      artist: bestMatch.artist || artistName,
-      durationSeconds: bestMatch.durationSeconds || track.durationSeconds || 0,
-      streamUrl: `/api/stream?id=${bestMatch.videoId}`,
-      manifestUrl: `/api/stream/${bestMatch.videoId}/manifest.mpd`,
-      matchConfidence: Math.min(100, bestMatch.score),
-      explicitBridge: true,
-      // Target tier policy (Amazon-side rendition the pipeline aims for).
-      audioTier: lossless.tier,
-      tier: lossless.tier,
-      isLossless: true,
-      isHiRes: lossless.isHiRes,
-      isSpatial: lossless.isSpatial,
-      specLabel: lossless.specLabel,
-      codec: lossless.codec,
-      bitrate: lossless.bitrate,
-      source: 'amazon-lossless-fullsong',
-      ok: true,
-      delivery: {
-        pipeline: 'relay-bridge',
-        bitPerfect: false,
-        note: 'Explicit YouTube bridge: delivered bytes are sniffed at acquisition and ' +
-          'labeled with their TRUE codec - the engine never decorates them as FLAC.'
-      },
-    };
-
-    if (asin) this.cache.set(`lossless:${asin}`, descriptor);
-    return descriptor;
-  }
-
-  // -----------------------------------------------------------------
-  // Bridge internals (YouTube candidate search + ranking)
-  // -----------------------------------------------------------------
-
-  async _searchCandidates(query) {
-    const payload = {
-      context: {
-        client: {
-          clientName: 'WEB_REMIX',
-          clientVersion: '1.20240401.01.00',
-          hl: 'en',
-          gl: 'US'
-        }
-      },
-      query
-    };
-
-    const res = await fetch('https://music.youtube.com/youtubei/v1/search?prettyPrint=false', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': USER_AGENT
-      },
-      body: JSON.stringify(payload)
-    });
-
-    if (!res.ok) {
-      throw new Error(`Upstream resolver query failed with status ${res.status}`);
-    }
-
-    const data = await res.json();
-    return this._extractCandidates(data);
-  }
-
-  _extractCandidates(data) {
-    const candidates = [];
-    const sections = data.contents?.tabbedSearchResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents || [];
-
-    for (const s of sections) {
-      // 1. Top hit card
-      if (s.musicCardShelfRenderer) {
-        const c = s.musicCardShelfRenderer;
-        const videoId = c.onTap?.watchEndpoint?.videoId || c.buttons?.[0]?.buttonRenderer?.command?.watchEndpoint?.videoId;
-        const title = c.title?.runs?.map(r => r.text).join('') || '';
-        const artist = c.subtitle?.runs?.map(r => r.text).join('') || '';
-        if (videoId) candidates.push({ videoId, title, artist, durationSeconds: 0 });
-      }
-
-      // 2. Item sections & shelves
-      const items = s.musicShelfRenderer?.contents || s.itemSectionRenderer?.contents || [];
-      for (const item of items) {
-        const r = item.musicResponsiveListItemRenderer || item;
-        const videoId = r.playlistItemData?.videoId ||
-          r.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId ||
-          r.navigationEndpoint?.watchEndpoint?.videoId ||
-          r.doubleTapCommand?.watchEndpoint?.videoId;
-
-        if (!videoId) continue;
-
-        const runs = r.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
-        const title = runs.map(x => x.text).join('');
-        const subRuns = r.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
-        const artist = subRuns.map(x => x.text).join('');
-
-        candidates.push({ videoId, title, artist, durationSeconds: 0 });
-      }
-    }
-
-    // 3. Fallback regex extraction if empty
-    if (candidates.length === 0) {
-      const str = JSON.stringify(data);
-      const matches = str.matchAll(/"videoId":"([a-zA-Z0-9_\-]{11})"/g);
-      for (const m of matches) {
-        candidates.push({ videoId: m[1], title: '', artist: '', durationSeconds: 0 });
-      }
-    }
-
-    return candidates;
-  }
-
-  _rankCandidates(candidates, original) {
-    if (!candidates || candidates.length === 0) return null;
-
-    const targetTitle = (original.title || '').toLowerCase();
-    const targetDuration = original.durationSeconds || 0;
-
-    let best = null;
-    let maxScore = -1000;
-
-    for (const c of candidates) {
-      let score = 100;
-      const cTitle = (c.title || '').toLowerCase();
-
-      // Duration tolerance scoring
-      if (targetDuration > 0 && c.durationSeconds > 0) {
-        const delta = Math.abs(c.durationSeconds - targetDuration);
-        if (delta <= 2) score += 50;
-        else if (delta <= 5) score += 30;
-        else if (delta <= 10) score += 10;
-        else score -= delta * 5;
-      }
-
-      // Title exact or partial match
-      if (cTitle && targetTitle) {
-        if (cTitle === targetTitle) {
-          score += 40;
-        } else if (cTitle.includes(targetTitle)) {
-          score += 20;
-        }
-      }
-
-      // Penalize unwanted modifiers unless present in original
-      const modifiers = ['live', 'cover', 'remix', 'karaoke', 'sped up', 'slowed', 'instrumental'];
-      for (const mod of modifiers) {
-        if (cTitle.includes(mod) && !targetTitle.includes(mod)) {
-          score -= 40;
-        }
-      }
-
-      if (score > maxScore) {
-        maxScore = score;
-        best = { ...c, score };
-      }
-    }
-
-    return best || candidates[0];
   }
 
   /**

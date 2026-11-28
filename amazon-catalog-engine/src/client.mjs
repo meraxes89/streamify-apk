@@ -23,7 +23,6 @@ import { LosslessFullSongService } from './lossless-fullsong.mjs';
 import { HttpAudioSource } from './audio-source.mjs';
 import { AmazonFireflyClient, extractEntityId } from './firefly.mjs';
 import { MusicXMagicClient } from './musicxmatch.mjs';
-import { YouTubeMusicTimedLyricsProvider } from './ytm-timed-lyrics.mjs';
 import { AmazonLyricsDeliveryService } from './lyrics-delivery.mjs';
 import {
   mapAmazonTrack,
@@ -73,12 +72,10 @@ export class AmazonCatalogClient {
     this.videos = videoService || new AmazonVideoService({ resolver: this.resolver });
     this.firefly = fireflyClient || new AmazonFireflyClient({ sessionManager: this.session });
     this.musicXMatch = musicXMatchClient || new MusicXMagicClient();
-    this.ytm = new YouTubeMusicTimedLyricsProvider();
     this.lyrics.setMusicXMatch?.(this.musicXMatch);
     this.lyricsDelivery = lyricsDelivery || new AmazonLyricsDeliveryService({
       firefly: this.firefly,
       musicXMagic: this.musicXMatch,
-      ytm: this.ytm
     });
 
     // Native DMLS delivery: capability probe + the REAL stream-link solver
@@ -441,12 +438,11 @@ export class AmazonCatalogClient {
   // -------------------------------------------------------------
   // API 9: Amazon-Native Audio Stream Resolver (/api/stream?id=... parity)
   // -------------------------------------------------------------
-  // AMAZON-FIRST POLICY (2026-11): resolution returns Amazon-native
-  // artifacts ONLY - authenticated DMLS full-song link graph, or the REAL
-  // guest sample URL (signed CloudFront MP3) with the honest AUTH_REQUIRED
-  // full-song verdict. The legacy YouTube bridge runs EXCLUSIVELY on the
-  // explicit allowYoutubeBridge opt-in - never as a silent fallback.
-  async resolveAudio(trackOrAsin, { allowYoutubeBridge = false, territory = 'US' } = {}) {
+  // AMAZON-ONLY POLICY: resolution returns Amazon-native artifacts ONLY -
+  // authenticated DMLS full-song link graph, or the REAL guest sample URL
+  // (signed CloudFront MP3) with the honest AUTH_REQUIRED full-song verdict.
+  // Never touches YouTube servers.
+  async resolveAudio(trackOrAsin, { territory = 'US', credential = null, tier = 'best' } = {}) {
     let track = typeof trackOrAsin === 'string'
       ? {
           asin: trackOrAsin.replace('amzn:track:', ''),
@@ -456,27 +452,16 @@ export class AmazonCatalogClient {
       : { ...trackOrAsin, territory: trackOrAsin.territory || territory };
 
     track = await this._acquireAsin(track, { territory });
-    return this.resolver.resolve(track, { allowBridge: allowYoutubeBridge });
-  }
-
-  // -------------------------------------------------------------
-  // API 9-legacy: EXPLICIT YouTube bridge (opt-in only)
-  // -------------------------------------------------------------
-  async resolveAudioViaYoutubeBridge(trackOrAsin, { territory = 'US' } = {}) {
-    const track = typeof trackOrAsin === 'string'
-      ? { asin: trackOrAsin.replace('amzn:track:', ''), title: trackOrAsin, territory }
-      : { ...trackOrAsin, territory: trackOrAsin.territory || territory };
-    return this.resolver.resolveViaBridge(track);
+    return this.resolver.resolve(track, { credential, tier });
   }
 
   // -------------------------------------------------------------
   // API 9b: Lossless Full-Song Stream Resolver (top-tier FLAC)
   // -------------------------------------------------------------
-  // Amazon-first: authenticated sessions solve the REAL link graph down the
+  // Amazon-only: authenticated sessions solve the REAL link graph down the
   // tier ladder (Ultra HD FLAC -> HD FLAC -> V2 lossy manifest); guests get
   // the REAL sample URL + the honest AUTH_REQUIRED full-song verdict.
-  // YouTube bridge only via allowYoutubeBridge.
-  async resolveLosslessAudio(trackOrAsin, { territory = 'US', credential = null, tier = 'best', allowYoutubeBridge = false } = {}) {
+  async resolveLosslessAudio(trackOrAsin, { territory = 'US', credential = null, tier = 'best' } = {}) {
     let track = typeof trackOrAsin === 'string'
       ? { asin: trackOrAsin.replace('amzn:track:', ''), territory }
       : { ...trackOrAsin, territory: trackOrAsin.territory || territory };
@@ -485,7 +470,6 @@ export class AmazonCatalogClient {
     const cred = credential || this.credential || null;
 
     const resolved = await this.resolver.resolveLossless(track, {
-      allowBridge: allowYoutubeBridge,
       credential: cred,
       tier
     });
