@@ -62,24 +62,6 @@ export class LyricsService {
       }
     }
 
-    // 2. Amazon-only delivery lane (Firefly -> MusicXMagic -> LRCLIB).
-    const delivery = this.catalogClient?.lyricsDelivery;
-    if (delivery?.resolve) {
-      try {
-        const card = await delivery.resolve({
-          title: track,
-          artist,
-          durationSeconds: parseInt(duration, 10) || null,
-        });
-        const mapped = this.#mapDeliveryCard(card);
-        if (mapped && !mapped.error) {
-          return mapped;
-        }
-      } catch (_) {
-        // fall through to the plain LRCLIB client
-      }
-    }
-
     const data = await this.client.fetchLyrics({ track, artist, duration });
     const mapped = this.#mapLyrics(data);
     return mapped;

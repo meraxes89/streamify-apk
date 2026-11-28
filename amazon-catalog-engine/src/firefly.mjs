@@ -54,32 +54,6 @@ const ARTIST_QUERY = `
   }
 `;
 
-const TRACK_LYRICS_QUERY = `
-  query getTrackLyrics($id: String!) {
-    track(id: $id) {
-      id
-      title
-      lyrics {
-        id
-        lines {
-          text
-          startTimeMillis
-          endTimeMillis
-        }
-        copyrights
-        writerNames
-      }
-    }
-  }
-`;
-
-function formatLrcTimestamp(ms) {
-  const totalSec = Math.max(0, ms) / 1000;
-  const min = String(Math.floor(totalSec / 60)).padStart(2, '0');
-  const sec = (totalSec % 60).toFixed(2).padStart(5, '0');
-  return `[${min}:${sec}]`;
-}
-
 function pickBestImage(images) {
   if (!Array.isArray(images) || images.length === 0) return '';
   const sorted = [...images].sort((a, b) => {
@@ -227,41 +201,5 @@ export class AmazonFireflyClient {
       name: art.name,
       artOriginal: pickBestImage(art.images)
     });
-  }
-
-  async getTrackLyrics(urlOrAsin, { territory = 'US' } = {}) {
-    const id = extractEntityId(urlOrAsin);
-    if (!id) return null;
-
-    const data = await this.query(TRACK_LYRICS_QUERY, { id }, { territory });
-    const tr = data?.track;
-    const lines = tr?.lyrics?.lines;
-    if (!Array.isArray(lines) || lines.length === 0) return null;
-
-    const cues = lines
-      .filter(l => l && typeof l.text === 'string' && l.text.trim())
-      .map(l => ({
-        startMs: Number(l.startTimeMillis) || 0,
-        endMs: l.endTimeMillis != null ? Number(l.endTimeMillis) : null,
-        text: l.text.trim()
-      }))
-      .sort((a, b) => a.startMs - b.startMs);
-
-    if (cues.length === 0) return null;
-
-    const syncedLyrics = cues.map(c => `${formatLrcTimestamp(c.startMs)} ${c.text}`).join('\n');
-    const plainLyrics = cues.map(c => c.text).join('\n');
-
-    return {
-      asin: tr.id,
-      track: tr.title || '',
-      syncedLyrics,
-      plainLyrics,
-      instrumental: false,
-      cues,
-      copyrights: tr.lyrics.copyrights || [],
-      writerNames: tr.lyrics.writerNames || [],
-      source: 'amazon:firefly'
-    };
   }
 }

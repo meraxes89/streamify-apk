@@ -179,47 +179,4 @@ describe('Firefly GraphQL, InstantSearch & Tenzing Podcast Search', () => {
       globalThis.fetch = origFetch;
     }
   });
-
-  test('AmazonFireflyClient.getTrackLyrics maps Amazon synced lyrics to LRC + cues', async () => {
-    const client = new AmazonCatalogClient();
-    client.session.getSession = async () => ({
-      host: 'https://music.amazon.com',
-      deviceId: 'd1',
-      deviceType: 't1',
-      sessionId: 's1',
-      musicTerritory: 'US',
-      csrf: { token: 'c' }
-    });
-
-    const origFetch = globalThis.fetch;
-    try {
-      globalThis.fetch = async () => new Response(JSON.stringify({
-        data: {
-          track: {
-            id: 'B08HWGZWQP',
-            title: 'Blinding Lights',
-            lyrics: {
-              id: 'B08HWGZWQP',
-              lines: [
-                { text: 'Yeah', startTimeMillis: 13809, endTimeMillis: 14009 },
-                { text: "I've been tryna call", startTimeMillis: 27278, endTimeMillis: 28496 }
-              ],
-              copyrights: ['Universal Music Corp.'],
-              writerNames: ['Abel Tesfaye']
-            }
-          }
-        }
-      }), { status: 200 });
-
-      const res = await client.getLyrics('B08HWGZWQP');
-      assert.equal(res.source, 'amazon:firefly');
-      assert.equal(res.cues.length, 2);
-      assert.equal(res.cues[0].startMs, 13809);
-      assert.equal(res.cues[0].text, 'Yeah');
-      assert.ok(res.syncedLyrics.includes('[00:13.81] Yeah'));
-      assert.deepEqual(res.writerNames, ['Abel Tesfaye']);
-    } finally {
-      globalThis.fetch = origFetch;
-    }
-  });
 });

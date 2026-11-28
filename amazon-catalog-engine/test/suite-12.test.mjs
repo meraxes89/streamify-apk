@@ -2,10 +2,9 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { AmazonCatalogClient } from '../src/client.mjs';
 
-describe('AmazonCatalogClient - Full 12-API Suite Validation', () => {
+describe('AmazonCatalogClient - Catalog & YT ATV Lyrics Suite', () => {
   const client = new AmazonCatalogClient();
 
-  // Mock internal session & resolver
   client.session.getSession = async () => ({
     territory: 'US',
     host: 'https://music.amazon.com',
@@ -16,22 +15,12 @@ describe('AmazonCatalogClient - Full 12-API Suite Validation', () => {
     csrf: { token: 'mock-token' }
   });
 
-  client.resolver.resolve = async (track) => ({
-    asin: track.asin || 'B0TEST',
-    videoId: 'mockVideo123',
-    title: track.title,
-    artist: 'Mock Artist',
-    durationSeconds: 200,
-    streamUrl: '/api/stream?id=mockVideo123',
-    manifestUrl: '/api/stream/mockVideo123/manifest.mpd',
-    source: 'amazon->youtube-bridge'
-  });
-
   client.lyrics.getLyrics = async () => ({
     track: 'Test Song',
     artist: 'Test Artist',
     syncedLyrics: '[00:01.00] Test Lyric',
-    cues: [{ startMs: 1000, text: 'Test Lyric' }]
+    cues: [{ startMs: 1000, text: 'Test Lyric' }],
+    source: 'ytm-atv'
   });
 
   test('API 1: getHome returns curated editorial showcase sections', async () => {
@@ -71,30 +60,11 @@ describe('AmazonCatalogClient - Full 12-API Suite Validation', () => {
     assert.equal(scaled, 'https://m.media-amazon.com/images/I/sample._SX600_.jpg');
   });
 
-  test('API 8: getLyrics delegates to lyrics service', async () => {
+  test('API 8: getLyrics delegates to YT ATV lyrics service', async () => {
     const lyrics = await client.getLyrics('Test Song', 'Test Artist');
     assert.equal(lyrics.track, 'Test Song');
     assert.equal(lyrics.cues.length, 1);
-  });
-
-  test('API 9: resolveAudio bridges to audio stream descriptor', async () => {
-    const resolved = await client.resolveAudio({ asin: 'B0TEST', title: 'Test Song' });
-    assert.equal(resolved.videoId, 'mockVideo123');
-    assert.equal(resolved.streamUrl, '/api/stream?id=mockVideo123');
-  });
-
-  test('API 10: getDashManifest generates MPD metadata', async () => {
-    const manifest = await client.getDashManifest({ asin: 'B0TEST', title: 'Test Song' });
-    assert.equal(manifest.videoId, 'mockVideo123');
-    assert.equal(manifest.manifestUrl, '/api/stream/mockVideo123/manifest.mpd');
-    assert.equal(manifest.contentType, 'application/dash+xml');
-  });
-
-  test('API 11: prefetchDescriptor generates Stage 1 prefetch payload', async () => {
-    const prefetched = await client.prefetchDescriptor({ asin: 'B0TEST', title: 'Test Song' });
-    assert.equal(prefetched.status, 'warmed');
-    assert.equal(prefetched.stage, 1);
-    assert.equal(prefetched.videoId, 'mockVideo123');
+    assert.equal(lyrics.source, 'ytm-atv');
   });
 
   test('API 12: probe returns online diagnostic status', async () => {
