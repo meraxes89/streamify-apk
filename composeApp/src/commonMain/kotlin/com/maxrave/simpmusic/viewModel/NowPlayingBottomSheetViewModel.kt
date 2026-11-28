@@ -31,7 +31,6 @@ import com.maxrave.logger.LogLevel
 import com.maxrave.simpmusic.expect.shareUrl
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import com.streamify.amazon.catalog.AmazonCatalogApi
-import com.streamify.amazon.catalog.AmazonCreditsInput
 import com.streamify.amazon.catalog.AmazonTrackCredits
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -67,7 +66,7 @@ class NowPlayingBottomSheetViewModel(
     private val songRepository: SongRepository,
     private val amazonCatalog: AmazonCatalogApi,
 ) : BaseViewModel() {
-    private val creditsCache = mutableMapOf<String, AmazonTrackCredits>()
+    private val trackCreditsResolver = AmazonTrackCreditsResolver(amazonCatalog)
     private val downloadUtils: DownloadHandler by inject()
     private val _uiState: MutableStateFlow<NowPlayingBottomSheetUIState> =
         MutableStateFlow(
@@ -224,7 +223,7 @@ class NowPlayingBottomSheetViewModel(
                                             },
                                     ),
                                 trackCredits =
-                                    creditsCache[song.videoId]?.let { cached ->
+                                    trackCreditsResolver.getCached(song.videoId)?.let { cached ->
                                         NowPlayingBottomSheetUIState.TrackCreditsUiState(
                                             credits = cached,
                                             loadedForVideoId = song.videoId,
@@ -445,7 +444,7 @@ class NowPlayingBottomSheetViewModel(
         val videoId = song.videoId
         if (videoId.isBlank() || song.title.isBlank()) return
 
-        creditsCache[videoId]?.let { cached ->
+        trackCreditsResolver.getCached(videoId)?.let { cached ->
             _uiState.update {
                 it.copy(
                     trackCredits =
@@ -469,71 +468,25 @@ class NowPlayingBottomSheetViewModel(
         }
 
         val primaryArtist = song.listArtists.firstOrNull()?.name.orEmpty()
-        val query = listOf(song.title, primaryArtist).filter { it.isNotBlank() }.joinToString(" ")
-
-        val result =
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val searchRes = amazonCatalog.search(query = query, limit = 3)
-                    val matchedTrack =
-                        searchRes.tracks.firstOrNull {
-                            it.title.equals(song.title, ignoreCase = true)
-                        } ?: searchRes.tracks.firstOrNull()
-
-                    val albumId = matchedTrack?.album?.id?.takeIf { it.isNotBlank() }
-                    val albumDetails =
-                        if (matchedTrack != null && albumId != null && matchedTrack.releaseDate == null) {
-                            runCatching { amazonCatalog.getAlbum(albumId) }.getOrNull()
-                        } else {
-                            null
-                        }
-
-                    val input =
-                        if (matchedTrack != null) {
-                            AmazonCreditsInput(
-                                asin = matchedTrack.rawAsin,
-                                id = matchedTrack.id,
-                                title = matchedTrack.title.ifBlank { song.title },
-                                artists = matchedTrack.artists,
-                                artist = primaryArtist.ifBlank { null },
-                                album = matchedTrack.album,
-                                albumName = albumDetails?.title ?: song.album?.name,
-                                label = matchedTrack.label,
-                                releaseDate = matchedTrack.releaseDate ?: albumDetails?.releaseDate,
-                                releaseYear = matchedTrack.releaseYear ?: albumDetails?.releaseYear,
-                            )
-                        } else {
-                            null
-                        }
-                    input?.let { amazonCatalog.getTrackCredits(it) }
-                }
-            }
-
-        val credits = result.getOrNull()
-        if (credits != null) {
-            creditsCache[videoId] = credits
-            _uiState.update {
-                it.copy(
-                    trackCredits =
-                        NowPlayingBottomSheetUIState.TrackCreditsUiState(
-                            credits = credits,
-                            loadedForVideoId = videoId,
-                        ),
+        val resolution =
+            withContext(Dispatchers.IO) {
+                trackCreditsResolver.resolve(
+                    videoId = videoId,
+                    title = song.title,
+                    primaryArtist = primaryArtist,
+                    fallbackAlbumName = song.album?.name,
                 )
             }
-        } else {
-            val errorMsg =
-                result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
-                    ?: "No catalog credits found for this track."
-            _uiState.update {
-                it.copy(
-                    trackCredits =
-                        NowPlayingBottomSheetUIState.TrackCreditsUiState(
-                            error = errorMsg,
-                            loadedForVideoId = videoId,
-                        ),
-                )
-            }
+
+        _uiState.update {
+            it.copy(
+                trackCredits =
+                    NowPlayingBottomSheetUIState.TrackCreditsUiState(
+                        credits = resolution.credits,
+                        error = resolution.error,
+                        loadedForVideoId = videoId,
+                    ),
+            )
         }
     }
 }
