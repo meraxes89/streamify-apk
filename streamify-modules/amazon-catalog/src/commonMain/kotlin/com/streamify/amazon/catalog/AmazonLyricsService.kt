@@ -16,22 +16,39 @@ class AmazonLyricsService(
     suspend fun getLyrics(
         track: String,
         artist: String = "",
-        durationSeconds: Int? = null
+        durationSeconds: Int? = null,
+        videoId: String? = null
     ): AmazonLyricsResult {
         if (track.isBlank()) {
             throw IllegalArgumentException("Track title is required for lyrics lookup")
         }
 
-        val cacheKey = "${track.lowercase()}:${artist.lowercase()}"
+        val cacheKey = if (!videoId.isNullOrBlank()) {
+            "vid:$videoId"
+        } else {
+            "${track.lowercase()}:${artist.lowercase()}"
+        }
         cacheMutex.withLock {
             cache[cacheKey]?.let { return it }
         }
 
-        val syncedLyrics = ytmProvider.getTimedLyrics(
-            title = track,
-            artist = artist,
-            durationSeconds = durationSeconds
-        )
+        val syncedLyrics =
+            ytmProvider.getTimedLyrics(
+                title = track,
+                artist = artist,
+                videoId = videoId,
+                durationSeconds = durationSeconds
+            ) ?: if (!videoId.isNullOrBlank()) {
+                // If the specific videoId lacks an MPLYt_* tab, fall back to ATV search.
+                ytmProvider.getTimedLyrics(
+                    title = track,
+                    artist = artist,
+                    videoId = null,
+                    durationSeconds = durationSeconds
+                )
+            } else {
+                null
+            }
 
         val cues = if (!syncedLyrics.isNullOrBlank()) parseLrc(syncedLyrics) else emptyList()
         val plainLyrics = if (cues.isNotEmpty()) cues.joinToString("\n") { it.text } else null
