@@ -226,14 +226,7 @@ actual object StreamifyAuthManager {
     }
 
     actual fun signInAsDefaultUser(context: Any?): Result<UserProfile> {
-        val ctx = context as? Context
-        if (ctx != null) {
-            PlatformTokenStore.init(ctx)
-        }
-        val profile = SupabaseConfig.DEFAULT_USER
-        SupabaseClient.setSession(SupabaseConfig.ANON_KEY, profile)
-        _authState.value = AuthState.Authenticated(profile)
-        return Result.success(profile)
+        return Result.failure(SecurityException("Default user sign-in is disabled; authenticate with OAuth or signInAsGuest"))
     }
 
     actual fun signInAsGuest(context: Any?): Result<UserProfile> {

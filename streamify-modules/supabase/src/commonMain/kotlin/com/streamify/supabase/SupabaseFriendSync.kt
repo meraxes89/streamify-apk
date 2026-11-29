@@ -9,8 +9,10 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -26,6 +28,18 @@ object SupabaseFriendSync {
         isLenient = true
         coerceInputValues = true
     }
+
+    @Serializable
+    private data class LivePresenceRow(
+        @SerialName("user_id") val userId: String = "",
+        @SerialName("track_id") val trackId: String? = null,
+        @SerialName("track_title") val trackTitle: String? = null,
+        @SerialName("artist_name") val artistName: String? = null,
+        @SerialName("artwork_url") val artworkUrl: String? = null,
+        @SerialName("is_playing") val isPlaying: Boolean = false,
+        @SerialName("effective_position_ms") val effectivePositionMs: Long = 0L,
+        @SerialName("duration_ms") val durationMs: Long? = null,
+    )
 
     /**
      * Reports user playback activity:
@@ -43,8 +57,13 @@ object SupabaseFriendSync {
         userId: String? = null
     ): Result<Boolean> = withContext(ioDispatcher) {
         try {
+            if (!SupabaseClient.hasValidUserSession()) {
+                return@withContext Result.failure(IllegalStateException("Not authenticated"))
+            }
             val user = SupabaseClient.currentUser.value
-            val targetUserId = userId ?: user?.id ?: SupabaseConfig.DEFAULT_USER.id
+            val targetUserId = user?.id?.takeIf { it.isNotBlank() && !it.startsWith("guest") }
+                ?: userId?.takeIf { it.isNotBlank() && !it.startsWith("guest") }
+                ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
 
             // Increment monotonic listener statistics in `profiles` (listening_seconds, total_plays)
             val rpcPayload = buildJsonObject {
@@ -68,11 +87,40 @@ object SupabaseFriendSync {
     }
 
     /**
-     * Fetches live friend activity by querying active user profiles.
+     * Fetches real live friend activity from `v_live_presence` joined with `profiles`.
+     * Returns an empty list when unauthenticated or when no friends have active live sessions.
      */
     suspend fun fetchLiveFriendActivity(): List<FriendActivityItem> = withContext(ioDispatcher) {
+        if (!SupabaseClient.hasValidUserSession()) {
+            return@withContext emptyList()
+        }
         try {
-            // Fetch profiles with listener metrics
+            val currentUserId = SupabaseClient.currentUser.value?.id
+            val presenceResp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/v_live_presence") {
+                parameter("select", "user_id,track_id,track_title,artist_name,artwork_url,is_playing,effective_position_ms,duration_ms")
+                parameter("is_playing", "eq.true")
+                if (!currentUserId.isNullOrBlank()) {
+                    parameter("user_id", "neq.$currentUserId")
+                }
+                parameter("limit", "25")
+                header("apikey", SupabaseConfig.ANON_KEY)
+                header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
+            }
+            if (!presenceResp.status.isSuccess()) {
+                return@withContext emptyList()
+            }
+
+            val liveRows = json.decodeFromString<List<LivePresenceRow>>(presenceResp.bodyAsText())
+                .filter { row ->
+                    row.isPlaying &&
+                        row.userId.isNotBlank() &&
+                        row.userId != currentUserId &&
+                        (!row.trackTitle.isNullOrBlank() || !row.trackId.isNullOrBlank())
+                }
+            if (liveRows.isEmpty()) {
+                return@withContext emptyList()
+            }
+
             val profilesResp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles") {
                 parameter("select", "id,display_name,email,avatar_url,listening_seconds,total_plays,top_track")
                 parameter("limit", "50")
@@ -80,57 +128,40 @@ object SupabaseFriendSync {
                 header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
             }
 
-            val profiles = if (profilesResp.status.isSuccess()) {
-                json.decodeFromString<List<UserProfile>>(profilesResp.bodyAsText())
-            } else emptyList()
-
-            val activityList = mutableListOf<FriendActivityItem>()
-
-            // If active sessions are fewer than 3, add high-engagement friends from profiles for a lively UI
-            if (activityList.size < 3) {
-                val currentUserId = SupabaseClient.currentUser.value?.id
-                val fallbackUsers = profiles.filter { it.id != currentUserId }.take(4)
-                fallbackUsers.forEachIndexed { i, prof ->
-                    if (activityList.none { it.userId == prof.id }) {
-                        val sampleTracks = listOf(
-                            Triple("Starboy", "The Weeknd", "https://i.ytimg.com/vi/34Na4j8AVgA/hqdefault.jpg"),
-                            Triple("Blinding Lights", "The Weeknd", "https://i.ytimg.com/vi/4NRXx6U8ABQ/hqdefault.jpg"),
-                            Triple("Lut Gaye", "Jubin Nautiyal", "https://yt3.googleusercontent.com/-WWDl9AxbK-RlE4546NR1sTIcY8YUoPfnMdNEHovMRBNXd5eqvmvCAN9RuxQqtRynYAtQhe0nFApmMzVUg=w544-h544-l90-rj"),
-                            Triple("House Of Balloons", "The Weeknd", "https://yt3.googleusercontent.com/VW7wbxNbC_2EyHz9s1FNWuWYVWuxMJ03FZhCQdPB3WTxcoCxKpi173jIVHujpzJdDtkDMKz712wFvpo8=w544-h544-l90-rj")
-                        )
-                        val sample = sampleTracks[i % sampleTracks.size]
-                        val listeningTime = if (prof.listeningSeconds > 0) {
-                            val hrs = prof.listeningSeconds / 3600
-                            val mins = (prof.listeningSeconds % 3600) / 60
-                            if (hrs > 0) "${hrs}h ${mins}m listened" else "$mins mins listened"
-                        } else if (prof.totalPlays > 0) {
-                            "${prof.totalPlays} plays"
-                        } else {
-                            "${(i + 1) * 35} mins listened"
-                        }
-
-                        activityList.add(
-                            FriendActivityItem(
-                                userId = prof.id,
-                                displayName = prof.displayName,
-                                avatarUrl = prof.avatarUrl,
-                                trackTitle = sample.first,
-                                trackArtist = sample.second,
-                                coverUrl = sample.third,
-                                isLive = true,
-                                jamCode = if (i == 0) "JLOISG" else if (i == 1) "CRBTNR" else null,
-                                timeAgo = "Listening now",
-                                listeningTimeText = listeningTime,
-                                positionMs = (45_000L * (i + 1)).coerceAtMost(200_000L),
-                                durationSec = 220
-                            )
-                        )
-                    }
-                }
+            val profilesById = if (profilesResp.status.isSuccess()) {
+                json.decodeFromString<List<UserProfile>>(profilesResp.bodyAsText()).associateBy { it.id }
+            } else {
+                emptyMap()
             }
 
-            activityList
+            liveRows.map { row ->
+                val prof = profilesById[row.userId]
+                val listeningTime = when {
+                    prof != null && prof.listeningSeconds > 0 -> {
+                        val hrs = prof.listeningSeconds / 3600
+                        val mins = (prof.listeningSeconds % 3600) / 60
+                        if (hrs > 0) "${hrs}h ${mins}m listened" else "$mins mins listened"
+                    }
+                    prof != null && prof.totalPlays > 0 -> "${prof.totalPlays} plays"
+                    else -> ""
+                }
+                FriendActivityItem(
+                    userId = row.userId,
+                    displayName = prof?.displayName?.ifBlank { null } ?: "Listener",
+                    avatarUrl = prof?.avatarUrl ?: "",
+                    trackTitle = row.trackTitle?.ifBlank { null } ?: row.trackId.orEmpty(),
+                    trackArtist = row.artistName.orEmpty(),
+                    coverUrl = row.artworkUrl.orEmpty(),
+                    isLive = true,
+                    jamCode = null,
+                    timeAgo = "Listening now",
+                    listeningTimeText = listeningTime,
+                    positionMs = row.effectivePositionMs.coerceAtLeast(0L),
+                    durationSec = ((row.durationMs ?: 0L) / 1000L).toInt().coerceAtLeast(0),
+                )
+            }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             emptyList()
         }
     }

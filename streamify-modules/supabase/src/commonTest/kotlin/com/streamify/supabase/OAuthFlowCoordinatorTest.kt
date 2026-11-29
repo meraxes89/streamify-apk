@@ -6,7 +6,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 
 class OAuthFlowCoordinatorTest {
     @Test
-    fun callbackCompletesEvenWhenCallerScopeCancels() = runBlocking {
+    fun callbackCompletesEvenWhenCallerScopeCancels() = runTest {
         val appScope = CoroutineScope(SupervisorJob())
         val uiScope = CoroutineScope(SupervisorJob())
         val coordinator = OAuthFlowCoordinator(scope = appScope)
@@ -29,7 +29,7 @@ class OAuthFlowCoordinatorTest {
             job =
                 coordinator.submitCallback {
                     gate.await()
-                    Result.success(UserProfile(id = "u1", email = "u1@example.com", name = "User"))
+                    Result.success(UserProfile(id = "u1", email = "u1@example.com", displayName = "User"))
                 }
         }.join()
 
@@ -44,7 +44,7 @@ class OAuthFlowCoordinatorTest {
     }
 
     @Test
-    fun failedCallbackResetsAuthenticatingAndSurfacesError() = runBlocking {
+    fun failedCallbackResetsAuthenticatingAndSurfacesError() = runTest {
         val appScope = CoroutineScope(SupervisorJob())
         val coordinator = OAuthFlowCoordinator(scope = appScope)
 

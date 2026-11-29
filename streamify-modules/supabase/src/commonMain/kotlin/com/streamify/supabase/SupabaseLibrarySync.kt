@@ -1,10 +1,15 @@
 package com.streamify.supabase
 
+import com.streamify.supabase.v5.IngestPlaybackEventsResponse
+import com.streamify.supabase.v5.PlaneAChangeDto
+import com.streamify.supabase.v5.PlaneAMutationDto
+import com.streamify.supabase.v5.PlaneAPullResponse
+import com.streamify.supabase.v5.PlaneAPushResponse
+import com.streamify.supabase.v5.PlaybackEventInputDto
+import com.streamify.supabase.v5.SearchQueryInputDto
 import io.ktor.client.request.HttpRequestBuilder
-import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.request.patch
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -15,17 +20,24 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlin.time.Clock
 
@@ -35,9 +47,13 @@ import kotlin.time.Clock
  */
 object SupabaseLibrarySync {
 
+    private const val BASE62_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    private const val MAX_FIXED_BASE62_POS = 14_776_335 // 62^4 - 1
+
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
+        encodeDefaults = true
         coerceInputValues = true
     }
 
@@ -58,8 +74,17 @@ object SupabaseLibrarySync {
         put("data", data)
     }
 
-    private suspend fun pushCompatOps(ops: JsonArray, deviceId: String): Result<Boolean> =
-        syncPush(ops, deviceId.ifBlank { "rest_compat" }).map { it.rejected == 0 }
+    private suspend fun pushCompatOps(ops: JsonArray, deviceId: String): Result<Boolean> {
+        if (ops.isEmpty()) return Result.success(true)
+        return syncPush(ops, deviceId.ifBlank { "rest_compat" }).mapCatching { result ->
+            if (result.rejected > 0 || result.applied == 0) {
+                throw IllegalStateException(
+                    "sync_push did not apply all ops (applied=${result.applied}, rejected=${result.rejected}, input=${ops.size})"
+                )
+            }
+            true
+        }
+    }
 
     /**
      * Synchronizes a liked / unliked track with Supabase via `sync_push` (HLC LWW).
@@ -111,6 +136,16 @@ object SupabaseLibrarySync {
     internal fun decodeCloudUserLikes(rawJson: String): List<CloudUserLike> =
         json.decodeFromString<List<CloudUserLike>>(rawJson)
 
+    private fun resolveAuthenticatedUserId(explicitUserId: String?): String? {
+        if (!SupabaseClient.hasValidUserSession()) return null
+        val sessionUserId = SupabaseClient.currentUser.value?.id?.trim()?.takeIf { it.isNotBlank() }
+            ?: return null
+        if (sessionUserId == "guest" || sessionUserId.startsWith("guest")) return null
+        val candidate = explicitUserId?.trim()?.takeIf { it.isNotBlank() } ?: sessionUserId
+        if (candidate == "guest" || candidate.startsWith("guest")) return null
+        return candidate
+    }
+
     /**
      * Fetches all cloud-liked track IDs with their creation timestamps for LWW resolution.
      * Distinguishes transport/decode failures from an empty cloud ledger.
@@ -118,7 +153,8 @@ object SupabaseLibrarySync {
     suspend fun fetchCloudLikesWithTimeResult(userId: String? = null): Result<Map<String, String?>> = withContext(ioDispatcher) {
         val allLikes = mutableMapOf<String, String?>()
         try {
-            val targetUserId = userId ?: SupabaseClient.currentUser.value?.id ?: SupabaseConfig.DEFAULT_USER.id
+            val targetUserId = resolveAuthenticatedUserId(userId)
+                ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
             var offset = 0
             val limit = 500
             while (true) {
@@ -300,7 +336,8 @@ object SupabaseLibrarySync {
      */
     suspend fun fetchCloudItemFavoritesResult(itemType: String, userId: String? = null): Result<List<String>> = withContext(ioDispatcher) {
         try {
-            val targetUserId = userId ?: SupabaseClient.currentUser.value?.id ?: SupabaseConfig.DEFAULT_USER.id
+            val targetUserId = resolveAuthenticatedUserId(userId)
+                ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
             val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/user_item_favorites") {
                 parameter("user_id", "eq.$targetUserId")
                 parameter("item_type", "eq.$itemType")
@@ -330,7 +367,8 @@ object SupabaseLibrarySync {
      */
     suspend fun fetchCloudItemFavoritesWithMetadataResult(itemType: String, userId: String? = null): Result<List<CloudUserItemFavorite>> = withContext(ioDispatcher) {
         try {
-            val targetUserId = userId ?: SupabaseClient.currentUser.value?.id ?: SupabaseConfig.DEFAULT_USER.id
+            val targetUserId = resolveAuthenticatedUserId(userId)
+                ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
             val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/user_item_favorites") {
                 parameter("user_id", "eq.$targetUserId")
                 parameter("item_type", "eq.$itemType")
@@ -420,6 +458,7 @@ object SupabaseLibrarySync {
                     key = playlistId,
                     hlc = effectiveHlc,
                     data = buildJsonObject {
+                        put("id", playlistId)
                         put("name", name)
                         put("description", description)
                         put("cover_url", coverUrl)
@@ -434,12 +473,14 @@ object SupabaseLibrarySync {
                     val targetTrackSet = trackIds.toSet()
                     val removedItems = existingTracks.filter { it.trackId !in targetTrackSet }
                     for (removed in removedItems) {
+                        val rowId = removed.id?.takeIf { it.isNotBlank() } ?: generateUuid()
                         add(buildSyncOp(
                             entity = "playlist_track",
                             op = "D",
-                            key = removed.id ?: removed.trackId,
+                            key = rowId,
                             hlc = effectiveHlc,
                             data = buildJsonObject {
+                                put("id", rowId)
                                 put("playlist_id", playlistId)
                                 put("track_id", removed.trackId)
                             },
@@ -449,16 +490,18 @@ object SupabaseLibrarySync {
                     val existingMap = existingTracks.associateBy { it.trackId }
                     trackIds.forEachIndexed { idx, trackId ->
                         val existing = existingMap[trackId]
+                        val rowId = existing?.id?.takeIf { it.isNotBlank() } ?: generateUuid()
                         add(buildSyncOp(
                             entity = "playlist_track",
                             op = "U",
-                            key = trackId,
+                            key = rowId,
                             hlc = effectiveHlc,
                             data = buildJsonObject {
-                                put("id", existing?.id ?: generateUuid())
+                                put("id", rowId)
                                 put("playlist_id", playlistId)
                                 put("track_id", trackId)
                                 put("position", idx)
+                                put("sort_key", encodePositionSortKey(idx))
                             },
                         ))
                     }
@@ -477,7 +520,8 @@ object SupabaseLibrarySync {
      */
     suspend fun fetchCloudLibraryTracksResult(userId: String? = null): Result<List<CloudLibraryTrack>> = withContext(ioDispatcher) {
         try {
-            val targetUserId = userId ?: SupabaseClient.currentUser.value?.id ?: SupabaseConfig.DEFAULT_USER.id
+            val targetUserId = resolveAuthenticatedUserId(userId)
+                ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
             val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/user_library_tracks") {
                 parameter("user_id", "eq.$targetUserId")
                 parameter("deleted_at", "is.null")
@@ -565,7 +609,8 @@ object SupabaseLibrarySync {
      */
     suspend fun fetchCloudEpisodeStatesResult(userId: String? = null): Result<List<CloudEpisodeState>> = withContext(ioDispatcher) {
         try {
-            val targetUserId = userId ?: SupabaseClient.currentUser.value?.id ?: SupabaseConfig.DEFAULT_USER.id
+            val targetUserId = resolveAuthenticatedUserId(userId)
+                ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
             val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/user_podcast_episode_state") {
                 parameter("user_id", "eq.$targetUserId")
                 parameter("deleted_at", "is.null")
@@ -690,7 +735,8 @@ object SupabaseLibrarySync {
      */
     suspend fun fetchCloudPlaylistsResult(userId: String? = null): Result<List<CloudPlaylist>> = withContext(ioDispatcher) {
         try {
-            val targetUserId = userId ?: SupabaseClient.currentUser.value?.id ?: SupabaseConfig.DEFAULT_USER.id
+            val targetUserId = resolveAuthenticatedUserId(userId)
+                ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
             val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/playlists") {
                 parameter("user_id", "eq.$targetUserId")
                 parameter("deleted_at", "is.null")
@@ -944,7 +990,8 @@ object SupabaseLibrarySync {
         limit: Int = 1000
     ): Result<List<CloudSearchQuery>> = withContext(ioDispatcher) {
         try {
-            val targetUserId = userId ?: SupabaseClient.currentUser.value?.id ?: SupabaseConfig.DEFAULT_USER.id
+            val targetUserId = resolveAuthenticatedUserId(userId)
+                ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
             val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/user_search_history") {
                 parameter("user_id", "eq.$targetUserId")
                 parameter("deleted_at", "is.null")
@@ -1048,10 +1095,16 @@ object SupabaseLibrarySync {
     ): HttpResponse {
         val initialToken = SupabaseClient.ensureValidAccessToken()
         var resp = send(initialToken)
+        parseHttpDateToEpochMs(resp.headers[HttpHeaders.Date])?.let {
+            SupabaseClient.refreshCoordinator.recordServerTime(it)
+        }
         if (resp.status.value == 401 && SupabaseClient.hasValidUserSession()) {
             val refreshResult = SupabaseClient.refreshSession()
             if (refreshResult.isSuccess) {
                 resp = send(SupabaseClient.getAuthToken())
+                parseHttpDateToEpochMs(resp.headers[HttpHeaders.Date])?.let {
+                    SupabaseClient.refreshCoordinator.recordServerTime(it)
+                }
             }
         }
         return resp
@@ -1082,36 +1135,668 @@ object SupabaseLibrarySync {
         }
     }
 
+    internal fun encodePositionSortKey(position: Int): String {
+        var value = position.coerceIn(0, MAX_FIXED_BASE62_POS)
+        val chars = CharArray(4)
+        for (i in 3 downTo 0) {
+            chars[i] = BASE62_ALPHABET[value % 62]
+            value /= 62
+        }
+        return chars.concatToString()
+    }
+
+    internal fun decodePositionSortKey(sortKey: String): Int? {
+        if (sortKey.length != 4) return null
+        var acc = 0
+        for (ch in sortKey) {
+            val digit = BASE62_ALPHABET.indexOf(ch)
+            if (digit < 0) return null
+            acc = acc * 62 + digit
+        }
+        return acc
+    }
+
+    private fun deterministicMutationUuid(seed: String): String {
+        // 128-bit FNV-1a-style deterministic UUID (v4 layout) for idempotent retries.
+        var h1 = -3750763034362895579L
+        var h2 = 0x9e3779b97f4a7c15uL.toLong()
+        for (ch in seed) {
+            val c = ch.code.toLong()
+            h1 = (h1 xor c) * 1099511628211L
+            h2 = (h2 xor (c * 31L)) * 0x100000001b3L
+            h1 = h1 xor (h2 ushr 17)
+        }
+        val bytes = ByteArray(16)
+        for (i in 0 until 8) {
+            bytes[i] = ((h1 ushr ((7 - i) * 8)) and 0xff).toByte()
+            bytes[i + 8] = ((h2 ushr ((7 - i) * 8)) and 0xff).toByte()
+        }
+        bytes[6] = ((bytes[6].toInt() and 0x0f) or 0x40).toByte()
+        bytes[8] = ((bytes[8].toInt() and 0x3f) or 0x80).toByte()
+        return buildString(36) {
+            for (i in 0 until 16) {
+                if (i == 4 || i == 6 || i == 8 || i == 10) append('-')
+                append((bytes[i].toInt() and 0xff).toString(16).padStart(2, '0'))
+            }
+        }
+    }
+
+    private data class PendingPlaneAMutation(
+        val opIndex: Int,
+        val entityName: String,
+        val entityKey: String,
+        val mutation: PlaneAMutationDto,
+    )
+
+    private data class PendingHistoryEvent(
+        val opIndex: Int,
+        val entityKey: String,
+        val event: PlaybackEventInputDto,
+    )
+
+    private data class PendingSearchUpsert(
+        val opIndex: Int,
+        val entityKey: String,
+        val input: SearchQueryInputDto,
+    )
+
+    private data class PendingSearchDelete(
+        val opIndex: Int,
+        val entityKey: String,
+        val query: String,
+    )
+
+    private fun normalizeFavoritePayload(
+        itemType: String,
+        itemId: String,
+        data: JsonObject,
+    ): JsonObject = buildJsonObject {
+        data.forEach { (k, v) -> put(k, v) }
+        put("item_type", itemType)
+        put("item_id", itemId)
+        if (!data.containsKey("metadata")) {
+            val metaObj = (data["meta"] as? JsonObject) ?: buildJsonObject {
+                listOf("name", "title", "thumbnail", "cover_url", "track_count").forEach { field ->
+                    data[field]?.let { put(field, it) }
+                }
+            }
+            if (metaObj.isNotEmpty()) {
+                put("metadata", metaObj)
+            }
+        }
+    }
+
     /**
-     * V3 Sync Contract: Idempotent batched push via `sync_push` RPC.
+     * Translates legacy v4 sync ops (`{entity, op, key, hlc, data}`) into Sync v5
+     * Plane A (`sync_push_v5`) and Plane B (`ingest_playback_events`, search RPCs) calls.
      */
     suspend fun syncPush(
-        ops: kotlinx.serialization.json.JsonArray,
+        ops: JsonArray,
         deviceId: String
     ): Result<SyncPushResult> = withContext(ioDispatcher) {
         try {
-            val payload = buildJsonObject {
-                put("p_ops", ops)
-                put("p_device_id", deviceId)
-            }.toString()
-
-            val resp = postWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/sync_push", payload)
-            if (resp.status.isSuccess()) {
-                val serverTimeMs = parseHttpDateToEpochMs(resp.headers[HttpHeaders.Date])
-                val result = json.decodeFromString<SyncPushResult>(resp.bodyAsText())
-                    .copy(serverTimeMs = serverTimeMs)
-                Result.success(result)
-            } else {
-                Result.failure(Exception("sync_push failed HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
+            if (ops.isEmpty()) {
+                return@withContext Result.success(SyncPushResult(applied = 0, rejected = 0, cursor = 0L))
             }
+            if (!SupabaseClient.hasValidUserSession()) {
+                return@withContext Result.failure(IllegalStateException("Not authenticated"))
+            }
+
+            val resolvedDeviceId = deviceId.ifBlank { "rest_compat" }
+            val slotResults = arrayOfNulls<SyncPushOpResult>(ops.size)
+            val planeAMutations = mutableListOf<PendingPlaneAMutation>()
+            val historyEvents = mutableListOf<PendingHistoryEvent>()
+            val searchUpserts = mutableListOf<PendingSearchUpsert>()
+            val searchDeletes = mutableListOf<PendingSearchDelete>()
+            val nowIso = Clock.System.now().toString()
+
+            ops.forEachIndexed { idx, element ->
+                val obj = element as? JsonObject
+                if (obj == null) {
+                    slotResults[idx] = SyncPushOpResult(key = "", entity = "", status = "rejected", error = "INVALID_OP")
+                    return@forEachIndexed
+                }
+
+                val rawEntity = obj["entity"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["kind"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["entity_type"]?.jsonPrimitive?.contentOrNull
+                    ?: ""
+                val rawKey = obj["key"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["entity_key"]?.jsonPrimitive?.contentOrNull
+                    ?: ""
+                val rawOp = obj["op"]?.jsonPrimitive?.contentOrNull ?: "U"
+                val v5Op = if (rawOp == "D" || rawOp.equals("delete", ignoreCase = true)) "delete" else "upsert"
+                val hlc = obj["hlc"]?.jsonPrimitive?.longOrNull
+                    ?: obj["hlc"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                    ?: nextCompatHlc()
+                val data = (obj["data"] as? JsonObject)
+                    ?: (obj["payload"] as? JsonObject)
+                    ?: buildJsonObject {}
+
+                when (rawEntity) {
+                    "history", "user_listening_history" -> {
+                        if (v5Op == "delete") {
+                            slotResults[idx] = SyncPushOpResult(key = rawKey, entity = rawEntity, status = "applied")
+                        } else {
+                            val trackId = data["track_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            if (trackId.isBlank()) {
+                                slotResults[idx] = SyncPushOpResult(key = rawKey, entity = rawEntity, status = "rejected", error = "INVALID_PAYLOAD")
+                            } else {
+                                val clientEventId = data["client_event_id"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                                    ?: rawKey.ifBlank { null }
+                                    ?: generateUuid()
+                                val playedAt = data["played_at"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                                    ?: data["listened_at"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                                    ?: data["created_at"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                                    ?: nowIso
+                                val durationSec = data["listened_duration_sec"]?.jsonPrimitive?.intOrNull
+                                    ?: data["listened_duration_sec"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                                    ?: 0
+                                val trackDurSec = data["track_duration_sec"]?.jsonPrimitive?.intOrNull
+                                    ?: data["track_duration_sec"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                                historyEvents.add(
+                                    PendingHistoryEvent(
+                                        opIndex = idx,
+                                        entityKey = clientEventId,
+                                        event = PlaybackEventInputDto(
+                                            clientEventId = clientEventId,
+                                            trackId = trackId,
+                                            playedAt = playedAt,
+                                            listenedDurationSec = durationSec.coerceAtLeast(0),
+                                            trackDurationSec = trackDurSec,
+                                            sourceContext = data["source_context"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: "legacy_v4",
+                                            trackTitle = data["track_title"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                                                ?: data["title"]?.jsonPrimitive?.contentOrNull?.ifBlank { null },
+                                            artistName = data["artist_name"]?.jsonPrimitive?.contentOrNull?.ifBlank { null },
+                                            albumName = data["album_name"]?.jsonPrimitive?.contentOrNull?.ifBlank { null },
+                                        ),
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    "search", "user_search_history" -> {
+                        val query = data["query"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: rawKey
+                        if (query.isBlank()) {
+                            slotResults[idx] = SyncPushOpResult(key = rawKey, entity = rawEntity, status = "rejected", error = "INVALID_PAYLOAD")
+                        } else if (v5Op == "delete") {
+                            searchDeletes.add(PendingSearchDelete(opIndex = idx, entityKey = query, query = query))
+                        } else {
+                            searchUpserts.add(
+                                PendingSearchUpsert(
+                                    opIndex = idx,
+                                    entityKey = query,
+                                    input = SearchQueryInputDto(
+                                        query = query,
+                                        resultType = data["result_type"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: "all",
+                                        searchedAt = data["searched_at"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: nowIso,
+                                    ),
+                                )
+                            )
+                        }
+                    }
+
+                    "setting", "settings", "user_setting" -> {
+                        val nestedSettings = data["settings"] as? JsonObject
+                        if (nestedSettings != null) {
+                            if (nestedSettings.isEmpty()) {
+                                slotResults[idx] = SyncPushOpResult(key = rawKey, entity = "settings", status = "applied")
+                            } else {
+                                for ((k, v) in nestedSettings) {
+                                    val mutPayload = buildJsonObject {
+                                        put("key", k)
+                                        put("value", v)
+                                    }
+                                    planeAMutations.add(
+                                        PendingPlaneAMutation(
+                                            opIndex = idx,
+                                            entityName = "settings",
+                                            entityKey = k,
+                                            mutation = PlaneAMutationDto(
+                                                mutationId = deterministicMutationUuid("$resolvedDeviceId:user_setting:$k:$hlc:$v5Op"),
+                                                entityType = "user_setting",
+                                                entityKey = k,
+                                                op = v5Op,
+                                                hlc = hlc,
+                                                payload = mutPayload,
+                                            ),
+                                        )
+                                    )
+                                }
+                            }
+                        } else {
+                            val settingKey = data["key"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: rawKey
+                            if (settingKey.isBlank()) {
+                                slotResults[idx] = SyncPushOpResult(key = rawKey, entity = "settings", status = "rejected", error = "INVALID_PAYLOAD")
+                            } else {
+                                val mutPayload = buildJsonObject {
+                                    put("key", settingKey)
+                                    put("value", data["value"] ?: JsonNull)
+                                }
+                                planeAMutations.add(
+                                    PendingPlaneAMutation(
+                                        opIndex = idx,
+                                        entityName = "settings",
+                                        entityKey = settingKey,
+                                        mutation = PlaneAMutationDto(
+                                            mutationId = deterministicMutationUuid("$resolvedDeviceId:user_setting:$settingKey:$hlc:$v5Op"),
+                                            entityType = "user_setting",
+                                            entityKey = settingKey,
+                                            op = v5Op,
+                                            hlc = hlc,
+                                            payload = mutPayload,
+                                        ),
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    "like", "user_like" -> {
+                        val trackId = data["track_id"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: rawKey
+                        if (trackId.isBlank()) {
+                            slotResults[idx] = SyncPushOpResult(key = rawKey, entity = "like", status = "rejected", error = "INVALID_PAYLOAD")
+                        } else {
+                            val mutPayload = buildJsonObject {
+                                data.forEach { (k, v) -> put(k, v) }
+                                put("track_id", trackId)
+                                val likedAt = data["liked_at"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                                    ?: data["created_at"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                                if (likedAt != null) put("liked_at", likedAt)
+                            }
+                            planeAMutations.add(
+                                PendingPlaneAMutation(
+                                    opIndex = idx,
+                                    entityName = "like",
+                                    entityKey = trackId,
+                                    mutation = PlaneAMutationDto(
+                                        mutationId = deterministicMutationUuid("$resolvedDeviceId:user_like:$trackId:$hlc:$v5Op"),
+                                        entityType = "user_like",
+                                        entityKey = trackId,
+                                        op = v5Op,
+                                        hlc = hlc,
+                                        payload = mutPayload,
+                                    ),
+                                )
+                            )
+                        }
+                    }
+
+                    "library_track", "user_library_track" -> {
+                        val trackId = data["track_id"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: rawKey
+                        if (trackId.isBlank()) {
+                            slotResults[idx] = SyncPushOpResult(key = rawKey, entity = "library_track", status = "rejected", error = "INVALID_PAYLOAD")
+                        } else {
+                            val mutPayload = buildJsonObject {
+                                data.forEach { (k, v) -> put(k, v) }
+                                put("track_id", trackId)
+                            }
+                            planeAMutations.add(
+                                PendingPlaneAMutation(
+                                    opIndex = idx,
+                                    entityName = "library_track",
+                                    entityKey = trackId,
+                                    mutation = PlaneAMutationDto(
+                                        mutationId = deterministicMutationUuid("$resolvedDeviceId:user_library_track:$trackId:$hlc:$v5Op"),
+                                        entityType = "user_library_track",
+                                        entityKey = trackId,
+                                        op = v5Op,
+                                        hlc = hlc,
+                                        payload = mutPayload,
+                                    ),
+                                )
+                            )
+                        }
+                    }
+
+                    "favorite", "user_item_favorite" -> {
+                        val itemType = data["item_type"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                            ?: rawKey.substringBefore(':', "").ifBlank { null }
+                            ?: ""
+                        val itemId = data["item_id"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                            ?: if (':' in rawKey) rawKey.substringAfter(':') else rawKey
+                        if (itemType.isBlank() || itemId.isBlank()) {
+                            slotResults[idx] = SyncPushOpResult(key = rawKey, entity = "favorite", status = "rejected", error = "INVALID_PAYLOAD")
+                        } else {
+                            val entityKey = "$itemType:$itemId"
+                            planeAMutations.add(
+                                PendingPlaneAMutation(
+                                    opIndex = idx,
+                                    entityName = "favorite",
+                                    entityKey = entityKey,
+                                    mutation = PlaneAMutationDto(
+                                        mutationId = deterministicMutationUuid("$resolvedDeviceId:user_item_favorite:$entityKey:$hlc:$v5Op"),
+                                        entityType = "user_item_favorite",
+                                        entityKey = entityKey,
+                                        op = v5Op,
+                                        hlc = hlc,
+                                        payload = normalizeFavoritePayload(itemType, itemId, data),
+                                    ),
+                                )
+                            )
+                        }
+                    }
+
+                    "playlist" -> {
+                        val playlistId = data["id"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: rawKey
+                        if (playlistId.isBlank()) {
+                            slotResults[idx] = SyncPushOpResult(key = rawKey, entity = "playlist", status = "rejected", error = "INVALID_PAYLOAD")
+                        } else {
+                            val mutPayload = buildJsonObject {
+                                data.forEach { (k, v) -> put(k, v) }
+                                put("id", playlistId)
+                            }
+                            planeAMutations.add(
+                                PendingPlaneAMutation(
+                                    opIndex = idx,
+                                    entityName = "playlist",
+                                    entityKey = playlistId,
+                                    mutation = PlaneAMutationDto(
+                                        mutationId = deterministicMutationUuid("$resolvedDeviceId:playlist:$playlistId:$hlc:$v5Op"),
+                                        entityType = "playlist",
+                                        entityKey = playlistId,
+                                        op = v5Op,
+                                        hlc = hlc,
+                                        payload = mutPayload,
+                                    ),
+                                )
+                            )
+                        }
+                    }
+
+                    "playlist_track" -> {
+                        val sep = when {
+                            '|' in rawKey -> '|'
+                            ':' in rawKey -> ':'
+                            else -> null
+                        }
+                        val playlistId = data["playlist_id"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                            ?: sep?.let { rawKey.substringBefore(it).ifBlank { null } }
+                            ?: ""
+                        val trackId = data["track_id"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                            ?: sep?.let { rawKey.substringAfter(it).ifBlank { null } }
+                            ?: ""
+                        if (playlistId.isBlank() || trackId.isBlank()) {
+                            slotResults[idx] = SyncPushOpResult(key = rawKey, entity = "playlist_track", status = "rejected", error = "INVALID_PAYLOAD")
+                        } else {
+                            val entityKey = "$playlistId:$trackId"
+                            val sortKey = data["sort_key"]?.jsonPrimitive?.contentOrNull
+                                ?.takeIf { it.isNotBlank() && it.all { c -> c in BASE62_ALPHABET } }
+                                ?: (data["position"]?.jsonPrimitive?.intOrNull
+                                    ?: data["position"]?.jsonPrimitive?.contentOrNull?.toIntOrNull())
+                                    ?.let { encodePositionSortKey(it) }
+                                ?: "V"
+                            val mutPayload = buildJsonObject {
+                                data.forEach { (k, v) -> put(k, v) }
+                                put("playlist_id", playlistId)
+                                put("track_id", trackId)
+                                put("sort_key", sortKey)
+                            }
+                            planeAMutations.add(
+                                PendingPlaneAMutation(
+                                    opIndex = idx,
+                                    entityName = "playlist_track",
+                                    entityKey = entityKey,
+                                    mutation = PlaneAMutationDto(
+                                        mutationId = deterministicMutationUuid("$resolvedDeviceId:playlist_track:$entityKey:$hlc:$v5Op"),
+                                        entityType = "playlist_track",
+                                        entityKey = entityKey,
+                                        op = v5Op,
+                                        hlc = hlc,
+                                        payload = mutPayload,
+                                    ),
+                                )
+                            )
+                        }
+                    }
+
+                    "episode_state", "user_podcast_episode_state" -> {
+                        val episodeId = data["episode_id"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: rawKey
+                        if (episodeId.isBlank()) {
+                            slotResults[idx] = SyncPushOpResult(key = rawKey, entity = "episode_state", status = "rejected", error = "INVALID_PAYLOAD")
+                        } else {
+                            val posMs = data["position_ms"]?.jsonPrimitive?.longOrNull
+                                ?: data["position_ms"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                                ?: (data["position_sec"]?.jsonPrimitive?.longOrNull
+                                    ?: data["position_sec"]?.jsonPrimitive?.contentOrNull?.toLongOrNull())
+                                    ?.let { it.coerceAtLeast(0L) * 1000L }
+                            val mutPayload = buildJsonObject {
+                                data.forEach { (k, v) -> put(k, v) }
+                                put("episode_id", episodeId)
+                                if (posMs != null && !data.containsKey("position_ms")) {
+                                    put("position_ms", posMs)
+                                }
+                            }
+                            planeAMutations.add(
+                                PendingPlaneAMutation(
+                                    opIndex = idx,
+                                    entityName = "episode_state",
+                                    entityKey = episodeId,
+                                    mutation = PlaneAMutationDto(
+                                        mutationId = deterministicMutationUuid("$resolvedDeviceId:user_podcast_episode_state:$episodeId:$hlc:$v5Op"),
+                                        entityType = "user_podcast_episode_state",
+                                        entityKey = episodeId,
+                                        op = v5Op,
+                                        hlc = hlc,
+                                        payload = mutPayload,
+                                    ),
+                                )
+                            )
+                        }
+                    }
+
+                    else -> {
+                        slotResults[idx] = SyncPushOpResult(
+                            key = rawKey,
+                            entity = rawEntity,
+                            status = "rejected",
+                            error = "UNKNOWN_ENTITY",
+                        )
+                    }
+                }
+            }
+
+            var latestServerTimeMs: Long? = null
+            var headCursor = 0L
+
+            if (planeAMutations.isNotEmpty()) {
+                val pushBody = buildJsonObject {
+                    put("p_device_id", resolvedDeviceId)
+                    put("p_mutations", json.encodeToJsonElement(planeAMutations.map { it.mutation }))
+                }.toString()
+                val resp = postWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/sync_push_v5", pushBody)
+                if (!resp.status.isSuccess()) {
+                    return@withContext Result.failure(
+                        Exception("sync_push_v5 failed HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+                    )
+                }
+                val pushResp = json.decodeFromString<PlaneAPushResponse>(resp.bodyAsText())
+                latestServerTimeMs = pushResp.serverTimeMs ?: parseHttpDateToEpochMs(resp.headers[HttpHeaders.Date])
+                if (pushResp.status != "OK") {
+                    return@withContext Result.failure(Exception("sync_push_v5 rejected batch: ${pushResp.status}"))
+                }
+                headCursor = pushResp.headRev
+
+                val byMutationId = pushResp.results.associateBy { it.mutationId }
+                val groupedBySlot = planeAMutations.groupBy { it.opIndex }
+                for ((slotIdx, pendingList) in groupedBySlot) {
+                    val statuses = pendingList.mapIndexed { mutIdx, pending ->
+                        val resDto = byMutationId[pending.mutation.mutationId]
+                            ?: pushResp.results.getOrNull(planeAMutations.indexOf(pending))
+                        val st = resDto?.status ?: "rejected"
+                        st to resDto?.errorCode
+                    }
+                    val firstError = statuses.firstOrNull { it.first == "rejected" }?.second
+                    val mergedStatus = when {
+                        statuses.any { it.first == "rejected" } -> "rejected"
+                        statuses.all { it.first == "stale" } -> "stale"
+                        statuses.any { it.first == "applied" || it.first == "duplicate" || it.first == "stale" } -> "applied"
+                        else -> "rejected"
+                    }
+                    val rep = pendingList.first()
+                    slotResults[slotIdx] = SyncPushOpResult(
+                        key = rep.entityKey,
+                        entity = rep.entityName,
+                        status = mergedStatus,
+                        error = firstError,
+                    )
+                }
+            }
+
+            if (historyEvents.isNotEmpty()) {
+                val body = buildJsonObject {
+                    put("p_device_id", resolvedDeviceId)
+                    put("p_events", json.encodeToJsonElement(historyEvents.map { it.event }))
+                }.toString()
+                val resp = postWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/ingest_playback_events", body)
+                if (!resp.status.isSuccess()) {
+                    return@withContext Result.failure(
+                        Exception("ingest_playback_events failed HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+                    )
+                }
+                val ingestResp = json.decodeFromString<IngestPlaybackEventsResponse>(resp.bodyAsText())
+                latestServerTimeMs = latestServerTimeMs ?: ingestResp.serverTimeMs ?: parseHttpDateToEpochMs(resp.headers[HttpHeaders.Date])
+                if (ingestResp.status != "OK") {
+                    return@withContext Result.failure(Exception("ingest_playback_events failed: ${ingestResp.status}"))
+                }
+                val byEventId = ingestResp.results.associateBy { it.clientEventId }
+                historyEvents.forEachIndexed { hIdx, pending ->
+                    val evRes = byEventId[pending.event.clientEventId] ?: ingestResp.results.getOrNull(hIdx)
+                    val mappedStatus = when (evRes?.status) {
+                        "applied", "duplicate", "accepted", "updated" -> "applied"
+                        null -> "applied"
+                        else -> "rejected"
+                    }
+                    slotResults[pending.opIndex] = SyncPushOpResult(
+                        key = pending.entityKey,
+                        entity = "history",
+                        status = mappedStatus,
+                        error = evRes?.errorCode,
+                    )
+                }
+            }
+
+            if (searchUpserts.isNotEmpty()) {
+                val body = buildJsonObject {
+                    put("p_queries", json.encodeToJsonElement(searchUpserts.map { it.input }))
+                }.toString()
+                val resp = postWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/upsert_search_query", body)
+                if (!resp.status.isSuccess()) {
+                    return@withContext Result.failure(
+                        Exception("upsert_search_query failed HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+                    )
+                }
+                val root = json.parseToJsonElement(resp.bodyAsText()).jsonObject
+                val st = root["status"]?.jsonPrimitive?.contentOrNull
+                if (st != null && st != "OK") {
+                    return@withContext Result.failure(Exception("upsert_search_query failed: $st"))
+                }
+                latestServerTimeMs = latestServerTimeMs ?: parseHttpDateToEpochMs(resp.headers[HttpHeaders.Date])
+                for (pending in searchUpserts) {
+                    slotResults[pending.opIndex] = SyncPushOpResult(
+                        key = pending.entityKey,
+                        entity = "search",
+                        status = "applied",
+                    )
+                }
+            }
+
+            for (pending in searchDeletes) {
+                val body = buildJsonObject {
+                    put("p_query", pending.query)
+                }.toString()
+                val resp = postWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/delete_search_query", body)
+                if (!resp.status.isSuccess()) {
+                    return@withContext Result.failure(
+                        Exception("delete_search_query failed HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+                    )
+                }
+                val root = json.parseToJsonElement(resp.bodyAsText()).jsonObject
+                val st = root["status"]?.jsonPrimitive?.contentOrNull
+                if (st != null && st != "OK") {
+                    return@withContext Result.failure(Exception("delete_search_query failed: $st"))
+                }
+                latestServerTimeMs = latestServerTimeMs ?: parseHttpDateToEpochMs(resp.headers[HttpHeaders.Date])
+                slotResults[pending.opIndex] = SyncPushOpResult(
+                    key = pending.entityKey,
+                    entity = "search",
+                    status = "applied",
+                )
+            }
+
+            latestServerTimeMs?.let { SupabaseClient.refreshCoordinator.recordServerTime(it) }
+            val orderedResults = slotResults.mapIndexed { idx, res ->
+                res ?: SyncPushOpResult(key = "", entity = "", status = "rejected", error = "UNHANDLED_OP_$idx")
+            }
+            val appliedCount = orderedResults.count { it.status == "applied" || it.status == "stale" }
+            val rejectedCount = orderedResults.count { it.status == "rejected" }
+
+            Result.success(
+                SyncPushResult(
+                    applied = appliedCount,
+                    rejected = rejectedCount,
+                    cursor = headCursor,
+                    results = orderedResults,
+                    serverTimeMs = latestServerTimeMs,
+                )
+            )
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
 
+    internal fun mapPlaneAChangeToLegacyPullOp(change: PlaneAChangeDto): SyncPullOp {
+        val legacyEntity = when (change.entityType) {
+            "user_like" -> "like"
+            "user_library_track" -> "library_track"
+            "user_item_favorite" -> "favorite"
+            "playlist" -> "playlist"
+            "playlist_track" -> "playlist_track"
+            "user_setting" -> "settings"
+            "user_podcast_episode_state" -> "episode_state"
+            else -> change.entityType
+        }
+        val legacyKey = if (legacyEntity == "playlist_track") {
+            change.entityKey.replace(':', '|')
+        } else {
+            change.entityKey
+        }
+        val legacyOp = if (change.op == "delete") "D" else "U"
+        val normalizedData = buildJsonObject {
+            change.payload.forEach { (k, v) -> put(k, v) }
+            if (change.originDeviceId.isNotBlank() && !change.payload.containsKey("modified_by")) {
+                put("modified_by", change.originDeviceId)
+            }
+            if (legacyEntity == "episode_state" && !change.payload.containsKey("position_sec")) {
+                val posMs = change.payload["position_ms"]?.jsonPrimitive?.longOrNull
+                    ?: change.payload["position_ms"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                if (posMs != null) {
+                    put("position_sec", (posMs / 1000L).toInt())
+                }
+            }
+            if (legacyEntity == "playlist_track" && !change.payload.containsKey("position")) {
+                val sortKey = change.payload["sort_key"]?.jsonPrimitive?.contentOrNull
+                val pos = sortKey?.let { decodePositionSortKey(it) }
+                if (pos != null) {
+                    put("position", pos)
+                }
+            }
+        }
+        return SyncPullOp(
+            seq = change.rev,
+            entity = legacyEntity,
+            op = legacyOp,
+            key = legacyKey,
+            hlc = change.hlc,
+            data = normalizedData,
+        )
+    }
+
     /**
-     * V3 Sync Contract: Delta pull via `sync_pull` RPC.
+     * Delta pull via Sync v5 `sync_pull_v5` RPC, translating `PlaneAChangeDto` rows
+     * into legacy [SyncPullOp] records for [StreamifySyncEngine].
      */
     suspend fun syncPull(
         since: Long,
@@ -1119,23 +1804,56 @@ object SupabaseLibrarySync {
         deviceId: String? = null
     ): Result<SyncPullResult> = withContext(ioDispatcher) {
         try {
+            if (!SupabaseClient.hasValidUserSession()) {
+                return@withContext Result.failure(IllegalStateException("Not authenticated"))
+            }
+            val resolvedDeviceId = deviceId?.ifBlank { null } ?: "legacy_v4"
             val payload = buildJsonObject {
-                put("p_since", since)
-                put("p_limit", limit)
-                if (!deviceId.isNullOrBlank()) {
-                    put("p_device_id", deviceId)
-                }
+                put("p_device_id", resolvedDeviceId)
+                put("p_since_rev", since.coerceAtLeast(0L).toString())
+                put("p_limit", limit.coerceIn(1, 500))
+                put("p_exclude_own", true)
+                put("p_include_catalog", true)
             }.toString()
 
-            val resp = postWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/sync_pull", payload)
-            if (resp.status.isSuccess()) {
-                val serverTimeMs = parseHttpDateToEpochMs(resp.headers[HttpHeaders.Date])
-                val result = json.decodeFromString<SyncPullResult>(resp.bodyAsText())
-                    .copy(serverTimeMs = serverTimeMs)
-                Result.success(result)
-            } else {
-                Result.failure(Exception("sync_pull failed HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
+            val resp = postWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/sync_pull_v5", payload)
+            if (!resp.status.isSuccess()) {
+                return@withContext Result.failure(
+                    Exception("sync_pull_v5 failed HTTP ${resp.status.value}: ${resp.bodyAsText()}")
+                )
             }
+
+            val httpDateMs = parseHttpDateToEpochMs(resp.headers[HttpHeaders.Date])
+            val rawBody = resp.bodyAsText()
+            val root = json.parseToJsonElement(rawBody).jsonObject
+            val topStatus = root["status"]?.jsonPrimitive?.contentOrNull
+            if (topStatus == "CURSOR_EXPIRED") {
+                val headRev = root["head_rev"]?.jsonPrimitive?.contentOrNull ?: "0"
+                val minRev = root["min_available_rev"]?.jsonPrimitive?.contentOrNull ?: "0"
+                return@withContext Result.failure(
+                    Exception("CURSOR_EXPIRED: head_rev=$headRev min_available_rev=$minRev")
+                )
+            }
+            if (topStatus != null && topStatus != "OK") {
+                return@withContext Result.failure(Exception("sync_pull_v5 failed: $topStatus"))
+            }
+
+            val result = if (root.containsKey("changes")) {
+                val v5Resp = json.decodeFromString<PlaneAPullResponse>(rawBody)
+                val serverTimeMs = v5Resp.serverTimeMs ?: httpDateMs
+                serverTimeMs?.let { SupabaseClient.refreshCoordinator.recordServerTime(it) }
+                SyncPullResult(
+                    cursor = v5Resp.nextRev ?: since,
+                    headCursor = v5Resp.headRev,
+                    hasMore = v5Resp.hasMore,
+                    ops = v5Resp.changes.map { mapPlaneAChangeToLegacyPullOp(it) },
+                    serverTimeMs = serverTimeMs,
+                )
+            } else {
+                httpDateMs?.let { SupabaseClient.refreshCoordinator.recordServerTime(it) }
+                json.decodeFromString<SyncPullResult>(rawBody).copy(serverTimeMs = httpDateMs)
+            }
+            Result.success(result)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)

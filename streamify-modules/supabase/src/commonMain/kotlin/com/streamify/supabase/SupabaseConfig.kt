@@ -9,15 +9,16 @@ object SupabaseConfig {
     const val GOOGLE_WEB_CLIENT_ID = "868888425624-9dfr5crtahiqph68tiba1acapvicnsug.apps.googleusercontent.com"
 
     /**
-     * Default administrator profile for Sireen Yadav to enable out-of-the-box
-     * cloud library synchronization and friend activity on Streamify.
+     * Legacy non-identifying sentinel profile retained only for binary/test compatibility.
+     * Never use for authenticated sessions or cloud data-access fallbacks.
      */
+    @Deprecated("Do not use as an authenticated or data-access fallback; fail closed when signed out.")
     val DEFAULT_USER = UserProfile(
-        id = "8a47bc34-6317-448a-a3e3-ffbf3864b9ae",
-        email = "sireenyadav@gmail.com",
-        displayName = "Sireen Yadav",
-        avatarUrl = "https://lh3.googleusercontent.com/a/ACg8ocJOuWED9eB7KM0k_WtdZtQfQxvoT7AOzu00BZhl7e2wFElUgb2f=s96-c",
-        bio = "Music lover on Streamify",
+        id = "",
+        email = "",
+        displayName = "Guest",
+        avatarUrl = "",
+        bio = "",
         isAdmin = false
     )
 }

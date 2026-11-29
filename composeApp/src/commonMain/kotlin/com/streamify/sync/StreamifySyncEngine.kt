@@ -246,8 +246,9 @@ object StreamifySyncEngine : KoinComponent {
      */
     fun triggerDeviceTelemetry(userId: String? = null) {
         scope.launch {
-            val targetUserId = userId ?: SupabaseClient.currentUser.value?.id ?: SupabaseConfig.DEFAULT_USER.id
-            if (!isGuestUserId(targetUserId)) {
+            if (!SupabaseClient.hasValidUserSession()) return@launch
+            val targetUserId = userId ?: SupabaseClient.currentUser.value?.id
+            if (!isGuestUserId(targetUserId) && targetUserId != null) {
                 val deviceId = getOrCreateDeviceId()
                 syncDeviceTelemetryInternal(targetUserId, deviceId)
             }
@@ -432,8 +433,12 @@ object StreamifySyncEngine : KoinComponent {
             return@withContext _syncState.value
         }
         try {
-            val targetUserId = userId ?: SupabaseClient.currentUser.value?.id ?: SupabaseConfig.DEFAULT_USER.id
-            if (isGuestUserId(targetUserId)) {
+            if (userId == null && !SupabaseClient.hasValidUserSession()) {
+                _syncState.value = SyncStatus.Idle
+                return@withContext SyncStatus.Idle
+            }
+            val targetUserId = userId ?: SupabaseClient.currentUser.value?.id
+            if (isGuestUserId(targetUserId) || targetUserId == null) {
                 _syncState.value = SyncStatus.Idle
                 return@withContext SyncStatus.Idle
             }

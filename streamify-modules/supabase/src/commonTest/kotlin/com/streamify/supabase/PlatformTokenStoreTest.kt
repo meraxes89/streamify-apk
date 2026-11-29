@@ -1,6 +1,6 @@
 package com.streamify.supabase
 
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -60,7 +60,7 @@ class PlatformTokenStoreTest {
     }
 
     @Test
-    fun ensureValidAccessTokenReturnsAnonKeyWhenUnauthenticated() = runBlocking {
+    fun ensureValidAccessTokenReturnsAnonKeyWhenUnauthenticated() = runTest {
         SupabaseClient.clearSession()
         assertEquals(SupabaseConfig.ANON_KEY, SupabaseClient.ensureValidAccessToken())
     }

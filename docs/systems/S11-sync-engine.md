@@ -45,6 +45,7 @@ tests: [streamify-modules/supabase/src/commonTest/]
 - **Plane D (Catalog & Hydration):** Added `PlaneDCatalogClient` (`get_tracks_batch`, `ingest_track_hints`, `CatalogTrackDto`) and `CatalogHydrationCoordinator` (echo-free monotonic local catalog merge, 30-minute throttled `get_tracks_batch` repair sweeps, and `HintDebounceBuffer` for tracks with `catalogAuthority < 50`).
 - **Plane E (Decomposition & Governance):** Added `SyncCoordinator` / `StreamifySyncCoordinator` (plane-isolated concurrency across Planes A–D), `SettingsSyncObserver` (value-keyed echo suppression), `CoreSyncBridge` (drains legacy `core/` mutations into `SyncV5Store`), `syncV5Module` (Koin DI wiring), and S23 CI RPC-parity gate in `.github/workflows/sync-governance-s23.yml`.
 - **Plane F (Companion Read-Models & Peer-Sync Bridge):** Added `PlaneFCompanionClient` (`update_active_session_v5`, `fetch_active_session_v5`, `get_hybrid_home_shelves`, `get_admin_*`) and `DefaultPeerSyncBridge` (non-transferable local identity allowlist + cross-account playlist UUID remapping via `FractionalIndex` & `SyncWriteGuard`).
+- **Issue #411 Audit Remediation (Findings 1–8):** `SupabaseLibrarySync.syncPush` and `syncPull` translate legacy v4 ops directly to v5 Plane A/B RPCs (`sync_push_v5`, `sync_pull_v5`, `ingest_playback_events`, `upsert_search_query`, `delete_search_query`), `pushCompatOps` fails closed when `applied == 0` for non-empty input, `syncPlaylist` uses consistent UUID row keys + Base-62 `sort_key` for both upserts and deletes, `SupabaseFriendSync.fetchLiveFriendActivity` queries `v_live_presence` without fabricated sample tracks, `SupabaseAdminClient.getAdminTelemetry` drops hardcoded fallback counts/latency and computes 24h DAU from `Clock.System.now() - 24.hours`, signed-out reads fail closed without `DEFAULT_USER`, `SupabaseClient`/`SupabaseLibrarySync`/`SupabaseRpcExecutor` feed server timestamps into `AuthRefreshMutex.recordServerTime`, and `commonTest` adds `ktor-client-mock` + `kotlinx-coroutines-test` with `Issue411RegressionTest`.
 
 ## Interfaces
 
@@ -67,4 +68,4 @@ tests: [streamify-modules/supabase/src/commonTest/]
 
 - Keep the S11 page in lockstep with any RPC contract change.
 
-<!-- doc-verified-against: 3fce4cd9c7268bb7e8dd1113d47e9635d9e81e68 -->
+<!-- doc-verified-against: 9f7c5987bb3dbc041deaff9c63d00af0778075d1 -->
