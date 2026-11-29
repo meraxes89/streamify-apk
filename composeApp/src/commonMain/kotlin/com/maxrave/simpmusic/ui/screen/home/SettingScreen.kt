@@ -152,9 +152,11 @@ import com.maxrave.simpmusic.ui.navigation.destination.login.DiscordLoginDestina
 import com.maxrave.simpmusic.ui.navigation.destination.login.LastfmLoginDestination
 import com.maxrave.simpmusic.ui.navigation.destination.login.LoginDestination
 import com.maxrave.simpmusic.ui.navigation.destination.login.SpotifyLoginDestination
+import com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController
 import com.maxrave.simpmusic.ui.theme.md_theme_dark_primary
 import com.maxrave.simpmusic.ui.theme.parseThemeColorHex
 import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.maxrave.simpmusic.utils.VersionManager
 import com.maxrave.simpmusic.viewModel.ImportViewModel
 import com.maxrave.simpmusic.viewModel.SettingAlertState
@@ -275,6 +277,8 @@ import simpmusic.composeapp.generated.resources.enable_animated_artwork
 import simpmusic.composeapp.generated.resources.enable_canvas
 import simpmusic.composeapp.generated.resources.enable_liquid_glass_effect
 import simpmusic.composeapp.generated.resources.enable_liquid_glass_effect_description
+import simpmusic.composeapp.generated.resources.enable_sovereign_gpu_beta
+import simpmusic.composeapp.generated.resources.enable_sovereign_gpu_beta_description
 import simpmusic.composeapp.generated.resources.enable_spatial_navigation
 import simpmusic.composeapp.generated.resources.enable_spatial_navigation_description
 import simpmusic.composeapp.generated.resources.enable_rich_presence
@@ -547,7 +551,7 @@ private fun isGroupMatch(key: String, query: String): Boolean {
     val q = query.trim().lowercase()
     val keywords = when (key) {
         "login_sync_section" -> "sync device pair account library local network login peer"
-        "user_interface" -> "interface theme dark light color dynamic accent liquid glass appearance font now playing lyrics style desktop window amoled spatial navigation transition motion hero shared element predictive back animation"
+        "user_interface" -> "interface theme dark light color dynamic accent liquid glass appearance font now playing lyrics style desktop window amoled spatial navigation transition motion hero shared element predictive back animation sovereign gpu shader skia agsl beta"
         "content" -> "content language location explicit country region stream video audio track filter search"
         "audio" -> "audio quality high opus 256kbps dolby atmos equalizer graphic eq delay reverb 8d spatial sound bit depth"
         "playback" -> "playback volume normalize skip silent silence crossfade dj mode gapless fade kill service state cast"
@@ -697,6 +701,16 @@ fun SettingScreen(
     val autoInstallUpdates by viewModel.autoInstallUpdates.collectAsStateWithLifecycle()
     val enableLiquidGlass by viewModel.enableLiquidGlass.collectAsStateWithLifecycle()
     val enableSpatialNavigation by viewModel.enableSpatialNavigation.collectAsStateWithLifecycle()
+    val sovereignGraphicsBetaController: SovereignGraphicsBetaController = koinInject()
+    val sovereignGraphicsBeta by sovereignGraphicsBetaController.sovereignGraphicsBeta.collectAsStateWithLifecycle(false)
+    val sovereignGraphicsRemoteKilled by sovereignGraphicsBetaController.remoteKilled.collectAsStateWithLifecycle(false)
+    val sovereignGraphicsDiagnostics = remember(sovereignGraphicsBeta, sovereignGraphicsRemoteKilled) {
+        if (sovereignGraphicsBeta && !sovereignGraphicsRemoteKilled) {
+            SovereignGraphicsRuntime.diagnostics()
+        } else {
+            null
+        }
+    }
     val themeMode by sharedViewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_LIGHT)
     val themeColorSource by sharedViewModel.getThemeColorSource().collectAsStateWithLifecycle(DataStoreManager.THEME_COLOR_DEFAULT)
     val customThemeColorHex by sharedViewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
@@ -1176,6 +1190,25 @@ fun SettingScreen(
                         subtitle = stringResource(Res.string.enable_spatial_navigation_description),
                         smallSubtitle = true,
                         switch = (enableSpatialNavigation to { viewModel.setEnableSpatialNavigation(it) }),
+                    )
+                    val sovereignBetaBaseDesc = stringResource(Res.string.enable_sovereign_gpu_beta_description)
+                    SettingItem(
+                        title = stringResource(Res.string.enable_sovereign_gpu_beta),
+                        subtitle = SovereignGraphicsBetaController.formatDiagnosticsSubtitle(
+                            baseDescription = sovereignBetaBaseDesc,
+                            diagnostics = sovereignGraphicsDiagnostics,
+                            betaEnabled = sovereignGraphicsBeta,
+                            remoteKilled = sovereignGraphicsRemoteKilled,
+                        ),
+                        smallSubtitle = true,
+                        isEnable = !sovereignGraphicsRemoteKilled,
+                        switch = (
+                            sovereignGraphicsBeta to { enabled ->
+                                coroutineScope.launch {
+                                    sovereignGraphicsBetaController.setEnabled(enabled)
+                                }
+                            }
+                        ),
                     )
                 }
                 }

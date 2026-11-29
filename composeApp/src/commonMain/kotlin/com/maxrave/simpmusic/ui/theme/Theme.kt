@@ -72,6 +72,15 @@ val LocalIsDarkTheme = staticCompositionLocalOf { true }
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
 
 /**
+ * Whether the experimental Sovereign GPU Engine beta rendering path is active.
+ *
+ * Default is `false` so every surface renders identically to the existing
+ * Kyant/Haze/Compose baseline unless the user explicitly enables the beta flag
+ * and the remote kill-switch is inactive.
+ */
+val LocalSovereignGraphicsBeta = staticCompositionLocalOf { false }
+
+/**
  * The dark scheme to use for immersive screens while the app itself is on the light theme.
  * Provided by [AppTheme], consumed by [ForceDarkContent]; null only outside of [AppTheme].
  */
@@ -127,6 +136,7 @@ fun AppTheme(
     themeColorSource: String = DataStoreManager.THEME_COLOR_DEFAULT,
     customThemeColor: Color? = null,
     liquidGlassEnabled: Boolean = true,
+    sovereignGraphicsBeta: Boolean = false,
     content:
         @Composable()
         () -> Unit,
@@ -177,6 +187,7 @@ fun AppTheme(
                 LocalIsDarkTheme provides isDark,
                 LocalForcedDarkColorScheme provides forcedDarkScheme,
                 LocalLiquidGlassEnabled provides liquidGlassEnabled,
+                LocalSovereignGraphicsBeta provides sovereignGraphicsBeta,
                 content = content,
             )
         },

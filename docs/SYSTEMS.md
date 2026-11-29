@@ -54,7 +54,7 @@ Read order:
 | S21 | Server | backend | active | Fastify modular monolith: 6 vertical slices | `server/src/` | [12](architecture/engines/12_server_security.md) | [ADR-008](adr/ADR-008-server-contract-v4-and-sync-dataplane-hardening.md) |
 | S22 | Supabase | backend | active | Schema, RLS, RPCs, realtime, migrations | `supabase/` | [BACKEND RFC](rfc/RFC-002-backend-cloud-graph.md) | [ADR-003](adr/ADR-003-hybrid-sqlite-supabase-sync.md), [ADR-006](adr/ADR-006-unified-hybrid-sync-v2.md) |
 | S23 | CI, release & docs | engineering | active | 11 workflows, release gates, doc integrity scripts | `.github/workflows/`, `scripts/`, `docs/` | — | — |
-| S24 | Sovereign GPU engine | client | active | Skia/Metal runtime shaders, DRS, thermal/refresh governor | `streamify-modules/streamify-graphics/`, `docs/gpu/` | [ARCHITECTURE](gpu/ARCHITECTURE.md) | [ADR-012](adr/ADR-012-sovereign-gpu-engine.md) |
+| S24 | Sovereign GPU engine | client | active | Skia/Metal runtime shaders, DRS, thermal/refresh governor | `streamify-modules/streamify-graphics/`, `docs/gpu/` | [ARCHITECTURE](gpu/ARCHITECTURE.md) | [ADR-012](adr/ADR-012-sovereign-gpu-engine.md), [ADR-013](adr/ADR-013-sovereign-gpu-beta-toggle.md) |
 
 ## Adding or retiring a subsystem
 

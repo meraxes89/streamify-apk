@@ -43,6 +43,11 @@ import org.koin.dsl.module
 
 val viewModelModule =
     module {
+        single {
+            com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController(
+                dataStoreManager = getOrNull(),
+            )
+        }
         single<com.streamify.sync.SyncOutboxRepository> {
             com.streamify.sync.createPlatformSyncOutboxRepository()
         }
