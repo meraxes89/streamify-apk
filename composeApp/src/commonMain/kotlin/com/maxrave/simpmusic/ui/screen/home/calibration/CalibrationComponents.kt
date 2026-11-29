@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +32,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,13 +59,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +100,7 @@ import com.maxrave.simpmusic.ui.component.liquidGlass
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.Check
 import com.maxrave.simpmusic.ui.icon.Close
+import com.maxrave.simpmusic.ui.icon.Error
 import com.maxrave.simpmusic.ui.icon.Search
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.theme.desktopPanelDark
@@ -93,6 +108,40 @@ import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.CalibrationArtistOption
 import com.maxrave.simpmusic.viewModel.CalibrationGenreOption
 import com.maxrave.simpmusic.viewModel.CalibrationStep
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
+import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.calibration_artist_deselect
+import simpmusic.composeapp.generated.resources.calibration_artist_select
+import simpmusic.composeapp.generated.resources.calibration_artists_hint
+import simpmusic.composeapp.generated.resources.calibration_artists_selected
+import simpmusic.composeapp.generated.resources.calibration_artists_subtitle
+import simpmusic.composeapp.generated.resources.calibration_artists_title
+import simpmusic.composeapp.generated.resources.calibration_back
+import simpmusic.composeapp.generated.resources.calibration_clear_search
+import simpmusic.composeapp.generated.resources.calibration_continue
+import simpmusic.composeapp.generated.resources.calibration_count_minimum
+import simpmusic.composeapp.generated.resources.calibration_count_ready
+import simpmusic.composeapp.generated.resources.calibration_dismiss_error
+import simpmusic.composeapp.generated.resources.calibration_finish
+import simpmusic.composeapp.generated.resources.calibration_genre_deselect
+import simpmusic.composeapp.generated.resources.calibration_genre_select
+import simpmusic.composeapp.generated.resources.calibration_genre_suggested
+import simpmusic.composeapp.generated.resources.calibration_genres_hint
+import simpmusic.composeapp.generated.resources.calibration_genres_selected
+import simpmusic.composeapp.generated.resources.calibration_genres_subtitle
+import simpmusic.composeapp.generated.resources.calibration_genres_title
+import simpmusic.composeapp.generated.resources.calibration_pick_more_artists
+import simpmusic.composeapp.generated.resources.calibration_pick_more_genres
+import simpmusic.composeapp.generated.resources.calibration_progress_cd
+import simpmusic.composeapp.generated.resources.calibration_remove_artist
+import simpmusic.composeapp.generated.resources.calibration_saving
+import simpmusic.composeapp.generated.resources.calibration_search_label
+import simpmusic.composeapp.generated.resources.calibration_search_placeholder
+import simpmusic.composeapp.generated.resources.calibration_similar_to
+import simpmusic.composeapp.generated.resources.calibration_state_not_selected
+import simpmusic.composeapp.generated.resources.calibration_state_selected
+import simpmusic.composeapp.generated.resources.calibration_step_badge
 import kotlin.math.abs
 
 /** Matches [AmbientThemeGlow]'s exact page background so glow and glass backdrop never seam. */
@@ -190,6 +239,8 @@ fun CalibrationTopHeader(
         animationSpec = tween(durationMillis = CalibrationTokens.PROGRESS_ANIM_MS, easing = FastOutSlowInEasing),
         label = "calibration_progress",
     )
+    val backLabel = stringResource(Res.string.calibration_back)
+    val progressDesc = stringResource(Res.string.calibration_progress_cd, stepIndex)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -204,7 +255,11 @@ fun CalibrationTopHeader(
                         imageVector = SimpIcons.ArrowBackIosNew,
                         tint = colorScheme.onSurface,
                         highlight = Highlight(width = CalibrationTokens.GlassRimWidth),
-                        modifier = Modifier.size(CalibrationTokens.MinTouchTarget),
+                        modifier = Modifier
+                            .size(CalibrationTokens.MinTouchTarget)
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = backLabel
+                            },
                         onClick = onDismiss,
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -215,7 +270,7 @@ fun CalibrationTopHeader(
                     border = BorderStroke(1.dp, colorScheme.outlineVariant),
                 ) {
                     Text(
-                        text = "Step $stepIndex of 2".toUpperCase(Locale.current),
+                        text = stringResource(Res.string.calibration_step_badge, stepIndex).toUpperCase(Locale.current),
                         style = typo().labelSmall,
                         color = colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -225,9 +280,9 @@ fun CalibrationTopHeader(
 
             Text(
                 text = if (selectedCount >= targetMinCount) {
-                    "$selectedCount selected · Ready"
+                    stringResource(Res.string.calibration_count_ready, selectedCount)
                 } else {
-                    "$selectedCount / $targetMinCount minimum"
+                    stringResource(Res.string.calibration_count_minimum, selectedCount, targetMinCount)
                 },
                 style = typo().labelSmall,
                 color = if (selectedCount >= targetMinCount) colorScheme.primary else colorScheme.onSurfaceVariant,
@@ -241,7 +296,14 @@ fun CalibrationTopHeader(
                 .fillMaxWidth()
                 .height(4.dp)
                 .clip(RoundedCornerShape(50))
-                .background(colorScheme.surfaceContainerHighest),
+                .background(colorScheme.surfaceContainerHighest)
+                .semantics {
+                    contentDescription = progressDesc
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current = animatedProgress,
+                        range = 0f..1f,
+                    )
+                },
         ) {
             Box(
                 modifier = Modifier
@@ -259,26 +321,83 @@ fun CalibrationTopHeader(
         Spacer(modifier = Modifier.height(18.dp))
 
         Text(
-            text = if (step == CalibrationStep.ARTISTS) {
-                "Choose artists you love"
-            } else {
-                "Pick your core sounds"
-            },
+            text = stringResource(
+                if (step == CalibrationStep.ARTISTS) {
+                    Res.string.calibration_artists_title
+                } else {
+                    Res.string.calibration_genres_title
+                },
+            ),
             style = typo().titleLarge,
             color = colorScheme.onBackground,
+            modifier = Modifier.semantics { heading() },
         )
 
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = if (step == CalibrationStep.ARTISTS) {
-                "Select at least $targetMinCount artists. Tap an artist to reveal similar voices."
-            } else {
-                "Select $targetMinCount or more genres to calibrate your daily Quick Picks."
-            },
+            text = stringResource(
+                if (step == CalibrationStep.ARTISTS) {
+                    Res.string.calibration_artists_subtitle
+                } else {
+                    Res.string.calibration_genres_subtitle
+                },
+                targetMinCount,
+            ),
             style = typo().bodyMedium,
             color = colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@Composable
+fun CalibrationErrorBanner(
+    message: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = colorScheme.errorContainer,
+        border = BorderStroke(1.dp, colorScheme.error.copy(alpha = 0.4f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                liveRegion = LiveRegionMode.Assertive
+            },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        ) {
+            Icon(
+                imageVector = SimpIcons.Error,
+                contentDescription = null,
+                tint = colorScheme.onErrorContainer,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = message,
+                style = typo().bodyMedium,
+                color = colorScheme.onErrorContainer,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 8.dp),
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(CalibrationTokens.MinTouchTarget),
+            ) {
+                Icon(
+                    imageVector = SimpIcons.Close,
+                    contentDescription = stringResource(Res.string.calibration_dismiss_error),
+                    tint = colorScheme.onErrorContainer,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }
 
@@ -290,19 +409,22 @@ fun CalibrationSearchField(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val focusManager = LocalFocusManager.current
+    val searchLabel = stringResource(Res.string.calibration_search_label)
+
     Surface(
         shape = RoundedCornerShape(CalibrationTokens.SearchRadius),
         color = colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, colorScheme.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
-            .height(50.dp),
+            .heightIn(min = CalibrationTokens.MinTouchTarget),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = if (query.isNotEmpty() && !isSearching) 4.dp else 16.dp),
         ) {
             Icon(
                 imageVector = SimpIcons.Search,
@@ -313,11 +435,13 @@ fun CalibrationSearchField(
             Spacer(modifier = Modifier.width(10.dp))
             Box(
                 contentAlignment = Alignment.CenterStart,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = CalibrationTokens.MinTouchTarget),
             ) {
                 if (query.isEmpty()) {
                     Text(
-                        text = "Search any artist...",
+                        text = stringResource(Res.string.calibration_search_placeholder),
                         style = typo().bodyMedium,
                         color = colorScheme.onSurfaceVariant,
                     )
@@ -328,7 +452,11 @@ fun CalibrationSearchField(
                     singleLine = true,
                     textStyle = typo().bodyMedium.copy(color = colorScheme.onSurface),
                     cursorBrush = SolidColor(colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = searchLabel },
                 )
             }
             if (isSearching) {
@@ -340,13 +468,13 @@ fun CalibrationSearchField(
             } else if (query.isNotEmpty()) {
                 IconButton(
                     onClick = { onQueryChange("") },
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(CalibrationTokens.MinTouchTarget),
                 ) {
                     Icon(
                         imageVector = SimpIcons.Close,
-                        contentDescription = "Clear search",
+                        contentDescription = stringResource(Res.string.calibration_clear_search),
                         tint = colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -362,38 +490,49 @@ fun SelectedArtistChipsRow(
 ) {
     if (selectedArtists.isEmpty()) return
     val colorScheme = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(vertical = 2.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
         items(selectedArtists, key = { it.artistId.value }) { artist ->
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = colorScheme.primaryContainer,
-                border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.6f)),
+            val removeLabel = stringResource(Res.string.calibration_remove_artist, artist.name)
+            // Keep the visual pill compact while reserving a 48dp touch height around it.
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .heightIn(min = CalibrationTokens.MinTouchTarget)
                     .clip(RoundedCornerShape(50))
-                    .clickable { onRemove(artist) },
+                    .clickable(onClickLabel = removeLabel) {
+                        haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
+                        onRemove(artist)
+                    },
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.6f)),
                 ) {
-                    Text(
-                        text = artist.name,
-                        style = typo().labelSmall,
-                        color = colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        imageVector = SimpIcons.Close,
-                        contentDescription = "Remove ${artist.name}",
-                        tint = colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(14.dp),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                    ) {
+                        Text(
+                            text = artist.name,
+                            style = typo().labelSmall,
+                            color = colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = SimpIcons.Close,
+                            contentDescription = null,
+                            tint = colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                 }
             }
         }
@@ -433,17 +572,25 @@ fun ArtistCircleTile(
     val (fallbackBg, fallbackFg) = remember(artist.artistId.value, colorScheme) {
         containerColors[abs(artist.artistId.value.hashCode()) % containerColors.size]
     }
+    val stateLabel = stringResource(
+        if (isSelected) Res.string.calibration_state_selected else Res.string.calibration_state_not_selected,
+    )
+    val clickLabel = stringResource(
+        if (isSelected) Res.string.calibration_artist_deselect else Res.string.calibration_artist_select,
+        artist.name,
+    )
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
+            .defaultMinSize(minWidth = CalibrationTokens.MinTouchTarget, minHeight = CalibrationTokens.MinTouchTarget)
             .clip(RoundedCornerShape(CalibrationTokens.GenreTileRadius))
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 role = Role.Checkbox
                 selected = isSelected
-                contentDescription = artist.name
+                stateDescription = stateLabel
             }
-            .clickable(onClick = onToggle)
+            .clickable(onClickLabel = clickLabel, onClick = onToggle)
             .padding(vertical = 6.dp, horizontal = 4.dp),
     ) {
         Box(
@@ -527,7 +674,9 @@ fun ArtistCircleTile(
             textAlign = TextAlign.Center,
         )
 
-        val subLabel = artist.chainedFromArtist?.let { "Similar to $it" }
+        val subLabel = artist.chainedFromArtist?.let {
+            stringResource(Res.string.calibration_similar_to, it)
+        }
         if (subLabel != null) {
             Text(
                 text = subLabel,
@@ -568,19 +717,29 @@ fun GenrePillChip(
         label = "genre_border",
     )
     val labelColor = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface
+    val stateLabel = when {
+        isSelected -> stringResource(Res.string.calibration_state_selected)
+        genre.isSuggested -> stringResource(Res.string.calibration_genre_suggested)
+        else -> stringResource(Res.string.calibration_state_not_selected)
+    }
+    val clickLabel = stringResource(
+        if (isSelected) Res.string.calibration_genre_deselect else Res.string.calibration_genre_select,
+        genre.label,
+    )
 
     Surface(
         shape = RoundedCornerShape(CalibrationTokens.GenreTileRadius),
         color = bgColor,
         border = BorderStroke(if (isSelected || genre.isSuggested) 1.5.dp else 1.dp, borderColor),
         modifier = modifier
+            .heightIn(min = CalibrationTokens.MinTouchTarget)
             .clip(RoundedCornerShape(CalibrationTokens.GenreTileRadius))
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 role = Role.Checkbox
                 selected = isSelected
-                contentDescription = genre.label
+                stateDescription = stateLabel
             }
-            .clickable(onClick = onToggle),
+            .clickable(onClickLabel = clickLabel, onClick = onToggle),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -627,6 +786,7 @@ fun CalibrationFloatingFooter(
     canContinue: Boolean,
     canFinish: Boolean,
     isSaving: Boolean,
+    isCompactWidth: Boolean,
     backdrop: PlatformBackdrop,
     onBackStep: () -> Unit,
     onContinue: () -> Unit,
@@ -634,7 +794,42 @@ fun CalibrationFloatingFooter(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+
+    val remainingArtists = (minArtists - selectedArtistCount).coerceAtLeast(0)
+    val remainingGenres = (minGenres - selectedGenreCount).coerceAtLeast(0)
+    val statusTitle = if (step == CalibrationStep.ARTISTS) {
+        if (remainingArtists > 0) {
+            pluralStringResource(Res.plurals.calibration_pick_more_artists, remainingArtists, remainingArtists)
+        } else {
+            pluralStringResource(Res.plurals.calibration_artists_selected, selectedArtistCount, selectedArtistCount)
+        }
+    } else {
+        if (remainingGenres > 0) {
+            pluralStringResource(Res.plurals.calibration_pick_more_genres, remainingGenres, remainingGenres)
+        } else {
+            pluralStringResource(Res.plurals.calibration_genres_selected, selectedGenreCount, selectedGenreCount)
+        }
+    }
+    val statusHint = stringResource(
+        if (step == CalibrationStep.ARTISTS) {
+            Res.string.calibration_artists_hint
+        } else {
+            Res.string.calibration_genres_hint
+        },
+    )
+    val ctaEnabled = if (step == CalibrationStep.ARTISTS) canContinue else canFinish
+    val ctaLabel = when {
+        isSaving -> stringResource(Res.string.calibration_saving)
+        step == CalibrationStep.ARTISTS && remainingArtists > 0 ->
+            pluralStringResource(Res.plurals.calibration_pick_more_artists, remainingArtists, remainingArtists)
+        step == CalibrationStep.ARTISTS -> stringResource(Res.string.calibration_continue)
+        remainingGenres > 0 ->
+            pluralStringResource(Res.plurals.calibration_pick_more_genres, remainingGenres, remainingGenres)
+        else -> stringResource(Res.string.calibration_finish)
+    }
+
     Surface(
         color = Color.Transparent,
         border = BorderStroke(1.dp, colorScheme.outlineVariant),
@@ -648,98 +843,150 @@ fun CalibrationFloatingFooter(
                 highlight = Highlight(width = CalibrationTokens.GlassRimWidth),
             ),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        val stackButtons = isCompactWidth && step == CalibrationStep.GENRES
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
-            if (step == CalibrationStep.GENRES) {
-                OutlinedButton(
-                    onClick = onBackStep,
-                    enabled = !isSaving,
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+            if (stackButtons) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(text = statusTitle, style = typo().titleSmall, color = colorScheme.onSurface)
+                    Text(text = statusHint, style = typo().bodySmall, color = colorScheme.onSurfaceVariant)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = "Back",
-                        style = typo().titleSmall,
-                        color = colorScheme.onSurface,
+                    OutlinedButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            onBackStep()
+                        },
+                        enabled = !isSaving,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                        modifier = Modifier.heightIn(min = CalibrationTokens.MinTouchTarget),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.calibration_back),
+                            style = typo().titleSmall,
+                            color = colorScheme.onSurface,
+                        )
+                    }
+                    CalibrationPrimaryCta(
+                        ctaLabel = ctaLabel,
+                        statusTitle = statusTitle,
+                        ctaEnabled = ctaEnabled,
+                        isSaving = isSaving,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onFinish()
+                        },
                     )
                 }
             } else {
-                Column(modifier = Modifier.weight(1f)) {
-                    val remaining = (minArtists - selectedArtistCount).coerceAtLeast(0)
-                    Text(
-                        text = if (remaining > 0) {
-                            "Pick $remaining more artist${if (remaining == 1) "" else "s"}"
-                        } else {
-                            "$selectedArtistCount artists selected"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (step == CalibrationStep.GENRES) {
+                        OutlinedButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                onBackStep()
+                            },
+                            enabled = !isSaving,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                            modifier = Modifier.heightIn(min = CalibrationTokens.MinTouchTarget),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.calibration_back),
+                                style = typo().titleSmall,
+                                color = colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = statusTitle,
+                            style = typo().titleSmall,
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = statusHint,
+                            style = typo().bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    CalibrationPrimaryCta(
+                        ctaLabel = ctaLabel,
+                        statusTitle = statusTitle,
+                        ctaEnabled = ctaEnabled,
+                        isSaving = isSaving,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            if (step == CalibrationStep.ARTISTS) onContinue() else onFinish()
                         },
-                        style = typo().titleSmall,
-                        color = colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "No limit — pick as many as you like",
-                        style = typo().bodySmall,
-                        color = colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-
-            if (step == CalibrationStep.GENRES) {
-                val remainingG = (minGenres - selectedGenreCount).coerceAtLeast(0)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (remainingG > 0) {
-                            "Pick $remainingG more genre${if (remainingG == 1) "" else "s"}"
-                        } else {
-                            "$selectedGenreCount genres selected"
-                        },
-                        style = typo().titleSmall,
-                        color = colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "Matched from your selected artists",
-                        style = typo().bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            val ctaEnabled = if (step == CalibrationStep.ARTISTS) canContinue else canFinish
-            Button(
-                onClick = if (step == CalibrationStep.ARTISTS) onContinue else onFinish,
-                enabled = ctaEnabled,
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colorScheme.primary,
-                    contentColor = colorScheme.onPrimary,
-                    disabledContainerColor = colorScheme.surfaceContainerHighest,
-                    disabledContentColor = colorScheme.onSurfaceVariant,
-                ),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-            ) {
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        color = colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                Text(
-                    text = when {
-                        isSaving -> "Tuning…"
-                        step == CalibrationStep.ARTISTS -> "Continue"
-                        else -> "Build my feed"
-                    },
-                    style = typo().titleSmall.copy(fontWeight = FontWeight.Bold),
-                )
             }
         }
+    }
+}
+
+@Composable
+private fun CalibrationPrimaryCta(
+    ctaLabel: String,
+    statusTitle: String,
+    ctaEnabled: Boolean,
+    isSaving: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Button(
+        onClick = onClick,
+        enabled = ctaEnabled,
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colorScheme.primary,
+            contentColor = colorScheme.onPrimary,
+            disabledContainerColor = colorScheme.surfaceContainerHighest,
+            disabledContentColor = colorScheme.onSurfaceVariant,
+        ),
+        modifier = modifier
+            .heightIn(min = CalibrationTokens.MinTouchTarget)
+            .semantics {
+                if (!ctaEnabled) stateDescription = statusTitle
+            },
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+    ) {
+        if (isSaving) {
+            CircularProgressIndicator(
+                strokeWidth = 2.dp,
+                color = colorScheme.onPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = ctaLabel,
+            style = typo().titleSmall.copy(fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
