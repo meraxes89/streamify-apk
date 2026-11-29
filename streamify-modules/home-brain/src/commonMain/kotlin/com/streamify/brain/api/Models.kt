@@ -1,0 +1,481 @@
+package com.streamify.brain.api
+
+import kotlinx.serialization.Serializable
+import kotlin.jvm.JvmInline
+
+@Serializable
+@JvmInline
+value class TrackKey(val value: String)
+
+@Serializable
+@JvmInline
+value class ArtistId(val value: String)
+
+@Serializable
+@JvmInline
+value class GenreId(val value: String)
+
+@Serializable
+@JvmInline
+value class PlaylistId(val value: String)
+
+@Serializable
+sealed interface SubjectRef {
+    @Serializable
+    data class Track(val trackKey: TrackKey) : SubjectRef
+
+    @Serializable
+    data class Artist(val artistId: ArtistId) : SubjectRef
+
+    @Serializable
+    data class Genre(val genreId: GenreId) : SubjectRef
+}
+
+@Serializable
+enum class VetoReason {
+    NOT_INTERESTED,
+    BLOCKED_ARTIST,
+    DISLIKED,
+}
+
+@Serializable
+data class AnchorArtist(
+    val artistId: ArtistId,
+    val name: String,
+    val thumbnailUrl: String? = null,
+    val relatedArtistIds: List<ArtistId> = emptyList(),
+    val genres: List<GenreId> = emptyList(),
+)
+
+@Serializable
+enum class OriginTag {
+    LISTENING_HISTORY,
+    ANALYTICS_TOP,
+    ANCHOR_ARTIST_TOP,
+    FAVORITES,
+    RELATED_ARTIST_TOP,
+    PERSONAL_PLAYLIST,
+    REGIONAL_CHART,
+    GENRE_MIX,
+    YTM_PERSONALIZED,
+    CACHED_REMOTE,
+}
+
+@Serializable
+enum class SlotPool {
+    FAMILIAR,
+    DISCOVERY,
+    FRESHNESS,
+}
+
+@Serializable
+data class AudioFeatures(
+    val trackKey: TrackKey,
+    val bpm: Int? = null,
+    val musicKey: String? = null,
+    val keyScale: String? = null,
+    val loudnessDb: Float? = null,
+    val videoType: String? = null,
+    val isLive: Boolean = false,
+)
+
+@Serializable
+data class CandidateItem(
+    val trackKey: TrackKey,
+    val videoId: String,
+    val title: String,
+    val artistIds: List<ArtistId> = emptyList(),
+    val artistNames: List<String> = emptyList(),
+    val albumId: String? = null,
+    val albumName: String? = null,
+    val thumbnailUrl: String? = null,
+    val durationSeconds: Int = 0,
+    val genres: List<GenreId> = emptyList(),
+    val videoType: String? = null,
+    val isLive: Boolean = false,
+    val isExplicit: Boolean = false,
+    val sourcePool: SlotPool,
+    val originTag: OriginTag,
+    val originLabel: String? = null,
+    val ytmRank: Int? = null,
+    val analyticsPlayCount: Int = 0,
+    val recencyEpochMs: Long? = null,
+    val audioFeatures: AudioFeatures? = null,
+)
+
+@Serializable
+data class ArtistNode(
+    val artistId: ArtistId,
+    val name: String,
+    val thumbnailUrl: String? = null,
+    val genres: List<GenreId> = emptyList(),
+    val relatedArtistIds: List<ArtistId> = emptyList(),
+    val popularityHint: Double = 0.0,
+    val originTag: OriginTag = OriginTag.RELATED_ARTIST_TOP,
+    val originLabel: String? = null,
+)
+
+@Serializable
+data class GenreMixItem(
+    val id: String,
+    val title: String,
+    val subtitle: String? = null,
+    val browseParams: String? = null,
+    val thumbnailUrl: String? = null,
+    val genreIds: List<GenreId> = emptyList(),
+    val originTag: OriginTag = OriginTag.GENRE_MIX,
+)
+
+@Serializable
+data class PlaylistSummary(
+    val playlistId: PlaylistId,
+    val title: String,
+    val thumbnailUrl: String? = null,
+    val trackCount: Int = 0,
+    val trackKeys: List<TrackKey> = emptyList(),
+    val previewTracks: List<CandidateItem> = emptyList(),
+    val updatedAtEpochMs: Long = 0L,
+)
+
+@Serializable
+data class ChartSummary(
+    val regionCode: String,
+    val tracks: List<CandidateItem> = emptyList(),
+    val artists: List<ArtistNode> = emptyList(),
+    val playlists: List<PlaylistSummary> = emptyList(),
+)
+
+@Serializable
+data class PlayRecord(
+    val trackKey: TrackKey,
+    val videoId: String,
+    val title: String,
+    val artistIds: List<ArtistId> = emptyList(),
+    val artistNames: List<String> = emptyList(),
+    val albumId: String? = null,
+    val albumName: String? = null,
+    val thumbnailUrl: String? = null,
+    val durationSeconds: Int = 0,
+    val playedAtEpochMs: Long,
+    val playCount: Int = 1,
+    val videoType: String? = null,
+    val genres: List<GenreId> = emptyList(),
+    val isLive: Boolean = false,
+)
+
+@Serializable
+sealed interface Reason {
+    @Serializable
+    data object RecentlyPlayed : Reason
+
+    @Serializable
+    data object YourTopSong : Reason
+
+    @Serializable
+    data class BecauseYouSelected(val artistName: String) : Reason
+
+    @Serializable
+    data object FromYourFavorites : Reason
+
+    @Serializable
+    data class SimilarTo(val artistName: String) : Reason
+
+    @Serializable
+    data class FromYourPlaylist(val playlistName: String) : Reason
+
+    @Serializable
+    data class TrendingIn(val region: String) : Reason
+
+    @Serializable
+    data class GenrePick(val genre: String) : Reason
+
+    @Serializable
+    data object RecommendedForYou : Reason
+}
+
+@Serializable
+data class ScoreBreakdown(
+    val total: Double,
+    val components: Map<String, Double>,
+    val fatigueMultiplier: Double,
+    val dominantReason: Reason,
+)
+
+@Serializable
+data class RankedTrackItem(
+    val candidate: CandidateItem,
+    val score: Double,
+    val breakdown: ScoreBreakdown,
+    val reason: Reason,
+    val originTags: Set<OriginTag> = setOf(candidate.originTag),
+)
+
+@Serializable
+data class RankedArtistItem(
+    val artist: ArtistNode,
+    val score: Double,
+    val reason: Reason,
+)
+
+@Serializable
+data class RankedMixItem(
+    val mix: GenreMixItem,
+    val score: Double,
+    val reason: Reason,
+)
+
+@Serializable
+data class RankedPlaylistItem(
+    val playlist: PlaylistSummary,
+    val score: Double,
+    val reason: Reason,
+)
+
+@Serializable
+data class YtmPassthroughItem(
+    val itemType: Kind,
+    val id: String,
+    val title: String,
+    val subtitle: String? = null,
+    val thumbnailUrl: String? = null,
+    val artistIds: List<ArtistId> = emptyList(),
+    val artistNames: List<String> = emptyList(),
+    val albumId: String? = null,
+    val browseId: String? = null,
+    val playlistId: String? = null,
+    val videoType: String? = null,
+    val isExplicit: Boolean = false,
+    val isLive: Boolean = false,
+) {
+    @Serializable
+    enum class Kind {
+        TRACK,
+        ALBUM,
+        PLAYLIST,
+        ARTIST,
+        PODCAST,
+    }
+}
+
+@Serializable
+data class YtmPassthroughSection(
+    val title: String,
+    val subtitle: String? = null,
+    val thumbnailUrl: String? = null,
+    val browseId: String? = null,
+    val params: String? = null,
+    val items: List<YtmPassthroughItem> = emptyList(),
+)
+
+@Serializable
+sealed interface HomeShelf {
+    val id: String
+    val title: String
+
+    @Serializable
+    data class QuickPicksShelf(
+        override val id: String,
+        override val title: String,
+        val items: List<RankedTrackItem>,
+    ) : HomeShelf
+
+    @Serializable
+    data class ArtistCarouselShelf(
+        override val id: String,
+        override val title: String,
+        val artists: List<RankedArtistItem>,
+    ) : HomeShelf
+
+    @Serializable
+    data class MixGridShelf(
+        override val id: String,
+        override val title: String,
+        val mixes: List<RankedMixItem>,
+    ) : HomeShelf
+
+    @Serializable
+    data class ChartShelf(
+        override val id: String,
+        override val title: String,
+        val regionCode: String,
+        val tracks: List<RankedTrackItem>,
+        val artists: List<RankedArtistItem> = emptyList(),
+        val playlists: List<RankedPlaylistItem> = emptyList(),
+    ) : HomeShelf
+
+    @Serializable
+    data class PlaylistShelf(
+        override val id: String,
+        override val title: String,
+        val playlists: List<RankedPlaylistItem>,
+        val highlightTracks: List<RankedTrackItem> = emptyList(),
+    ) : HomeShelf
+
+    @Serializable
+    data class YtmPassthroughShelf(
+        override val id: String,
+        override val title: String,
+        val subtitle: String? = null,
+        val thumbnailUrl: String? = null,
+        val browseId: String? = null,
+        val params: String? = null,
+        val items: List<YtmPassthroughItem>,
+    ) : HomeShelf
+}
+
+@Serializable
+enum class FeedPhase {
+    INITIAL,
+    LOCAL_READY,
+    HYDRATED,
+}
+
+@Serializable
+data class HomeFeedSnapshot(
+    val sessionId: String,
+    val revision: Long,
+    val phase: FeedPhase,
+    val needsCalibration: Boolean,
+    val shelves: List<HomeShelf>,
+    val hasStagedRefresh: Boolean = false,
+    val degradedProviders: List<String> = emptyList(),
+    val generatedAtEpochMs: Long = 0L,
+) {
+    companion object {
+        val Empty = HomeFeedSnapshot(
+            sessionId = "initial",
+            revision = 0L,
+            phase = FeedPhase.INITIAL,
+            needsCalibration = false,
+            shelves = emptyList(),
+        )
+    }
+}
+
+sealed interface HomeEvent {
+    data class TrackImpression(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val shelfId: String,
+        val slotIndex: Int,
+        val visibleFraction: Float = 1.0f,
+    ) : HomeEvent
+
+    data class ViewportLocked(
+        val shelfId: String,
+        val lockedTrackKeys: List<TrackKey>,
+    ) : HomeEvent
+
+    data class PlayFinished(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId>,
+        val genres: List<GenreId> = emptyList(),
+        val albumId: String? = null,
+        val playedMs: Long,
+        val durationMs: Long,
+        val sourceOrigin: OriginTag? = null,
+    ) : HomeEvent
+
+    data class TrackSkipped(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId>,
+        val genres: List<GenreId> = emptyList(),
+        val playedMs: Long,
+        val durationMs: Long,
+        val sourceOrigin: OriginTag? = null,
+    ) : HomeEvent
+
+    data class TrackLiked(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val isLiked: Boolean,
+    ) : HomeEvent
+
+    data class TrackVetoed(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val reason: VetoReason = VetoReason.NOT_INTERESTED,
+    ) : HomeEvent
+
+    data class ArtistVetoed(
+        val artistId: ArtistId,
+        val artistName: String? = null,
+        val reason: VetoReason = VetoReason.BLOCKED_ARTIST,
+    ) : HomeEvent
+
+    data class MoodFilterChanged(
+        val moodParams: String?,
+        val moodLabel: String? = null,
+    ) : HomeEvent
+
+    data class RegionChanged(
+        val regionCode: String,
+    ) : HomeEvent
+
+    data class YouTubeLoginChanged(
+        val isLoggedIn: Boolean,
+    ) : HomeEvent
+}
+
+sealed interface ProviderOutcome<out T> {
+    data class Ok<T>(val data: T) : ProviderOutcome<T>
+    data class Partial<T>(val data: T, val reason: String) : ProviderOutcome<T>
+    data class TimedOut(val provider: String) : ProviderOutcome<Nothing>
+    data class Failed(val provider: String, val reason: String) : ProviderOutcome<Nothing>
+
+    fun valueOrNull(): T? = when (this) {
+        is Ok -> data
+        is Partial -> data
+        is TimedOut, is Failed -> null
+    }
+}
+
+@Serializable
+enum class CircadianBucket {
+    MORNING,
+    AFTERNOON,
+    EVENING,
+    NIGHT,
+    ;
+
+    companion object {
+        fun fromHour(hourOfDay: Int): CircadianBucket = when (((hourOfDay % 24) + 24) % 24) {
+            in 5..11 -> MORNING
+            in 12..17 -> AFTERNOON
+            in 18..21 -> EVENING
+            else -> NIGHT
+        }
+    }
+}
+
+@Serializable
+data class AcousticProfile(
+    val preferredBpmMin: Int? = null,
+    val preferredBpmMax: Int? = null,
+    val preferredBpmCenter: Double? = null,
+    val preferredLoudnessDb: Double? = null,
+    val dominantKeys: List<String> = emptyList(),
+    val sampleCount: Int = 0,
+)
+
+@Serializable
+data class TasteSnapshot(
+    val cursor: Long = 0L,
+    val totalEffectivePlayMass: Double = 0.0,
+    val anchorShrinkageFactor: Double = 1.0,
+    val hasCalibration: Boolean = false,
+    val anchorArtists: List<AnchorArtist> = emptyList(),
+    val anchorGenres: List<GenreId> = emptyList(),
+    val artistScores: Map<ArtistId, Double> = emptyMap(),
+    val genreScores: Map<GenreId, Double> = emptyMap(),
+    val trackScores: Map<TrackKey, Double> = emptyMap(),
+    val vetoedTracks: Set<TrackKey> = emptySet(),
+    val vetoedArtists: Set<ArtistId> = emptySet(),
+    val circadianArtistScores: Map<CircadianBucket, Map<ArtistId, Double>> = emptyMap(),
+    val circadianGenreScores: Map<CircadianBucket, Map<GenreId, Double>> = emptyMap(),
+    val circadianAcousticProfiles: Map<CircadianBucket, AcousticProfile> = emptyMap(),
+    val globalAcousticProfile: AcousticProfile = AcousticProfile(),
+    val coPlayNeighbors: Map<TrackKey, Map<TrackKey, Double>> = emptyMap(),
+    val relatedArtistGraph: Map<ArtistId, Set<ArtistId>> = emptyMap(),
+)

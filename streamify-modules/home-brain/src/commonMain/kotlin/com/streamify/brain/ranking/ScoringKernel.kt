@@ -1,0 +1,343 @@
+package com.streamify.brain.ranking
+
+import com.streamify.brain.api.CircadianBucket
+import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.RankedTrackItem
+import com.streamify.brain.api.Reason
+import com.streamify.brain.api.ScoreBreakdown
+import com.streamify.brain.api.TasteCore
+import com.streamify.brain.api.TasteSnapshot
+import com.streamify.brain.candidate.DefaultIdentityResolver
+import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.fatigue.FatigueEngine
+import com.streamify.brain.spi.ExposureRecord
+import com.streamify.brain.spi.MergedCandidate
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.max
+
+internal data class ScoringContext(
+    val taste: TasteSnapshot,
+    val tasteCore: TasteCore,
+    val config: HomeBrainConfig,
+    val exposures: List<ExposureRecord>,
+    val nowEpochMs: Long,
+    val localHourOfDay: Int,
+    val regionCode: String,
+    val isYouTubeLoggedIn: Boolean,
+    val dailySeed: Long,
+)
+
+internal fun interface ScoringFeature {
+    fun evaluate(ctx: ScoringContext, item: MergedCandidate): Double
+}
+
+internal class ScoringKernel(
+    private val fatigueEngine: FatigueEngine = FatigueEngine(),
+) {
+    private data class WeightedFeature(
+        val name: String,
+        val weightSelector: (HomeBrainConfig) -> Double,
+        val feature: ScoringFeature,
+    )
+
+    private val features: List<WeightedFeature> = listOf(
+        WeightedFeature("affinity", { it.ranking.affinity }) { ctx, item ->
+            val t = item.primary
+            val trackScore = (ctx.taste.trackScores[t.trackKey] ?: 0.0).coerceAtLeast(0.0)
+            val artistScore = t.artistIds.maxOfOrNull { (ctx.taste.artistScores[it] ?: 0.0).coerceAtLeast(0.0) } ?: 0.0
+            val genreScore = t.genres.maxOfOrNull {
+                val g = GenreId(it.value.trim().lowercase())
+                (ctx.taste.genreScores[g] ?: 0.0).coerceAtLeast(0.0)
+            } ?: 0.0
+            val raw = trackScore * 0.55 + artistScore * 0.70 + genreScore * 0.25
+            saturate(raw, scale = 3.0)
+        },
+        WeightedFeature("recency", { it.ranking.recency }) { ctx, item ->
+            val recencyMs = item.latestRecencyEpochMs ?: return@WeightedFeature 0.0
+            val ageHours = max(0.0, (ctx.nowEpochMs - recencyMs).toDouble() / MS_PER_HOUR)
+            1.0 / (1.0 + ageHours / 24.0)
+        },
+        WeightedFeature("analyticsTop", { it.ranking.analyticsTop }) { _, item ->
+            val count = item.bestAnalyticsPlayCount
+            if (count <= 0 && OriginTag.ANALYTICS_TOP !in item.originTags) {
+                0.0
+            } else {
+                val effective = max(count, 1)
+                (ln(1.0 + effective) / ln(1.0 + 50.0)).coerceIn(0.0, 1.0)
+            }
+        },
+        WeightedFeature("favoriteBoost", { it.ranking.favoriteBoost }) { _, item ->
+            if (OriginTag.FAVORITES in item.originTags) 1.0 else 0.0
+        },
+        WeightedFeature("playlistBoost", { it.ranking.playlistBoost }) { _, item ->
+            if (OriginTag.PERSONAL_PLAYLIST in item.originTags) 1.0 else 0.0
+        },
+        WeightedFeature("anchorMatch", { it.ranking.anchorMatch }) { ctx, item ->
+            val t = item.primary
+            val shrinkage = ctx.taste.anchorShrinkageFactor
+            if (shrinkage <= 0.0) return@WeightedFeature 0.0
+            val anchorArtistIds = ctx.taste.anchorArtists.map { it.artistId }.toSet()
+            val anchorGenres = ctx.taste.anchorGenres.toSet()
+            val directArtist = t.artistIds.any { it in anchorArtistIds } || OriginTag.ANCHOR_ARTIST_TOP in item.originTags
+            val relatedToAnchor = t.artistIds.any { aid ->
+                anchorArtistIds.any { anchor -> aid in (ctx.taste.relatedArtistGraph[anchor].orEmpty()) }
+            }
+            val genreMatch = t.genres.any { GenreId(it.value.trim().lowercase()) in anchorGenres }
+            val raw = when {
+                directArtist -> 1.0
+                relatedToAnchor -> 0.55
+                genreMatch -> 0.45
+                else -> 0.0
+            }
+            raw * shrinkage
+        },
+        WeightedFeature("relatedArtistBridge", { it.ranking.relatedArtistBridge }) { ctx, item ->
+            val t = item.primary
+            val fromPool = OriginTag.RELATED_ARTIST_TOP in item.originTags
+            val bridged = t.artistIds.any { aid ->
+                ctx.taste.relatedArtistGraph.entries.any { (src, rels) ->
+                    aid in rels && (ctx.taste.artistScores[src] ?: 0.0) > 0.0
+                }
+            }
+            when {
+                fromPool && bridged -> 1.0
+                fromPool -> 0.80
+                bridged -> 0.55
+                else -> 0.0
+            }
+        },
+        WeightedFeature("trackRadioBridge", { it.ranking.trackRadioBridge }) { ctx, item ->
+            val neighbors = ctx.taste.coPlayNeighbors[item.primary.trackKey]
+            if (neighbors.isNullOrEmpty()) {
+                0.0
+            } else {
+                val maxEdge = neighbors.values.maxOrNull() ?: 0.0
+                saturate(maxEdge, scale = 2.0)
+            }
+        },
+        WeightedFeature("circadianLift", { it.ranking.circadianLift }) { ctx, item ->
+            val maxBoost = ctx.config.decay.circadianBoostMax
+            if (maxBoost <= 0.0) return@WeightedFeature 0.0
+            val boost = ctx.tasteCore.circadianBoost(
+                artistIds = item.primary.artistIds,
+                genres = item.primary.genres,
+                hourOfDay = ctx.localHourOfDay,
+            )
+            (boost / maxBoost).coerceIn(0.0, 1.0)
+        },
+        WeightedFeature("acousticFit", { it.ranking.acousticFit }) { ctx, item ->
+            val feat = item.primary.audioFeatures ?: return@WeightedFeature 0.0
+            val bucket = CircadianBucket.fromHour(ctx.localHourOfDay)
+            val profile = ctx.taste.circadianAcousticProfiles[bucket]?.takeIf { it.sampleCount >= 2 }
+                ?: ctx.taste.globalAcousticProfile
+            if (profile.sampleCount == 0) return@WeightedFeature 0.0
+
+            var sum = 0.0
+            var count = 0
+            val bpm = feat.bpm
+            val centerBpm = profile.preferredBpmCenter
+            if (bpm != null && centerBpm != null) {
+                val diff = abs(bpm - centerBpm)
+                sum += exp(-(diff * diff) / (2.0 * 24.0 * 24.0))
+                count++
+            }
+            val loud = feat.loudnessDb?.toDouble()
+            val prefLoud = profile.preferredLoudnessDb
+            if (loud != null && prefLoud != null) {
+                val diff = abs(loud - prefLoud)
+                sum += exp(-(diff * diff) / (2.0 * 5.0 * 5.0))
+                count++
+            }
+            if (count == 0) 0.0 else (sum / count).coerceIn(0.0, 1.0)
+        },
+        WeightedFeature("audioQualityFit", { it.ranking.audioQualityFit }) { _, item ->
+            when (item.primary.videoType) {
+                DefaultIdentityResolver.MUSIC_VIDEO_TYPE_ATV -> 1.0
+                null -> 0.35
+                else -> 0.0
+            }
+        },
+        WeightedFeature("regionalFreshness", { it.ranking.regionalFreshness }) { _, item ->
+            when {
+                OriginTag.REGIONAL_CHART in item.originTags -> 1.0
+                OriginTag.GENRE_MIX in item.originTags -> 0.75
+                else -> 0.0
+            }
+        },
+        WeightedFeature("ytmPersonalized", { it.ranking.ytmLoggedInBoost }) { ctx, item ->
+            if (OriginTag.YTM_PERSONALIZED !in item.originTags) return@WeightedFeature 0.0
+            val rank = (item.bestYtmRank ?: 20).coerceAtLeast(0)
+            val rankDecay = 1.0 / (1.0 + rank * 0.08)
+            if (ctx.isYouTubeLoggedIn) rankDecay else rankDecay * 0.25
+        },
+        WeightedFeature("crossPoolResonance", { it.ranking.crossPoolResonance }) { _, item ->
+            val extra = (item.originTags.size - 1).coerceAtLeast(0)
+            (extra.toDouble() / 3.0).coerceIn(0.0, 1.0)
+        },
+        WeightedFeature("dailySeededJitter", { it.ranking.dailySeededJitter }) { ctx, item ->
+            deterministicUnitHash(ctx.dailySeed, item.primary.trackKey.value)
+        },
+    )
+
+    fun score(
+        ctx: ScoringContext,
+        candidates: List<MergedCandidate>,
+    ): List<RankedTrackItem> {
+        return candidates.map { merged ->
+            val components = LinkedHashMap<String, Double>(features.size)
+            var rawTotal = 0.0
+
+            for (wf in features) {
+                val weight = if (wf.name == "ytmPersonalized") {
+                    if (ctx.isYouTubeLoggedIn) ctx.config.ranking.ytmLoggedInBoost else ctx.config.ranking.ytmLoggedOutFallbackBoost
+                } else {
+                    wf.weightSelector(ctx.config)
+                }
+                if (weight == 0.0) continue
+                val value = wf.feature.evaluate(ctx, merged)
+                val contribution = value * weight
+                if (contribution != 0.0) {
+                    components[wf.name] = contribution
+                    rawTotal += contribution
+                }
+            }
+
+            val fatigue = fatigueEngine.multiplier(
+                trackKey = merged.primary.trackKey,
+                artistIds = merged.primary.artistIds,
+                exposures = ctx.exposures,
+                nowEpochMs = ctx.nowEpochMs,
+                policy = ctx.config.fatigue,
+            )
+
+            val finalScore = rawTotal * fatigue
+            val reason = resolveDominantReason(ctx, merged, components)
+            val breakdown = ScoreBreakdown(
+                total = finalScore,
+                components = components,
+                fatigueMultiplier = fatigue,
+                dominantReason = reason,
+            )
+
+            RankedTrackItem(
+                candidate = merged.primary,
+                score = finalScore,
+                breakdown = breakdown,
+                reason = reason,
+                originTags = merged.originTags,
+            )
+        }.sortedByDescending { it.score }
+    }
+
+    private fun resolveDominantReason(
+        ctx: ScoringContext,
+        item: MergedCandidate,
+        components: Map<String, Double>,
+    ): Reason {
+        val t = item.primary
+        val candidates = ArrayList<Pair<Double, Reason>>()
+
+        val anchorScore = components["anchorMatch"] ?: 0.0
+        if (anchorScore > 0.0 && (OriginTag.ANCHOR_ARTIST_TOP in item.originTags || ctx.taste.anchorArtists.isNotEmpty())) {
+            val anchorName = item.originLabels[OriginTag.ANCHOR_ARTIST_TOP]
+                ?: ctx.taste.anchorArtists.firstOrNull { it.artistId in t.artistIds }?.name
+                ?: t.artistNames.firstOrNull()
+            if (!anchorName.isNullOrBlank()) {
+                candidates.add(anchorScore to Reason.BecauseYouSelected(anchorName))
+            }
+        }
+
+        val favScore = components["favoriteBoost"] ?: 0.0
+        if (favScore > 0.0) {
+            candidates.add(favScore to Reason.FromYourFavorites)
+        }
+
+        val analyticsScore = components["analyticsTop"] ?: 0.0
+        if (analyticsScore > 0.0) {
+            candidates.add(analyticsScore to Reason.YourTopSong)
+        }
+
+        val recencyScore = components["recency"] ?: 0.0
+        if (recencyScore > 0.0 && OriginTag.LISTENING_HISTORY in item.originTags) {
+            candidates.add(recencyScore to Reason.RecentlyPlayed)
+        }
+
+        val playlistScore = components["playlistBoost"] ?: 0.0
+        if (playlistScore > 0.0) {
+            val plName = item.originLabels[OriginTag.PERSONAL_PLAYLIST]
+            if (!plName.isNullOrBlank()) {
+                candidates.add(playlistScore to Reason.FromYourPlaylist(plName))
+            }
+        }
+
+        val relatedScore = components["relatedArtistBridge"] ?: 0.0
+        if (relatedScore > 0.0 && OriginTag.RELATED_ARTIST_TOP in item.originTags) {
+            val seedName = item.originLabels[OriginTag.RELATED_ARTIST_TOP]
+            if (!seedName.isNullOrBlank()) {
+                candidates.add(relatedScore to Reason.SimilarTo(seedName))
+            }
+        }
+
+        val regionalScore = components["regionalFreshness"] ?: 0.0
+        if (regionalScore > 0.0 && OriginTag.REGIONAL_CHART in item.originTags) {
+            val region = item.originLabels[OriginTag.REGIONAL_CHART] ?: ctx.regionCode
+            candidates.add(regionalScore to Reason.TrendingIn(region))
+        }
+
+        if (OriginTag.GENRE_MIX in item.originTags) {
+            val g = item.originLabels[OriginTag.GENRE_MIX] ?: t.genres.firstOrNull()?.value
+            if (!g.isNullOrBlank()) {
+                candidates.add(regionalScore to Reason.GenrePick(g))
+            }
+        }
+
+        val ytmScore = components["ytmPersonalized"] ?: 0.0
+        if (ytmScore > 0.0) {
+            candidates.add(ytmScore to Reason.RecommendedForYou)
+        }
+
+        return candidates.maxByOrNull { it.first }?.second ?: fallbackReasonForOrigin(ctx, item)
+    }
+
+    private fun fallbackReasonForOrigin(ctx: ScoringContext, item: MergedCandidate): Reason {
+        val origin = item.primary.originTag
+        val label = item.originLabels[origin] ?: item.primary.originLabel
+        return when (origin) {
+            OriginTag.LISTENING_HISTORY -> Reason.RecentlyPlayed
+            OriginTag.ANALYTICS_TOP -> Reason.YourTopSong
+            OriginTag.ANCHOR_ARTIST_TOP -> label?.let { Reason.BecauseYouSelected(it) } ?: Reason.RecommendedForYou
+            OriginTag.FAVORITES -> Reason.FromYourFavorites
+            OriginTag.RELATED_ARTIST_TOP -> label?.let { Reason.SimilarTo(it) } ?: Reason.RecommendedForYou
+            OriginTag.PERSONAL_PLAYLIST -> label?.let { Reason.FromYourPlaylist(it) } ?: Reason.RecommendedForYou
+            OriginTag.REGIONAL_CHART -> Reason.TrendingIn(label ?: ctx.regionCode)
+            OriginTag.GENRE_MIX -> Reason.GenrePick(label ?: "Mix")
+            OriginTag.YTM_PERSONALIZED,
+            OriginTag.CACHED_REMOTE,
+            -> Reason.RecommendedForYou
+        }
+    }
+
+    private fun saturate(x: Double, scale: Double): Double {
+        if (x <= 0.0) return 0.0
+        return x / (x + scale)
+    }
+
+    private fun deterministicUnitHash(seed: Long, key: String): Double {
+        var h = seed xor -7046029254386353131L
+        for (ch in key) {
+            h = (h * 1099511628211L) xor ch.code.toLong()
+        }
+        h = h xor (h ushr 33)
+        h *= -49064778989728563L
+        h = h xor (h ushr 33)
+        val positive = (h ushr 11) and 0x1FFFFFL
+        return positive.toDouble() / 0x1FFFFFL.toDouble()
+    }
+
+    companion object {
+        private const val MS_PER_HOUR = 3_600_000.0
+    }
+}

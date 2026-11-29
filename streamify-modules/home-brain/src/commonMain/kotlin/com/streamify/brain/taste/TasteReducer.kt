@@ -1,0 +1,483 @@
+package com.streamify.brain.taste
+
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.AudioFeatures
+import com.streamify.brain.api.CircadianBucket
+import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.Signal
+import com.streamify.brain.api.SignalEnvelope
+import com.streamify.brain.api.SubjectRef
+import com.streamify.brain.api.TasteSnapshot
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.spi.PersistedAcousticAccumulator
+import com.streamify.brain.spi.PersistedTasteState
+import kotlin.math.abs
+import kotlin.math.max
+
+internal object TasteReducer {
+    const val TASTE_MODEL_VERSION: Int = 1
+
+    fun foldAll(
+        initialState: PersistedTasteState,
+        envelopes: List<SignalEnvelope>,
+        config: HomeBrainConfig,
+    ): PersistedTasteState {
+        var state = initialState
+        for (envelope in envelopes) {
+            state = foldOne(state, envelope, config)
+        }
+        return state
+    }
+
+    fun foldOne(
+        state: PersistedTasteState,
+        envelope: SignalEnvelope,
+        config: HomeBrainConfig,
+    ): PersistedTasteState {
+        val signal = envelope.signal
+        if (envelope.cursor <= state.cursor) return state
+
+        var next = if (state.lastFoldEpochMs == 0L) {
+            state.copy(cursor = envelope.cursor, lastFoldEpochMs = signal.atEpochMs)
+        } else if (signal.atEpochMs > state.lastFoldEpochMs) {
+            decayStateTo(state, signal.atEpochMs, config).copy(cursor = envelope.cursor)
+        } else {
+            state.copy(cursor = envelope.cursor)
+        }
+
+        val backdateMs = if (signal.atEpochMs < next.lastFoldEpochMs) {
+            next.lastFoldEpochMs - signal.atEpochMs
+        } else {
+            0L
+        }
+
+        val trackPlay = next.trackPlayWeights.toMutableMap()
+        val trackSkip = next.trackSkipWeights.toMutableMap()
+        val trackFav = next.trackFavWeights.toMutableMap()
+        val artistW = next.artistWeights.toMutableMap()
+        val genreW = next.genreWeights.toMutableMap()
+        val trackArtists = next.trackArtists.toMutableMap()
+        val trackGenres = next.trackGenres.toMutableMap()
+        val artistGenres = next.artistGenres.mapValuesTo(HashMap()) { it.value.toMutableSet() }
+        val relatedArtists = next.relatedArtists.mapValuesTo(HashMap()) { it.value.toMutableSet() }
+        val coPlay = next.coPlayEdges.mapValuesTo(HashMap()) { it.value.toMutableMap() }
+        val recentPlays = next.recentTrackPlayTimes.toMutableMap()
+        val liked = next.likedTracks.toMutableSet()
+        val vetoedTracks = next.vetoedTracks.toMutableMap()
+        val vetoedArtists = next.vetoedArtists.toMutableMap()
+        val circArtists = next.circadianArtists.mapValuesTo(HashMap()) { it.value.toMutableMap() }
+        val circGenres = next.circadianGenres.mapValuesTo(HashMap()) { it.value.toMutableMap() }
+
+        fun registerMetadata(trackKey: TrackKey, artists: List<ArtistId>, rawGenres: List<GenreId>) {
+            val cleanGenres = rawGenres
+                .map { GenreId(it.value.trim().lowercase()) }
+                .filter { it.value.isNotEmpty() }
+            if (artists.isNotEmpty()) {
+                val merged = ((trackArtists[trackKey] ?: emptyList()) + artists).distinct()
+                trackArtists[trackKey] = merged
+            }
+            if (cleanGenres.isNotEmpty()) {
+                val merged = ((trackGenres[trackKey] ?: emptyList()) + cleanGenres).distinct()
+                trackGenres[trackKey] = merged
+                for (a in artists) {
+                    artistGenres.getOrPut(a) { LinkedHashSet() }.addAll(cleanGenres)
+                }
+            }
+        }
+
+        fun applyTrackDelta(
+            trackKey: TrackKey,
+            channel: WeightChannel,
+            rawDelta: Double,
+        ) {
+            if (rawDelta == 0.0 || channel == WeightChannel.NONE) return
+            val halfLife = when (channel) {
+                WeightChannel.PLAY_POSITIVE -> config.decay.playHalfLifeDays
+                WeightChannel.SKIP_PENALTY -> config.decay.earlySkipHalfLifeDays
+                WeightChannel.FAVORITE -> config.decay.favoriteHalfLifeDays
+                WeightChannel.NONE -> return
+            }
+            val scaled = rawDelta * WeightEvaluator.decayFactor(backdateMs, halfLife)
+            val targetMap = when (channel) {
+                WeightChannel.PLAY_POSITIVE -> trackPlay
+                WeightChannel.SKIP_PENALTY -> trackSkip
+                WeightChannel.FAVORITE -> trackFav
+                WeightChannel.NONE -> return
+            }
+            val updated = (targetMap[trackKey] ?: 0.0) + scaled
+            if (abs(updated) < 1e-6) targetMap.remove(trackKey) else targetMap[trackKey] = updated
+        }
+
+        fun recordCircadian(
+            bucket: CircadianBucket,
+            artists: List<ArtistId>,
+            rawGenres: List<GenreId>,
+            positiveDelta: Double,
+        ) {
+            if (positiveDelta <= 0.0) return
+            val decayed = positiveDelta * WeightEvaluator.decayFactor(backdateMs, config.decay.playHalfLifeDays)
+            if (decayed <= 0.0) return
+            if (artists.isNotEmpty()) {
+                val bMap = circArtists.getOrPut(bucket) { HashMap() }
+                for (a in artists) {
+                    bMap[a] = (bMap[a] ?: 0.0) + decayed
+                }
+            }
+            val cleanGenres = rawGenres.map { GenreId(it.value.trim().lowercase()) }.filter { it.value.isNotEmpty() }
+            if (cleanGenres.isNotEmpty()) {
+                val gMap = circGenres.getOrPut(bucket) { HashMap() }
+                for (g in cleanGenres) {
+                    gMap[g] = (gMap[g] ?: 0.0) + decayed
+                }
+            }
+        }
+
+        var totalPlayMass = next.totalEffectivePlayMass
+        var lastTrack = next.lastSessionTrack
+        var lastTrackAt = next.lastSessionTrackAtMs
+        var anchorArtists = next.anchorArtists
+        var anchorGenres = next.anchorGenres
+        var calibrationRev = next.calibrationRevision
+
+        when (signal) {
+            is Signal.Played -> {
+                registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
+                val eval = WeightEvaluator.evaluate(signal, config.weights, recentPlays[signal.trackKey])
+                applyTrackDelta(signal.trackKey, eval.channel, eval.delta)
+                totalPlayMass += eval.effectivePlayMassDelta
+                recentPlays[signal.trackKey] = max(recentPlays[signal.trackKey] ?: 0L, signal.atEpochMs)
+
+                if (eval.effectivePlayMassDelta > 0.0) {
+                    recordCircadian(
+                        bucket = CircadianBucket.fromHour(signal.localHourOfDay),
+                        artists = signal.artistIds,
+                        rawGenres = signal.genres,
+                        positiveDelta = eval.delta,
+                    )
+                    val prev = lastTrack
+                    val windowMs = config.graph.coPlayWindowMinutes * 60_000L
+                    if (prev != null && prev != signal.trackKey &&
+                        signal.atEpochMs >= lastTrackAt &&
+                        (signal.atEpochMs - lastTrackAt) <= windowMs
+                    ) {
+                        addCoPlayEdge(coPlay, prev, signal.trackKey, 1.0, config.graph.maxCoPlayNeighborsPerTrack)
+                    }
+                    if (signal.atEpochMs >= lastTrackAt) {
+                        lastTrack = signal.trackKey
+                        lastTrackAt = signal.atEpochMs
+                    }
+                }
+            }
+
+            is Signal.Skipped -> {
+                registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
+                val eval = WeightEvaluator.evaluate(signal, config.weights, recentPlays[signal.trackKey])
+                applyTrackDelta(signal.trackKey, eval.channel, eval.delta)
+                totalPlayMass += eval.effectivePlayMassDelta
+                if (eval.effectivePlayMassDelta > 0.0) {
+                    recentPlays[signal.trackKey] = max(recentPlays[signal.trackKey] ?: 0L, signal.atEpochMs)
+                    recordCircadian(
+                        bucket = CircadianBucket.fromHour(signal.localHourOfDay),
+                        artists = signal.artistIds,
+                        rawGenres = signal.genres,
+                        positiveDelta = eval.delta,
+                    )
+                }
+            }
+
+            is Signal.Liked -> {
+                registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
+                val eval = WeightEvaluator.evaluate(signal, config.weights, null)
+                applyTrackDelta(signal.trackKey, eval.channel, eval.delta)
+                if (signal.isLiked) {
+                    liked.add(signal.trackKey)
+                    recordCircadian(
+                        bucket = CircadianBucket.fromHour(signal.localHourOfDay),
+                        artists = signal.artistIds,
+                        rawGenres = signal.genres,
+                        positiveDelta = eval.delta * 0.5,
+                    )
+                } else {
+                    liked.remove(signal.trackKey)
+                }
+            }
+
+            is Signal.PlaylistAdded -> {
+                registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
+                val eval = WeightEvaluator.evaluate(signal, config.weights, null)
+                applyTrackDelta(signal.trackKey, eval.channel, eval.delta)
+                recordCircadian(
+                    bucket = CircadianBucket.fromHour(signal.localHourOfDay),
+                    artists = signal.artistIds,
+                    rawGenres = signal.genres,
+                    positiveDelta = eval.delta * 0.4,
+                )
+            }
+
+            is Signal.Anchor -> {
+                anchorArtists = signal.artists
+                anchorGenres = signal.genres
+                    .map { GenreId(it.value.trim().lowercase()) }
+                    .filter { it.value.isNotEmpty() }
+                    .distinct()
+                calibrationRev = max(calibrationRev, signal.calibrationRevision)
+                for (anchor in signal.artists) {
+                    val clean = anchor.genres.map { GenreId(it.value.trim().lowercase()) }.filter { it.value.isNotEmpty() }
+                    if (clean.isNotEmpty()) {
+                        artistGenres.getOrPut(anchor.artistId) { LinkedHashSet() }.addAll(clean)
+                    }
+                    if (anchor.relatedArtistIds.isNotEmpty()) {
+                        relatedArtists.getOrPut(anchor.artistId) { LinkedHashSet() }.addAll(anchor.relatedArtistIds)
+                    }
+                }
+            }
+
+            is Signal.Vetoed -> {
+                when (val subj = signal.subject) {
+                    is SubjectRef.Track -> vetoedTracks[subj.trackKey] = signal.atEpochMs
+                    is SubjectRef.Artist -> vetoedArtists[subj.artistId] = signal.atEpochMs
+                    is SubjectRef.Genre -> {
+                        val g = GenreId(subj.genreId.value.trim().lowercase())
+                        genreW[g] = (genreW[g] ?: 0.0) - 2.0
+                    }
+                }
+            }
+
+            is Signal.Impressed -> Unit
+        }
+
+        next = next.copy(
+            totalEffectivePlayMass = totalPlayMass,
+            anchorArtists = anchorArtists,
+            anchorGenres = anchorGenres,
+            calibrationRevision = calibrationRev,
+            trackPlayWeights = pruneSmallWeights(trackPlay, config.graph.maxNodesRetained),
+            trackSkipWeights = pruneSmallWeights(trackSkip, config.graph.maxNodesRetained),
+            trackFavWeights = pruneSmallWeights(trackFav, config.graph.maxNodesRetained),
+            artistWeights = pruneSmallWeights(artistW, config.graph.maxNodesRetained),
+            genreWeights = pruneSmallWeights(genreW, config.graph.maxNodesRetained),
+            trackArtists = trackArtists,
+            trackGenres = trackGenres,
+            artistGenres = artistGenres,
+            relatedArtists = relatedArtists,
+            coPlayEdges = coPlay,
+            recentTrackPlayTimes = recentPlays,
+            lastSessionTrack = lastTrack,
+            lastSessionTrackAtMs = lastTrackAt,
+            likedTracks = liked,
+            vetoedTracks = vetoedTracks,
+            vetoedArtists = vetoedArtists,
+            circadianArtists = circArtists,
+            circadianGenres = circGenres,
+        )
+        return next
+    }
+
+    fun enrichAcoustics(
+        state: PersistedTasteState,
+        features: Map<TrackKey, AudioFeatures>,
+        bucket: CircadianBucket,
+    ): PersistedTasteState {
+        if (features.isEmpty()) return state
+        var globalAcc = state.globalAcoustics
+        var bucketAcc = state.circadianAcoustics[bucket] ?: PersistedAcousticAccumulator()
+        var changed = false
+        for ((trackKey, f) in features) {
+            // Only learn acoustic preferences from positively engaged or liked tracks.
+            val positiveScore = (state.trackPlayWeights[trackKey] ?: 0.0) + (state.trackFavWeights[trackKey] ?: 0.0)
+            if (positiveScore <= 0.0 && trackKey !in state.likedTracks) continue
+            if (f.bpm == null && f.loudnessDb == null && f.musicKey == null) continue
+            globalAcc = CircadianProfile.accumulateAudioFeatures(globalAcc, f)
+            bucketAcc = CircadianProfile.accumulateAudioFeatures(bucketAcc, f)
+            changed = true
+        }
+        if (!changed) return state
+        return state.copy(
+            globalAcoustics = globalAcc,
+            circadianAcoustics = state.circadianAcoustics + (bucket to bucketAcc),
+        )
+    }
+
+    fun registerRelatedArtists(
+        state: PersistedTasteState,
+        source: ArtistId,
+        related: List<ArtistId>,
+        genres: List<GenreId> = emptyList(),
+    ): PersistedTasteState {
+        val relatedMap = state.relatedArtists.mapValuesTo(HashMap()) { it.value.toMutableSet() }
+        val genreMap = state.artistGenres.mapValuesTo(HashMap()) { it.value.toMutableSet() }
+        var changed = false
+        if (related.isNotEmpty()) {
+            val set = relatedMap.getOrPut(source) { LinkedHashSet() }
+            for (r in related) {
+                if (r != source && set.add(r)) changed = true
+            }
+        }
+        val cleanGenres = genres.map { GenreId(it.value.trim().lowercase()) }.filter { it.value.isNotEmpty() }
+        if (cleanGenres.isNotEmpty()) {
+            val gSet = genreMap.getOrPut(source) { LinkedHashSet() }
+            if (gSet.addAll(cleanGenres)) changed = true
+        }
+        if (!changed) return state
+        return state.copy(
+            relatedArtists = relatedMap,
+            artistGenres = genreMap,
+        )
+    }
+
+    fun projectSnapshot(
+        state: PersistedTasteState,
+        nowEpochMs: Long,
+        config: HomeBrainConfig,
+    ): TasteSnapshot {
+        val deltaMs = if (state.lastFoldEpochMs > 0L && nowEpochMs > state.lastFoldEpochMs) {
+            nowEpochMs - state.lastFoldEpochMs
+        } else {
+            0L
+        }
+        val playFactor = WeightEvaluator.decayFactor(deltaMs, config.decay.playHalfLifeDays)
+        val skipFactor = WeightEvaluator.decayFactor(deltaMs, config.decay.earlySkipHalfLifeDays)
+        val favFactor = WeightEvaluator.decayFactor(deltaMs, config.decay.favoriteHalfLifeDays)
+
+        val graph = TripartiteGraph(config.graph)
+        val allTracks = LinkedHashSet<TrackKey>().apply {
+            addAll(state.trackPlayWeights.keys)
+            addAll(state.trackSkipWeights.keys)
+            addAll(state.trackFavWeights.keys)
+        }
+        for (track in allTracks) {
+            val w = (state.trackPlayWeights[track] ?: 0.0) * playFactor +
+                (state.trackSkipWeights[track] ?: 0.0) * skipFactor +
+                (state.trackFavWeights[track] ?: 0.0) * favFactor
+            val artists = state.trackArtists[track] ?: emptyList()
+            val genres = state.trackGenres[track] ?: emptyList()
+            graph.addTrack(track, w, artists, genres)
+        }
+
+        for ((artist, w) in state.artistWeights) {
+            graph.addArtistWeight(artist, w * playFactor, state.artistGenres[artist]?.toList() ?: emptyList())
+        }
+        for ((artist, gSet) in state.artistGenres) {
+            if (artist !in state.artistWeights) {
+                graph.addArtistWeight(artist, 0.0, gSet.toList())
+            }
+        }
+        for ((genre, w) in state.genreWeights) {
+            graph.addGenreWeight(genre, w * playFactor)
+        }
+        for ((source, relSet) in state.relatedArtists) {
+            graph.addRelatedArtists(source, relSet)
+        }
+        for ((u, neighbors) in state.coPlayEdges) {
+            for ((v, w) in neighbors) {
+                if (u.value < v.value) {
+                    graph.addCoPlay(u, v, w)
+                }
+            }
+        }
+
+        val shrinkage = WeightEvaluator.anchorShrinkage(state.totalEffectivePlayMass, config.decay)
+        if (state.anchorArtists.isNotEmpty() || state.anchorGenres.isNotEmpty()) {
+            graph.addAnchors(
+                artists = state.anchorArtists,
+                genres = state.anchorGenres,
+                shrunkArtistWeight = config.weights.anchorArtistWeight * shrinkage,
+                shrunkGenreWeight = config.weights.anchorGenreWeight * shrinkage,
+            )
+        }
+
+        val diffused = graph.diffuse()
+
+        val decayedCircArtists = state.circadianArtists.mapValues { (_, map) ->
+            map.mapValues { (_, w) -> w * playFactor }
+        }
+        val decayedCircGenres = state.circadianGenres.mapValues { (_, map) ->
+            map.mapValues { (_, w) -> w * playFactor }
+        }
+
+        return TasteSnapshot(
+            cursor = state.cursor,
+            totalEffectivePlayMass = state.totalEffectivePlayMass,
+            anchorShrinkageFactor = shrinkage,
+            hasCalibration = state.anchorArtists.isNotEmpty() || state.anchorGenres.isNotEmpty(),
+            anchorArtists = state.anchorArtists,
+            anchorGenres = state.anchorGenres,
+            artistScores = diffused.artistScores,
+            genreScores = diffused.genreScores,
+            trackScores = diffused.trackScores,
+            vetoedTracks = state.vetoedTracks.keys,
+            vetoedArtists = state.vetoedArtists.keys,
+            circadianArtistScores = decayedCircArtists,
+            circadianGenreScores = decayedCircGenres,
+            circadianAcousticProfiles = state.circadianAcoustics.mapValues { (_, acc) ->
+                CircadianProfile.toProfile(acc)
+            },
+            globalAcousticProfile = CircadianProfile.toProfile(state.globalAcoustics),
+            coPlayNeighbors = state.coPlayEdges,
+            relatedArtistGraph = state.relatedArtists,
+        )
+    }
+
+    private fun decayStateTo(
+        state: PersistedTasteState,
+        targetEpochMs: Long,
+        config: HomeBrainConfig,
+    ): PersistedTasteState {
+        val deltaMs = targetEpochMs - state.lastFoldEpochMs
+        if (deltaMs <= 0L) return state
+        val playFactor = WeightEvaluator.decayFactor(deltaMs, config.decay.playHalfLifeDays)
+        val skipFactor = WeightEvaluator.decayFactor(deltaMs, config.decay.earlySkipHalfLifeDays)
+        val favFactor = WeightEvaluator.decayFactor(deltaMs, config.decay.favoriteHalfLifeDays)
+
+        return state.copy(
+            lastFoldEpochMs = targetEpochMs,
+            trackPlayWeights = scaleMap(state.trackPlayWeights, playFactor),
+            trackSkipWeights = scaleMap(state.trackSkipWeights, skipFactor),
+            trackFavWeights = scaleMap(state.trackFavWeights, favFactor),
+            artistWeights = scaleMap(state.artistWeights, playFactor),
+            genreWeights = scaleMap(state.genreWeights, playFactor),
+            circadianArtists = state.circadianArtists.mapValues { (_, m) -> scaleMap(m, playFactor) },
+            circadianGenres = state.circadianGenres.mapValues { (_, m) -> scaleMap(m, playFactor) },
+        )
+    }
+
+    private fun <K> scaleMap(map: Map<K, Double>, factor: Double): Map<K, Double> {
+        if (map.isEmpty() || factor == 1.0) return map
+        val out = HashMap<K, Double>(map.size)
+        for ((k, v) in map) {
+            val scaled = v * factor
+            if (abs(scaled) >= 1e-6) {
+                out[k] = scaled
+            }
+        }
+        return out
+    }
+
+    private fun <K> pruneSmallWeights(map: Map<K, Double>, maxSize: Int): Map<K, Double> {
+        if (map.size <= maxSize) return map
+        return map.entries
+            .sortedByDescending { abs(it.value) }
+            .take(maxSize)
+            .associate { it.key to it.value }
+    }
+
+    private fun addCoPlayEdge(
+        coPlay: MutableMap<TrackKey, MutableMap<TrackKey, Double>>,
+        a: TrackKey,
+        b: TrackKey,
+        delta: Double,
+        maxNeighbors: Int,
+    ) {
+        fun addDirected(src: TrackKey, dst: TrackKey) {
+            val m = coPlay.getOrPut(src) { LinkedHashMap() }
+            m[dst] = (m[dst] ?: 0.0) + delta
+            if (m.size > maxNeighbors) {
+                val weakest = m.minByOrNull { it.value }?.key
+                if (weakest != null) m.remove(weakest)
+            }
+        }
+        addDirected(a, b)
+        addDirected(b, a)
+    }
+}

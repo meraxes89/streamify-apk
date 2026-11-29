@@ -1,0 +1,307 @@
+package com.streamify.brain
+
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.ArtistNode
+import com.streamify.brain.api.ChartSummary
+import com.streamify.brain.api.FeedPhase
+import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.GenreMixItem
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.HomeShelf
+import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.PlayRecord
+import com.streamify.brain.api.PlaylistId
+import com.streamify.brain.api.PlaylistSummary
+import com.streamify.brain.api.ProviderOutcome
+import com.streamify.brain.api.SlotPool
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.api.YtmPassthroughItem
+import com.streamify.brain.api.YtmPassthroughSection
+import com.streamify.brain.candidate.DefaultIdentityResolver
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class HomeOrchestratorKernelTest {
+    @Test
+    fun allSevenPoolsContributeToQuickPicksAndSemanticShelves() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        brain.saveCalibration(
+            artists = listOf(testAnchor("anchor_art", name = "Anchor Star", genres = listOf("synth"))),
+            genres = listOf(GenreId("synth")),
+        )
+
+        harness.library.historyList = listOf(
+            PlayRecord(
+                trackKey = TrackKey("hist_1"),
+                videoId = "hist_1",
+                title = "History Song",
+                artistIds = listOf(ArtistId("hist_art")),
+                artistNames = listOf("History Artist"),
+                playedAtEpochMs = harness.clock.nowEpochMs() - 10 * 3_600_000L,
+                genres = listOf(GenreId("rock")),
+            ),
+        )
+        harness.library.analyticsList = listOf(
+            testCandidate("top_1", artistId = "top_art", origin = OriginTag.ANALYTICS_TOP, playCount = 35, genres = listOf("electronic")),
+        )
+        harness.library.favoritesList = listOf(
+            testCandidate("fav_1", artistId = "fav_art", origin = OriginTag.FAVORITES, genres = listOf("ambient")),
+        )
+        harness.library.playlistsList = listOf(
+            PlaylistSummary(
+                playlistId = PlaylistId("pl_1"),
+                title = "Late Drive",
+                trackCount = 12,
+                previewTracks = listOf(
+                    testCandidate("pl_track_1", artistId = "pl_art", origin = OriginTag.PERSONAL_PLAYLIST, originLabel = "Late Drive", genres = listOf("chill")),
+                ),
+            ),
+        )
+
+        harness.catalog.artistTopTracksProvider = { aid, _, _, origin ->
+            if (aid == ArtistId("anchor_art")) {
+                ProviderOutcome.Ok(
+                    listOf(
+                        testCandidate("anc_t1", artistId = "anchor_art", artistName = "Anchor Star", pool = SlotPool.FAMILIAR, origin = origin, genres = listOf("synth")),
+                    ),
+                )
+            } else {
+                ProviderOutcome.Ok(
+                    listOf(
+                        testCandidate("rel_t1", artistId = aid.value, pool = SlotPool.DISCOVERY, origin = OriginTag.RELATED_ARTIST_TOP, genres = listOf("dream")),
+                    ),
+                )
+            }
+        }
+        harness.catalog.relatedArtistsProvider = { _, _, _ ->
+            ProviderOutcome.Ok(
+                listOf(ArtistNode(artistId = ArtistId("rel_art_1"), name = "Related Gem", genres = listOf("dream"))),
+            )
+        }
+        harness.catalog.trackRadioProvider = { _, _ ->
+            ProviderOutcome.Ok(
+                listOf(testCandidate("radio_t1", artistId = "radio_art", pool = SlotPool.DISCOVERY, origin = OriginTag.RELATED_ARTIST_TOP, genres = listOf("jazz"))),
+            )
+        }
+        harness.catalog.genreMixesProvider = { _, _, _ ->
+            ProviderOutcome.Ok(
+                listOf(GenreMixItem(id = "mix_synth", title = "Synth Drive", genreIds = listOf(GenreId("synth")))),
+            )
+        }
+        harness.catalog.regionalChartsProvider = { region, _ ->
+            ProviderOutcome.Ok(
+                ChartSummary(
+                    regionCode = region,
+                    tracks = listOf(
+                        testCandidate("chart_1", artistId = "chart_art", pool = SlotPool.FRESHNESS, origin = OriginTag.REGIONAL_CHART, originLabel = region, genres = listOf("pop")),
+                    ),
+                ),
+            )
+        }
+
+        brain.refresh()
+        val snap = brain.feed.value
+        assertEquals(FeedPhase.HYDRATED, snap.phase)
+        assertFalse(snap.needsCalibration)
+
+        val quick = snap.shelves.filterIsInstance<HomeShelf.QuickPicksShelf>().first()
+        val originsPresent = quick.items.flatMap { it.originTags }.toSet()
+
+        assertTrue(OriginTag.LISTENING_HISTORY in originsPresent)
+        assertTrue(OriginTag.ANALYTICS_TOP in originsPresent)
+        assertTrue(OriginTag.ANCHOR_ARTIST_TOP in originsPresent)
+        assertTrue(OriginTag.FAVORITES in originsPresent)
+        assertTrue(OriginTag.RELATED_ARTIST_TOP in originsPresent)
+        assertTrue(OriginTag.PERSONAL_PLAYLIST in originsPresent)
+        assertTrue(OriginTag.REGIONAL_CHART in originsPresent)
+
+        assertTrue(snap.shelves.any { it is HomeShelf.ArtistCarouselShelf })
+        assertTrue(snap.shelves.any { it is HomeShelf.MixGridShelf })
+        assertTrue(snap.shelves.any { it is HomeShelf.ChartShelf })
+        assertTrue(snap.shelves.any { it is HomeShelf.PlaylistShelf })
+    }
+
+    @Test
+    fun identityResolverDeduplicatesNormalizedTracksAndRetainsOriginUnion() {
+        val resolver = DefaultIdentityResolver()
+        val ugc = testCandidate(
+            id = "ugc_vid_1",
+            title = "Midnight City (Official Video)",
+            artistId = "m83",
+            artistName = "M83",
+            pool = SlotPool.FRESHNESS,
+            origin = OriginTag.REGIONAL_CHART,
+            originLabel = "US",
+            videoType = "MUSIC_VIDEO_TYPE_UGC",
+        )
+        val atv = testCandidate(
+            id = "atv_vid_2",
+            title = "Midnight City",
+            artistId = "m83",
+            artistName = "M83",
+            pool = SlotPool.FAMILIAR,
+            origin = OriginTag.FAVORITES,
+            videoType = DefaultIdentityResolver.MUSIC_VIDEO_TYPE_ATV,
+        )
+
+        val merged = resolver.deduplicateTracks(listOf(ugc, atv))
+        assertEquals(1, merged.size)
+        assertEquals("atv_vid_2", merged.first().primary.videoId)
+        assertEquals(SlotPool.FAMILIAR, merged.first().primary.sourcePool)
+        assertEquals(setOf(OriginTag.REGIONAL_CHART, OriginTag.FAVORITES), merged.first().originTags)
+    }
+
+    @Test
+    fun offlineStarvedDiscoveryBackfillsFromFamiliarPool() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        // Populate 12 familiar tracks only, with no remote catalog and empty cache
+        harness.library.favoritesList = (1..12).map { idx ->
+            testCandidate("fam_$idx", artistId = "art_$idx", origin = OriginTag.FAVORITES, genres = listOf("g_$idx"))
+        }
+
+        brain.refresh()
+        val quick = brain.feed.value.shelves.filterIsInstance<HomeShelf.QuickPicksShelf>().first()
+        assertEquals(12, quick.items.size, "Backfill cascade should fill all 12 available slots without starvation")
+    }
+
+    @Test
+    fun viewportLockFreezesVisibleSlotsAndStagesHydratedRefresh() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        harness.library.favoritesList = listOf(
+            testCandidate("local_1", artistId = "a_loc_1", origin = OriginTag.FAVORITES),
+            testCandidate("local_2", artistId = "a_loc_2", origin = OriginTag.FAVORITES),
+        )
+
+        // First populate LOCAL_READY / initial feed and lock the visible Quick Picks slots
+        brain.refresh()
+        val initialIds = brain.feed.value.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+            .map { it.candidate.trackKey }
+
+        brain.onEvent(HomeEvent.ViewportLocked("quick_picks", initialIds))
+
+        // Now remote hydration introduces very high-scoring YTM logged-in tracks + artist carousel
+        harness.catalog.loggedIn = true
+        harness.catalog.ytmShelvesProvider = { _ ->
+            ProviderOutcome.Ok(
+                listOf(
+                    YtmPassthroughSection(
+                        title = "Picked for you",
+                        items = listOf(
+                            YtmPassthroughItem(
+                                itemType = YtmPassthroughItem.Kind.TRACK,
+                                id = "ytm_hot_1",
+                                title = "Hot YTM Track",
+                                artistIds = listOf(ArtistId("ytm_art")),
+                                artistNames = listOf("YTM Star"),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+        harness.catalog.regionalChartsProvider = { region, _ ->
+            ProviderOutcome.Ok(
+                ChartSummary(
+                    regionCode = region,
+                    tracks = listOf(testCandidate("chart_hot", artistId = "c_art", pool = SlotPool.FRESHNESS, origin = OriginTag.REGIONAL_CHART)),
+                    artists = listOf(ArtistNode(artistId = ArtistId("c_art"), name = "Chart Artist")),
+                ),
+            )
+        }
+
+        brain.refresh()
+        val lockedFeed = brain.feed.value
+        val lockedPrefix = lockedFeed.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+            .take(initialIds.size)
+            .map { it.candidate.trackKey }
+
+        assertEquals(initialIds, lockedPrefix, "Locked Quick Picks slots must stay frozen in place")
+        assertTrue(lockedFeed.hasStagedRefresh, "Hydrated Quick Picks changes should stage as pending")
+        assertTrue(
+            lockedFeed.shelves.any { it is HomeShelf.YtmPassthroughShelf },
+            "Below-the-fold YTM shelves should hydrate immediately even when Quick Picks is locked",
+        )
+
+        // Applying staged refresh promotes the new Quick Picks and clears the indicator
+        brain.applyStagedRefresh()
+        val applied = brain.feed.value
+        assertFalse(applied.hasStagedRefresh)
+        val promotedIds = applied.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+            .map { it.candidate.trackKey }
+        assertEquals(TrackKey("ytm_hot_1"), promotedIds.first())
+    }
+
+    @Test
+    fun loggedInYtmDominatesWhileRespectingVetoesAndPartialProviderFailures() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        harness.catalog.loggedIn = true
+        harness.catalog.ytmShelvesProvider = { _ ->
+            ProviderOutcome.Ok(
+                listOf(
+                    YtmPassthroughSection(
+                        title = "Listen again",
+                        items = listOf(
+                            YtmPassthroughItem(
+                                itemType = YtmPassthroughItem.Kind.TRACK,
+                                id = "ytm_keep",
+                                title = "Keep Track",
+                                artistIds = listOf(ArtistId("good_art")),
+                                artistNames = listOf("Good Artist"),
+                            ),
+                            YtmPassthroughItem(
+                                itemType = YtmPassthroughItem.Kind.TRACK,
+                                id = "ytm_vetoed",
+                                title = "Blocked Track",
+                                artistIds = listOf(ArtistId("bad_art")),
+                                artistNames = listOf("Bad Artist"),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+        harness.catalog.regionalChartsProvider = { _, _ ->
+            ProviderOutcome.TimedOut("catalog.regionalCharts")
+        }
+        harness.library.favoritesList = listOf(
+            testCandidate("local_fav", artistId = "fav_art", origin = OriginTag.FAVORITES),
+        )
+
+        brain.onEvent(HomeEvent.ArtistVetoed(ArtistId("bad_art"), "Bad Artist"))
+        brain.refresh()
+
+        val feed = brain.feed.value
+        assertTrue("catalog.regionalCharts" in feed.degradedProviders)
+
+        val quickIds = feed.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+            .map { it.candidate.trackKey }
+        assertEquals(TrackKey("ytm_keep"), quickIds.first())
+        assertFalse(TrackKey("ytm_vetoed") in quickIds)
+
+        val ytmShelf = feed.shelves.filterIsInstance<HomeShelf.YtmPassthroughShelf>().first()
+        assertEquals(listOf("ytm_keep"), ytmShelf.items.map { it.id })
+    }
+}

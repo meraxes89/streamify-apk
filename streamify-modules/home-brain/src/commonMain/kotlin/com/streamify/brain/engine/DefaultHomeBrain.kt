@@ -1,0 +1,506 @@
+package com.streamify.brain.engine
+
+import com.streamify.brain.api.AnchorArtist
+import com.streamify.brain.api.FeedPhase
+import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.HomeBrain
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.HomeFeedSnapshot
+import com.streamify.brain.api.Signal
+import com.streamify.brain.api.SubjectRef
+import com.streamify.brain.api.TasteCore
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.candidate.CandidateHarvester
+import com.streamify.brain.candidate.DefaultIdentityResolver
+import com.streamify.brain.candidate.HarvestedPool
+import com.streamify.brain.candidate.ResolveAndVetoKernel
+import com.streamify.brain.composer.ShelfComposer
+import com.streamify.brain.composer.ViewportLockMerger
+import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.fatigue.FatigueEngine
+import com.streamify.brain.ranking.ScoringContext
+import com.streamify.brain.ranking.ScoringKernel
+import com.streamify.brain.spi.BrainClock
+import com.streamify.brain.spi.CandidateCachePort
+import com.streamify.brain.spi.CatalogPort
+import com.streamify.brain.spi.ExposureKind
+import com.streamify.brain.spi.ExposureRecord
+import com.streamify.brain.spi.ExposureStorePort
+import com.streamify.brain.spi.IdentityResolver
+import com.streamify.brain.spi.LibraryPort
+import com.streamify.brain.spi.SignalLogPort
+import com.streamify.brain.spi.TasteStorePort
+import com.streamify.brain.taste.DefaultTasteCore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.math.max
+
+class DefaultHomeBrain(
+    private val signalLog: SignalLogPort,
+    private val library: LibraryPort,
+    private val catalog: CatalogPort,
+    private val exposureStore: ExposureStorePort,
+    private val candidateCache: CandidateCachePort,
+    private val tasteStore: TasteStorePort,
+    private val clock: BrainClock,
+    private val identityResolver: IdentityResolver = DefaultIdentityResolver(),
+    initialConfig: HomeBrainConfig = HomeBrainConfig(),
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val seedSalt: Long = 0L,
+) : HomeBrain {
+
+    private var config: HomeBrainConfig = initialConfig
+
+    private val defaultTasteCore = DefaultTasteCore(
+        signalLog = signalLog,
+        tasteStore = tasteStore,
+        clock = clock,
+        configProvider = { config },
+    )
+    override val tasteCore: TasteCore get() = defaultTasteCore
+
+    private val harvester = CandidateHarvester(
+        library = library,
+        catalog = catalog,
+        candidateCache = candidateCache,
+        clock = clock,
+    )
+    private val resolveAndVeto = ResolveAndVetoKernel(identityResolver)
+    private val fatigueEngine = FatigueEngine()
+    private val scoringKernel = ScoringKernel(fatigueEngine)
+    private val shelfComposer = ShelfComposer()
+    private val viewportMerger = ViewportLockMerger()
+
+    private val refreshMutex = Mutex()
+    private val eventMutex = Mutex()
+    private val pendingEventJobs = Channel<Job>(Channel.UNLIMITED)
+    private val sessionImpressions = HashSet<String>()
+
+    private val sessionId = "hb_${clock.nowEpochMs()}"
+    private var revisionCounter = 0L
+    private var calibrationCounter = 0
+    private var signalSeq = 0L
+
+    private var activeMoodParams: String? = null
+    private var activeRegionOverride: String? = null
+    private var loggedInOverride: Boolean? = null
+
+    private val _feed = MutableStateFlow(HomeFeedSnapshot.Empty.copy(sessionId = sessionId))
+    override val feed: StateFlow<HomeFeedSnapshot> = _feed.asStateFlow()
+
+    override fun currentConfig(): HomeBrainConfig = config
+
+    override fun onEvent(event: HomeEvent) {
+        when (event) {
+            is HomeEvent.ViewportLocked -> {
+                viewportMerger.setLockedSlots(event.shelfId, event.lockedTrackKeys)
+                return
+            }
+            is HomeEvent.TrackVetoed -> {
+                _feed.value = viewportMerger.stripVetoedTrack(_feed.value, event.trackKey)
+            }
+            is HomeEvent.ArtistVetoed -> {
+                _feed.value = viewportMerger.stripVetoedArtist(_feed.value, event.artistId)
+            }
+            is HomeEvent.MoodFilterChanged -> {
+                activeMoodParams = event.moodParams
+            }
+            is HomeEvent.RegionChanged -> {
+                activeRegionOverride = event.regionCode
+            }
+            is HomeEvent.YouTubeLoginChanged -> {
+                loggedInOverride = event.isLoggedIn
+            }
+            is HomeEvent.TrackImpression,
+            is HomeEvent.PlayFinished,
+            is HomeEvent.TrackSkipped,
+            is HomeEvent.TrackLiked,
+            -> Unit
+        }
+
+        val job = scope.launch {
+            eventMutex.withLock {
+                handleEventAsync(event)
+            }
+        }
+        pendingEventJobs.trySend(job)
+    }
+
+    override suspend fun refresh(forceRemote: Boolean) {
+        drainPendingEvents()
+        refreshMutex.withLock {
+            val now = clock.nowEpochMs()
+            val hour = clock.localHourOfDay()
+            val region = activeRegionOverride ?: clock.regionCode()
+            val isLoggedIn = loggedInOverride ?: runCatching { catalog.isYouTubeLoggedIn() }.getOrDefault(false)
+
+            defaultTasteCore.syncFromLog()
+            var taste = defaultTasteCore.snapshot.value
+
+            val lookbackDays = max(
+                config.fatigue.explicitDismissDays.toLong(),
+                4L,
+            )
+            val recentExposures = runCatching {
+                exposureStore.readRecent(now - lookbackDays * MS_PER_DAY)
+            }.getOrDefault(emptyList())
+
+            // Prune stale exposures opportunistically
+            runCatching {
+                exposureStore.pruneBefore(now - (lookbackDays + 1L) * MS_PER_DAY)
+            }
+
+            // Phase 0: LOCAL_READY (fast local library + warm remote CandidateCache)
+            val localPool = harvester.harvestLocal(
+                taste = taste,
+                config = config,
+                includeCachedRemote = !forceRemote,
+            )
+            if (localPool.audioFeatures.isNotEmpty()) {
+                defaultTasteCore.enrichAcousticsAndGraph(localPool.audioFeatures, emptyMap())
+                taste = defaultTasteCore.snapshot.value
+            }
+
+            val localSnapshot = buildSnapshot(
+                phase = FeedPhase.LOCAL_READY,
+                pool = localPool,
+                taste = taste,
+                exposures = recentExposures,
+                now = now,
+                hour = hour,
+                region = region,
+                isLoggedIn = isLoggedIn,
+            )
+            _feed.value = viewportMerger.merge(
+                current = _feed.value,
+                incoming = localSnapshot,
+                quickPicksShelfId = config.quickPicksShelf.id,
+            )
+
+            // Phase 1: HYDRATED (parallel remote providers + cache persistence)
+            val remotePool = harvester.harvestRemote(
+                localPool = localPool,
+                taste = taste,
+                moodParams = activeMoodParams,
+                regionCode = region,
+                isYouTubeLoggedIn = isLoggedIn,
+                config = config,
+            )
+            if (remotePool.audioFeatures.isNotEmpty() || remotePool.discoveredRelatedEdges.isNotEmpty()) {
+                defaultTasteCore.enrichAcousticsAndGraph(
+                    features = remotePool.audioFeatures,
+                    relatedByArtist = remotePool.discoveredRelatedEdges,
+                )
+                taste = defaultTasteCore.snapshot.value
+            }
+
+            val hydratedSnapshot = buildSnapshot(
+                phase = FeedPhase.HYDRATED,
+                pool = remotePool,
+                taste = taste,
+                exposures = recentExposures,
+                now = clock.nowEpochMs(),
+                hour = clock.localHourOfDay(),
+                region = region,
+                isLoggedIn = isLoggedIn,
+            )
+            _feed.value = viewportMerger.merge(
+                current = _feed.value,
+                incoming = hydratedSnapshot,
+                quickPicksShelfId = config.quickPicksShelf.id,
+            )
+        }
+    }
+
+    override suspend fun applyStagedRefresh() {
+        refreshMutex.withLock {
+            val staged = viewportMerger.consumeStagedRefresh() ?: return
+            _feed.value = staged
+        }
+    }
+
+    override suspend fun saveCalibration(
+        artists: List<AnchorArtist>,
+        genres: List<GenreId>,
+    ) {
+        drainPendingEvents()
+        refreshMutex.withLock {
+            val now = clock.nowEpochMs()
+            val hour = clock.localHourOfDay()
+            calibrationCounter++
+            defaultTasteCore.ingest(
+                Signal.Anchor(
+                    id = nextSignalId("anchor", now),
+                    atEpochMs = now,
+                    localHourOfDay = hour,
+                    artists = artists,
+                    genres = genres,
+                    calibrationRevision = calibrationCounter,
+                ),
+            )
+            viewportMerger.clearAllLocks()
+            _feed.value = _feed.value.copy(
+                needsCalibration = false,
+                hasStagedRefresh = false,
+                revision = ++revisionCounter,
+            )
+        }
+    }
+
+    override fun updateConfig(transform: (HomeBrainConfig) -> HomeBrainConfig) {
+        config = transform(config)
+    }
+
+    private suspend fun handleEventAsync(event: HomeEvent) {
+        val now = clock.nowEpochMs()
+        val hour = clock.localHourOfDay()
+
+        when (event) {
+            is HomeEvent.TrackImpression -> {
+                if (event.visibleFraction < 0.5f) return
+                val dedupKey = "${_feed.value.revision}|${event.shelfId}|${event.trackKey.value}"
+                if (!sessionImpressions.add(dedupKey)) return
+                exposureStore.append(
+                    ExposureRecord(
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        shelfId = event.shelfId,
+                        slotIndex = event.slotIndex,
+                        atEpochMs = now,
+                        kind = ExposureKind.IMPRESSED,
+                    ),
+                )
+                defaultTasteCore.ingest(
+                    Signal.Impressed(
+                        id = nextSignalId("imp", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        shelfId = event.shelfId,
+                        slotIndex = event.slotIndex,
+                    ),
+                )
+            }
+
+            is HomeEvent.PlayFinished -> {
+                exposureStore.append(
+                    ExposureRecord(
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        shelfId = "playback",
+                        atEpochMs = now,
+                        kind = ExposureKind.PLAYED,
+                    ),
+                )
+                defaultTasteCore.ingest(
+                    Signal.Played(
+                        id = nextSignalId("play", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        albumId = event.albumId,
+                        playedMs = event.playedMs,
+                        durationMs = event.durationMs,
+                        sourceOrigin = event.sourceOrigin,
+                    ),
+                )
+            }
+
+            is HomeEvent.TrackSkipped -> {
+                val ratio = if (event.durationMs > 0L) {
+                    event.playedMs.toDouble() / event.durationMs.toDouble()
+                } else {
+                    0.0
+                }
+                if (ratio >= config.weights.outroSkipMinRatio) {
+                    exposureStore.append(
+                        ExposureRecord(
+                            trackKey = event.trackKey,
+                            artistIds = event.artistIds,
+                            shelfId = "playback",
+                            atEpochMs = now,
+                            kind = ExposureKind.PLAYED,
+                        ),
+                    )
+                }
+                defaultTasteCore.ingest(
+                    Signal.Skipped(
+                        id = nextSignalId("skip", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        playedMs = event.playedMs,
+                        durationMs = event.durationMs,
+                        sourceOrigin = event.sourceOrigin,
+                    ),
+                )
+            }
+
+            is HomeEvent.TrackLiked -> {
+                defaultTasteCore.ingest(
+                    Signal.Liked(
+                        id = nextSignalId("like", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        isLiked = event.isLiked,
+                    ),
+                )
+            }
+
+            is HomeEvent.TrackVetoed -> {
+                exposureStore.append(
+                    ExposureRecord(
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        shelfId = "veto",
+                        atEpochMs = now,
+                        kind = ExposureKind.DISMISSED,
+                    ),
+                )
+                defaultTasteCore.ingest(
+                    Signal.Vetoed(
+                        id = nextSignalId("veto_track", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        subject = SubjectRef.Track(event.trackKey),
+                        reason = event.reason,
+                    ),
+                )
+            }
+
+            is HomeEvent.ArtistVetoed -> {
+                exposureStore.append(
+                    ExposureRecord(
+                        trackKey = TrackKey(""),
+                        artistIds = listOf(event.artistId),
+                        shelfId = "veto",
+                        atEpochMs = now,
+                        kind = ExposureKind.DISMISSED,
+                    ),
+                )
+                defaultTasteCore.ingest(
+                    Signal.Vetoed(
+                        id = nextSignalId("veto_artist", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        subject = SubjectRef.Artist(event.artistId),
+                        reason = event.reason,
+                    ),
+                )
+            }
+
+            is HomeEvent.ViewportLocked,
+            is HomeEvent.MoodFilterChanged,
+            is HomeEvent.RegionChanged,
+            is HomeEvent.YouTubeLoginChanged,
+            -> Unit
+        }
+    }
+
+    private fun buildSnapshot(
+        phase: FeedPhase,
+        pool: HarvestedPool,
+        taste: com.streamify.brain.api.TasteSnapshot,
+        exposures: List<ExposureRecord>,
+        now: Long,
+        hour: Int,
+        region: String,
+        isLoggedIn: Boolean,
+    ): HomeFeedSnapshot {
+        val mergedTracks = resolveAndVeto.resolveAndFilterTracks(
+            pool = pool,
+            taste = taste,
+            recentExposures = exposures,
+            nowEpochMs = now,
+            fatiguePolicy = config.fatigue,
+        )
+        val filteredArtists = resolveAndVeto.filterArtists(
+            artists = pool.artists,
+            taste = taste,
+            recentExposures = exposures,
+            nowEpochMs = now,
+            fatiguePolicy = config.fatigue,
+        )
+        val filteredYtm = resolveAndVeto.filterYtmSections(
+            sections = pool.ytmSections,
+            taste = taste,
+            recentExposures = exposures,
+            nowEpochMs = now,
+            fatiguePolicy = config.fatigue,
+        )
+
+        val dayBucket = now / MS_PER_DAY
+        val dailySeed = dayBucket * 6364136223846793005L + seedSalt
+        val scoringCtx = ScoringContext(
+            taste = taste,
+            tasteCore = defaultTasteCore,
+            config = config,
+            exposures = exposures,
+            nowEpochMs = now,
+            localHourOfDay = hour,
+            regionCode = region,
+            isYouTubeLoggedIn = isLoggedIn,
+            dailySeed = dailySeed,
+        )
+        val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks)
+
+        val shelves = shelfComposer.compose(
+            rankedTracks = rankedTracks,
+            artists = filteredArtists,
+            mixes = pool.mixes,
+            chart = pool.chart,
+            playlists = pool.playlists,
+            ytmSections = filteredYtm,
+            taste = taste,
+            tasteCore = defaultTasteCore,
+            localHourOfDay = hour,
+            regionCode = region,
+            isYouTubeLoggedIn = isLoggedIn,
+            config = config,
+        )
+
+        return HomeFeedSnapshot(
+            sessionId = sessionId,
+            revision = ++revisionCounter,
+            phase = phase,
+            needsCalibration = !taste.hasCalibration,
+            shelves = shelves,
+            hasStagedRefresh = false,
+            degradedProviders = pool.degradedProviders,
+            generatedAtEpochMs = now,
+        )
+    }
+
+    private suspend fun drainPendingEvents() {
+        while (true) {
+            val job = pendingEventJobs.tryReceive().getOrNull() ?: break
+            job.join()
+        }
+    }
+
+    private fun nextSignalId(prefix: String, nowMs: Long): String {
+        signalSeq++
+        return "${prefix}_${nowMs}_$signalSeq"
+    }
+
+    companion object {
+        private const val MS_PER_DAY = 86_400_000L
+    }
+}

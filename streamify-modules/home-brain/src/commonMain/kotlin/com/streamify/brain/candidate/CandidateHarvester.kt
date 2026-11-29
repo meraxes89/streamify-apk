@@ -1,0 +1,559 @@
+package com.streamify.brain.candidate
+
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.ArtistNode
+import com.streamify.brain.api.AudioFeatures
+import com.streamify.brain.api.CandidateItem
+import com.streamify.brain.api.ChartSummary
+import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.GenreMixItem
+import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.PlayRecord
+import com.streamify.brain.api.PlaylistSummary
+import com.streamify.brain.api.ProviderOutcome
+import com.streamify.brain.api.SlotPool
+import com.streamify.brain.api.TasteSnapshot
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.api.YtmPassthroughItem
+import com.streamify.brain.api.YtmPassthroughSection
+import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.spi.BrainClock
+import com.streamify.brain.spi.CachedCandidatePool
+import com.streamify.brain.spi.CandidateCachePort
+import com.streamify.brain.spi.CatalogPort
+import com.streamify.brain.spi.LibraryPort
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal data class HarvestedPool(
+    val candidates: List<CandidateItem>,
+    val artists: List<ArtistNode>,
+    val mixes: List<GenreMixItem>,
+    val chart: ChartSummary?,
+    val playlists: List<PlaylistSummary>,
+    val ytmSections: List<YtmPassthroughSection>,
+    val followedArtists: List<ArtistNode>,
+    val historyRecords: List<PlayRecord>,
+    val favoriteTracks: List<CandidateItem>,
+    val audioFeatures: Map<TrackKey, AudioFeatures>,
+    val discoveredRelatedEdges: Map<ArtistId, Pair<List<ArtistId>, List<GenreId>>>,
+    val degradedProviders: List<String>,
+)
+
+internal class CandidateHarvester(
+    private val library: LibraryPort,
+    private val catalog: CatalogPort,
+    private val candidateCache: CandidateCachePort,
+    private val clock: BrainClock,
+) {
+    suspend fun harvestLocal(
+        taste: TasteSnapshot,
+        config: HomeBrainConfig,
+        includeCachedRemote: Boolean = true,
+    ): HarvestedPool = supervisorScope {
+        val degraded = ArrayList<String>()
+        val now = clock.nowEpochMs()
+        val budget = config.timeouts.localBudgetMs.coerceAtLeast(100L)
+
+        val favDef = async { runSafeLocal("library.favorites", budget) { library.favorites() } }
+        val histDef = async { runSafeLocal("library.history", budget) { library.history(100) } }
+        val topDef = async { runSafeLocal("library.analyticsTop", budget) { library.analyticsTopTracks(50) } }
+        val plDef = async { runSafeLocal("library.playlists", budget) { library.playlists() } }
+        val artDef = async { runSafeLocal("library.followedArtists", budget) { library.followedArtists() } }
+        val cacheDef = if (includeCachedRemote) {
+            async {
+                runSafeLocal("candidateCache.read", budget) {
+                    candidateCache.read(config.remoteCandidateCacheTtlMs, now)
+                }
+            }
+        } else {
+            null
+        }
+
+        val favorites = favDef.await().unwrap(degraded).orEmpty()
+        val history = histDef.await().unwrap(degraded).orEmpty()
+        val analyticsTop = topDef.await().unwrap(degraded).orEmpty()
+        val playlists = plDef.await().unwrap(degraded).orEmpty()
+        val followed = artDef.await().unwrap(degraded).orEmpty()
+        val cachedPool = cacheDef?.await()?.unwrap(degraded)
+
+        val candidates = ArrayList<CandidateItem>()
+        for (fav in favorites) {
+            candidates.add(
+                fav.copy(
+                    sourcePool = SlotPool.FAMILIAR,
+                    originTag = OriginTag.FAVORITES,
+                ),
+            )
+        }
+        for (rec in history) {
+            candidates.add(
+                CandidateItem(
+                    trackKey = rec.trackKey,
+                    videoId = rec.videoId,
+                    title = rec.title,
+                    artistIds = rec.artistIds,
+                    artistNames = rec.artistNames,
+                    albumId = rec.albumId,
+                    albumName = rec.albumName,
+                    thumbnailUrl = rec.thumbnailUrl,
+                    durationSeconds = rec.durationSeconds,
+                    genres = rec.genres,
+                    videoType = rec.videoType,
+                    isLive = rec.isLive,
+                    sourcePool = SlotPool.FAMILIAR,
+                    originTag = OriginTag.LISTENING_HISTORY,
+                    recencyEpochMs = rec.playedAtEpochMs,
+                    analyticsPlayCount = rec.playCount,
+                ),
+            )
+        }
+        for (top in analyticsTop) {
+            candidates.add(
+                top.copy(
+                    sourcePool = SlotPool.FAMILIAR,
+                    originTag = OriginTag.ANALYTICS_TOP,
+                ),
+            )
+        }
+        for (pl in playlists) {
+            for (t in pl.previewTracks) {
+                candidates.add(
+                    t.copy(
+                        sourcePool = SlotPool.FAMILIAR,
+                        originTag = OriginTag.PERSONAL_PLAYLIST,
+                        originLabel = pl.title,
+                    ),
+                )
+            }
+        }
+        if (cachedPool != null) {
+            for (c in cachedPool.candidates) {
+                candidates.add(
+                    c.copy(
+                        originTag = if (c.originTag == OriginTag.CACHED_REMOTE) {
+                            OriginTag.CACHED_REMOTE
+                        } else {
+                            c.originTag
+                        },
+                    ),
+                )
+            }
+        }
+
+        val trackKeys = candidates.map { it.trackKey }.distinct()
+        val features = if (trackKeys.isNotEmpty()) {
+            runSafeLocal("library.audioFeatures", budget) { library.audioFeatures(trackKeys) }
+                .unwrap(degraded)
+                .orEmpty()
+        } else {
+            emptyMap()
+        }
+
+        val enrichedCandidates = candidates.map { c ->
+            val feat = features[c.trackKey]
+            if (feat != null) {
+                c.copy(
+                    audioFeatures = feat,
+                    isLive = c.isLive || feat.isLive,
+                    videoType = c.videoType ?: feat.videoType,
+                )
+            } else {
+                c
+            }
+        }
+
+        val allArtists = buildList {
+            for (anchor in taste.anchorArtists) {
+                add(
+                    ArtistNode(
+                        artistId = anchor.artistId,
+                        name = anchor.name,
+                        thumbnailUrl = anchor.thumbnailUrl,
+                        genres = anchor.genres,
+                        relatedArtistIds = anchor.relatedArtistIds,
+                        originTag = OriginTag.ANCHOR_ARTIST_TOP,
+                        originLabel = anchor.name,
+                    ),
+                )
+            }
+            addAll(followed)
+            if (cachedPool != null) addAll(cachedPool.artists)
+        }
+
+        HarvestedPool(
+            candidates = enrichedCandidates,
+            artists = allArtists,
+            mixes = cachedPool?.mixes.orEmpty(),
+            chart = cachedPool?.chart,
+            playlists = playlists,
+            ytmSections = emptyList(),
+            followedArtists = followed,
+            historyRecords = history,
+            favoriteTracks = favorites,
+            audioFeatures = features,
+            discoveredRelatedEdges = emptyMap(),
+            degradedProviders = degraded.distinct(),
+        )
+    }
+
+    suspend fun harvestRemote(
+        localPool: HarvestedPool,
+        taste: TasteSnapshot,
+        moodParams: String?,
+        regionCode: String,
+        isYouTubeLoggedIn: Boolean,
+        config: HomeBrainConfig,
+    ): HarvestedPool = supervisorScope {
+        val degraded = ArrayList<String>(localPool.degradedProviders)
+        val anchorIds = taste.anchorArtists.map { it.artistId }.toSet()
+
+        val seedArtists = buildList {
+            for (a in taste.anchorArtists) {
+                if (a.artistId !in taste.vetoedArtists) {
+                    add(
+                        ArtistSeed(
+                            artistId = a.artistId,
+                            name = a.name,
+                            isAnchor = true,
+                        ),
+                    )
+                }
+            }
+            val topScoredArtists = taste.artistScores.entries
+                .asSequence()
+                .filter { it.key !in taste.vetoedArtists && it.value > 0.0 }
+                .sortedByDescending { it.value }
+                .map { it.key }
+                .toList()
+            val knownNames = (localPool.artists + localPool.followedArtists)
+                .associate { it.artistId to it.name }
+            for (id in topScoredArtists) {
+                if (none { it.artistId == id }) {
+                    add(
+                        ArtistSeed(
+                            artistId = id,
+                            name = knownNames[id] ?: id.value,
+                            isAnchor = id in anchorIds,
+                        ),
+                    )
+                }
+            }
+            for (f in localPool.followedArtists) {
+                if (f.artistId !in taste.vetoedArtists && none { it.artistId == f.artistId }) {
+                    add(ArtistSeed(f.artistId, f.name, isAnchor = false))
+                }
+            }
+        }.take(6)
+
+        val seedTracks = buildList {
+            for (rec in localPool.historyRecords) {
+                if (rec.trackKey !in taste.vetoedTracks) add(rec.trackKey to rec.title)
+            }
+            for (fav in localPool.favoriteTracks) {
+                if (fav.trackKey !in taste.vetoedTracks && none { it.first == fav.trackKey }) {
+                    add(fav.trackKey to fav.title)
+                }
+            }
+        }.take(3)
+
+        val preferredGenres = buildList {
+            addAll(taste.anchorGenres)
+            taste.genreScores.entries
+                .asSequence()
+                .filter { it.value > 0.0 }
+                .sortedByDescending { it.value }
+                .map { it.key }
+                .forEach { if (it !in this) add(it) }
+        }.take(8)
+
+        // Launch remote providers concurrently
+        val artistTopDefs = seedArtists.map { seed ->
+            seed to async {
+                runWithTimeout("catalog.artistTopTracks(${seed.name})", config.timeouts.artistTopTracksMs) {
+                    catalog.fetchArtistTopTracks(
+                        artistId = seed.artistId,
+                        artistName = seed.name,
+                        limit = 8,
+                        originTag = if (seed.isAnchor) OriginTag.ANCHOR_ARTIST_TOP else OriginTag.RELATED_ARTIST_TOP,
+                    )
+                }
+            }
+        }
+
+        val relatedDefs = seedArtists.take(3).map { seed ->
+            seed to async {
+                runWithTimeout("catalog.relatedArtists(${seed.name})", config.timeouts.relatedArtistsMs) {
+                    catalog.fetchRelatedArtists(seed.artistId, seed.name, limit = 8)
+                }
+            }
+        }
+
+        val radioDef = if (seedTracks.isNotEmpty()) {
+            async {
+                runWithTimeout("catalog.trackRadio", config.timeouts.trackRadioMs) {
+                    catalog.fetchTrackRadio(seedTracks.map { it.first }, perSeed = 8)
+                }
+            }
+        } else {
+            null
+        }
+
+        val genreMixDef = async {
+            runWithTimeout("catalog.genreMixes", config.timeouts.genreMixesMs) {
+                catalog.fetchGenreMixes(preferredGenres, moodParams, limit = 12)
+            }
+        }
+
+        val chartDef = async {
+            runWithTimeout("catalog.regionalCharts($regionCode)", config.timeouts.regionalChartsMs) {
+                catalog.fetchRegionalCharts(regionCode, limit = 20)
+            }
+        }
+
+        val ytmDef = if (isYouTubeLoggedIn) {
+            async {
+                runWithTimeout("catalog.ytmHomeShelves", config.timeouts.ytmHomeMs) {
+                    catalog.fetchYtmHomeShelves(moodParams)
+                }
+            }
+        } else {
+            null
+        }
+
+        val remoteCandidates = ArrayList<CandidateItem>()
+        val remoteArtists = ArrayList<ArtistNode>()
+        val discoveredEdges = LinkedHashMap<ArtistId, Pair<List<ArtistId>, List<GenreId>>>()
+
+        for ((seed, def) in artistTopDefs) {
+            val items = def.await().unwrap(degraded).orEmpty()
+            for (item in items) {
+                remoteCandidates.add(
+                    item.copy(
+                        sourcePool = if (seed.isAnchor) SlotPool.FAMILIAR else SlotPool.DISCOVERY,
+                        originTag = if (seed.isAnchor) OriginTag.ANCHOR_ARTIST_TOP else OriginTag.RELATED_ARTIST_TOP,
+                        originLabel = item.originLabel ?: seed.name,
+                    ),
+                )
+            }
+        }
+
+        val relatedSeedTargets = ArrayList<Pair<ArtistNode, String>>()
+        for ((seed, def) in relatedDefs) {
+            val nodes = def.await().unwrap(degraded).orEmpty()
+            if (nodes.isNotEmpty()) {
+                discoveredEdges[seed.artistId] = nodes.map { it.artistId } to emptyList()
+            }
+            for (node in nodes) {
+                if (node.artistId in taste.vetoedArtists) continue
+                remoteArtists.add(
+                    node.copy(
+                        originTag = OriginTag.RELATED_ARTIST_TOP,
+                        originLabel = node.originLabel ?: seed.name,
+                    ),
+                )
+                if (seedArtists.none { it.artistId == node.artistId } &&
+                    relatedSeedTargets.none { it.first.artistId == node.artistId }
+                ) {
+                    relatedSeedTargets.add(node to seed.name)
+                }
+            }
+        }
+
+        // Second-hop: fetch top tracks for top 4 discovered related artists
+        val relatedTopDefs = relatedSeedTargets.take(4).map { (node, seedName) ->
+            seedName to async {
+                runWithTimeout("catalog.relatedTopTracks(${node.name})", config.timeouts.artistTopTracksMs) {
+                    catalog.fetchArtistTopTracks(
+                        artistId = node.artistId,
+                        artistName = node.name,
+                        limit = 6,
+                        originTag = OriginTag.RELATED_ARTIST_TOP,
+                    )
+                }
+            }
+        }
+
+        val radioTracks = radioDef?.await()?.unwrap(degraded).orEmpty()
+        for (item in radioTracks) {
+            remoteCandidates.add(
+                item.copy(
+                    sourcePool = SlotPool.DISCOVERY,
+                    originTag = OriginTag.RELATED_ARTIST_TOP,
+                    originLabel = item.originLabel ?: seedTracks.firstOrNull()?.second,
+                ),
+            )
+        }
+
+        for ((seedName, def) in relatedTopDefs) {
+            val items = def.await().unwrap(degraded).orEmpty()
+            for (item in items) {
+                remoteCandidates.add(
+                    item.copy(
+                        sourcePool = SlotPool.DISCOVERY,
+                        originTag = OriginTag.RELATED_ARTIST_TOP,
+                        originLabel = item.originLabel ?: seedName,
+                    ),
+                )
+            }
+        }
+
+        val mixes = genreMixDef.await().unwrap(degraded) ?: localPool.mixes
+        val chart = chartDef.await().unwrap(degraded) ?: localPool.chart
+        if (chart != null) {
+            for (t in chart.tracks) {
+                remoteCandidates.add(
+                    t.copy(
+                        sourcePool = SlotPool.FRESHNESS,
+                        originTag = OriginTag.REGIONAL_CHART,
+                        originLabel = t.originLabel ?: chart.regionCode,
+                    ),
+                )
+            }
+            for (a in chart.artists) {
+                remoteArtists.add(
+                    a.copy(
+                        originTag = OriginTag.REGIONAL_CHART,
+                        originLabel = chart.regionCode,
+                    ),
+                )
+            }
+        }
+
+        val ytmSections = ytmDef?.await()?.unwrap(degraded).orEmpty()
+        if (ytmSections.isNotEmpty()) {
+            var ytmRank = 0
+            for (section in ytmSections) {
+                for (ytmItem in section.items) {
+                    if (ytmItem.itemType == YtmPassthroughItem.Kind.TRACK) {
+                        remoteCandidates.add(
+                            CandidateItem(
+                                trackKey = TrackKey(ytmItem.id),
+                                videoId = ytmItem.id,
+                                title = ytmItem.title,
+                                artistIds = ytmItem.artistIds,
+                                artistNames = ytmItem.artistNames,
+                                albumId = ytmItem.albumId,
+                                thumbnailUrl = ytmItem.thumbnailUrl,
+                                videoType = ytmItem.videoType,
+                                isExplicit = ytmItem.isExplicit,
+                                isLive = ytmItem.isLive,
+                                sourcePool = SlotPool.DISCOVERY,
+                                originTag = OriginTag.YTM_PERSONALIZED,
+                                originLabel = section.title,
+                                ytmRank = ytmRank++,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        val remoteKeys = remoteCandidates.map { it.trackKey }.distinct()
+        val remoteFeatures = if (remoteKeys.isNotEmpty()) {
+            runSafeLocal("library.audioFeatures.remote", config.timeouts.localBudgetMs.coerceAtLeast(100L)) {
+                library.audioFeatures(remoteKeys)
+            }.unwrap(degraded).orEmpty()
+        } else {
+            emptyMap()
+        }
+
+        val mergedFeatures = localPool.audioFeatures + remoteFeatures
+        val enrichedRemote = remoteCandidates.map { c ->
+            val feat = mergedFeatures[c.trackKey]
+            if (feat != null) {
+                c.copy(
+                    audioFeatures = feat,
+                    isLive = c.isLive || feat.isLive,
+                    videoType = c.videoType ?: feat.videoType,
+                )
+            } else {
+                c
+            }
+        }
+
+        // Persist warm remote pool for next offline/cold-start Phase 0
+        if (enrichedRemote.isNotEmpty() || remoteArtists.isNotEmpty() || mixes.isNotEmpty() || chart != null) {
+            runCatching {
+                candidateCache.write(
+                    CachedCandidatePool(
+                        cachedAtEpochMs = clock.nowEpochMs(),
+                        regionCode = regionCode,
+                        candidates = enrichedRemote.take(250),
+                        artists = remoteArtists.distinctBy { it.artistId }.take(60),
+                        mixes = mixes.take(30),
+                        chart = chart,
+                    ),
+                )
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+
+        HarvestedPool(
+            candidates = localPool.candidates + enrichedRemote,
+            artists = (localPool.artists + remoteArtists).distinctBy { it.artistId },
+            mixes = mixes,
+            chart = chart,
+            playlists = localPool.playlists,
+            ytmSections = ytmSections,
+            followedArtists = localPool.followedArtists,
+            historyRecords = localPool.historyRecords,
+            favoriteTracks = localPool.favoriteTracks,
+            audioFeatures = mergedFeatures,
+            discoveredRelatedEdges = discoveredEdges,
+            degradedProviders = degraded.distinct(),
+        )
+    }
+
+    private data class ArtistSeed(
+        val artistId: ArtistId,
+        val name: String,
+        val isAnchor: Boolean,
+    )
+
+    private suspend fun <T> runSafeLocal(
+        name: String,
+        timeoutMs: Long,
+        block: suspend () -> T,
+    ): ProviderOutcome<T> {
+        return try {
+            val res = withTimeoutOrNull(timeoutMs) { block() }
+            if (res != null) ProviderOutcome.Ok(res) else ProviderOutcome.TimedOut(name)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            ProviderOutcome.Failed(name, t.message ?: "unknown")
+        }
+    }
+
+    private suspend fun <T> runWithTimeout(
+        name: String,
+        timeoutMs: Long,
+        block: suspend () -> ProviderOutcome<T>,
+    ): ProviderOutcome<T> {
+        return try {
+            withTimeoutOrNull(timeoutMs) { block() } ?: ProviderOutcome.TimedOut(name)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            ProviderOutcome.Failed(name, t.message ?: "unknown")
+        }
+    }
+
+    private fun <T> ProviderOutcome<T>.unwrap(degraded: MutableList<String>): T? = when (this) {
+        is ProviderOutcome.Ok -> data
+        is ProviderOutcome.Partial -> {
+            degraded.add(reason)
+            data
+        }
+        is ProviderOutcome.TimedOut -> {
+            degraded.add(provider)
+            null
+        }
+        is ProviderOutcome.Failed -> {
+            degraded.add(provider)
+            null
+        }
+    }
+}

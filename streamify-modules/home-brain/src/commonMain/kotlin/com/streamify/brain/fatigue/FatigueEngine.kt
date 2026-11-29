@@ -1,0 +1,153 @@
+package com.streamify.brain.fatigue
+
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.config.FatiguePolicy
+import com.streamify.brain.spi.ExposureKind
+import com.streamify.brain.spi.ExposureRecord
+import kotlin.math.max
+import kotlin.math.pow
+
+internal class FatigueEngine {
+    fun multiplier(
+        trackKey: TrackKey,
+        artistIds: List<ArtistId>,
+        exposures: List<ExposureRecord>,
+        nowEpochMs: Long,
+        policy: FatiguePolicy,
+    ): Double {
+        if (exposures.isEmpty()) return 1.0
+
+        val fEcho = computeEchoFactor(trackKey, artistIds, exposures, nowEpochMs, policy)
+        val fOverplay = computeOverplayFactor(trackKey, exposures, nowEpochMs, policy)
+        val fImpression = computeImpressionFactor(trackKey, exposures, nowEpochMs, policy)
+
+        return (fEcho * fOverplay * fImpression).coerceIn(0.0, 1.0)
+    }
+
+    private fun computeEchoFactor(
+        trackKey: TrackKey,
+        artistIds: List<ArtistId>,
+        exposures: List<ExposureRecord>,
+        nowEpochMs: Long,
+        policy: FatiguePolicy,
+    ): Double {
+        val trackCooldownMs = (policy.recentPlayCooldownHours * MS_PER_HOUR).toLong()
+        val artistCooldownMs = (policy.recentArtistCooldownMinutes * MS_PER_MINUTE).toLong()
+
+        var latestTrackPlayMs: Long? = null
+        var latestArtistPlayMs: Long? = null
+
+        for (rec in exposures) {
+            if (rec.kind != ExposureKind.PLAYED || rec.atEpochMs > nowEpochMs) continue
+            if (rec.trackKey == trackKey) {
+                if (latestTrackPlayMs == null || rec.atEpochMs > latestTrackPlayMs) {
+                    latestTrackPlayMs = rec.atEpochMs
+                }
+            }
+            if (artistIds.isNotEmpty() && rec.artistIds.any { it in artistIds }) {
+                if (latestArtistPlayMs == null || rec.atEpochMs > latestArtistPlayMs) {
+                    latestArtistPlayMs = rec.atEpochMs
+                }
+            }
+        }
+
+        val trackFactor = if (latestTrackPlayMs != null && trackCooldownMs > 0L) {
+            val dt = nowEpochMs - latestTrackPlayMs
+            if (dt < trackCooldownMs) {
+                val progress = dt.toDouble() / trackCooldownMs.toDouble()
+                policy.recentPlayCooldownFloor + (1.0 - policy.recentPlayCooldownFloor) * progress
+            } else {
+                1.0
+            }
+        } else {
+            1.0
+        }
+
+        val artistFactor = if (latestArtistPlayMs != null && artistCooldownMs > 0L) {
+            val dt = nowEpochMs - latestArtistPlayMs
+            if (dt < artistCooldownMs) {
+                val progress = dt.toDouble() / artistCooldownMs.toDouble()
+                policy.recentArtistCooldownFactor + (1.0 - policy.recentArtistCooldownFactor) * progress
+            } else {
+                1.0
+            }
+        } else {
+            1.0
+        }
+
+        return minOf(trackFactor, artistFactor).coerceIn(0.0, 1.0)
+    }
+
+    private fun computeOverplayFactor(
+        trackKey: TrackKey,
+        exposures: List<ExposureRecord>,
+        nowEpochMs: Long,
+        policy: FatiguePolicy,
+    ): Double {
+        val windowMs = (policy.overplayWindowHours * MS_PER_HOUR).toLong()
+        val cutoff = nowEpochMs - windowMs
+        var plays = 0
+        for (rec in exposures) {
+            if (rec.kind == ExposureKind.PLAYED &&
+                rec.trackKey == trackKey &&
+                rec.atEpochMs in cutoff..nowEpochMs
+            ) {
+                plays++
+            }
+        }
+        if (plays < policy.overplaySoftThreshold) return 1.0
+        val excess = (plays - policy.overplaySoftThreshold + 1).coerceAtLeast(1)
+        return policy.overplayDecayPerExtraPlay.coerceIn(0.05, 1.0).pow(excess.toDouble())
+    }
+
+    private fun computeImpressionFactor(
+        trackKey: TrackKey,
+        exposures: List<ExposureRecord>,
+        nowEpochMs: Long,
+        policy: FatiguePolicy,
+    ): Double {
+        val impressionWindowMs = (policy.impressionWindowHours * MS_PER_HOUR).toLong()
+        val muteWindowMs = (policy.ignoredImpressionMuteHours * MS_PER_HOUR).toLong()
+        val lookbackMs = max(impressionWindowMs, muteWindowMs)
+        val lookbackCutoff = nowEpochMs - lookbackMs
+        val decayCutoff = nowEpochMs - impressionWindowMs
+
+        var latestPlayMs = Long.MIN_VALUE
+        for (rec in exposures) {
+            if (rec.kind == ExposureKind.PLAYED && rec.trackKey == trackKey && rec.atEpochMs <= nowEpochMs) {
+                if (rec.atEpochMs > latestPlayMs) latestPlayMs = rec.atEpochMs
+            }
+        }
+
+        var ignoredInMuteWindow = 0
+        var latestIgnoredMs = Long.MIN_VALUE
+        var ignoredInDecayWindow = 0
+
+        for (rec in exposures) {
+            if (rec.kind != ExposureKind.IMPRESSED || rec.trackKey != trackKey) continue
+            if (rec.atEpochMs > nowEpochMs || rec.atEpochMs <= latestPlayMs) continue
+            if (rec.atEpochMs >= lookbackCutoff) {
+                ignoredInMuteWindow++
+                if (rec.atEpochMs > latestIgnoredMs) latestIgnoredMs = rec.atEpochMs
+            }
+            if (rec.atEpochMs >= decayCutoff) {
+                ignoredInDecayWindow++
+            }
+        }
+
+        if (ignoredInMuteWindow >= policy.maxIgnoredImpressionsBeforeMute &&
+            latestIgnoredMs >= nowEpochMs - muteWindowMs
+        ) {
+            return 0.0
+        }
+
+        if (ignoredInDecayWindow <= 0) return 1.0
+        return policy.impressionDecayFactor.coerceIn(0.1, 1.0).pow(ignoredInDecayWindow.toDouble())
+    }
+
+    companion object {
+        private const val MS_PER_MINUTE = 60_000L
+        private const val MS_PER_HOUR = 3_600_000L
+    }
+}

@@ -1,0 +1,165 @@
+package com.streamify.brain
+
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.HomeShelf
+import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.config.FatiguePolicy
+import com.streamify.brain.fatigue.FatigueEngine
+import com.streamify.brain.spi.ExposureKind
+import com.streamify.brain.spi.ExposureRecord
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class FatigueAndVetoTest {
+    private val engine = FatigueEngine()
+    private val policy = FatiguePolicy()
+
+    @Test
+    fun echoAndArtistCooldownSuppressRecentPlays() {
+        val now = 1_764_400_000_000L
+        val exposures = listOf(
+            ExposureRecord(
+                trackKey = TrackKey("t1"),
+                artistIds = listOf(ArtistId("a1")),
+                shelfId = "playback",
+                atEpochMs = now - 30L * 60_000L, // 30 minutes ago
+                kind = ExposureKind.PLAYED,
+            ),
+        )
+
+        val sameTrackMult = engine.multiplier(TrackKey("t1"), listOf(ArtistId("a1")), exposures, now, policy)
+        val sameArtistDiffTrackMult = engine.multiplier(TrackKey("t2"), listOf(ArtistId("a1")), exposures, now, policy)
+        val afterCooldownMult = engine.multiplier(
+            TrackKey("t1"),
+            listOf(ArtistId("a1")),
+            exposures,
+            now + 7L * 3_600_000L, // 7 hours later
+            policy,
+        )
+
+        assertTrue(sameTrackMult < 0.25, "Expected heavy 6h echo penalty, got $sameTrackMult")
+        assertTrue(sameArtistDiffTrackMult < 0.75, "Expected 90m artist cooldown penalty, got $sameArtistDiffTrackMult")
+        assertEquals(1.0, afterCooldownMult, 1e-6)
+    }
+
+    @Test
+    fun overplaySaturationDecaysSteeplyPastThreshold() {
+        val now = 1_764_400_000_000L
+        val plays = (1..6).map { idx ->
+            ExposureRecord(
+                trackKey = TrackKey("binge_track"),
+                artistIds = listOf(ArtistId("a1")),
+                shelfId = "playback",
+                atEpochMs = now - (idx * 8L + 7L) * 3_600_000L, // outside 6h echo, inside 72h overplay window
+                kind = ExposureKind.PLAYED,
+            )
+        }
+
+        val mult3 = engine.multiplier(TrackKey("binge_track"), listOf(ArtistId("a1")), plays.take(3), now, policy)
+        val mult4 = engine.multiplier(TrackKey("binge_track"), listOf(ArtistId("a1")), plays.take(4), now, policy)
+        val mult6 = engine.multiplier(TrackKey("binge_track"), listOf(ArtistId("a1")), plays, now, policy)
+
+        assertEquals(1.0, mult3, 1e-6)
+        assertTrue(mult4 < mult3, "4th play should trigger overplay decay ($mult4 < $mult3)")
+        assertTrue(mult6 < mult4 * 0.5, "6th play should decay steeply ($mult6 < ${mult4 * 0.5})")
+    }
+
+    @Test
+    fun fourIgnoredImpressionsMuteTrackFor72Hours() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        harness.library.favoritesList = listOf(
+            testCandidate("ignored_track", artistId = "a_ign", origin = OriginTag.FAVORITES),
+            testCandidate("kept_track", artistId = "a_kept", origin = OriginTag.FAVORITES),
+        )
+
+        // Impress `ignored_track` across 4 separate refreshes without playing it
+        repeat(4) { step ->
+            harness.clock.advanceHours(4)
+            brain.refresh()
+            brain.onEvent(
+                HomeEvent.TrackImpression(
+                    trackKey = TrackKey("ignored_track"),
+                    artistIds = listOf(ArtistId("a_ign")),
+                    shelfId = "quick_picks",
+                    slotIndex = 0,
+                    visibleFraction = 1.0f,
+                ),
+            )
+        }
+
+        brain.refresh()
+        val quickDuringMute = brain.feed.value.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+            .map { it.candidate.trackKey }
+
+        assertFalse(TrackKey("ignored_track") in quickDuringMute, "4x ignored track should be muted for 72h")
+        assertTrue(TrackKey("kept_track") in quickDuringMute)
+
+        // Advance past 72h mute window -> track is eligible again
+        harness.clock.advanceHours(75)
+        brain.refresh()
+        val quickAfterMute = brain.feed.value.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+            .map { it.candidate.trackKey }
+
+        assertTrue(TrackKey("ignored_track") in quickAfterMute, "Track should unmute after 72h")
+    }
+
+    @Test
+    fun trackAndArtistVetoesRemoveImmediatelyAndPersistAcrossRefreshesAndDropLiveTracks() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        harness.library.favoritesList = listOf(
+            testCandidate("t_veto", artistId = "a_good", origin = OriginTag.FAVORITES),
+            testCandidate("t_artist_veto_1", artistId = "a_bad", origin = OriginTag.FAVORITES),
+            testCandidate("t_artist_veto_2", artistId = "a_bad", origin = OriginTag.FAVORITES),
+            testCandidate("t_live", artistId = "a_live", origin = OriginTag.FAVORITES, isLive = true),
+            testCandidate("t_ok", artistId = "a_ok", origin = OriginTag.FAVORITES),
+        )
+
+        brain.refresh()
+        val initialIds = brain.feed.value.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+            .map { it.candidate.trackKey }
+        assertFalse(TrackKey("t_live") in initialIds, "Live broadcasts must be filtered from Quick Picks")
+        assertTrue(TrackKey("t_veto") in initialIds)
+
+        // Veto one track and one artist
+        brain.onEvent(HomeEvent.TrackVetoed(TrackKey("t_veto"), listOf(ArtistId("a_good"))))
+        brain.onEvent(HomeEvent.ArtistVetoed(ArtistId("a_bad"), "Bad Artist"))
+
+        // Immediate synchronous removal from live snapshot
+        val afterImmediateVeto = brain.feed.value.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+            .map { it.candidate.trackKey }
+        assertFalse(TrackKey("t_veto") in afterImmediateVeto)
+        assertFalse(TrackKey("t_artist_veto_1") in afterImmediateVeto)
+        assertFalse(TrackKey("t_artist_veto_2") in afterImmediateVeto)
+        assertTrue(TrackKey("t_ok") in afterImmediateVeto)
+
+        // Remains excluded after subsequent refresh
+        brain.refresh()
+        val afterRefresh = brain.feed.value.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+            .map { it.candidate.trackKey }
+        assertEquals(listOf(TrackKey("t_ok")), afterRefresh)
+    }
+}
