@@ -87,15 +87,16 @@ All app integrations in `composeApp` are gated behind **`LocalSovereignGraphicsB
 - **`SireenBrandingBadge.kt`**
   - Outer pill uses `Modifier.liquidGlass(...)`; its 3-bar translucent micro-spectrum acoustic beacon intentionally stays on the transparent `Canvas` path (`VisualizerShader.sksl` renders 64 bars over an opaque `alpha = 1.0` background).
 
-### 5. Runtime Governor, Draw-Pass Frame Probe & Environment Signals
-- **Zero-Idle Frame Duration Probe (`SovereignGraphicsFrameMonitor.kt`, `App.kt`)**
-  - `Modifier.sovereignFrameTiming(isSovereignGraphicsBeta)` uses `Modifier.drawWithContent` + `TimeSource.Monotonic` on the root `Box` in `App.kt` to measure actual Compose draw passes (`> 0 ms` to `150 ms` accepted; pause/resume gaps ignored; zero background wakeups) and feeds `SovereignGraphicsRuntime.recordFrame(...)`.
+### 5. Runtime Governor, Separated Frame-Pacing & CPU Draw Probes, and Environment Signals
+- **Zero-Idle CPU Draw-Traversal Probe (`SovereignGraphicsFrameMonitor.kt`, `App.kt`)**
+  - `Modifier.sovereignFrameTiming(isSovereignGraphicsBeta)` uses `Modifier.drawWithContent` + `TimeSource.Monotonic` on the root `Box` in `App.kt` to measure synchronous **CPU-side Compose draw traversal** (`> 0 ms` to `150 ms` accepted; pause/resume gaps ignored; zero background wakeups) and feeds `SovereignGraphicsRuntime.recordCpuDrawDuration(...)`.
+  - CPU draw duration is tracked separately from actual presentation pacing (`cpuDrawP99Ms`); `TierGovernor` never uses CPU draw duration to promote to `Tier1_Ultra`, holding `TimingFallbackMode.CONSERVATIVE_HOLD` on targets without frame-pacing instrumentation.
   - On Skiko targets, `rememberGlassBackdrop(..., captureOnDemand = true)` uses `withInfiniteAnimationFrameNanos` (respecting `DesktopFrameGovernor`) and snapshots only when `Modifier.layerBackdrop` re-records or background color changes.
-- **Platform Environment Observers (`BindSovereignGraphicsEnvironment` in `composeApp/.../expect/ui/SovereignEnvironmentMonitor.*`)**
-  - **Android:** `ACTION_POWER_SAVE_MODE_CHANGED` (`ContextCompat.RECEIVER_NOT_EXPORTED`), `DisplayManager.DisplayListener` (`Display.DEFAULT_DISPLAY`), and `@RequiresApi(29)` `Android29ThermalBridge` (`PowerManager.OnThermalStatusChangedListener`) forward into `SovereignGraphicsRuntime.reportLowPowerMode` / `reportDisplayRefreshRate` / `reportThermalStatus`. Kept in `composeApp/src/androidMain` so `streamify-graphics` keeps **zero** `android.os.PowerManager` code references (Job 2 API-27 invariant).
-  - **Desktop (`jvmMain`):** syncs monitor cadence via `SkikoDesktopBackendConfig.currentDisplayRefreshRateHz()` when beta attaches.
-  - **iOS (`iosMain`):** handled directly inside `GraphicsEnvironmentBridge.ios.kt` (`NSProcessInfo` thermal + Low Power Mode + `UIScreen` cadence).
-  - **Web/Wasm (`wasmJsMain`):** safe no-op monitor.
+- **Platform Environment & Frame-Pacing Observers (`BindSovereignGraphicsEnvironment` in `composeApp/.../expect/ui/SovereignEnvironmentMonitor.*`)**
+  - **Android:** `Android24FrameMetricsBridge` (`@RequiresApi(24)` `Window.OnFrameMetricsAvailableListener` + `@RequiresApi(31)` `FrameMetrics.GPU_DURATION`) reports `FrameTimingSource.PLATFORM_FRAME_METRICS` into `SovereignGraphicsRuntime.recordFramePacing(...)`, distinguishing `CPU_BOUND` vs. `GPU_OR_PRESENTATION_BOUND` workloads. `ACTION_POWER_SAVE_MODE_CHANGED` (`ContextCompat.RECEIVER_NOT_EXPORTED`), `DisplayManager.DisplayListener` (`Display.DEFAULT_DISPLAY`), and `@RequiresApi(29)` `Android29ThermalBridge` (`PowerManager.OnThermalStatusChangedListener`) forward into `SovereignGraphicsRuntime.reportLowPowerMode` / `reportDisplayRefreshRate` / `reportThermalStatus`. Kept in `composeApp/src/androidMain` so `streamify-graphics` keeps **zero** `android.os.PowerManager` or `FrameMetrics` references (Job 2 API-27 invariant).
+  - **Desktop (`jvmMain`):** syncs monitor cadence via `SkikoDesktopBackendConfig.currentDisplayRefreshRateHz()` when beta attaches; runs in explicit `TimingFallbackMode.CONSERVATIVE_HOLD` (CPU draw probe only, no swap-time presentation hook).
+  - **iOS (`iosMain`):** thermal + Low Power Mode + `UIScreen` cadence handled in `GraphicsEnvironmentBridge.ios.kt`; runs in explicit `TimingFallbackMode.CONSERVATIVE_HOLD` until a Metal / `CADisplayLink` presentation hook supplies `recordFramePacing`.
+  - **Web/Wasm (`wasmJsMain`):** safe no-op monitor; runs in explicit `TimingFallbackMode.CONSERVATIVE_HOLD`.
 
 ---
 

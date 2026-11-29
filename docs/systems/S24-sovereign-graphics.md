@@ -245,20 +245,34 @@ python3 scripts/verify_docs.py
   `LocalSovereignGraphicsBeta && LocalLiquidGlassEnabled`, `SkikoOffscreenGlassPass`
   & `AgslRuntimeShaderEngine` isolate per-surface state/caches, and
   `SovereignGraphicsRuntime.tierFlow` pushes live tier transitions into Compose.)
-* **Governor wiring, environment signals & hardening (Phase 5, ADR-013):**
+* **Governor wiring, environment signals & actual frame-pacing governance (Phase 5, ADR-013, #405):**
   `SovereignGraphicsRuntime` extends `SovereignGraphicsDiagnostics` with
-  `thermalStatus`, `fastFrameBudgetMs`, `p95FrameBudgetMs`, and rolling
-  `p50FrameTimeMs`/`p90FrameTimeMs`/`p99FrameTimeMs`, exposing `recordFrame`,
-  `reportThermalStatus`, `reportLowPowerMode`, and `reportDisplayRefreshRate`.
+  `thermalStatus`, `fastFrameBudgetMs`, `p95FrameBudgetMs`, rolling frame-pacing
+  (`p50FrameTimeMs`/`p90FrameTimeMs`/`p99FrameTimeMs`), separate CPU
+  draw-traversal percentiles (`cpuDrawP50Ms`/`cpuDrawP90Ms`/`cpuDrawP99Ms`),
+  instrumented GPU execution (`gpuP99Ms`), `timingSource` (`FrameTimingSource`),
+  `fallbackMode` (`TimingFallbackMode`), and `lastBottleneck` (`WorkloadBottleneck`),
+  exposing `recordFramePacing`, `recordCpuDrawDuration`, `reportThermalStatus`,
+  `reportLowPowerMode`, and `reportDisplayRefreshRate`.
+  `TierGovernor` (`FrameTimingSignal.kt` + `onFrameTiming` / `onCpuDrawDuration`)
+  strictly separates synchronous CPU Compose draw duration from actual
+  presentation pacing and GPU execution: CPU draw duration alone keeps the
+  governor in explicit `TimingFallbackMode.CONSERVATIVE_HOLD` (holding
+  `Tier2_Balanced` / hardware ceiling — never promoting to `Tier1_Ultra` on fast
+  CPU draws and never falsely demoting GPU shaders on CPU-only spikes), while
+  `PLATFORM_FRAME_METRICS` / `PRESENTATION_PACING` distinguish `CPU_BOUND` vs.
+  `GPU_OR_PRESENTATION_BOUND` workloads when GPU timing is instrumented.
   In `composeApp`, `SovereignGraphicsFrameMonitor` attaches
   `BindSovereignGraphicsEnvironment` (Android Low Power Mode `BroadcastReceiver`,
-  `DisplayManager.DisplayListener`, and API 29+
+  `DisplayManager.DisplayListener`, `@RequiresApi(24)` `Window.OnFrameMetricsAvailableListener`
+  with `@RequiresApi(31)` `FrameMetrics.GPU_DURATION`, and API 29+
   `PowerManager.OnThermalStatusChangedListener` kept out of
   `:streamify-modules:streamify-graphics` for the Job 2 API-27 `PowerManager`
   invariant; Desktop display refresh sync preserving `DesktopFrameGovernor`
-  without double-pacing) and `Modifier.sovereignFrameTiming` samples Compose
-  `drawWithContent` duration with zero idle wakeups only while
+  without double-pacing and running in explicit `CONSERVATIVE_HOLD` fallback) and
+  `Modifier.sovereignFrameTiming` samples CPU Compose `drawWithContent` duration
+  via `recordCpuDrawDuration` with zero idle wakeups only while
   `LocalSovereignGraphicsBeta` is `true`. Settings diagnostics surface thermal
-  state and P99 frame time, and retired `docs/gpu/PHASED_PLAN.md` comment
-  references in `streamify-graphics` were updated to
-  `docs/systems/S24-sovereign-graphics.md` / `docs/gpu/README.md`.
+  state, separated frame/CPU/GPU P99s, active timing source/fallback, and retired
+  `docs/gpu/PHASED_PLAN.md` comment references in `streamify-graphics` were
+  updated to `docs/systems/S24-sovereign-graphics.md` / `docs/gpu/README.md`.

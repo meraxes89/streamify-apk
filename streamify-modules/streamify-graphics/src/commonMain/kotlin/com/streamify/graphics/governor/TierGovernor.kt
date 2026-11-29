@@ -1,6 +1,7 @@
 package com.streamify.graphics.governor
 
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -174,6 +175,23 @@ class TierGovernor(
     val p95FrameBudgetMs: Double
         get() = p95BudgetMs
 
+    /** Provenance of the timing signal currently governing tier decisions. */
+    val timingSource: FrameTimingSource
+        get() = activeTimingSource
+
+    /**
+     * Current timing fallback mode. Starts in
+     * [TimingFallbackMode.CONSERVATIVE_HOLD] until real presentation /
+     * frame-pacing timing is observed, preventing CPU-only draw measurements
+     * from triggering tier promotion.
+     */
+    val fallbackMode: TimingFallbackMode
+        get() = activeFallbackMode
+
+    /** Bottleneck attribution of the most recent instrumented frame. */
+    val lastBottleneck: WorkloadBottleneck
+        get() = activeBottleneck
+
     /**
      * Highest tier promotions may ever reach — the device ceiling
      * ([CapabilityProbe.hardwareCeiling]), further clamped to
@@ -212,97 +230,174 @@ class TierGovernor(
     @Volatile
     private var lowPowerModeEnabled: Boolean = false
 
+    @Volatile
+    private var activeTimingSource: FrameTimingSource = FrameTimingSource.CPU_DRAW_TRAVERSAL_ONLY
+
+    @Volatile
+    private var activeFallbackMode: TimingFallbackMode = TimingFallbackMode.CONSERVATIVE_HOLD
+
+    @Volatile
+    private var activeBottleneck: WorkloadBottleneck = WorkloadBottleneck.NONE
+
     /** Single source of truth for all cross-thread state; CAS-transitioned. */
     private val state = AtomicReference(
         GovernorState(tier = initialTier, thermalStatus = ThermalStatus.NOMINAL, cooldownFramesRemaining = 0),
     )
 
     // ------------------------------------------------------------------
-    // Frame-thread-owned statistics (touched ONLY inside onFrameRendered)
+    // Frame-timing statistics (guarded by statsSpinlock so CPU draw
+    // callbacks and async FrameMetrics callbacks never race)
     // ------------------------------------------------------------------
 
-    /** Tier as last seen by the frame thread; divergence = external transition. */
+    private val statsSpinlock = AtomicInt(LOCK_FREE)
+    private var hasObservedReliablePacing: Boolean = false
+
+    /** Tier as last seen by the frame-timing evaluator; divergence = external transition. */
     private var lastObservedTier: RenderTier = initialTier
 
-    /** Ring buffer of the last [P95_WINDOW_FRAMES] frame render times (ms). */
+    /** Ring buffer of the last [P95_WINDOW_FRAMES] actual frame-pacing times (ms). */
     private val frameWindow = DoubleArray(P95_WINDOW_FRAMES)
     private var frameWindowHead = 0
     private var frameWindowCount = 0
 
-    /** Consecutive frames rendered under [FAST_FRAME_BUDGET_MS]; capped to [PROMOTION_FRAME_COUNT]. */
+    /** Consecutive frames rendered under [fastBudgetMs] with real pacing; capped to [PROMOTION_FRAME_COUNT]. */
     private var consecutiveFastFrames = 0
 
     /**
-     * Reports one rendered frame. Called serially by the frame-clock owner
-     * (e.g. from a Choreographer frame callback or the Skia frame loop)
-     * with the frame's total render time in milliseconds.
+     * Reports one rendered frame using **actual presentation / frame-pacing
+     * duration** in milliseconds (e.g. from a Choreographer / FrameMetrics /
+     * DisplayLink callback).
+     *
+     * **Do not** feed synchronous CPU Compose `drawWithContent` duration here;
+     * use [onCpuDrawDuration] or [onFrameTiming] with
+     * [FrameTimingSource.CPU_DRAW_TRAVERSAL_ONLY] so GPU-bound workloads cannot
+     * trigger false promotions (issue #405).
      */
     fun onFrameRendered(frameTimeMillis: Double) {
-        // Phase A — frame-thread-local bookkeeping, executed exactly once
-        // per frame regardless of CAS retries below.
-        val tierNow = state.load().tier
-        if (tierNow != lastObservedTier) {
-            // A thermal demotion landed between frames: re-baseline the
-            // statistics so the demotion's cooldown starts from a clean
-            // window and the promotion counter rebuilds from zero.
-            lastObservedTier = tierNow
-            resetLocalStats()
-        }
-        recordFrame(frameTimeMillis)
+        onFrameTiming(
+            FrameTimingSample(
+                framePacingMs = frameTimeMillis,
+                source = FrameTimingSource.PRESENTATION_PACING,
+            ),
+        )
+    }
 
-        // Phase B — evaluate and atomically apply the state transition.
-        while (true) {
-            val cur = state.load()
+    /**
+     * Reports a synchronous CPU-side Compose draw-traversal duration (ms).
+     *
+     * When no real frame-pacing or GPU timing has been observed, the governor
+     * remains in [TimingFallbackMode.CONSERVATIVE_HOLD] and **never** uses
+     * CPU draw duration to promote tiers or falsely demote GPU shaders.
+     */
+    fun onCpuDrawDuration(cpuDrawDurationMs: Double) {
+        if (!cpuDrawDurationMs.isFinite() || cpuDrawDurationMs <= 0.0) return
+        onFrameTiming(
+            FrameTimingSample(
+                framePacingMs = null,
+                cpuDrawDurationMs = cpuDrawDurationMs,
+                gpuExecutionMs = null,
+                source = FrameTimingSource.CPU_DRAW_TRAVERSAL_ONLY,
+            ),
+        )
+    }
 
-            // A thermal transition landed between Phase A and this read:
-            // the next frame re-baselines; there is nothing to decide now.
-            if (cur.tier != lastObservedTier) return
-
-            // Consume one unit of the hysteresis cooldown per frame.
-            val nextCooldown =
-                if (cur.cooldownFramesRemaining > 0) cur.cooldownFramesRemaining - 1 else 0
-
-            var nextTier = cur.tier
-            if (cur.tier > RenderTier.Tier3_Legacy &&
-                frameWindowCount == P95_WINDOW_FRAMES &&
-                p95ExceedsBudget()
-            ) {
-                // P95 frame time over the last full window exceeded the live
-                // budget — stepped demotion: exactly one lane down (Tier 1
-                // -> Tier 2 single-tap -> Tier 3), so a ProMotion device
-                // that loses its 120 Hz budget keeps the (cheaper) shader
-                // lane instead of bouncing visually to the scrim.
-                nextTier = RenderTier.entries[cur.tier.ordinal - 1]
-            } else if (promotionCeiling > cur.tier &&
-                consecutiveFastFrames >= PROMOTION_FRAME_COUNT &&
-                cur.thermalStatus == ThermalStatus.NOMINAL &&
-                nextCooldown == 0
-            ) {
-                nextTier = promotionCeiling
-            }
-
-            val isTransition = nextTier != cur.tier
-            if (!isTransition && nextCooldown == cur.cooldownFramesRemaining) {
-                // Steady state: no shared write, zero cross-thread traffic.
-                return
-            }
-
-            val next = GovernorState(
-                tier = nextTier,
-                thermalStatus = cur.thermalStatus,
-                cooldownFramesRemaining = if (isTransition) HYSTERESIS_FRAME_COUNT else nextCooldown,
-            )
-            if (state.compareAndSet(cur, next)) {
-                if (isTransition) {
-                    lastObservedTier = nextTier
-                    resetLocalStats()
-                    notifyTierChanged(cur.tier, nextTier)
+    /**
+     * Evaluates a structured [FrameTimingSample] that separates actual frame
+     * presentation pacing, synchronous CPU draw traversal, and optional GPU
+     * execution duration. Safe from any thread.
+     */
+    fun onFrameTiming(sample: FrameTimingSample) {
+        var transitionToNotify: Pair<RenderTier, RenderTier>? = null
+        withStatsLock {
+            if (!sample.hasReliableFramePacing) {
+                // Explicit fallback when only CPU draw traversal (or missing pacing)
+                // is available: never promote and never pollute the pacing window.
+                if (!hasObservedReliablePacing) {
+                    activeTimingSource = FrameTimingSource.CPU_DRAW_TRAVERSAL_ONLY
+                    activeFallbackMode = TimingFallbackMode.CONSERVATIVE_HOLD
                 }
-                return
+                return@withStatsLock
             }
-            // CAS failed — a thermal event raced this frame. Re-read and
-            // re-evaluate against the fresh state (idempotent by design).
+
+            val pacingMs = sample.framePacingMs ?: return@withStatsLock
+            val gpuMs = sample.gpuExecutionMs?.takeIf { it.isFinite() && it > 0.0 }
+            val cpuMs = sample.cpuDrawDurationMs?.takeIf { it.isFinite() && it > 0.0 }
+
+            hasObservedReliablePacing = true
+            activeTimingSource = sample.source
+            activeFallbackMode = TimingFallbackMode.NONE
+
+            val effectiveTotalMs = if (gpuMs != null) maxOf(pacingMs, gpuMs) else pacingMs
+            val isPureCpuDrawBottleneck =
+                gpuMs != null &&
+                    gpuMs <= p95BudgetMs &&
+                    cpuMs != null &&
+                    cpuMs > p95BudgetMs &&
+                    effectiveTotalMs > p95BudgetMs
+
+            activeBottleneck = when {
+                isPureCpuDrawBottleneck -> WorkloadBottleneck.CPU_BOUND
+                effectiveTotalMs > p95BudgetMs -> WorkloadBottleneck.GPU_OR_PRESENTATION_BOUND
+                else -> WorkloadBottleneck.NONE
+            }
+
+            // For Scenario B (CPU-heavy traversal with ample GPU headroom), do
+            // not demote GPU shaders for CPU-side Compose traversal, while still
+            // denying promotion since overall frame pacing exceeded fastBudgetMs.
+            val governorWindowSampleMs = if (isPureCpuDrawBottleneck) gpuMs!! else effectiveTotalMs
+            val countsAsFastFrame = !isPureCpuDrawBottleneck && effectiveTotalMs < fastBudgetMs
+
+            // Phase A — re-baseline local statistics if a thermal/LPM demotion landed.
+            val tierNow = state.load().tier
+            if (tierNow != lastObservedTier) {
+                lastObservedTier = tierNow
+                resetLocalStats()
+            }
+            recordFrame(governorWindowSampleMs, countsAsFastFrame)
+
+            // Phase B — evaluate and atomically apply the state transition.
+            while (true) {
+                val cur = state.load()
+                if (cur.tier != lastObservedTier) break
+
+                val nextCooldown =
+                    if (cur.cooldownFramesRemaining > 0) cur.cooldownFramesRemaining - 1 else 0
+
+                var nextTier = cur.tier
+                if (cur.tier > RenderTier.Tier3_Legacy &&
+                    frameWindowCount == P95_WINDOW_FRAMES &&
+                    p95ExceedsBudget()
+                ) {
+                    nextTier = RenderTier.entries[cur.tier.ordinal - 1]
+                } else if (promotionCeiling > cur.tier &&
+                    consecutiveFastFrames >= PROMOTION_FRAME_COUNT &&
+                    cur.thermalStatus == ThermalStatus.NOMINAL &&
+                    nextCooldown == 0
+                ) {
+                    nextTier = promotionCeiling
+                }
+
+                val isTransition = nextTier != cur.tier
+                if (!isTransition && nextCooldown == cur.cooldownFramesRemaining) {
+                    break
+                }
+
+                val next = GovernorState(
+                    tier = nextTier,
+                    thermalStatus = cur.thermalStatus,
+                    cooldownFramesRemaining = if (isTransition) HYSTERESIS_FRAME_COUNT else nextCooldown,
+                )
+                if (state.compareAndSet(cur, next)) {
+                    if (isTransition) {
+                        lastObservedTier = nextTier
+                        resetLocalStats()
+                        transitionToNotify = cur.tier to nextTier
+                    }
+                    break
+                }
+            }
         }
+        transitionToNotify?.let { (from, to) -> notifyTierChanged(from, to) }
     }
 
     /**
@@ -456,18 +551,27 @@ class TierGovernor(
         return false
     }
 
-    private fun recordFrame(frameTimeMillis: Double) {
+    private fun recordFrame(frameTimeMillis: Double, countsAsFastFrame: Boolean) {
         frameWindow[frameWindowHead] = frameTimeMillis
         frameWindowHead = (frameWindowHead + 1) % P95_WINDOW_FRAMES
         if (frameWindowCount < P95_WINDOW_FRAMES) frameWindowCount++
         consecutiveFastFrames =
-            if (frameTimeMillis < fastBudgetMs) {
+            if (countsAsFastFrame) {
                 // Cap at the promotion threshold: once reached, ">= 120"
                 // holds forever without the counter ever overflowing Int.
                 minOf(consecutiveFastFrames + 1, PROMOTION_FRAME_COUNT)
             } else {
                 0
             }
+    }
+
+    private inline fun <T> withStatsLock(block: () -> T): T {
+        while (!statsSpinlock.compareAndSet(LOCK_FREE, LOCK_HELD)) { /* spin */ }
+        try {
+            return block()
+        } finally {
+            statsSpinlock.store(LOCK_FREE)
+        }
     }
 
     private fun resetLocalStats() {
@@ -535,6 +639,9 @@ class TierGovernor(
 
         /** Frames after any transition during which no promotion is attempted. */
         const val HYSTERESIS_FRAME_COUNT = 300
+
+        private const val LOCK_FREE = 0
+        private const val LOCK_HELD = 1
 
         /**
          * Factory producing a [TierGovernor] calibrated to a specific display

@@ -10,9 +10,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.streamify.graphics.api.streamifyVisualizer
 import com.streamify.graphics.governor.CapabilityProbe
+import com.streamify.graphics.governor.FrameTimingSample
+import com.streamify.graphics.governor.FrameTimingSource
 import com.streamify.graphics.governor.RenderTier
 import com.streamify.graphics.governor.ThermalStatus
 import com.streamify.graphics.governor.TierGovernor
+import com.streamify.graphics.governor.TimingFallbackMode
+import com.streamify.graphics.governor.WorkloadBottleneck
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -723,6 +727,49 @@ class GraphicsTelemetryTest {
         rendererDescription = "Adreno (TM) 750",
         runtimeShaderCompileSupported = true,
     )
+
+    @Test
+    fun cpuDrawSamplesAreTrackedSeparatelyFromPresentationPacing() {
+        val telemetry = GraphicsTelemetry()
+        repeat(10) { i ->
+            telemetry.onCpuDrawObserved((i + 1).toDouble())
+        }
+        val cpuOnlySnapshot = telemetry.snapshot()
+        assertEquals(0L, cpuOnlySnapshot.totalFramesObserved)
+        assertEquals(0.0, cpuOnlySnapshot.p99FrameTimeMillis)
+        assertEquals(10L, cpuOnlySnapshot.totalCpuDrawsObserved)
+        assertEquals(5.0, cpuOnlySnapshot.cpuDrawP50Millis)
+        assertEquals(10.0, cpuOnlySnapshot.cpuDrawP99Millis)
+        assertEquals(TimingFallbackMode.CONSERVATIVE_HOLD, cpuOnlySnapshot.fallbackMode)
+        assertEquals(FrameTimingSource.CPU_DRAW_TRAVERSAL_ONLY, cpuOnlySnapshot.timingSource)
+
+        // Now feed real FrameMetrics samples with GPU execution breakdown.
+        repeat(10) { i ->
+            telemetry.onFrameTiming(
+                sample = FrameTimingSample(
+                    framePacingMs = 20.0 + i,
+                    cpuDrawDurationMs = 2.0,
+                    gpuExecutionMs = 15.0 + i,
+                    source = FrameTimingSource.PLATFORM_FRAME_METRICS,
+                ),
+                bottleneck = WorkloadBottleneck.GPU_OR_PRESENTATION_BOUND,
+            )
+        }
+        val instrumented = telemetry.snapshot()
+        assertEquals(10L, instrumented.totalFramesObserved)
+        assertEquals(29.0, instrumented.p99FrameTimeMillis)
+        assertEquals(10L, instrumented.totalGpuFramesObserved)
+        assertEquals(24.0, instrumented.gpuExecutionP99Millis)
+        assertEquals(TimingFallbackMode.NONE, instrumented.fallbackMode)
+        assertEquals(FrameTimingSource.PLATFORM_FRAME_METRICS, instrumented.timingSource)
+        assertEquals(WorkloadBottleneck.GPU_OR_PRESENTATION_BOUND, instrumented.lastBottleneck)
+
+        telemetry.reset()
+        val resetSnapshot = telemetry.snapshot()
+        assertEquals(0L, resetSnapshot.totalCpuDrawsObserved)
+        assertEquals(0L, resetSnapshot.totalGpuFramesObserved)
+        assertEquals(TimingFallbackMode.CONSERVATIVE_HOLD, resetSnapshot.fallbackMode)
+    }
 
     private companion object {
         /** FFT bins per simulated spectrum frame (docs/gpu/ARCHITECTURE.md section 4). */

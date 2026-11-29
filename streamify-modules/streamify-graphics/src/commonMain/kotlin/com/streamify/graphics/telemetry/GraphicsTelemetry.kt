@@ -1,7 +1,11 @@
 package com.streamify.graphics.telemetry
 
+import com.streamify.graphics.governor.FrameTimingSample
+import com.streamify.graphics.governor.FrameTimingSource
 import com.streamify.graphics.governor.RenderTier
 import com.streamify.graphics.governor.ThermalStatus
+import com.streamify.graphics.governor.TimingFallbackMode
+import com.streamify.graphics.governor.WorkloadBottleneck
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.ceil
@@ -78,6 +82,28 @@ data class TelemetrySnapshot(
     val totalThermalAlerts: Long,
     /** Most recent events, oldest first, bounded by the event-log capacity. */
     val recentTierEvents: List<TierTransitionEvent>,
+    /** Nearest-rank P50 of synchronous CPU Compose draw-traversal times (ms). */
+    val cpuDrawP50Millis: Double = 0.0,
+    /** Nearest-rank P90 of synchronous CPU Compose draw-traversal times (ms). */
+    val cpuDrawP90Millis: Double = 0.0,
+    /** Nearest-rank P99 of synchronous CPU Compose draw-traversal times (ms). */
+    val cpuDrawP99Millis: Double = 0.0,
+    /** Total CPU draw-traversal samples observed since construction or reset. */
+    val totalCpuDrawsObserved: Long = 0L,
+    /** Nearest-rank P50 of GPU execution times when platform-instrumented (ms). */
+    val gpuExecutionP50Millis: Double = 0.0,
+    /** Nearest-rank P90 of GPU execution times when platform-instrumented (ms). */
+    val gpuExecutionP90Millis: Double = 0.0,
+    /** Nearest-rank P99 of GPU execution times when platform-instrumented (ms). */
+    val gpuExecutionP99Millis: Double = 0.0,
+    /** Total GPU execution samples observed since construction or reset. */
+    val totalGpuFramesObserved: Long = 0L,
+    /** Active timing provenance driving governor & presentation metrics. */
+    val timingSource: FrameTimingSource = FrameTimingSource.CPU_DRAW_TRAVERSAL_ONLY,
+    /** Active timing fallback state (`CONSERVATIVE_HOLD` when pacing unavailable). */
+    val fallbackMode: TimingFallbackMode = TimingFallbackMode.CONSERVATIVE_HOLD,
+    /** Most recent workload bottleneck attribution from instrumented frames. */
+    val lastBottleneck: WorkloadBottleneck = WorkloadBottleneck.NONE,
 )
 
 /**
@@ -141,15 +167,17 @@ class GraphicsTelemetry(
     }
 
     // ------------------------------------------------------------------
-    // Frame ring — frame-thread writes, any-thread snapshot reads, both
-    // under the single telemetry lock below.
+    // Frame-pacing, CPU-draw & GPU-execution rings — guarded by spinlock
     // ------------------------------------------------------------------
 
-    /** Ring buffer of the last [windowSize] frame render times (ms). */
-    private val frameTimes = DoubleArray(windowSize)
-    private var frameHead = 0
-    private var frameCount = 0
-    private var totalFrames = 0L
+    private val framePacingRing = PercentileRing(windowSize)
+    private val cpuDrawRing = PercentileRing(windowSize)
+    private val gpuExecutionRing = PercentileRing(windowSize)
+
+    private var hasObservedReliablePacing: Boolean = false
+    private var activeTimingSource: FrameTimingSource = FrameTimingSource.CPU_DRAW_TRAVERSAL_ONLY
+    private var activeFallbackMode: TimingFallbackMode = TimingFallbackMode.CONSERVATIVE_HOLD
+    private var activeBottleneck: WorkloadBottleneck = WorkloadBottleneck.NONE
 
     // ------------------------------------------------------------------
     // Event ring — bounded log of tier transitions + thermal alerts.
@@ -176,17 +204,64 @@ class GraphicsTelemetry(
     private val spinlock = AtomicInt(LOCK_FREE)
 
     /**
-     * Reports one rendered frame. Mirrors the governor's frame callback
-     * signature — wire it from the same frame-clock callback that feeds
-     * `TierGovernor.onFrameRendered`. Safe from any thread (the frame
-     * thread in practice).
+     * Reports one presented frame duration (milliseconds) from a real frame
+     * clock / presentation callback. Safe from any thread.
+     *
+     * **Do not** feed synchronous CPU Compose draw-traversal duration here;
+     * use [onCpuDrawObserved] instead.
      */
     fun onFrameRendered(frameTimeMillis: Double) {
+        onFrameTiming(
+            sample = FrameTimingSample(
+                framePacingMs = frameTimeMillis,
+                source = FrameTimingSource.PRESENTATION_PACING,
+            ),
+        )
+    }
+
+    /**
+     * Records a synchronous CPU Compose draw-traversal duration (ms) in the
+     * dedicated CPU-draw ring without polluting actual frame-pacing metrics.
+     */
+    fun onCpuDrawObserved(cpuDrawMillis: Double) {
+        if (!cpuDrawMillis.isFinite() || cpuDrawMillis <= 0.0) return
         withLock {
-            frameTimes[frameHead] = frameTimeMillis
-            frameHead = (frameHead + 1) % windowSize
-            if (frameCount < windowSize) frameCount++
-            totalFrames++
+            cpuDrawRing.record(cpuDrawMillis)
+            if (!hasObservedReliablePacing) {
+                activeTimingSource = FrameTimingSource.CPU_DRAW_TRAVERSAL_ONLY
+                activeFallbackMode = TimingFallbackMode.CONSERVATIVE_HOLD
+            }
+        }
+    }
+
+    /**
+     * Records a structured [FrameTimingSample], routing actual presentation
+     * pacing, CPU draw traversal, and GPU execution into independent rolling
+     * percentile windows. Safe from any thread.
+     */
+    fun onFrameTiming(
+        sample: FrameTimingSample,
+        bottleneck: WorkloadBottleneck = WorkloadBottleneck.NONE,
+    ) {
+        withLock {
+            sample.cpuDrawDurationMs
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let(cpuDrawRing::record)
+
+            sample.gpuExecutionMs
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let(gpuExecutionRing::record)
+
+            if (sample.hasReliableFramePacing) {
+                framePacingRing.record(sample.framePacingMs!!)
+                hasObservedReliablePacing = true
+                activeTimingSource = sample.source
+                activeFallbackMode = TimingFallbackMode.NONE
+                activeBottleneck = bottleneck
+            } else if (!hasObservedReliablePacing) {
+                activeTimingSource = FrameTimingSource.CPU_DRAW_TRAVERSAL_ONLY
+                activeFallbackMode = TimingFallbackMode.CONSERVATIVE_HOLD
+            }
         }
     }
 
@@ -233,38 +308,47 @@ class GraphicsTelemetry(
      * diagnostic cadence owns that cost, never the frame path.
      */
     fun snapshot(): TelemetrySnapshot = withLock {
-        val samples = frameCount
-        val active = DoubleArray(samples)
-        var sum = 0.0
-        for (i in 0 until samples) {
-            val value = frameTimes[(frameHead - samples + i + windowSize) % windowSize]
-            active[i] = value
-            sum += value
-        }
-        sortAscending(active)
+        val pacing = framePacingRing.summarize()
+        val cpuDraw = cpuDrawRing.summarize()
+        val gpuExec = gpuExecutionRing.summarize()
         TelemetrySnapshot(
-            framesInWindow = samples,
+            framesInWindow = pacing.count,
             windowSize = windowSize,
-            totalFramesObserved = totalFrames,
-            p50FrameTimeMillis = percentileOf(active, 0.50),
-            p90FrameTimeMillis = percentileOf(active, 0.90),
-            p99FrameTimeMillis = percentileOf(active, 0.99),
-            meanFrameTimeMillis = if (samples == 0) 0.0 else sum / samples,
-            worstFrameTimeMillis = if (samples == 0) 0.0 else active[samples - 1],
+            totalFramesObserved = pacing.totalObserved,
+            p50FrameTimeMillis = pacing.p50,
+            p90FrameTimeMillis = pacing.p90,
+            p99FrameTimeMillis = pacing.p99,
+            meanFrameTimeMillis = pacing.mean,
+            worstFrameTimeMillis = pacing.worst,
             currentTier = currentTier,
             thermalStatus = currentThermalStatus,
             totalTierTransitions = totalTierTransitions,
             totalThermalAlerts = totalThermalAlerts,
             recentTierEvents = copyRecentEvents(),
+            cpuDrawP50Millis = cpuDraw.p50,
+            cpuDrawP90Millis = cpuDraw.p90,
+            cpuDrawP99Millis = cpuDraw.p99,
+            totalCpuDrawsObserved = cpuDraw.totalObserved,
+            gpuExecutionP50Millis = gpuExec.p50,
+            gpuExecutionP90Millis = gpuExec.p90,
+            gpuExecutionP99Millis = gpuExec.p99,
+            totalGpuFramesObserved = gpuExec.totalObserved,
+            timingSource = activeTimingSource,
+            fallbackMode = activeFallbackMode,
+            lastBottleneck = activeBottleneck,
         )
     }
 
     /** Clears every ring and counter back to factory state. Safe from any thread. */
     fun reset() {
         withLock {
-            frameHead = 0
-            frameCount = 0
-            totalFrames = 0L
+            framePacingRing.reset()
+            cpuDrawRing.reset()
+            gpuExecutionRing.reset()
+            hasObservedReliablePacing = false
+            activeTimingSource = FrameTimingSource.CPU_DRAW_TRAVERSAL_ONLY
+            activeFallbackMode = TimingFallbackMode.CONSERVATIVE_HOLD
+            activeBottleneck = WorkloadBottleneck.NONE
             for (i in eventLog.indices) eventLog[i] = null
             eventHead = 0
             eventLogCount = 0
@@ -325,17 +409,6 @@ class GraphicsTelemetry(
         }
     }
 
-    /**
-     * Nearest-rank percentile over an ascending [sorted] window — the
-     * same arithmetic as the governor's P95 demotion gate:
-     * rank = ceil(p * n), 1-based, clamped to the sample count.
-     */
-    private fun percentileOf(sorted: DoubleArray, percentile: Double): Double {
-        if (sorted.isEmpty()) return 0.0
-        val rank = ceil(percentile * sorted.size).toInt().coerceIn(1, sorted.size)
-        return sorted[rank - 1]
-    }
-
     /** Copies the retained events, oldest first. Caller must hold the lock. */
     private fun copyRecentEvents(): List<TierTransitionEvent> {
         if (eventLogCount == 0) return emptyList()
@@ -348,16 +421,82 @@ class GraphicsTelemetry(
         return retained
     }
 
-    /** Insertion sort over the <= [windowSize]-element percentile copy. */
-    private fun sortAscending(values: DoubleArray) {
-        for (i in 1 until values.size) {
-            val key = values[i]
-            var j = i - 1
-            while (j >= 0 && values[j] > key) {
-                values[j + 1] = values[j]
-                j--
+    private class RingSummary(
+        val count: Int,
+        val totalObserved: Long,
+        val p50: Double,
+        val p90: Double,
+        val p99: Double,
+        val mean: Double,
+        val worst: Double,
+    )
+
+    private class PercentileRing(private val capacity: Int) {
+        private val samples = DoubleArray(capacity)
+        private var head = 0
+        private var count = 0
+        private var total = 0L
+
+        fun record(valueMs: Double) {
+            samples[head] = valueMs
+            head = (head + 1) % capacity
+            if (count < capacity) count++
+            total++
+        }
+
+        fun reset() {
+            head = 0
+            count = 0
+            total = 0L
+        }
+
+        fun summarize(): RingSummary {
+            if (count == 0) {
+                return RingSummary(
+                    count = 0,
+                    totalObserved = total,
+                    p50 = 0.0,
+                    p90 = 0.0,
+                    p99 = 0.0,
+                    mean = 0.0,
+                    worst = 0.0,
+                )
             }
-            values[j + 1] = key
+            val active = DoubleArray(count)
+            var sum = 0.0
+            for (i in 0 until count) {
+                val value = samples[(head - count + i + capacity) % capacity]
+                active[i] = value
+                sum += value
+            }
+            sortAscending(active)
+            return RingSummary(
+                count = count,
+                totalObserved = total,
+                p50 = percentileOf(active, 0.50),
+                p90 = percentileOf(active, 0.90),
+                p99 = percentileOf(active, 0.99),
+                mean = sum / count,
+                worst = active[count - 1],
+            )
+        }
+
+        private fun percentileOf(sorted: DoubleArray, percentile: Double): Double {
+            if (sorted.isEmpty()) return 0.0
+            val rank = ceil(percentile * sorted.size).toInt().coerceIn(1, sorted.size)
+            return sorted[rank - 1]
+        }
+
+        private fun sortAscending(values: DoubleArray) {
+            for (i in 1 until values.size) {
+                val key = values[i]
+                var j = i - 1
+                while (j >= 0 && values[j] > key) {
+                    values[j + 1] = values[j]
+                    j--
+                }
+                values[j + 1] = key
+            }
         }
     }
 
