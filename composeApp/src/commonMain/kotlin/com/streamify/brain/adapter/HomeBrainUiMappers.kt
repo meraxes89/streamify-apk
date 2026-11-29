@@ -1,5 +1,6 @@
 package com.streamify.brain.adapter
 
+import androidx.compose.runtime.Composable
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.home.Content
 import com.maxrave.domain.data.model.home.HomeItem
@@ -12,6 +13,23 @@ import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.Reason
 import com.streamify.brain.api.YtmPassthroughItem
+import org.jetbrains.compose.resources.stringResource
+import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.brain_reason_because_picked
+import simpmusic.composeapp.generated.resources.brain_reason_for_you
+import simpmusic.composeapp.generated.resources.brain_reason_from_favorites
+import simpmusic.composeapp.generated.resources.brain_reason_from_playlist
+import simpmusic.composeapp.generated.resources.brain_reason_genre_mix
+import simpmusic.composeapp.generated.resources.brain_reason_recently_played
+import simpmusic.composeapp.generated.resources.brain_reason_similar_to
+import simpmusic.composeapp.generated.resources.brain_reason_top_song
+import simpmusic.composeapp.generated.resources.brain_reason_trending_in
+import simpmusic.composeapp.generated.resources.brain_shelf_genre_mixes
+import simpmusic.composeapp.generated.resources.brain_shelf_new_releases
+import simpmusic.composeapp.generated.resources.brain_shelf_personal_playlists
+import simpmusic.composeapp.generated.resources.brain_shelf_regional_charts
+import simpmusic.composeapp.generated.resources.brain_shelf_top_related_artists
+import simpmusic.composeapp.generated.resources.quick_picks
 import kotlin.math.roundToInt
 
 fun CandidateItem.toDomainContent(): Content {
@@ -99,6 +117,33 @@ fun Reason.toDisplayLabel(): String = when (this) {
     is Reason.TrendingIn -> "Trending · $region"
     is Reason.GenrePick -> "Mix · $genre"
     Reason.RecommendedForYou -> "For you"
+}
+
+@Composable
+fun Reason.localizedDisplayLabel(): String = when (this) {
+    Reason.RecentlyPlayed -> stringResource(Res.string.brain_reason_recently_played)
+    Reason.YourTopSong -> stringResource(Res.string.brain_reason_top_song)
+    is Reason.BecauseYouSelected -> stringResource(Res.string.brain_reason_because_picked, artistName)
+    Reason.FromYourFavorites -> stringResource(Res.string.brain_reason_from_favorites)
+    is Reason.SimilarTo -> stringResource(Res.string.brain_reason_similar_to, artistName)
+    is Reason.FromYourPlaylist -> stringResource(Res.string.brain_reason_from_playlist, playlistName)
+    is Reason.TrendingIn -> stringResource(Res.string.brain_reason_trending_in, region)
+    is Reason.GenrePick -> stringResource(Res.string.brain_reason_genre_mix, genre)
+    Reason.RecommendedForYou -> stringResource(Res.string.brain_reason_for_you)
+}
+
+@Composable
+fun localizedBrainShelfTitle(
+    shelfId: String,
+    fallbackTitle: String,
+): String = when (shelfId) {
+    "quick_picks" -> stringResource(Res.string.quick_picks)
+    "top_and_related_artists" -> stringResource(Res.string.brain_shelf_top_related_artists)
+    "new_releases_for_you" -> stringResource(Res.string.brain_shelf_new_releases)
+    "genre_mixes" -> stringResource(Res.string.brain_shelf_genre_mixes)
+    "regional_charts" -> stringResource(Res.string.brain_shelf_regional_charts)
+    "personal_playlists" -> stringResource(Res.string.brain_shelf_personal_playlists)
+    else -> fallbackTitle
 }
 
 fun formatBrainScore(value: Double): String {

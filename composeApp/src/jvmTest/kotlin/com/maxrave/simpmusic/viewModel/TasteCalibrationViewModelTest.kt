@@ -403,4 +403,37 @@ class TasteCalibrationViewModelTest {
             workScope.cancel()
         }
     }
+
+    @Test
+    fun submitFailureWithBlankMessageSetsGenericSaveErrorFlag() = runBlocking {
+        val brain = FakeHomeBrain(
+            config = HomeBrainConfig(minCalibrationArtists = 1, minCalibrationGenres = 1),
+        ).apply {
+            saveFailure = IllegalStateException("")
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = TasteCalibrationViewModel(
+                homeBrain = brain,
+                catalogPort = FakeCatalogPort(),
+                libraryPort = FakeLibraryPort(),
+                configSource = null,
+                workScope = scope,
+                completionSaver = {},
+            )
+
+            vm.onIntent(TasteCalibrationIntent.ToggleArtist(CalibrationStarterCatalog.artists.first()))
+            vm.onIntent(TasteCalibrationIntent.NextStep)
+            vm.onIntent(TasteCalibrationIntent.ToggleGenre(GenreId("pop")))
+            vm.onIntent(TasteCalibrationIntent.Submit)
+
+            assertNull(vm.uiState.value.errorMessage)
+            assertTrue(vm.uiState.value.hasGenericSaveError)
+
+            vm.onIntent(TasteCalibrationIntent.ClearError)
+            assertFalse(vm.uiState.value.hasGenericSaveError)
+        } finally {
+            scope.cancel()
+        }
+    }
 }

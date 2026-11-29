@@ -94,7 +94,8 @@ import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.HomeViewModel
 import com.streamify.brain.adapter.formatBrainScore
-import com.streamify.brain.adapter.toDisplayLabel
+import com.streamify.brain.adapter.localizedBrainShelfTitle
+import com.streamify.brain.adapter.localizedDisplayLabel
 import com.streamify.brain.adapter.toDomainContent
 import com.streamify.brain.adapter.toDomainHomeItem
 import com.streamify.brain.adapter.toDomainTrack
@@ -104,9 +105,17 @@ import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.TrackKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.brain_apply_new_picks
+import simpmusic.composeapp.generated.resources.brain_close
+import simpmusic.composeapp.generated.resources.brain_debug_pool_origins
+import simpmusic.composeapp.generated.resources.brain_debug_reason
+import simpmusic.composeapp.generated.resources.brain_debug_total_score
+import simpmusic.composeapp.generated.resources.brain_new_picks_ready
 import simpmusic.composeapp.generated.resources.let_s_start_with_a_radio
+import simpmusic.composeapp.generated.resources.liked_songs_count
 import simpmusic.composeapp.generated.resources.play_all
 import kotlin.math.abs
 
@@ -286,6 +295,7 @@ fun QuickPicksBrainShelf(
     }
 
     val compact = getPlatform() == Platform.Android
+    val shelfTitle = localizedBrainShelfTitle(shelf.id, shelf.title)
     Column(
         Modifier
             .padding(vertical = if (compact) 0.dp else 8.dp)
@@ -317,7 +327,7 @@ fun QuickPicksBrainShelf(
                     )
                 }
                 Text(
-                    text = shelf.title,
+                    text = shelfTitle,
                     style = typo().headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
@@ -344,13 +354,13 @@ fun QuickPicksBrainShelf(
                     ) {
                         Icon(
                             imageVector = SimpIcons.Refresh,
-                            contentDescription = "Apply new picks",
+                            contentDescription = stringResource(Res.string.brain_apply_new_picks),
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(13.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "New picks ready",
+                            text = stringResource(Res.string.brain_new_picks_ready),
                             style = typo().bodySmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
@@ -361,7 +371,7 @@ fun QuickPicksBrainShelf(
             if (shelf.items.isNotEmpty()) {
                 SectionHeaderButton(
                     text = stringResource(Res.string.play_all),
-                    onClick = { viewModel.playBrainTracks(shelf.items, startIndex = 0, playlistName = shelf.title) },
+                    onClick = { viewModel.playBrainTracks(shelf.items, startIndex = 0, playlistName = shelfTitle) },
                 )
             }
         }
@@ -403,7 +413,7 @@ fun QuickPicksBrainShelf(
                             viewModel.playBrainTracks(
                                 items = shelf.items,
                                 startIndex = idx,
-                                playlistName = shelf.title,
+                                playlistName = shelfTitle,
                                 startRadioFromSingle = true,
                             )
                         },
@@ -419,7 +429,7 @@ fun QuickPicksBrainShelf(
                         modifier = Modifier.padding(start = 64.dp, end = 10.dp),
                     ) {
                         Text(
-                            text = ranked.reason.toDisplayLabel(),
+                            text = ranked.reason.localizedDisplayLabel(),
                             style = typo().bodySmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                             maxLines = 1,
@@ -467,7 +477,7 @@ fun ArtistCarouselBrainShelf(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = shelf.title,
+            text = localizedBrainShelfTitle(shelf.id, shelf.title),
             style = typo().headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
@@ -559,7 +569,7 @@ private fun ArtistCircleBrainCard(
             textAlign = TextAlign.Center,
         )
         Text(
-            text = item.reason.toDisplayLabel(),
+            text = item.reason.localizedDisplayLabel(),
             style = typo().bodySmall.copy(fontSize = 10.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -580,7 +590,7 @@ fun MixGridBrainShelf(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = shelf.title,
+            text = localizedBrainShelfTitle(shelf.id, shelf.title),
             style = typo().headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
@@ -644,6 +654,7 @@ fun ChartBrainShelf(
         ScoreBreakdownDialog(item = item, onDismiss = { debugInspectItem = null })
     }
 
+    val chartShelfTitle = localizedBrainShelfTitle(shelf.id, shelf.title)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -657,7 +668,7 @@ fun ChartBrainShelf(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = shelf.title,
+                text = chartShelfTitle,
                 style = typo().headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
@@ -667,7 +678,7 @@ fun ChartBrainShelf(
             if (shelf.tracks.isNotEmpty()) {
                 SectionHeaderButton(
                     text = stringResource(Res.string.play_all),
-                    onClick = { viewModel.playBrainTracks(shelf.tracks, startIndex = 0, playlistName = shelf.title) },
+                    onClick = { viewModel.playBrainTracks(shelf.tracks, startIndex = 0, playlistName = chartShelfTitle) },
                 )
             }
         }
@@ -723,7 +734,7 @@ fun ChartBrainShelf(
                     ) {
                         QuickPicksItem(
                             onClick = {
-                                viewModel.playBrainTracks(shelf.tracks, startIndex = idx, playlistName = shelf.title)
+                                viewModel.playBrainTracks(shelf.tracks, startIndex = idx, playlistName = chartShelfTitle)
                             },
                             onLongClick = { sheetTrack = ranked.toDomainTrack() },
                             data = ranked.toDomainContent(),
@@ -731,7 +742,7 @@ fun ChartBrainShelf(
                         )
                         if (showDebugScores) {
                             Text(
-                                text = "${ranked.reason.toDisplayLabel()} · ${formatBrainScore(ranked.score)}",
+                                text = "${ranked.reason.localizedDisplayLabel()} · ${formatBrainScore(ranked.score)}",
                                 style = typo().bodySmall.copy(fontSize = 10.sp),
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
@@ -832,6 +843,7 @@ fun PlaylistBrainShelf(
     val listState = rememberLazyListState()
     val flingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = listState))
 
+    val playlistShelfTitle = localizedBrainShelfTitle(shelf.id, shelf.title)
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -839,7 +851,7 @@ fun PlaylistBrainShelf(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = shelf.title,
+                text = playlistShelfTitle,
                 style = typo().headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
@@ -849,7 +861,7 @@ fun PlaylistBrainShelf(
             if (shelf.highlightTracks.isNotEmpty()) {
                 SectionHeaderButton(
                     text = stringResource(Res.string.play_all),
-                    onClick = { viewModel.playBrainTracks(shelf.highlightTracks, startIndex = 0, playlistName = shelf.title) },
+                    onClick = { viewModel.playBrainTracks(shelf.highlightTracks, startIndex = 0, playlistName = playlistShelfTitle) },
                 )
             }
         }
@@ -866,10 +878,11 @@ fun PlaylistBrainShelf(
                 key = { idx, item -> "local_pl_${item.playlist.playlistId.value}_$idx" },
             ) { _, item ->
                 val pl = item.playlist
-                val asResult = remember(pl) {
+                val trackCountLabel = pluralStringResource(Res.plurals.liked_songs_count, pl.trackCount, pl.trackCount)
+                val asResult = remember(pl, trackCountLabel) {
                     ResultPlaylist(
                         id = pl.playlistId.value,
-                        author = "${pl.trackCount} songs",
+                        author = trackCountLabel,
                         thumbnails = pl.thumbnailUrl?.let { listOf(Thumbnail(544, it, 544)) } ?: emptyList(),
                         title = pl.title,
                     )
@@ -921,6 +934,7 @@ fun NewReleasesBrainShelf(
         ScoreBreakdownDialog(item = item, onDismiss = { debugInspectItem = null })
     }
 
+    val newReleasesTitle = localizedBrainShelfTitle(shelf.id, shelf.title)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -934,7 +948,7 @@ fun NewReleasesBrainShelf(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = shelf.title,
+                text = newReleasesTitle,
                 style = typo().headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
@@ -943,7 +957,7 @@ fun NewReleasesBrainShelf(
             )
             SectionHeaderButton(
                 text = stringResource(Res.string.play_all),
-                onClick = { viewModel.playBrainTracks(shelf.items, startIndex = 0, playlistName = shelf.title) },
+                onClick = { viewModel.playBrainTracks(shelf.items, startIndex = 0, playlistName = newReleasesTitle) },
             )
         }
 
@@ -986,7 +1000,7 @@ fun NewReleasesBrainShelf(
                 ) {
                     QuickPicksItem(
                         onClick = {
-                            viewModel.playBrainTracks(shelf.items, startIndex = idx, playlistName = shelf.title)
+                            viewModel.playBrainTracks(shelf.items, startIndex = idx, playlistName = newReleasesTitle)
                         },
                         onLongClick = { sheetTrack = ranked.toDomainTrack() },
                         data = content,
@@ -994,7 +1008,7 @@ fun NewReleasesBrainShelf(
                     )
                     if (showDebugScores) {
                         Text(
-                            text = "${ranked.reason.toDisplayLabel()} · ${formatBrainScore(ranked.score)}",
+                            text = "${ranked.reason.localizedDisplayLabel()} · ${formatBrainScore(ranked.score)}",
                             style = typo().bodySmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
@@ -1017,7 +1031,7 @@ fun ScoreBreakdownDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = "Close", style = typo().labelSmall)
+                Text(text = stringResource(Res.string.brain_close), style = typo().labelSmall)
             }
         },
         title = {
@@ -1034,17 +1048,25 @@ fun ScoreBreakdownDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
                 Text(
-                    text = "Reason: ${item.reason.toDisplayLabel()}",
+                    text = stringResource(Res.string.brain_debug_reason, item.reason.localizedDisplayLabel()),
                     style = typo().bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Pool: ${item.candidate.sourcePool.name} · Origins: ${item.originTags.joinToString { it.name }}",
+                    text = stringResource(
+                        Res.string.brain_debug_pool_origins,
+                        item.candidate.sourcePool.name,
+                        item.originTags.joinToString { it.name },
+                    ),
                     style = typo().bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "Total Score: ${formatBrainScore(item.score)}  (Fatigue ×${formatBrainScore(item.breakdown.fatigueMultiplier)})",
+                    text = stringResource(
+                        Res.string.brain_debug_total_score,
+                        formatBrainScore(item.score),
+                        formatBrainScore(item.breakdown.fatigueMultiplier),
+                    ),
                     style = typo().bodyMedium.copy(fontWeight = FontWeight.Bold),
                 )
                 Spacer(modifier = Modifier.height(4.dp))

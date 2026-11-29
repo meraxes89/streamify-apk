@@ -71,10 +71,14 @@ class DefaultHomeBrain(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val seedSalt: Long = 0L,
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val configLoader: (suspend () -> HomeBrainConfig)? = null,
+    private val configSaver: (suspend (HomeBrainConfig) -> Unit)? = null,
 ) : HomeBrain {
 
     @Volatile
     private var config: HomeBrainConfig = initialConfig
+    @Volatile
+    private var configLoaded: Boolean = configLoader == null
     @Volatile
     private var closed = false
     private val brainJob = SupervisorJob(scope.coroutineContext[Job])
@@ -120,6 +124,8 @@ class DefaultHomeBrain(
     @Volatile
     private var activeMoodLabel: String? = null
     @Volatile
+    private var activeMoodKey: String? = null
+    @Volatile
     private var activeRegionOverride: String? = null
     @Volatile
     private var loggedInOverride: Boolean? = null
@@ -160,6 +166,7 @@ class DefaultHomeBrain(
             is HomeEvent.MoodFilterChanged -> {
                 activeMoodParams = event.moodParams
                 activeMoodLabel = event.moodLabel
+                activeMoodKey = event.moodKey
             }
             is HomeEvent.RegionChanged -> {
                 activeRegionOverride = event.regionCode
@@ -189,6 +196,18 @@ class DefaultHomeBrain(
         drainPendingEvents()
         refreshMutex.withLock {
             ensureActive()
+            if (!configLoaded) {
+                val loader = configLoader
+                if (loader != null) {
+                    val loaded = runCatching { loader.invoke() }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
+                    if (loaded != null && loaded.schemaVersion == HomeBrainConfig.CURRENT_SCHEMA_VERSION) {
+                        config = loaded
+                    }
+                }
+                configLoaded = true
+            }
             val ctx = currentCoroutineContext()
             val now = clock.nowEpochMs()
             val hour = clock.localHourOfDay()
@@ -321,7 +340,16 @@ class DefaultHomeBrain(
     }
 
     override fun updateConfig(transform: (HomeBrainConfig) -> HomeBrainConfig) {
-        config = transform(config)
+        val updated = transform(config)
+        config = updated
+        configLoaded = true
+        val saver = configSaver ?: return
+        if (!closed) {
+            brainScope.launch(computeDispatcher) {
+                runCatching { saver.invoke(updated) }
+                    .onFailure { if (it is CancellationException) throw it }
+            }
+        }
     }
 
     override fun close() {
@@ -598,6 +626,7 @@ class DefaultHomeBrain(
             dailySeed = dailySeed,
             moodLabel = activeMoodLabel,
             moodParams = activeMoodParams,
+            moodKey = activeMoodKey,
             artistIdentity = artistIdentity,
         )
         val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)

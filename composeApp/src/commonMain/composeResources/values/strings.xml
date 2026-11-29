@@ -1220,4 +1220,27 @@
     <string name="calibration_review_mix_close">Hide picked artists</string>
     <string name="calibration_mix_dock_artists">%1$d artists</string>
     <string name="calibration_empty_genre_filter">No genres match this filter.</string>
+    <string name="calibration_save_failed">Could not save your taste preferences.</string>
+    <string name="brain_shelf_top_related_artists">Top &amp; related artists</string>
+    <string name="brain_shelf_new_releases">New releases for you</string>
+    <string name="brain_shelf_genre_mixes">Genre &amp; mood mixes</string>
+    <string name="brain_shelf_regional_charts">Regional charts</string>
+    <string name="brain_shelf_personal_playlists">From your playlists</string>
+    <string name="brain_apply_new_picks">Apply new picks</string>
+    <string name="brain_new_picks_ready">New picks ready</string>
+    <string name="brain_close">Close</string>
+    <string name="brain_debug_reason">Reason: %1$s</string>
+    <string name="brain_debug_pool_origins">Pool: %1$s · Origins: %2$s</string>
+    <string name="brain_debug_total_score">Total Score: %1$s  (Fatigue ×%2$s)</string>
+    <string name="brain_reason_recently_played">Recently played</string>
+    <string name="brain_reason_top_song">Top song</string>
+    <string name="brain_reason_because_picked">Because you picked %1$s</string>
+    <string name="brain_reason_from_favorites">From favorites</string>
+    <string name="brain_reason_similar_to">Similar to %1$s</string>
+    <string name="brain_reason_from_playlist">From %1$s</string>
+    <string name="brain_reason_trending_in">Trending · %1$s</string>
+    <string name="brain_reason_genre_mix">Mix · %1$s</string>
+    <string name="brain_reason_for_you">For you</string>
+    <string name="brain_not_interested_song">Not interested in this song</string>
+    <string name="brain_hide_artist_from_home">Hide %1$s from Home</string>
 </resources>

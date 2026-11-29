@@ -67,6 +67,7 @@ data class TasteCalibrationUiState(
     val isSaving: Boolean = false,
     val isEditMode: Boolean = false,
     val errorMessage: String? = null,
+    val hasGenericSaveError: Boolean = false,
 ) {
     val selectedArtistIds: Set<ArtistId>
         get() = selectedArtists.mapTo(HashSet()) { it.artistId }
@@ -678,6 +679,7 @@ class TasteCalibrationViewModel internal constructor(
                     state.copy(
                         selectedGenres = CalibrationSelectionEngine.toggleGenre(state.selectedGenres, intent.genreId),
                         errorMessage = null,
+                        hasGenericSaveError = false,
                     )
                 }
             }
@@ -702,7 +704,7 @@ class TasteCalibrationViewModel internal constructor(
             TasteCalibrationIntent.Submit -> submitCalibration()
 
             TasteCalibrationIntent.ClearError -> {
-                _uiState.update { it.copy(errorMessage = null) }
+                _uiState.update { it.copy(errorMessage = null, hasGenericSaveError = false) }
             }
         }
     }
@@ -835,6 +837,7 @@ class TasteCalibrationViewModel internal constructor(
                     historyGenres = historyGenres,
                 ),
                 errorMessage = null,
+                hasGenericSaveError = false,
             )
         }
 
@@ -887,7 +890,7 @@ class TasteCalibrationViewModel internal constructor(
         if (!current.canFinish) return
 
         scope.launch {
-            _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+            _uiState.update { it.copy(isSaving = true, errorMessage = null, hasGenericSaveError = false) }
             try {
                 val anchors = current.selectedArtists.map { a ->
                     AnchorArtist(
@@ -915,10 +918,12 @@ class TasteCalibrationViewModel internal constructor(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
+                val msg = t.message?.takeIf { it.isNotBlank() }
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        errorMessage = t.message ?: "Could not save your taste preferences.",
+                        errorMessage = msg,
+                        hasGenericSaveError = msg == null,
                     )
                 }
             }

@@ -39,6 +39,7 @@ data class GraphPolicy(
     val artistChannelAlpha: Double = 0.72,
     val genreChannelAlpha: Double = 0.28,
     val coPlayEdgeWeight: Double = 0.35,
+    val maxCoPlayEdgeWeight: Double = 3.0,
     val relatedArtistEdgeWeight: Double = 0.48,
     val degreeNormalizationPower: Double = 0.5,
     val coPlayWindowMinutes: Int = 20,
@@ -91,6 +92,20 @@ data class RankingWeights(
      * candidates. 0 disables saturation.
      */
     val familiarStackCap: Double = 1.6,
+    val moodFit: Double = 0.65,
+    val affinityTrackShare: Double = 0.55,
+    val affinityArtistShare: Double = 0.70,
+    val affinityGenreShare: Double = 0.25,
+    val affinitySaturationScale: Double = 3.0,
+    val acousticBpmSigma: Double = 24.0,
+    val acousticLoudnessSigma: Double = 5.0,
+)
+
+@Serializable
+data class SimilarityPolicy(
+    val sameArtistSimilarity: Double = 0.85,
+    val sameAlbumBaseSimilarity: Double = 0.55,
+    val genreJaccardWeight: Double = 0.45,
 )
 
 @Serializable
@@ -128,12 +143,13 @@ data class ProviderTimeouts(
 
 @Serializable
 data class HomeBrainConfig(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val decay: DecayPolicy = DecayPolicy(),
     val weights: WeightPolicy = WeightPolicy(),
     val graph: GraphPolicy = GraphPolicy(),
     val fatigue: FatiguePolicy = FatiguePolicy(),
     val ranking: RankingWeights = RankingWeights(),
+    val similarity: SimilarityPolicy = SimilarityPolicy(),
     val timeouts: ProviderTimeouts = ProviderTimeouts(),
     val remoteCandidateCacheTtlMs: Long = 12L * 60L * 60L * 1000L,
     val minCalibrationArtists: Int = 5,
@@ -201,4 +217,8 @@ data class HomeBrainConfig(
         maxPerArtist = 2,
         mmrLambda = 0.82,
     ),
-)
+) {
+    companion object {
+        const val CURRENT_SCHEMA_VERSION: Int = 1
+    }
+}

@@ -205,6 +205,10 @@ class DataStoreAdaptersTest {
         val customCfg = HomeBrainConfig(minCalibrationArtists = 7)
         configSource.saveConfig(customCfg)
         assertEquals(7, configSource.loadConfig().minCalibrationArtists)
+
+        ds.putString(HomeBrainPreferenceKeys.CONFIG_JSON, """{"schemaVersion":999,"minCalibrationArtists":12}""")
+        assertEquals(HomeBrainConfig.CURRENT_SCHEMA_VERSION, configSource.loadConfig().schemaVersion)
+        assertEquals(5, configSource.loadConfig().minCalibrationArtists)
     }
 
     @Test

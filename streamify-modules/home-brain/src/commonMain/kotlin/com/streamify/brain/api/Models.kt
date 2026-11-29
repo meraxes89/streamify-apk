@@ -432,6 +432,7 @@ sealed interface HomeEvent {
     data class MoodFilterChanged(
         val moodParams: String?,
         val moodLabel: String? = null,
+        val moodKey: String? = null,
     ) : HomeEvent
 
     data class RegionChanged(
