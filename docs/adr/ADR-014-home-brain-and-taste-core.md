@@ -3,7 +3,7 @@ id: ADR-014
 title: On-device HomeBrain personalization and TasteCore engine
 status: Accepted
 date: 2026-11-29
-verified: 9f7c5987bb3dbc041deaff9c63d00af0778075d1
+verified: fa156c448af13def35a3f8dcc4f9462eedeb0b58
 ---
 
 # ADR-014: On-device HomeBrain personalization and TasteCore engine
