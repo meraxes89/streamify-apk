@@ -211,6 +211,7 @@ fun initWebKoin() {
             viewModelModule,
             com.streamify.amazon.catalog.di.amazonCatalogModule,
             com.streamify.sync.v5.di.syncV5Module,
+            com.streamify.brain.di.homeBrainModule,
         )
     }
 }

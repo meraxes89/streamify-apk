@@ -27,7 +27,15 @@ fun initKoinIos(versionName: String = BuildKonfig.versionName) {
             ),
         )
         modules(viewModelModule)
-        modules(mediaHalModule, streamifyLyricsSlyrModule, supabaseModule, streamifyJamModule, amazonCatalogModule, com.streamify.sync.v5.di.syncV5Module)
+        modules(
+            mediaHalModule,
+            streamifyLyricsSlyrModule,
+            supabaseModule,
+            streamifyJamModule,
+            amazonCatalogModule,
+            com.streamify.sync.v5.di.syncV5Module,
+            com.streamify.brain.di.homeBrainModule,
+        )
     }
 }
 

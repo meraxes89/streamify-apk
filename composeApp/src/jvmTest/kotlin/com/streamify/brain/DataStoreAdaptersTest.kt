@@ -1,0 +1,208 @@
+package com.streamify.brain
+
+import com.maxrave.domain.data.entities.LocalPlaylistEntity
+import com.maxrave.domain.data.entities.SongEntity
+import com.maxrave.domain.data.entities.analytics.PlaybackEventEntity
+import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.repository.AnalyticsRepository
+import com.maxrave.domain.repository.LocalPlaylistRepository
+import com.maxrave.domain.repository.SongRepository
+import com.streamify.brain.adapter.DataStoreBrainConfigSource
+import com.streamify.brain.adapter.DataStoreCandidateCacheAdapter
+import com.streamify.brain.adapter.DataStoreExposureAdapter
+import com.streamify.brain.adapter.DataStoreSignalLogAdapter
+import com.streamify.brain.adapter.DataStoreTasteStoreAdapter
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.CandidateItem
+import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.Signal
+import com.streamify.brain.api.SlotPool
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.spi.CachedCandidatePool
+import com.streamify.brain.spi.ExposureKind
+import com.streamify.brain.spi.ExposureRecord
+import com.streamify.brain.spi.PersistedTasteState
+import com.streamify.brain.spi.StoredTasteModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDateTime
+import java.lang.reflect.Proxy
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DataStoreAdaptersTest {
+    private fun fakeDataStore(): DataStoreManager {
+        val backing = HashMap<String, MutableStateFlow<String?>>()
+        return Proxy.newProxyInstance(
+            DataStoreManager::class.java.classLoader,
+            arrayOf(DataStoreManager::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getString" -> {
+                    val key = args[0] as String
+                    backing.getOrPut(key) { MutableStateFlow(null) }
+                }
+                "putString" -> {
+                    val key = args[0] as String
+                    val value = args[1] as String
+                    backing.getOrPut(key) { MutableStateFlow(null) }.value = value
+                    Unit
+                }
+                else -> null
+            }
+        } as DataStoreManager
+    }
+
+    private fun fakeAnalytics(events: List<PlaybackEventEntity>): AnalyticsRepository =
+        Proxy.newProxyInstance(
+            AnalyticsRepository::class.java.classLoader,
+            arrayOf(AnalyticsRepository::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getPlaybackEventsByOffset" -> flowOf(events)
+                else -> flowOf(emptyList<Any>())
+            }
+        } as AnalyticsRepository
+
+    private fun fakeSongRepo(liked: List<SongEntity>, byIds: List<SongEntity>): SongRepository =
+        Proxy.newProxyInstance(
+            SongRepository::class.java.classLoader,
+            arrayOf(SongRepository::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getLikedSongs" -> flowOf(liked)
+                "getSongsByListVideoId" -> flowOf(byIds)
+                else -> flowOf(emptyList<Any>())
+            }
+        } as SongRepository
+
+    private fun fakePlaylistRepo(playlists: List<LocalPlaylistEntity>): LocalPlaylistRepository =
+        Proxy.newProxyInstance(
+            LocalPlaylistRepository::class.java.classLoader,
+            arrayOf(LocalPlaylistRepository::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getAllLocalPlaylists" -> flowOf(playlists)
+                else -> flowOf(emptyList<Any>())
+            }
+        } as LocalPlaylistRepository
+
+    @Test
+    fun signalLogAdapterBootstrapsFromRoomOnceAndAppendsMonotonicCursors() = runBlocking {
+        val ds = fakeDataStore()
+        val ts = LocalDateTime(2026, 11, 28, 18, 30)
+        val song = SongEntity(
+            videoId = "v_hist",
+            artistId = listOf("a_hist"),
+            artistName = listOf("Hist Artist"),
+            duration = "3:00",
+            durationSeconds = 180,
+            isAvailable = true,
+            isExplicit = false,
+            likeStatus = "LIKE",
+            title = "Hist Song",
+            videoType = "MUSIC_VIDEO_TYPE_ATV",
+            category = null,
+            resultType = null,
+            liked = true,
+            favoriteAt = ts,
+            inLibrary = ts,
+        )
+        val adapter = DataStoreSignalLogAdapter(
+            dataStoreManager = ds,
+            analyticsRepository = fakeAnalytics(
+                listOf(
+                    PlaybackEventEntity(
+                        eventId = 1L,
+                        timestamp = ts,
+                        videoId = "v_hist",
+                        durationSecond = 180L,
+                        listenedSecond = 160L,
+                    ),
+                ),
+            ),
+            songRepository = fakeSongRepo(liked = listOf(song), byIds = listOf(song)),
+            localPlaylistRepository = fakePlaylistRepo(
+                listOf(LocalPlaylistEntity(id = 7L, title = "Roadtrip", tracks = listOf("v_hist"), inLibrary = ts)),
+            ),
+        )
+
+        val bootstrapped = adapter.readAfter(0L)
+        assertEquals(3, bootstrapped.size)
+        assertTrue(bootstrapped.any { it.signal is Signal.Played })
+        assertTrue(bootstrapped.any { it.signal is Signal.Liked })
+        assertTrue(bootstrapped.any { it.signal is Signal.PlaylistAdded })
+        // Day-1 bootstrap must NOT synthesize Anchor calibration so existing users still see Taste Calibration once.
+        assertFalse(bootstrapped.any { it.signal is Signal.Anchor })
+
+        val nextCursor = adapter.append(
+            Signal.Played(
+                id = "live_1",
+                atEpochMs = 1_764_400_000_000L,
+                localHourOfDay = 10,
+                trackKey = TrackKey("v_live"),
+                artistIds = listOf(ArtistId("a_live")),
+                playedMs = 120_000L,
+                durationMs = 150_000L,
+            ),
+        )
+        assertEquals(4L, nextCursor)
+        assertEquals(4L, adapter.latestCursor())
+    }
+
+    @Test
+    fun exposureCacheTasteAndConfigAdaptersRoundTripAndEnforceTtl() = runBlocking {
+        val ds = fakeDataStore()
+
+        val exposureAdapter = DataStoreExposureAdapter(ds)
+        exposureAdapter.append(
+            ExposureRecord(TrackKey("t_old"), emptyList(), "quick_picks", 0, 1_000L, ExposureKind.IMPRESSED),
+        )
+        exposureAdapter.append(
+            ExposureRecord(TrackKey("t_new"), emptyList(), "quick_picks", 1, 5_000L, ExposureKind.PLAYED),
+        )
+        exposureAdapter.pruneBefore(3_000L)
+        val recent = exposureAdapter.readRecent(0L)
+        assertEquals(listOf(TrackKey("t_new")), recent.map { it.trackKey })
+
+        val candidateCache = DataStoreCandidateCacheAdapter(ds)
+        candidateCache.write(
+            CachedCandidatePool(
+                cachedAtEpochMs = 10_000L,
+                regionCode = "US",
+                candidates = listOf(
+                    CandidateItem(
+                        trackKey = TrackKey("c1"),
+                        videoId = "c1",
+                        title = "Cached",
+                        sourcePool = SlotPool.DISCOVERY,
+                        originTag = OriginTag.RELATED_ARTIST_TOP,
+                    ),
+                ),
+            ),
+        )
+        assertNotNull(candidateCache.read(maxAgeMs = 5_000L, nowEpochMs = 12_000L))
+        assertNull(candidateCache.read(maxAgeMs = 5_000L, nowEpochMs = 20_000L))
+
+        val tasteStore = DataStoreTasteStoreAdapter(ds)
+        val stored = StoredTasteModel(version = 1, cursor = 12L, state = PersistedTasteState(cursor = 12L))
+        tasteStore.write(stored)
+        assertEquals(12L, tasteStore.read()?.cursor)
+
+        val configSource = DataStoreBrainConfigSource(ds)
+        assertFalse(configSource.hasCompletedCalibration.first())
+        configSource.setCalibrationCompleted(true)
+        assertTrue(configSource.hasCompletedCalibration.first())
+
+        val customCfg = HomeBrainConfig(minCalibrationArtists = 7)
+        configSource.saveConfig(customCfg)
+        assertEquals(7, configSource.loadConfig().minCalibrationArtists)
+    }
+}

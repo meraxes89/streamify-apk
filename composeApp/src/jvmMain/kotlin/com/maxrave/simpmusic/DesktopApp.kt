@@ -223,6 +223,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         loadKoinModules(com.streamify.jam.di.streamifyAllModules)
         loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
         loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
+        loadKoinModules(com.streamify.brain.di.homeBrainModule)
     }
 
     val dataStoreManager = getKoin().get<DataStoreManager>()
