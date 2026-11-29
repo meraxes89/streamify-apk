@@ -43,8 +43,8 @@ actual object StreamifyAuthManager {
                 }
             }
         } else if (SupabaseClient.hasValidUserSession()) {
-            val user = SupabaseClient.currentUser.value ?: SupabaseConfig.DEFAULT_USER
-            _authState.value = AuthState.Authenticated(user)
+            val user = SupabaseClient.currentUser.value
+            _authState.value = if (user != null) AuthState.Authenticated(user) else AuthState.Unauthenticated
         } else {
             _authState.value = AuthState.Unauthenticated
         }
@@ -199,10 +199,7 @@ actual object StreamifyAuthManager {
     }
 
     actual fun signInAsDefaultUser(context: Any?): Result<UserProfile> {
-        val profile = SupabaseConfig.DEFAULT_USER
-        SupabaseClient.setSession(SupabaseConfig.ANON_KEY, profile)
-        _authState.value = AuthState.Authenticated(profile)
-        return Result.success(profile)
+        return Result.failure(SecurityException("Default user sign-in is disabled; authenticate with OAuth or signInAsGuest"))
     }
 
     actual fun signInAsGuest(context: Any?): Result<UserProfile> {

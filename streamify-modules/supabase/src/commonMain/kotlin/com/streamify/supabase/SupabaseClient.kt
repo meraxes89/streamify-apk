@@ -31,7 +31,7 @@ import kotlinx.serialization.json.put
  */
 object SupabaseClient {
 
-    private val _currentUser = MutableStateFlow<UserProfile?>(SupabaseConfig.DEFAULT_USER)
+    private val _currentUser = MutableStateFlow<UserProfile?>(null)
     val currentUser: StateFlow<UserProfile?> = _currentUser.asStateFlow()
 
     private val _accessToken = MutableStateFlow<String?>(null)
@@ -45,7 +45,7 @@ object SupabaseClient {
 
     val refreshCoordinator = AuthRefreshMutex()
 
-    val httpClient: HttpClient by lazy {
+    private val defaultHttpClient: HttpClient by lazy {
         HttpClient {
             install(ContentNegotiation) {
                 json(Json {
@@ -56,6 +56,17 @@ object SupabaseClient {
                 })
             }
         }
+    }
+
+    private var httpClientOverride: HttpClient? = null
+    private var skipTokenStoreForTesting: Boolean = false
+
+    val httpClient: HttpClient
+        get() = httpClientOverride ?: defaultHttpClient
+
+    internal fun setTestingEnvironment(client: HttpClient?) {
+        httpClientOverride = client
+        skipTokenStoreForTesting = (client != null)
     }
 
     /**
@@ -83,7 +94,7 @@ object SupabaseClient {
         expiresAtEpochMs: Long = 0L,
     ) {
         _accessToken.value = token
-        _currentUser.value = profile ?: SupabaseConfig.DEFAULT_USER
+        _currentUser.value = profile
         _refreshToken.value = refreshToken
         _expiresAtEpochMs.value = expiresAtEpochMs
     }
@@ -92,8 +103,10 @@ object SupabaseClient {
         _accessToken.value = null
         _refreshToken.value = null
         _expiresAtEpochMs.value = 0L
-        _currentUser.value = SupabaseConfig.DEFAULT_USER
-        PlatformTokenStore.clear()
+        _currentUser.value = null
+        if (!skipTokenStoreForTesting) {
+            PlatformTokenStore.clear()
+        }
     }
 
     /**
@@ -114,6 +127,7 @@ object SupabaseClient {
     }
 
     internal fun persistCurrentSession() {
+        if (skipTokenStoreForTesting) return
         val token = _accessToken.value ?: return
         if (token.isBlank() || token == SupabaseConfig.ANON_KEY) return
         val user = _currentUser.value ?: return
@@ -155,13 +169,20 @@ object SupabaseClient {
         return getAuthToken()
     }
 
+    private fun recordServerDateHeader(response: io.ktor.client.statement.HttpResponse) {
+        SupabaseLibrarySync.parseHttpDateToEpochMs(response.headers[io.ktor.http.HttpHeaders.Date])?.let {
+            refreshCoordinator.recordServerTime(it)
+        }
+    }
+
     private fun parseExpiresAtEpochMs(rootObj: kotlinx.serialization.json.JsonObject): Long {
         val expiresAtSec = rootObj["expires_at"]?.jsonPrimitive?.content?.toLongOrNull()
         val expiresInSec = rootObj["expires_in"]?.jsonPrimitive?.content?.toLongOrNull() ?: 3600L
         return if (expiresAtSec != null && expiresAtSec > 0L) {
             expiresAtSec * 1000L
         } else {
-            Clock.System.now().toEpochMilliseconds() + (expiresInSec * 1000L)
+            val serverNow = Clock.System.now().toEpochMilliseconds() + refreshCoordinator.serverClockSkewMs
+            serverNow + (expiresInSec * 1000L)
         }
     }
 
@@ -193,6 +214,7 @@ object SupabaseClient {
                 contentType(ContentType.Application.Json)
                 setBody(payload)
             }
+            recordServerDateHeader(response)
 
             val bodyText = response.bodyAsText()
             if (response.status.isSuccess()) {
@@ -253,6 +275,7 @@ object SupabaseClient {
                 header("apikey", SupabaseConfig.ANON_KEY)
                 header("Authorization", "Bearer $token")
             }
+            recordServerDateHeader(response)
 
             val bodyText = response.bodyAsText()
             if (response.status.isSuccess()) {
@@ -313,6 +336,7 @@ object SupabaseClient {
                     contentType(ContentType.Application.Json)
                     setBody(payload)
                 }
+                recordServerDateHeader(response)
                 val bodyText = response.bodyAsText()
                 if (response.status.isSuccess()) {
                     val jsonParser = Json { ignoreUnknownKeys = true }
@@ -376,6 +400,7 @@ object SupabaseClient {
                     response = fallbackResponse
                 }
             }
+            recordServerDateHeader(response)
 
             val bodyText = response.bodyAsText()
             if (response.status.isSuccess()) {

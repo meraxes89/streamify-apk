@@ -29,7 +29,9 @@ data class TokenSession(
  * This coordinator ensures that exactly one refresh HTTP request is dispatched.
  * All other concurrent callers suspend non-blockingly and receive the exact same result.
  */
-class AuthRefreshMutex {
+class AuthRefreshMutex(
+    private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) {
 
     private val mutex = Mutex()
     private var inFlightDeferred: Deferred<Result<TokenSession>>? = null
@@ -40,11 +42,19 @@ class AuthRefreshMutex {
 
     /**
      * Updates the clock skew estimate based on a server-provided timestamp
-     * (e.g. from an HTTP 'Date' response header).
+     * (e.g. from an HTTP 'Date' response header or RPC `server_time_ms`).
      */
     fun recordServerTime(serverEpochMs: Long) {
-        val localNow = Clock.System.now().toEpochMilliseconds()
+        if (serverEpochMs <= 0L) return
+        val localNow = nowMs()
         serverClockSkewMs = serverEpochMs - localNow
+    }
+
+    /**
+     * Resets the tracked clock skew (intended for tests).
+     */
+    internal fun resetClockSkew() {
+        serverClockSkewMs = 0L
     }
 
     /**
@@ -53,7 +63,7 @@ class AuthRefreshMutex {
      */
     fun isTokenExpired(expiresAtEpochMs: Long, bufferSeconds: Long = 300): Boolean {
         if (expiresAtEpochMs <= 0) return false
-        val estimatedServerNow = Clock.System.now().toEpochMilliseconds() + serverClockSkewMs
+        val estimatedServerNow = nowMs() + serverClockSkewMs
         val bufferMs = bufferSeconds * 1000L
         return estimatedServerNow >= (expiresAtEpochMs - bufferMs)
     }
