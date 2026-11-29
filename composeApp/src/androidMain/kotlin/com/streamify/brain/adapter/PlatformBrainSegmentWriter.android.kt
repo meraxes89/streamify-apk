@@ -24,7 +24,7 @@ class AndroidBrainSegmentWriter(
         mutex.withLock {
             val logFile = logFileFor(segment)
             logFile.appendText(line + "\n")
-            logFile.readLines().size.toLong()
+            countNonBlankLines(logFile)
         }
     }
 
@@ -71,6 +71,13 @@ class AndroidBrainSegmentWriter(
                 logFileFor(segment).delete()
             }
         }
+    }
+
+    private fun countNonBlankLines(file: File): Long {
+        if (!file.isFile) return 0L
+        var count = 0L
+        file.forEachLine { if (it.isNotBlank()) count++ }
+        return count
     }
 
     private fun logFileFor(segment: String): File = File(dirFor(segment), "$segment.log")

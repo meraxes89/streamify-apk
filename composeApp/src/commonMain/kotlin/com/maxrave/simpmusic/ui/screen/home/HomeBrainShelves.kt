@@ -970,6 +970,7 @@ fun NewReleasesBrainShelf(
                 items = shelf.items,
                 key = { idx, t -> "newrel_trk_${t.candidate.trackKey.value}_$idx" },
             ) { idx, ranked ->
+                val content = remember(ranked) { ranked.toDomainContent() }
                 Column(
                     modifier = Modifier
                         .width(itemWidth)
@@ -988,7 +989,7 @@ fun NewReleasesBrainShelf(
                             viewModel.playBrainTracks(shelf.items, startIndex = idx, playlistName = shelf.title)
                         },
                         onLongClick = { sheetTrack = ranked.toDomainTrack() },
-                        data = ranked.toDomainContent(),
+                        data = content,
                         widthDp = itemWidth,
                     )
                     if (showDebugScores) {

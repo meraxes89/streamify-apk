@@ -14,6 +14,8 @@ import com.streamify.brain.api.SubjectRef
 import com.streamify.brain.api.TrackKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -245,30 +247,44 @@ class BufferedExposureStoreAdapter(
     private val mutex = Mutex()
     private val buffer = ArrayList<ExposureRecord>()
     private var persisted: List<ExposureRecord>? = null
+    private var pendingFlushJob: Job? = null
 
     override suspend fun readRecent(sinceEpochMs: Long): List<ExposureRecord> = mutex.withLock {
         ensureLoadedLocked().filter { it.atEpochMs >= sinceEpochMs } + buffer.filter { it.atEpochMs >= sinceEpochMs }
     }
 
     override suspend fun append(record: ExposureRecord) {
-        val flushNow = mutex.withLock {
+        val hitCap = mutex.withLock {
             buffer.add(record)
-            buffer.size >= MAX_BUFFER_BEFORE_FLUSH
-        }
-        if (flushNow) {
-            flush()
-        } else {
-            // Debounced write-behind: one flush job per quiet window, never blocking the caller.
-            flushScope.launch {
-                delay(flushDelayMs)
-                flush()
+            if (buffer.size >= MAX_BUFFER_BEFORE_FLUSH) {
+                pendingFlushJob?.cancel()
+                pendingFlushJob = null
+                true
+            } else {
+                // True quiet-window debounce: replace any active timer so bursts coalesce into one write.
+                pendingFlushJob?.cancel()
+                pendingFlushJob = flushScope.launch {
+                    delay(flushDelayMs)
+                    flush()
+                }
+                false
             }
+        }
+        if (hitCap) {
+            flush()
         }
     }
 
     /** Flushes the buffer now — call from a lifecycle stop or before process teardown. */
-    suspend fun flush() {
-        mutex.withLock { flushLocked() }
+    override suspend fun flush() {
+        val callerJob = currentCoroutineContext()[Job]
+        mutex.withLock {
+            pendingFlushJob?.let { job ->
+                if (job !== callerJob) job.cancel()
+            }
+            pendingFlushJob = null
+            flushLocked()
+        }
     }
 
     private suspend fun flushLocked() {
@@ -277,9 +293,6 @@ class BufferedExposureStoreAdapter(
         buffer.clear()
         val base = ensureLoadedLocked()
         val combined = (base + batch).takeLast(MAX_EXPOSURES)
-        for (rec in batch) {
-            writer.appendLine(BrainSegments.EXPOSURES, homeBrainJson.encodeToString(rec))
-        }
         persisted = combined
         writer.writeSnapshot(BrainSegments.EXPOSURES, homeBrainJson.encodeToString(combined))
         writer.truncateLog(BrainSegments.EXPOSURES)

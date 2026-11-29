@@ -9,7 +9,6 @@ import com.maxrave.domain.repository.PlaylistRepository
 import com.maxrave.domain.repository.SearchRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.repository.StreamRepository
-import com.maxrave.domain.repository.AlbumRepository
 import com.streamify.brain.adapter.BufferedExposureStoreAdapter
 import com.streamify.brain.adapter.DataStoreBrainConfigSource
 import com.streamify.brain.adapter.HybridCatalogAdapter
@@ -81,7 +80,6 @@ val homeBrainModule =
                 homeRepository = get(),
                 searchRepository = get(),
                 playlistRepository = get(),
-                albumRepository = get(),
             )
         }
         single<ExposureStorePort> {

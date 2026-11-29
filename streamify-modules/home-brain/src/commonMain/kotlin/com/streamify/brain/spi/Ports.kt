@@ -175,6 +175,9 @@ interface ExposureStorePort {
     suspend fun append(record: ExposureRecord)
 
     suspend fun pruneBefore(cutoffEpochMs: Long)
+
+    /** Flushes any buffered records to durable storage; no-op for unbuffered implementations. */
+    suspend fun flush() {}
 }
 
 @Serializable

@@ -1,12 +1,13 @@
 package com.streamify.brain.adapter
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import platform.Foundation.NSData
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileHandle
-import platform.Foundation.NSFileHandleFilePointerForReadingToEndOfFile
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
@@ -61,42 +62,63 @@ class IosBrainSegmentWriter : BrainSegmentWriter {
         }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
-    override suspend fun appendLine(segment: String, line: String): Long = mutex.withLock {
-        val path = logPath(segment)
-        if (!NSFileManager.defaultManager.fileExistsAtPath(path)) {
-            ("$line\n").writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding)
-        } else {
-            val handle = NSFileHandle.fileHandleForWritingAtPath(path)
-            checkNotNull(handle) { "cannot open $path for writing" }
-            try {
-                handle.seekToEndOfFile()
-                handle.writeData(("$line\n").nsData())
-            } finally {
-                handle.closeFile()
+    override suspend fun appendLine(segment: String, line: String): Long = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            val path = logPath(segment)
+            if (!NSFileManager.defaultManager.fileExistsAtPath(path)) {
+                writeUtf8("$line\n", path)
+            } else {
+                val handle = NSFileHandle.fileHandleForWritingAtPath(path)
+                checkNotNull(handle) { "cannot open $path for writing" }
+                try {
+                    handle.seekToEndOfFile()
+                    handle.writeData(("$line\n").nsData())
+                } finally {
+                    handle.closeFile()
+                }
             }
+            (text(path) ?: "").count { it == '\n' }.toLong()
         }
-        (text(path) ?: "").count { it == '\n' }.toLong()
     }
 
-    override suspend fun writeSnapshot(segment: String, json: String) = mutex.withLock {
-        json.writeToFile(snapshotPath(segment), atomically = true, encoding = NSUTF8StringEncoding)
+    override suspend fun writeSnapshot(segment: String, json: String) = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            writeUtf8(json, snapshotPath(segment))
+        }
     }
 
-    override suspend fun readSnapshot(segment: String): String? = mutex.withLock {
-        text(snapshotPath(segment))
+    override suspend fun readSnapshot(segment: String): String? = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            text(snapshotPath(segment))
+        }
     }
 
-    override suspend fun readLines(segment: String): List<String> = mutex.withLock {
-        (text(logPath(segment)) ?: "").split('\n').filter { it.isNotBlank() }
+    override suspend fun readLines(segment: String): List<String> = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            (text(logPath(segment)) ?: "").split('\n').filter { it.isNotBlank() }
+        }
     }
 
-    override suspend fun clearSegment(segment: String) = mutex.withLock {
-        NSFileManager.defaultManager.removeItemAtPath(logPath(segment), error = null)
-        NSFileManager.defaultManager.removeItemAtPath(snapshotPath(segment), error = null)
+    override suspend fun clearSegment(segment: String): Unit = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            NSFileManager.defaultManager.removeItemAtPath(logPath(segment), error = null)
+            NSFileManager.defaultManager.removeItemAtPath(snapshotPath(segment), error = null)
+        }
     }
 
-    override suspend fun truncateLog(segment: String) = mutex.withLock {
-        NSFileManager.defaultManager.removeItemAtPath(logPath(segment), error = null)
+    override suspend fun truncateLog(segment: String): Unit = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            NSFileManager.defaultManager.removeItemAtPath(logPath(segment), error = null)
+        }
+    }
+
+    private fun writeUtf8(content: String, path: String) {
+        (content as NSString).writeToFile(
+            path = path,
+            atomically = true,
+            encoding = NSUTF8StringEncoding,
+            error = null,
+        )
     }
 
     private fun String.nsData(): NSData =

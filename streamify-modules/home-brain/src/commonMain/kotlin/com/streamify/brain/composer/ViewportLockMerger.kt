@@ -6,6 +6,7 @@ import com.streamify.brain.api.HomeFeedSnapshot
 import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.YtmPassthroughItem
+import com.streamify.brain.spi.IdentityResolver
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
@@ -118,11 +119,20 @@ internal class ViewportLockMerger {
         return stripTrackFromSnapshot(current, trackKey)
     }
 
-    fun stripVetoedArtist(current: HomeFeedSnapshot, artistId: ArtistId): HomeFeedSnapshot {
+    fun stripVetoedArtist(
+        current: HomeFeedSnapshot,
+        artistId: ArtistId,
+        artistName: String? = null,
+        identityResolver: IdentityResolver? = null,
+    ): HomeFeedSnapshot {
         state.update { s ->
-            s.copy(stagedSnapshot = s.stagedSnapshot?.let { stripArtistFromSnapshot(it, artistId) })
+            s.copy(
+                stagedSnapshot = s.stagedSnapshot?.let {
+                    stripArtistFromSnapshot(it, artistId, artistName, identityResolver)
+                },
+            )
         }
-        return stripArtistFromSnapshot(current, artistId)
+        return stripArtistFromSnapshot(current, artistId, artistName, identityResolver)
     }
 
     fun stripTrackFromSnapshot(snap: HomeFeedSnapshot, trackKey: TrackKey): HomeFeedSnapshot {
@@ -159,34 +169,64 @@ internal class ViewportLockMerger {
         return snap.copy(shelves = nextShelves, revision = snap.revision + 1)
     }
 
-    fun stripArtistFromSnapshot(snap: HomeFeedSnapshot, artistId: ArtistId): HomeFeedSnapshot {
+    fun stripArtistFromSnapshot(
+        snap: HomeFeedSnapshot,
+        artistId: ArtistId,
+        artistName: String? = null,
+        identityResolver: IdentityResolver? = null,
+    ): HomeFeedSnapshot {
+        val vetoedKeys = identityResolver?.canonicalArtistKeys(
+            artistIds = listOf(artistId),
+            artistNames = listOfNotNull(artistName?.takeIf { it.isNotBlank() }),
+        ).orEmpty()
+
+        fun matchesArtist(ids: List<ArtistId>, names: List<String>, directMatch: Boolean = false): Boolean {
+            if (directMatch || artistId in ids) return true
+            if (vetoedKeys.isEmpty() || identityResolver == null) return false
+            return identityResolver.canonicalArtistKeys(ids, names).any { it in vetoedKeys }
+        }
+
         val nextShelves = snap.shelves.mapNotNull { shelf ->
             when (shelf) {
                 is HomeShelf.QuickPicksShelf -> {
-                    val items = shelf.items.filterNot { artistId in it.candidate.artistIds }
+                    val items = shelf.items.filterNot {
+                        matchesArtist(it.candidate.artistIds, it.candidate.artistNames)
+                    }
                     if (items.isEmpty()) null else shelf.copy(items = items)
                 }
                 is HomeShelf.ArtistCarouselShelf -> {
-                    val artists = shelf.artists.filterNot { it.artist.artistId == artistId }
+                    val artists = shelf.artists.filterNot {
+                        matchesArtist(listOf(it.artist.artistId), listOf(it.artist.name))
+                    }
                     if (artists.isEmpty()) null else shelf.copy(artists = artists)
                 }
                 is HomeShelf.ChartShelf -> {
                     shelf.copy(
-                        tracks = shelf.tracks.filterNot { artistId in it.candidate.artistIds },
-                        artists = shelf.artists.filterNot { it.artist.artistId == artistId },
+                        tracks = shelf.tracks.filterNot {
+                            matchesArtist(it.candidate.artistIds, it.candidate.artistNames)
+                        },
+                        artists = shelf.artists.filterNot {
+                            matchesArtist(listOf(it.artist.artistId), listOf(it.artist.name))
+                        },
                     )
                 }
                 is HomeShelf.PlaylistShelf -> {
                     shelf.copy(
-                        highlightTracks = shelf.highlightTracks.filterNot { artistId in it.candidate.artistIds },
+                        highlightTracks = shelf.highlightTracks.filterNot {
+                            matchesArtist(it.candidate.artistIds, it.candidate.artistNames)
+                        },
                     )
                 }
                 is HomeShelf.YtmPassthroughShelf -> {
-                    val items = shelf.items.filterNot { artistId in it.artistIds || it.id == artistId.value }
+                    val items = shelf.items.filterNot {
+                        matchesArtist(it.artistIds, it.artistNames, directMatch = it.id == artistId.value)
+                    }
                     if (items.isEmpty()) null else shelf.copy(items = items)
                 }
                 is HomeShelf.NewReleasesShelf -> {
-                    val items = shelf.items.filterNot { artistId in it.candidate.artistIds }
+                    val items = shelf.items.filterNot {
+                        matchesArtist(it.candidate.artistIds, it.candidate.artistNames)
+                    }
                     if (items.isEmpty()) null else shelf.copy(items = items)
                 }
                 is HomeShelf.MixGridShelf -> shelf
