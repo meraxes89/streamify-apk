@@ -1214,4 +1214,10 @@
         <item quantity="one">%1$d sound picked</item>
         <item quantity="other">%1$d sounds picked</item>
     </plurals>
+    <string name="calibration_filter_all">All sounds</string>
+    <string name="calibration_filter_suggested">Suggested</string>
+    <string name="calibration_review_mix">Review %1$d picked artists</string>
+    <string name="calibration_review_mix_close">Hide picked artists</string>
+    <string name="calibration_mix_dock_artists">%1$d artists</string>
+    <string name="calibration_empty_genre_filter">No genres match this filter.</string>
 </resources>

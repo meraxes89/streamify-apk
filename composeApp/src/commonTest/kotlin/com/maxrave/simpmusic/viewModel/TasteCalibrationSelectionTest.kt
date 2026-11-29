@@ -109,4 +109,85 @@ class TasteCalibrationSelectionTest {
             displayed.map { it.name },
         )
     }
+
+    @Test
+    fun artistStaggerOffsetAlternatesOddColumnsOnlyOnMultiColumnGrids() {
+        assertEquals(listOf(0, 0, 0), (0..2).map { CalibrationSelectionEngine.artistStaggerOffsetDp(it, columnCount = 1) })
+        assertEquals(listOf(0, 18, 0, 18), (0..3).map { CalibrationSelectionEngine.artistStaggerOffsetDp(it, columnCount = 2) })
+        assertEquals(
+            listOf(0, 18, 0, 0, 18, 0),
+            (0..5).map { CalibrationSelectionEngine.artistStaggerOffsetDp(it, columnCount = 3) },
+        )
+        assertEquals(0, CalibrationSelectionEngine.artistStaggerOffsetDp(index = -1, columnCount = 3))
+    }
+
+    @Test
+    fun genreCategoryExtractionAndFilteringPreserveOrderAndSupportSuggested() {
+        val genres = listOf(
+            CalibrationGenreOption(GenreId("pop"), "Pop", "Mainstream", isSuggested = true),
+            CalibrationGenreOption(GenreId("synth"), "Synthwave", "Electronic", isSuggested = true),
+            CalibrationGenreOption(GenreId("ambient"), "Ambient", null, isSuggested = false),
+            CalibrationGenreOption(GenreId("techno"), "Techno", "Electronic", isSuggested = false),
+        )
+
+        val categories = CalibrationSelectionEngine.extractGenreFilterCategories(genres, fallbackCategory = "More")
+        assertEquals(listOf("Mainstream", "Electronic", "More"), categories)
+
+        val suggested = CalibrationSelectionEngine.filterGenresByCategory(
+            genres = genres,
+            activeCategory = CalibrationSelectionEngine.SUGGESTED_CATEGORY_KEY,
+            fallbackCategory = "More",
+        )
+        assertEquals(listOf("pop", "synth"), suggested.map { it.id.value })
+
+        val electronic = CalibrationSelectionEngine.filterGenresByCategory(
+            genres = genres,
+            activeCategory = "electronic",
+            fallbackCategory = "More",
+        )
+        assertEquals(listOf("synth", "techno"), electronic.map { it.id.value })
+
+        val fallbackMatched = CalibrationSelectionEngine.filterGenresByCategory(
+            genres = genres,
+            activeCategory = "More",
+            fallbackCategory = "More",
+        )
+        assertEquals(listOf("ambient"), fallbackMatched.map { it.id.value })
+    }
+
+    @Test
+    fun buildGenreSwimlanesPromotesSuggestedAndBalancesRemainingCategories() {
+        val genres = CalibrationStarterCatalog.genres.mapIndexed { idx, g ->
+            g.copy(isSuggested = idx < 4)
+        }
+
+        val lanes = CalibrationSelectionEngine.buildGenreSwimlanes(
+            genres = genres,
+            suggestedTitle = "Suggested from your artists",
+            fallbackCategory = "More genres",
+            activeCategory = null,
+            maxStandardLanes = 3,
+        )
+
+        assertEquals(4, lanes.size)
+        assertTrue(lanes.first().isSuggestedLane)
+        assertEquals("Suggested from your artists", lanes.first().title)
+        assertEquals(4, lanes.first().genres.size)
+
+        val remainingLanes = lanes.drop(1)
+        assertEquals(3, remainingLanes.size)
+        assertTrue(remainingLanes.none { it.isSuggestedLane })
+        assertTrue(remainingLanes.all { it.genres.isNotEmpty() })
+        assertEquals(genres.size, lanes.sumOf { it.genres.size })
+
+        val filteredLanes = CalibrationSelectionEngine.buildGenreSwimlanes(
+            genres = genres,
+            suggestedTitle = "Suggested from your artists",
+            fallbackCategory = "More genres",
+            activeCategory = "Electronic",
+        )
+        assertEquals(1, filteredLanes.size)
+        assertEquals("Electronic", filteredLanes.first().title)
+        assertTrue(filteredLanes.first().genres.all { it.category == "Electronic" })
+    }
 }

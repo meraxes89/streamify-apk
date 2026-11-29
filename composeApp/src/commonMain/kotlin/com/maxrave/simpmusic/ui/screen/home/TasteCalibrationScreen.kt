@@ -7,11 +7,11 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,12 +25,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.items as rowItems
+import androidx.compose.foundation.lazy.itemsIndexed as columnItemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,12 +42,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -60,17 +69,18 @@ import com.maxrave.simpmusic.ui.icon.TipsAndUpdates
 import com.maxrave.simpmusic.ui.screen.home.calibration.ArtistCircleTile
 import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationErrorBanner
 import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationFloatingFooter
+import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationHeroIntro
 import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationSearchField
 import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationTokens
 import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationTopHeader
+import com.maxrave.simpmusic.ui.screen.home.calibration.GenreCategoryFilterBar
 import com.maxrave.simpmusic.ui.screen.home.calibration.GenrePillChip
 import com.maxrave.simpmusic.ui.screen.home.calibration.ReactiveCalibrationBackdrop
-import com.maxrave.simpmusic.ui.screen.home.calibration.SelectedArtistChipsRow
 import com.maxrave.simpmusic.ui.screen.home.calibration.calibrationPageBackground
 import com.maxrave.simpmusic.ui.theme.AppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.typo
-import com.maxrave.simpmusic.viewModel.CalibrationGenreOption
+import com.maxrave.simpmusic.viewModel.CalibrationSelectionEngine
 import com.maxrave.simpmusic.viewModel.CalibrationStep
 import com.maxrave.simpmusic.viewModel.TasteCalibrationEffect
 import com.maxrave.simpmusic.viewModel.TasteCalibrationIntent
@@ -81,6 +91,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.calibration_clear_search
+import simpmusic.composeapp.generated.resources.calibration_empty_genre_filter
 import simpmusic.composeapp.generated.resources.calibration_empty_pool
 import simpmusic.composeapp.generated.resources.calibration_empty_search_hint
 import simpmusic.composeapp.generated.resources.calibration_empty_search_title
@@ -197,94 +208,158 @@ private fun CalibrationScaffoldBody(
     onDismiss: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val density = LocalDensity.current
+    val pageBackground = calibrationPageBackground()
     val isCompact = windowSize == AppWindowSizeClass.Compact
     val horizontalPadding = if (isCompact) {
         CalibrationTokens.ScreenPaddingCompact
     } else {
         CalibrationTokens.ScreenPaddingExpanded
     }
+    val fallbackCategory = stringResource(Res.string.calibration_more_genres_title)
+    val filterCategories = remember(state.genrePool, fallbackCategory) {
+        CalibrationSelectionEngine.extractGenreFilterCategories(state.genrePool, fallbackCategory)
+    }
+    val hasSuggestedGenres = remember(state.genrePool) { state.genrePool.any { it.isSuggested } }
 
-    Column(modifier = modifier) {
-        CalibrationTopHeader(
-            step = state.step,
-            selectedCount = if (state.step == CalibrationStep.ARTISTS) {
-                state.selectedArtists.size
-            } else {
-                state.selectedGenres.size
+    var topChromeHeightPx by remember { mutableIntStateOf(0) }
+    var dockHeightPx by remember { mutableIntStateOf(0) }
+    val topOverlayPadding = if (topChromeHeightPx > 0) {
+        with(density) { topChromeHeightPx.toDp() }
+    } else {
+        132.dp
+    }
+    val bottomOverlayPadding = if (dockHeightPx > 0) {
+        with(density) { dockHeightPx.toDp() }
+    } else {
+        104.dp
+    }
+
+    // Content bleeds full-height beneath translucent floating header & detached glass mix dock.
+    Box(modifier = modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = state.step,
+            transitionSpec = {
+                val forward = targetState == CalibrationStep.GENRES
+                (slideInHorizontally { width -> if (forward) width / 4 else -width / 4 } + fadeIn())
+                    .togetherWith(slideOutHorizontally { width -> if (forward) -width / 4 else width / 4 } + fadeOut())
             },
-            targetMinCount = if (state.step == CalibrationStep.ARTISTS) {
-                state.minArtists
-            } else {
-                state.minGenres
-            },
-            isEditMode = state.isEditMode,
-            backdrop = backdrop,
-            onDismiss = onDismiss,
-            selectedArtists = state.selectedArtists,
-            selectedGenreCount = state.selectedGenres.size,
-            modifier = Modifier.padding(
-                start = horizontalPadding,
-                end = horizontalPadding,
-                top = 18.dp,
-            ),
-        )
-
-        if (!state.errorMessage.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(10.dp))
-            CalibrationErrorBanner(
-                message = state.errorMessage,
-                onDismiss = { onIntent(TasteCalibrationIntent.ClearError) },
-                modifier = Modifier.padding(horizontal = horizontalPadding),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) {
-            AnimatedContent(
-                targetState = state.step,
-                transitionSpec = {
-                    val forward = targetState == CalibrationStep.GENRES
-                    (slideInHorizontally { width -> if (forward) width / 4 else -width / 4 } + fadeIn())
-                        .togetherWith(slideOutHorizontally { width -> if (forward) -width / 4 else width / 4 } + fadeOut())
-                },
-                label = "calibration_step_transition",
-            ) { step ->
-                when (step) {
-                    CalibrationStep.ARTISTS -> ArtistsStepBody(
-                        state = state,
-                        windowSize = windowSize,
-                        horizontalPadding = horizontalPadding,
-                        onIntent = onIntent,
-                    )
-                    CalibrationStep.GENRES -> GenresStepBody(
-                        state = state,
-                        horizontalPadding = horizontalPadding,
-                        onIntent = onIntent,
-                    )
-                }
+            label = "calibration_step_transition",
+            modifier = Modifier.fillMaxSize(),
+        ) { step ->
+            when (step) {
+                CalibrationStep.ARTISTS -> ArtistsStepBody(
+                    state = state,
+                    windowSize = windowSize,
+                    horizontalPadding = horizontalPadding,
+                    topContentPadding = topOverlayPadding,
+                    bottomContentPadding = bottomOverlayPadding,
+                    onIntent = onIntent,
+                )
+                CalibrationStep.GENRES -> GenresStepBody(
+                    state = state,
+                    horizontalPadding = horizontalPadding,
+                    topContentPadding = topOverlayPadding,
+                    bottomContentPadding = bottomOverlayPadding,
+                    onIntent = onIntent,
+                )
             }
         }
 
-        CalibrationFloatingFooter(
-            step = state.step,
-            selectedArtistCount = state.selectedArtists.size,
-            minArtists = state.minArtists,
-            selectedGenreCount = state.selectedGenres.size,
-            minGenres = state.minGenres,
-            canContinue = state.canContinueToGenres,
-            canFinish = state.canFinish,
-            isSaving = state.isSaving,
-            isCompactWidth = isCompact,
-            backdrop = backdrop,
-            onBackStep = { onIntent(TasteCalibrationIntent.PreviousStep) },
-            onContinue = { onIntent(TasteCalibrationIntent.NextStep) },
-            onFinish = { onIntent(TasteCalibrationIntent.Submit) },
-        )
+        // Top floating chrome (step badge + progress + search or category filter) over subtle fade scrim.
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to pageBackground.copy(alpha = 0.94f),
+                        0.72f to pageBackground.copy(alpha = 0.72f),
+                        1f to Color.Transparent,
+                    ),
+                )
+                .onSizeChanged { topChromeHeightPx = it.height }
+                .padding(top = 14.dp, bottom = 12.dp),
+        ) {
+            CalibrationTopHeader(
+                step = state.step,
+                selectedCount = if (state.step == CalibrationStep.ARTISTS) {
+                    state.selectedArtists.size
+                } else {
+                    state.selectedGenres.size
+                },
+                targetMinCount = if (state.step == CalibrationStep.ARTISTS) {
+                    state.minArtists
+                } else {
+                    state.minGenres
+                },
+                isEditMode = state.isEditMode,
+                backdrop = backdrop,
+                onDismiss = onDismiss,
+                modifier = Modifier.padding(horizontal = horizontalPadding),
+            )
+
+            if (!state.errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                CalibrationErrorBanner(
+                    message = state.errorMessage,
+                    onDismiss = { onIntent(TasteCalibrationIntent.ClearError) },
+                    modifier = Modifier.padding(horizontal = horizontalPadding),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (state.step == CalibrationStep.ARTISTS) {
+                CalibrationSearchField(
+                    query = state.searchQuery,
+                    isSearching = state.isSearching,
+                    backdrop = backdrop,
+                    onQueryChange = { onIntent(TasteCalibrationIntent.UpdateSearchQuery(it)) },
+                    modifier = Modifier.padding(horizontal = horizontalPadding),
+                )
+            } else {
+                GenreCategoryFilterBar(
+                    categories = filterCategories,
+                    hasSuggested = hasSuggestedGenres,
+                    activeCategory = state.activeGenreCategory,
+                    onSelectCategory = { onIntent(TasteCalibrationIntent.SelectGenreCategory(it)) },
+                    contentPadding = PaddingValues(horizontal = horizontalPadding),
+                )
+            }
+        }
+
+        // Bottom detached Liquid Glass mix dock + soft fade scrim.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.38f to pageBackground.copy(alpha = 0.78f),
+                        1f to pageBackground.copy(alpha = 0.96f),
+                    ),
+                )
+                .onSizeChanged { dockHeightPx = it.height },
+        ) {
+            CalibrationFloatingFooter(
+                step = state.step,
+                selectedArtists = state.selectedArtists,
+                minArtists = state.minArtists,
+                selectedGenreCount = state.selectedGenres.size,
+                minGenres = state.minGenres,
+                canContinue = state.canContinueToGenres,
+                canFinish = state.canFinish,
+                isSaving = state.isSaving,
+                isCompactWidth = isCompact,
+                backdrop = backdrop,
+                onRemoveArtist = { onIntent(TasteCalibrationIntent.ToggleArtist(it)) },
+                onBackStep = { onIntent(TasteCalibrationIntent.PreviousStep) },
+                onContinue = { onIntent(TasteCalibrationIntent.NextStep) },
+                onFinish = { onIntent(TasteCalibrationIntent.Submit) },
+            )
+        }
     }
 }
 
@@ -293,6 +368,8 @@ private fun ArtistsStepBody(
     state: TasteCalibrationUiState,
     windowSize: AppWindowSizeClass,
     horizontalPadding: Dp,
+    topContentPadding: Dp,
+    bottomContentPadding: Dp,
     onIntent: (TasteCalibrationIntent) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -316,87 +393,98 @@ private fun ArtistsStepBody(
 
     val selectedIds = state.selectedArtistIds
     val displayed = state.displayedArtists
+    val spotlightAnchorName = remember(state.lastAddedAnchorId, state.selectedArtists) {
+        state.selectedArtists.firstOrNull { it.artistId == state.lastAddedAnchorId }?.name
+    }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        CalibrationSearchField(
-            query = state.searchQuery,
-            isSearching = state.isSearching,
-            onQueryChange = { onIntent(TasteCalibrationIntent.UpdateSearchQuery(it)) },
-            modifier = Modifier.padding(horizontal = horizontalPadding),
-        )
-
-        if (state.selectedArtists.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            SelectedArtistChipsRow(
-                selectedArtists = state.selectedArtists,
-                onRemove = { onIntent(TasteCalibrationIntent.ToggleArtist(it)) },
-                modifier = Modifier.padding(horizontal = horizontalPadding),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (displayed.isEmpty() && !state.isSearching) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = horizontalPadding),
-            ) {
-                val trimmedQuery = state.searchQuery.trim()
-                if (trimmedQuery.isNotEmpty()) {
+    if (displayed.isEmpty() && !state.isSearching) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = topContentPadding,
+                    bottom = bottomContentPadding,
+                ),
+        ) {
+            val trimmedQuery = state.searchQuery.trim()
+            if (trimmedQuery.isNotEmpty()) {
+                Text(
+                    text = stringResource(Res.string.calibration_empty_search_title, trimmedQuery),
+                    style = typo().titleMedium,
+                    color = colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(Res.string.calibration_empty_search_hint),
+                    style = typo().bodyMedium,
+                    color = colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                TextButton(
+                    onClick = { onIntent(TasteCalibrationIntent.UpdateSearchQuery("")) },
+                ) {
                     Text(
-                        text = stringResource(Res.string.calibration_empty_search_title, trimmedQuery),
-                        style = typo().titleMedium,
-                        color = colorScheme.onBackground,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(Res.string.calibration_empty_search_hint),
-                        style = typo().bodyMedium,
-                        color = colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    TextButton(
-                        onClick = { onIntent(TasteCalibrationIntent.UpdateSearchQuery("")) },
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.calibration_clear_search),
-                            style = typo().titleSmall,
-                            color = colorScheme.primary,
-                        )
-                    }
-                } else {
-                    Text(
-                        text = stringResource(Res.string.calibration_empty_pool),
-                        style = typo().bodyMedium,
-                        color = colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+                        text = stringResource(Res.string.calibration_clear_search),
+                        style = typo().titleSmall,
+                        color = colorScheme.primary,
                     )
                 }
+            } else {
+                Text(
+                    text = stringResource(Res.string.calibration_empty_pool),
+                    style = typo().bodyMedium,
+                    color = colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
             }
-        } else {
+        }
+    } else {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val availableWidth = (maxWidth - horizontalPadding * 2).coerceAtLeast(minTileWidth)
+            val columnCount = (((availableWidth + spacing) / (minTileWidth + spacing)).toInt()).coerceAtLeast(2)
+
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = minTileWidth),
+                columns = GridCells.Fixed(columnCount),
                 contentPadding = PaddingValues(
                     start = horizontalPadding,
                     end = horizontalPadding,
-                    top = 4.dp,
-                    bottom = 20.dp,
+                    top = topContentPadding + 4.dp,
+                    bottom = bottomContentPadding + 20.dp,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(spacing),
                 verticalArrangement = Arrangement.spacedBy(spacing),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(displayed, key = { it.artistId.value }) { artist ->
+                item(
+                    key = "artists_hero",
+                    span = { GridItemSpan(columnCount) },
+                ) {
+                    CalibrationHeroIntro(
+                        step = CalibrationStep.ARTISTS,
+                        targetMinCount = state.minArtists,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+
+                gridItemsIndexed(displayed, key = { _, item -> item.artistId.value }) { idx, artist ->
                     val isSelected = artist.artistId in selectedIds
+                    val stagger = CalibrationSelectionEngine.artistStaggerOffsetDp(idx, columnCount).dp
+                    val inverseStagger = (CalibrationTokens.ArtistStaggerOffset - stagger).coerceAtLeast(0.dp)
+                    val isSpotlighted = !isSelected &&
+                        spotlightAnchorName != null &&
+                        artist.chainedFromArtist == spotlightAnchorName
+
                     ArtistCircleTile(
                         artist = artist,
                         isSelected = isSelected,
                         circleMaxSize = circleMaxSize,
+                        isSpotlighted = isSpotlighted,
                         onToggle = {
                             performSelectionHaptic(
                                 haptics = haptics,
@@ -406,7 +494,9 @@ private fun ArtistsStepBody(
                             )
                             onIntent(TasteCalibrationIntent.ToggleArtist(artist))
                         },
-                        modifier = Modifier.animateItem(),
+                        modifier = Modifier
+                            .animateItem()
+                            .padding(top = stagger, bottom = inverseStagger),
                     )
                 }
             }
@@ -418,110 +508,125 @@ private fun ArtistsStepBody(
 private fun GenresStepBody(
     state: TasteCalibrationUiState,
     horizontalPadding: Dp,
+    topContentPadding: Dp,
+    bottomContentPadding: Dp,
     onIntent: (TasteCalibrationIntent) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val selectedIds = state.selectedGenreIds
+    val suggestedTitle = stringResource(Res.string.calibration_suggested_genres_title)
     val fallbackCategory = stringResource(Res.string.calibration_more_genres_title)
-    val suggested = remember(state.genrePool) { state.genrePool.filter { it.isSuggested } }
-    val categorized = remember(state.genrePool, fallbackCategory) {
-        state.genrePool
-            .filterNot { it.isSuggested }
-            .groupBy { it.category?.takeIf { cat -> cat.isNotBlank() } ?: fallbackCategory }
+    val lanes = remember(state.genrePool, state.activeGenreCategory, suggestedTitle, fallbackCategory) {
+        CalibrationSelectionEngine.buildGenreSwimlanes(
+            genres = state.genrePool,
+            suggestedTitle = suggestedTitle,
+            fallbackCategory = fallbackCategory,
+            activeCategory = state.activeGenreCategory,
+        )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = horizontalPadding, vertical = 4.dp),
-    ) {
-        if (suggested.isNotEmpty()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics(mergeDescendants = true) { heading() },
-            ) {
-                Icon(
-                    imageVector = SimpIcons.TipsAndUpdates,
-                    contentDescription = null,
-                    tint = colorScheme.secondary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(Res.string.calibration_suggested_genres_title),
-                    style = typo().titleMedium,
-                    color = colorScheme.onBackground,
+    if (lanes.isEmpty()) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = topContentPadding,
+                    bottom = bottomContentPadding,
+                ),
+        ) {
+            Text(
+                text = stringResource(Res.string.calibration_empty_genre_filter),
+                style = typo().bodyMedium,
+                color = colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    } else {
+        LazyColumn(
+            contentPadding = PaddingValues(
+                top = topContentPadding + 4.dp,
+                bottom = bottomContentPadding + 20.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(CalibrationTokens.SectionGap),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(key = "genres_hero") {
+                CalibrationHeroIntro(
+                    step = CalibrationStep.GENRES,
+                    targetMinCount = state.minGenres,
+                    modifier = Modifier.padding(horizontal = horizontalPadding),
                 )
             }
-            Spacer(modifier = Modifier.height(12.dp))
-            GenreSectionFlowRow(
-                genres = suggested,
-                selectedIds = selectedIds,
-                onToggle = { id, isSelected ->
-                    performSelectionHaptic(
-                        haptics = haptics,
-                        currentlySelected = isSelected,
-                        currentCount = state.selectedGenres.size,
-                        targetMin = state.minGenres,
-                    )
-                    onIntent(TasteCalibrationIntent.ToggleGenre(id))
-                },
-            )
-            Spacer(modifier = Modifier.height(CalibrationTokens.SectionGap))
-        }
 
-        categorized.forEach { (categoryTitle, genres) ->
-            Text(
-                text = categoryTitle,
-                style = typo().titleSmall,
-                color = colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { heading() },
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            GenreSectionFlowRow(
-                genres = genres,
-                selectedIds = selectedIds,
-                onToggle = { id, isSelected ->
-                    performSelectionHaptic(
-                        haptics = haptics,
-                        currentlySelected = isSelected,
-                        currentCount = state.selectedGenres.size,
-                        targetMin = state.minGenres,
-                    )
-                    onIntent(TasteCalibrationIntent.ToggleGenre(id))
-                },
-            )
-            Spacer(modifier = Modifier.height(CalibrationTokens.SectionGap))
-        }
+            columnItemsIndexed(lanes, key = { _, lane -> lane.id }) { laneIdx, lane ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPadding)
+                            .semantics(mergeDescendants = true) { heading() },
+                    ) {
+                        if (lane.isSuggestedLane) {
+                            Icon(
+                                imageVector = SimpIcons.TipsAndUpdates,
+                                contentDescription = null,
+                                tint = colorScheme.secondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = lane.title,
+                            style = if (lane.isSuggestedLane) typo().titleMedium else typo().titleSmall,
+                            color = if (lane.isSuggestedLane) colorScheme.onBackground else colorScheme.onSurfaceVariant,
+                        )
+                    }
 
-        Spacer(modifier = Modifier.height(12.dp))
-    }
-}
+                    Spacer(modifier = Modifier.height(10.dp))
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun GenreSectionFlowRow(
-    genres: List<CalibrationGenreOption>,
-    selectedIds: Set<GenreId>,
-    onToggle: (GenreId, Boolean) -> Unit,
-) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        genres.forEach { genre ->
-            val normalizedId = GenreId(genre.id.value.trim().lowercase())
-            val isSelected = normalizedId in selectedIds
-            GenrePillChip(
-                genre = genre,
-                isSelected = isSelected,
-                onToggle = { onToggle(genre.id, isSelected) },
-            )
+                    val startStagger = horizontalPadding + if (laneIdx % 2 == 1) {
+                        CalibrationTokens.ArtistStaggerOffset
+                    } else {
+                        0.dp
+                    }
+
+                    LazyRow(
+                        contentPadding = PaddingValues(
+                            start = startStagger,
+                            end = horizontalPadding + CalibrationTokens.GenreLaneEndPadding,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        rowItems(
+                            items = lane.genres,
+                            key = { "${lane.id}_${it.id.value.trim().lowercase()}" },
+                        ) { genre ->
+                            val normalizedId = GenreId(genre.id.value.trim().lowercase())
+                            val isSelected = normalizedId in selectedIds
+                            GenrePillChip(
+                                genre = genre,
+                                isSelected = isSelected,
+                                onToggle = {
+                                    performSelectionHaptic(
+                                        haptics = haptics,
+                                        currentlySelected = isSelected,
+                                        currentCount = state.selectedGenres.size,
+                                        targetMin = state.minGenres,
+                                    )
+                                    onIntent(TasteCalibrationIntent.ToggleGenre(genre.id))
+                                },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

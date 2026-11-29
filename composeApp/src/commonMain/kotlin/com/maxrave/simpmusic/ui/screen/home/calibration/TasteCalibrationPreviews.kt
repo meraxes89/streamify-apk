@@ -64,7 +64,7 @@ private fun PreviewCalibrationNarrowEmpty() {
     )
 }
 
-@Preview(name = "Compact - Selected & Chained", widthDp = 390, heightDp = 844, showBackground = true)
+@Preview(name = "Compact - Selected & Chained Spotlight", widthDp = 390, heightDp = 844, showBackground = true)
 @Composable
 private fun PreviewCalibrationSelectedChained() {
     val pool = sampleArtists()
@@ -72,7 +72,8 @@ private fun PreviewCalibrationSelectedChained() {
         state = TasteCalibrationUiState(
             step = CalibrationStep.ARTISTS,
             artistPool = pool,
-            selectedArtists = pool.take(3),
+            selectedArtists = listOf(pool.first()),
+            lastAddedAnchorId = pool.first().artistId,
         ),
     )
 }

@@ -30,11 +30,16 @@ object CalibrationTokens {
     val CardRadius = 20.dp
     val SearchRadius = 24.dp
     val GenreTileRadius = 16.dp
+    val FloatingDockMargin = 16.dp
+    val FloatingDockRadius = 28.dp
+    val ArtistStaggerOffset = 18.dp
+    val GenreLaneEndPadding = 28.dp
 
     val GlassRimWidth = 1.dp
     val SelectionRingWidth = 2.5.dp
     val MinTouchTarget = 48.dp
 
+    const val ARTIST_UNSELECTED_RIM_ALPHA = 0.10f
     const val SELECTION_SCALE_SELECTED = 1.03f
     const val PRESS_SCALE_DOWN = 0.96f
     const val STEP_TRANSITION_MS = 260
