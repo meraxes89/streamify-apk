@@ -25,6 +25,7 @@ object GraphicsEffectRegistry {
         // Register core built-in effects
         register(LiquidGlassEffect)
         register(VisualizerEffect)
+        register(AmbientGlowEffect)
     }
 
     /**

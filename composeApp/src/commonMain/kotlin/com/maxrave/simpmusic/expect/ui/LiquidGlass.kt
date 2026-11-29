@@ -23,6 +23,7 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.getPlatform
+import com.maxrave.simpmusic.ui.component.drawInteractiveGlass
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
 import com.streamify.graphics.api.GlassBackdropSnapshot
 import com.streamify.graphics.api.rememberGlassBackdrop
@@ -137,13 +138,24 @@ fun rememberBackdrop(color: Color): PlatformBackdrop {
     return native
 }
 
+@Composable
 fun Modifier.drawBackdropCustomShape(
     backdrop: PlatformBackdrop,
     layer: GraphicsLayer,
     luminanceAnimation: Float,
     shape: Shape,
-): Modifier =
-    this.drawBackdrop(
+): Modifier {
+    if (LocalSovereignGraphicsBeta.current) {
+        return this.drawInteractiveGlass(
+            isDark = true,
+            backdrop = backdrop,
+            layer = layer,
+            luminance = { luminanceAnimation },
+            shape = shape,
+            interaction = null,
+        )
+    }
+    return this.drawBackdrop(
         backdrop = backdrop,
         effects = {
             val l = (luminanceAnimation * 2f - 1f).let { sign(it) * it * it }

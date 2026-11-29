@@ -1,5 +1,19 @@
 package com.maxrave.simpmusic.expect.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
+import com.streamify.graphics.api.SovereignGraphicsRuntime
+
 /**
  * Whether this platform can actually render `Modifier.blur`.
  *
@@ -12,3 +26,61 @@ package com.maxrave.simpmusic.expect.ui
  * mostly-transparent list, which is not the design.
  */
 expect fun isLyricsBlurSupported(): Boolean
+
+/**
+ * Whether blur passes are permitted under the active Sovereign GPU beta tier.
+ * When `LocalSovereignGraphicsBeta` is `false`, always returns `true` so existing
+ * behavior is unchanged; when `true`, requires `Tier2_Balanced` or higher.
+ */
+@Composable
+fun isSovereignBlurAllowed(): Boolean =
+    if (!LocalSovereignGraphicsBeta.current) {
+        true
+    } else {
+        SovereignGraphicsRuntime.allowsBlurEffects()
+    }
+
+/**
+ * Beta-gated wrapper around [Modifier.blur]: byte-identical when `LocalSovereignGraphicsBeta`
+ * is `false`, and skips the blur pass cleanly when `true` and the active tier demoted to
+ * Tier 3 / Tier 4 (API 26–30, thermal throttle, or software rasterizer).
+ */
+@Composable
+fun Modifier.sovereignBlur(
+    radius: Dp,
+    edgeTreatment: BlurredEdgeTreatment = BlurredEdgeTreatment.Rectangle,
+): Modifier =
+    if (!LocalSovereignGraphicsBeta.current || SovereignGraphicsRuntime.allowsBlurEffects()) {
+        this.blur(radius, edgeTreatment)
+    } else {
+        this
+    }
+
+/**
+ * Beta-gated wrapper around [Modifier.shadow]: identical when `LocalSovereignGraphicsBeta` is
+ * `false`, and avoids software-raster shadow blur passes on `Tier4_Safe` while keeping clip
+ * geometry intact.
+ */
+@Composable
+fun Modifier.sovereignShadow(
+    elevation: Dp,
+    shape: Shape = RectangleShape,
+    clip: Boolean = elevation > 0.dp,
+    ambientColor: Color = Color.Unspecified,
+    spotColor: Color = Color.Unspecified,
+): Modifier {
+    if (LocalSovereignGraphicsBeta.current && SovereignGraphicsRuntime.isTier4Safe()) {
+        return if (clip) this.clip(shape) else this
+    }
+    return if (ambientColor != Color.Unspecified || spotColor != Color.Unspecified) {
+        this.shadow(
+            elevation = elevation,
+            shape = shape,
+            clip = clip,
+            ambientColor = if (ambientColor != Color.Unspecified) ambientColor else Color.Black,
+            spotColor = if (spotColor != Color.Unspecified) spotColor else Color.Black,
+        )
+    } else {
+        this.shadow(elevation = elevation, shape = shape, clip = clip)
+    }
+}

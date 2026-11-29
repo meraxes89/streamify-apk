@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -61,7 +63,9 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
+import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
 import com.maxrave.simpmusic.ui.theme.typo
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
@@ -213,7 +217,30 @@ fun LiquidGlassTabBar(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 // 2) Frosted blob selection indicator — slides behind the icons.
-                Box(
+                val sovereignBlobModifier = if (LocalSovereignGraphicsBeta.current) {
+                    Modifier
+                        .offset {
+                            val x = (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
+                                BarInset.toPx()
+                            IntOffset(x.roundToInt(), 0)
+                        }.graphicsLayer {
+                            scaleX = dampedDrag.scaleX
+                            scaleY = dampedDrag.scaleY
+                            val velocity = dampedDrag.velocity / 10f
+                            scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                            scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                        }.drawInteractiveGlass(
+                            isDark = isDark,
+                            backdrop = backdrop,
+                            layer = null,
+                            luminance = { luminance.value },
+                            shape = CapsuleShape,
+                            interaction = null,
+                            blurScale = 2.0f,
+                            minScrim = if (isDark) 0.22f else 0.06f,
+                            maxScrim = if (isDark) 0.55f else 0.14f,
+                        )
+                } else {
                     Modifier
                         .graphicsLayer {
                             // Per-tab slot start, no inset: the pill is exactly one tab wide, so any bias
@@ -266,7 +293,11 @@ fun LiquidGlassTabBar(
                                     if (isDark) lerp(0.22f, 0.55f, lumNorm) else lerp(0.06f, 0.14f, lumNorm)
                                 drawRect(Color.Black.copy(alpha = darken))
                             },
-                        ).width(tabWidth)
+                        )
+                }
+                Box(
+                    sovereignBlobModifier
+                        .width(tabWidth)
                         .height(BlobHeight),
                 )
 

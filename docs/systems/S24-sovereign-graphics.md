@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 1cf1c10e0c24abbce8ae23eb8a1a6911d4f49613 -->
+<!-- doc-verified-against: c39292c202691a791fe6c203cc4058858a9a8cfc -->
 
 ---
 
@@ -218,3 +218,15 @@ python3 scripts/verify_docs.py
   `SkikoOffscreenGlassPass` and Android per-surface layer recording while preserving
   `minScrim`, `maxScrim`, `blurScale`, `pressedScale`, `isDark`, `luminance`, and
   shared `GlassInteraction`.
+* **Effects gating & custom fragment pipeline (Phase 3, ADR-013):** `PlatformBlur.kt`
+  exposes `isSovereignBlurAllowed()`, `Modifier.sovereignBlur`, and
+  `Modifier.sovereignShadow` backed by `SovereignGraphicsRuntime.allowsBlurEffects()`
+  and `isTier4Safe()`, keeping the off path byte-identical while skipping blur/shadow
+  passes on Tier 3/4 (thermal demotion, Vivo/API 26–30, software rasterizer).
+  `Modifier.drawBackdropCustomShape` (`LiquidGlass.kt`), `LiquidGlassTabBar.android.kt`'s
+  frosted selection blob, SoundCloud `BlurEffect`, and `sovereignBarBlurStyle` /
+  `ultraThinBarStyle` (`UIExt.kt`) preserve parity on Tier 1/2 and degrade cleanly
+  to opaque fallback on Tier 3/4. Added `AmbientGlowEffect` (`AmbientGlow.sksl` +
+  `AmbientGlowSource.kt`) registered in `GraphicsEffectRegistry`, wired into
+  `NowPlayingContentAppleMusic.kt` via `Modifier.streamifyEffect(...)` under
+  `LocalSovereignGraphicsBeta` with `fallbackColor`.

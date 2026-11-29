@@ -46,6 +46,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.currentBackStackEntryAsState
+import com.maxrave.simpmusic.expect.ui.sovereignShadow
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.extension.greyScale
 import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
@@ -213,7 +214,7 @@ internal fun FlatTabBar(
             modifier
                 .height(FlatBarHeight)
                 .width(fullWidth)
-                .shadow(
+                .sovereignShadow(
                     elevation = 8.dp,
                     shape = barShape,
                     clip = false,
@@ -341,7 +342,7 @@ internal fun FlatSearchButton(
                     this.selected = selected
                     contentDescription = searchLabel
                 }
-                .shadow(
+                .sovereignShadow(
                     elevation = 8.dp,
                     shape = CircleShape,
                     clip = false,
