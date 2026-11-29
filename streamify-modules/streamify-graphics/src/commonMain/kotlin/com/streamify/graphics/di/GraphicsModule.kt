@@ -5,6 +5,7 @@ import com.streamify.graphics.api.EffectRenderRequest
 import com.streamify.graphics.api.GlassRenderRequest
 import com.streamify.graphics.api.SovereignGraphicsEngine
 import com.streamify.graphics.api.SovereignGraphicsEngineLocator
+import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.engine.ShaderProvider
 import com.streamify.graphics.governor.CapabilityProbe
 import com.streamify.graphics.governor.RenderTier
@@ -64,12 +65,14 @@ val streamifyGraphicsModule: Module = module {
             onTierChanged = { from, to ->
                 telemetry.onTierTransition(from, to)
                 SovereignGraphicsEngineLocator.reset()
+                SovereignGraphicsRuntime.publishTier(to)
             }
 
             // S24 Track A: the platform environment bridge attaches the
             // native thermal / Low Power Mode observers (Apple lane) —
             // synchronous demotions land straight in this governor.
             GraphicsEnvironmentBridge.attach(this)
+            SovereignGraphicsRuntime.publishTier(currentTier)
         }
     }
 

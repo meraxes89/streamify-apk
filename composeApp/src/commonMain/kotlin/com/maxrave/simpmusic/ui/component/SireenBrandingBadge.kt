@@ -44,11 +44,7 @@ import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
-import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
 import com.maxrave.simpmusic.ui.theme.fontFamily
-import com.streamify.graphics.api.SovereignGraphicsRuntime
-import com.streamify.graphics.api.VisualizerStyle
-import com.streamify.graphics.api.streamifyGpuVisualizer
 import kotlinx.coroutines.launch
 
 /**
@@ -158,57 +154,33 @@ fun SireenBrandingBadge(
             ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 1. Micro-Spectrum Acoustic Beacon
-            val useGpuSpectrum = LocalSovereignGraphicsBeta.current && SovereignGraphicsRuntime.allowsBlurEffects()
-            if (useGpuSpectrum) {
-                val spectrumBuffer = remember { FloatArray(3) }
-                val beaconShape = RoundedCornerShape(2.dp)
-                Box(
-                    modifier = Modifier
-                        .size(width = 12.dp, height = 9.dp)
-                        .clip(beaconShape)
-                        .streamifyGpuVisualizer(
-                            fftSource = {
-                                spectrumBuffer[0] = bar1State.value
-                                spectrumBuffer[1] = bar2State.value
-                                spectrumBuffer[2] = bar3State.value
-                                spectrumBuffer
-                            },
-                            style = VisualizerStyle.SPECTRUM_BARS,
-                            primaryColor = beaconColor1,
-                            accentColor = beaconColor2,
-                            shape = beaconShape,
-                            fallbackColor = Color.Transparent,
-                        ),
-                )
-            } else {
-                Canvas(modifier = Modifier.size(width = 8.dp, height = 8.5.dp)) {
-                    val bar1Phase = bar1State.value
-                    val bar2Phase = bar2State.value
-                    val bar3Phase = bar3State.value
-                    val barW = 1.5.dp.toPx()
-                    val gap = 1.3.dp.toPx()
-                    val maxH = size.height
+            // 1. Micro-Spectrum Acoustic Beacon (3 translucent rounded bars over the glass pill)
+            Canvas(modifier = Modifier.size(width = 8.dp, height = 8.5.dp)) {
+                val bar1Phase = bar1State.value
+                val bar2Phase = bar2State.value
+                val bar3Phase = bar3State.value
+                val barW = 1.5.dp.toPx()
+                val gap = 1.3.dp.toPx()
+                val maxH = size.height
 
-                    drawRoundRect(
-                        color = beaconColor1,
-                        topLeft = Offset(0f, maxH * (1f - bar1Phase)),
-                        size = Size(barW, maxH * bar1Phase),
-                        cornerRadius = CornerRadius(1.dp.toPx()),
-                    )
-                    drawRoundRect(
-                        color = beaconColor2,
-                        topLeft = Offset(barW + gap, maxH * (1f - bar2Phase)),
-                        size = Size(barW, maxH * bar2Phase),
-                        cornerRadius = CornerRadius(1.dp.toPx()),
-                    )
-                    drawRoundRect(
-                        color = beaconColor1,
-                        topLeft = Offset((barW + gap) * 2, maxH * (1f - bar3Phase)),
-                        size = Size(barW, maxH * bar3Phase),
-                        cornerRadius = CornerRadius(1.dp.toPx()),
-                    )
-                }
+                drawRoundRect(
+                    color = beaconColor1,
+                    topLeft = Offset(0f, maxH * (1f - bar1Phase)),
+                    size = Size(barW, maxH * bar1Phase),
+                    cornerRadius = CornerRadius(1.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = beaconColor2,
+                    topLeft = Offset(barW + gap, maxH * (1f - bar2Phase)),
+                    size = Size(barW, maxH * bar2Phase),
+                    cornerRadius = CornerRadius(1.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = beaconColor1,
+                    topLeft = Offset((barW + gap) * 2, maxH * (1f - bar3Phase)),
+                    size = Size(barW, maxH * bar3Phase),
+                    cornerRadius = CornerRadius(1.dp.toPx()),
+                )
             }
 
             Spacer(modifier = Modifier.width(if (compact) 4.5.dp else 5.dp))

@@ -704,7 +704,8 @@ fun SettingScreen(
     val sovereignGraphicsBetaController: SovereignGraphicsBetaController = koinInject()
     val sovereignGraphicsBeta by sovereignGraphicsBetaController.sovereignGraphicsBeta.collectAsStateWithLifecycle(false)
     val sovereignGraphicsRemoteKilled by sovereignGraphicsBetaController.remoteKilled.collectAsStateWithLifecycle(false)
-    val sovereignGraphicsDiagnostics = remember(sovereignGraphicsBeta, sovereignGraphicsRemoteKilled) {
+    val sovereignGraphicsLiveTier by SovereignGraphicsRuntime.tierFlow.collectAsStateWithLifecycle()
+    val sovereignGraphicsDiagnostics = remember(sovereignGraphicsBeta, sovereignGraphicsRemoteKilled, sovereignGraphicsLiveTier) {
         if (sovereignGraphicsBeta && !sovereignGraphicsRemoteKilled) {
             SovereignGraphicsRuntime.diagnostics()
         } else {

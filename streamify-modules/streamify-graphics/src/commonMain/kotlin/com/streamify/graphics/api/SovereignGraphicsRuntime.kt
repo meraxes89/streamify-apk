@@ -6,6 +6,9 @@ import com.streamify.graphics.governor.ShaderCapability
 import com.streamify.graphics.governor.ThermalStatus
 import com.streamify.graphics.governor.TierGovernor
 import com.streamify.graphics.telemetry.GraphicsTelemetry
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.koin.mp.KoinPlatform.getKoin
 
 /**
@@ -41,9 +44,19 @@ data class SovereignGraphicsDiagnostics(
  */
 object SovereignGraphicsRuntime {
 
+    private val _tierFlow = MutableStateFlow<RenderTier?>(null)
+
+    /** Observable live [RenderTier] updated when [TierGovernor] promotes or demotes. */
+    val tierFlow: StateFlow<RenderTier?> = _tierFlow.asStateFlow()
+
+    internal fun publishTier(tier: RenderTier?) {
+        _tierFlow.value = tier
+    }
+
     /** Drops the cached draw-phase [SovereignGraphicsEngine] so the next draw re-resolves. */
     fun resetEngineCache() {
         SovereignGraphicsEngineLocator.reset()
+        publishTier(currentTier())
     }
 
     /**
@@ -52,6 +65,13 @@ object SovereignGraphicsRuntime {
      */
     fun currentTier(): RenderTier? =
         runCatching { getKoin().getOrNull<TierGovernor>()?.currentTier }.getOrNull()
+            .also { resolved ->
+                if (resolved != _tierFlow.value) _tierFlow.value = resolved
+            }
+
+    /** Pure tier predicate matching [allowsBlurEffects]. */
+    fun allowsBlurFor(tier: RenderTier?): Boolean =
+        (tier ?: RenderTier.Tier4_Safe) >= RenderTier.Tier2_Balanced
 
     /**
      * Whether governed blur passes (`Modifier.blur`, `BlurEffect`, Haze bar blur)
@@ -59,8 +79,7 @@ object SovereignGraphicsRuntime {
      * Tier 3/4 (API 26–30, thermal demotion, software rasterizer) or unbound Koin
      * returns `false` so callers degrade cleanly without GPU/RenderScript stalls.
      */
-    fun allowsBlurEffects(): Boolean =
-        (currentTier() ?: RenderTier.Tier4_Safe) >= RenderTier.Tier2_Balanced
+    fun allowsBlurEffects(): Boolean = allowsBlurFor(currentTier())
 
     /** True when the live governor is pinned to [RenderTier.Tier4_Safe]. */
     fun isTier4Safe(): Boolean = currentTier() == RenderTier.Tier4_Safe
@@ -74,8 +93,12 @@ object SovereignGraphicsRuntime {
         if (!frameTimeMs.isFinite() || frameTimeMs <= 0.0) return
         runCatching {
             val koin = getKoin()
-            koin.getOrNull<TierGovernor>()?.onFrameRendered(frameTimeMs)
+            val governor = koin.getOrNull<TierGovernor>()
+            governor?.onFrameRendered(frameTimeMs)
             koin.getOrNull<GraphicsTelemetry>()?.onFrameRendered(frameTimeMs)
+            if (governor != null && governor.currentTier != _tierFlow.value) {
+                _tierFlow.value = governor.currentTier
+            }
         }
     }
 
@@ -83,15 +106,23 @@ object SovereignGraphicsRuntime {
     fun reportThermalStatus(status: ThermalStatus) {
         runCatching {
             val koin = getKoin()
-            koin.getOrNull<TierGovernor>()?.onThermalStatusChanged(status)
+            val governor = koin.getOrNull<TierGovernor>()
+            governor?.onThermalStatusChanged(status)
             koin.getOrNull<GraphicsTelemetry>()?.onThermalStatusChanged(status)
+            if (governor != null && governor.currentTier != _tierFlow.value) {
+                _tierFlow.value = governor.currentTier
+            }
         }
     }
 
     /** Forwards a platform Low Power Mode toggle into [TierGovernor]. */
     fun reportLowPowerMode(enabled: Boolean) {
         runCatching {
-            getKoin().getOrNull<TierGovernor>()?.onLowPowerModeEnabled(enabled)
+            val governor = getKoin().getOrNull<TierGovernor>()
+            governor?.onLowPowerModeEnabled(enabled)
+            if (governor != null && governor.currentTier != _tierFlow.value) {
+                _tierFlow.value = governor.currentTier
+            }
         }
     }
 

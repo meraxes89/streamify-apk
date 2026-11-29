@@ -366,6 +366,7 @@ private class SkikoCachedEffect(
 )
 
 private class SkikoCachedDataTexture(
+    val source: GpuDataTexture,
     val width: Int,
     val height: Int,
     val info: ImageInfo,
@@ -384,15 +385,28 @@ internal class SkikoRuntimeShaderEngine(
 
     /** Lazy cache of compiled custom [GraphicsEffectRegistry] programs; `null` marks compile failure. */
     private val effectProgramCache = HashMap<String, SkikoCachedEffect?>()
-    private val dataTextureCache = HashMap<String, SkikoCachedDataTexture>()
+    private val dataTextureCache = HashMap<String, MutableList<SkikoCachedDataTexture>>()
+    private val offscreenPasses = LinkedHashMap<GlassRenderRequest, SkikoOffscreenGlassPass>()
     private val effectPath = Path()
 
     val passScale: Float = if (backdropCaptureScale != 1.0f && passScale == 1.0f) backdropCaptureScale else passScale
     val backdropCaptureScale: Float get() = this.passScale
 
-    /** Lazy offscreen pass — built on the first snapshot-fed draw, reused after. */
-    private val offscreenPass by lazy {
-        SkikoOffscreenGlassPass(program, chromaticSpread, this.passScale)
+    private fun passFor(request: GlassRenderRequest): SkikoOffscreenGlassPass {
+        val existing = offscreenPasses.remove(request)
+        if (existing != null) {
+            offscreenPasses[request] = existing
+            return existing
+        }
+        val created = SkikoOffscreenGlassPass(program, chromaticSpread, passScale)
+        if (offscreenPasses.size >= MAX_OFFSCREEN_PASSES) {
+            val eldestKey = offscreenPasses.keys.firstOrNull()
+            if (eldestKey != null) {
+                offscreenPasses.remove(eldestKey)?.close()
+            }
+        }
+        offscreenPasses[request] = created
+        return created
     }
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
@@ -416,9 +430,10 @@ internal class SkikoRuntimeShaderEngine(
             val widthPx = ceil(scope.size.width).toInt()
             val heightPx = ceil(scope.size.height).toInt()
             val offset = request.sourceOffset()
+            val pass = passFor(request)
             val refracted = runCatching {
-                snapshot.latestInternal?.let { latest ->
-                    offscreenPass.render(
+                snapshot.latestForDraw()?.let { latest ->
+                    pass.render(
                         backdrop = latest,
                         widthPx = widthPx,
                         heightPx = heightPx,
@@ -526,14 +541,20 @@ internal class SkikoRuntimeShaderEngine(
     }
 
     private fun uploadDataTexture(slotName: String, tex: GpuDataTexture): Shader {
-        val existing = dataTextureCache[slotName]
-        val entry = if (existing != null && existing.width == tex.textureWidth && existing.height == tex.textureHeight) {
+        val entries = dataTextureCache.getOrPut(slotName) { ArrayList(2) }
+        val existing = entries.firstOrNull {
+            it.source === tex && it.width == tex.textureWidth && it.height == tex.textureHeight
+        }
+        val entry = if (existing != null) {
             existing
         } else {
+            if (entries.size >= MAX_DATA_TEXTURES_PER_SLOT) {
+                entries.removeAt(0).shader?.close()
+            }
             val info = ImageInfo(tex.textureWidth, tex.textureHeight, ColorType.RGBA_8888, ColorAlphaType.OPAQUE)
             val bmp = Bitmap().apply { allocPixels(info) }
-            SkikoCachedDataTexture(tex.textureWidth, tex.textureHeight, info, bmp).also {
-                dataTextureCache[slotName] = it
+            SkikoCachedDataTexture(tex, tex.textureWidth, tex.textureHeight, info, bmp).also {
+                entries.add(it)
             }
         }
         val stamp = tex.frameStamp
@@ -544,6 +565,11 @@ internal class SkikoRuntimeShaderEngine(
             entry.lastStamp = stamp
         }
         return entry.shader!!
+    }
+
+    private companion object {
+        private const val MAX_OFFSCREEN_PASSES = 24
+        private const val MAX_DATA_TEXTURES_PER_SLOT = 8
     }
 
     /**

@@ -66,6 +66,32 @@ class GlassRequestParityAndCropTest {
         )
         assertSame(topLeft, cachedTopLeft, "steady offset must hit offscreen cache")
 
+        val darkenedTopLeft = assertNotNull(
+            pass.render(
+                backdrop = fullSnapshot,
+                widthPx = 48,
+                heightPx = 48,
+                tint = Color.Transparent,
+                darkenAmount = 0.55f,
+                offsetX = 4f,
+                offsetY = 4f,
+            ),
+        )
+        assertNotSame(topLeft, darkenedTopLeft, "changed darkenAmount must invalidate offscreen cache")
+
+        val tintedTopLeft = assertNotNull(
+            pass.render(
+                backdrop = fullSnapshot,
+                widthPx = 48,
+                heightPx = 48,
+                tint = Color.White.copy(alpha = 0.25f),
+                darkenAmount = 0.55f,
+                offsetX = 4f,
+                offsetY = 4f,
+            ),
+        )
+        assertNotSame(darkenedTopLeft, tintedTopLeft, "changed tint must invalidate offscreen cache")
+
         val bottomRight = assertNotNull(
             pass.render(
                 backdrop = fullSnapshot,

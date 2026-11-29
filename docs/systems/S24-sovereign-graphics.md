@@ -229,7 +229,8 @@ python3 scripts/verify_docs.py
   to opaque fallback on Tier 3/4. Added `AmbientGlowEffect` (`AmbientGlow.sksl` +
   `AmbientGlowSource.kt`) registered in `GraphicsEffectRegistry`, wired into
   `NowPlayingContentAppleMusic.kt` via `Modifier.streamifyEffect(...)` under
-  `LocalSovereignGraphicsBeta` with `fallbackColor`.
+  `LocalSovereignGraphicsBeta` + `isSovereignBlurAllowed()` (falling back to the
+  vertical `backdropBrush` on Tier 3/4).
 * **GPU data textures & Visualizer lane (Phase 4, ADR-013):** Added
   `Modifier.streamifyGpuVisualizer(...)` (`Modifier.streamifyGpuVisualizer.kt`)
   wiring `FftDataTexture.update` (with zero-allocation resampling for shorter
@@ -237,10 +238,13 @@ python3 scripts/verify_docs.py
   and `Modifier.streamifyEffect` for GPU-evaluated waveform/spectrum/aura styles
   on Tier 1/2, keeping `Modifier.streamifyVisualizer` explicitly documented as
   the CPU `drawSpectrum` lane. `composeApp` exposes `Modifier.sovereignAudioVisualizer`
-  (`SovereignGpuVisualizer.kt`) and gates `SireenBrandingBadge.kt`'s micro-spectrum
-  beacon behind `LocalSovereignGraphicsBeta` + `allowsBlurEffects()` (zero change
-  when off; `rememberGlassBackdrop`, `rememberGlassLuminance`, and S08 CPU DSP
-  remain unchanged).
+  (`SovereignGpuVisualizer.kt`) while `SireenBrandingBadge.kt` keeps its 3-bar
+  translucent `Canvas` micro-spectrum beacon (`Modifier.liquidGlass` outer pill)
+  and `rememberGlassLuminance` / S08 CPU DSP remain unchanged. (`GlassBackdropSnapshot`
+  drives on-demand `withInfiniteAnimationFrameNanos` captures on Skiko when gated on
+  `LocalSovereignGraphicsBeta && LocalLiquidGlassEnabled`, `SkikoOffscreenGlassPass`
+  & `AgslRuntimeShaderEngine` isolate per-surface state/caches, and
+  `SovereignGraphicsRuntime.tierFlow` pushes live tier transitions into Compose.)
 * **Governor wiring, environment signals & hardening (Phase 5, ADR-013):**
   `SovereignGraphicsRuntime` extends `SovereignGraphicsDiagnostics` with
   `thermalStatus`, `fastFrameBudgetMs`, `p95FrameBudgetMs`, and rolling

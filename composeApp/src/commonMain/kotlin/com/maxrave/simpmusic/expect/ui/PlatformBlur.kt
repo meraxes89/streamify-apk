@@ -1,6 +1,8 @@
 package com.maxrave.simpmusic.expect.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -13,6 +15,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
 import com.streamify.graphics.api.SovereignGraphicsRuntime
+import com.streamify.graphics.governor.RenderTier
 
 /**
  * Whether this platform can actually render `Modifier.blur`.
@@ -30,15 +33,15 @@ expect fun isLyricsBlurSupported(): Boolean
 /**
  * Whether blur passes are permitted under the active Sovereign GPU beta tier.
  * When `LocalSovereignGraphicsBeta` is `false`, always returns `true` so existing
- * behavior is unchanged; when `true`, requires `Tier2_Balanced` or higher.
+ * behavior is unchanged; when `true`, observes [SovereignGraphicsRuntime.tierFlow]
+ * and requires `Tier2_Balanced` or higher.
  */
 @Composable
-fun isSovereignBlurAllowed(): Boolean =
-    if (!LocalSovereignGraphicsBeta.current) {
-        true
-    } else {
-        SovereignGraphicsRuntime.allowsBlurEffects()
-    }
+fun isSovereignBlurAllowed(): Boolean {
+    if (!LocalSovereignGraphicsBeta.current) return true
+    val tier by SovereignGraphicsRuntime.tierFlow.collectAsState()
+    return SovereignGraphicsRuntime.allowsBlurFor(tier ?: SovereignGraphicsRuntime.currentTier())
+}
 
 /**
  * Beta-gated wrapper around [Modifier.blur]: byte-identical when `LocalSovereignGraphicsBeta`
@@ -50,7 +53,7 @@ fun Modifier.sovereignBlur(
     radius: Dp,
     edgeTreatment: BlurredEdgeTreatment = BlurredEdgeTreatment.Rectangle,
 ): Modifier =
-    if (!LocalSovereignGraphicsBeta.current || SovereignGraphicsRuntime.allowsBlurEffects()) {
+    if (isSovereignBlurAllowed()) {
         this.blur(radius, edgeTreatment)
     } else {
         this
@@ -69,8 +72,11 @@ fun Modifier.sovereignShadow(
     ambientColor: Color = Color.Unspecified,
     spotColor: Color = Color.Unspecified,
 ): Modifier {
-    if (LocalSovereignGraphicsBeta.current && SovereignGraphicsRuntime.isTier4Safe()) {
-        return if (clip) this.clip(shape) else this
+    if (LocalSovereignGraphicsBeta.current) {
+        val tier by SovereignGraphicsRuntime.tierFlow.collectAsState()
+        if ((tier ?: SovereignGraphicsRuntime.currentTier()) == RenderTier.Tier4_Safe) {
+            return if (clip) this.clip(shape) else this
+        }
     }
     return if (ambientColor != Color.Unspecified || spotColor != Color.Unspecified) {
         this.shadow(

@@ -297,11 +297,13 @@ private fun Modifier.drawSovereignInteractiveGlass(
     maxScrim: Float,
 ): Modifier {
     val isAndroid = getPlatform() == Platform.Android
-    val fallbackLayer = rememberGraphicsLayer()
+    val dedicatedSurfaceLayer = rememberGraphicsLayer()
     val offsetHolder = remember { SovereignOffsetHolder() }
     val backdropState = SovereignBackdropRegistry.get(backdrop)
-    val androidSurfaceLayer = layer ?: fallbackLayer
-    val requestLayer = if (isAndroid) androidSurfaceLayer else (backdropState?.layer ?: layer ?: fallbackLayer)
+    // Android AGSL / RenderEffect engines attach RenderEffect directly to request.backdrop,
+    // so each widget uses its own dedicated surface layer (even when caller also supplies
+    // a shared luminance-sampling `layer`).
+    val requestLayer = if (isAndroid) dedicatedSurfaceLayer else (backdropState?.layer ?: layer ?: dedicatedSurfaceLayer)
     val scrimColor = if (isDark) Color.Black else Color.White
     val snapshot = backdropState?.snapshot
 
@@ -331,51 +333,67 @@ private fun Modifier.drawSovereignInteractiveGlass(
             } else {
                 { offsetHolder.offset }
             },
+            ownsBackdropLayer = isAndroid,
         )
     }
 
+    // Measure position outside our press-scale graphicsLayer and compute via center-invariant
+    // coordinates so external center-pivot scaling (e.g. LiquidGlassTabBar drag stretch) does
+    // not shift the sampled backdrop crop.
+    val positioned = this.onGloballyPositioned { glassCoords ->
+        val state = SovereignBackdropRegistry.get(backdrop) ?: return@onGloballyPositioned
+        val srcCoords = state.sourceCoordinates
+        if (srcCoords != null && srcCoords.isAttached && glassCoords.isAttached) {
+            val halfSize = Offset(glassCoords.size.width / 2f, glassCoords.size.height / 2f)
+            offsetHolder.offset = srcCoords.localPositionOf(glassCoords, halfSize) - halfSize
+        }
+    }
+
     val scaled = if (interaction != null) {
-        this.graphicsLayer {
+        positioned.graphicsLayer {
             val scale = lerp(1f, pressedScale, interaction.pressProgress)
             scaleX = scale
             scaleY = scale
         }
     } else {
-        this
+        positioned
     }
 
-    val positioned = scaled.onGloballyPositioned { glassCoords ->
-        val state = SovereignBackdropRegistry.get(backdrop) ?: return@onGloballyPositioned
-        val srcCoords = state.sourceCoordinates
-        if (srcCoords != null && srcCoords.isAttached && glassCoords.isAttached) {
-            offsetHolder.offset = srcCoords.localPositionOf(glassCoords, Offset.Zero)
-        }
-    }
-
-    val layerToRecord = if (isAndroid) androidSurfaceLayer else layer
-    val prepared = if (layerToRecord != null) {
-        positioned.drawBehind {
+    val prepared = if (isAndroid || layer != null) {
+        scaled.drawBehind {
             val state = SovereignBackdropRegistry.get(backdrop)
             if (state != null &&
                 !state.isRecording &&
                 state.layer.size.width > 0 &&
-                state.layer.size.height > 0 &&
-                layerToRecord !== state.layer
+                state.layer.size.height > 0
             ) {
                 val offset = offsetHolder.offset
-                layerToRecord.record {
-                    if (offset == Offset.Zero) {
-                        drawLayer(state.layer)
-                    } else {
-                        translate(-offset.x, -offset.y) {
+                if (layer != null && layer !== state.layer && layer !== dedicatedSurfaceLayer) {
+                    layer.record {
+                        if (offset == Offset.Zero) {
                             drawLayer(state.layer)
+                        } else {
+                            translate(-offset.x, -offset.y) {
+                                drawLayer(state.layer)
+                            }
+                        }
+                    }
+                }
+                if (isAndroid) {
+                    dedicatedSurfaceLayer.record {
+                        if (offset == Offset.Zero) {
+                            drawLayer(state.layer)
+                        } else {
+                            translate(-offset.x, -offset.y) {
+                                drawLayer(state.layer)
+                            }
                         }
                     }
                 }
             }
         }
     } else {
-        positioned
+        scaled
     }
 
     return prepared

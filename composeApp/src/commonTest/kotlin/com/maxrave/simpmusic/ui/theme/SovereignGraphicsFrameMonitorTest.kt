@@ -15,17 +15,17 @@ class SovereignGraphicsFrameMonitorTest {
     fun recordMeasuredDrawDurationNanosFiltersOutliersAndForwardsValidSamples() {
         val recorded = mutableListOf<Double>()
 
-        // Non-positive, sub-threshold, and stall/resume gaps (> 150ms) are ignored.
+        // Non-positive and stall/resume gaps (> 150ms) are ignored.
         assertFalse(recordMeasuredDrawDurationNanos(0L, recorded::add))
         assertFalse(recordMeasuredDrawDurationNanos(-500_000L, recorded::add))
-        assertFalse(recordMeasuredDrawDurationNanos(10_000L, recorded::add)) // 0.01ms < 0.05ms
         assertFalse(recordMeasuredDrawDurationNanos(250_000_000L, recorded::add)) // 250ms > 150ms
         assertTrue(recorded.isEmpty())
 
-        // Valid rendered draw durations reach the runtime sink in milliseconds.
+        // Fast cached frames and valid rendered draw durations reach the runtime sink in ms.
+        assertTrue(recordMeasuredDrawDurationNanos(10_000L, recorded::add)) // 0.01ms
         assertTrue(recordMeasuredDrawDurationNanos(3_500_000L, recorded::add)) // 3.5ms
         assertTrue(recordMeasuredDrawDurationNanos(18_250_000L, recorded::add)) // 18.25ms
-        assertEquals(listOf(3.5, 18.25), recorded)
+        assertEquals(listOf(0.01, 3.5, 18.25), recorded)
     }
 
     @Test

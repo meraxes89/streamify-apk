@@ -32,7 +32,6 @@ fun Modifier.sovereignFrameTiming(enabled: Boolean): Modifier {
     }
 }
 
-private const val MIN_SAMPLE_DRAW_MS = 0.05
 private const val MAX_SAMPLE_DRAW_MS = 150.0
 
 internal fun recordMeasuredDrawDurationNanos(
@@ -41,7 +40,7 @@ internal fun recordMeasuredDrawDurationNanos(
 ): Boolean {
     if (durationNanos <= 0L) return false
     val ms = durationNanos / 1_000_000.0
-    if (!ms.isFinite() || ms < MIN_SAMPLE_DRAW_MS || ms > MAX_SAMPLE_DRAW_MS) {
+    if (!ms.isFinite() || ms <= 0.0 || ms > MAX_SAMPLE_DRAW_MS) {
         return false
     }
     sink(ms)

@@ -242,11 +242,19 @@ private class AgslCachedEffect(
 
 @RequiresApi(33)
 private class AgslCachedDataTexture(
+    val source: GpuDataTexture,
     val width: Int,
     val height: Int,
     val bitmap: android.graphics.Bitmap,
     val shader: android.graphics.BitmapShader,
     var lastStamp: Long = -1L,
+)
+
+@RequiresApi(33)
+private class AgslGlassSurfaceEntry(
+    val shader: android.graphics.RuntimeShader,
+    var blurRadiusPx: Float = -1f,
+    var renderEffect: RenderEffect? = null,
 )
 
 @RequiresApi(33)
@@ -257,36 +265,53 @@ private class AgslRuntimeShaderEngine(
 
     /** Lazy cache of compiled custom [GraphicsEffectRegistry] shaders; `null` marks compile failure. */
     private val effectShaderCache = HashMap<String, AgslCachedEffect?>()
-    private val dataTextureCache = HashMap<String, AgslCachedDataTexture>()
+    private val dataTextureCache = HashMap<String, MutableList<AgslCachedDataTexture>>()
+    private val glassSurfaceCache = LinkedHashMap<GlassRenderRequest, AgslGlassSurfaceEntry>()
     private val effectPath = Path()
+    private val agslTranspiledSource: String = AgslDialect.transpile(LiquidGlassSource.SKSL)
 
-    /** Throws on an AGSL-incompatible source — deliberate; the provider degrades the lane. */
-    private val runtimeShader: android.graphics.RuntimeShader =
-        android.graphics.RuntimeShader(AgslDialect.transpile(LiquidGlassSource.SKSL))
+    init {
+        // Validate AGSL compilation eagerly on construction so buildEngines() still
+        // degrades broken OEM compilers to AcrylicScrimGlassEngine upfront.
+        android.graphics.RuntimeShader(agslTranspiledSource)
+    }
 
-    private val renderEffect: RenderEffect =
-        android.graphics.RenderEffect.createRuntimeShaderEffect(runtimeShader, "backdrop")
-            .asComposeRenderEffect()
+    private fun surfaceFor(request: GlassRenderRequest): AgslGlassSurfaceEntry {
+        val existing = glassSurfaceCache.remove(request)
+        if (existing != null) {
+            glassSurfaceCache[request] = existing
+            return existing
+        }
+        if (glassSurfaceCache.size >= MAX_GLASS_SURFACES) {
+            val eldestKey = glassSurfaceCache.keys.firstOrNull()
+            if (eldestKey != null) glassSurfaceCache.remove(eldestKey)
+        }
+        return AgslGlassSurfaceEntry(android.graphics.RuntimeShader(agslTranspiledSource)).also {
+            glassSurfaceCache[request] = it
+        }
+    }
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
+        val entry = surfaceFor(request)
+        val surfaceShader = entry.shader
         // The effect applies in the backdrop layer's own coordinate space —
         // resolution follows the layer size, not the glass clip size.
         // GraphicsLayer.size is an IntSize; the shader takes float pixels.
         val layerSize = request.backdrop.size
-        runtimeShader.setFloatUniform(
+        surfaceShader.setFloatUniform(
             "resolution",
             layerSize.width.toFloat(),
             layerSize.height.toFloat(),
         )
-        runtimeShader.setFloatUniform("lensRadius", PrimitiveTokens.lensCurvatureStandard)
-        runtimeShader.setFloatUniform("refractionIndex", PrimitiveTokens.refractionIndexDefault)
-        runtimeShader.setFloatUniform("chromaticSpread", chromaticSpread)
+        surfaceShader.setFloatUniform("lensRadius", PrimitiveTokens.lensCurvatureStandard)
+        surfaceShader.setFloatUniform("refractionIndex", PrimitiveTokens.refractionIndexDefault)
+        surfaceShader.setFloatUniform("chromaticSpread", chromaticSpread)
         // Kyant optical parity (S24): vibrancy, the adaptive "đục đen" scrim
         // and the directional 45° rim strength. The darkening ramp is
         // evaluated here on the CPU (AdaptiveLuminanceScrim) and bound as a
         // uniform so the shader folds it into the composite on the GPU.
-        runtimeShader.setFloatUniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-        runtimeShader.setFloatUniform(
+        surfaceShader.setFloatUniform("vibrancy", PrimitiveTokens.vibrancySaturation)
+        surfaceShader.setFloatUniform(
             "darkenAmount",
             AdaptiveLuminanceScrim.alphaFor(
                 luminance = request.luminance(),
@@ -294,16 +319,35 @@ private class AgslRuntimeShaderEngine(
                 maxScrim = request.maxScrim,
             ),
         )
-        runtimeShader.setFloatUniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
+        surfaceShader.setFloatUniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
         val tint = if (request.tint == Color.Unspecified) {
             SemanticTokens.surfaceGlassMuted
         } else {
             request.tint
         }
-        runtimeShader.setFloatUniform("tintColor", tint.red, tint.green, tint.blue, tint.alpha)
+        surfaceShader.setFloatUniform("tintColor", tint.red, tint.green, tint.blue, tint.alpha)
+
+        val blurRadiusPx = with(scope) {
+            (PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale).coerceAtLeast(0f)
+        }
+        if (entry.renderEffect == null || entry.blurRadiusPx != blurRadiusPx) {
+            entry.blurRadiusPx = blurRadiusPx
+            val agslEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(surfaceShader, "backdrop")
+            val combined = if (blurRadiusPx > 0f) {
+                val blurEffect = android.graphics.RenderEffect.createBlurEffect(
+                    blurRadiusPx,
+                    blurRadiusPx,
+                    android.graphics.Shader.TileMode.CLAMP,
+                )
+                android.graphics.RenderEffect.createChainEffect(agslEffect, blurEffect)
+            } else {
+                agslEffect
+            }
+            entry.renderEffect = combined.asComposeRenderEffect()
+        }
 
         val previousEffect = request.backdrop.renderEffect
-        request.backdrop.renderEffect = renderEffect
+        request.backdrop.renderEffect = entry.renderEffect
         try {
             // tintFill = false: the tint is already mixed inside the shader
             // (mix(half4(c, a), tintColor, tintColor.a)) — drawing it again
@@ -311,7 +355,12 @@ private class AgslRuntimeShaderEngine(
             // darkenAmount uniform already folds the "đục đen" ramp in.
             drawGlassComposite(scope, request, tintFill = false, adaptiveScrim = false)
         } finally {
-            request.backdrop.renderEffect = previousEffect
+            // Dedicated widget-owned layers keep renderEffect attached through HWUI
+            // RenderThread sync; clearing to null immediately wipes the effect before
+            // RenderThread executes DrawRenderNodeOp.
+            if (!request.ownsBackdropLayer) {
+                request.backdrop.renderEffect = previousEffect
+            }
         }
     }
 
@@ -381,10 +430,16 @@ private class AgslRuntimeShaderEngine(
     }
 
     private fun uploadDataTexture(slotName: String, tex: GpuDataTexture): android.graphics.BitmapShader {
-        val existing = dataTextureCache[slotName]
-        val entry = if (existing != null && existing.width == tex.textureWidth && existing.height == tex.textureHeight) {
+        val entries = dataTextureCache.getOrPut(slotName) { ArrayList(2) }
+        val existing = entries.firstOrNull {
+            it.source === tex && it.width == tex.textureWidth && it.height == tex.textureHeight
+        }
+        val entry = if (existing != null) {
             existing
         } else {
+            if (entries.size >= MAX_DATA_TEXTURES_PER_SLOT) {
+                entries.removeAt(0)
+            }
             val bmp = android.graphics.Bitmap.createBitmap(
                 tex.textureWidth,
                 tex.textureHeight,
@@ -395,8 +450,8 @@ private class AgslRuntimeShaderEngine(
                 android.graphics.Shader.TileMode.CLAMP,
                 android.graphics.Shader.TileMode.CLAMP,
             )
-            AgslCachedDataTexture(tex.textureWidth, tex.textureHeight, bmp, bs).also {
-                dataTextureCache[slotName] = it
+            AgslCachedDataTexture(tex, tex.textureWidth, tex.textureHeight, bmp, bs).also {
+                entries.add(it)
             }
         }
         val stamp = tex.frameStamp
@@ -405,6 +460,11 @@ private class AgslRuntimeShaderEngine(
             entry.lastStamp = stamp
         }
         return entry.shader
+    }
+
+    private companion object {
+        private const val MAX_GLASS_SURFACES = 24
+        private const val MAX_DATA_TEXTURES_PER_SLOT = 8
     }
 }
 
@@ -421,24 +481,31 @@ private class AgslRuntimeShaderEngine(
 @RequiresApi(31)
 private class RenderEffectBlurEngine : SovereignGraphicsEngine {
 
-    private var cachedRadiusPx = -1f
-    private var cachedEffect: RenderEffect? = null
+    private val cachedEffectsByRadiusBits = LinkedHashMap<Int, RenderEffect>()
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
         val radiusPx = with(scope) { PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale.coerceAtLeast(0f) }
         if (radiusPx <= 0f) {
+            if (request.ownsBackdropLayer && request.backdrop.renderEffect != null) {
+                request.backdrop.renderEffect = null
+            }
             drawGlassComposite(scope, request, tintFill = true, adaptiveScrim = true)
             return
         }
-        if (cachedRadiusPx != radiusPx || cachedEffect == null) {
-            cachedRadiusPx = radiusPx
-            cachedEffect = android.graphics.RenderEffect
+        val key = radiusPx.toRawBits()
+        val effect = cachedEffectsByRadiusBits.remove(key) ?: run {
+            if (cachedEffectsByRadiusBits.size >= MAX_BLUR_EFFECTS) {
+                val eldest = cachedEffectsByRadiusBits.keys.firstOrNull()
+                if (eldest != null) cachedEffectsByRadiusBits.remove(eldest)
+            }
+            android.graphics.RenderEffect
                 .createBlurEffect(radiusPx, radiusPx, android.graphics.Shader.TileMode.CLAMP)
                 .asComposeRenderEffect()
         }
+        cachedEffectsByRadiusBits[key] = effect
 
         val previousEffect = request.backdrop.renderEffect
-        request.backdrop.renderEffect = cachedEffect
+        request.backdrop.renderEffect = effect
         try {
             // tintFill = true: the blur lane cannot mix the tint inside a
             // fixed-function effect, and the adaptive scrim is drawn here as
@@ -446,8 +513,14 @@ private class RenderEffectBlurEngine : SovereignGraphicsEngine {
             // runtime shader runs on this lane.
             drawGlassComposite(scope, request, tintFill = true, adaptiveScrim = true)
         } finally {
-            request.backdrop.renderEffect = previousEffect
+            if (!request.ownsBackdropLayer) {
+                request.backdrop.renderEffect = previousEffect
+            }
         }
+    }
+
+    private companion object {
+        private const val MAX_BLUR_EFFECTS = 16
     }
 }
 
