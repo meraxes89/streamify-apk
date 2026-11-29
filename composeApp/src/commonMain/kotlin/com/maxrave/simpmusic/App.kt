@@ -1417,12 +1417,14 @@ fun App(
             enter = fadeIn(animationSpec = tween(280)),
             exit = fadeOut(animationSpec = tween(280)),
         ) {
-            TasteCalibrationScreen(
-                isEditMode = false,
-                onCompleted = {
-                    // Completion updates DataStoreBrainConfigSource.hasCompletedCalibration reactively.
-                },
-            )
+            ForceDarkContent {
+                TasteCalibrationScreen(
+                    isEditMode = false,
+                    onCompleted = {
+                        // Completion updates DataStoreBrainConfigSource.hasCompletedCalibration reactively.
+                    },
+                )
+            }
         }
 
         AnimatedVisibility(

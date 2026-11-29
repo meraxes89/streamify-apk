@@ -2,16 +2,11 @@ package com.maxrave.simpmusic.ui.screen.home.calibration
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +24,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -38,22 +35,26 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -61,73 +62,111 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.toUpperCase
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import com.kmpalette.palette.graphics.Palette
+import com.kmpalette.rememberPaletteState
+import com.kyant.backdrop.highlight.Highlight
+import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
+import com.maxrave.simpmusic.expect.ui.toImageBitmap
+import com.maxrave.simpmusic.extension.rememberPaletteColor
+import com.maxrave.simpmusic.getPlatform
+import com.maxrave.simpmusic.ui.component.AmbientThemeGlow
+import com.maxrave.simpmusic.ui.component.LiquidGlassIconButton
+import com.maxrave.simpmusic.ui.component.liquidGlass
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.Check
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Search
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.theme.desktopPanelDark
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.CalibrationArtistOption
 import com.maxrave.simpmusic.viewModel.CalibrationGenreOption
 import com.maxrave.simpmusic.viewModel.CalibrationStep
 import kotlin.math.abs
 
+/** Matches [AmbientThemeGlow]'s exact page background so glow and glass backdrop never seam. */
 @Composable
-fun PrismaticCalibrationBackdrop(
+internal fun calibrationPageBackground(): Color {
+    val backgroundColor = MaterialTheme.colorScheme.background
+    val isLight = backgroundColor.luminance() > 0.5f
+    return if (getPlatform() == Platform.Desktop) {
+        if (isLight) MaterialTheme.colorScheme.surfaceContainer else desktopPanelDark
+    } else {
+        backgroundColor
+    }
+}
+
+/**
+ * Static theme-derived ambient glow modeled on Analytics / Mix for you: replaces the infinite
+ * animated gradient with a calm top wash tinted by the most recently picked artist's artwork
+ * (falling back cleanly to [MaterialTheme.colorScheme.primary]).
+ */
+@Composable
+fun ReactiveCalibrationBackdrop(
+    latestArtworkUrl: String?,
     modifier: Modifier = Modifier,
 ) {
-    val theme = LocalCalibrationTheme.current
-    val transition = rememberInfiniteTransition(label = "calibration_backdrop")
-    val drift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "calibration_drift",
-    )
+    val paletteState = rememberPaletteState()
+    var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var paletteUrl by remember { mutableStateOf<String?>(null) }
 
-    Box(modifier = modifier.background(theme.backdropBase)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        theme.haloPrimary.copy(alpha = 0.16f + 0.04f * drift),
-                        Color.Transparent,
-                    ),
-                    center = Offset(size.width * (0.22f + 0.08f * drift), size.height * 0.16f),
-                    radius = size.maxDimension * 0.55f,
-                ),
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        theme.haloSecondary.copy(alpha = 0.11f + 0.03f * (1f - drift)),
-                        Color.Transparent,
-                    ),
-                    center = Offset(size.width * (0.82f - 0.06f * drift), size.height * 0.34f),
-                    radius = size.maxDimension * 0.48f,
-                ),
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        theme.haloTertiary.copy(alpha = 0.08f),
-                        Color.Transparent,
-                    ),
-                    center = Offset(size.width * 0.50f, size.height * 0.88f),
-                    radius = size.maxDimension * 0.50f,
-                ),
+    // Keyed on bitmap alone (same pattern as AnalyticsScreen) so mid-load URL churn never cancels generation.
+    LaunchedEffect(bitmap) {
+        val bm = bitmap ?: return@LaunchedEffect
+        val url = latestArtworkUrl ?: return@LaunchedEffect
+        if (paletteUrl != url) {
+            paletteState.generate(bm)
+            paletteUrl = url
+        }
+    }
+
+    val primary = MaterialTheme.colorScheme.primary
+    val artworkTint = rememberPaletteColor(
+        palette = paletteState.palette,
+        isDark = true,
+        fallback = primary,
+        pick = { p -> p.extractGlowAccent(primary) },
+    )
+    val tint = if (latestArtworkUrl.isNullOrBlank()) primary else artworkTint
+
+    Box(modifier = modifier.background(calibrationPageBackground())) {
+        AmbientThemeGlow(tint = tint, modifier = Modifier.fillMaxWidth())
+
+        if (!latestArtworkUrl.isNullOrBlank()) {
+            // Reads the cached 64x64 artist avatar without reserving visual space in the header.
+            AsyncImage(
+                model = ImageRequest.Builder(LocalPlatformContext.current)
+                    .data(latestArtworkUrl)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .diskCacheKey(latestArtworkUrl)
+                    .size(64)
+                    .build(),
+                contentDescription = null,
+                onSuccess = { bitmap = it.result.image.toImageBitmap() },
+                modifier = Modifier.size(1.dp).alpha(0f),
             )
         }
     }
+}
+
+private fun Palette.extractGlowAccent(fallback: Color): Color {
+    val rgb =
+        getVibrantColor(0).takeIf { it != 0 }
+            ?: getDominantColor(0).takeIf { it != 0 }
+            ?: getMutedColor(0).takeIf { it != 0 }
+            ?: return fallback
+    return Color(rgb)
 }
 
 @Composable
@@ -136,10 +175,11 @@ fun CalibrationTopHeader(
     selectedCount: Int,
     targetMinCount: Int,
     isEditMode: Boolean,
+    backdrop: PlatformBackdrop,
     onDismiss: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val theme = LocalCalibrationTheme.current
+    val colorScheme = MaterialTheme.colorScheme
     val stepIndex = if (step == CalibrationStep.ARTISTS) 1 else 2
     val progressTarget = when (step) {
         CalibrationStep.ARTISTS -> (selectedCount.toFloat() / targetMinCount.coerceAtLeast(1)).coerceIn(0f, 1f) * 0.5f
@@ -147,7 +187,7 @@ fun CalibrationTopHeader(
     }
     val animatedProgress by animateFloatAsState(
         targetValue = progressTarget.coerceIn(0.08f, 1f),
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = CalibrationTokens.PROGRESS_ANIM_MS, easing = FastOutSlowInEasing),
         label = "calibration_progress",
     )
 
@@ -159,33 +199,26 @@ fun CalibrationTopHeader(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isEditMode && onDismiss != null) {
-                    IconButton(
+                    LiquidGlassIconButton(
+                        backdrop = backdrop,
+                        imageVector = SimpIcons.ArrowBackIosNew,
+                        tint = colorScheme.onSurface,
+                        highlight = Highlight(width = CalibrationTokens.GlassRimWidth),
+                        modifier = Modifier.size(CalibrationTokens.MinTouchTarget),
                         onClick = onDismiss,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.ArrowBackIosNew,
-                            contentDescription = "Back",
-                            tint = theme.textPrimary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = theme.tileSurface,
-                    border = BorderStroke(1.dp, theme.tileBorder),
+                    color = colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, colorScheme.outlineVariant),
                 ) {
                     Text(
-                        text = "STEP $stepIndex OF 2",
-                        style = typo().bodySmall.copy(
-                            fontSize = 11.sp,
-                            letterSpacing = 1.1.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = theme.tileSelectedRing,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        text = "Step $stepIndex of 2".toUpperCase(Locale.current),
+                        style = typo().labelSmall,
+                        color = colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
@@ -196,8 +229,8 @@ fun CalibrationTopHeader(
                 } else {
                     "$selectedCount / $targetMinCount minimum"
                 },
-                style = typo().bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                color = if (selectedCount >= targetMinCount) theme.tileSelectedRing else theme.textSecondary,
+                style = typo().labelSmall,
+                color = if (selectedCount >= targetMinCount) colorScheme.primary else colorScheme.onSurfaceVariant,
             )
         }
 
@@ -208,7 +241,7 @@ fun CalibrationTopHeader(
                 .fillMaxWidth()
                 .height(4.dp)
                 .clip(RoundedCornerShape(50))
-                .background(theme.progressTrack),
+                .background(colorScheme.surfaceContainerHighest),
         ) {
             Box(
                 modifier = Modifier
@@ -217,7 +250,7 @@ fun CalibrationTopHeader(
                     .clip(RoundedCornerShape(50))
                     .background(
                         Brush.horizontalGradient(
-                            listOf(theme.haloPrimary, theme.haloSecondary),
+                            listOf(colorScheme.primary, colorScheme.tertiary),
                         ),
                     ),
             )
@@ -231,12 +264,8 @@ fun CalibrationTopHeader(
             } else {
                 "Pick your core sounds"
             },
-            style = typo().titleLarge.copy(
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.3).sp,
-            ),
-            color = theme.textPrimary,
+            style = typo().titleLarge,
+            color = colorScheme.onBackground,
         )
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -247,8 +276,8 @@ fun CalibrationTopHeader(
             } else {
                 "Select $targetMinCount or more genres to calibrate your daily Quick Picks."
             },
-            style = typo().bodyMedium.copy(fontSize = 14.sp),
-            color = theme.textSecondary,
+            style = typo().bodyMedium,
+            color = colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -260,11 +289,11 @@ fun CalibrationSearchField(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val theme = LocalCalibrationTheme.current
+    val colorScheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = theme.searchFieldBg,
-        border = BorderStroke(1.dp, theme.searchFieldBorder),
+        shape = RoundedCornerShape(CalibrationTokens.SearchRadius),
+        color = colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
             .height(50.dp),
@@ -273,12 +302,12 @@ fun CalibrationSearchField(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 16.dp),
         ) {
             Icon(
                 imageVector = SimpIcons.Search,
                 contentDescription = null,
-                tint = theme.textMuted,
+                tint = colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -290,33 +319,33 @@ fun CalibrationSearchField(
                     Text(
                         text = "Search any artist...",
                         style = typo().bodyMedium,
-                        color = theme.textMuted,
+                        color = colorScheme.onSurfaceVariant,
                     )
                 }
                 BasicTextField(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
-                    textStyle = typo().bodyMedium.copy(color = theme.textPrimary),
-                    cursorBrush = SolidColor(theme.tileSelectedRing),
+                    textStyle = typo().bodyMedium.copy(color = colorScheme.onSurface),
+                    cursorBrush = SolidColor(colorScheme.primary),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             if (isSearching) {
                 CircularProgressIndicator(
                     strokeWidth = 2.dp,
-                    color = theme.tileSelectedRing,
+                    color = colorScheme.primary,
                     modifier = Modifier.size(18.dp),
                 )
             } else if (query.isNotEmpty()) {
                 IconButton(
                     onClick = { onQueryChange("") },
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(32.dp),
                 ) {
                     Icon(
                         imageVector = SimpIcons.Close,
                         contentDescription = "Clear search",
-                        tint = theme.textSecondary,
+                        tint = colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -331,8 +360,8 @@ fun SelectedArtistChipsRow(
     onRemove: (CalibrationArtistOption) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val theme = LocalCalibrationTheme.current
     if (selectedArtists.isEmpty()) return
+    val colorScheme = MaterialTheme.colorScheme
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(vertical = 2.dp),
@@ -341,8 +370,8 @@ fun SelectedArtistChipsRow(
         items(selectedArtists, key = { it.artistId.value }) { artist ->
             Surface(
                 shape = RoundedCornerShape(50),
-                color = theme.tileSelectedGlow,
-                border = BorderStroke(1.dp, theme.tileSelectedRing.copy(alpha = 0.65f)),
+                color = colorScheme.primaryContainer,
+                border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.6f)),
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .clickable { onRemove(artist) },
@@ -353,8 +382,8 @@ fun SelectedArtistChipsRow(
                 ) {
                     Text(
                         text = artist.name,
-                        style = typo().bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                        color = theme.textPrimary,
+                        style = typo().labelSmall,
+                        color = colorScheme.onPrimaryContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -362,7 +391,7 @@ fun SelectedArtistChipsRow(
                     Icon(
                         imageVector = SimpIcons.Close,
                         contentDescription = "Remove ${artist.name}",
-                        tint = theme.textSecondary,
+                        tint = colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(14.dp),
                     )
                 }
@@ -375,29 +404,40 @@ fun SelectedArtistChipsRow(
 fun ArtistCircleTile(
     artist: CalibrationArtistOption,
     isSelected: Boolean,
-    circleSize: Dp,
+    circleMaxSize: Dp,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val theme = LocalCalibrationTheme.current
+    val colorScheme = MaterialTheme.colorScheme
+    val pageBackground = calibrationPageBackground()
     val scale by animateFloatAsState(
-        targetValue = if (isSelected) theme.selectionScaleSelected else 1.0f,
+        targetValue = if (isSelected) CalibrationTokens.SELECTION_SCALE_SELECTED else 1.0f,
         animationSpec = spring(
-            dampingRatio = 0.72f,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow,
         ),
         label = "artist_tile_scale",
     )
     val ringColor by animateColorAsState(
-        targetValue = if (isSelected) theme.tileSelectedRing else theme.tileBorder,
-        animationSpec = tween(durationMillis = 180),
+        targetValue = if (isSelected) colorScheme.primary else colorScheme.outlineVariant,
+        animationSpec = tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS),
         label = "artist_ring_color",
     )
+
+    val containerColors = listOf(
+        colorScheme.primaryContainer to colorScheme.onPrimaryContainer,
+        colorScheme.secondaryContainer to colorScheme.onSecondaryContainer,
+        colorScheme.tertiaryContainer to colorScheme.onTertiaryContainer,
+        colorScheme.surfaceContainerHighest to colorScheme.onSurface,
+    )
+    val (fallbackBg, fallbackFg) = remember(artist.artistId.value, colorScheme) {
+        containerColors[abs(artist.artistId.value.hashCode()) % containerColors.size]
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(CalibrationTokens.GenreTileRadius))
             .semantics {
                 role = Role.Checkbox
                 selected = isSelected
@@ -409,13 +449,12 @@ fun ArtistCircleTile(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(circleSize)
+                .fillMaxWidth()
+                .widthIn(max = circleMaxSize)
+                .aspectRatio(1f)
                 .scale(scale),
         ) {
             var imageFailed by remember(artist.thumbnailUrl) { mutableStateOf(false) }
-            val fallbackColor = remember(artist.artistId.value) {
-                CalibrationMonogramPalette[abs(artist.artistId.value.hashCode()) % CalibrationMonogramPalette.size]
-            }
             val initials = remember(artist.name) {
                 artist.name
                     .trim()
@@ -431,9 +470,9 @@ fun ArtistCircleTile(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape)
-                    .background(fallbackColor.copy(alpha = 0.28f))
+                    .background(fallbackBg)
                     .border(
-                        width = if (isSelected) 2.5.dp else 1.dp,
+                        width = if (isSelected) CalibrationTokens.SelectionRingWidth else 1.dp,
                         color = ringColor,
                         shape = CircleShape,
                     ),
@@ -449,11 +488,8 @@ fun ArtistCircleTile(
                 } else {
                     Text(
                         text = initials,
-                        style = typo().titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                        ),
-                        color = theme.textPrimary,
+                        style = typo().titleMedium,
+                        color = fallbackFg,
                     )
                 }
             }
@@ -465,13 +501,13 @@ fun ArtistCircleTile(
                         .align(Alignment.BottomEnd)
                         .size(26.dp)
                         .clip(CircleShape)
-                        .background(theme.badgeBg)
-                        .border(2.dp, theme.backdropBase, CircleShape),
+                        .background(colorScheme.primary)
+                        .border(2.dp, pageBackground, CircleShape),
                 ) {
                     Icon(
                         imageVector = SimpIcons.Check,
                         contentDescription = null,
-                        tint = theme.badgeIcon,
+                        tint = colorScheme.onPrimary,
                         modifier = Modifier.size(15.dp),
                     )
                 }
@@ -482,10 +518,10 @@ fun ArtistCircleTile(
 
         Text(
             text = artist.name,
-            style = typo().bodySmall.copy(
+            style = typo().titleSmall.copy(
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
             ),
-            color = if (isSelected) theme.textPrimary else theme.textSecondary,
+            color = if (isSelected) colorScheme.onBackground else colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -495,8 +531,8 @@ fun ArtistCircleTile(
         if (subLabel != null) {
             Text(
                 text = subLabel,
-                style = typo().bodySmall.copy(fontSize = 10.sp),
-                color = theme.tileSelectedRing.copy(alpha = 0.85f),
+                style = typo().bodySmall,
+                color = colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -512,28 +548,33 @@ fun GenrePillChip(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val theme = LocalCalibrationTheme.current
+    val colorScheme = MaterialTheme.colorScheme
     val bgColor by animateColorAsState(
-        targetValue = if (isSelected) theme.pillSelectedBg else theme.pillDefaultBg,
-        animationSpec = tween(durationMillis = 180),
+        targetValue = when {
+            isSelected -> colorScheme.primaryContainer
+            genre.isSuggested -> colorScheme.secondaryContainer.copy(alpha = 0.55f)
+            else -> colorScheme.surfaceContainerHigh
+        },
+        animationSpec = tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS),
         label = "genre_bg",
     )
     val borderColor by animateColorAsState(
         targetValue = when {
-            isSelected -> theme.pillSelectedBorder
-            genre.isSuggested -> theme.pillSuggestedBorder
-            else -> theme.pillDefaultBorder
+            isSelected -> colorScheme.primary
+            genre.isSuggested -> colorScheme.secondary
+            else -> colorScheme.outlineVariant
         },
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS),
         label = "genre_border",
     )
+    val labelColor = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface
 
     Surface(
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(CalibrationTokens.GenreTileRadius),
         color = bgColor,
-        border = BorderStroke(if (isSelected || genre.isSuggested) 1.25.dp else 1.dp, borderColor),
+        border = BorderStroke(if (isSelected || genre.isSuggested) 1.5.dp else 1.dp, borderColor),
         modifier = modifier
-            .clip(RoundedCornerShape(50))
+            .clip(RoundedCornerShape(CalibrationTokens.GenreTileRadius))
             .semantics {
                 role = Role.Checkbox
                 selected = isSelected
@@ -543,14 +584,14 @@ fun GenrePillChip(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             if (isSelected) {
                 Icon(
                     imageVector = SimpIcons.Check,
                     contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(15.dp),
+                    tint = labelColor,
+                    modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             } else if (genre.isSuggested) {
@@ -558,7 +599,7 @@ fun GenrePillChip(
                     modifier = Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(theme.haloSecondary),
+                        .background(colorScheme.secondary),
                 )
                 Spacer(modifier = Modifier.width(7.dp))
             }
@@ -568,7 +609,7 @@ fun GenrePillChip(
                 style = typo().bodyMedium.copy(
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
-                color = if (isSelected) Color.White else theme.textPrimary,
+                color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -586,17 +627,26 @@ fun CalibrationFloatingFooter(
     canContinue: Boolean,
     canFinish: Boolean,
     isSaving: Boolean,
+    backdrop: PlatformBackdrop,
     onBackStep: () -> Unit,
     onContinue: () -> Unit,
     onFinish: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val theme = LocalCalibrationTheme.current
+    val colorScheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     Surface(
-        color = theme.footerBg,
-        border = BorderStroke(1.dp, theme.footerBorder),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        modifier = modifier.fillMaxWidth(),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
+        shape = shape,
+        modifier = modifier
+            .fillMaxWidth()
+            .liquidGlass(
+                backdrop = backdrop,
+                shape = shape,
+                interactive = false,
+                highlight = Highlight(width = CalibrationTokens.GlassRimWidth),
+            ),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -611,13 +661,13 @@ fun CalibrationFloatingFooter(
                     onClick = onBackStep,
                     enabled = !isSaving,
                     shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, theme.tileBorder),
+                    border = BorderStroke(1.dp, colorScheme.outlineVariant),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
                 ) {
                     Text(
                         text = "Back",
-                        style = typo().titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                        color = theme.textPrimary,
+                        style = typo().titleSmall,
+                        color = colorScheme.onSurface,
                     )
                 }
             } else {
@@ -629,13 +679,13 @@ fun CalibrationFloatingFooter(
                         } else {
                             "$selectedArtistCount artists selected"
                         },
-                        style = typo().titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                        color = theme.textPrimary,
+                        style = typo().titleSmall,
+                        color = colorScheme.onSurface,
                     )
                     Text(
                         text = "No limit — pick as many as you like",
-                        style = typo().bodySmall.copy(fontSize = 11.sp),
-                        color = theme.textMuted,
+                        style = typo().bodySmall,
+                        color = colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -649,13 +699,13 @@ fun CalibrationFloatingFooter(
                         } else {
                             "$selectedGenreCount genres selected"
                         },
-                        style = typo().titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                        color = theme.textPrimary,
+                        style = typo().titleSmall,
+                        color = colorScheme.onSurface,
                     )
                     Text(
-                        text = "Pink dots mark smart matches",
-                        style = typo().bodySmall.copy(fontSize = 11.sp),
-                        color = theme.textMuted,
+                        text = "Matched from your selected artists",
+                        style = typo().bodySmall,
+                        color = colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -666,17 +716,17 @@ fun CalibrationFloatingFooter(
                 enabled = ctaEnabled,
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = theme.ctaActiveBg,
-                    contentColor = theme.ctaActiveContent,
-                    disabledContainerColor = theme.ctaDisabledBg,
-                    disabledContentColor = theme.ctaDisabledContent,
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
+                    disabledContainerColor = colorScheme.surfaceContainerHighest,
+                    disabledContentColor = colorScheme.onSurfaceVariant,
                 ),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
             ) {
                 if (isSaving) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
-                        color = theme.ctaActiveContent,
+                        color = colorScheme.onPrimary,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -687,7 +737,7 @@ fun CalibrationFloatingFooter(
                         step == CalibrationStep.ARTISTS -> "Continue"
                         else -> "Build my feed"
                     },
-                    style = typo().titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                    style = typo().titleSmall.copy(fontWeight = FontWeight.Bold),
                 )
             }
         }

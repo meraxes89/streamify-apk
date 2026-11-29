@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -29,30 +31,38 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
+import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.maxrave.simpmusic.expect.ui.rememberBackdrop
+import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.icon.TipsAndUpdates
 import com.maxrave.simpmusic.ui.screen.home.calibration.ArtistCircleTile
 import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationFloatingFooter
 import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationSearchField
+import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationTokens
 import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationTopHeader
 import com.maxrave.simpmusic.ui.screen.home.calibration.GenrePillChip
-import com.maxrave.simpmusic.ui.screen.home.calibration.LocalCalibrationTheme
-import com.maxrave.simpmusic.ui.screen.home.calibration.PrismaticCalibrationBackdrop
+import com.maxrave.simpmusic.ui.screen.home.calibration.ReactiveCalibrationBackdrop
 import com.maxrave.simpmusic.ui.screen.home.calibration.SelectedArtistChipsRow
+import com.maxrave.simpmusic.ui.screen.home.calibration.calibrationPageBackground
 import com.maxrave.simpmusic.ui.theme.AppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.typo
+import com.maxrave.simpmusic.viewModel.CalibrationGenreOption
 import com.maxrave.simpmusic.viewModel.CalibrationStep
 import com.maxrave.simpmusic.viewModel.TasteCalibrationEffect
 import com.maxrave.simpmusic.viewModel.TasteCalibrationIntent
@@ -93,8 +103,7 @@ fun TasteCalibrationScreen(
 
 /**
  * Pure stateless UI for Taste Calibration.
- * Adapts smoothly across Compact (full-bleed 3-col), Medium (floating glass 4-col),
- * and Expanded (floating glass 5-col) viewports.
+ * Adapts smoothly across narrow phones (320dp+), standard phones, tablets, and Desktop windows.
  */
 @Composable
 fun TasteCalibrationContent(
@@ -103,17 +112,26 @@ fun TasteCalibrationContent(
     onDismiss: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val theme = LocalCalibrationTheme.current
+    val colorScheme = MaterialTheme.colorScheme
     val windowSize = LocalAppWindowSizeClass.current
     val isCompact = windowSize == AppWindowSizeClass.Compact
+    val latestArtworkUrl = state.selectedArtists.lastOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+    // Sibling architecture: the ambient glow feeds chromeBackdrop so glass chrome refracts live tint without render loops.
+    val chromeBackdrop = rememberBackdrop(calibrationPageBackground())
 
     Box(modifier = modifier.fillMaxSize()) {
-        PrismaticCalibrationBackdrop(modifier = Modifier.fillMaxSize())
+        ReactiveCalibrationBackdrop(
+            latestArtworkUrl = latestArtworkUrl,
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(chromeBackdrop),
+        )
 
         if (isCompact) {
             CalibrationScaffoldBody(
                 state = state,
                 windowSize = windowSize,
+                backdrop = chromeBackdrop,
                 onIntent = onIntent,
                 onDismiss = onDismiss,
                 modifier = Modifier
@@ -129,18 +147,19 @@ fun TasteCalibrationContent(
                     .padding(horizontal = 24.dp, vertical = 20.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(theme.expandedCardRadius),
-                    color = theme.glassContainerBg,
-                    border = BorderStroke(1.dp, theme.glassContainerBorder),
+                    shape = RoundedCornerShape(CalibrationTokens.ExpandedCardRadius),
+                    color = colorScheme.surfaceContainerLow.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, colorScheme.outlineVariant),
                     modifier = Modifier
-                        .widthIn(max = theme.expandedCardMaxWidth)
+                        .widthIn(max = CalibrationTokens.ExpandedCardMaxWidth)
                         .fillMaxWidth()
                         .fillMaxHeight(0.92f)
-                        .clip(RoundedCornerShape(theme.expandedCardRadius)),
+                        .clip(RoundedCornerShape(CalibrationTokens.ExpandedCardRadius)),
                 ) {
                     CalibrationScaffoldBody(
                         state = state,
                         windowSize = windowSize,
+                        backdrop = chromeBackdrop,
                         onIntent = onIntent,
                         onDismiss = onDismiss,
                         modifier = Modifier.fillMaxSize(),
@@ -155,12 +174,17 @@ fun TasteCalibrationContent(
 private fun CalibrationScaffoldBody(
     state: TasteCalibrationUiState,
     windowSize: AppWindowSizeClass,
+    backdrop: PlatformBackdrop,
     onIntent: (TasteCalibrationIntent) -> Unit,
     onDismiss: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val theme = LocalCalibrationTheme.current
-    val horizontalPadding = if (windowSize == AppWindowSizeClass.Compact) 20.dp else 28.dp
+    val colorScheme = MaterialTheme.colorScheme
+    val horizontalPadding = if (windowSize == AppWindowSizeClass.Compact) {
+        CalibrationTokens.ScreenPaddingCompact
+    } else {
+        CalibrationTokens.ScreenPaddingExpanded
+    }
 
     Column(modifier = modifier) {
         CalibrationTopHeader(
@@ -176,6 +200,7 @@ private fun CalibrationScaffoldBody(
                 state.minGenres
             },
             isEditMode = state.isEditMode,
+            backdrop = backdrop,
             onDismiss = onDismiss,
             modifier = Modifier.padding(
                 start = horizontalPadding,
@@ -188,7 +213,7 @@ private fun CalibrationScaffoldBody(
             Spacer(modifier = Modifier.height(10.dp))
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = theme.errorBg,
+                color = colorScheme.errorContainer,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = horizontalPadding)
@@ -196,8 +221,8 @@ private fun CalibrationScaffoldBody(
             ) {
                 Text(
                     text = state.errorMessage,
-                    style = typo().bodySmall.copy(fontSize = 12.sp),
-                    color = theme.errorText,
+                    style = typo().bodyMedium,
+                    color = colorScheme.onErrorContainer,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
@@ -205,7 +230,11 @@ private fun CalibrationScaffoldBody(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
             AnimatedContent(
                 targetState = state.step,
                 transitionSpec = {
@@ -240,6 +269,7 @@ private fun CalibrationScaffoldBody(
             canContinue = state.canContinueToGenres,
             canFinish = state.canFinish,
             isSaving = state.isSaving,
+            backdrop = backdrop,
             onBackStep = { onIntent(TasteCalibrationIntent.PreviousStep) },
             onContinue = { onIntent(TasteCalibrationIntent.NextStep) },
             onFinish = { onIntent(TasteCalibrationIntent.Submit) },
@@ -254,21 +284,22 @@ private fun ArtistsStepBody(
     horizontalPadding: Dp,
     onIntent: (TasteCalibrationIntent) -> Unit,
 ) {
-    val theme = LocalCalibrationTheme.current
-    val columns = when (windowSize) {
-        AppWindowSizeClass.Compact -> 3
-        AppWindowSizeClass.Medium -> 4
-        AppWindowSizeClass.Expanded -> 5
-    }
-    val circleSize = if (windowSize == AppWindowSizeClass.Compact) {
-        theme.artistTileSizeCompact
+    val colorScheme = MaterialTheme.colorScheme
+    val isCompact = windowSize == AppWindowSizeClass.Compact
+    val minTileWidth = if (isCompact) {
+        CalibrationTokens.ArtistMinTileCompact
     } else {
-        theme.artistTileSizeExpanded
+        CalibrationTokens.ArtistMinTileExpanded
     }
-    val spacing = if (windowSize == AppWindowSizeClass.Compact) {
-        theme.gridSpacingCompact
+    val circleMaxSize = if (isCompact) {
+        CalibrationTokens.ArtistCircleMaxCompact
     } else {
-        theme.gridSpacingExpanded
+        CalibrationTokens.ArtistCircleMaxExpanded
+    }
+    val spacing = if (isCompact) {
+        CalibrationTokens.GridSpacingCompact
+    } else {
+        CalibrationTokens.GridSpacingExpanded
     }
 
     val selectedIds = state.selectedArtistIds
@@ -303,12 +334,12 @@ private fun ArtistsStepBody(
                 Text(
                     text = "No matching artists found. Try another name.",
                     style = typo().bodyMedium,
-                    color = theme.textSecondary,
+                    color = colorScheme.onSurfaceVariant,
                 )
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
+                columns = GridCells.Adaptive(minSize = minTileWidth),
                 contentPadding = PaddingValues(
                     start = horizontalPadding,
                     end = horizontalPadding,
@@ -323,7 +354,7 @@ private fun ArtistsStepBody(
                     ArtistCircleTile(
                         artist = artist,
                         isSelected = artist.artistId in selectedIds,
-                        circleSize = circleSize,
+                        circleMaxSize = circleMaxSize,
                         onToggle = { onIntent(TasteCalibrationIntent.ToggleArtist(artist)) },
                     )
                 }
@@ -339,10 +370,14 @@ private fun GenresStepBody(
     horizontalPadding: Dp,
     onIntent: (TasteCalibrationIntent) -> Unit,
 ) {
-    val theme = LocalCalibrationTheme.current
+    val colorScheme = MaterialTheme.colorScheme
     val selectedIds = state.selectedGenreIds
-    val suggested = state.genrePool.filter { it.isSuggested }
-    val explore = state.genrePool.filterNot { it.isSuggested }
+    val suggested = remember(state.genrePool) { state.genrePool.filter { it.isSuggested } }
+    val categorized = remember(state.genrePool) {
+        state.genrePool
+            .filterNot { it.isSuggested }
+            .groupBy { it.category?.takeIf { cat -> cat.isNotBlank() } ?: "More genres & moods" }
+    }
 
     Column(
         modifier = Modifier
@@ -355,53 +390,66 @@ private fun GenresStepBody(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                Icon(
+                    imageVector = SimpIcons.TipsAndUpdates,
+                    contentDescription = null,
+                    tint = colorScheme.secondary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Suggested from your artists",
-                    style = typo().titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                    color = theme.textPrimary,
+                    style = typo().titleMedium,
+                    color = colorScheme.onBackground,
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                suggested.forEach { genre ->
-                    val normalizedId = GenreId(genre.id.value.trim().lowercase())
-                    GenrePillChip(
-                        genre = genre,
-                        isSelected = normalizedId in selectedIds,
-                        onToggle = { onIntent(TasteCalibrationIntent.ToggleGenre(genre.id)) },
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(24.dp))
-        }
-
-        if (explore.isNotEmpty()) {
-            Text(
-                text = if (suggested.isNotEmpty()) "More genres & moods" else "All genres & moods",
-                style = typo().titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                color = theme.textSecondary,
+            GenreSectionFlowRow(
+                genres = suggested,
+                selectedIds = selectedIds,
+                onToggle = { id -> onIntent(TasteCalibrationIntent.ToggleGenre(id)) },
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                explore.forEach { genre ->
-                    val normalizedId = GenreId(genre.id.value.trim().lowercase())
-                    GenrePillChip(
-                        genre = genre,
-                        isSelected = normalizedId in selectedIds,
-                        onToggle = { onIntent(TasteCalibrationIntent.ToggleGenre(genre.id)) },
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.height(CalibrationTokens.SectionGap))
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        categorized.forEach { (categoryTitle, genres) ->
+            Text(
+                text = categoryTitle,
+                style = typo().titleSmall,
+                color = colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            GenreSectionFlowRow(
+                genres = genres,
+                selectedIds = selectedIds,
+                onToggle = { id -> onIntent(TasteCalibrationIntent.ToggleGenre(id)) },
+            )
+            Spacer(modifier = Modifier.height(CalibrationTokens.SectionGap))
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GenreSectionFlowRow(
+    genres: List<CalibrationGenreOption>,
+    selectedIds: Set<GenreId>,
+    onToggle: (GenreId) -> Unit,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        genres.forEach { genre ->
+            val normalizedId = GenreId(genre.id.value.trim().lowercase())
+            GenrePillChip(
+                genre = genre,
+                isSelected = normalizedId in selectedIds,
+                onToggle = { onToggle(genre.id) },
+            )
+        }
     }
 }
