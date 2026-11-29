@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.maxrave.simpmusic.expect.ui.sovereignBlur
 import com.maxrave.simpmusic.expect.ui.toReadableBitmap
 import com.maxrave.simpmusic.extension.smoothScrimBrush
 import kotlinx.coroutines.Dispatchers
@@ -134,7 +135,7 @@ internal fun AppleMusicMeshBackdrop(
                 .background(MeshFallback)
                 // The default edge treatment clamps; Unbounded would fade alpha in from every edge and
                 // let the page underneath show through down the sides.
-                .blur(MESH_BLUR),
+                .sovereignBlur(MESH_BLUR),
     ) {
         val seamY = seam.toPx().coerceIn(0f, size.height)
         val topHoldY = topHold.toPx().coerceIn(0f, seamY)

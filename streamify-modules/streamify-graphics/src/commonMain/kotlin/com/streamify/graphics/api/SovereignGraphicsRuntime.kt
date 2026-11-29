@@ -39,6 +39,25 @@ object SovereignGraphicsRuntime {
     }
 
     /**
+     * Live [RenderTier] from the Koin-bound [TierGovernor], or `null` when Koin
+     * is not yet started / `streamifyGraphicsModule` is absent.
+     */
+    fun currentTier(): RenderTier? =
+        runCatching { getKoin().getOrNull<TierGovernor>()?.currentTier }.getOrNull()
+
+    /**
+     * Whether governed blur passes (`Modifier.blur`, `BlurEffect`, Haze bar blur)
+     * are allowed under the active tier (`Tier1_Ultra` / `Tier2_Balanced`).
+     * Tier 3/4 (API 26–30, thermal demotion, software rasterizer) or unbound Koin
+     * returns `false` so callers degrade cleanly without GPU/RenderScript stalls.
+     */
+    fun allowsBlurEffects(): Boolean =
+        (currentTier() ?: RenderTier.Tier4_Safe) >= RenderTier.Tier2_Balanced
+
+    /** True when the live governor is pinned to [RenderTier.Tier4_Safe]. */
+    fun isTier4Safe(): Boolean = currentTier() == RenderTier.Tier4_Safe
+
+    /**
      * Collects a point-in-time diagnostics snapshot from Koin (`streamifyGraphicsModule`),
      * returning `null` if Koin is not yet started or the graphics bindings are absent.
      */
