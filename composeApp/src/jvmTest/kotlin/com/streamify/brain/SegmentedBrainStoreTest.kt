@@ -16,12 +16,16 @@ import com.streamify.brain.spi.ExposureKind
 import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.PersistedTasteState
 import com.streamify.brain.spi.StoredTasteModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -66,7 +70,7 @@ class SegmentedBrainStoreTest {
         (writer.snapshots[BrainSegments.SIGNALS] ?: "").length
 
     @Test
-    fun signalLogAppendsIncrementallyAndSnapshotsAfterThreshold() = runTest {
+    fun signalLogAppendsIncrementallyAndSnapshotsAfterThreshold() = runBlocking {
         val writer = InMemoryWriter()
         val adapter = SegmentedSignalLogAdapter(writer, onBootstrapRequired = { emptyList() })
 
@@ -127,13 +131,13 @@ class SegmentedBrainStoreTest {
     }
 
     @Test
-    fun exposureAppendBatchesBehindDebounceAndFlushesOnDemand() = runTest {
+    fun exposureAppendBatchesBehindDebounceAndFlushesOnDemand() = runBlocking {
         val writer = InMemoryWriter()
-        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val adapter = BufferedExposureStoreAdapter(
             writer = writer,
             flushScope = scope,
-            flushDelayMs = 2_000L,
+            flushDelayMs = 60_000L,
         )
 
         // Impressions buffer in memory only — no disk write per tile.
@@ -152,37 +156,73 @@ class SegmentedBrainStoreTest {
         adapter.flush()
         val persisted = writer.snapshots[BrainSegments.EXPOSURES]
         assertTrue(!persisted.isNullOrBlank(), "flush must persist the buffered batch")
+        assertEquals(1, writer.snapshotWrites[BrainSegments.EXPOSURES] ?: 0)
 
-        // Debounced auto-flush also lands after the quiet window.
-        adapter.append(ExposureRecord(TrackKey("t_late"), emptyList(), "quick_picks", 0, 9_000L, ExposureKind.PLAYED))
-        advanceTimeBy(3_000L)
-        val afterDebounce = adapter.readRecent(0L)
+        // Debounced auto-flush also lands once the quiet window completes.
+        val lateGates = Channel<CompletableDeferred<Unit>>(Channel.UNLIMITED)
+        val lateAdapter = BufferedExposureStoreAdapter(
+            writer = writer,
+            flushScope = scope,
+            flushDelayMs = 2_000L,
+            delayFn = {
+                val gate = CompletableDeferred<Unit>()
+                lateGates.trySend(gate)
+                gate.await()
+            },
+        )
+        lateAdapter.append(ExposureRecord(TrackKey("t_late"), emptyList(), "quick_picks", 0, 9_000L, ExposureKind.PLAYED))
+        val gate = withTimeout(2_000L) { lateGates.receive() }
+        gate.complete(Unit)
+        withTimeout(2_000L) {
+            while ((writer.snapshotWrites[BrainSegments.EXPOSURES] ?: 0) < 2) {
+                yield()
+            }
+        }
+        val afterDebounce = lateAdapter.readRecent(0L)
         assertEquals(11, afterDebounce.size)
 
         scope.cancel()
     }
 
     @Test
-    fun exposureDebounceCoalescesBurstsWithoutRedundantLogWrites() = runTest {
+    fun exposureDebounceCoalescesBurstsWithoutRedundantLogWrites() = runBlocking {
         val writer = InMemoryWriter()
-        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val timers = Channel<Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>>>(Channel.UNLIMITED)
         val adapter = BufferedExposureStoreAdapter(
             writer = writer,
             flushScope = scope,
             flushDelayMs = 2_000L,
+            delayFn = {
+                val gate = CompletableDeferred<Unit>()
+                val cancelled = CompletableDeferred<Unit>()
+                timers.trySend(gate to cancelled)
+                try {
+                    gate.await()
+                } catch (ce: CancellationException) {
+                    cancelled.complete(Unit)
+                    throw ce
+                }
+            },
         )
 
         adapter.append(ExposureRecord(TrackKey("t_1"), emptyList(), "quick_picks", 0, 1_000L, ExposureKind.IMPRESSED))
-        advanceTimeBy(1_500L)
+        val (_, firstCancelled) = withTimeout(2_000L) { timers.receive() }
         assertEquals(0, writer.snapshotWrites[BrainSegments.EXPOSURES] ?: 0)
 
-        // Second append resets the 2s quiet timer; at t=2500ms (past t_1's original deadline) nothing has flushed yet.
+        // Second append must cancel the first timer and hold until the second timer completes.
         adapter.append(ExposureRecord(TrackKey("t_2"), emptyList(), "quick_picks", 1, 2_500L, ExposureKind.IMPRESSED))
-        advanceTimeBy(1_000L)
+        withTimeout(2_000L) { firstCancelled.await() }
+        val (secondGate, _) = withTimeout(2_000L) { timers.receive() }
         assertEquals(0, writer.snapshotWrites[BrainSegments.EXPOSURES] ?: 0)
 
-        // Once 2s pass after the last append, one compacted snapshot write lands and no redundant log appends occurred.
-        advanceTimeBy(1_100L)
+        // Completing the second quiet timer writes one compacted snapshot and zero redundant log appends.
+        secondGate.complete(Unit)
+        withTimeout(2_000L) {
+            while ((writer.snapshotWrites[BrainSegments.EXPOSURES] ?: 0) < 1) {
+                yield()
+            }
+        }
         assertEquals(1, writer.snapshotWrites[BrainSegments.EXPOSURES] ?: 0)
         assertEquals(0, writer.logAppends[BrainSegments.EXPOSURES] ?: 0)
         assertEquals(2, adapter.readRecent(0L).size)
@@ -191,9 +231,9 @@ class SegmentedBrainStoreTest {
     }
 
     @Test
-    fun exposurePruneBeforeDropsOldRecordsOnly() = runTest {
+    fun exposurePruneBeforeDropsOldRecordsOnly() = runBlocking {
         val writer = InMemoryWriter()
-        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val adapter = BufferedExposureStoreAdapter(writer = writer, flushScope = scope, flushDelayMs = 100L)
 
         adapter.append(ExposureRecord(TrackKey("t_old"), emptyList(), "quick_picks", 0, 1_000L, ExposureKind.IMPRESSED))
@@ -207,9 +247,9 @@ class SegmentedBrainStoreTest {
     }
 
     @Test
-    fun exposureStoreCapsPersistedRecords() = runTest {
+    fun exposureStoreCapsPersistedRecords() = runBlocking {
         val writer = InMemoryWriter()
-        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val adapter = BufferedExposureStoreAdapter(writer = writer, flushScope = scope, flushDelayMs = 100L)
 
         repeat(BufferedExposureStoreAdapter.MAX_EXPOSURES + 50) { idx ->
@@ -223,7 +263,7 @@ class SegmentedBrainStoreTest {
     }
 
     @Test
-    fun tasteAndCandidateCacheRoundTripThroughSegments() = runTest {
+    fun tasteAndCandidateCacheRoundTripThroughSegments() = runBlocking {
         val writer = InMemoryWriter()
         val taste = SegmentedTasteStoreAdapter(writer)
         val stored = StoredTasteModel(version = 1, cursor = 42L, state = PersistedTasteState(cursor = 42L))

@@ -243,6 +243,7 @@ class BufferedExposureStoreAdapter(
     private val writer: BrainSegmentWriter,
     private val flushScope: CoroutineScope,
     private val flushDelayMs: Long = FLUSH_DEBOUNCE_MS,
+    private val delayFn: suspend (Long) -> Unit = { delay(it) },
 ) : ExposureStorePort {
     private val mutex = Mutex()
     private val buffer = ArrayList<ExposureRecord>()
@@ -264,7 +265,7 @@ class BufferedExposureStoreAdapter(
                 // True quiet-window debounce: replace any active timer so bursts coalesce into one write.
                 pendingFlushJob?.cancel()
                 pendingFlushJob = flushScope.launch {
-                    delay(flushDelayMs)
+                    delayFn(flushDelayMs)
                     flush()
                 }
                 false
