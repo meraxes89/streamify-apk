@@ -1,5 +1,6 @@
 package com.streamify.graphics.engine
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
@@ -8,6 +9,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.streamify.graphics.api.GlassRenderRequest
 import com.streamify.graphics.api.SovereignGraphicsEngine
@@ -94,7 +96,14 @@ internal object AcrylicScrimGlassEngine : SovereignGraphicsEngine {
             clipPath(outlinePath) {
                 // Un-refracted, un-blurred backdrop. An unrecorded layer
                 // (nothing captured yet) draws nothing — by design.
-                drawLayer(request.backdrop)
+                val offset = request.sourceOffset()
+                if (offset == Offset.Zero) {
+                    drawLayer(request.backdrop)
+                } else {
+                    translate(-offset.x, -offset.y) {
+                        drawLayer(request.backdrop)
+                    }
+                }
                 drawRect(brush = scrimBrush)
                 if (request.tint != Color.Unspecified) {
                     drawRect(color = request.tint)

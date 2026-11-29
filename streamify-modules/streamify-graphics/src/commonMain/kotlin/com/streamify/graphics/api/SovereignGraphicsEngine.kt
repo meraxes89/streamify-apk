@@ -1,5 +1,6 @@
 package com.streamify.graphics.api
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -49,6 +50,10 @@ class GlassRenderRequest(
     val snapshot: GlassBackdropSnapshot? = null,
     val luminance: () -> Float = { PrimitiveTokens.defaultBackdropLuminance },
     val scrimColor: Color = Color.Black,
+    val minScrim: Float = PrimitiveTokens.scrimDarkenMin,
+    val maxScrim: Float = PrimitiveTokens.scrimDarkenMax,
+    val blurScale: Float = 1f,
+    val sourceOffset: () -> Offset = { Offset.Zero },
 )
 
 /**

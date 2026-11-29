@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 6b4da10e3bfb431074881ae9cc02beaae8134856 -->
+<!-- doc-verified-against: 1cf1c10e0c24abbce8ae23eb8a1a6911d4f49613 -->
 
 ---
 
@@ -206,3 +206,15 @@ python3 scripts/verify_docs.py
   Vivo (`vivoAndroidApp` shares `SimpMusicApplication` + `composeApp`), Desktop,
   iOS, and Web, binds `GraphicsTelemetry`, and feeds `SovereignGraphicsRuntime`
   (`diagnostics()` / `resetEngineCache()`) for the Settings status readout.
+* **Glass primitive gating & backdrop bridge (Phase 2, ADR-013):** `Modifier.liquidGlass`
+  and `Modifier.drawInteractiveGlass` (`composeApp/.../LiquidGlassContainer.kt`)
+  preserve Kyant's `drawBackdrop` path unchanged when `LocalSovereignGraphicsBeta` is
+  `false`, and route through `Modifier.streamifyGlass(request, interaction)` when
+  `true`. `rememberBackdrop` / `Modifier.layerBackdrop` (`composeApp/.../expect/ui/LiquidGlass.kt`)
+  attach `SovereignBackdropRegistry` only while the beta flag is `true` (zero
+  capture/readback when off; Skiko targets run `rememberGlassBackdrop` while Android
+  consumes `GraphicsLayer` directly without CPU readback), mapping source-to-target
+  `LayoutCoordinates` offsets (`GlassRenderRequest.sourceOffset`) into both
+  `SkikoOffscreenGlassPass` and Android per-surface layer recording while preserving
+  `minScrim`, `maxScrim`, `blurScale`, `pressedScale`, `isDark`, `luminance`, and
+  shared `GlassInteraction`.

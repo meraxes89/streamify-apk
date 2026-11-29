@@ -20,12 +20,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -35,6 +40,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastFirstOrNull
 import androidx.compose.ui.util.lerp
@@ -44,9 +50,15 @@ import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
+import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
+import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
+import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
+import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
+import com.streamify.graphics.api.GlassRenderRequest
+import com.streamify.graphics.api.streamifyGlass
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.sign
@@ -224,6 +236,7 @@ fun rememberGlassInteraction(): GlassInteraction =
  * raises both because at the shared settings (7–11dp of blur over a 0.12 scrim floor)
  * the artwork behind it stays legible instead of dissolving the way Apple's does.
  */
+@Composable
 fun Modifier.drawInteractiveGlass(
     isDark: Boolean,
     backdrop: PlatformBackdrop,
@@ -236,6 +249,158 @@ fun Modifier.drawInteractiveGlass(
     blurScale: Float = 1f,
     minScrim: Float = 0.12f,
     maxScrim: Float = 0.5f,
+): Modifier {
+    if (!LocalSovereignGraphicsBeta.current) {
+        return drawKyantInteractiveGlass(
+            isDark = isDark,
+            backdrop = backdrop,
+            layer = layer,
+            luminance = luminance,
+            shape = shape,
+            interaction = interaction,
+            pressedScale = pressedScale,
+            highlight = highlight,
+            blurScale = blurScale,
+            minScrim = minScrim,
+            maxScrim = maxScrim,
+        )
+    }
+    return drawSovereignInteractiveGlass(
+        isDark = isDark,
+        backdrop = backdrop,
+        layer = layer,
+        luminance = luminance,
+        shape = shape,
+        interaction = interaction,
+        pressedScale = pressedScale,
+        blurScale = blurScale,
+        minScrim = minScrim,
+        maxScrim = maxScrim,
+    )
+}
+
+private class SovereignOffsetHolder {
+    var offset: Offset = Offset.Zero
+}
+
+@Composable
+private fun Modifier.drawSovereignInteractiveGlass(
+    isDark: Boolean,
+    backdrop: PlatformBackdrop,
+    layer: GraphicsLayer?,
+    luminance: () -> Float,
+    shape: Shape,
+    interaction: GlassInteraction?,
+    pressedScale: Float,
+    blurScale: Float,
+    minScrim: Float,
+    maxScrim: Float,
+): Modifier {
+    val isAndroid = getPlatform() == Platform.Android
+    val fallbackLayer = rememberGraphicsLayer()
+    val offsetHolder = remember { SovereignOffsetHolder() }
+    val backdropState = SovereignBackdropRegistry.get(backdrop)
+    val androidSurfaceLayer = layer ?: fallbackLayer
+    val requestLayer = if (isAndroid) androidSurfaceLayer else (backdropState?.layer ?: layer ?: fallbackLayer)
+    val scrimColor = if (isDark) Color.Black else Color.White
+    val snapshot = backdropState?.snapshot
+
+    val request = remember(
+        requestLayer,
+        backdropState,
+        snapshot,
+        shape,
+        scrimColor,
+        minScrim,
+        maxScrim,
+        blurScale,
+        isAndroid,
+    ) {
+        GlassRenderRequest(
+            backdrop = requestLayer,
+            shape = shape,
+            tint = Color.Transparent,
+            snapshot = snapshot,
+            luminance = luminance,
+            scrimColor = scrimColor,
+            minScrim = minScrim,
+            maxScrim = maxScrim,
+            blurScale = blurScale,
+            sourceOffset = if (isAndroid || requestLayer !== backdropState?.layer) {
+                { Offset.Zero }
+            } else {
+                { offsetHolder.offset }
+            },
+        )
+    }
+
+    val scaled = if (interaction != null) {
+        this.graphicsLayer {
+            val scale = lerp(1f, pressedScale, interaction.pressProgress)
+            scaleX = scale
+            scaleY = scale
+        }
+    } else {
+        this
+    }
+
+    val positioned = scaled.onGloballyPositioned { glassCoords ->
+        val state = SovereignBackdropRegistry.get(backdrop) ?: return@onGloballyPositioned
+        val srcCoords = state.sourceCoordinates
+        if (srcCoords != null && srcCoords.isAttached && glassCoords.isAttached) {
+            offsetHolder.offset = srcCoords.localPositionOf(glassCoords, Offset.Zero)
+        }
+    }
+
+    val layerToRecord = if (isAndroid) androidSurfaceLayer else layer
+    val prepared = if (layerToRecord != null) {
+        positioned.drawBehind {
+            val state = SovereignBackdropRegistry.get(backdrop)
+            if (state != null &&
+                !state.isRecording &&
+                state.layer.size.width > 0 &&
+                state.layer.size.height > 0 &&
+                layerToRecord !== state.layer
+            ) {
+                val offset = offsetHolder.offset
+                layerToRecord.record {
+                    if (offset == Offset.Zero) {
+                        drawLayer(state.layer)
+                    } else {
+                        translate(-offset.x, -offset.y) {
+                            drawLayer(state.layer)
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        positioned
+    }
+
+    return prepared
+        .streamifyGlass(request = request, interaction = interaction)
+        .then(
+            if (interaction != null) {
+                Modifier.pointerInput(interaction) { interaction.detectPress(this) }
+            } else {
+                Modifier
+            },
+        )
+}
+
+private fun Modifier.drawKyantInteractiveGlass(
+    isDark: Boolean,
+    backdrop: PlatformBackdrop,
+    layer: GraphicsLayer?,
+    luminance: () -> Float,
+    shape: Shape,
+    interaction: GlassInteraction?,
+    pressedScale: Float,
+    highlight: Highlight,
+    blurScale: Float,
+    minScrim: Float,
+    maxScrim: Float,
 ): Modifier =
     this
         .drawBackdrop(
