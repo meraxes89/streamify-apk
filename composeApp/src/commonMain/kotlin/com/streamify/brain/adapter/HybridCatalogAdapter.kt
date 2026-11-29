@@ -301,8 +301,7 @@ class HybridCatalogAdapter(
                     if (out.size >= limit) break
                     for (content in item.contents.filterNotNull()) {
                         if (out.size >= limit) break@outer
-                        val vid = content.videoId?.takeIf { it.isNotBlank() } ?: continue
-                        val candidate = content.toNewReleaseCandidate(item.title)
+                        val candidate = content.toNewReleaseCandidate(item.title) ?: continue
                         // Personalize: keep releases whose primary artist is known (by id or
                         // normalized name) when a filter was supplied; without a filter the
                         // provider list stays as-is (top new releases overall).
