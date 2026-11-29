@@ -26,12 +26,24 @@ internal class ResolveAndVetoKernel(
         val dismissedArtists = activeDismissedArtists(recentExposures, nowEpochMs, fatiguePolicy)
 
         val merged = identityResolver.deduplicateTracks(pool.candidates)
-        return merged.filter { item ->
+        return merged.mapNotNull { item ->
             val track = item.primary
             val isVetoedTrack = track.trackKey in taste.vetoedTracks || track.trackKey in dismissedTracks
             val isVetoedArtist = track.artistIds.any { it in taste.vetoedArtists || it in dismissedArtists }
             val isLiveBroadcast = track.isLive || track.audioFeatures?.isLive == true
-            !isVetoedTrack && !isVetoedArtist && !isLiveBroadcast
+            if (isVetoedTrack || isVetoedArtist || isLiveBroadcast) {
+                return@mapNotNull null
+            }
+            if (track.genres.isEmpty() && track.artistIds.isNotEmpty()) {
+                val inferred = track.artistIds.flatMap { taste.artistGenres[it].orEmpty() }.distinct()
+                if (inferred.isNotEmpty()) {
+                    item.copy(primary = track.copy(genres = inferred))
+                } else {
+                    item
+                }
+            } else {
+                item
+            }
         }
     }
 

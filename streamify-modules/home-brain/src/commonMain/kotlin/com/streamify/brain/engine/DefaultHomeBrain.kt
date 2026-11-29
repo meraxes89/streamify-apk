@@ -99,6 +99,8 @@ class DefaultHomeBrain(
     @Volatile
     private var activeMoodParams: String? = null
     @Volatile
+    private var activeMoodLabel: String? = null
+    @Volatile
     private var activeRegionOverride: String? = null
     @Volatile
     private var loggedInOverride: Boolean? = null
@@ -124,6 +126,7 @@ class DefaultHomeBrain(
             }
             is HomeEvent.MoodFilterChanged -> {
                 activeMoodParams = event.moodParams
+                activeMoodLabel = event.moodLabel
             }
             is HomeEvent.RegionChanged -> {
                 activeRegionOverride = event.regionCode
@@ -460,6 +463,8 @@ class DefaultHomeBrain(
             regionCode = region,
             isYouTubeLoggedIn = isLoggedIn,
             dailySeed = dailySeed,
+            moodLabel = activeMoodLabel,
+            moodParams = activeMoodParams,
         )
         val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks)
 

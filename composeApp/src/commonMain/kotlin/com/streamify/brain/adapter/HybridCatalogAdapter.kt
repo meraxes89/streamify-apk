@@ -1,6 +1,7 @@
 package com.streamify.brain.adapter
 
 import com.maxrave.domain.data.model.browse.album.Track
+import com.maxrave.domain.data.model.browse.artist.ArtistBrowse
 import com.maxrave.domain.data.model.browse.artist.ResultSong
 import com.maxrave.domain.data.model.home.Content
 import com.maxrave.domain.manager.DataStoreManager
@@ -27,17 +28,25 @@ import com.streamify.brain.api.YtmPassthroughItem
 import com.streamify.brain.api.YtmPassthroughSection
 import com.streamify.brain.spi.CatalogPort
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.jetbrains.compose.resources.getString
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.song
 import simpmusic.composeapp.generated.resources.view_count
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
 
 /**
  * Read-only [CatalogPort] bridging YouTube Music & catalog repositories (`core/domain`)
  * into pure-KMP `:streamify-home-brain` domain items without letting exceptions cross port boundaries.
  */
+@OptIn(ExperimentalTime::class)
 class HybridCatalogAdapter(
     private val dataStoreManager: DataStoreManager,
     private val artistRepository: ArtistRepository,
@@ -46,6 +55,37 @@ class HybridCatalogAdapter(
     private val searchRepository: SearchRepository,
     private val playlistRepository: PlaylistRepository,
 ) : CatalogPort {
+    private val artistCacheMutex = Mutex()
+    private val artistBrowseCache = LinkedHashMap<String, Pair<Long, ArtistBrowse>>()
+
+    private suspend fun getArtistBrowseShared(
+        provider: String,
+        artistChannelId: String,
+    ): ProviderOutcome<ArtistBrowse> {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val cached = artistCacheMutex.withLock {
+            val entry = artistBrowseCache[artistChannelId]
+            if (entry != null && (now - entry.first) <= ARTIST_CACHE_TTL_MS) {
+                entry.second
+            } else {
+                artistBrowseCache.remove(artistChannelId)
+                null
+            }
+        }
+        if (cached != null) return ProviderOutcome.Ok(cached)
+
+        val res = awaitResource(provider, artistRepository.getArtistData(artistChannelId))
+        if (res is ProviderOutcome.Ok) {
+            artistCacheMutex.withLock {
+                if (artistBrowseCache.size >= MAX_ARTIST_CACHE_ENTRIES) {
+                    val oldest = artistBrowseCache.entries.firstOrNull()?.key
+                    if (oldest != null) artistBrowseCache.remove(oldest)
+                }
+                artistBrowseCache[artistChannelId] = Clock.System.now().toEpochMilliseconds() to res.data
+            }
+        }
+        return res
+    }
 
     override suspend fun isYouTubeLoggedIn(): Boolean =
         runCatching { dataStoreManager.loggedIn.firstOrNull() == TRUE }
@@ -59,7 +99,7 @@ class HybridCatalogAdapter(
         originTag: OriginTag,
     ): ProviderOutcome<List<CandidateItem>> {
         if (artistId.value.isBlank()) return ProviderOutcome.Ok(emptyList())
-        return when (val res = awaitResource("artistTopTracks", artistRepository.getArtistData(artistId.value))) {
+        return when (val res = getArtistBrowseShared("artistTopTracks", artistId.value)) {
             is ProviderOutcome.Ok -> {
                 val pool = if (originTag == OriginTag.ANCHOR_ARTIST_TOP) SlotPool.FAMILIAR else SlotPool.DISCOVERY
                 val songs = res.data.songs?.results.orEmpty()
@@ -79,7 +119,7 @@ class HybridCatalogAdapter(
         limit: Int,
     ): ProviderOutcome<List<ArtistNode>> {
         if (artistId.value.isBlank()) return ProviderOutcome.Ok(emptyList())
-        return when (val res = awaitResource("relatedArtists", artistRepository.getArtistData(artistId.value))) {
+        return when (val res = getArtistBrowseShared("relatedArtists", artistId.value)) {
             is ProviderOutcome.Ok -> {
                 val related = res.data.related?.results.orEmpty()
                     .take(limit)
@@ -104,15 +144,20 @@ class HybridCatalogAdapter(
     override suspend fun fetchTrackRadio(
         seedTrackIds: List<TrackKey>,
         perSeed: Int,
-    ): ProviderOutcome<List<CandidateItem>> {
-        if (seedTrackIds.isEmpty()) return ProviderOutcome.Ok(emptyList())
+    ): ProviderOutcome<List<CandidateItem>> = coroutineScope {
+        val validSeeds = seedTrackIds.asSequence().filter { it.value.isNotBlank() }.take(3).toList()
+        if (validSeeds.isEmpty()) return@coroutineScope ProviderOutcome.Ok(emptyList())
+
+        val outcomes = validSeeds.map { seed ->
+            async { awaitResource("trackRadio", songRepository.getRelatedData(seed.value)) }
+        }.awaitAll()
+
         val collected = ArrayList<CandidateItem>()
         var anySuccess = false
         var lastError: String? = null
 
-        for (seed in seedTrackIds.take(3)) {
-            if (seed.value.isBlank()) continue
-            when (val res = awaitResource("trackRadio", songRepository.getRelatedData(seed.value))) {
+        for (res in outcomes) {
+            when (res) {
                 is ProviderOutcome.Ok -> {
                     anySuccess = true
                     res.data.first.take(perSeed).mapNotNullTo(collected) { track ->
@@ -129,7 +174,7 @@ class HybridCatalogAdapter(
             }
         }
 
-        return when {
+        when {
             anySuccess && lastError != null -> ProviderOutcome.Partial(collected, lastError)
             anySuccess -> ProviderOutcome.Ok(collected)
             lastError != null -> ProviderOutcome.Failed("trackRadio", lastError)
@@ -392,4 +437,9 @@ class HybridCatalogAdapter(
 
     private suspend fun resolveSongString(): String =
         runCatching { getString(Res.string.song) }.getOrDefault("Song")
+
+    private companion object {
+        private const val ARTIST_CACHE_TTL_MS = 30_000L
+        private const val MAX_ARTIST_CACHE_ENTRIES = 24
+    }
 }

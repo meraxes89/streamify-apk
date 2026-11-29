@@ -5,6 +5,9 @@ import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.spi.BrainClock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 
 /**
  * Observes active playback transitions and accumulated active listening time (immune to seeks)
@@ -19,12 +22,21 @@ class PlaybackBrainObserver(
         val videoId: String,
         val artistIds: List<ArtistId>,
         val albumId: String?,
-        var durationMs: Long,
-        var lastTickMs: Long,
-        var accumulatedMs: Long = 0L,
-    )
+        val durationMs: Long,
+        val lastTickMs: Long,
+        val accumulatedMs: Long = 0L,
+    ) {
+        fun isReplayCompleted(): Boolean {
+            if (accumulatedMs < MIN_SIGNIFICANT_PLAY_MS) return false
+            return if (durationMs > 0L) {
+                (accumulatedMs.toDouble() / durationMs.toDouble()) >= PLAY_FINISHED_RATIO
+            } else {
+                accumulatedMs >= FALLBACK_FULL_PLAY_MS
+            }
+        }
+    }
 
-    private var active: ActiveSession? = null
+    private val active = MutableStateFlow<ActiveSession?>(null)
 
     fun onTrackChanged(
         videoId: String,
@@ -32,9 +44,16 @@ class PlaybackBrainObserver(
         albumId: String?,
         durationSeconds: Int,
     ) {
-        if (active?.videoId == videoId) {
-            if (durationSeconds > 0 && (active?.durationMs ?: 0L) <= 0L) {
-                active?.durationMs = durationSeconds.toLong() * 1000L
+        val current = active.value
+        if (current?.videoId == videoId && !current.isReplayCompleted()) {
+            if (durationSeconds > 0 && current.durationMs <= 0L) {
+                active.update { s ->
+                    if (s != null && s.videoId == videoId && s.durationMs <= 0L) {
+                        s.copy(durationMs = durationSeconds.toLong() * 1000L)
+                    } else {
+                        s
+                    }
+                }
             }
             return
         }
@@ -49,18 +68,29 @@ class PlaybackBrainObserver(
         durationSeconds: Int,
     ) {
         val now = clock.nowEpochMs()
-        val current = active
+        val current = active.value
         if (current == null || current.videoId != videoId) {
             flushActiveSession()
             openSession(videoId, artistIds, albumId, durationSeconds, now)
             return
         }
-        if (current.durationMs <= 0L && durationSeconds > 0) {
-            current.durationMs = durationSeconds.toLong() * 1000L
+        active.update { s ->
+            if (s == null || s.videoId != videoId) {
+                s
+            } else {
+                val updatedDuration = if (s.durationMs <= 0L && durationSeconds > 0) {
+                    durationSeconds.toLong() * 1000L
+                } else {
+                    s.durationMs
+                }
+                val delta = (now - s.lastTickMs).coerceIn(0L, MAX_TICK_DELTA_MS)
+                s.copy(
+                    durationMs = updatedDuration,
+                    lastTickMs = now,
+                    accumulatedMs = s.accumulatedMs + delta,
+                )
+            }
         }
-        val delta = (now - current.lastTickMs).coerceIn(0L, MAX_TICK_DELTA_MS)
-        current.lastTickMs = now
-        current.accumulatedMs += delta
     }
 
     fun onPlaybackEnded() {
@@ -90,10 +120,10 @@ class PlaybackBrainObserver(
         now: Long = clock.nowEpochMs(),
     ) {
         if (videoId.isBlank() || videoId.startsWith("trk_")) {
-            active = null
+            active.value = null
             return
         }
-        active = ActiveSession(
+        active.value = ActiveSession(
             videoId = videoId,
             artistIds = artistIds.filter { it.isNotBlank() }.map { ArtistId(it) },
             albumId = albumId?.takeIf { it.isNotBlank() },
@@ -103,17 +133,12 @@ class PlaybackBrainObserver(
     }
 
     private fun flushActiveSession() {
-        val session = active ?: return
-        active = null
+        val session = active.getAndUpdate { null } ?: return
         val playedMs = session.accumulatedMs
         if (playedMs < MIN_SIGNIFICANT_PLAY_MS) return
 
         val durationMs = session.durationMs
-        val isFinished = if (durationMs > 0L) {
-            (playedMs.toDouble() / durationMs.toDouble()) >= PLAY_FINISHED_RATIO
-        } else {
-            playedMs >= FALLBACK_FULL_PLAY_MS
-        }
+        val isFinished = session.isReplayCompleted()
 
         if (isFinished) {
             homeBrain.onEvent(

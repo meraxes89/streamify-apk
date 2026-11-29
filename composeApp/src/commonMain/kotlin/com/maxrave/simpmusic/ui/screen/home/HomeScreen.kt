@@ -374,8 +374,18 @@ fun HomeScreen(
             loader = networkLoader,
         )
 
-    LaunchedEffect(mainHomeThumbnail) {
-        mainHomeThumbnail?.let {
+    val heroThumbnailFallback = remember(mainHomeThumbnail, homeFeed) {
+        mainHomeThumbnail ?: homeFeed.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .firstOrNull()
+            ?.items
+            ?.firstOrNull()
+            ?.candidate
+            ?.thumbnailUrl
+    }
+
+    LaunchedEffect(heroThumbnailFallback) {
+        heroThumbnailFallback?.let {
             dominantColorState.updateFrom(Url(it))
         }
     }
@@ -1224,15 +1234,19 @@ fun HomeScreen(
                                     moodExpanded = false
                                     viewModel.setParams(null)
                                 }
+                                val moodOptions = homeMoods.map { stringResource(it.first) }
                                 ExpandableChip(
                                     text = stringResource(Res.string.mood),
-                                    options = homeMoods.map { stringResource(it.first) },
+                                    options = moodOptions,
                                     selectedIndex = homeMoods.indexOfFirst { it.second == params }.takeIf { it >= 0 },
                                     expanded = moodExpanded,
                                     onExpandedChange = { moodExpanded = it },
                                     onSelect = { index ->
                                         moodExpanded = false
-                                        viewModel.setParams(homeMoods[index].second)
+                                        viewModel.setParams(
+                                            params = homeMoods[index].second,
+                                            moodLabel = moodOptions.getOrNull(index),
+                                        )
                                     },
                                     isAnimated = loading,
                                     backdrop = chipBackdrop,

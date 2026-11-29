@@ -55,18 +55,30 @@ internal class ShelfComposer {
             )
         }
 
-        // When signed into YouTube, YTM's personalized shelves follow immediately after Quick Picks.
+        // When signed into YouTube, YTM's personalized shelves follow immediately after Quick Picks,
+        // suppressing YTM's duplicate "Quick picks" shelf and tracks already promoted above.
         if (isYouTubeLoggedIn && ytmSections.isNotEmpty()) {
-            ytmSections.forEachIndexed { idx, sec ->
+            val quickPickTrackKeys = quickPicksItems.mapTo(HashSet()) { it.candidate.trackKey.value }
+            var ytmIdx = 0
+            for (sec in ytmSections) {
+                val isDuplicateQuickPicks =
+                    sec.title.equals(config.quickPicksShelf.title, ignoreCase = true) ||
+                        sec.title.equals("Quick picks", ignoreCase = true)
+                if (isDuplicateQuickPicks) continue
+                val filteredItems = sec.items.filterNot { item ->
+                    item.itemType == com.streamify.brain.api.YtmPassthroughItem.Kind.TRACK &&
+                        item.id in quickPickTrackKeys
+                }
+                if (filteredItems.isEmpty()) continue
                 shelves.add(
                     HomeShelf.YtmPassthroughShelf(
-                        id = "ytm_${idx}_${sec.browseId ?: sec.title.lowercase().replace(' ', '_')}",
+                        id = "ytm_${ytmIdx++}_${sec.browseId ?: sec.title.lowercase().replace(' ', '_')}",
                         title = sec.title,
                         subtitle = sec.subtitle,
                         thumbnailUrl = sec.thumbnailUrl,
                         browseId = sec.browseId,
                         params = sec.params,
-                        items = sec.items,
+                        items = filteredItems,
                     ),
                 )
             }

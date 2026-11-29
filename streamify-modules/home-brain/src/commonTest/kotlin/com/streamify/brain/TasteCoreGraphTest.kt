@@ -274,4 +274,49 @@ class TasteCoreGraphTest {
         assertEquals(112.0, afterRepeat.globalAcousticProfile.preferredBpmCenter!!, 1e-6)
         assertFalse(CircadianBucket.MORNING in afterRepeat.circadianAcousticProfiles)
     }
+
+    @Test
+    fun genreInheritanceAndMetadataPruningRespectMaxNodesRetained() = runTest {
+        val clock = TestClock(hourOfDay = 15)
+        val config = HomeBrainConfig(
+            graph = HomeBrainConfig().graph.copy(maxNodesRetained = 100),
+        )
+        val store = FakeTasteStorePort()
+        val core = DefaultTasteCore(FakeSignalLogPort(), store, clock) { config }
+
+        core.ingest(
+            Signal.Anchor(
+                id = "anc_genre",
+                atEpochMs = clock.nowEpochMs(),
+                localHourOfDay = 15,
+                artists = listOf(testAnchor("a_synth", genres = listOf("synthwave"))),
+                genres = listOf(GenreId("synthwave")),
+            ),
+        )
+
+        // Play tracks by `a_synth` with empty genres -> should inherit "synthwave" into circadian & graph
+        repeat(150) { idx ->
+            clock.advanceMinutes(1)
+            val aid = if (idx < 10) "a_synth" else "a_other_$idx"
+            core.ingest(
+                Signal.Played(
+                    id = "p_$idx",
+                    atEpochMs = clock.nowEpochMs(),
+                    localHourOfDay = 15,
+                    trackKey = TrackKey("tk_$idx"),
+                    artistIds = listOf(ArtistId(aid)),
+                    genres = emptyList(),
+                    playedMs = 180_000L,
+                    durationMs = 180_000L,
+                ),
+            )
+        }
+
+        val snap = core.snapshot.value
+        assertTrue(GenreId("synthwave") in snap.artistGenres[ArtistId("a_synth")].orEmpty())
+        assertTrue((snap.circadianGenreScores[CircadianBucket.AFTERNOON]?.get(GenreId("synthwave")) ?: 0.0) > 0.0)
+        val persisted = store.read()!!
+        assertTrue(persisted.state.trackArtists.size <= 100)
+        assertTrue(persisted.state.recentTrackPlayTimes.size <= 100)
+    }
 }

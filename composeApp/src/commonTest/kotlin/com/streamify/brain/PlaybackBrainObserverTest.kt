@@ -119,4 +119,22 @@ class PlaybackBrainObserverTest {
         assertEquals(TrackKey("vid_like"), liked.trackKey)
         assertTrue(liked.isLiked)
     }
+
+    @Test
+    fun flushesCompletedLoopReplayWhenSameTrackStartsAgain() {
+        val clock = FakeClock()
+        val brain = RecordingHomeBrain()
+        val observer = PlaybackBrainObserver(brain, clock)
+
+        observer.onTrackChanged("vid_loop", listOf("art_1"), null, durationSeconds = 40)
+        repeat(35) {
+            clock.nowMs += 1_000L
+            observer.onProgressTick("vid_loop", listOf("art_1"), null, durationSeconds = 40)
+        }
+
+        // Track loops/re-triggers without explicit Ended callback -> flushes first play
+        observer.onTrackChanged("vid_loop", listOf("art_1"), null, durationSeconds = 40)
+        assertEquals(1, brain.events.size)
+        assertIs<HomeEvent.PlayFinished>(brain.events.first())
+    }
 }

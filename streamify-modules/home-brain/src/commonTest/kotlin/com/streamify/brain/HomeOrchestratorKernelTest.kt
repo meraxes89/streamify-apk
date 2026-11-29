@@ -369,4 +369,59 @@ class HomeOrchestratorKernelTest {
         assertFalse(brain.feed.value.hasStagedRefresh)
         assertEquals(TrackKey("ytm_top"), brain.feed.value.shelves.filterIsInstance<HomeShelf.QuickPicksShelf>().first().items.first().candidate.trackKey)
     }
+
+    @Test
+    fun filtersDuplicateYtmQuickPicksAndAppliesMoodBoostToArtistGenreTracks() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        brain.saveCalibration(
+            artists = listOf(
+                testAnchor("chill_art", name = "Chill Art", genres = listOf("ambient")),
+                testAnchor("hype_art", name = "Hype Art", genres = listOf("electronic")),
+            ),
+            genres = listOf(GenreId("ambient"), GenreId("electronic")),
+        )
+
+        // Room/catalog favorites carry empty track genres; ResolveAndVeto inherits from anchor artistGenres
+        harness.library.favoritesList = listOf(
+            testCandidate("chill_track", artistId = "chill_art", origin = OriginTag.FAVORITES, genres = emptyList()),
+            testCandidate("hype_track", artistId = "hype_art", origin = OriginTag.FAVORITES, genres = emptyList()),
+        )
+
+        harness.catalog.loggedIn = true
+        harness.catalog.ytmShelvesProvider = { _ ->
+            ProviderOutcome.Ok(
+                listOf(
+                    YtmPassthroughSection(
+                        title = "Quick picks",
+                        items = listOf(
+                            YtmPassthroughItem(YtmPassthroughItem.Kind.TRACK, "ytm_q1", "YTM Quick 1"),
+                        ),
+                    ),
+                    YtmPassthroughSection(
+                        title = "Listen again",
+                        items = listOf(
+                            YtmPassthroughItem(YtmPassthroughItem.Kind.TRACK, "ytm_q1", "YTM Quick 1"),
+                            YtmPassthroughItem(YtmPassthroughItem.Kind.TRACK, "ytm_other", "YTM Other"),
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        brain.onEvent(HomeEvent.MoodFilterChanged(moodParams = null, moodLabel = "focus"))
+        brain.refresh(forceRemote = true)
+
+        val feed = brain.feed.value
+        val ytmShelves = feed.shelves.filterIsInstance<HomeShelf.YtmPassthroughShelf>()
+        assertFalse(ytmShelves.any { it.title.equals("Quick picks", ignoreCase = true) })
+        val listenAgain = ytmShelves.first { it.title == "Listen again" }
+        assertEquals(listOf("ytm_other"), listenAgain.items.map { it.id })
+
+        val quick = feed.shelves.filterIsInstance<HomeShelf.QuickPicksShelf>().first().items
+        val chillItem = quick.first { it.candidate.trackKey == TrackKey("chill_track") }
+        assertTrue(GenreId("ambient") in chillItem.candidate.genres)
+        assertTrue((chillItem.breakdown.components["moodFit"] ?: 0.0) > 0.0)
+    }
 }

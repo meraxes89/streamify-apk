@@ -478,4 +478,5 @@ data class TasteSnapshot(
     val globalAcousticProfile: AcousticProfile = AcousticProfile(),
     val coPlayNeighbors: Map<TrackKey, Map<TrackKey, Double>> = emptyMap(),
     val relatedArtistGraph: Map<ArtistId, Set<ArtistId>> = emptyMap(),
+    val artistGenres: Map<ArtistId, Set<GenreId>> = emptyMap(),
 )

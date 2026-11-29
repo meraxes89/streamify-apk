@@ -572,7 +572,17 @@ class TasteCalibrationViewModel(
             val topHistory = runCatching { libraryPort.history(30) }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrDefault(emptyList())
-            historyGenres = topHistory.flatMap { it.genres }.toSet()
+            val knownArtistGenres = homeBrain.tasteCore.snapshot.value.artistGenres
+            val starterGenresByArtist = CalibrationStarterCatalog.artists.associate { it.artistId to it.genres }
+            historyGenres = buildSet {
+                topHistory.forEach { rec ->
+                    addAll(rec.genres)
+                    rec.artistIds.forEach { aid ->
+                        addAll(knownArtistGenres[aid].orEmpty())
+                        addAll(starterGenresByArtist[aid].orEmpty())
+                    }
+                }
+            }
 
             val remoteGenres = when (val outcome = runCatching { catalogPort.searchGenres() }.getOrNull()) {
                 is ProviderOutcome.Ok -> outcome.data

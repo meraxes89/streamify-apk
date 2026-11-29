@@ -69,21 +69,29 @@ internal object TasteReducer {
         val circArtists = next.circadianArtists.mapValuesTo(HashMap()) { it.value.toMutableMap() }
         val circGenres = next.circadianGenres.mapValuesTo(HashMap()) { it.value.toMutableMap() }
 
-        fun registerMetadata(trackKey: TrackKey, artists: List<ArtistId>, rawGenres: List<GenreId>) {
-            val cleanGenres = rawGenres
+        fun registerMetadata(trackKey: TrackKey, artists: List<ArtistId>, rawGenres: List<GenreId>): List<GenreId> {
+            val explicitGenres = rawGenres
                 .map { GenreId(it.value.trim().lowercase()) }
                 .filter { it.value.isNotEmpty() }
             if (artists.isNotEmpty()) {
                 val merged = ((trackArtists[trackKey] ?: emptyList()) + artists).distinct()
                 trackArtists[trackKey] = merged
             }
-            if (cleanGenres.isNotEmpty()) {
-                val merged = ((trackGenres[trackKey] ?: emptyList()) + cleanGenres).distinct()
+            val effectiveGenres = if (explicitGenres.isNotEmpty()) {
+                explicitGenres
+            } else {
+                artists.flatMap { artistGenres[it].orEmpty() }.distinct()
+            }
+            if (effectiveGenres.isNotEmpty()) {
+                val merged = ((trackGenres[trackKey] ?: emptyList()) + effectiveGenres).distinct()
                 trackGenres[trackKey] = merged
-                for (a in artists) {
-                    artistGenres.getOrPut(a) { LinkedHashSet() }.addAll(cleanGenres)
+                if (explicitGenres.isNotEmpty()) {
+                    for (a in artists) {
+                        artistGenres.getOrPut(a) { LinkedHashSet() }.addAll(explicitGenres)
+                    }
                 }
             }
+            return effectiveGenres
         }
 
         fun applyTrackDelta(
@@ -142,7 +150,7 @@ internal object TasteReducer {
 
         when (signal) {
             is Signal.Played -> {
-                registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
+                val inferredGenres = registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
                 val eval = WeightEvaluator.evaluate(signal, config.weights, recentPlays[signal.trackKey])
                 applyTrackDelta(signal.trackKey, eval.channel, eval.delta)
                 totalPlayMass += eval.effectivePlayMassDelta
@@ -152,7 +160,7 @@ internal object TasteReducer {
                     recordCircadian(
                         bucket = CircadianBucket.fromHour(signal.localHourOfDay),
                         artists = signal.artistIds,
-                        rawGenres = signal.genres,
+                        rawGenres = inferredGenres,
                         positiveDelta = eval.delta,
                     )
                     val prev = lastTrack
@@ -171,7 +179,7 @@ internal object TasteReducer {
             }
 
             is Signal.Skipped -> {
-                registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
+                val inferredGenres = registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
                 val eval = WeightEvaluator.evaluate(signal, config.weights, recentPlays[signal.trackKey])
                 applyTrackDelta(signal.trackKey, eval.channel, eval.delta)
                 totalPlayMass += eval.effectivePlayMassDelta
@@ -180,14 +188,14 @@ internal object TasteReducer {
                     recordCircadian(
                         bucket = CircadianBucket.fromHour(signal.localHourOfDay),
                         artists = signal.artistIds,
-                        rawGenres = signal.genres,
+                        rawGenres = inferredGenres,
                         positiveDelta = eval.delta,
                     )
                 }
             }
 
             is Signal.Liked -> {
-                registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
+                val inferredGenres = registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
                 val eval = WeightEvaluator.evaluate(signal, config.weights, null)
                 applyTrackDelta(signal.trackKey, eval.channel, eval.delta)
                 if (signal.isLiked) {
@@ -195,7 +203,7 @@ internal object TasteReducer {
                     recordCircadian(
                         bucket = CircadianBucket.fromHour(signal.localHourOfDay),
                         artists = signal.artistIds,
-                        rawGenres = signal.genres,
+                        rawGenres = inferredGenres,
                         positiveDelta = eval.delta * 0.5,
                     )
                 } else {
@@ -204,13 +212,13 @@ internal object TasteReducer {
             }
 
             is Signal.PlaylistAdded -> {
-                registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
+                val inferredGenres = registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
                 val eval = WeightEvaluator.evaluate(signal, config.weights, null)
                 applyTrackDelta(signal.trackKey, eval.channel, eval.delta)
                 recordCircadian(
                     bucket = CircadianBucket.fromHour(signal.localHourOfDay),
                     artists = signal.artistIds,
-                    rawGenres = signal.genres,
+                    rawGenres = inferredGenres,
                     positiveDelta = eval.delta * 0.4,
                 )
             }
@@ -247,29 +255,44 @@ internal object TasteReducer {
             is Signal.Impressed -> Unit
         }
 
+        val maxNodes = config.graph.maxNodesRetained.coerceAtLeast(100)
+        val prunedPlay = pruneSmallWeights(trackPlay, maxNodes)
+        val prunedSkip = pruneSmallWeights(trackSkip, maxNodes)
+        val prunedFav = pruneSmallWeights(trackFav, maxNodes)
+        val prunedArtistW = pruneSmallWeights(artistW, maxNodes)
+        val prunedGenreW = pruneSmallWeights(genreW, maxNodes)
+        val retainedTracks = HashSet<TrackKey>(prunedPlay.keys + prunedSkip.keys + prunedFav.keys + liked)
+        val anchorIds = anchorArtists.mapTo(HashSet()) { it.artistId }
+        val retainedArtists = HashSet<ArtistId>(prunedArtistW.keys + anchorIds)
+
         next = next.copy(
             totalEffectivePlayMass = totalPlayMass,
             anchorArtists = anchorArtists,
             anchorGenres = anchorGenres,
             calibrationRevision = calibrationRev,
-            trackPlayWeights = pruneSmallWeights(trackPlay, config.graph.maxNodesRetained),
-            trackSkipWeights = pruneSmallWeights(trackSkip, config.graph.maxNodesRetained),
-            trackFavWeights = pruneSmallWeights(trackFav, config.graph.maxNodesRetained),
-            artistWeights = pruneSmallWeights(artistW, config.graph.maxNodesRetained),
-            genreWeights = pruneSmallWeights(genreW, config.graph.maxNodesRetained),
-            trackArtists = trackArtists,
-            trackGenres = trackGenres,
-            artistGenres = artistGenres,
-            relatedArtists = relatedArtists,
-            coPlayEdges = coPlay,
-            recentTrackPlayTimes = recentPlays,
+            trackPlayWeights = prunedPlay,
+            trackSkipWeights = prunedSkip,
+            trackFavWeights = prunedFav,
+            artistWeights = prunedArtistW,
+            genreWeights = prunedGenreW,
+            trackArtists = pruneMapByRetainedOrTail(trackArtists, retainedTracks, maxNodes),
+            trackGenres = pruneMapByRetainedOrTail(trackGenres, retainedTracks, maxNodes),
+            artistGenres = pruneMapByRetainedOrTail(artistGenres, retainedArtists, maxNodes),
+            relatedArtists = pruneMapByRetainedOrTail(relatedArtists, retainedArtists, maxNodes),
+            coPlayEdges = pruneMapByRetainedOrTail(coPlay, retainedTracks, maxNodes),
+            recentTrackPlayTimes = pruneRecentTimes(recentPlays, maxNodes),
             lastSessionTrack = lastTrack,
             lastSessionTrackAtMs = lastTrackAt,
             likedTracks = liked,
             vetoedTracks = vetoedTracks,
             vetoedArtists = vetoedArtists,
-            circadianArtists = circArtists,
-            circadianGenres = circGenres,
+            circadianArtists = circArtists.mapValues { (_, m) -> pruneSmallWeights(m, maxNodes) },
+            circadianGenres = circGenres.mapValues { (_, m) -> pruneSmallWeights(m, maxNodes) },
+            acousticEnrichedTracks = if (next.acousticEnrichedTracks.size > maxNodes) {
+                next.acousticEnrichedTracks.filterTo(HashSet()) { it in retainedTracks }
+            } else {
+                next.acousticEnrichedTracks
+            },
         )
         return next
     }
@@ -420,6 +443,7 @@ internal object TasteReducer {
             globalAcousticProfile = CircadianProfile.toProfile(state.globalAcoustics),
             coPlayNeighbors = state.coPlayEdges,
             relatedArtistGraph = state.relatedArtists,
+            artistGenres = state.artistGenres.mapValues { (_, g) -> g.toSet() },
         )
     }
 
@@ -462,6 +486,35 @@ internal object TasteReducer {
         if (map.size <= maxSize) return map
         return map.entries
             .sortedByDescending { abs(it.value) }
+            .take(maxSize)
+            .associate { it.key to it.value }
+    }
+
+    private fun <K, V> pruneMapByRetainedOrTail(
+        map: Map<K, V>,
+        preferredKeys: Set<K>,
+        maxSize: Int,
+    ): Map<K, V> {
+        if (map.size <= maxSize) return map
+        val out = LinkedHashMap<K, V>(maxSize)
+        for ((k, v) in map) {
+            if (k in preferredKeys && out.size < maxSize) {
+                out[k] = v
+            }
+        }
+        if (out.size < maxSize) {
+            for ((k, v) in map) {
+                if (out.size >= maxSize) break
+                if (k !in out) out[k] = v
+            }
+        }
+        return out
+    }
+
+    private fun pruneRecentTimes(map: Map<TrackKey, Long>, maxSize: Int): Map<TrackKey, Long> {
+        if (map.size <= maxSize) return map
+        return map.entries
+            .sortedByDescending { it.value }
             .take(maxSize)
             .associate { it.key to it.value }
     }

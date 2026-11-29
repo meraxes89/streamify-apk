@@ -134,7 +134,7 @@ class HomeViewModel(
             homeBrain.onEvent(HomeEvent.RegionChanged(regionCodeChart.value ?: "IN"))
             homeBrain.onEvent(HomeEvent.YouTubeLoginChanged(dataStoreManager.loggedIn.first() == TRUE))
             refreshHomeBrain(forceRemote = false)
-            exploreChart(regionCodeChart.value ?: "IN")
+            exploreChart(regionCodeChart.value ?: "IN", refreshBrain = false)
             language = dataStoreManager.getString(SELECTED_LANGUAGE).first()
                 ?: SUPPORTED_LANGUAGE.codes.first()
             val loginSyncJob =
@@ -149,7 +149,7 @@ class HomeViewModel(
                 launch {
                     dataStoreManager.location.distinctUntilChanged().drop(1).collect {
                         regionCode = it
-                        getHomeItemList(params.value)
+                        getHomeItemList(params.value, refreshBrain = true)
                     }
                 }
             //  refresh when language change
@@ -157,7 +157,7 @@ class HomeViewModel(
                 launch {
                     dataStoreManager.language.distinctUntilChanged().drop(1).collect {
                         language = it
-                        getHomeItemList(params.value)
+                        getHomeItemList(params.value, refreshBrain = true)
                     }
                 }
             val job3 =
@@ -171,10 +171,13 @@ class HomeViewModel(
                         )
                     }
                 }
+            var initialParamsEmission = true
             val job4 =
                 launch {
-                    params.collectLatest {
-                        getHomeItemList(it)
+                    params.collectLatest { moodParam ->
+                        val refreshBrain = !initialParamsEmission
+                        initialParamsEmission = false
+                        getHomeItemList(moodParam, refreshBrain = refreshBrain)
                     }
                 }
             val job6 =
@@ -199,8 +202,13 @@ class HomeViewModel(
         }
     }
 
-    fun getHomeItemList(params: String? = null) {
-        refreshHomeBrain(forceRemote = true)
+    fun getHomeItemList(
+        params: String? = null,
+        refreshBrain: Boolean = true,
+    ) {
+        if (refreshBrain) {
+            refreshHomeBrain(forceRemote = true)
+        }
         loading.value = true
         _homeListState.value = ListState.LOADING
         homeJob?.cancel()
@@ -373,9 +381,14 @@ class HomeViewModel(
         }
     }
 
-    fun exploreChart(region: String) {
+    fun exploreChart(
+        region: String,
+        refreshBrain: Boolean = true,
+    ) {
         homeBrain.onEvent(HomeEvent.RegionChanged(region))
-        refreshHomeBrain(forceRemote = true)
+        if (refreshBrain) {
+            refreshHomeBrain(forceRemote = true)
+        }
         viewModelScope.launch {
             loadingChart.value = true
             homeRepository
@@ -398,10 +411,36 @@ class HomeViewModel(
         }
     }
 
-    fun setParams(params: String?) {
+    fun setParams(
+        params: String?,
+        moodLabel: String? = null,
+    ) {
+        val changed = _params.value != params
         _params.value = params
-        homeBrain.onEvent(HomeEvent.MoodFilterChanged(params))
-        refreshHomeBrain(forceRemote = true)
+        homeBrain.onEvent(
+            HomeEvent.MoodFilterChanged(
+                moodParams = params,
+                moodLabel = moodLabel ?: moodLabelForParams(params),
+            ),
+        )
+        // If params value changed, `params.collectLatest` triggers `getHomeItemList(..., refreshBrain = true)`.
+        if (!changed) {
+            refreshHomeBrain(forceRemote = true)
+        }
+    }
+
+    private fun moodLabelForParams(params: String?): String? = when (params) {
+        HOME_PARAMS_RELAX -> "relax"
+        HOME_PARAMS_SLEEP -> "sleep"
+        HOME_PARAMS_ENERGIZE -> "energize"
+        HOME_PARAMS_SAD -> "sad"
+        HOME_PARAMS_ROMANCE -> "romance"
+        HOME_PARAMS_FEEL_GOOD -> "feel good"
+        HOME_PARAMS_WORKOUT -> "workout"
+        HOME_PARAMS_PARTY -> "party"
+        HOME_PARAMS_COMMUTE -> "commute"
+        HOME_PARAMS_FOCUS -> "focus"
+        else -> null
     }
 
     fun refreshHomeBrain(forceRemote: Boolean = false) {

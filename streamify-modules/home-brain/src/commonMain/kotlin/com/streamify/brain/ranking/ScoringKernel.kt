@@ -28,6 +28,8 @@ internal data class ScoringContext(
     val regionCode: String,
     val isYouTubeLoggedIn: Boolean,
     val dailySeed: Long,
+    val moodLabel: String? = null,
+    val moodParams: String? = null,
 )
 
 internal fun interface ScoringFeature {
@@ -180,6 +182,9 @@ internal class ScoringKernel(
         WeightedFeature("dailySeededJitter", { it.ranking.dailySeededJitter }) { ctx, item ->
             deterministicUnitHash(ctx.dailySeed, item.primary.trackKey.value)
         },
+        WeightedFeature("moodFit", { 0.65 }) { ctx, item ->
+            evaluateMoodFit(ctx.moodLabel, ctx.moodParams, item)
+        },
     )
 
     fun score(
@@ -287,13 +292,6 @@ internal class ScoringKernel(
             candidates.add(regionalScore to Reason.TrendingIn(region))
         }
 
-        if (OriginTag.GENRE_MIX in item.originTags) {
-            val g = item.originLabels[OriginTag.GENRE_MIX] ?: t.genres.firstOrNull()?.value
-            if (!g.isNullOrBlank()) {
-                candidates.add(regionalScore to Reason.GenrePick(g))
-            }
-        }
-
         val ytmScore = components["ytmPersonalized"] ?: 0.0
         if (ytmScore > 0.0) {
             candidates.add(ytmScore to Reason.RecommendedForYou)
@@ -317,6 +315,39 @@ internal class ScoringKernel(
             OriginTag.YTM_PERSONALIZED,
             OriginTag.CACHED_REMOTE,
             -> Reason.RecommendedForYou
+        }
+    }
+
+    private fun evaluateMoodFit(
+        moodLabel: String?,
+        moodParams: String?,
+        item: MergedCandidate,
+    ): Double {
+        val raw = moodLabel?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            ?: moodParams?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            ?: return 0.0
+
+        val (targetGenres, bpmRange) = when {
+            "relax" in raw || "chill" in raw -> setOf("ambient", "lo-fi", "acoustic", "jazz", "soul") to (60..105)
+            "sleep" in raw -> setOf("ambient", "classical", "lo-fi", "acoustic") to (45..88)
+            "focus" in raw || "study" in raw -> setOf("lo-fi", "ambient", "classical", "electronic", "jazz") to (65..115)
+            "workout" in raw || "energize" in raw -> setOf("hip-hop", "electronic", "house", "techno", "rock", "trap") to (115..180)
+            "party" in raw -> setOf("pop", "electronic", "house", "hip-hop", "reggaeton", "afrobeats", "k-pop") to (110..150)
+            "romance" in raw || "feel" in raw -> setOf("r&b", "neo-soul", "soul", "pop", "bollywood", "indie") to (75..118)
+            "sad" in raw -> setOf("indie", "acoustic", "r&b", "soul", "alt rock") to (55..100)
+            "commute" in raw -> setOf("pop", "indie", "synthwave", "hip-hop") to (90..135)
+            else -> setOf(raw) to null
+        }
+
+        val trackGenres = item.primary.genres.mapTo(HashSet()) { it.value.trim().lowercase() }
+        val genreHit = trackGenres.any { g -> targetGenres.any { target -> target in g || g in target } }
+        val bpm = item.primary.audioFeatures?.bpm
+        val bpmHit = bpm != null && bpmRange != null && bpm in bpmRange
+        return when {
+            genreHit && bpmHit -> 1.0
+            genreHit -> 0.75
+            bpmHit -> 0.55
+            else -> 0.0
         }
     }
 
