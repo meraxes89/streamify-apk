@@ -137,7 +137,7 @@ actual object StreamifyAuthManager {
     }
 
     actual fun signInAsDefaultUser(context: Any?): Result<UserProfile> {
-        return Result.failure(SecurityException("Default user sign-in is disabled; authenticate with OAuth or signInAsGuest"))
+        return Result.failure(IllegalStateException("Default user sign-in is disabled; authenticate with OAuth or signInAsGuest"))
     }
 
     actual fun signInAsGuest(context: Any?): Result<UserProfile> {

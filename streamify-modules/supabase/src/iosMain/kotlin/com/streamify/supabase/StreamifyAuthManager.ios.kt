@@ -101,7 +101,7 @@ actual object StreamifyAuthManager {
                     defaults.removeObjectForKey(KEY_PENDING_VERIFIER)
                     defaults.removeObjectForKey(KEY_PENDING_STATE)
                     defaults.removeObjectForKey(KEY_PENDING_TIMESTAMP)
-                    return Result.failure(validation.exceptionOrNull() ?: SecurityException("Validation failed"))
+                    return Result.failure(validation.exceptionOrNull() ?: IllegalStateException("Validation failed"))
                 }
 
                 val verifiedVerifier = validation.getOrThrow()
@@ -117,7 +117,7 @@ actual object StreamifyAuthManager {
             }
 
             if (!data.accessToken.isNullOrBlank()) {
-                return Result.failure(SecurityException("Implicit access_token flow is disabled; PKCE code required"))
+                return Result.failure(IllegalStateException("Implicit access_token flow is disabled; PKCE code required"))
             }
 
             Result.failure(Exception("No authorization code or access token in callback URL"))
@@ -129,7 +129,7 @@ actual object StreamifyAuthManager {
     }
 
     actual fun signInAsDefaultUser(context: Any?): Result<UserProfile> {
-        return Result.failure(SecurityException("Default user sign-in is disabled; authenticate with OAuth or signInAsGuest"))
+        return Result.failure(IllegalStateException("Default user sign-in is disabled; authenticate with OAuth or signInAsGuest"))
     }
 
     actual fun signInAsGuest(context: Any?): Result<UserProfile> {
