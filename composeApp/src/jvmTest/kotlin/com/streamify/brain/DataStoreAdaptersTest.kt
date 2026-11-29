@@ -12,6 +12,7 @@ import com.streamify.brain.adapter.DataStoreCandidateCacheAdapter
 import com.streamify.brain.adapter.DataStoreExposureAdapter
 import com.streamify.brain.adapter.DataStoreSignalLogAdapter
 import com.streamify.brain.adapter.DataStoreTasteStoreAdapter
+import com.streamify.brain.adapter.HomeBrainPreferenceKeys
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.OriginTag
@@ -213,9 +214,9 @@ class DataStoreAdaptersTest {
         ds.putString(HomeBrainPreferenceKeys.BOOTSTRAPPED_FLAG, com.maxrave.domain.manager.DataStoreManager.Values.TRUE)
         val adapter = DataStoreSignalLogAdapter(
             dataStoreManager = ds,
-            analyticsRepository = fakeAnalytics(),
-            songRepository = fakeSongRepo(),
-            localPlaylistRepository = fakePlaylistRepo(),
+            analyticsRepository = fakeAnalytics(emptyList()),
+            songRepository = fakeSongRepo(emptyList(), emptyList()),
+            localPlaylistRepository = fakePlaylistRepo(emptyList()),
         )
 
         adapter.append(
