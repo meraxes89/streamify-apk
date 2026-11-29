@@ -33,12 +33,15 @@ internal object AdaptiveLuminanceScrim {
      * the ramp clamp at the [PrimitiveTokens.scrimDarkenMin] /
      * [PrimitiveTokens.scrimDarkenMax] ends.
      */
-    fun alphaFor(luminance: Float): Float {
+    fun alphaFor(
+        luminance: Float,
+        minScrim: Float = PrimitiveTokens.scrimDarkenMin,
+        maxScrim: Float = PrimitiveTokens.scrimDarkenMax,
+    ): Float {
         val ramp =
             ((luminance - PrimitiveTokens.scrimLuminanceFloor) / PrimitiveTokens.scrimLuminanceRange)
                 .coerceIn(0f, 1f)
-        return PrimitiveTokens.scrimDarkenMin +
-            (PrimitiveTokens.scrimDarkenMax - PrimitiveTokens.scrimDarkenMin) * ramp
+        return minScrim + (maxScrim - minScrim) * ramp
     }
 }
 
@@ -52,6 +55,10 @@ internal object AdaptiveLuminanceScrim {
  * result is a packed [androidx.compose.ui.graphics.Color] value.
  */
 internal fun DrawScope.drawAdaptiveScrim(request: GlassRenderRequest) {
-    val alpha = AdaptiveLuminanceScrim.alphaFor(request.luminance())
+    val alpha = AdaptiveLuminanceScrim.alphaFor(
+        luminance = request.luminance(),
+        minScrim = request.minScrim,
+        maxScrim = request.maxScrim,
+    )
     drawRect(color = request.scrimColor.copy(alpha = alpha))
 }

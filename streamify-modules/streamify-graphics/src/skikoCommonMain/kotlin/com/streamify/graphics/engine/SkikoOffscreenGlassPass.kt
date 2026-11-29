@@ -78,6 +78,9 @@ internal class SkikoOffscreenGlassPass(
     /** Skia image for [convertedFrom] — reused across renders of the same snapshot. */
     private var convertedImage: Image? = null
 
+    private var cachedOffsetX: Float = 0f
+    private var cachedOffsetY: Float = 0f
+
     /**
      * Renders the refracted glass composite for [backdrop] at the physical
      * pixel extent ([widthPx], [heightPx]) and returns a draw-ready image:
@@ -96,17 +99,20 @@ internal class SkikoOffscreenGlassPass(
         heightPx: Int,
         tint: Color,
         darkenAmount: Float = AdaptiveLuminanceScrim.alphaFor(PrimitiveTokens.defaultBackdropLuminance),
+        offsetX: Float = 0f,
+        offsetY: Float = 0f,
     ): ImageBitmap? {
         val w = passWidthFor(widthPx)
         val h = passHeightFor(heightPx)
         if (w <= 0 || h <= 0) return null
 
-        // Steady state: same snapshot, same pass dimensions — cached result,
-        // zero allocation, zero Skia work.
+        // Steady state: same snapshot, same pass dimensions, same crop offset —
+        // cached result, zero allocation, zero Skia work.
         if (backdrop === convertedFrom &&
             renderedFrom != null &&
             cachedResult != null &&
-            passWidth == w && passHeight == h
+            passWidth == w && passHeight == h &&
+            cachedOffsetX == offsetX && cachedOffsetY == offsetY
         ) {
             return cachedResult
         }
@@ -119,10 +125,14 @@ internal class SkikoOffscreenGlassPass(
         convertedFrom = backdrop
         convertedImage = skiaBackdrop
 
-        val result = runCatching { renderFresh(skiaBackdrop, w, h, tint, darkenAmount) }.getOrNull()
+        val result = runCatching {
+            renderFresh(skiaBackdrop, w, h, tint, darkenAmount, offsetX, offsetY)
+        }.getOrNull()
         if (result != null) {
             renderedFrom = skiaBackdrop
             cachedResult = result
+            cachedOffsetX = offsetX
+            cachedOffsetY = offsetY
         }
         return result
     }
@@ -133,16 +143,17 @@ internal class SkikoOffscreenGlassPass(
         h: Int,
         tint: Color,
         darkenAmount: Float,
+        offsetX: Float,
+        offsetY: Float,
     ): ImageBitmap? {
         // The backdrop child samples the FULL-resolution source; the local
-        // matrix rescales pass coordinates (0..w) onto source pixels
-        // (0..widthPx) — this is exactly the offscreen downsampling step,
-        // LINEAR-filtered so the 0.5x downsample does not alias.
+        // matrix maps pass coordinates (0..w, 0..h) onto source pixels
+        // starting at (offsetX, offsetY) — offscreen crop + DRS downsample.
         val backdropShader: Shader = backdrop.makeShader(
             FilterTileMode.CLAMP,
             FilterTileMode.CLAMP,
             SamplingMode.LINEAR,
-            Matrix33(1f / passScale, 0f, 0f, 0f, 1f / passScale, 0f, 0f, 0f, 1f),
+            Matrix33(1f / passScale, 0f, offsetX, 0f, 1f / passScale, offsetY, 0f, 0f, 1f),
         )
 
         program.bindBackdrop(backdropShader)

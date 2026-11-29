@@ -1,10 +1,17 @@
 package com.maxrave.simpmusic.expect.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.kyant.backdrop.backdrops.LayerBackdrop
@@ -14,6 +21,11 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.getPlatform
+import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
+import com.streamify.graphics.api.GlassBackdropSnapshot
+import com.streamify.graphics.api.rememberGlassBackdrop
 import kotlin.math.sign
 import com.kyant.backdrop.backdrops.layerBackdrop as nativeBackdrop
 
@@ -29,15 +41,101 @@ import com.kyant.backdrop.backdrops.layerBackdrop as nativeBackdrop
  */
 typealias PlatformBackdrop = LayerBackdrop
 
+/**
+ * Beta-gated Sovereign backdrop capture state attached to a [PlatformBackdrop]
+ * only while [LocalSovereignGraphicsBeta] is `true`.
+ */
+internal class SovereignBackdropState(
+    val backgroundColor: Color,
+    val layer: GraphicsLayer,
+    val snapshot: GlassBackdropSnapshot?,
+) {
+    var sourceCoordinates: LayoutCoordinates? = null
+    var isRecording: Boolean = false
+}
+
+/**
+ * Pure commonMain reference-identity registry pairing active [LayerBackdrop] instances
+ * with their beta-gated [SovereignBackdropState]. Empty whenever `sovereignGraphicsBeta`
+ * is `false`, guaranteeing zero capture/readback overhead on the off path.
+ */
+internal object SovereignBackdropRegistry {
+    private val entries = mutableListOf<Pair<LayerBackdrop, SovereignBackdropState>>()
+
+    fun register(backdrop: LayerBackdrop, state: SovereignBackdropState) {
+        val idx = entries.indexOfFirst { it.first === backdrop }
+        if (idx >= 0) {
+            entries[idx] = backdrop to state
+        } else {
+            entries.add(backdrop to state)
+        }
+    }
+
+    fun unregister(backdrop: LayerBackdrop, state: SovereignBackdropState) {
+        entries.removeAll { it.first === backdrop && it.second === state }
+    }
+
+    fun get(backdrop: LayerBackdrop): SovereignBackdropState? =
+        entries.firstOrNull { it.first === backdrop }?.second
+}
+
 /** Marks a composable as the source layer that sibling glass surfaces refract. */
-fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier = this.nativeBackdrop(backdrop)
+fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier =
+    this
+        .nativeBackdrop(backdrop)
+        .onGloballyPositioned { coordinates ->
+            SovereignBackdropRegistry.get(backdrop)?.sourceCoordinates = coordinates
+        }
+        .drawWithContent {
+            val state = SovereignBackdropRegistry.get(backdrop)
+            if (state == null || state.isRecording) {
+                drawContent()
+            } else {
+                state.isRecording = true
+                try {
+                    state.layer.record {
+                        drawRect(state.backgroundColor)
+                        this@drawWithContent.drawContent()
+                    }
+                } finally {
+                    state.isRecording = false
+                }
+                drawLayer(state.layer)
+            }
+        }
 
 @Composable
-fun rememberBackdrop(color: Color): PlatformBackdrop =
-    rememberLayerBackdrop {
+fun rememberBackdrop(color: Color): PlatformBackdrop {
+    val native = rememberLayerBackdrop {
         drawRect(color)
         drawContent()
     }
+    if (!LocalSovereignGraphicsBeta.current) {
+        return native
+    }
+    val sovereignLayer = rememberGraphicsLayer()
+    // Android AGSL / RenderEffect lanes consume GraphicsLayer directly on GPU;
+    // only Skiko targets need the offscreen ImageBitmap snapshot bridge.
+    val snapshot = if (getPlatform() != Platform.Android) {
+        rememberGlassBackdrop(sovereignLayer)
+    } else {
+        null
+    }
+    val state = remember(native, sovereignLayer, snapshot, color) {
+        SovereignBackdropState(
+            backgroundColor = color,
+            layer = sovereignLayer,
+            snapshot = snapshot,
+        ).also { created ->
+            SovereignBackdropRegistry.register(native, created)
+        }
+    }
+    DisposableEffect(native, state) {
+        SovereignBackdropRegistry.register(native, state)
+        onDispose { SovereignBackdropRegistry.unregister(native, state) }
+    }
+    return native
+}
 
 fun Modifier.drawBackdropCustomShape(
     backdrop: PlatformBackdrop,

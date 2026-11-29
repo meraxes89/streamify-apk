@@ -202,6 +202,22 @@ fun Modifier.streamifyGlass(
 }
 
 /**
+ * Request-backed overload of [Modifier.streamifyGlass] preserving custom
+ * scrim bounds ([GlassRenderRequest.minScrim] / [GlassRenderRequest.maxScrim]),
+ * [GlassRenderRequest.blurScale], [GlassRenderRequest.snapshot], and
+ * [GlassRenderRequest.sourceOffset] without per-frame allocations.
+ */
+fun Modifier.streamifyGlass(
+    request: GlassRenderRequest,
+    interaction: GlassInteraction? = null,
+): Modifier = drawBehind {
+    SovereignGraphicsEngineLocator.engine().applyGlass(this, request)
+    if (interaction != null) {
+        drawPressGlow(interaction, request.shape)
+    }
+}
+
+/**
  * Draw-phase resolver for the [SovereignGraphicsEngine] port.
  *
  * Resolution order:

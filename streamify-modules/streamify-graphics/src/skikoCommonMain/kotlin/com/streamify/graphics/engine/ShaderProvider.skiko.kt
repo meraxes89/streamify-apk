@@ -1,5 +1,6 @@
 package com.streamify.graphics.engine
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -11,6 +12,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.IntOffset
@@ -404,14 +406,27 @@ internal class SkikoRuntimeShaderEngine(
         // (Compose Desktop records the picture at width * contentScale, so
         // scope.size already IS the physical buffer size — the Track D
         // fractional-DPI contract; see SkikoOffscreenGlassPass KDoc).
+        val darkenAmount = AdaptiveLuminanceScrim.alphaFor(
+            luminance = request.luminance(),
+            minScrim = request.minScrim,
+            maxScrim = request.maxScrim,
+        )
         val snapshot = request.snapshot
         if (snapshot != null) {
             val widthPx = ceil(scope.size.width).toInt()
             val heightPx = ceil(scope.size.height).toInt()
-            val darkenAmount = AdaptiveLuminanceScrim.alphaFor(request.luminance())
+            val offset = request.sourceOffset()
             val refracted = runCatching {
                 snapshot.latestInternal?.let { latest ->
-                    offscreenPass.render(latest, widthPx, heightPx, tint, darkenAmount)
+                    offscreenPass.render(
+                        backdrop = latest,
+                        widthPx = widthPx,
+                        heightPx = heightPx,
+                        tint = tint,
+                        darkenAmount = darkenAmount,
+                        offsetX = offset.x,
+                        offsetY = offset.y,
+                    )
                 }
             }.getOrNull()
             if (refracted != null) {
@@ -433,7 +448,7 @@ internal class SkikoRuntimeShaderEngine(
                 // the CPU from the request's live luminance and bound as the
                 // shader's darkenAmount uniform (vibrancy and the directional
                 // 45° rim strength resolve from the token defaults above).
-                darkenAmount = AdaptiveLuminanceScrim.alphaFor(request.luminance()),
+                darkenAmount = darkenAmount,
             )
         }
         drawGlassComposite(scope, request)
@@ -605,7 +620,14 @@ private fun drawGlassComposite(scope: DrawScope, request: GlassRenderRequest) {
             // Un-refracted backdrop until the facade feeds layer snapshots
             // into the program's `backdrop` child (documented seam). An
             // unrecorded layer draws nothing — by design.
-            drawLayer(request.backdrop)
+            val offset = request.sourceOffset()
+            if (offset == Offset.Zero) {
+                drawLayer(request.backdrop)
+            } else {
+                translate(-offset.x, -offset.y) {
+                    drawLayer(request.backdrop)
+                }
+            }
             if (request.tint != Color.Unspecified) {
                 drawRect(color = request.tint)
             }

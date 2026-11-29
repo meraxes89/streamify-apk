@@ -2,6 +2,7 @@ package com.streamify.graphics.engine
 
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -13,6 +14,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.streamify.graphics.api.EffectRenderRequest
 import com.streamify.graphics.api.EffectUniformSlot
@@ -284,7 +286,14 @@ private class AgslRuntimeShaderEngine(
         // evaluated here on the CPU (AdaptiveLuminanceScrim) and bound as a
         // uniform so the shader folds it into the composite on the GPU.
         runtimeShader.setFloatUniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-        runtimeShader.setFloatUniform("darkenAmount", AdaptiveLuminanceScrim.alphaFor(request.luminance()))
+        runtimeShader.setFloatUniform(
+            "darkenAmount",
+            AdaptiveLuminanceScrim.alphaFor(
+                luminance = request.luminance(),
+                minScrim = request.minScrim,
+                maxScrim = request.maxScrim,
+            ),
+        )
         runtimeShader.setFloatUniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
         val tint = if (request.tint == Color.Unspecified) {
             SemanticTokens.surfaceGlassMuted
@@ -416,7 +425,11 @@ private class RenderEffectBlurEngine : SovereignGraphicsEngine {
     private var cachedEffect: RenderEffect? = null
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
-        val radiusPx = with(scope) { PrimitiveTokens.blurRadiusMedium.toPx() }
+        val radiusPx = with(scope) { PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale.coerceAtLeast(0f) }
+        if (radiusPx <= 0f) {
+            drawGlassComposite(scope, request, tintFill = true, adaptiveScrim = true)
+            return
+        }
         if (cachedRadiusPx != radiusPx || cachedEffect == null) {
             cachedRadiusPx = radiusPx
             cachedEffect = android.graphics.RenderEffect
@@ -473,7 +486,14 @@ private fun drawGlassComposite(
 
     with(scope) {
         clipPath(outlinePath) {
-            drawLayer(request.backdrop)
+            val offset = request.sourceOffset()
+            if (offset == Offset.Zero) {
+                drawLayer(request.backdrop)
+            } else {
+                translate(-offset.x, -offset.y) {
+                    drawLayer(request.backdrop)
+                }
+            }
             if (tintFill && request.tint != Color.Unspecified) {
                 drawRect(color = request.tint)
             }
