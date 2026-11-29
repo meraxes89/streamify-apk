@@ -7,7 +7,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +43,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,6 +58,7 @@ import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.TipsAndUpdates
 import com.maxrave.simpmusic.ui.screen.home.calibration.ArtistCircleTile
+import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationErrorBanner
 import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationFloatingFooter
 import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationSearchField
 import com.maxrave.simpmusic.ui.screen.home.calibration.CalibrationTokens
@@ -69,7 +77,15 @@ import com.maxrave.simpmusic.viewModel.TasteCalibrationIntent
 import com.maxrave.simpmusic.viewModel.TasteCalibrationUiState
 import com.maxrave.simpmusic.viewModel.TasteCalibrationViewModel
 import com.streamify.brain.api.GenreId
+import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.calibration_clear_search
+import simpmusic.composeapp.generated.resources.calibration_empty_pool
+import simpmusic.composeapp.generated.resources.calibration_empty_search_hint
+import simpmusic.composeapp.generated.resources.calibration_empty_search_title
+import simpmusic.composeapp.generated.resources.calibration_more_genres_title
+import simpmusic.composeapp.generated.resources.calibration_suggested_genres_title
 
 @Composable
 fun TasteCalibrationScreen(
@@ -136,7 +152,8 @@ fun TasteCalibrationContent(
                 onDismiss = onDismiss,
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding(),
+                    .statusBarsPadding()
+                    .imePadding(),
             )
         } else {
             Box(
@@ -144,6 +161,7 @@ fun TasteCalibrationContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
+                    .imePadding()
                     .padding(horizontal = 24.dp, vertical = 20.dp),
             ) {
                 Surface(
@@ -179,8 +197,8 @@ private fun CalibrationScaffoldBody(
     onDismiss: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    val horizontalPadding = if (windowSize == AppWindowSizeClass.Compact) {
+    val isCompact = windowSize == AppWindowSizeClass.Compact
+    val horizontalPadding = if (isCompact) {
         CalibrationTokens.ScreenPaddingCompact
     } else {
         CalibrationTokens.ScreenPaddingExpanded
@@ -211,21 +229,11 @@ private fun CalibrationScaffoldBody(
 
         if (!state.errorMessage.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(10.dp))
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = colorScheme.errorContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalPadding)
-                    .clickable { onIntent(TasteCalibrationIntent.ClearError) },
-            ) {
-                Text(
-                    text = state.errorMessage,
-                    style = typo().bodyMedium,
-                    color = colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-            }
+            CalibrationErrorBanner(
+                message = state.errorMessage,
+                onDismiss = { onIntent(TasteCalibrationIntent.ClearError) },
+                modifier = Modifier.padding(horizontal = horizontalPadding),
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -269,6 +277,7 @@ private fun CalibrationScaffoldBody(
             canContinue = state.canContinueToGenres,
             canFinish = state.canFinish,
             isSaving = state.isSaving,
+            isCompactWidth = isCompact,
             backdrop = backdrop,
             onBackStep = { onIntent(TasteCalibrationIntent.PreviousStep) },
             onContinue = { onIntent(TasteCalibrationIntent.NextStep) },
@@ -285,6 +294,7 @@ private fun ArtistsStepBody(
     onIntent: (TasteCalibrationIntent) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     val isCompact = windowSize == AppWindowSizeClass.Compact
     val minTileWidth = if (isCompact) {
         CalibrationTokens.ArtistMinTileCompact
@@ -314,7 +324,7 @@ private fun ArtistsStepBody(
         )
 
         if (state.selectedArtists.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             SelectedArtistChipsRow(
                 selectedArtists = state.selectedArtists,
                 onRemove = { onIntent(TasteCalibrationIntent.ToggleArtist(it)) },
@@ -322,20 +332,49 @@ private fun ArtistsStepBody(
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         if (displayed.isEmpty() && !state.isSearching) {
-            Box(
-                contentAlignment = Alignment.Center,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = horizontalPadding),
             ) {
-                Text(
-                    text = "No matching artists found. Try another name.",
-                    style = typo().bodyMedium,
-                    color = colorScheme.onSurfaceVariant,
-                )
+                val trimmedQuery = state.searchQuery.trim()
+                if (trimmedQuery.isNotEmpty()) {
+                    Text(
+                        text = stringResource(Res.string.calibration_empty_search_title, trimmedQuery),
+                        style = typo().titleMedium,
+                        color = colorScheme.onBackground,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(Res.string.calibration_empty_search_hint),
+                        style = typo().bodyMedium,
+                        color = colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TextButton(
+                        onClick = { onIntent(TasteCalibrationIntent.UpdateSearchQuery("")) },
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.calibration_clear_search),
+                            style = typo().titleSmall,
+                            color = colorScheme.primary,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = stringResource(Res.string.calibration_empty_pool),
+                        style = typo().bodyMedium,
+                        color = colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         } else {
             LazyVerticalGrid(
@@ -351,11 +390,20 @@ private fun ArtistsStepBody(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(displayed, key = { it.artistId.value }) { artist ->
+                    val isSelected = artist.artistId in selectedIds
                     ArtistCircleTile(
                         artist = artist,
-                        isSelected = artist.artistId in selectedIds,
+                        isSelected = isSelected,
                         circleMaxSize = circleMaxSize,
-                        onToggle = { onIntent(TasteCalibrationIntent.ToggleArtist(artist)) },
+                        onToggle = {
+                            performSelectionHaptic(
+                                haptics = haptics,
+                                currentlySelected = isSelected,
+                                currentCount = state.selectedArtists.size,
+                                targetMin = state.minArtists,
+                            )
+                            onIntent(TasteCalibrationIntent.ToggleArtist(artist))
+                        },
                     )
                 }
             }
@@ -363,7 +411,6 @@ private fun ArtistsStepBody(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GenresStepBody(
     state: TasteCalibrationUiState,
@@ -371,12 +418,14 @@ private fun GenresStepBody(
     onIntent: (TasteCalibrationIntent) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     val selectedIds = state.selectedGenreIds
+    val fallbackCategory = stringResource(Res.string.calibration_more_genres_title)
     val suggested = remember(state.genrePool) { state.genrePool.filter { it.isSuggested } }
-    val categorized = remember(state.genrePool) {
+    val categorized = remember(state.genrePool, fallbackCategory) {
         state.genrePool
             .filterNot { it.isSuggested }
-            .groupBy { it.category?.takeIf { cat -> cat.isNotBlank() } ?: "More genres & moods" }
+            .groupBy { it.category?.takeIf { cat -> cat.isNotBlank() } ?: fallbackCategory }
     }
 
     Column(
@@ -388,7 +437,9 @@ private fun GenresStepBody(
         if (suggested.isNotEmpty()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) { heading() },
             ) {
                 Icon(
                     imageVector = SimpIcons.TipsAndUpdates,
@@ -398,7 +449,7 @@ private fun GenresStepBody(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Suggested from your artists",
+                    text = stringResource(Res.string.calibration_suggested_genres_title),
                     style = typo().titleMedium,
                     color = colorScheme.onBackground,
                 )
@@ -407,7 +458,15 @@ private fun GenresStepBody(
             GenreSectionFlowRow(
                 genres = suggested,
                 selectedIds = selectedIds,
-                onToggle = { id -> onIntent(TasteCalibrationIntent.ToggleGenre(id)) },
+                onToggle = { id, isSelected ->
+                    performSelectionHaptic(
+                        haptics = haptics,
+                        currentlySelected = isSelected,
+                        currentCount = state.selectedGenres.size,
+                        targetMin = state.minGenres,
+                    )
+                    onIntent(TasteCalibrationIntent.ToggleGenre(id))
+                },
             )
             Spacer(modifier = Modifier.height(CalibrationTokens.SectionGap))
         }
@@ -417,12 +476,21 @@ private fun GenresStepBody(
                 text = categoryTitle,
                 style = typo().titleSmall,
                 color = colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() },
             )
             Spacer(modifier = Modifier.height(10.dp))
             GenreSectionFlowRow(
                 genres = genres,
                 selectedIds = selectedIds,
-                onToggle = { id -> onIntent(TasteCalibrationIntent.ToggleGenre(id)) },
+                onToggle = { id, isSelected ->
+                    performSelectionHaptic(
+                        haptics = haptics,
+                        currentlySelected = isSelected,
+                        currentCount = state.selectedGenres.size,
+                        targetMin = state.minGenres,
+                    )
+                    onIntent(TasteCalibrationIntent.ToggleGenre(id))
+                },
             )
             Spacer(modifier = Modifier.height(CalibrationTokens.SectionGap))
         }
@@ -436,7 +504,7 @@ private fun GenresStepBody(
 private fun GenreSectionFlowRow(
     genres: List<CalibrationGenreOption>,
     selectedIds: Set<GenreId>,
-    onToggle: (GenreId) -> Unit,
+    onToggle: (GenreId, Boolean) -> Unit,
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -445,11 +513,26 @@ private fun GenreSectionFlowRow(
     ) {
         genres.forEach { genre ->
             val normalizedId = GenreId(genre.id.value.trim().lowercase())
+            val isSelected = normalizedId in selectedIds
             GenrePillChip(
                 genre = genre,
-                isSelected = normalizedId in selectedIds,
-                onToggle = { onToggle(genre.id) },
+                isSelected = isSelected,
+                onToggle = { onToggle(genre.id, isSelected) },
             )
         }
     }
+}
+
+private fun performSelectionHaptic(
+    haptics: HapticFeedback,
+    currentlySelected: Boolean,
+    currentCount: Int,
+    targetMin: Int,
+) {
+    val type = when {
+        currentlySelected -> HapticFeedbackType.ToggleOff
+        currentCount + 1 == targetMin -> HapticFeedbackType.Confirm
+        else -> HapticFeedbackType.ToggleOn
+    }
+    haptics.performHapticFeedback(type)
 }
