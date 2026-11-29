@@ -1,5 +1,6 @@
 package com.streamify.brain.adapter
 
+import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SignalEnvelope
 import com.streamify.brain.spi.CachedCandidatePool
