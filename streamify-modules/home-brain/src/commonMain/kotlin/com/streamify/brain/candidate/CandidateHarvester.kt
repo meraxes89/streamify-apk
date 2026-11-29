@@ -595,14 +595,16 @@ internal class CandidateHarvester(
         val isAnchor: Boolean,
     )
 
+    private class Box<T>(val value: T)
+
     private suspend fun <T> runSafeLocal(
         name: String,
         timeoutMs: Long,
         block: suspend () -> T,
     ): ProviderOutcome<T> {
         return try {
-            val res = withTimeoutOrNull(timeoutMs) { block() }
-            if (res != null) ProviderOutcome.Ok(res) else ProviderOutcome.TimedOut(name)
+            val boxed = withTimeoutOrNull(timeoutMs) { Box(block()) }
+            if (boxed != null) ProviderOutcome.Ok(boxed.value) else ProviderOutcome.TimedOut(name)
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {

@@ -12,6 +12,9 @@ import com.streamify.brain.api.TrackKey
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.spi.PersistedAcousticAccumulator
 import com.streamify.brain.spi.PersistedTasteState
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -22,9 +25,11 @@ internal object TasteReducer {
         initialState: PersistedTasteState,
         envelopes: List<SignalEnvelope>,
         config: HomeBrainConfig,
+        coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): PersistedTasteState {
         var state = initialState
         for (envelope in envelopes) {
+            coroutineContext.ensureActive()
             state = foldOne(state, envelope, config)
         }
         return state
@@ -382,7 +387,9 @@ internal object TasteReducer {
         state: PersistedTasteState,
         nowEpochMs: Long,
         config: HomeBrainConfig,
+        coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): TasteSnapshot {
+        coroutineContext.ensureActive()
         val deltaMs = if (state.lastFoldEpochMs > 0L && nowEpochMs > state.lastFoldEpochMs) {
             nowEpochMs - state.lastFoldEpochMs
         } else {
@@ -399,6 +406,7 @@ internal object TasteReducer {
             addAll(state.trackFavWeights.keys)
         }
         for (track in allTracks) {
+            coroutineContext.ensureActive()
             val w = (state.trackPlayWeights[track] ?: 0.0) * playFactor +
                 (state.trackSkipWeights[track] ?: 0.0) * skipFactor +
                 (state.trackFavWeights[track] ?: 0.0) * favFactor
@@ -408,6 +416,7 @@ internal object TasteReducer {
         }
 
         for ((artist, w) in state.artistWeights) {
+            coroutineContext.ensureActive()
             graph.addArtistWeight(artist, w * playFactor, state.artistGenres[artist]?.toList() ?: emptyList())
         }
         for ((artist, gSet) in state.artistGenres) {
@@ -439,6 +448,7 @@ internal object TasteReducer {
             )
         }
 
+        coroutineContext.ensureActive()
         val diffused = graph.diffuse()
 
         val decayedCircArtists = state.circadianArtists.mapValues { (_, map) ->

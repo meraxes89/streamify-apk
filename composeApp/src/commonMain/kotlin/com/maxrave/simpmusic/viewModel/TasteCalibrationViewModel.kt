@@ -12,9 +12,7 @@ import com.streamify.brain.spi.CatalogPort
 import com.streamify.brain.spi.LibraryPort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -555,6 +553,7 @@ class TasteCalibrationViewModel internal constructor(
     private val configSource: DataStoreBrainConfigSource?,
     workScope: CoroutineScope? = null,
     private val completionSaver: (suspend (Boolean) -> Unit)? = null,
+    private val refreshScope: CoroutineScope? = null,
 ) : ViewModel() {
 
     constructor(
@@ -562,6 +561,7 @@ class TasteCalibrationViewModel internal constructor(
         catalogPort: CatalogPort,
         libraryPort: LibraryPort,
         configSource: DataStoreBrainConfigSource,
+        refreshScope: CoroutineScope? = null,
     ) : this(
         homeBrain = homeBrain,
         catalogPort = catalogPort,
@@ -569,6 +569,7 @@ class TasteCalibrationViewModel internal constructor(
         configSource = configSource,
         workScope = null,
         completionSaver = null,
+        refreshScope = refreshScope,
     )
 
     private val scope: CoroutineScope = workScope ?: viewModelScope
@@ -736,7 +737,11 @@ class TasteCalibrationViewModel internal constructor(
                 }
             }
 
-            val remoteGenres = when (val outcome = runCatching { catalogPort.searchGenres() }.getOrNull()) {
+            val remoteGenres = when (
+                val outcome = runCatching { catalogPort.searchGenres() }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+            ) {
                 is ProviderOutcome.Ok -> outcome.data
                 is ProviderOutcome.Partial -> outcome.data
                 else -> emptyList()
@@ -899,10 +904,11 @@ class TasteCalibrationViewModel internal constructor(
                 } else {
                     configSource?.setCalibrationCompleted(true)
                 }
-                // Run full remote hydration on a detached scope so closing the onboarding
-                // screen immediately does not cancel the in-flight feed refresh.
-                CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+                // Run full remote hydration on the injected app-level brain scope so closing
+                // onboarding immediately does not cancel the in-flight feed refresh.
+                (refreshScope ?: scope).launch {
                     runCatching { homeBrain.refresh(forceRemote = true) }
+                        .onFailure { if (it is CancellationException) throw it }
                 }
                 _uiState.update { it.copy(isSaving = false) }
                 _effects.emit(TasteCalibrationEffect.CalibrationSaved)

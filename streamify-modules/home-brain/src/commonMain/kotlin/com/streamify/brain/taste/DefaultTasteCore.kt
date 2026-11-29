@@ -15,6 +15,8 @@ import com.streamify.brain.spi.PersistedTasteState
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.StoredTasteModel
 import com.streamify.brain.spi.TasteStorePort
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -96,7 +98,12 @@ class DefaultTasteCore(
                 persistAndEmitLocked(cfg)
             } else {
                 // Re-project snapshot at current clock even if no new signals arrived so time-decay stays fresh.
-                _snapshot.value = TasteReducer.projectSnapshot(state, clock.nowEpochMs(), cfg)
+                _snapshot.value = TasteReducer.projectSnapshot(
+                    state = state,
+                    nowEpochMs = clock.nowEpochMs(),
+                    config = cfg,
+                    coroutineContext = currentCoroutineContext(),
+                )
             }
         }
     }
@@ -153,12 +160,14 @@ class DefaultTasteCore(
         startState: PersistedTasteState,
         config: HomeBrainConfig,
     ): PersistedTasteState {
+        val ctx = currentCoroutineContext()
         var current = startState
         var cursor = current.cursor
         while (true) {
+            ctx.ensureActive()
             val batch = signalLog.readAfter(cursor, limit = 500)
             if (batch.isEmpty()) break
-            current = TasteReducer.foldAll(current, batch, config)
+            current = TasteReducer.foldAll(current, batch, config, ctx)
             cursor = batch.last().cursor
             if (batch.size < 500) break
         }
@@ -166,6 +175,8 @@ class DefaultTasteCore(
     }
 
     private suspend fun persistAndEmitLocked(config: HomeBrainConfig) {
+        val ctx = currentCoroutineContext()
+        ctx.ensureActive()
         tasteStore.write(
             StoredTasteModel(
                 version = TasteReducer.TASTE_MODEL_VERSION,
@@ -173,6 +184,11 @@ class DefaultTasteCore(
                 state = state,
             ),
         )
-        _snapshot.value = TasteReducer.projectSnapshot(state, clock.nowEpochMs(), config)
+        _snapshot.value = TasteReducer.projectSnapshot(
+            state = state,
+            nowEpochMs = clock.nowEpochMs(),
+            config = config,
+            coroutineContext = ctx,
+        )
     }
 }

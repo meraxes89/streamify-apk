@@ -30,7 +30,9 @@ import com.streamify.brain.spi.LibraryPort
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.StoredTasteModel
 import com.streamify.brain.spi.TasteStorePort
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -236,6 +238,7 @@ internal class BrainTestHarness(
     val config: HomeBrainConfig = HomeBrainConfig(),
     scope: CoroutineScope,
     seedSalt: Long = 42L,
+    computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     val brain = DefaultHomeBrain(
         signalLog = signalLog,
@@ -249,6 +252,7 @@ internal class BrainTestHarness(
         initialConfig = config,
         scope = scope,
         seedSalt = seedSalt,
+        computeDispatcher = computeDispatcher,
     )
 }
 

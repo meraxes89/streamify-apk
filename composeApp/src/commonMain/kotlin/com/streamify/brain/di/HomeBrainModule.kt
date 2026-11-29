@@ -33,19 +33,36 @@ import com.streamify.brain.spi.IdentityResolver
 import com.streamify.brain.spi.LibraryPort
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.TasteStorePort
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import org.koin.dsl.bind
+import kotlinx.coroutines.cancel
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
+import org.koin.dsl.onClose
+
+internal val HOME_BRAIN_COMPUTE_DISPATCHER = named("homeBrainComputeDispatcher")
+internal val HOME_BRAIN_SCOPE = named("homeBrainScope")
 
 val homeBrainModule =
     module {
+        single<CoroutineDispatcher>(HOME_BRAIN_COMPUTE_DISPATCHER) {
+            Dispatchers.Default
+        }
+        single<CoroutineScope>(HOME_BRAIN_SCOPE) {
+            CoroutineScope(SupervisorJob() + get<CoroutineDispatcher>(HOME_BRAIN_COMPUTE_DISPATCHER))
+        } onClose { scope ->
+            scope?.cancel()
+        }
         single {
             DataStoreBrainConfigSource(dataStoreManager = get())
         }
         single<BrainClock> {
-            PlatformBrainClock(dataStoreManager = get())
+            PlatformBrainClock(
+                dataStoreManager = get(),
+                scope = get(HOME_BRAIN_SCOPE),
+            )
         }
         single<SignalLogPort> {
             val dataStoreManager = get<DataStoreManager>()
@@ -93,7 +110,7 @@ val homeBrainModule =
         single<ExposureStorePort> {
             BufferedExposureStoreAdapter(
                 writer = createPlatformBrainSegmentWriter(),
-                flushScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                flushScope = get(HOME_BRAIN_SCOPE),
             )
         }
         single<CandidateCachePort> {
@@ -115,8 +132,11 @@ val homeBrainModule =
                 tasteStore = get(),
                 clock = get(),
                 identityResolver = get(),
-                scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                scope = get(HOME_BRAIN_SCOPE),
+                computeDispatcher = get(HOME_BRAIN_COMPUTE_DISPATCHER),
             )
+        } onClose { brain ->
+            brain?.close()
         }
         single<TasteCore> {
             get<HomeBrain>().tasteCore

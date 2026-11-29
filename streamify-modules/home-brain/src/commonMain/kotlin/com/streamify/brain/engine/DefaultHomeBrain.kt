@@ -34,11 +34,16 @@ import com.streamify.brain.spi.LibraryPort
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.TasteStorePort
 import com.streamify.brain.taste.DefaultTasteCore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,7 +52,10 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.max
 
 class DefaultHomeBrain(
@@ -60,11 +68,17 @@ class DefaultHomeBrain(
     private val clock: BrainClock,
     private val identityResolver: IdentityResolver = DefaultIdentityResolver(),
     initialConfig: HomeBrainConfig = HomeBrainConfig(),
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val seedSalt: Long = 0L,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : HomeBrain {
 
+    @Volatile
     private var config: HomeBrainConfig = initialConfig
+    @Volatile
+    private var closed = false
+    private val brainJob = SupervisorJob(scope.coroutineContext[Job])
+    private val brainScope = CoroutineScope(scope.coroutineContext + brainJob)
 
     private val defaultTasteCore = DefaultTasteCore(
         signalLog = signalLog,
@@ -88,7 +102,10 @@ class DefaultHomeBrain(
 
     private val refreshMutex = Mutex()
     private val eventMutex = Mutex()
-    private val pendingEventJobs = Channel<Job>(Channel.UNLIMITED)
+    private val pendingEventJobs = Channel<Job>(
+        capacity = PENDING_EVENT_CAPACITY,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
     private val sessionImpressions = HashSet<String>()
 
     private val sessionId = "hb_${clock.nowEpochMs()}"
@@ -113,6 +130,7 @@ class DefaultHomeBrain(
     override fun currentConfig(): HomeBrainConfig = config
 
     override fun onEvent(event: HomeEvent) {
+        if (closed) return
         when (event) {
             is HomeEvent.ViewportLocked -> {
                 viewportMerger.setLockedSlots(event.shelfId, event.lockedTrackKeys)
@@ -157,7 +175,8 @@ class DefaultHomeBrain(
             -> Unit
         }
 
-        val job = scope.launch {
+        if (closed) return
+        val job = brainScope.launch {
             eventMutex.withLock {
                 handleEventAsync(event)
             }
@@ -165,13 +184,18 @@ class DefaultHomeBrain(
         pendingEventJobs.trySend(job)
     }
 
-    override suspend fun refresh(forceRemote: Boolean) {
+    override suspend fun refresh(forceRemote: Boolean) = withContext(computeDispatcher) {
+        ensureActive()
         drainPendingEvents()
         refreshMutex.withLock {
+            ensureActive()
+            val ctx = currentCoroutineContext()
             val now = clock.nowEpochMs()
             val hour = clock.localHourOfDay()
             val region = activeRegionOverride ?: clock.regionCode()
-            val isLoggedIn = loggedInOverride ?: runCatching { catalog.isYouTubeLoggedIn() }.getOrDefault(false)
+            val isLoggedIn = loggedInOverride ?: runCatching { catalog.isYouTubeLoggedIn() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(false)
 
             defaultTasteCore.syncFromLog()
             var taste = defaultTasteCore.snapshot.value
@@ -185,12 +209,13 @@ class DefaultHomeBrain(
             val cutoffMs = now - lookbackDays * MS_PER_DAY
             val recentExposures = runCatching {
                 exposureStore.readRecent(cutoffMs)
-            }.getOrDefault(emptyList())
+            }.onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(emptyList())
 
             // Prune stale exposures opportunistically
             runCatching {
                 exposureStore.pruneBefore(now - (lookbackDays + 1L) * MS_PER_DAY)
-            }
+            }.onFailure { if (it is CancellationException) throw it }
 
             // Phase 0: LOCAL_READY (fast local library + warm remote CandidateCache)
             val localPool = harvester.harvestLocal(
@@ -203,6 +228,7 @@ class DefaultHomeBrain(
                 taste = defaultTasteCore.snapshot.value
             }
 
+            ensureActive()
             val localSnapshot = buildSnapshot(
                 phase = FeedPhase.LOCAL_READY,
                 pool = localPool,
@@ -212,7 +238,9 @@ class DefaultHomeBrain(
                 hour = hour,
                 region = region,
                 isLoggedIn = isLoggedIn,
+                coroutineContext = ctx,
             )
+            ensureActive()
             publishMergedSnapshot(localSnapshot, bypassLock = forceRemote)
 
             // Phase 1: HYDRATED (parallel remote providers + cache persistence)
@@ -235,8 +263,10 @@ class DefaultHomeBrain(
 
             val phase1Exposures = runCatching {
                 exposureStore.readRecent(cutoffMs)
-            }.getOrDefault(recentExposures)
+            }.onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(recentExposures)
 
+            ensureActive()
             val hydratedSnapshot = buildSnapshot(
                 phase = FeedPhase.HYDRATED,
                 pool = remotePool,
@@ -246,7 +276,9 @@ class DefaultHomeBrain(
                 hour = clock.localHourOfDay(),
                 region = region,
                 isLoggedIn = isLoggedIn,
+                coroutineContext = ctx,
             )
+            ensureActive()
             publishMergedSnapshot(hydratedSnapshot, bypassLock = forceRemote)
         }
     }
@@ -290,6 +322,13 @@ class DefaultHomeBrain(
 
     override fun updateConfig(transform: (HomeBrainConfig) -> HomeBrainConfig) {
         config = transform(config)
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        pendingEventJobs.close()
+        brainJob.cancel()
     }
 
     private suspend fun handleEventAsync(event: HomeEvent) {
@@ -499,6 +538,7 @@ class DefaultHomeBrain(
         hour: Int,
         region: String,
         isLoggedIn: Boolean,
+        coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): HomeFeedSnapshot {
         val mergedTracks = resolveAndVeto.resolveAndFilterTracks(
             pool = pool,
@@ -560,7 +600,7 @@ class DefaultHomeBrain(
             moodParams = activeMoodParams,
             artistIdentity = artistIdentity,
         )
-        val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks)
+        val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
 
         val shelves = shelfComposer.compose(
             rankedTracks = rankedTracks,
@@ -628,5 +668,6 @@ class DefaultHomeBrain(
 
     companion object {
         private const val MS_PER_DAY = 86_400_000L
+        private const val PENDING_EVENT_CAPACITY = 256
     }
 }

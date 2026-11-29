@@ -62,7 +62,7 @@ class IosBrainSegmentWriter : BrainSegmentWriter {
         }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
-    override suspend fun appendLine(segment: String, line: String): Long = withContext(Dispatchers.Default) {
+    override suspend fun appendLine(segment: String, line: String): Long = withContext(Dispatchers.IO) {
         mutex.withLock {
             val path = logPath(segment)
             if (!NSFileManager.defaultManager.fileExistsAtPath(path)) {
@@ -81,32 +81,32 @@ class IosBrainSegmentWriter : BrainSegmentWriter {
         }
     }
 
-    override suspend fun writeSnapshot(segment: String, json: String) = withContext(Dispatchers.Default) {
+    override suspend fun writeSnapshot(segment: String, json: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
             writeUtf8(json, snapshotPath(segment))
         }
     }
 
-    override suspend fun readSnapshot(segment: String): String? = withContext(Dispatchers.Default) {
+    override suspend fun readSnapshot(segment: String): String? = withContext(Dispatchers.IO) {
         mutex.withLock {
             text(snapshotPath(segment))
         }
     }
 
-    override suspend fun readLines(segment: String): List<String> = withContext(Dispatchers.Default) {
+    override suspend fun readLines(segment: String): List<String> = withContext(Dispatchers.IO) {
         mutex.withLock {
             (text(logPath(segment)) ?: "").split('\n').filter { it.isNotBlank() }
         }
     }
 
-    override suspend fun clearSegment(segment: String): Unit = withContext(Dispatchers.Default) {
+    override suspend fun clearSegment(segment: String): Unit = withContext(Dispatchers.IO) {
         mutex.withLock {
             NSFileManager.defaultManager.removeItemAtPath(logPath(segment), error = null)
             NSFileManager.defaultManager.removeItemAtPath(snapshotPath(segment), error = null)
         }
     }
 
-    override suspend fun truncateLog(segment: String): Unit = withContext(Dispatchers.Default) {
+    override suspend fun truncateLog(segment: String): Unit = withContext(Dispatchers.IO) {
         mutex.withLock {
             NSFileManager.defaultManager.removeItemAtPath(logPath(segment), error = null)
         }
