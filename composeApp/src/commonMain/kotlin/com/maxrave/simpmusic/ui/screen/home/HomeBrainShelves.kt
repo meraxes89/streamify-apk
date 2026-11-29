@@ -213,6 +213,13 @@ fun HomeBrainShelfRow(
             viewModel = viewModel,
         )
 
+        is HomeShelf.NewReleasesShelf -> NewReleasesBrainShelf(
+            shelf = shelf,
+            showDebugScores = showDebugScores,
+            navController = navController,
+            viewModel = viewModel,
+        )
+
         is HomeShelf.YtmPassthroughShelf -> {
             val mapped = remember(shelf) { shelf.toDomainHomeItem() }
             if (mapped.isSongCardShelf()) {
@@ -883,6 +890,118 @@ fun PlaylistBrainShelf(
                     },
                     data = asResult,
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun NewReleasesBrainShelf(
+    shelf: HomeShelf.NewReleasesShelf,
+    showDebugScores: Boolean,
+    navController: NavController,
+    viewModel: HomeViewModel,
+) {
+    val density = LocalDensity.current
+    var gridWidthDp by remember { mutableStateOf(0.dp) }
+    var sheetTrack by remember { mutableStateOf<Track?>(null) }
+    var debugInspectItem by remember { mutableStateOf<RankedTrackItem?>(null) }
+    val isPortrait = LocalAppWindowSizeClass.current.isCompact
+
+    if (sheetTrack != null) {
+        NowPlayingBottomSheet(
+            onDismiss = { sheetTrack = null },
+            song = sheetTrack?.toSongEntity(),
+            navController = navController,
+        )
+    }
+
+    debugInspectItem?.let { item ->
+        ScoreBreakdownDialog(item = item, onDismiss = { debugInspectItem = null })
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                with(density) { gridWidthDp = coords.size.width.toDp() }
+            },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = shelf.title,
+                style = typo().headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            SectionHeaderButton(
+                text = stringResource(Res.string.play_all),
+                onClick = { viewModel.playBrainTracks(shelf.items, startIndex = 0, playlistName = shelf.title) },
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        val trackGridState = rememberLazyGridState()
+        val trackFling = rememberSnapFlingBehavior(
+            SnapLayoutInfoProvider(lazyGridState = trackGridState, snapPosition = SnapPosition.Start),
+        )
+        val itemWidth = if (isPortrait) {
+            (gridWidthDp * 0.84f).coerceIn(220.dp, 320.dp)
+        } else {
+            minOf(gridWidthDp.takeIf { it > 0.dp } ?: BrainLandscapeGridItemMaxWidth, BrainLandscapeGridItemMaxWidth)
+        }
+        LazyHorizontalGrid(
+            rows = GridCells.Adaptive(minSize = 64.dp),
+            state = trackGridState,
+            flingBehavior = trackFling,
+            modifier = Modifier
+                .height(216.dp)
+                .mouseDragScroll(trackGridState, trackFling),
+        ) {
+            itemsIndexed(
+                items = shelf.items,
+                key = { idx, t -> "newrel_trk_${t.candidate.trackKey.value}_$idx" },
+            ) { idx, ranked ->
+                Column(
+                    modifier = Modifier
+                        .width(itemWidth)
+                        .trackImpression(ranked.candidate.trackKey) { visibleFraction ->
+                            viewModel.onTrackImpression(
+                                trackKey = ranked.candidate.trackKey,
+                                artistIds = ranked.candidate.artistIds,
+                                shelfId = shelf.id,
+                                slotIndex = idx,
+                                visibleFraction = visibleFraction,
+                            )
+                        },
+                ) {
+                    QuickPicksItem(
+                        onClick = {
+                            viewModel.playBrainTracks(shelf.items, startIndex = idx, playlistName = shelf.title)
+                        },
+                        onLongClick = { sheetTrack = ranked.toDomainTrack() },
+                        data = ranked.toDomainContent(),
+                        widthDp = itemWidth,
+                    )
+                    if (showDebugScores) {
+                        Text(
+                            text = "${ranked.reason.toDisplayLabel()} · ${formatBrainScore(ranked.score)}",
+                            style = typo().bodySmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(start = 64.dp)
+                                .clickable { debugInspectItem = ranked },
+                        )
+                    }
+                }
             }
         }
     }

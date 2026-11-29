@@ -1,0 +1,223 @@
+package com.streamify.brain
+
+import com.streamify.brain.adapter.BrainSegments
+import com.streamify.brain.adapter.BrainSegmentWriter
+import com.streamify.brain.adapter.BufferedExposureStoreAdapter
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.adapter.SegmentedCandidateCacheAdapter
+import com.streamify.brain.api.CandidateItem
+import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.Signal
+import com.streamify.brain.api.SlotPool
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.adapter.SegmentedSignalLogAdapter
+import com.streamify.brain.adapter.SegmentedTasteStoreAdapter
+import com.streamify.brain.spi.ExposureKind
+import com.streamify.brain.spi.ExposureRecord
+import com.streamify.brain.spi.PersistedTasteState
+import com.streamify.brain.spi.StoredTasteModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SegmentedBrainStoreTest {
+    private class InMemoryWriter : BrainSegmentWriter {
+        val logs = HashMap<String, StringBuilder>()
+        val snapshots = HashMap<String, String>()
+
+        override suspend fun appendLine(segment: String, line: String): Long {
+            val sb = logs.getOrPut(segment) { StringBuilder() }
+            sb.append(line).append('\n')
+            return sb.count { it == '\n' }.toLong()
+        }
+
+        override suspend fun writeSnapshot(segment: String, json: String) {
+            snapshots[segment] = json
+        }
+
+        override suspend fun readSnapshot(segment: String): String? = snapshots[segment]
+
+        override suspend fun readLines(segment: String): List<String> =
+            logs[segment]?.toString()?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+
+        override suspend fun clearSegment(segment: String) {
+            logs.remove(segment)
+            snapshots.remove(segment)
+        }
+
+        override suspend fun truncateLog(segment: String) {
+            logs.remove(segment)
+        }
+    }
+
+    private fun entriesCountFor(writer: InMemoryWriter): Int =
+        (writer.snapshots[BrainSegments.SIGNALS] ?: "").length
+
+    @Test
+    fun signalLogAppendsIncrementallyAndSnapshotsAfterThreshold() = runTest {
+        val writer = InMemoryWriter()
+        val adapter = SegmentedSignalLogAdapter(writer, onBootstrapRequired = { emptyList() })
+
+        val first = adapter.append(
+            Signal.Played(
+                id = "p1",
+                atEpochMs = 1_000L,
+                localHourOfDay = 10,
+                trackKey = TrackKey("v1"),
+                artistIds = listOf(ArtistId("a1")),
+                playedMs = 100_000L,
+                durationMs = 120_000L,
+            ),
+        )
+        assertEquals(1L, first)
+        assertEquals(1L, adapter.latestCursor())
+
+        // Before the snapshot threshold, appends only grow the log — no snapshot rewrite.
+        repeat(10) { idx ->
+            adapter.append(
+                Signal.Played(
+                    id = "p_$idx",
+                    atEpochMs = 2_000L + idx,
+                    localHourOfDay = 10,
+                    trackKey = TrackKey("v_${idx + 2}"),
+                    playedMs = 100_000L,
+                    durationMs = 120_000L,
+                ),
+            )
+        }
+        assertTrue(writer.snapshots[BrainSegments.SIGNALS].isNullOrBlank())
+
+        // Crossing SNAPSHOT_EVERY appends compacts into a snapshot and truncates the log.
+        repeat(SegmentedSignalLogAdapter.SNAPSHOT_EVERY + 5) { idx ->
+            adapter.append(
+                Signal.Played(
+                    id = "bulk_$idx",
+                    atEpochMs = 3_000L + idx,
+                    localHourOfDay = 11,
+                    trackKey = TrackKey("bulk_$idx"),
+                    playedMs = 100_000L,
+                    durationMs = 120_000L,
+                ),
+            )
+        }
+        val snap = writer.snapshots[BrainSegments.SIGNALS]
+        assertTrue(!snap.isNullOrBlank(), "snapshot must be written after threshold")
+        val logLines = writer.logs[BrainSegments.SIGNALS]?.toString()?.count { it == '\n' } ?: 0
+        assertTrue(
+            logLines < entriesCountFor(writer),
+            "log ($logLines lines) must be far smaller than total entries after compaction",
+        )
+
+        // Read-back merges snapshot + any newer log lines.
+        val entries = adapter.readAfter(0L, limit = 10_000)
+        assertEquals(adapter.latestCursor().toInt(), entries.size)
+        assertTrue(entries.zipWithNext().all { (a, b) -> a.cursor < b.cursor }, "cursors must stay monotonic")
+    }
+
+    @Test
+    fun exposureAppendBatchesBehindDebounceAndFlushesOnDemand() = runTest {
+        val writer = InMemoryWriter()
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val adapter = BufferedExposureStoreAdapter(
+            writer = writer,
+            flushScope = scope,
+            flushDelayMs = 2_000L,
+        )
+
+        // Impressions buffer in memory only — no disk write per tile.
+        repeat(10) { idx ->
+            adapter.append(
+                ExposureRecord(TrackKey("t_$idx"), emptyList(), "quick_picks", idx, 1_000L + idx, ExposureKind.IMPRESSED),
+            )
+        }
+        assertTrue(writer.snapshots[BrainSegments.EXPOSURES].isNullOrBlank())
+
+        // Fresh impressions are visible to the next refresh immediately (read folds the buffer).
+        val recent = adapter.readRecent(0L)
+        assertEquals(10, recent.size)
+
+        // Explicit lifecycle-stop flush persists the batch.
+        adapter.flush()
+        val persisted = writer.snapshots[BrainSegments.EXPOSURES]
+        assertTrue(!persisted.isNullOrBlank(), "flush must persist the buffered batch")
+
+        // Debounced auto-flush also lands after the quiet window.
+        adapter.append(ExposureRecord(TrackKey("t_late"), emptyList(), "quick_picks", 0, 9_000L, ExposureKind.PLAYED))
+        advanceTimeBy(3_000L)
+        val afterDebounce = adapter.readRecent(0L)
+        assertEquals(11, afterDebounce.size)
+
+        scope.cancel()
+    }
+
+    @Test
+    fun exposurePruneBeforeDropsOldRecordsOnly() = runTest {
+        val writer = InMemoryWriter()
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val adapter = BufferedExposureStoreAdapter(writer = writer, flushScope = scope, flushDelayMs = 100L)
+
+        adapter.append(ExposureRecord(TrackKey("t_old"), emptyList(), "quick_picks", 0, 1_000L, ExposureKind.IMPRESSED))
+        adapter.append(ExposureRecord(TrackKey("t_new"), emptyList(), "quick_picks", 1, 5_000L, ExposureKind.PLAYED))
+        adapter.flush()
+
+        adapter.pruneBefore(3_000L)
+        val recent = adapter.readRecent(0L)
+        assertEquals(listOf(TrackKey("t_new")), recent.map { it.trackKey })
+        scope.cancel()
+    }
+
+    @Test
+    fun exposureStoreCapsPersistedRecords() = runTest {
+        val writer = InMemoryWriter()
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val adapter = BufferedExposureStoreAdapter(writer = writer, flushScope = scope, flushDelayMs = 100L)
+
+        repeat(BufferedExposureStoreAdapter.MAX_EXPOSURES + 50) { idx ->
+            adapter.append(
+                ExposureRecord(TrackKey("t_$idx"), emptyList(), "quick_picks", 0, idx * 10L, ExposureKind.IMPRESSED),
+            )
+        }
+        adapter.flush()
+        assertTrue(adapter.readRecent(0L).size <= BufferedExposureStoreAdapter.MAX_EXPOSURES)
+        scope.cancel()
+    }
+
+    @Test
+    fun tasteAndCandidateCacheRoundTripThroughSegments() = runTest {
+        val writer = InMemoryWriter()
+        val taste = SegmentedTasteStoreAdapter(writer)
+        val stored = StoredTasteModel(version = 1, cursor = 42L, state = PersistedTasteState(cursor = 42L))
+        taste.write(stored)
+        assertEquals(42L, taste.read()?.cursor)
+
+        val cache = SegmentedCandidateCacheAdapter(writer)
+        cache.write(
+            com.streamify.brain.spi.CachedCandidatePool(
+                cachedAtEpochMs = 10_000L,
+                regionCode = "US",
+                candidates = listOf(
+                    CandidateItem(
+                        trackKey = TrackKey("c1"),
+                        videoId = "c1",
+                        title = "Cached",
+                        sourcePool = SlotPool.DISCOVERY,
+                        originTag = OriginTag.RELATED_ARTIST_TOP,
+                    ),
+                ),
+            ),
+        )
+        assertNotNull(cache.read(maxAgeMs = 5_000L, nowEpochMs = 12_000L))
+        assertNull(cache.read(maxAgeMs = 5_000L, nowEpochMs = 20_000L))
+
+        taste.clear()
+        assertNull(taste.read())
+    }
+}

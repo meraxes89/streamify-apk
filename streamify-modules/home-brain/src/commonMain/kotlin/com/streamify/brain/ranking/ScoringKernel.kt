@@ -30,6 +30,7 @@ internal data class ScoringContext(
     val dailySeed: Long,
     val moodLabel: String? = null,
     val moodParams: String? = null,
+    val artistIdentity: ArtistIdentityIndex? = null,
 )
 
 internal fun interface ScoringFeature {
@@ -49,7 +50,7 @@ internal class ScoringKernel(
         WeightedFeature("affinity", { it.ranking.affinity }) { ctx, item ->
             val t = item.primary
             val trackScore = (ctx.taste.trackScores[t.trackKey] ?: 0.0).coerceAtLeast(0.0)
-            val artistScore = t.artistIds.maxOfOrNull { (ctx.taste.artistScores[it] ?: 0.0).coerceAtLeast(0.0) } ?: 0.0
+            val artistScore = artistAffinity(ctx, t).coerceAtLeast(0.0)
             val genreScore = t.genres.maxOfOrNull {
                 val g = GenreId(it.value.trim().lowercase())
                 (ctx.taste.genreScores[g] ?: 0.0).coerceAtLeast(0.0)
@@ -81,12 +82,22 @@ internal class ScoringKernel(
             val t = item.primary
             val shrinkage = ctx.taste.anchorShrinkageFactor
             if (shrinkage <= 0.0) return@WeightedFeature 0.0
-            val anchorArtistIds = ctx.taste.anchorArtists.map { it.artistId }.toSet()
+            val identity = ctx.artistIdentity
+            val anchorArtists = ctx.taste.anchorArtists
             val anchorGenres = ctx.taste.anchorGenres.toSet()
-            val directArtist = t.artistIds.any { it in anchorArtistIds } || OriginTag.ANCHOR_ARTIST_TOP in item.originTags
+            val directArtist = t.artistIds.any { it in anchorArtists.map { it.artistId }.toSet() } ||
+                OriginTag.ANCHOR_ARTIST_TOP in item.originTags ||
+                (identity != null && anchorArtists.any { anchor ->
+                    identity.matches(t.artistIds, t.artistNames, anchor.artistId, anchor.name)
+                })
             val relatedToAnchor = t.artistIds.any { aid ->
-                anchorArtistIds.any { anchor -> aid in (ctx.taste.relatedArtistGraph[anchor].orEmpty()) }
-            }
+                anchorArtists.any { anchor -> aid in (ctx.taste.relatedArtistGraph[anchor.artistId].orEmpty()) }
+            } || (identity != null && anchorArtists.any { anchor ->
+                val rels = ctx.taste.relatedArtistGraph[anchor.artistId].orEmpty()
+                if (rels.isEmpty()) return@any false
+                val resolved = identity.resolve(t.artistIds, t.artistNames)
+                resolved.any { it in rels }
+            })
             val genreMatch = t.genres.any { GenreId(it.value.trim().lowercase()) in anchorGenres }
             val raw = when {
                 directArtist -> 1.0
@@ -103,7 +114,14 @@ internal class ScoringKernel(
                 ctx.taste.relatedArtistGraph.entries.any { (src, rels) ->
                     aid in rels && (ctx.taste.artistScores[src] ?: 0.0) > 0.0
                 }
-            }
+            } || (ctx.artistIdentity?.let { identity ->
+                val resolved = identity.resolve(t.artistIds, t.artistNames)
+                resolved.any { aid ->
+                    ctx.taste.relatedArtistGraph.entries.any { (src, rels) ->
+                        aid in rels && (ctx.taste.artistScores[src] ?: 0.0) > 0.0
+                    }
+                }
+            } ?: false)
             when {
                 fromPool && bridged -> 1.0
                 fromPool -> 0.80
@@ -185,6 +203,9 @@ internal class ScoringKernel(
         WeightedFeature("moodFit", { 0.65 }) { ctx, item ->
             evaluateMoodFit(ctx.moodLabel, ctx.moodParams, item)
         },
+        WeightedFeature("freshArtistDiscovery", { it.ranking.freshArtistDiscovery }) { ctx, item ->
+            evaluateFreshArtistDiscovery(ctx, item)
+        },
     )
 
     fun score(
@@ -210,15 +231,34 @@ internal class ScoringKernel(
                 }
             }
 
+            // Sub-linear saturation across the stacked FAMILIAR bonuses (analyticsTop +
+            // favoriteBoost + playlistBoost): they measure overlapping "you already love this"
+            // evidence, so their sum must not dwarf fresh unplayed tracks from favorite artists.
+            // Saturating sum: x/(x+1) mapping keeps a single bonus nearly intact while heavily
+            // stacked ones compress towards the cap.
+            val stackCap = ctx.config.ranking.familiarStackCap
+            val stackedRaw = (components["analyticsTop"] ?: 0.0) +
+                (components["favoriteBoost"] ?: 0.0) +
+                (components["playlistBoost"] ?: 0.0)
+            var total = rawTotal
+            if (stackCap > 0.0 && stackedRaw > stackCap) {
+                val saturated = stackCap * (stackedRaw / (stackedRaw + stackCap)) * 2.0
+                total = rawTotal - stackedRaw + saturated
+                components["familiarSaturation"] = saturated - stackedRaw
+            }
+
             val fatigue = fatigueEngine.multiplier(
                 trackKey = merged.primary.trackKey,
                 artistIds = merged.primary.artistIds,
                 exposures = ctx.exposures,
                 nowEpochMs = ctx.nowEpochMs,
                 policy = ctx.config.fatigue,
+                artistKeysResolver = ctx.artistIdentity?.let { identity ->
+                    { identity.resolver.canonicalArtistKeys(merged.primary.artistIds, merged.primary.artistNames) }
+                },
             )
 
-            val finalScore = rawTotal * fatigue
+            val finalScore = total * fatigue
             val reason = resolveDominantReason(ctx, merged, components)
             val breakdown = ScoreBreakdown(
                 total = finalScore,
@@ -235,6 +275,34 @@ internal class ScoringKernel(
                 originTags = merged.originTags,
             )
         }.sortedByDescending { it.score }
+    }
+
+    /** Best artist affinity for a candidate, resolving canonical IDs + normalized names. */
+    private fun artistAffinity(ctx: ScoringContext, t: com.streamify.brain.api.CandidateItem): Double {
+        val direct = t.artistIds.maxOfOrNull { (ctx.taste.artistScores[it] ?: 0.0).coerceAtLeast(0.0) } ?: 0.0
+        if (direct > 0.0) return direct
+        val identity = ctx.artistIdentity ?: return 0.0
+        val resolved = identity.resolve(t.artistIds, t.artistNames)
+        if (resolved.isEmpty()) return 0.0
+        return resolved.maxOfOrNull { (ctx.taste.artistScores[it] ?: 0.0).coerceAtLeast(0.0) } ?: 0.0
+    }
+
+    /**
+     * Fair lift for unplayed tracks from high-affinity artists: fires only when the track itself
+     * carries no familiar origin evidence (no analytics history, not a favorite, not from a
+     * personal playlist) yet its artist has meaningful affinity — exactly the fresh-album-cut
+     * case that used to lose to stacked old favorites.
+     */
+    private fun evaluateFreshArtistDiscovery(ctx: ScoringContext, item: MergedCandidate): Double {
+        val familiarEvidence = OriginTag.FAVORITES in item.originTags ||
+            OriginTag.ANALYTICS_TOP in item.originTags ||
+            OriginTag.PERSONAL_PLAYLIST in item.originTags ||
+            OriginTag.LISTENING_HISTORY in item.originTags ||
+            item.bestAnalyticsPlayCount > 0
+        if (familiarEvidence) return 0.0
+        val artistScore = artistAffinity(ctx, item.primary)
+        if (artistScore <= 0.0) return 0.0
+        return saturate(artistScore, scale = 1.5).coerceIn(0.0, 1.0)
     }
 
     private fun resolveDominantReason(
@@ -297,6 +365,16 @@ internal class ScoringKernel(
             candidates.add(ytmScore to Reason.RecommendedForYou)
         }
 
+        val freshArtistScore = components["freshArtistDiscovery"] ?: 0.0
+        if (freshArtistScore > 0.0) {
+            val artistName = item.originLabels[OriginTag.ANCHOR_ARTIST_TOP]
+                ?: item.primary.artistNames.firstOrNull()
+            candidates.add(
+                freshArtistScore to (artistName?.takeIf { it.isNotBlank() }?.let { Reason.SimilarTo(it) }
+                    ?: Reason.RecommendedForYou),
+            )
+        }
+
         return candidates.maxByOrNull { it.first }?.second ?: fallbackReasonForOrigin(ctx, item)
     }
 
@@ -314,6 +392,7 @@ internal class ScoringKernel(
             OriginTag.GENRE_MIX -> Reason.GenrePick(label ?: "Mix")
             OriginTag.YTM_PERSONALIZED,
             OriginTag.CACHED_REMOTE,
+            OriginTag.NEW_RELEASE,
             -> Reason.RecommendedForYou
         }
     }

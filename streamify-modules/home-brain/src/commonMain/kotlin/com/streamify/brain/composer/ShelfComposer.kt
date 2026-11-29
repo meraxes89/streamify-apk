@@ -1,6 +1,5 @@
 package com.streamify.brain.composer
 
-import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.ArtistNode
 import com.streamify.brain.api.ChartSummary
 import com.streamify.brain.api.GenreId
@@ -21,6 +20,7 @@ import com.streamify.brain.api.YtmPassthroughSection
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.config.ShelfSpec
 import com.streamify.brain.config.SlotRule
+import com.streamify.brain.spi.IdentityResolver
 import kotlin.math.floor
 import kotlin.math.max
 
@@ -38,12 +38,14 @@ internal class ShelfComposer {
         regionCode: String,
         isYouTubeLoggedIn: Boolean,
         config: HomeBrainConfig,
+        identityResolver: IdentityResolver? = null,
     ): List<HomeShelf> {
         val shelves = ArrayList<HomeShelf>()
 
         val quickPicksItems = composeQuickPicks(
             ranked = rankedTracks.filter { it.breakdown.fatigueMultiplier > 0.0 },
             spec = config.quickPicksShelf,
+            identityResolver = identityResolver,
         )
         if (quickPicksItems.isNotEmpty()) {
             shelves.add(
@@ -84,6 +86,23 @@ internal class ShelfComposer {
             }
         }
 
+        // "New releases for you": fresh releases from known/related/anchor artists. Rendered only
+        // when the harvester actually surfaced new-release candidates so logged-out users with an
+        // empty funnel see nothing rather than an empty shelf.
+        val newReleaseItems = rankedTracks
+            .filter { OriginTag.NEW_RELEASE in it.originTags && it.breakdown.fatigueMultiplier > 0.0 }
+            .let { picks -> enforceArtistDiversity(picks, config.newReleasesShelf, identityResolver) }
+            .take(config.newReleasesShelf.targetCount)
+        if (newReleaseItems.isNotEmpty()) {
+            shelves.add(
+                HomeShelf.NewReleasesShelf(
+                    id = config.newReleasesShelf.id,
+                    title = config.newReleasesShelf.title,
+                    items = newReleaseItems,
+                ),
+            )
+        }
+
         val artistItems = composeArtists(
             artists = artists,
             taste = taste,
@@ -91,6 +110,7 @@ internal class ShelfComposer {
             localHourOfDay = localHourOfDay,
             regionCode = regionCode,
             spec = config.artistCarouselShelf,
+            identityResolver = identityResolver,
         )
         if (artistItems.isNotEmpty()) {
             shelves.add(
@@ -153,6 +173,7 @@ internal class ShelfComposer {
     internal fun composeQuickPicks(
         ranked: List<RankedTrackItem>,
         spec: ShelfSpec,
+        identityResolver: IdentityResolver? = null,
     ): List<RankedTrackItem> {
         if (ranked.isEmpty() || spec.targetCount <= 0) return emptyList()
 
@@ -167,12 +188,18 @@ internal class ShelfComposer {
 
         val selected = ArrayList<RankedTrackItem>(target)
         val selectedKeys = HashSet<TrackKey>(target)
-        val artistCounts = HashMap<ArtistId, Int>()
+        // Canonical artist usage: canonical key -> slots taken. maxPerArtist counts one human
+        // artist once regardless of which ID variant (official/Topic) or bare name each item used.
+        val artistCounts = HashMap<String, Int>()
         val usedPerPool = SlotPool.entries.associateWith { 0 }.toMutableMap()
         val maxRelevance = eligible.maxOfOrNull { it.score }?.takeIf { it > 0.0 } ?: 1.0
 
         val slotOrder = interleaveSlotSchedule(quotas, spec.slotRules)
         val rulesByPool = spec.slotRules.associateBy { it.pool }
+
+        fun candidateArtistKeys(item: RankedTrackItem): Set<String> =
+            identityResolver?.canonicalArtistKeys(item.candidate.artistIds, item.candidate.artistNames)
+                ?: item.candidate.artistIds.map { "id:${it.value}" }.toSet()
 
         for (desiredPool in slotOrder) {
             if (selected.size >= target) break
@@ -198,6 +225,7 @@ internal class ShelfComposer {
                     sameAlbumPenalty = spec.sameAlbumPenalty,
                     mmrLambda = spec.mmrLambda,
                     maxRelevance = maxRelevance,
+                    candidateArtistKeys = ::candidateArtistKeys,
                 )
                 if (choice != null) {
                     picked = choice
@@ -219,6 +247,7 @@ internal class ShelfComposer {
                         sameAlbumPenalty = spec.sameAlbumPenalty,
                         mmrLambda = spec.mmrLambda,
                         maxRelevance = maxRelevance,
+                        candidateArtistKeys = ::candidateArtistKeys,
                     )
                     if (choice != null) {
                         picked = choice
@@ -241,6 +270,7 @@ internal class ShelfComposer {
                         sameAlbumPenalty = spec.sameAlbumPenalty,
                         mmrLambda = spec.mmrLambda,
                         maxRelevance = maxRelevance,
+                        candidateArtistKeys = ::candidateArtistKeys,
                     )
                     if (choice != null) {
                         picked = choice
@@ -253,8 +283,8 @@ internal class ShelfComposer {
             if (picked != null && pickedFromPool != null) {
                 selected.add(picked)
                 selectedKeys.add(picked.candidate.trackKey)
-                for (aid in picked.candidate.artistIds) {
-                    artistCounts[aid] = (artistCounts[aid] ?: 0) + 1
+                for (key in candidateArtistKeys(picked)) {
+                    artistCounts[key] = (artistCounts[key] ?: 0) + 1
                 }
                 pools[pickedFromPool]?.remove(picked)
                 usedPerPool[pickedFromPool] = (usedPerPool[pickedFromPool] ?: 0) + 1
@@ -262,6 +292,29 @@ internal class ShelfComposer {
         }
 
         return selected
+    }
+
+    /**
+     * Lighter diversity pass for non-Quick-Picks track shelves (e.g. New Releases): keep the
+     * highest-scoring tracks while enforcing [ShelfSpec.maxPerArtist] over canonical artist keys.
+     */
+    private fun enforceArtistDiversity(
+        picks: List<RankedTrackItem>,
+        spec: ShelfSpec,
+        identityResolver: IdentityResolver?,
+    ): List<RankedTrackItem> {
+        if (picks.isEmpty() || spec.maxPerArtist <= 0) return picks
+        val counts = HashMap<String, Int>()
+        val out = ArrayList<RankedTrackItem>(picks.size)
+        for (item in picks) {
+            val keys = identityResolver?.canonicalArtistKeys(item.candidate.artistIds, item.candidate.artistNames)
+                ?: item.candidate.artistIds.map { "id:${it.value}" }.toSet()
+            if (keys.isEmpty() || keys.all { (counts[it] ?: 0) < spec.maxPerArtist }) {
+                out.add(item)
+                keys.forEach { counts[it] = (counts[it] ?: 0) + 1 }
+            }
+        }
+        return out
     }
 
     internal fun allocateQuotasLargestRemainder(
@@ -330,12 +383,13 @@ internal class ShelfComposer {
         poolCandidates: List<RankedTrackItem>,
         selected: List<RankedTrackItem>,
         selectedKeys: Set<TrackKey>,
-        artistCounts: Map<ArtistId, Int>,
+        artistCounts: Map<String, Int>,
         maxPerArtist: Int,
         maxConsecutiveSameGenre: Int,
         sameAlbumPenalty: Double,
         mmrLambda: Double,
         maxRelevance: Double,
+        candidateArtistKeys: (RankedTrackItem) -> Set<String>,
     ): RankedTrackItem? {
         if (poolCandidates.isEmpty()) return null
         var best: RankedTrackItem? = null
@@ -346,8 +400,11 @@ internal class ShelfComposer {
         for (item in poolCandidates) {
             val c = item.candidate
             if (c.trackKey in selectedKeys) continue
-            if (maxPerArtist < Int.MAX_VALUE && c.artistIds.any { (artistCounts[it] ?: 0) >= maxPerArtist }) {
-                continue
+            if (maxPerArtist < Int.MAX_VALUE) {
+                val keys = candidateArtistKeys(item)
+                if (keys.isNotEmpty() && keys.any { (artistCounts[it] ?: 0) >= maxPerArtist }) {
+                    continue
+                }
             }
             if (trailingGenre != null && c.genres.any { it.value.equals(trailingGenre, ignoreCase = true) }) {
                 continue
@@ -419,11 +476,23 @@ internal class ShelfComposer {
         localHourOfDay: Int,
         regionCode: String,
         spec: ShelfSpec,
+        identityResolver: IdentityResolver? = null,
     ): List<RankedArtistItem> {
         if (artists.isEmpty()) return emptyList()
         val anchorMap = taste.anchorArtists.associateBy { it.artistId }
+        // Canonical dedup: the same human artist can arrive once per ID variant (official channel,
+        // Topic channel, chart entry with a different browse id). Keep the highest-quality node.
+        val seenCanonicalKeys = HashSet<String>()
         return artists
-            .distinctBy { it.artistId }
+            .asSequence()
+            .filter { node ->
+                val keys = identityResolver?.canonicalArtistKeys(listOf(node.artistId), listOf(node.name))
+                    ?: setOf("id:${node.artistId.value}")
+                if (keys.isEmpty()) return@filter true
+                if (keys.any { it in seenCanonicalKeys }) return@filter false
+                seenCanonicalKeys.addAll(keys)
+                true
+            }
             .filter { it.artistId !in taste.vetoedArtists }
             .map { node ->
                 val base = (taste.artistScores[node.artistId] ?: 0.0).coerceAtLeast(0.0)
@@ -441,6 +510,7 @@ internal class ShelfComposer {
             }
             .sortedByDescending { it.score }
             .take(spec.targetCount)
+            .toList()
     }
 
     private fun composeMixes(

@@ -1,5 +1,6 @@
 package com.streamify.brain.candidate
 
+import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.TrackKey
@@ -32,10 +33,44 @@ class DefaultIdentityResolver : IdentityResolver {
     }
 
     override fun normalizeArtist(artist: String): String {
-        val primary = artist.split(",", "&", "feat.", "ft.", " x ", "×")
+        val noTopic = artist.trim().replace(TOPIC_SUFFIX_REGEX, "")
+        val primary = noTopic.split(",", "&", "feat.", "ft.", " x ", "×")
             .firstOrNull()
             .orEmpty()
         return cleanAlphaNumeric(primary.lowercase().trim())
+    }
+
+    override fun canonicalArtistKey(
+        artistId: ArtistId?,
+        artistName: String?,
+    ): String {
+        val nameKey = normalizeArtist(artistName.orEmpty())
+        if (artistName != null && nameKey.isNotEmpty()) return nameKey
+        val rawId = artistId?.value?.trim().orEmpty()
+        if (rawId.isEmpty()) return ""
+        // Prefer a readable name when known; ids fall back to the raw id with the Topic/Official
+        // channel decorations stripped so "UCxxx" and "UCxxx - Topic" unify.
+        return rawId.replace(TOPIC_SUFFIX_REGEX, "").lowercase()
+    }
+
+    override fun canonicalArtistKeys(
+        artistIds: List<ArtistId>,
+        artistNames: List<String>,
+    ): Set<String> {
+        val keys = LinkedHashSet<String>(artistIds.size + artistNames.size)
+        for (name in artistNames) {
+            val norm = normalizeArtist(name)
+            if (norm.isNotEmpty()) keys.add(NAME_KEY_PREFIX + norm)
+        }
+        for (id in artistIds) {
+            val raw = id.value.trim()
+            if (raw.isEmpty()) continue
+            // Pseudo name keys ("nm:<norm>") pass through untouched; real channel ids are
+            // lowercased. Topic and official channel ids never unify by value — the name key is
+            // the bridge — so exact-id matching keeps its simple form.
+            keys.add(if (raw.startsWith(NAME_KEY_PREFIX)) raw else raw.lowercase())
+        }
+        return keys
     }
 
     override fun deduplicateTracks(candidates: List<CandidateItem>): List<MergedCandidate> {
@@ -207,6 +242,10 @@ class DefaultIdentityResolver : IdentityResolver {
 
     companion object {
         const val MUSIC_VIDEO_TYPE_ATV = "MUSIC_VIDEO_TYPE_ATV"
+
+        /** Prefix marking a canonical artist key derived from a normalized artist name. */
+        const val NAME_KEY_PREFIX = "nm:"
         private val FEAT_INLINE_REGEX = Regex("\\b(feat\\.?|ft\\.?)\\b.*$")
+        private val TOPIC_SUFFIX_REGEX = Regex("""\s*[-–]\s*(Topic|Official Artist Channel|Official)\s*$""")
     }
 }

@@ -9,16 +9,24 @@ import kotlin.math.max
 import kotlin.math.pow
 
 internal class FatigueEngine {
+    /**
+     * @param artistNameResolver maps canonical artist keys (see
+     *   [com.streamify.brain.spi.IdentityResolver.canonicalArtistKeys]) of the scored track to the
+     *   canonical keys its played artists map to. When null, fatigue matches artist IDs only
+     *   (legacy behavior). Supplying it lets `recentArtistCooldownMinutes` fire across
+     *   Topic/official channel IDs and bare names of the same human artist.
+     */
     fun multiplier(
         trackKey: TrackKey,
         artistIds: List<ArtistId>,
         exposures: List<ExposureRecord>,
         nowEpochMs: Long,
         policy: FatiguePolicy,
+        artistKeysResolver: (() -> Set<String>)? = null,
     ): Double {
         if (exposures.isEmpty()) return 1.0
 
-        val fEcho = computeEchoFactor(trackKey, artistIds, exposures, nowEpochMs, policy)
+        val fEcho = computeEchoFactor(trackKey, artistIds, exposures, nowEpochMs, policy, artistKeysResolver)
         val fOverplay = computeOverplayFactor(trackKey, exposures, nowEpochMs, policy)
         val fImpression = computeImpressionFactor(trackKey, exposures, nowEpochMs, policy)
 
@@ -31,12 +39,20 @@ internal class FatigueEngine {
         exposures: List<ExposureRecord>,
         nowEpochMs: Long,
         policy: FatiguePolicy,
+        artistKeysResolver: (() -> Set<String>)?,
     ): Double {
         val trackCooldownMs = (policy.recentPlayCooldownHours * MS_PER_HOUR).toLong()
         val artistCooldownMs = (policy.recentArtistCooldownMinutes * MS_PER_MINUTE).toLong()
 
         var latestTrackPlayMs: Long? = null
         var latestArtistPlayMs: Long? = null
+
+        // Canonical artist keys of the scored track (from the identity resolver when supplied):
+        // name-derived ("nm:<norm>") and id-derived (lowercased channel id) keys. Play records
+        // canonicalize the same way (and can carry "nm:" pseudo-ids when the player knew only a
+        // name), so a Topic-channel play cools down the same human artist's official-channel
+        // tracks and vice versa.
+        val candidateKeys: Set<String> by lazy { artistKeysResolver?.invoke().orEmpty() }
 
         for (rec in exposures) {
             if (rec.kind != ExposureKind.PLAYED || rec.atEpochMs > nowEpochMs) continue
@@ -47,6 +63,20 @@ internal class FatigueEngine {
             }
             if (artistIds.isNotEmpty() && rec.artistIds.any { it in artistIds }) {
                 if (latestArtistPlayMs == null || rec.atEpochMs > latestArtistPlayMs) {
+                    latestArtistPlayMs = rec.atEpochMs
+                }
+            } else if (candidateKeys.isNotEmpty() && rec.artistIds.isNotEmpty() && latestArtistPlayMs == null) {
+                // Canonical bridge: lowercase play-record ids (and "nm:" pseudo-ids) intersect
+                // the scored track's canonical keys.
+                val recKeys = rec.artistIds.mapNotNull { id ->
+                    val raw = id.value.trim()
+                    when {
+                        raw.isEmpty() -> null
+                        raw.startsWith("nm:") -> raw
+                        else -> raw.lowercase()
+                    }
+                }
+                if (recKeys.isNotEmpty() && recKeys.any { it in candidateKeys }) {
                     latestArtistPlayMs = rec.atEpochMs
                 }
             }

@@ -27,6 +27,7 @@ import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.YtmPassthroughItem
 import com.streamify.brain.api.YtmPassthroughSection
 import com.streamify.brain.spi.CatalogPort
+import com.streamify.brain.candidate.DefaultIdentityResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -37,6 +38,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.jetbrains.compose.resources.getString
 import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.music_video
+import simpmusic.composeapp.generated.resources.new_release
 import simpmusic.composeapp.generated.resources.song
 import simpmusic.composeapp.generated.resources.view_count
 import kotlin.time.Clock
@@ -54,6 +57,7 @@ class HybridCatalogAdapter(
     private val homeRepository: HomeRepository,
     private val searchRepository: SearchRepository,
     private val playlistRepository: PlaylistRepository,
+    private val albumRepository: AlbumRepository? = null,
 ) : CatalogPort {
     private val artistCacheMutex = Mutex()
     private val artistBrowseCache = LinkedHashMap<String, Pair<Long, ArtistBrowse>>()
@@ -278,6 +282,158 @@ class HybridCatalogAdapter(
             is ProviderOutcome.TimedOut -> res
             is ProviderOutcome.Failed -> res
         }
+    }
+
+    override suspend fun fetchNewReleases(
+        artistFilter: Set<ArtistId>?,
+        artistNameFilter: Set<String>?,
+        limit: Int,
+    ): ProviderOutcome<List<CandidateItem>> {
+        val resolver = DefaultIdentityResolver()
+        val newReleaseStr = runCatching { getString(Res.string.new_release) }.getOrDefault("New releases")
+        val musicVideoStr = runCatching { getString(Res.string.music_video) }.getOrDefault("Music videos")
+        val res = awaitResource("newReleases", homeRepository.getNewRelease(newReleaseStr, musicVideoStr))
+        return when (res) {
+            is ProviderOutcome.Ok -> {
+                val filterIds = artistFilter.orEmpty()
+                val filterNames = artistNameFilter.orEmpty().map { resolver.normalizeArtist(it) }.toSet()
+                val out = ArrayList<CandidateItem>()
+                outer@ for (item in res.data) {
+                    if (out.size >= limit) break
+                    for (content in item.contents.filterNotNull()) {
+                        if (out.size >= limit) break@outer
+                        val vid = content.videoId?.takeIf { it.isNotBlank() } ?: continue
+                        val candidate = content.toNewReleaseCandidate(item.title)
+                        // Personalize: keep releases whose primary artist is known (by id or
+                        // normalized name) when a filter was supplied; without a filter the
+                        // provider list stays as-is (top new releases overall).
+                        val matches = if (filterIds.isEmpty() && filterNames.isEmpty()) {
+                            true
+                        } else {
+                            candidate.artistIds.any { it in filterIds } ||
+                                candidate.artistNames.any { resolver.normalizeArtist(it) in filterNames }
+                        }
+                        if (matches) out.add(candidate)
+                    }
+                }
+                ProviderOutcome.Ok(out)
+            }
+            is ProviderOutcome.Partial -> ProviderOutcome.Ok(emptyList())
+            is ProviderOutcome.TimedOut -> res
+            is ProviderOutcome.Failed -> res
+        }
+    }
+
+    override suspend fun fetchMixTracks(
+        mixes: List<GenreMixItem>,
+        perMix: Int,
+    ): ProviderOutcome<List<CandidateItem>> {
+        if (mixes.isEmpty()) return ProviderOutcome.Ok(emptyList())
+        return coroutineScope {
+            val outcomes = mixes.map { mix ->
+                async {
+                    val params = mix.browseParams?.takeIf { it.isNotBlank() } ?: return@async null
+                    val fetch = when {
+                        mix.subtitle.equals("Genres", ignoreCase = true) ->
+                            awaitResource("genreTracks(${mix.title})", homeRepository.getGenreData(params))
+                        else -> awaitResource("moodTracks(${mix.title})", homeRepository.getMoodData(params))
+                    }
+                    when (fetch) {
+                        is ProviderOutcome.Ok -> {
+                            val mixName = mix.title
+                            val items = when (val data = fetch.data) {
+                                is com.maxrave.domain.data.model.mood.genre.GenreObject -> {
+                                    val songItems = data.itemsSong.orEmpty()
+                                        .take(perMix)
+                                        .mapNotNull { song ->
+                                            if (song.videoId.isBlank()) return@mapNotNull null
+                                            CandidateItem(
+                                                trackKey = TrackKey(song.videoId),
+                                                videoId = song.videoId,
+                                                title = song.title,
+                                                artistIds = song.artist.orEmpty().mapNotNull { a ->
+                                                    a.id?.takeIf { it.isNotBlank() }?.let { ArtistId(it) }
+                                                },
+                                                artistNames = song.artist.orEmpty().map { it.name }.filter { it.isNotBlank() },
+                                                sourcePool = SlotPool.DISCOVERY,
+                                                originTag = OriginTag.GENRE_MIX,
+                                                originLabel = mixName,
+                                            )
+                                        }
+                                    songItems
+                                }
+                                is com.maxrave.domain.data.model.mood.moodmoments.MoodsMomentObject -> {
+                                    data.items.asSequence()
+                                        .flatMap { it.contents }
+                                        .filter { !it.videoId.isNullOrBlank() }
+                                        .take(perMix)
+                                        .mapNotNull { content ->
+                                            val vid = content.videoId!!
+                                            CandidateItem(
+                                                trackKey = TrackKey(vid),
+                                                videoId = vid,
+                                                title = content.title,
+                                                artistNames = content.subtitle
+                                                    ?.split(" • ", ", ")
+                                                    ?.filter { it.isNotBlank() }
+                                                    .orEmpty(),
+                                                sourcePool = SlotPool.DISCOVERY,
+                                                originTag = OriginTag.GENRE_MIX,
+                                                originLabel = mixName,
+                                            )
+                                        }
+                                        .toList()
+                                }
+                                else -> emptyList()
+                            }
+                            items
+                        }
+                        else -> null
+                    }
+                }
+            }.awaitAll()
+
+            val collected = ArrayList<CandidateItem>()
+            var anySuccess = false
+            var lastError: String? = null
+            for (result in outcomes) {
+                when {
+                    result != null -> {
+                        anySuccess = true
+                        collected.addAll(result)
+                    }
+                    else -> lastError = "mixTracks"
+                }
+            }
+            val deduped = collected.distinctBy { it.trackKey }
+            when {
+                anySuccess && lastError != null -> ProviderOutcome.Partial(deduped, lastError)
+                anySuccess -> ProviderOutcome.Ok(deduped)
+                lastError != null -> ProviderOutcome.Failed("mixTracks", "no_mix_loaded")
+                else -> ProviderOutcome.Ok(emptyList())
+            }
+        }
+    }
+
+    private fun Content.toNewReleaseCandidate(shelfTitle: String?): CandidateItem? {
+        val vid = videoId?.takeIf { it.isNotBlank() } ?: return null
+        return CandidateItem(
+            trackKey = TrackKey(vid),
+            videoId = vid,
+            title = title,
+            artistIds = artists.orEmpty().mapNotNull { a -> a.id?.takeIf { it.isNotBlank() }?.let { ArtistId(it) } },
+            artistNames = artists.orEmpty().map { it.name }.filter { it.isNotBlank() },
+            albumId = album?.id?.takeIf { it.isNotBlank() },
+            albumName = album?.name?.takeIf { it.isNotBlank() },
+            thumbnailUrl = thumbnails.lastOrNull()?.url,
+            durationSeconds = durationSeconds ?: 0,
+            videoType = videoType,
+            isLive = isLive,
+            isExplicit = isExplicit == true,
+            sourcePool = SlotPool.FRESHNESS,
+            originTag = OriginTag.NEW_RELEASE,
+            originLabel = album?.name?.takeIf { it.isNotBlank() } ?: shelfTitle,
+        )
     }
 
     override suspend fun fetchYtmHomeShelves(

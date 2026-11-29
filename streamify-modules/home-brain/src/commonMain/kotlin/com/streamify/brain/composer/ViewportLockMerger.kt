@@ -146,6 +146,10 @@ internal class ViewportLockMerger {
                     }
                     if (items.isEmpty()) null else shelf.copy(items = items)
                 }
+                is HomeShelf.NewReleasesShelf -> {
+                    val items = shelf.items.filterNot { it.candidate.trackKey == trackKey }
+                    if (items.isEmpty()) null else shelf.copy(items = items)
+                }
                 is HomeShelf.ArtistCarouselShelf,
                 is HomeShelf.MixGridShelf,
                 -> shelf
@@ -179,6 +183,10 @@ internal class ViewportLockMerger {
                 }
                 is HomeShelf.YtmPassthroughShelf -> {
                     val items = shelf.items.filterNot { artistId in it.artistIds || it.id == artistId.value }
+                    if (items.isEmpty()) null else shelf.copy(items = items)
+                }
+                is HomeShelf.NewReleasesShelf -> {
+                    val items = shelf.items.filterNot { artistId in it.candidate.artistIds }
                     if (items.isEmpty()) null else shelf.copy(items = items)
                 }
                 is HomeShelf.MixGridShelf -> shelf
