@@ -14,6 +14,7 @@ import com.streamify.brain.adapter.DataStoreBrainConfigSource
 import com.streamify.brain.adapter.HybridCatalogAdapter
 import com.streamify.brain.adapter.PlatformBrainClock
 import com.streamify.brain.adapter.PlaybackBrainObserver
+import com.streamify.brain.adapter.RoomBrainBootstrapMiner
 import com.streamify.brain.adapter.RoomLibraryAdapter
 import com.streamify.brain.adapter.SegmentedCandidateCacheAdapter
 import com.streamify.brain.adapter.SegmentedSignalLogAdapter
@@ -56,6 +57,13 @@ val homeBrainModule =
                 onBootstrapRequired = {
                     migrateLegacyDataStoreBrainState(
                         dataStoreManager = dataStoreManager,
+                        analyticsRepository = analyticsRepository,
+                        songRepository = songRepository,
+                        localPlaylistRepository = localPlaylistRepository,
+                    )
+                },
+                onRestoreBootstrapRequired = {
+                    RoomBrainBootstrapMiner.mineFromRepositories(
                         analyticsRepository = analyticsRepository,
                         songRepository = songRepository,
                         localPlaylistRepository = localPlaylistRepository,

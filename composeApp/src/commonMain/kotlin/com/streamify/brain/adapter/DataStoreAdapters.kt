@@ -1,18 +1,13 @@
 package com.streamify.brain.adapter
 
-import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
 import com.maxrave.domain.repository.AnalyticsRepository
 import com.maxrave.domain.repository.LocalPlaylistRepository
 import com.maxrave.domain.repository.SongRepository
-import com.streamify.brain.api.ArtistId
-import com.streamify.brain.api.OriginTag
-import com.streamify.brain.api.PlaylistId
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SignalEnvelope
 import com.streamify.brain.api.SubjectRef
-import com.streamify.brain.api.TrackKey
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.spi.CachedCandidatePool
 import com.streamify.brain.spi.CandidateCachePort
@@ -21,7 +16,6 @@ import com.streamify.brain.spi.ExposureStorePort
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.StoredTasteModel
 import com.streamify.brain.spi.TasteStorePort
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -29,9 +23,6 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toInstant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -163,114 +154,16 @@ class DataStoreSignalLogAdapter(
     }
 
     private suspend fun runDayOneBootstrapLocked(base: PersistedSignalLog): PersistedSignalLog {
-        val signals = ArrayList<Signal>()
-        var seq = 0L
-
-        val events = runCatching {
-            analyticsRepository.getPlaybackEventsByOffset(offset = 0, limit = 250).firstOrNull().orEmpty()
-        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
-
-        val likedSongs = runCatching {
-            songRepository.getLikedSongs().firstOrNull().orEmpty()
-        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
-
-        val playlists = runCatching {
-            localPlaylistRepository.getAllLocalPlaylists().firstOrNull().orEmpty()
-        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
-
-        val allIds = LinkedHashSet<String>().apply {
-            events.forEach { if (it.videoId.isNotBlank()) add(it.videoId) }
-            playlists.forEach { pl -> pl.tracks.orEmpty().take(15).forEach { if (it.isNotBlank()) add(it) } }
-        }.toList()
-
-        val songsById: Map<String, SongEntity> = if (allIds.isNotEmpty()) {
-            runCatching {
-                songRepository.getSongsByListVideoId(allIds).firstOrNull().orEmpty().associateBy { it.videoId }
-            }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyMap())
-        } else {
-            emptyMap()
-        }
-
-        val tz = TimeZone.currentSystemDefault()
-
-        for (ev in events.sortedBy { it.timestamp }) {
-            if (ev.videoId.isBlank()) continue
-            val song = songsById[ev.videoId]
-            val artists = song?.artistId.orEmpty().filter { it.isNotBlank() }.map { ArtistId(it) }
-            val epochMs = ev.timestamp.toEpochMsSafe(tz)
-            val durationMs = (ev.durationSecond.takeIf { it > 0 } ?: song?.durationSeconds?.toLong() ?: 0L) * 1000L
-            val playedMs = ev.listenedSecond.coerceAtLeast(0L) * 1000L
-            seq++
-            if (durationMs > 0L && playedMs < (durationMs * 0.25).toLong() && playedMs < 25_000L) {
-                signals.add(
-                    Signal.Skipped(
-                        id = "boot_skip_$seq",
-                        atEpochMs = epochMs,
-                        localHourOfDay = ev.timestamp.hour,
-                        trackKey = TrackKey(ev.videoId),
-                        artistIds = artists,
-                        playedMs = playedMs,
-                        durationMs = durationMs,
-                        sourceOrigin = OriginTag.LISTENING_HISTORY,
-                    ),
-                )
-            } else {
-                signals.add(
-                    Signal.Played(
-                        id = "boot_play_$seq",
-                        atEpochMs = epochMs,
-                        localHourOfDay = ev.timestamp.hour,
-                        trackKey = TrackKey(ev.videoId),
-                        artistIds = artists,
-                        albumId = ev.albumBrowseId ?: song?.albumId,
-                        playedMs = playedMs.coerceAtLeast(30_000L),
-                        durationMs = durationMs,
-                        sourceOrigin = OriginTag.LISTENING_HISTORY,
-                    ),
-                )
-            }
-        }
-
-        for (song in likedSongs.take(150)) {
-            if (song.videoId.isBlank()) continue
-            val ts = song.favoriteAt ?: song.inLibrary
-            seq++
-            signals.add(
-                Signal.Liked(
-                    id = "boot_like_$seq",
-                    atEpochMs = ts.toEpochMsSafe(tz),
-                    localHourOfDay = ts.hour,
-                    trackKey = TrackKey(song.videoId),
-                    artistIds = song.artistId.orEmpty().filter { it.isNotBlank() }.map { ArtistId(it) },
-                    isLiked = true,
-                ),
-            )
-        }
-
-        for (pl in playlists.take(20)) {
-            val ts = pl.inLibrary
-            val epochMs = ts.toEpochMsSafe(tz)
-            for (vid in pl.tracks.orEmpty().take(15)) {
-                if (vid.isBlank()) continue
-                val song = songsById[vid]
-                seq++
-                signals.add(
-                    Signal.PlaylistAdded(
-                        id = "boot_pl_$seq",
-                        atEpochMs = epochMs,
-                        localHourOfDay = ts.hour,
-                        trackKey = TrackKey(vid),
-                        artistIds = song?.artistId.orEmpty().filter { it.isNotBlank() }.map { ArtistId(it) },
-                        playlistId = PlaylistId(pl.id.toString()),
-                    ),
-                )
-            }
-        }
+        val signals = RoomBrainBootstrapMiner.mineFromRepositories(
+            analyticsRepository = analyticsRepository,
+            songRepository = songRepository,
+            localPlaylistRepository = localPlaylistRepository,
+        )
 
         var cursor = base.nextCursor
         val envelopes = ArrayList<SignalEnvelope>(base.entries.size + signals.size)
         envelopes.addAll(base.entries)
-        for (sig in signals.sortedBy { it.atEpochMs }) {
+        for (sig in signals) {
             envelopes.add(SignalEnvelope(cursor = cursor++, signal = sig))
         }
         return PersistedSignalLog(
@@ -327,9 +220,6 @@ class DataStoreSignalLogAdapter(
             homeBrainJson.encodeToString(log),
         )
     }
-
-    private fun LocalDateTime.toEpochMsSafe(tz: TimeZone): Long =
-        runCatching { this.toInstant(tz).toEpochMilliseconds() }.getOrDefault(0L)
 
     companion object {
         private const val MAX_LOG_ENTRIES = 2_000

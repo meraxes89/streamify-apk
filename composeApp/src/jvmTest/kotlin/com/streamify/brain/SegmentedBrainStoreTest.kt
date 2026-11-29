@@ -12,6 +12,8 @@ import com.streamify.brain.api.SlotPool
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.adapter.SegmentedSignalLogAdapter
 import com.streamify.brain.adapter.SegmentedTasteStoreAdapter
+import com.streamify.brain.adapter.isExportableHomeBrainEntry
+import com.streamify.brain.adapter.prepareHomeBrainAfterBackupRestore
 import com.streamify.brain.spi.ExposureKind
 import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.PersistedTasteState
@@ -28,6 +30,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -311,5 +314,117 @@ class SegmentedBrainStoreTest {
         val remaining = adapter.readRecent(0L)
         assertEquals(listOf(TrackKey("t_keep")), remaining.map { it.trackKey })
         scope.cancel()
+    }
+
+    @Test
+    fun legacyBackupRestoreClearsStaleBrainAndRealignsFromRoomWithoutStaleDataStore() = runBlocking {
+        val writer = InMemoryWriter()
+        val staleAdapter = SegmentedSignalLogAdapter(
+            writer = writer,
+            onBootstrapRequired = {
+                listOf(
+                    Signal.Played(
+                        id = "old_play",
+                        atEpochMs = 1_000L,
+                        localHourOfDay = 10,
+                        trackKey = TrackKey("old_trk"),
+                        artistIds = listOf(ArtistId("old_art")),
+                        playedMs = 60_000L,
+                        durationMs = 120_000L,
+                    ),
+                )
+            },
+        )
+        assertEquals(listOf(TrackKey("old_trk")), staleAdapter.readAfter(0L).map { (it.signal as Signal.Played).trackKey })
+        SegmentedTasteStoreAdapter(writer).write(StoredTasteModel(version = 1, cursor = 1L, state = PersistedTasteState(cursor = 1L)))
+        SegmentedCandidateCacheAdapter(writer).write(
+            com.streamify.brain.spi.CachedCandidatePool(cachedAtEpochMs = 1_000L, regionCode = "US"),
+        )
+
+        prepareHomeBrainAfterBackupRestore(writer = writer, restoredHomeBrainFromArchive = false)
+        assertNotNull(writer.readSnapshot(BrainSegments.RESTORE_PENDING))
+        assertNull(SegmentedTasteStoreAdapter(writer).read())
+        assertNull(SegmentedCandidateCacheAdapter(writer).read(maxAgeMs = Long.MAX_VALUE, nowEpochMs = 2_000L))
+
+        var legacyCalled = 0
+        var restoreMinerCalled = 0
+        val restartedAdapter = SegmentedSignalLogAdapter(
+            writer = writer,
+            onBootstrapRequired = {
+                legacyCalled++
+                emptyList()
+            },
+            onRestoreBootstrapRequired = {
+                restoreMinerCalled++
+                listOf(
+                    Signal.Liked(
+                        id = "restored_like",
+                        atEpochMs = 5_000L,
+                        localHourOfDay = 18,
+                        trackKey = TrackKey("restored_trk"),
+                        artistIds = listOf(ArtistId("restored_art")),
+                        isLiked = true,
+                    ),
+                )
+            },
+        )
+
+        val entries = restartedAdapter.readAfter(0L)
+        assertEquals(0, legacyCalled)
+        assertEquals(1, restoreMinerCalled)
+        assertNull(writer.readSnapshot(BrainSegments.RESTORE_PENDING))
+        assertEquals(listOf(TrackKey("restored_trk")), entries.map { (it.signal as Signal.Liked).trackKey })
+
+        // Subsequent launch must read the persisted restored signals directly without re-mining.
+        val nextBootAdapter = SegmentedSignalLogAdapter(
+            writer = writer,
+            onBootstrapRequired = {
+                legacyCalled++
+                emptyList()
+            },
+            onRestoreBootstrapRequired = {
+                restoreMinerCalled++
+                emptyList()
+            },
+        )
+        assertEquals(1, nextBootAdapter.readAfter(0L).size)
+        assertEquals(0, legacyCalled)
+        assertEquals(1, restoreMinerCalled)
+    }
+
+    @Test
+    fun backupRestoreWithHomeBrainPreservesSignalsClearsCandidatesAndValidatesEntries() = runBlocking {
+        val writer = InMemoryWriter()
+        val existing = SegmentedSignalLogAdapter(
+            writer = writer,
+            onBootstrapRequired = { emptyList() },
+        )
+        existing.append(
+            Signal.Liked(
+                id = "kept_like",
+                atEpochMs = 2_000L,
+                localHourOfDay = 12,
+                trackKey = TrackKey("kept_trk"),
+                isLiked = true,
+            ),
+        )
+        SegmentedCandidateCacheAdapter(writer).write(
+            com.streamify.brain.spi.CachedCandidatePool(cachedAtEpochMs = 1_000L, regionCode = "US"),
+        )
+
+        prepareHomeBrainAfterBackupRestore(writer = writer, restoredHomeBrainFromArchive = true)
+        assertNull(writer.readSnapshot(BrainSegments.RESTORE_PENDING))
+        assertNull(SegmentedCandidateCacheAdapter(writer).read(maxAgeMs = Long.MAX_VALUE, nowEpochMs = 2_000L))
+        assertEquals(1, SegmentedSignalLogAdapter(writer = writer, onBootstrapRequired = { emptyList() }).readAfter(0L).size)
+
+        assertTrue(isExportableHomeBrainEntry("signals/snapshot.json"))
+        assertTrue(isExportableHomeBrainEntry("signals/signals.log"))
+        assertTrue(isExportableHomeBrainEntry("exposures/snapshot.json"))
+        assertTrue(isExportableHomeBrainEntry("taste/snapshot.json"))
+        assertFalse(isExportableHomeBrainEntry("candidates/snapshot.json"))
+        assertFalse(isExportableHomeBrainEntry("restore_pending/snapshot.json"))
+        assertFalse(isExportableHomeBrainEntry("../secret.json"))
+        assertFalse(isExportableHomeBrainEntry("signals\\snapshot.json"))
+        assertFalse(isExportableHomeBrainEntry("signals/sub/snapshot.json"))
     }
 }
