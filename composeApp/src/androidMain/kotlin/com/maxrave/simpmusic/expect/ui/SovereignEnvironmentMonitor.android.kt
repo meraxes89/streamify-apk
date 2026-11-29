@@ -7,14 +7,19 @@ import android.content.IntentFilter
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.view.Display
+import android.view.FrameMetrics
+import android.view.Window
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import com.maxrave.simpmusic.extension.getActivityOrNull
+import com.maxrave.simpmusic.ui.theme.buildPlatformFrameMetricsSample
 import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.governor.ThermalStatus
 
@@ -23,6 +28,10 @@ import com.streamify.graphics.governor.ThermalStatus
  *  - Isolates `PowerManager.OnThermalStatusChangedListener` (API 29+) behind
  *    [Android29ThermalBridge] (`@RequiresApi(29)`) and explicit `SDK_INT >= 29`,
  *    keeping API 26–28 / Vivo 1712 (API 27) processes free of any unlinked symbols.
+ *  - Isolates `Window.OnFrameMetricsAvailableListener` (API 24+) behind
+ *    [Android24FrameMetricsBridge] (plus `FrameMetrics.GPU_DURATION` behind
+ *    [Android31GpuMetricReader] at API 31+) so the governor receives actual
+ *    frame-delivery / GPU metrics instead of synchronous CPU draw duration.
  *  - Observes `PowerManager.isPowerSaveMode` + `ACTION_POWER_SAVE_MODE_CHANGED`
  *    and `DisplayManager` refresh rate changes while [enabled] is `true`.
  *  - Registers nothing when [enabled] is `false`.
@@ -30,9 +39,11 @@ import com.streamify.graphics.governor.ThermalStatus
 @Composable
 actual fun BindSovereignGraphicsEnvironment(enabled: Boolean) {
     if (!enabled) return
-    val appContext = LocalContext.current.applicationContext
+    val context = LocalContext.current
+    val appContext = context.applicationContext
+    val window = context.getActivityOrNull()?.window
 
-    DisposableEffect(appContext) {
+    DisposableEffect(appContext, window) {
         val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val displayManager = appContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         val mainHandler = Handler(Looper.getMainLooper())
@@ -86,12 +97,64 @@ actual fun BindSovereignGraphicsEnvironment(enabled: Boolean) {
                 null
             }
 
+        val frameMetricsCleanup: (() -> Unit)? =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && window != null) {
+                Android24FrameMetricsBridge.attach(window)
+            } else {
+                null
+            }
+
         onDispose {
             runCatching { appContext.unregisterReceiver(powerSaveReceiver) }
             runCatching { displayManager?.unregisterDisplayListener(displayListener) }
             runCatching { thermalCleanup?.invoke() }
+            runCatching { frameMetricsCleanup?.invoke() }
         }
     }
+}
+
+@RequiresApi(24)
+private object Android24FrameMetricsBridge {
+
+    fun attach(window: Window): () -> Unit {
+        val thread = HandlerThread("SovereignFrameMetrics").apply { start() }
+        val handler = Handler(thread.looper)
+        val listener = Window.OnFrameMetricsAvailableListener { _, frameMetrics, _ ->
+            if (frameMetrics == null) return@OnFrameMetricsAvailableListener
+            val isFirstDraw = frameMetrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L
+            val totalNanos = frameMetrics.getMetric(FrameMetrics.TOTAL_DURATION)
+            val cpuDrawNanos = frameMetrics.getMetric(FrameMetrics.DRAW_DURATION)
+            val gpuNanos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Android31GpuMetricReader.gpuDurationNanos(frameMetrics)
+            } else {
+                null
+            }
+            buildPlatformFrameMetricsSample(
+                totalDurationNanos = totalNanos,
+                cpuDrawDurationNanos = cpuDrawNanos,
+                gpuDurationNanos = gpuNanos,
+                isFirstDrawFrame = isFirstDraw,
+            )?.let(SovereignGraphicsRuntime::recordFramePacing)
+        }
+        val attached = runCatching {
+            window.addOnFrameMetricsAvailableListener(listener, handler)
+            true
+        }.getOrDefault(false)
+        if (!attached) {
+            runCatching { thread.quitSafely() }
+            return {}
+        }
+        return {
+            runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
+            runCatching { thread.quitSafely() }
+        }
+    }
+}
+
+@RequiresApi(31)
+private object Android31GpuMetricReader {
+    fun gpuDurationNanos(frameMetrics: FrameMetrics): Long =
+        frameMetrics.getMetric(FrameMetrics.GPU_DURATION)
 }
 
 @RequiresApi(29)

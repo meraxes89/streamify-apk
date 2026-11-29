@@ -1,10 +1,14 @@
 package com.streamify.graphics.api
 
 import com.streamify.graphics.governor.CapabilityProbe
+import com.streamify.graphics.governor.FrameTimingSample
+import com.streamify.graphics.governor.FrameTimingSource
 import com.streamify.graphics.governor.RenderTier
 import com.streamify.graphics.governor.ShaderCapability
 import com.streamify.graphics.governor.ThermalStatus
 import com.streamify.graphics.governor.TierGovernor
+import com.streamify.graphics.governor.TimingFallbackMode
+import com.streamify.graphics.governor.WorkloadBottleneck
 import com.streamify.graphics.telemetry.GraphicsTelemetry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +37,13 @@ data class SovereignGraphicsDiagnostics(
     val p50FrameTimeMs: Double = 0.0,
     val p90FrameTimeMs: Double = 0.0,
     val p99FrameTimeMs: Double = 0.0,
+    val timingSource: FrameTimingSource = FrameTimingSource.CPU_DRAW_TRAVERSAL_ONLY,
+    val fallbackMode: TimingFallbackMode = TimingFallbackMode.CONSERVATIVE_HOLD,
+    val lastBottleneck: WorkloadBottleneck = WorkloadBottleneck.NONE,
+    val cpuDrawP50Ms: Double = 0.0,
+    val cpuDrawP90Ms: Double = 0.0,
+    val cpuDrawP99Ms: Double = 0.0,
+    val gpuP99Ms: Double = 0.0,
 )
 
 /**
@@ -85,21 +96,87 @@ object SovereignGraphicsRuntime {
     fun isTier4Safe(): Boolean = currentTier() == RenderTier.Tier4_Safe
 
     /**
-     * Records a rendered frame duration (milliseconds) into the Koin-bound
-     * [TierGovernor] and [GraphicsTelemetry]. Non-finite or non-positive values
-     * are ignored; never throws when Koin is absent.
+     * Records a synchronous CPU-side Compose draw-traversal duration (ms).
+     *
+     * Exposed separately from [recordFramePacing] so CPU draw time is surfaced
+     * in diagnostics (`cpuDrawP99Ms`) without being mistaken for GPU execution
+     * or actual frame presentation timing. When no reliable frame-pacing
+     * instrumentation is active, [TierGovernor] holds its conservative fallback
+     * tier and never promotes on CPU draw duration alone.
      */
-    fun recordFrame(frameTimeMs: Double) {
-        if (!frameTimeMs.isFinite() || frameTimeMs <= 0.0) return
+    fun recordCpuDrawDuration(cpuDrawDurationMs: Double) {
+        if (!cpuDrawDurationMs.isFinite() || cpuDrawDurationMs <= 0.0) return
         runCatching {
             val koin = getKoin()
             val governor = koin.getOrNull<TierGovernor>()
-            governor?.onFrameRendered(frameTimeMs)
-            koin.getOrNull<GraphicsTelemetry>()?.onFrameRendered(frameTimeMs)
+            governor?.onCpuDrawDuration(cpuDrawDurationMs)
+            koin.getOrNull<GraphicsTelemetry>()?.onCpuDrawObserved(cpuDrawDurationMs)
             if (governor != null && governor.currentTier != _tierFlow.value) {
                 _tierFlow.value = governor.currentTier
             }
         }
+    }
+
+    /**
+     * Records a structured [FrameTimingSample] carrying actual presentation /
+     * frame-pacing metrics (and optional CPU draw / GPU execution breakdown).
+     * Non-finite or non-positive values are ignored; never throws when Koin is absent.
+     */
+    fun recordFramePacing(sample: FrameTimingSample) {
+        if (!sample.hasReliableFramePacing) {
+            sample.cpuDrawDurationMs
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let(::recordCpuDrawDuration)
+            return
+        }
+        runCatching {
+            val koin = getKoin()
+            val governor = koin.getOrNull<TierGovernor>()
+            governor?.onFrameTiming(sample)
+            val bottleneck = governor?.lastBottleneck ?: WorkloadBottleneck.NONE
+            koin.getOrNull<GraphicsTelemetry>()?.onFrameTiming(sample, bottleneck)
+            if (governor != null && governor.currentTier != _tierFlow.value) {
+                _tierFlow.value = governor.currentTier
+            }
+        }
+    }
+
+    /**
+     * Convenience overload of [recordFramePacing] for callers forwarding raw
+     * presentation / FrameMetrics durations.
+     */
+    fun recordFramePacing(
+        framePacingMs: Double,
+        cpuDrawDurationMs: Double? = null,
+        gpuExecutionMs: Double? = null,
+        source: FrameTimingSource = FrameTimingSource.PRESENTATION_PACING,
+    ) {
+        recordFramePacing(
+            FrameTimingSample(
+                framePacingMs = framePacingMs,
+                cpuDrawDurationMs = cpuDrawDurationMs,
+                gpuExecutionMs = gpuExecutionMs,
+                source = source,
+            ),
+        )
+    }
+
+    /**
+     * Records an actual presented frame duration (milliseconds).
+     *
+     * @deprecated Use [recordFramePacing] for actual presentation / frame-pacing
+     * metrics or [recordCpuDrawDuration] for synchronous CPU Compose draw
+     * traversal.
+     */
+    @Deprecated(
+        message = "Use recordFramePacing for actual presentation timing or recordCpuDrawDuration for CPU draw traversal.",
+        replaceWith = ReplaceWith("recordFramePacing(frameTimeMs)"),
+    )
+    fun recordFrame(frameTimeMs: Double) {
+        recordFramePacing(
+            framePacingMs = frameTimeMs,
+            source = FrameTimingSource.PRESENTATION_PACING,
+        )
     }
 
     /** Forwards a platform thermal update into [TierGovernor] and [GraphicsTelemetry]. */
@@ -182,6 +259,13 @@ object SovereignGraphicsRuntime {
             p50FrameTimeMs = snapshot?.p50FrameTimeMillis ?: 0.0,
             p90FrameTimeMs = snapshot?.p90FrameTimeMillis ?: 0.0,
             p99FrameTimeMs = snapshot?.p99FrameTimeMillis ?: 0.0,
+            timingSource = governor.timingSource,
+            fallbackMode = governor.fallbackMode,
+            lastBottleneck = governor.lastBottleneck,
+            cpuDrawP50Ms = snapshot?.cpuDrawP50Millis ?: 0.0,
+            cpuDrawP90Ms = snapshot?.cpuDrawP90Millis ?: 0.0,
+            cpuDrawP99Ms = snapshot?.cpuDrawP99Millis ?: 0.0,
+            gpuP99Ms = snapshot?.gpuExecutionP99Millis ?: 0.0,
         )
     }
 }

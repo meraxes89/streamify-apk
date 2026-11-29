@@ -3,6 +3,8 @@ package com.maxrave.simpmusic.ui.theme
 import com.maxrave.domain.manager.DataStoreManager
 import com.streamify.graphics.api.SovereignGraphicsDiagnostics
 import com.streamify.graphics.api.SovereignGraphicsRuntime
+import com.streamify.graphics.governor.TimingFallbackMode
+import com.streamify.graphics.governor.WorkloadBottleneck
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -125,12 +127,30 @@ class SovereignGraphicsBetaController(
             } else {
                 "GPU shader lane (${diagnostics.shaderCapability.name})"
             }
-            val p99Suffix = if (diagnostics.p99FrameTimeMs > 0.0) {
-                " · p99=${((diagnostics.p99FrameTimeMs * 10.0).toInt() / 10.0)}ms"
-            } else {
-                ""
+            val timingParts = buildList {
+                if (diagnostics.p99FrameTimeMs > 0.0) {
+                    add("frame-p99=${formatTenthMs(diagnostics.p99FrameTimeMs)}ms")
+                }
+                if (diagnostics.cpuDrawP99Ms > 0.0) {
+                    add("cpu-draw-p99=${formatTenthMs(diagnostics.cpuDrawP99Ms)}ms")
+                }
+                if (diagnostics.gpuP99Ms > 0.0) {
+                    add("gpu-p99=${formatTenthMs(diagnostics.gpuP99Ms)}ms")
+                }
+                if (diagnostics.fallbackMode == TimingFallbackMode.CONSERVATIVE_HOLD) {
+                    add("timing=cpu-fallback-hold")
+                } else {
+                    add("timing=${diagnostics.timingSource.name}")
+                }
+                if (diagnostics.lastBottleneck != WorkloadBottleneck.NONE) {
+                    add("bottleneck=${diagnostics.lastBottleneck.name}")
+                }
             }
-            return "$baseDescription\nActive: ${diagnostics.currentTier.name} (ceiling ${diagnostics.hardwareCeiling.name}) · $lane · $renderer · thermal=${diagnostics.thermalStatus.name} · transitions=${diagnostics.totalTierTransitions}$p99Suffix"
+            val timingSuffix = if (timingParts.isNotEmpty()) " · ${timingParts.joinToString(" · ")}" else ""
+            return "$baseDescription\nActive: ${diagnostics.currentTier.name} (ceiling ${diagnostics.hardwareCeiling.name}) · $lane · $renderer · thermal=${diagnostics.thermalStatus.name} · transitions=${diagnostics.totalTierTransitions}$timingSuffix"
         }
+
+        private fun formatTenthMs(valueMs: Double): Double =
+            (valueMs * 10.0).toInt() / 10.0
     }
 }

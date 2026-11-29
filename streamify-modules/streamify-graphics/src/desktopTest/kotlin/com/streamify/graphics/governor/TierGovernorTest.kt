@@ -541,6 +541,121 @@ class TierGovernorTest {
         assertEquals(RenderTier.Tier2_Balanced, governor.currentTier) // stable, no further demotion
     }
 
+    // ------------------------------------------------------------------
+    // 10. Signal separation & explicit fallbacks (issue #405)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun cpuDrawTraversalOnlyStaysInConservativeHoldAndNeverPromotesOrFalselyDemotes() {
+        val governor = TierGovernor(tier1CapableProbe())
+        assertEquals(TimingFallbackMode.CONSERVATIVE_HOLD, governor.fallbackMode)
+        assertEquals(FrameTimingSource.CPU_DRAW_TRAVERSAL_ONLY, governor.timingSource)
+
+        // Scenario A guard: 200 fast CPU draw passes (2 ms) MUST NOT promote to Tier 1
+        // when real presentation/GPU timing is unavailable.
+        repeat(200) {
+            governor.onCpuDrawDuration(2.0)
+        }
+        assertEquals(RenderTier.Tier2_Balanced, governor.currentTier)
+        assertEquals(TimingFallbackMode.CONSERVATIVE_HOLD, governor.fallbackMode)
+
+        // Scenario B guard: slow CPU draw passes in fallback mode do not falsely demote
+        // GPU shader tiers without presentation/GPU evidence.
+        repeat(100) {
+            governor.onCpuDrawDuration(25.0)
+        }
+        assertEquals(RenderTier.Tier2_Balanced, governor.currentTier)
+        assertEquals(TimingFallbackMode.CONSERVATIVE_HOLD, governor.fallbackMode)
+
+        // Thermal safety still demotes synchronously even in timing fallback mode.
+        governor.onThermalStatusChanged(ThermalStatus.MODERATE)
+        assertEquals(RenderTier.Tier3_Legacy, governor.currentTier)
+    }
+
+    @Test
+    fun gpuBoundWorkloadWithFastCpuDrawCannotPromoteAndDemotesOnP95() {
+        val governor = TierGovernor.forRefreshRate(tier1CapableProbe(), refreshRateHz = 120.0)
+
+        // Scenario A: CPU draw traversal is fast (3 ms < 4.16 ms), but GPU / presentation
+        // pacing is 20 ms (> 8.33 ms budget). Must NEVER promote and must demote on P95.
+        repeat(59) {
+            governor.onFrameTiming(
+                FrameTimingSample(
+                    framePacingMs = 20.0,
+                    cpuDrawDurationMs = 3.0,
+                    gpuExecutionMs = 17.0,
+                    source = FrameTimingSource.PLATFORM_FRAME_METRICS,
+                ),
+            )
+        }
+        assertEquals(RenderTier.Tier2_Balanced, governor.currentTier)
+        assertEquals(TimingFallbackMode.NONE, governor.fallbackMode)
+        assertEquals(FrameTimingSource.PLATFORM_FRAME_METRICS, governor.timingSource)
+        assertEquals(WorkloadBottleneck.GPU_OR_PRESENTATION_BOUND, governor.lastBottleneck)
+
+        governor.onFrameTiming(
+            FrameTimingSample(
+                framePacingMs = 20.0,
+                cpuDrawDurationMs = 3.0,
+                gpuExecutionMs = 17.0,
+                source = FrameTimingSource.PLATFORM_FRAME_METRICS,
+            ),
+        )
+        assertEquals(RenderTier.Tier3_Legacy, governor.currentTier)
+    }
+
+    @Test
+    fun cpuBoundWorkloadWithFastGpuIsAttributedAndDoesNotFalselyDemoteTier() {
+        val governor = TierGovernor(tier1CapableProbe())
+
+        // Earn Tier 1 using genuine fast FrameMetrics samples.
+        repeat(TierGovernor.PROMOTION_FRAME_COUNT) {
+            governor.onFrameTiming(
+                FrameTimingSample(
+                    framePacingMs = 4.0,
+                    cpuDrawDurationMs = 2.0,
+                    gpuExecutionMs = 1.5,
+                    source = FrameTimingSource.PLATFORM_FRAME_METRICS,
+                ),
+            )
+        }
+        assertEquals(RenderTier.Tier1_Ultra, governor.currentTier)
+        assertEquals(WorkloadBottleneck.NONE, governor.lastBottleneck)
+
+        // Scenario B: CPU draw traversal spikes to 18 ms while GPU stays at 2 ms (60 Hz budget = 16.6 ms).
+        // Governor attributes CPU_BOUND and keeps Tier 1 instead of falsely demoting shaders.
+        repeat(120) {
+            governor.onFrameTiming(
+                FrameTimingSample(
+                    framePacingMs = 20.0,
+                    cpuDrawDurationMs = 18.0,
+                    gpuExecutionMs = 2.0,
+                    source = FrameTimingSource.PLATFORM_FRAME_METRICS,
+                ),
+            )
+        }
+        assertEquals(RenderTier.Tier1_Ultra, governor.currentTier)
+        assertEquals(WorkloadBottleneck.CPU_BOUND, governor.lastBottleneck)
+    }
+
+    @Test
+    fun interleavedCpuDrawSamplesDoNotCorruptPresentationPacingOrTriggerPromotion() {
+        val governor = TierGovernor(tier1CapableProbe())
+
+        repeat(60) {
+            governor.onCpuDrawDuration(1.5)
+            governor.onFrameTiming(
+                FrameTimingSample(
+                    framePacingMs = SLOW_FRAME_MS,
+                    source = FrameTimingSource.PRESENTATION_PACING,
+                ),
+            )
+        }
+        assertEquals(RenderTier.Tier3_Legacy, governor.currentTier)
+        assertEquals(TimingFallbackMode.NONE, governor.fallbackMode)
+        assertEquals(WorkloadBottleneck.GPU_OR_PRESENTATION_BOUND, governor.lastBottleneck)
+    }
+
     private companion object {
         /** Comfortably under the 8.3 ms fast-frame budget. */
         private const val FAST_FRAME_MS = 8.0

@@ -2,9 +2,13 @@ package com.streamify.graphics.di
 
 import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.governor.CapabilityProbe
+import com.streamify.graphics.governor.FrameTimingSample
+import com.streamify.graphics.governor.FrameTimingSource
 import com.streamify.graphics.governor.RenderTier
 import com.streamify.graphics.governor.ThermalStatus
 import com.streamify.graphics.governor.TierGovernor
+import com.streamify.graphics.governor.TimingFallbackMode
+import com.streamify.graphics.governor.WorkloadBottleneck
 import com.streamify.graphics.telemetry.GraphicsTelemetry
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -55,32 +59,111 @@ class SovereignGraphicsRuntimeGovernorTest {
     }
 
     @Test
-    fun recordFramePromotesBalancedTierToUltraAndPopulatesTelemetry() {
+    fun recordFramePacingPromotesWhileCpuDrawAloneHoldsConservativeFallback() {
         startDeterministicGraphicsKoin()
 
         val initial = assertNotNull(SovereignGraphicsRuntime.diagnostics(isFallbackIfMissing = false))
         assertEquals(RenderTier.Tier2_Balanced, initial.currentTier)
+        assertEquals(TimingFallbackMode.CONSERVATIVE_HOLD, initial.fallbackMode)
 
         // Invalid / pause frame timings must be ignored cleanly.
-        SovereignGraphicsRuntime.recordFrame(0.0)
-        SovereignGraphicsRuntime.recordFrame(-4.0)
-        SovereignGraphicsRuntime.recordFrame(Double.NaN)
-        SovereignGraphicsRuntime.recordFrame(Double.POSITIVE_INFINITY)
+        SovereignGraphicsRuntime.recordFramePacing(0.0)
+        SovereignGraphicsRuntime.recordFramePacing(-4.0)
+        SovereignGraphicsRuntime.recordFramePacing(Double.NaN)
+        SovereignGraphicsRuntime.recordFramePacing(Double.POSITIVE_INFINITY)
+        SovereignGraphicsRuntime.recordCpuDrawDuration(0.0)
+        SovereignGraphicsRuntime.recordCpuDrawDuration(-2.0)
         assertEquals(0.0, assertNotNull(SovereignGraphicsRuntime.diagnostics(isFallbackIfMissing = false)).p99FrameTimeMs)
 
-        // 120 healthy draw frames (< 8.3 ms) promote Tier 2 -> Tier 1 and record percentiles.
+        // 150 fast CPU draw passes must NOT promote Tier 2 -> Tier 1 and must NOT populate frameP99.
+        repeat(150) {
+            SovereignGraphicsRuntime.recordCpuDrawDuration(2.5)
+        }
+        val cpuOnly = assertNotNull(SovereignGraphicsRuntime.diagnostics(isFallbackIfMissing = false))
+        assertEquals(RenderTier.Tier2_Balanced, cpuOnly.currentTier)
+        assertEquals(TimingFallbackMode.CONSERVATIVE_HOLD, cpuOnly.fallbackMode)
+        assertEquals(0.0, cpuOnly.p99FrameTimeMs)
+        assertTrue(cpuOnly.cpuDrawP99Ms > 0.0)
+
+        // 120 genuine fast frame-pacing samples (< 8.3 ms) promote Tier 2 -> Tier 1.
         repeat(120) {
-            SovereignGraphicsRuntime.recordFrame(3.2)
+            SovereignGraphicsRuntime.recordFramePacing(
+                FrameTimingSample(
+                    framePacingMs = 3.2,
+                    cpuDrawDurationMs = 1.8,
+                    gpuExecutionMs = 1.2,
+                    source = FrameTimingSource.PLATFORM_FRAME_METRICS,
+                ),
+            )
         }
 
         val promoted = assertNotNull(SovereignGraphicsRuntime.diagnostics(isFallbackIfMissing = false))
         assertEquals(RenderTier.Tier1_Ultra, promoted.currentTier)
         assertEquals(RenderTier.Tier1_Ultra, SovereignGraphicsRuntime.tierFlow.value)
+        assertEquals(TimingFallbackMode.NONE, promoted.fallbackMode)
+        assertEquals(FrameTimingSource.PLATFORM_FRAME_METRICS, promoted.timingSource)
         assertEquals(1L, promoted.totalTierTransitions)
         assertTrue(promoted.p50FrameTimeMs > 0.0)
         assertTrue(promoted.p90FrameTimeMs > 0.0)
         assertTrue(promoted.p99FrameTimeMs > 0.0)
+        assertTrue(promoted.gpuP99Ms > 0.0)
         assertTrue(SovereignGraphicsRuntime.allowsBlurEffects())
+    }
+
+    @Test
+    fun lowCpuDrawWithOverBudgetFramePacingDemotesInsteadOfPromoting() {
+        startDeterministicGraphicsKoin()
+
+        repeat(60) {
+            SovereignGraphicsRuntime.recordFramePacing(
+                FrameTimingSample(
+                    framePacingMs = 20.0,
+                    cpuDrawDurationMs = 2.5,
+                    gpuExecutionMs = 17.5,
+                    source = FrameTimingSource.PLATFORM_FRAME_METRICS,
+                ),
+            )
+        }
+
+        val diag = assertNotNull(SovereignGraphicsRuntime.diagnostics(isFallbackIfMissing = false))
+        assertEquals(RenderTier.Tier3_Legacy, diag.currentTier)
+        assertEquals(WorkloadBottleneck.GPU_OR_PRESENTATION_BOUND, diag.lastBottleneck)
+        assertTrue(diag.p99FrameTimeMs >= 20.0)
+        assertTrue(diag.cpuDrawP99Ms in 2.0..3.0)
+    }
+
+    @Test
+    fun cpuBoundFrameWithFastGpuIsAttributedWithoutFalseDemotion() {
+        startDeterministicGraphicsKoin()
+
+        repeat(120) {
+            SovereignGraphicsRuntime.recordFramePacing(
+                FrameTimingSample(
+                    framePacingMs = 3.5,
+                    cpuDrawDurationMs = 1.5,
+                    gpuExecutionMs = 1.5,
+                    source = FrameTimingSource.PLATFORM_FRAME_METRICS,
+                ),
+            )
+        }
+        assertEquals(RenderTier.Tier1_Ultra, SovereignGraphicsRuntime.currentTier())
+
+        repeat(65) {
+            SovereignGraphicsRuntime.recordFramePacing(
+                FrameTimingSample(
+                    framePacingMs = 19.5,
+                    cpuDrawDurationMs = 17.5,
+                    gpuExecutionMs = 2.0,
+                    source = FrameTimingSource.PLATFORM_FRAME_METRICS,
+                ),
+            )
+        }
+
+        val diag = assertNotNull(SovereignGraphicsRuntime.diagnostics(isFallbackIfMissing = false))
+        assertEquals(RenderTier.Tier1_Ultra, diag.currentTier)
+        assertEquals(WorkloadBottleneck.CPU_BOUND, diag.lastBottleneck)
+        assertTrue(diag.cpuDrawP99Ms >= 17.0)
+        assertTrue(diag.gpuP99Ms <= 2.5)
     }
 
     @Test
@@ -119,7 +202,8 @@ class SovereignGraphicsRuntimeGovernorTest {
     fun safeNoOpsWhenKoinIsNotStarted() {
         runCatching { stopKoin() }
         // None of these may throw when Koin / graphics module is absent.
-        SovereignGraphicsRuntime.recordFrame(4.0)
+        SovereignGraphicsRuntime.recordCpuDrawDuration(3.0)
+        SovereignGraphicsRuntime.recordFramePacing(4.0)
         SovereignGraphicsRuntime.reportThermalStatus(ThermalStatus.SEVERE)
         SovereignGraphicsRuntime.reportLowPowerMode(true)
         SovereignGraphicsRuntime.reportDisplayRefreshRate(120.0)
