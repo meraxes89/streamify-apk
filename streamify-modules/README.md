@@ -27,6 +27,8 @@ through three mechanisms (decision record:
 | supabase | `:streamify-supabase` | Ktor Supabase client: auth, library sync, friends, admin client, hybrid home repository; Koin `SupabaseModule` |
 | jam | `:streamify-jam` | `StreamifyJamCoordinator` — a pure-Kotlin `StateFlow` room state machine (create/join via 6-char code, transport/track broadcast keyed to `DacPresentationClock` timestamps) — plus the `BlendGenerator` (Jaccard blend score `jaccard*60+40`, clamped 45-98). Note: this module does not wrap the Rust jam engine; the two coexist (see ADR-004) |
 | ffmpeg-compat-shim | `:streamify-ffmpeg-compat-shim` | `com.arthenica.ffmpegkit` API implemented with zero-re-encode `MediaExtractor`/`MediaMuxer` remux; Android-only |
+| amazon-catalog | `:streamify-amazon-catalog` | KMP Amazon Music catalog, ATV lyrics, track credits, and high-res artwork upgrade resolver |
+| home-brain | `:streamify-home-brain` | Pure-KMP on-device personalization engine (`TasteCore` tripartite + co-play graph & circadian/acoustic profile; `HomeOrchestrator` 6-kernel feed composer with fatigue guards, vetoes, and viewport-locked reveal) |
 
 ## lyrics-slyr (PR #253)
 
@@ -67,5 +69,5 @@ client in the jam module, and no Realtime channel code in the supabase
 module (plain Ktor REST; Realtime is configured server-side).
 
 ---
-Verified against commit 8b858b1c. Staleness protocol: docs/adr/README.md.
-<!-- doc-verified-against: dd58e0b3b60e16bed71200d58c9b204431562349 -->
+Verified against commit 9f7c5987. Staleness protocol: docs/adr/README.md.
+<!-- doc-verified-against: 9f7c5987bb3dbc041deaff9c63d00af0778075d1 -->
