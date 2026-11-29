@@ -162,4 +162,29 @@ class FatigueAndVetoTest {
             .map { it.candidate.trackKey }
         assertEquals(listOf(TrackKey("t_ok")), afterRefresh)
     }
+
+    @Test
+    fun impressionsPersistToExposureStoreWithoutPollutingSignalLog() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        harness.library.favoritesList = listOf(
+            testCandidate("imp_1", artistId = "a_1", origin = OriginTag.FAVORITES),
+        )
+        harness.brain.refresh()
+
+        harness.brain.onEvent(
+            HomeEvent.TrackImpression(
+                trackKey = TrackKey("imp_1"),
+                artistIds = listOf(ArtistId("a_1")),
+                shelfId = "quick_picks",
+                slotIndex = 0,
+                visibleFraction = 0.9f,
+            ),
+        )
+        harness.brain.refresh()
+
+        val logEntries = harness.signalLog.readAfter(0L, limit = 100)
+        assertTrue(logEntries.none { it.signal is com.streamify.brain.api.Signal.Impressed })
+        val exposures = harness.exposureStore.readRecent(0L)
+        assertTrue(exposures.any { it.trackKey == TrackKey("imp_1") && it.kind == ExposureKind.IMPRESSED })
+    }
 }

@@ -190,6 +190,7 @@ data class PersistedTasteState(
     val circadianGenres: Map<CircadianBucket, Map<GenreId, Double>> = emptyMap(),
     val circadianAcoustics: Map<CircadianBucket, PersistedAcousticAccumulator> = emptyMap(),
     val globalAcoustics: PersistedAcousticAccumulator = PersistedAcousticAccumulator(),
+    val acousticEnrichedTracks: Set<TrackKey> = emptySet(),
 )
 
 @Serializable

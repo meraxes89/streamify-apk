@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class TasteCoreGraphTest {
@@ -258,5 +259,19 @@ class TasteCoreGraphTest {
         assertEquals(112.0, profile.preferredBpmCenter!!, 1e-6)
         assertEquals(-8.0, profile.preferredLoudnessDb!!, 1e-6)
         assertTrue(CircadianBucket.EVENING in core.snapshot.value.circadianAcousticProfiles)
+
+        // Repeatedly calling enrichAcousticsAndGraph (as Phase 0/Phase 1 refreshes do) must not double-count
+        clock.hourOfDay = 8
+        core.enrichAcousticsAndGraph(
+            features = mapOf(
+                TrackKey("t1") to AudioFeatures(TrackKey("t1"), bpm = 124, musicKey = "A", keyScale = "minor", loudnessDb = -7.0f),
+                TrackKey("t3") to AudioFeatures(TrackKey("t3"), bpm = 100, musicKey = "C", keyScale = "major", loudnessDb = -9.0f),
+            ),
+            relatedByArtist = emptyMap(),
+        )
+        val afterRepeat = core.snapshot.value
+        assertEquals(2, afterRepeat.globalAcousticProfile.sampleCount)
+        assertEquals(112.0, afterRepeat.globalAcousticProfile.preferredBpmCenter!!, 1e-6)
+        assertFalse(CircadianBucket.MORNING in afterRepeat.circadianAcousticProfiles)
     }
 }

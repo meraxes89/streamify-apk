@@ -11,6 +11,7 @@ import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.PlaylistId
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SignalEnvelope
+import com.streamify.brain.api.SubjectRef
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.spi.CachedCandidatePool
@@ -108,7 +109,7 @@ class DataStoreSignalLogAdapter(
         val current = ensureBootstrappedLocked()
         val cursor = current.nextCursor
         val envelope = SignalEnvelope(cursor = cursor, signal = signal)
-        val trimmed = (current.entries + envelope).takeLast(MAX_LOG_ENTRIES)
+        val trimmed = trimRetainingPinned(current.entries + envelope, MAX_LOG_ENTRIES)
         val updated = PersistedSignalLog(nextCursor = cursor + 1L, entries = trimmed)
         persistLocked(updated)
         tailFlow.tryEmit(envelope)
@@ -274,8 +275,48 @@ class DataStoreSignalLogAdapter(
         }
         return PersistedSignalLog(
             nextCursor = cursor,
-            entries = envelopes.takeLast(MAX_LOG_ENTRIES),
+            entries = trimRetainingPinned(envelopes, MAX_LOG_ENTRIES),
         )
+    }
+
+    /**
+     * Retains the latest [Signal.Anchor] and latest [Signal.Vetoed] per subject when trimming the
+     * rolling log so calibration selections and blocked items are never evicted by tail history.
+     */
+    private fun trimRetainingPinned(
+        entries: List<SignalEnvelope>,
+        maxEntries: Int,
+    ): List<SignalEnvelope> {
+        if (entries.size <= maxEntries) return entries
+
+        val latestAnchorCursor = entries.lastOrNull { it.signal is Signal.Anchor }?.cursor
+        val latestVetoBySubject = HashMap<SubjectRef, Long>()
+        for (env in entries) {
+            val sig = env.signal
+            if (sig is Signal.Vetoed) {
+                latestVetoBySubject[sig.subject] = env.cursor
+            }
+        }
+
+        val pinned = ArrayList<SignalEnvelope>()
+        val unpinned = ArrayList<SignalEnvelope>()
+        for (env in entries) {
+            val isPinnedAnchor = env.signal is Signal.Anchor && env.cursor == latestAnchorCursor
+            val sig = env.signal
+            val isPinnedVeto = sig is Signal.Vetoed && latestVetoBySubject[sig.subject] == env.cursor
+            if (isPinnedAnchor || isPinnedVeto) {
+                pinned.add(env)
+            } else {
+                unpinned.add(env)
+            }
+        }
+
+        if (pinned.size >= maxEntries) {
+            return pinned.takeLast(maxEntries)
+        }
+        val remainingBudget = maxEntries - pinned.size
+        val kept = pinned + unpinned.takeLast(remainingBudget)
+        return kept.sortedBy { it.cursor }
     }
 
     private suspend fun persistLocked(log: PersistedSignalLog) {

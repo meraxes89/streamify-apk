@@ -6,102 +6,126 @@ import com.streamify.brain.api.HomeFeedSnapshot
 import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.YtmPassthroughItem
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 
 /**
  * Kernel K6 (Reveal):
  * Prevents visible Quick Picks items from jumping under the user's thumb while hydrating
  * or refreshing in the background. Locked slot IDs remain frozen until [applyStagedRefresh]
  * is triggered, while below-the-fold shelves hydrate immediately.
+ *
+ * All internal state is held in a lock-free CAS [MutableStateFlow] so UI-thread viewport
+ * events and background refresh coroutines stay safe across all KMP targets.
  */
 internal class ViewportLockMerger {
-    private val lockedSlotsByShelf = HashMap<String, List<TrackKey>>()
-    private var stagedSnapshot: HomeFeedSnapshot? = null
+    private data class LockState(
+        val lockedSlotsByShelf: Map<String, List<TrackKey>> = emptyMap(),
+        val stagedSnapshot: HomeFeedSnapshot? = null,
+    )
+
+    private val state = MutableStateFlow(LockState())
 
     fun setLockedSlots(shelfId: String, trackKeys: List<TrackKey>) {
-        if (trackKeys.isEmpty()) {
-            lockedSlotsByShelf.remove(shelfId)
-        } else {
-            lockedSlotsByShelf[shelfId] = trackKeys.distinct()
+        state.update { s ->
+            val next = if (trackKeys.isEmpty()) {
+                s.lockedSlotsByShelf - shelfId
+            } else {
+                s.lockedSlotsByShelf + (shelfId to trackKeys.distinct())
+            }
+            s.copy(lockedSlotsByShelf = next)
         }
     }
 
     fun clearAllLocks() {
-        lockedSlotsByShelf.clear()
-        stagedSnapshot = null
+        state.value = LockState()
     }
 
     fun merge(
         current: HomeFeedSnapshot,
         incoming: HomeFeedSnapshot,
         quickPicksShelfId: String,
+        bypassLock: Boolean = false,
     ): HomeFeedSnapshot {
-        val lockedKeys = lockedSlotsByShelf[quickPicksShelfId].orEmpty()
-        if (current.phase == FeedPhase.INITIAL || lockedKeys.isEmpty()) {
-            stagedSnapshot = null
-            return incoming.copy(hasStagedRefresh = false)
-        }
-
-        val currentQuick = current.shelves
-            .filterIsInstance<HomeShelf.QuickPicksShelf>()
-            .firstOrNull { it.id == quickPicksShelfId }
-            ?: run {
-                stagedSnapshot = null
-                return incoming.copy(hasStagedRefresh = false)
+        var result = incoming.copy(hasStagedRefresh = false)
+        state.update { s ->
+            val lockedKeys = s.lockedSlotsByShelf[quickPicksShelfId].orEmpty()
+            if (bypassLock || current.phase == FeedPhase.INITIAL || lockedKeys.isEmpty()) {
+                result = incoming.copy(hasStagedRefresh = false)
+                return@update s.copy(stagedSnapshot = null)
             }
 
-        val incomingQuick = incoming.shelves
-            .filterIsInstance<HomeShelf.QuickPicksShelf>()
-            .firstOrNull { it.id == quickPicksShelfId }
-            ?: run {
-                stagedSnapshot = null
-                return incoming.copy(hasStagedRefresh = false)
+            val currentQuick = current.shelves
+                .filterIsInstance<HomeShelf.QuickPicksShelf>()
+                .firstOrNull { it.id == quickPicksShelfId }
+            val incomingQuick = incoming.shelves
+                .filterIsInstance<HomeShelf.QuickPicksShelf>()
+                .firstOrNull { it.id == quickPicksShelfId }
+
+            if (currentQuick == null || incomingQuick == null) {
+                result = incoming.copy(hasStagedRefresh = false)
+                return@update s.copy(stagedSnapshot = null)
             }
 
-        val lockedPrefixCount = lockedKeys.size.coerceAtMost(currentQuick.items.size)
-        val currentLockedIds = currentQuick.items.take(lockedPrefixCount).map { it.candidate.trackKey }
-        val incomingLockedIds = incomingQuick.items.take(lockedPrefixCount).map { it.candidate.trackKey }
+            // Lock all slots from index 0 up through the furthest currently visible item so
+            // scrolled cards stay at their exact grid indices instead of jumping left to 0.
+            val lockedKeySet = lockedKeys.toSet()
+            val lastVisibleIdx = currentQuick.items.indexOfLast { it.candidate.trackKey in lockedKeySet }
+            val frozenPrefixCount = if (lastVisibleIdx >= 0) {
+                (lastVisibleIdx + 1).coerceAtMost(currentQuick.items.size)
+            } else {
+                lockedKeys.size.coerceAtMost(currentQuick.items.size)
+            }
 
-        if (currentLockedIds == incomingLockedIds) {
-            stagedSnapshot = null
-            return incoming.copy(hasStagedRefresh = false)
+            val frozenPrefix = currentQuick.items.take(frozenPrefixCount)
+            val currentLockedIds = frozenPrefix.map { it.candidate.trackKey }
+            val incomingLockedIds = incomingQuick.items.take(frozenPrefixCount).map { it.candidate.trackKey }
+
+            if (currentLockedIds == incomingLockedIds) {
+                result = incoming.copy(hasStagedRefresh = false)
+                return@update s.copy(stagedSnapshot = null)
+            }
+
+            val frozenKeySet = currentLockedIds.toSet()
+            val tailReplacements = incomingQuick.items.filter { it.candidate.trackKey !in frozenKeySet }
+            val mergedQuickItems = (frozenPrefix + tailReplacements)
+                .take(maxOf(currentQuick.items.size, incomingQuick.items.size))
+            val mergedQuick = currentQuick.copy(items = mergedQuickItems)
+
+            val updatedShelves = incoming.shelves.map { shelf ->
+                if (shelf is HomeShelf.QuickPicksShelf && shelf.id == quickPicksShelfId) mergedQuick else shelf
+            }
+
+            result = incoming.copy(
+                shelves = updatedShelves,
+                hasStagedRefresh = true,
+            )
+            s.copy(stagedSnapshot = incoming.copy(hasStagedRefresh = false))
         }
-
-        // Freeze the locked Quick Picks items in place, fill remaining tail slots with new non-duplicate picks,
-        // and allow below-the-fold shelves to hydrate immediately while staging the full new Quick Picks!
-        val frozenPrefix = currentQuick.items.filter { it.candidate.trackKey in lockedKeys.toSet() }
-        val frozenKeySet = frozenPrefix.map { it.candidate.trackKey }.toSet()
-        val tailReplacements = incomingQuick.items.filter { it.candidate.trackKey !in frozenKeySet }
-        val mergedQuickItems = (frozenPrefix + tailReplacements).take(maxOf(currentQuick.items.size, incomingQuick.items.size))
-        val mergedQuick = currentQuick.copy(items = mergedQuickItems)
-
-        val updatedShelves = incoming.shelves.map { shelf ->
-            if (shelf is HomeShelf.QuickPicksShelf && shelf.id == quickPicksShelfId) mergedQuick else shelf
-        }
-
-        stagedSnapshot = incoming.copy(hasStagedRefresh = false)
-        return incoming.copy(
-            shelves = updatedShelves,
-            hasStagedRefresh = true,
-        )
+        return result
     }
 
     fun consumeStagedRefresh(): HomeFeedSnapshot? {
-        val pending = stagedSnapshot ?: return null
-        stagedSnapshot = null
-        return pending.copy(hasStagedRefresh = false)
+        val prev = state.getAndUpdate { it.copy(stagedSnapshot = null) }
+        return prev.stagedSnapshot?.copy(hasStagedRefresh = false)
     }
 
     fun stripVetoedTrack(current: HomeFeedSnapshot, trackKey: TrackKey): HomeFeedSnapshot {
-        stagedSnapshot = stagedSnapshot?.let { stripTrackFromSnapshot(it, trackKey) }
+        state.update { s ->
+            s.copy(stagedSnapshot = s.stagedSnapshot?.let { stripTrackFromSnapshot(it, trackKey) })
+        }
         return stripTrackFromSnapshot(current, trackKey)
     }
 
     fun stripVetoedArtist(current: HomeFeedSnapshot, artistId: ArtistId): HomeFeedSnapshot {
-        stagedSnapshot = stagedSnapshot?.let { stripArtistFromSnapshot(it, artistId) }
+        state.update { s ->
+            s.copy(stagedSnapshot = s.stagedSnapshot?.let { stripArtistFromSnapshot(it, artistId) })
+        }
         return stripArtistFromSnapshot(current, artistId)
     }
 
-    private fun stripTrackFromSnapshot(snap: HomeFeedSnapshot, trackKey: TrackKey): HomeFeedSnapshot {
+    fun stripTrackFromSnapshot(snap: HomeFeedSnapshot, trackKey: TrackKey): HomeFeedSnapshot {
         val nextShelves = snap.shelves.mapNotNull { shelf ->
             when (shelf) {
                 is HomeShelf.QuickPicksShelf -> {
@@ -127,10 +151,11 @@ internal class ViewportLockMerger {
                 -> shelf
             }
         }
+        if (nextShelves == snap.shelves) return snap
         return snap.copy(shelves = nextShelves, revision = snap.revision + 1)
     }
 
-    private fun stripArtistFromSnapshot(snap: HomeFeedSnapshot, artistId: ArtistId): HomeFeedSnapshot {
+    fun stripArtistFromSnapshot(snap: HomeFeedSnapshot, artistId: ArtistId): HomeFeedSnapshot {
         val nextShelves = snap.shelves.mapNotNull { shelf ->
             when (shelf) {
                 is HomeShelf.QuickPicksShelf -> {
@@ -159,6 +184,7 @@ internal class ViewportLockMerger {
                 is HomeShelf.MixGridShelf -> shelf
             }
         }
+        if (nextShelves == snap.shelves) return snap
         return snap.copy(shelves = nextShelves, revision = snap.revision + 1)
     }
 }

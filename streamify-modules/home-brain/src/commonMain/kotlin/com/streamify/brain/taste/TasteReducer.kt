@@ -282,20 +282,24 @@ internal object TasteReducer {
         if (features.isEmpty()) return state
         var globalAcc = state.globalAcoustics
         var bucketAcc = state.circadianAcoustics[bucket] ?: PersistedAcousticAccumulator()
+        val enrichedTracks = state.acousticEnrichedTracks.toMutableSet()
         var changed = false
         for ((trackKey, f) in features) {
+            if (trackKey in enrichedTracks) continue
             // Only learn acoustic preferences from positively engaged or liked tracks.
             val positiveScore = (state.trackPlayWeights[trackKey] ?: 0.0) + (state.trackFavWeights[trackKey] ?: 0.0)
             if (positiveScore <= 0.0 && trackKey !in state.likedTracks) continue
             if (f.bpm == null && f.loudnessDb == null && f.musicKey == null) continue
             globalAcc = CircadianProfile.accumulateAudioFeatures(globalAcc, f)
             bucketAcc = CircadianProfile.accumulateAudioFeatures(bucketAcc, f)
+            enrichedTracks.add(trackKey)
             changed = true
         }
         if (!changed) return state
         return state.copy(
             globalAcoustics = globalAcc,
             circadianAcoustics = state.circadianAcoustics + (bucket to bucketAcc),
+            acousticEnrichedTracks = enrichedTracks,
         )
     }
 

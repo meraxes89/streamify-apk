@@ -68,17 +68,12 @@ data class TasteCalibrationUiState(
         get() = selectedGenres.mapTo(HashSet()) { GenreId(it.value.trim().lowercase()) }
 
     val displayedArtists: List<CalibrationArtistOption>
-        get() {
-            val q = searchQuery.trim()
-            if (q.isEmpty()) return artistPool
-            val localMatches = artistPool.filter { it.name.contains(q, ignoreCase = true) }
-            val merged = LinkedHashMap<ArtistId, CalibrationArtistOption>()
-            for (item in searchResults) merged[item.artistId] = item
-            for (item in localMatches) {
-                if (item.artistId !in merged) merged[item.artistId] = item
-            }
-            return merged.values.toList()
-        }
+        get() = CalibrationSelectionEngine.filterDisplayedArtists(
+            artistPool = artistPool,
+            searchResults = searchResults,
+            query = searchQuery,
+            selectedArtistIds = selectedArtistIds,
+        )
 
     val canContinueToGenres: Boolean
         get() = selectedArtists.size >= minArtists
@@ -212,36 +207,186 @@ object CalibrationSelectionEngine {
             .sortedByDescending { it.isSuggested }
     }
 
+    fun filterDisplayedArtists(
+        artistPool: List<CalibrationArtistOption>,
+        searchResults: List<CalibrationArtistOption>,
+        query: String,
+        selectedArtistIds: Set<ArtistId>,
+    ): List<CalibrationArtistOption> {
+        val q = query.trim()
+        if (q.isEmpty()) return artistPool
+
+        val poolById = artistPool.associateBy { it.artistId }
+        val localMatches = artistPool.filter { it.name.contains(q, ignoreCase = true) }
+        val merged = LinkedHashMap<ArtistId, CalibrationArtistOption>()
+
+        fun addWithChained(candidate: CalibrationArtistOption) {
+            val resolved = poolById[candidate.artistId] ?: candidate
+            if (resolved.artistId !in merged) {
+                merged[resolved.artistId] = resolved
+            }
+            if (resolved.artistId in selectedArtistIds) {
+                artistPool
+                    .filter { it.chainedFromArtist == resolved.name && it.artistId !in merged }
+                    .forEach { chained -> merged[chained.artistId] = chained }
+            }
+        }
+
+        searchResults.forEach(::addWithChained)
+        localMatches.forEach(::addWithChained)
+        return merged.values.toList()
+    }
+
     private fun normalizeGenre(genreId: GenreId): GenreId =
         GenreId(genreId.value.trim().lowercase())
 }
 
 object CalibrationStarterCatalog {
     val artists: List<CalibrationArtistOption> = listOf(
-        CalibrationArtistOption(ArtistId("UC0C-w0YjGpqDXGB8IHb662A"), "Ed Sheeran", genres = listOf(GenreId("pop"), GenreId("acoustic"))),
-        CalibrationArtistOption(ArtistId("UC0WP5P-ufpRfjbNrmOWwLBQ"), "The Weeknd", genres = listOf(GenreId("r&b"), GenreId("synthwave"), GenreId("pop"))),
-        CalibrationArtistOption(ArtistId("UCZFWPqqPkFlNwIxcpsLOwew"), "Arijit Singh", genres = listOf(GenreId("bollywood"), GenreId("acoustic"))),
-        CalibrationArtistOption(ArtistId("UC9CoOnJkIBMdeijd9qYoT_g"), "Ariana Grande", genres = listOf(GenreId("pop"), GenreId("r&b"))),
-        CalibrationArtistOption(ArtistId("UCqECaJ8Gagnn7YCbPEzWH6g"), "Taylor Swift", genres = listOf(GenreId("pop"), GenreId("indie"))),
-        CalibrationArtistOption(ArtistId("UCByOQJjav0CUDwxCk-jVNRQ"), "Drake", genres = listOf(GenreId("hip-hop"), GenreId("r&b"), GenreId("trap"))),
-        CalibrationArtistOption(ArtistId("UCLkAepWjdylmXSltofFvsYQ"), "BTS", genres = listOf(GenreId("k-pop"), GenreId("pop"))),
-        CalibrationArtistOption(ArtistId("UCDPM_n1atn2ijUwHd0NNRQw"), "Coldplay", genres = listOf(GenreId("alt rock"), GenreId("rock"), GenreId("pop"))),
-        CalibrationArtistOption(ArtistId("UCm3h28X17a4d66541f5785"), "A.R. Rahman", genres = listOf(GenreId("bollywood"), GenreId("classical"), GenreId("ambient"))),
-        CalibrationArtistOption(ArtistId("UC-J-KxtH8Lc2l5c0a8t3gQ"), "Tame Impala", genres = listOf(GenreId("indie"), GenreId("synthwave"), GenreId("alt rock"))),
-        CalibrationArtistOption(ArtistId("UCiGm_E4ZY2fCg6L71l294w"), "Billie Eilish", genres = listOf(GenreId("pop"), GenreId("indie"), GenreId("electronic"))),
-        CalibrationArtistOption(ArtistId("UC3S0p0b2m49a80c6t8e6wQ"), "Kendrick Lamar", genres = listOf(GenreId("hip-hop"), GenreId("neo-soul"))),
-        CalibrationArtistOption(ArtistId("UCmBA_wu8xGg1OfOkfW13Q0Q"), "Bad Bunny", genres = listOf(GenreId("latin"), GenreId("reggaeton"))),
-        CalibrationArtistOption(ArtistId("UCZ5jE9Z9Z9Z9Z9Z9Z9Z9Z9Q"), "Diljit Dosanjh", genres = listOf(GenreId("punjabi"), GenreId("pop"))),
-        CalibrationArtistOption(ArtistId("UCprAFusZz777777777777Q"), "Daft Punk", genres = listOf(GenreId("electronic"), GenreId("house"), GenreId("synthwave"))),
-        CalibrationArtistOption(ArtistId("UC1v777777777777777777A"), "Arctic Monkeys", genres = listOf(GenreId("indie"), GenreId("rock"), GenreId("alt rock"))),
-        CalibrationArtistOption(ArtistId("UC2v777777777777777777B"), "SZA", genres = listOf(GenreId("r&b"), GenreId("neo-soul"))),
-        CalibrationArtistOption(ArtistId("UC3v777777777777777777C"), "Fred again..", genres = listOf(GenreId("electronic"), GenreId("house"), GenreId("ambient"))),
-        CalibrationArtistOption(ArtistId("UC4v777777777777777777D"), "Linkin Park", genres = listOf(GenreId("rock"), GenreId("metal"), GenreId("alt rock"))),
-        CalibrationArtistOption(ArtistId("UC5v777777777777777777E"), "KR\$NA", genres = listOf(GenreId("desi hip-hop"), GenreId("hip-hop"))),
-        CalibrationArtistOption(ArtistId("UC6v777777777777777777F"), "Burna Boy", genres = listOf(GenreId("afrobeats"), GenreId("r&b"))),
-        CalibrationArtistOption(ArtistId("UC7v777777777777777777G"), "Norah Jones", genres = listOf(GenreId("jazz"), GenreId("folk"), GenreId("soul"))),
-        CalibrationArtistOption(ArtistId("UC8v777777777777777777H"), "Nujabes", genres = listOf(GenreId("lo-fi"), GenreId("hip-hop"), GenreId("jazz"))),
-        CalibrationArtistOption(ArtistId("UC9v777777777777777777J"), "YOASOBI", genres = listOf(GenreId("j-pop"), GenreId("electronic"))),
+        CalibrationArtistOption(
+            artistId = ArtistId("UClmXPfaYhXOYsNn_QUyheWQ"),
+            name = "Ed Sheeran",
+            thumbnailUrl = "https://lh3.googleusercontent.com/jQoBIAS6JjFGpcqQY1M_Mh3AasOvFENCdVRxkgax1a0K6qiq7AgE3MbJ6Jtt-Jndcarvoawmrg66KTny=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("pop"), GenreId("acoustic")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UClYV6hHlupm_S_ObS1W-DYw"),
+            name = "The Weeknd",
+            thumbnailUrl = "https://lh3.googleusercontent.com/U-SAmNOu4TynE818gLCfKsuHZ0U5YNEtO9mrjSI9WCCKERs98LzrCal5kajBBTQNwdcisoB2Bn-pHp4=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("r&b"), GenreId("synthwave"), GenreId("pop")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCDxKh1gFWeYsqePvgVzmPoQ"),
+            name = "Arijit Singh",
+            thumbnailUrl = "https://lh3.googleusercontent.com/W_yOqnKSDYyeVOY_AsXhuAtb6rW3vCL3GtJ9DA1GxWOrJfyeSOqzvTv_TkFHijdkVPXWutASBlRFPg=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("bollywood"), GenreId("acoustic")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UC0076UMUgEng8HORUw_MYHA"),
+            name = "Ariana Grande",
+            thumbnailUrl = "https://yt3.googleusercontent.com/DU6Kpr5TYKcW6QHvMnsJau5_8QSuix8LCLtf5UEaziZZdXw8SxvcxJ9YWmVIQuzhg2R-MVHYgjdGCQ=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("pop"), GenreId("r&b")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCPC0L1d253x-KuMNwa05TpA"),
+            name = "Taylor Swift",
+            thumbnailUrl = "https://yt3.googleusercontent.com/RCpTA6EXJQyjVFDosWOKa2SMmqkua_lA9mHPDWWciLwgqpZLz-k8rXWRF_367trrQ7up9BUwCbk6kRk=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("pop"), GenreId("indie")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCU6cE7pdJPc6DU2jSrKEsdQ"),
+            name = "Drake",
+            thumbnailUrl = "https://yt3.googleusercontent.com/MxNjcRJ-uK4Xvx7u90IhEFLQM8x9LIGTA9VCKHq5U4Wn2jOgiWaMtg-qz329SIzqnCyhdCCB3MpdAGs=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("hip-hop"), GenreId("r&b"), GenreId("trap")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UC9vrvNSL3xcWGSkV86REBSg"),
+            name = "BTS",
+            thumbnailUrl = "https://lh3.googleusercontent.com/8rsLpP6VJjt-yTN8ZG5rY-qt2aCC-IYMWmVkk7qa8c5vrjO6zetKSgwO2QknHI3FtWl6Zannp2VsQ5o=w120-h120-l90-rj",
+            genres = listOf(GenreId("k-pop"), GenreId("pop")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCIaFw5VBEK8qaW6nRpx_qnw"),
+            name = "Coldplay",
+            thumbnailUrl = "https://lh3.googleusercontent.com/IOKuXtp8PCQ_Fc-vaRKm3sKIXBxFV51gZheLTH5br-YGnWHFQf_Jywcuk7wbprYRoEbQyS_XZY6-nMJX=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("alt rock"), GenreId("rock"), GenreId("pop")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCtJe0RYzgPddQXKtWduxz_w"),
+            name = "A.R. Rahman",
+            thumbnailUrl = "https://yt3.googleusercontent.com/vHMOuDn8gr3SW9Pm8yFgmtYzM5kj4ayng5HKRjW0OyjG9mPK923XMVtTZTt4NUG_1aemWNLSQ27zjtA=w120-h120-l90-rj",
+            genres = listOf(GenreId("bollywood"), GenreId("classical"), GenreId("ambient")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCGz-eguN8tcic5kUG4s1ZgA"),
+            name = "Tame Impala",
+            thumbnailUrl = "https://lh3.googleusercontent.com/onR0ZnuFE6PwBeNwMiaTQHtz5vIbEIV8GJwDj8nEmOHuOvUj0efwFdAtXpfCOnpm-4GBl1IMgmtUNw=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("indie"), GenreId("synthwave"), GenreId("alt rock")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCERrDZ8oN0U_n9MphMKERcg"),
+            name = "Billie Eilish",
+            thumbnailUrl = "https://lh3.googleusercontent.com/tQC4rOL6xz6FhmFr0ggQExxyGbYSOsyveXVSnPBh2WjEyIzQ9pMHablLJ-0GlMBrLBlBrbWQGmzrV6KN=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("pop"), GenreId("indie"), GenreId("electronic")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCprAFmT0C6O4X0ToEXpeFTQ"),
+            name = "Kendrick Lamar",
+            thumbnailUrl = "https://yt3.googleusercontent.com/uB8Magh99SvDyT_mcDYeNYxlVZ_F9WN-cJtAFMHw_Q-_N_8y5-uZiay8-EZSKKloNoWxymBzVehSF4PN=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("hip-hop"), GenreId("neo-soul")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCiY3z8HAGD6BlSNKVn2kSvQ"),
+            name = "Bad Bunny",
+            thumbnailUrl = "https://yt3.googleusercontent.com/ploU_4iWpDoJlX3FOlwwd_yQcex0I8A0_665lePXAEBbNp1zn5g42eNwg5Q7lvYc2mG2--UNIYcIhww=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("latin"), GenreId("reggaeton")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCJ2m-WpROlZCiZZID9r7NSQ"),
+            name = "Diljit Dosanjh",
+            thumbnailUrl = "https://yt3.googleusercontent.com/7EYXXMXY594V8y4sZT2aawmdKgDAGTu5jNm9C-HpR3jY9cZJ0NMxS__nZKBdWZ1PUpJPjc2BAA=w120-h120-l90-rj",
+            genres = listOf(GenreId("punjabi"), GenreId("pop")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCRr1xG_2WIDs18a6cIiCxeA"),
+            name = "Daft Punk",
+            thumbnailUrl = "https://lh3.googleusercontent.com/qLhu6Py_4_xoBsoubKQsXlhOQGqU9YU1ZRAbFusF0LlrPkXbbpu7bEh-k_ZtE4JwLgubvucAQqcK1hRk=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("electronic"), GenreId("house"), GenreId("synthwave")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UC8Yu1_yfN5qPh601Y4btsYw"),
+            name = "Arctic Monkeys",
+            thumbnailUrl = "https://yt3.googleusercontent.com/kbPRnnOmWPXIb35ygxKvXt2a_745AVUkAUeFMqOUxbKx8T_I0f1JUfK3G43-_xUldK16-KrU2cj43i0=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("indie"), GenreId("rock"), GenreId("alt rock")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCeKDV9JgivrXehVluw5bKFA"),
+            name = "SZA",
+            thumbnailUrl = "https://lh3.googleusercontent.com/c-ILO8kXxjY6HhqSkoClWPUtPfHYQW6iHr51EiQOaZiUZ7IZr_WwwkyqclAOFyZgLpC3R0dPXuZiRt0=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("r&b"), GenreId("neo-soul")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCvA7ExlBsBUb5XQEYzJC1ww"),
+            name = "Fred again..",
+            thumbnailUrl = "https://lh3.googleusercontent.com/A_RYzbdTf179VgAVX6dbbviS9Ff6ryikolaxwOtMFDctcvuo7JWPS_OZtS7N77eS7WNwaWYjOnhNX7g=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("electronic"), GenreId("house"), GenreId("ambient")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCxgN32UVVztKAQd2HkXzBtw"),
+            name = "Linkin Park",
+            thumbnailUrl = "https://lh3.googleusercontent.com/uE72emEZFH3TVtCZoIFYKmnf7vsb42RYQxb4X-lonyqPQuS_mLtKpLfBQ5JdHwUijfQo06BtSB7LoQ=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("rock"), GenreId("metal"), GenreId("alt rock")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCfp03WF5o4epbVJpSIr4Rag"),
+            name = "KR\$NA",
+            thumbnailUrl = "https://yt3.ggpht.com/ytc/AIdro_n00p_ZePoxDQQ9m1fOAv5f6CPy-GyG97eU5hKHI3wX5cM=w120-h120-l90-rj",
+            genres = listOf(GenreId("desi hip-hop"), GenreId("hip-hop")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCr61sufuLt7_eB7ak1bXHIg"),
+            name = "Burna Boy",
+            thumbnailUrl = "https://lh3.googleusercontent.com/_QE_u2AbzzmENeNq9ixrSpB_dZHCgX1sX9_4NAzGIWTR8Gd6jHpGcUZlmG4ZjA97F7pHrErkFOdNfw=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("afrobeats"), GenreId("r&b")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCxRuL2yOu2ydTJNZuYdU0qg"),
+            name = "Norah Jones",
+            thumbnailUrl = "https://yt3.googleusercontent.com/DizkvLuVeCKfsX4122BqXErnTYdTKiAyzEGo2Z2l0EEHuTcHmckngGWMU2hvl_wxJFIFZL1CMwZZgRE=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("jazz"), GenreId("folk"), GenreId("soul")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCxQQET-tQsC4cwzLow9ZsuQ"),
+            name = "Nujabes",
+            thumbnailUrl = "https://lh3.googleusercontent.com/QXgAPLxZ7l1Iz_ANq6PnYytjed9UpcGGKFCAtgr_xtvhV1qslEa1EQHvxCSZySOGjtgEQuC9v-QP_AA_=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("lo-fi"), GenreId("hip-hop"), GenreId("jazz")),
+        ),
+        CalibrationArtistOption(
+            artistId = ArtistId("UCI6B8NkZKqlFWoiC_xE-hzA"),
+            name = "YOASOBI",
+            thumbnailUrl = "https://yt3.googleusercontent.com/8BbiNyyI7TOxlf0x0R-4JZB8x7cw-ML-yOjF8QW8rHSrViZacf-AqD-eqg2ccvbYr5C9URAa_vTJI3k=w120-h120-p-l90-rj",
+            genres = listOf(GenreId("j-pop"), GenreId("electronic")),
+        ),
     )
 
     val genres: List<CalibrationGenreOption> = listOf(
@@ -305,22 +450,38 @@ class TasteCalibrationViewModel(
     fun initialize(isEditMode: Boolean) {
         if (initializedMode) return
         initializedMode = true
-        val snapshot = homeBrain.tasteCore.snapshot.value
-        val existingArtists = if (isEditMode) {
-            snapshot.anchorArtists.map { a ->
-                CalibrationArtistOption(
-                    artistId = a.artistId,
-                    name = a.name,
-                    thumbnailUrl = a.thumbnailUrl,
-                    genres = a.genres,
-                    relatedArtistIds = a.relatedArtistIds,
-                )
-            }
+        val initialSnapshot = homeBrain.tasteCore.snapshot.value
+        if (isEditMode && initialSnapshot.hasCalibration) {
+            applySavedCalibrationSnapshot(initialSnapshot)
         } else {
-            emptyList()
+            _uiState.update { it.copy(isEditMode = isEditMode) }
+            if (isEditMode) {
+                viewModelScope.launch {
+                    runCatching { homeBrain.tasteCore.syncFromLog() }
+                        .onFailure { if (it is CancellationException) throw it }
+                    val synced = homeBrain.tasteCore.snapshot.value
+                    if (synced.hasCalibration) {
+                        val current = _uiState.value
+                        if (current.selectedArtists.isEmpty() && current.selectedGenres.isEmpty()) {
+                            applySavedCalibrationSnapshot(synced)
+                        }
+                    }
+                }
+            }
         }
-        val existingGenres = if (isEditMode) snapshot.anchorGenres else emptyList()
+    }
 
+    private fun applySavedCalibrationSnapshot(snapshot: com.streamify.brain.api.TasteSnapshot) {
+        val existingArtists = snapshot.anchorArtists.map { a ->
+            CalibrationArtistOption(
+                artistId = a.artistId,
+                name = a.name,
+                thumbnailUrl = a.thumbnailUrl,
+                genres = a.genres,
+                relatedArtistIds = a.relatedArtistIds,
+            )
+        }
+        val existingGenres = snapshot.anchorGenres
         _uiState.update { current ->
             val mergedPool = buildList {
                 existingArtists.forEach { add(it) }
@@ -329,7 +490,7 @@ class TasteCalibrationViewModel(
                 }
             }
             current.copy(
-                isEditMode = isEditMode,
+                isEditMode = true,
                 artistPool = mergedPool,
                 selectedArtists = existingArtists,
                 selectedGenres = existingGenres,

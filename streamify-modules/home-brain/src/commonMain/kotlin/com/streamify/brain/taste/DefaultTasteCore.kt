@@ -29,6 +29,7 @@ class DefaultTasteCore(
 ) : TasteCore {
     private val mutex = Mutex()
     private var state = PersistedTasteState()
+    private var loadedFromStore = false
     private val _snapshot = MutableStateFlow(TasteSnapshot())
 
     override val snapshot: StateFlow<TasteSnapshot> = _snapshot.asStateFlow()
@@ -140,7 +141,8 @@ class DefaultTasteCore(
     }
 
     private suspend fun ensureLoadedLocked() {
-        if (state.cursor > 0L) return
+        if (loadedFromStore || state.cursor > 0L) return
+        loadedFromStore = true
         val stored = tasteStore.read()
         if (stored != null && stored.version == TasteReducer.TASTE_MODEL_VERSION) {
             state = stored.state

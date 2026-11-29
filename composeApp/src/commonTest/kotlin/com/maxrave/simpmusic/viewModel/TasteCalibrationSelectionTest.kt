@@ -77,5 +77,36 @@ class TasteCalibrationSelectionTest {
             CalibrationStarterCatalog.genres.size,
             CalibrationStarterCatalog.genres.distinctBy { it.id.value.lowercase() }.size,
         )
+        CalibrationStarterCatalog.artists.forEach { artist ->
+            assertEquals(24, artist.artistId.value.length, "Expected 24-char channel ID for ${artist.name}")
+            assertTrue(artist.artistId.value.startsWith("UC"), "Expected UC prefix for ${artist.name}")
+            assertFalse(artist.thumbnailUrl.isNullOrBlank(), "Expected verified artwork URL for ${artist.name}")
+        }
+    }
+
+    @Test
+    fun activeSearchRetainsChainedRelatedArtistsForSelectedResult() {
+        val anchor = CalibrationArtistOption(ArtistId("UCRr1xG_2WIDs18a6cIiCxeA"), "Daft Punk")
+        val related = listOf(
+            CalibrationArtistOption(ArtistId("rel_justice"), "Justice"),
+            CalibrationArtistOption(ArtistId("rel_kavinsky"), "Kavinsky"),
+        )
+        val pool = CalibrationSelectionEngine.mergeRelatedArtists(
+            currentPool = listOf(anchor),
+            anchorArtistId = anchor.artistId,
+            anchorArtistName = anchor.name,
+            related = related,
+        )
+
+        val displayed = CalibrationSelectionEngine.filterDisplayedArtists(
+            artistPool = pool,
+            searchResults = listOf(anchor),
+            query = "Daft",
+            selectedArtistIds = setOf(anchor.artistId),
+        )
+        assertEquals(
+            listOf("Daft Punk", "Justice", "Kavinsky"),
+            displayed.map { it.name },
+        )
     }
 }

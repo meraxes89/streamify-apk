@@ -205,4 +205,58 @@ class DataStoreAdaptersTest {
         configSource.saveConfig(customCfg)
         assertEquals(7, configSource.loadConfig().minCalibrationArtists)
     }
+
+    @Test
+    fun signalLogTrimmingPreservesLatestAnchorAndVetoesAcrossHighVolumeHistory() = runBlocking {
+        val ds = fakeDataStore()
+        // Mark bootstrapped so empty room mocks stay fast
+        ds.putString(HomeBrainPreferenceKeys.BOOTSTRAPPED_FLAG, com.maxrave.domain.manager.DataStoreManager.Values.TRUE)
+        val adapter = DataStoreSignalLogAdapter(
+            dataStoreManager = ds,
+            analyticsRepository = fakeAnalytics(),
+            songRepository = fakeSongRepo(),
+            localPlaylistRepository = fakePlaylistRepo(),
+        )
+
+        adapter.append(
+            Signal.Anchor(
+                id = "anc_pin",
+                atEpochMs = 1_000L,
+                localHourOfDay = 9,
+                artists = listOf(com.streamify.brain.api.AnchorArtist(ArtistId("UC_pin"), "Pinned Star")),
+                genres = listOf(com.streamify.brain.api.GenreId("synthwave")),
+            ),
+        )
+        adapter.append(
+            Signal.Vetoed(
+                id = "veto_pin",
+                atEpochMs = 1_100L,
+                localHourOfDay = 9,
+                subject = com.streamify.brain.api.SubjectRef.Track(TrackKey("blocked_forever")),
+            ),
+        )
+
+        repeat(2_050) { idx ->
+            adapter.append(
+                Signal.Played(
+                    id = "p_$idx",
+                    atEpochMs = 2_000L + idx * 1_000L,
+                    localHourOfDay = 12,
+                    trackKey = TrackKey("t_$idx"),
+                    playedMs = 180_000L,
+                    durationMs = 180_000L,
+                ),
+            )
+        }
+
+        val retained = adapter.readAfter(0L, limit = 5_000)
+        assertEquals(2_000, retained.size)
+        assertTrue(retained.any { it.signal is Signal.Anchor })
+        assertTrue(
+            retained.any {
+                val s = it.signal
+                s is Signal.Vetoed && s.subject == com.streamify.brain.api.SubjectRef.Track(TrackKey("blocked_forever"))
+            },
+        )
+    }
 }

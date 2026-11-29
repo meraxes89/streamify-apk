@@ -400,8 +400,10 @@ internal class CandidateHarvester(
             }
         }
 
-        val mixes = genreMixDef.await().unwrap(degraded) ?: localPool.mixes
-        val chart = chartDef.await().unwrap(degraded) ?: localPool.chart
+        val remoteMixes = genreMixDef.await().unwrap(degraded)
+        val remoteChart = chartDef.await().unwrap(degraded)
+        val mixes = remoteMixes ?: localPool.mixes
+        val chart = remoteChart ?: localPool.chart
         if (chart != null) {
             for (t in chart.tracks) {
                 remoteCandidates.add(
@@ -474,15 +476,35 @@ internal class CandidateHarvester(
             }
         }
 
-        // Persist warm remote pool for next offline/cold-start Phase 0
-        if (enrichedRemote.isNotEmpty() || remoteArtists.isNotEmpty() || mixes.isNotEmpty() || chart != null) {
+        // Persist warm remote pool only when fresh remote data arrived so offline failures never wipe cache.
+        val hasFreshRemote = enrichedRemote.isNotEmpty() ||
+            remoteArtists.isNotEmpty() ||
+            !remoteMixes.isNullOrEmpty() ||
+            remoteChart != null
+        if (hasFreshRemote) {
             runCatching {
+                val now = clock.nowEpochMs()
+                val prevCache = if (enrichedRemote.isEmpty() || remoteArtists.isEmpty()) {
+                    candidateCache.read(config.remoteCandidateCacheTtlMs, now)
+                } else {
+                    null
+                }
+                val candidatesToCache = if (enrichedRemote.isNotEmpty()) {
+                    enrichedRemote
+                } else {
+                    prevCache?.candidates.orEmpty()
+                }.take(250)
+                val artistsToCache = if (remoteArtists.isNotEmpty()) {
+                    remoteArtists.distinctBy { it.artistId }
+                } else {
+                    prevCache?.artists.orEmpty().distinctBy { it.artistId }
+                }.take(60)
                 candidateCache.write(
                     CachedCandidatePool(
-                        cachedAtEpochMs = clock.nowEpochMs(),
+                        cachedAtEpochMs = now,
                         regionCode = regionCode,
-                        candidates = enrichedRemote.take(250),
-                        artists = remoteArtists.distinctBy { it.artistId }.take(60),
+                        candidates = candidatesToCache,
+                        artists = artistsToCache,
                         mixes = mixes.take(30),
                         chart = chart,
                     ),

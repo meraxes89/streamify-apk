@@ -304,4 +304,69 @@ class HomeOrchestratorKernelTest {
         val ytmShelf = feed.shelves.filterIsInstance<HomeShelf.YtmPassthroughShelf>().first()
         assertEquals(listOf("ytm_keep"), ytmShelf.items.map { it.id })
     }
+
+    @Test
+    fun offlineRefreshPreservesCachedCandidatesAndScrolledLockFreezesHorizon() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        val warmPool = com.streamify.brain.spi.CachedCandidatePool(
+            cachedAtEpochMs = harness.clock.nowEpochMs() - 60_000L,
+            regionCode = "US",
+            candidates = listOf(
+                testCandidate("cached_1", artistId = "c_art_1", pool = SlotPool.DISCOVERY, origin = OriginTag.RELATED_ARTIST_TOP),
+                testCandidate("cached_2", artistId = "c_art_2", pool = SlotPool.DISCOVERY, origin = OriginTag.RELATED_ARTIST_TOP),
+            ),
+            artists = listOf(ArtistNode(artistId = ArtistId("c_art_1"), name = "Cached Artist")),
+            mixes = listOf(GenreMixItem("mix_cached", "Cached Mix", genreIds = listOf(GenreId("synth")))),
+        )
+        harness.candidateCache.write(warmPool)
+        val originalCachedAt = warmPool.cachedAtEpochMs
+
+        // Simulate complete offline failure across all remote providers
+        harness.catalog.artistTopTracksProvider = { _, _, _, _ -> ProviderOutcome.Failed("top", "offline") }
+        harness.catalog.relatedArtistsProvider = { _, _, _ -> ProviderOutcome.Failed("rel", "offline") }
+        harness.catalog.trackRadioProvider = { _, _ -> ProviderOutcome.Failed("radio", "offline") }
+        harness.catalog.genreMixesProvider = { _, _, _ -> ProviderOutcome.Failed("mix", "offline") }
+        harness.catalog.regionalChartsProvider = { _, _ -> ProviderOutcome.Failed("chart", "offline") }
+
+        harness.clock.advanceHours(1)
+        brain.refresh()
+
+        val preservedCache = harness.candidateCache.read(maxAgeMs = 12 * 3_600_000L, nowEpochMs = harness.clock.nowEpochMs())
+        assertEquals(originalCachedAt, preservedCache?.cachedAtEpochMs, "Offline failure must not reset cache timestamp")
+        assertEquals(2, preservedCache?.candidates?.size ?: 0, "Offline failure must not wipe cached remote candidates")
+
+        // Scrolled-right viewport lock freezes horizon 0..lastVisible without shifting scrolled items left
+        harness.library.favoritesList = (1..4).map { idx ->
+            testCandidate("fav_$idx", artistId = "f_art_$idx", origin = OriginTag.FAVORITES)
+        }
+        brain.refresh(forceRemote = true)
+        val beforeScrollIds = brain.feed.value.shelves.filterIsInstance<HomeShelf.QuickPicksShelf>().first().items.map { it.candidate.trackKey }
+        val visibleTail = beforeScrollIds.takeLast(2) // indices 4..5
+        brain.onEvent(HomeEvent.ViewportLocked("quick_picks", visibleTail))
+
+        harness.catalog.loggedIn = true
+        harness.catalog.ytmShelvesProvider = { _ ->
+            ProviderOutcome.Ok(
+                listOf(
+                    YtmPassthroughSection(
+                        title = "Fresh YTM",
+                        items = listOf(
+                            YtmPassthroughItem(YtmPassthroughItem.Kind.TRACK, "ytm_top", "Top YTM"),
+                        ),
+                    ),
+                ),
+            )
+        }
+        brain.refresh(forceRemote = false)
+        val afterLocked = brain.feed.value.shelves.filterIsInstance<HomeShelf.QuickPicksShelf>().first().items.map { it.candidate.trackKey }
+        assertEquals(beforeScrollIds, afterLocked.take(beforeScrollIds.size), "All items through scrolled visible horizon must stay at exact indices")
+        assertTrue(brain.feed.value.hasStagedRefresh)
+
+        // Explicit forceRemote refresh bypasses viewport lock and promotes immediately
+        brain.refresh(forceRemote = true)
+        assertFalse(brain.feed.value.hasStagedRefresh)
+        assertEquals(TrackKey("ytm_top"), brain.feed.value.shelves.filterIsInstance<HomeShelf.QuickPicksShelf>().first().items.first().candidate.trackKey)
+    }
 }

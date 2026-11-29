@@ -1,6 +1,7 @@
 package com.streamify.brain.engine
 
 import com.streamify.brain.api.AnchorArtist
+import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.FeedPhase
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
@@ -39,9 +40,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
 import kotlin.math.max
 
 class DefaultHomeBrain(
@@ -88,10 +92,15 @@ class DefaultHomeBrain(
     private val sessionId = "hb_${clock.nowEpochMs()}"
     private var revisionCounter = 0L
     private var calibrationCounter = 0
-    private var signalSeq = 0L
+    private val signalSeq = MutableStateFlow(0L)
+    private val inFlightVetoedTracks = MutableStateFlow<Set<TrackKey>>(emptySet())
+    private val inFlightVetoedArtists = MutableStateFlow<Set<ArtistId>>(emptySet())
 
+    @Volatile
     private var activeMoodParams: String? = null
+    @Volatile
     private var activeRegionOverride: String? = null
+    @Volatile
     private var loggedInOverride: Boolean? = null
 
     private val _feed = MutableStateFlow(HomeFeedSnapshot.Empty.copy(sessionId = sessionId))
@@ -106,10 +115,12 @@ class DefaultHomeBrain(
                 return
             }
             is HomeEvent.TrackVetoed -> {
-                _feed.value = viewportMerger.stripVetoedTrack(_feed.value, event.trackKey)
+                inFlightVetoedTracks.update { it + event.trackKey }
+                _feed.update { cur -> viewportMerger.stripVetoedTrack(cur, event.trackKey) }
             }
             is HomeEvent.ArtistVetoed -> {
-                _feed.value = viewportMerger.stripVetoedArtist(_feed.value, event.artistId)
+                inFlightVetoedArtists.update { it + event.artistId }
+                _feed.update { cur -> viewportMerger.stripVetoedArtist(cur, event.artistId) }
             }
             is HomeEvent.MoodFilterChanged -> {
                 activeMoodParams = event.moodParams
@@ -145,13 +156,16 @@ class DefaultHomeBrain(
 
             defaultTasteCore.syncFromLog()
             var taste = defaultTasteCore.snapshot.value
+            inFlightVetoedTracks.update { it - taste.vetoedTracks }
+            inFlightVetoedArtists.update { it - taste.vetoedArtists }
 
             val lookbackDays = max(
                 config.fatigue.explicitDismissDays.toLong(),
                 4L,
             )
+            val cutoffMs = now - lookbackDays * MS_PER_DAY
             val recentExposures = runCatching {
-                exposureStore.readRecent(now - lookbackDays * MS_PER_DAY)
+                exposureStore.readRecent(cutoffMs)
             }.getOrDefault(emptyList())
 
             // Prune stale exposures opportunistically
@@ -180,11 +194,7 @@ class DefaultHomeBrain(
                 region = region,
                 isLoggedIn = isLoggedIn,
             )
-            _feed.value = viewportMerger.merge(
-                current = _feed.value,
-                incoming = localSnapshot,
-                quickPicksShelfId = config.quickPicksShelf.id,
-            )
+            publishMergedSnapshot(localSnapshot, bypassLock = forceRemote)
 
             // Phase 1: HYDRATED (parallel remote providers + cache persistence)
             val remotePool = harvester.harvestRemote(
@@ -195,36 +205,37 @@ class DefaultHomeBrain(
                 isYouTubeLoggedIn = isLoggedIn,
                 config = config,
             )
-            if (remotePool.audioFeatures.isNotEmpty() || remotePool.discoveredRelatedEdges.isNotEmpty()) {
+            val newRemoteFeatures = remotePool.audioFeatures - localPool.audioFeatures.keys
+            if (newRemoteFeatures.isNotEmpty() || remotePool.discoveredRelatedEdges.isNotEmpty()) {
                 defaultTasteCore.enrichAcousticsAndGraph(
-                    features = remotePool.audioFeatures,
+                    features = newRemoteFeatures,
                     relatedByArtist = remotePool.discoveredRelatedEdges,
                 )
                 taste = defaultTasteCore.snapshot.value
             }
 
+            val phase1Exposures = runCatching {
+                exposureStore.readRecent(cutoffMs)
+            }.getOrDefault(recentExposures)
+
             val hydratedSnapshot = buildSnapshot(
                 phase = FeedPhase.HYDRATED,
                 pool = remotePool,
                 taste = taste,
-                exposures = recentExposures,
+                exposures = phase1Exposures,
                 now = clock.nowEpochMs(),
                 hour = clock.localHourOfDay(),
                 region = region,
                 isLoggedIn = isLoggedIn,
             )
-            _feed.value = viewportMerger.merge(
-                current = _feed.value,
-                incoming = hydratedSnapshot,
-                quickPicksShelfId = config.quickPicksShelf.id,
-            )
+            publishMergedSnapshot(hydratedSnapshot, bypassLock = forceRemote)
         }
     }
 
     override suspend fun applyStagedRefresh() {
         refreshMutex.withLock {
             val staged = viewportMerger.consumeStagedRefresh() ?: return
-            _feed.value = staged
+            _feed.update { applyPendingVetoes(staged) }
         }
     }
 
@@ -248,11 +259,13 @@ class DefaultHomeBrain(
                 ),
             )
             viewportMerger.clearAllLocks()
-            _feed.value = _feed.value.copy(
-                needsCalibration = false,
-                hasStagedRefresh = false,
-                revision = ++revisionCounter,
-            )
+            _feed.update { cur ->
+                cur.copy(
+                    needsCalibration = false,
+                    hasStagedRefresh = false,
+                    revision = ++revisionCounter,
+                )
+            }
         }
     }
 
@@ -277,17 +290,6 @@ class DefaultHomeBrain(
                         slotIndex = event.slotIndex,
                         atEpochMs = now,
                         kind = ExposureKind.IMPRESSED,
-                    ),
-                )
-                defaultTasteCore.ingest(
-                    Signal.Impressed(
-                        id = nextSignalId("imp", now),
-                        atEpochMs = now,
-                        localHourOfDay = hour,
-                        trackKey = event.trackKey,
-                        artistIds = event.artistIds,
-                        shelfId = event.shelfId,
-                        slotIndex = event.slotIndex,
                     ),
                 )
             }
@@ -488,6 +490,30 @@ class DefaultHomeBrain(
         )
     }
 
+    private fun publishMergedSnapshot(incoming: HomeFeedSnapshot, bypassLock: Boolean) {
+        val sanitized = applyPendingVetoes(incoming)
+        _feed.update { current ->
+            val merged = viewportMerger.merge(
+                current = current,
+                incoming = sanitized,
+                quickPicksShelfId = config.quickPicksShelf.id,
+                bypassLock = bypassLock,
+            )
+            applyPendingVetoes(merged)
+        }
+    }
+
+    private fun applyPendingVetoes(snapshot: HomeFeedSnapshot): HomeFeedSnapshot {
+        var out = snapshot
+        for (trackKey in inFlightVetoedTracks.value) {
+            out = viewportMerger.stripTrackFromSnapshot(out, trackKey)
+        }
+        for (artistId in inFlightVetoedArtists.value) {
+            out = viewportMerger.stripArtistFromSnapshot(out, artistId)
+        }
+        return out
+    }
+
     private suspend fun drainPendingEvents() {
         while (true) {
             val job = pendingEventJobs.tryReceive().getOrNull() ?: break
@@ -496,8 +522,8 @@ class DefaultHomeBrain(
     }
 
     private fun nextSignalId(prefix: String, nowMs: Long): String {
-        signalSeq++
-        return "${prefix}_${nowMs}_$signalSeq"
+        val seq = signalSeq.updateAndGet { it + 1L }
+        return "${prefix}_${nowMs}_$seq"
     }
 
     companion object {
