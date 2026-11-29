@@ -1209,4 +1209,9 @@
     <string name="calibration_saving">Tuning…</string>
     <string name="calibration_continue">Continue</string>
     <string name="calibration_finish">Build my feed</string>
+    <string name="calibration_live_mix_label">Your mix so far</string>
+    <plurals name="calibration_live_mix_genres">
+        <item quantity="one">%1$d sound picked</item>
+        <item quantity="other">%1$d sounds picked</item>
+    </plurals>
 </resources>

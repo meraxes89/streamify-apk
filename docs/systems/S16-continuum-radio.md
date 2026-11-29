@@ -4,7 +4,7 @@ title: Continuum radio
 tier: feature
 status: active
 owner: recommendation
-sources: [streamify-modules/home-brain, composeApp/src/commonMain/kotlin/com/streamify/brain, docs/architecture/engines/04_neural_continuum.md]
+sources: [streamify-modules/home-brain, composeApp/src/commonMain/kotlin/com/streamify/brain, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/calibration, docs/architecture/engines/04_neural_continuum.md]
 tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/kotlin/com/streamify/brain, composeApp/src/jvmTest/kotlin/com/streamify/brain, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/viewModel/TasteCalibrationSelectionTest.kt]
 ---
 
@@ -36,6 +36,7 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 - **Bounded `audioFeatures` (hardening pass)**: `RoomLibraryAdapter.audioFeatures` serves from a 512-entry in-memory copy-on-write LRU (negative entries cached) and fetches misses with up to 16 parallel Room reads instead of 120 sequential `getNewFormat` waits, so Phase 0 `LOCAL_READY` stays within its local budget.
 - **Widened logged-out funnel (hardening pass)**: `CatalogPort` gains `fetchNewReleases` (personalized `HomeRepository.getNewRelease()` filtered to known/related/anchor artists by id or normalized name) and `fetchMixTracks` (real tracks behind mood/genre browse pages via `getGenreData`/`getMoodData`, hydrated for the top 2 mixes). `CandidateHarvester` feeds both into the FRESHNESS/DISCOVERY pools, and `ShelfComposer` renders a dedicated `NewReleasesShelf` ("New releases for you", `maxPerArtist = 1`) while logged-in YTM behavior is unchanged.
 - **FAMILIAR score rebalance (hardening pass)**: `ScoringKernel` saturates the stacked familiar bonuses (`analyticsTop + favoriteBoost + playlistBoost`) sub-linearly past `familiarStackCap = 1.6` (component `familiarSaturation`) and adds a `freshArtistDiscovery = 0.85` lift for unplayed tracks from high-affinity artists, so fresh album cuts from favorite artists rotate into Quick Picks instead of losing to ~4.5-stacked old favorites.
+- **Taste Calibration Material 3 UI (`#403`)**: `TasteCalibrationScreen` (`composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/`) uses pure geometry/timing tokens (`CalibrationTokens`), `MaterialTheme.colorScheme` + `typo()` under `ForceDarkContent` on both first-run (`App.kt`) and Settings (`HomeScreenGraph.kt`) entry points, a static `AmbientThemeGlow` backdrop tinted via `rememberPaletteState()` from the latest selected artist's artwork, sibling `LiquidGlassIconButton` / `liquidGlass` footer chrome, `GridCells.Adaptive(88.dp)` for 320dp safety, `category`-grouped genres, `ArtistStack` live mix strip in the header, cross-platform `LocalHapticFeedback`, `strings.xml` + `<plurals>` localization, `>= 48.dp` targets / full semantics, and `TasteCalibrationPreviews`.
 
 ## Interfaces
 
@@ -52,6 +53,7 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 - `TasteCore` exposes artist/genre/circadian/acoustic profiles for Continuum radio, while the dedicated endless radio queue synthesizer consuming `TasteCore` remains follow-up work.
 - Local Gradle test execution for `:streamify-home-brain:jvmTest` and `:composeApp:jvmTest` is deferred until CI or explicit build verification.
 - The segmented brain store is directory/localStorage-based; a future migration to the shared Room database (S10) is possible but was out of scope for the hardening pass.
+- New `calibration_*` string resources live in default `values/strings.xml`; non-English locales fall back to English until translated, and rendered TalkBack / RTL passes on device are pending.
 
 ## Refinement backlog
 
