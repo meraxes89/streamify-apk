@@ -80,5 +80,26 @@ class GlassRequestParityAndCropTest {
         assertNotSame(topLeft, bottomRight, "changed offset must invalidate offscreen cache")
         val brCenter = bottomRight.toPixelMap()[24, 24]
         assertTrue(brCenter.blue > brCenter.red, "bottom-right glass crop must sample blue quadrant, got $brCenter")
+
+        // Tier 2 0.5x DRS pass must preserve sub-region crop alignment too.
+        val halfPass = SkikoOffscreenGlassPass(
+            program = program,
+            chromaticSpread = 0f,
+            passScale = SkikoOffscreenGlassPass.TIER2_BALANCED_SCALE,
+        )
+        val halfBottomRight = assertNotNull(
+            halfPass.render(
+                backdrop = fullSnapshot,
+                widthPx = 56,
+                heightPx = 56,
+                tint = Color.Transparent,
+                darkenAmount = 0.12f,
+                offsetX = 68f,
+                offsetY = 68f,
+            ),
+        )
+        assertEquals(28, halfBottomRight.width)
+        val halfCenter = halfBottomRight.toPixelMap()[14, 14]
+        assertTrue(halfCenter.blue > halfCenter.red, "0.5x DRS crop must sample blue quadrant, got $halfCenter")
     }
 }

@@ -146,14 +146,25 @@ internal class SkikoOffscreenGlassPass(
         offsetX: Float,
         offsetY: Float,
     ): ImageBitmap? {
-        // The backdrop child samples the FULL-resolution source; the local
-        // matrix maps pass coordinates (0..w, 0..h) onto source pixels
-        // starting at (offsetX, offsetY) — offscreen crop + DRS downsample.
+        // The backdrop child samples the FULL-resolution source; Skia transforms
+        // shader coordinates by inverse(localMatrix), so M = scale(passScale) *
+        // translate(-offsetX, -offsetY) maps pass pixels (0..w, 0..h) onto
+        // source pixels starting at (offsetX, offsetY).
         val backdropShader: Shader = backdrop.makeShader(
             FilterTileMode.CLAMP,
             FilterTileMode.CLAMP,
             SamplingMode.LINEAR,
-            Matrix33(1f / passScale, 0f, offsetX, 0f, 1f / passScale, offsetY, 0f, 0f, 1f),
+            Matrix33(
+                passScale,
+                0f,
+                -offsetX * passScale,
+                0f,
+                passScale,
+                -offsetY * passScale,
+                0f,
+                0f,
+                1f,
+            ),
         )
 
         program.bindBackdrop(backdropShader)

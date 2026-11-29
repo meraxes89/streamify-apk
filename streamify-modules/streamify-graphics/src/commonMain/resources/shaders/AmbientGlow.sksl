@@ -1,7 +1,7 @@
 // Streamify Sovereign Graphics — AmbientGlow
 // Canonical SkSL ambient wash fragment shader (Phase 3, S24)
 //
-// Dialect notes: canonical SkSL; uniform half4 promotes to float4 under
+// Dialect notes: canonical SkSL; half4 color uniforms promote to float4 under
 // AgslDialect.transpile(). Uses strict float2 geometry and half4 color outputs
 // with premultiplied alpha so Skia RuntimeEffect and Android AGSL match.
 

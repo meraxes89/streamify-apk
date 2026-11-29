@@ -186,3 +186,4 @@ fun Modifier.drawBackdropCustomShape(
             drawRect(Color.Black.copy(alpha = darken))
         },
     )
+}
