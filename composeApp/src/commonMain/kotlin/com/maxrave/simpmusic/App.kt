@@ -126,6 +126,8 @@ import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreenContent
 import com.maxrave.simpmusic.ui.theme.AppTheme
 import com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController
+import com.maxrave.simpmusic.ui.theme.SovereignGraphicsFrameMonitor
+import com.maxrave.simpmusic.ui.theme.sovereignFrameTiming
 import com.maxrave.simpmusic.ui.theme.toAppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.ForceDarkContent
 import com.maxrave.simpmusic.ui.theme.desktopPanelDark
@@ -673,6 +675,7 @@ fun App(
         liquidGlassEnabled = isLiquidGlassEnabled == TRUE,
         sovereignGraphicsBeta = isSovereignGraphicsBeta,
     ) {
+        SovereignGraphicsFrameMonitor(enabled = isSovereignGraphicsBeta)
         androidx.compose.runtime.CompositionLocalProvider(
             com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass provides appWindowSizeClass,
         ) {
@@ -711,7 +714,13 @@ fun App(
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF060608))) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .sovereignFrameTiming(isSovereignGraphicsBeta)
+                    .background(Color(0xFF060608)),
+        ) {
             when (streamifyAuthState) {
                 is AuthState.Unauthenticated -> {
                     GoogleOnboardingAuthScreen(

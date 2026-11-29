@@ -3,6 +3,7 @@ package com.streamify.graphics.api
 import com.streamify.graphics.governor.CapabilityProbe
 import com.streamify.graphics.governor.RenderTier
 import com.streamify.graphics.governor.ShaderCapability
+import com.streamify.graphics.governor.ThermalStatus
 import com.streamify.graphics.governor.TierGovernor
 import com.streamify.graphics.telemetry.GraphicsTelemetry
 import org.koin.mp.KoinPlatform.getKoin
@@ -23,13 +24,20 @@ data class SovereignGraphicsDiagnostics(
     val isFallbackActive: Boolean,
     val totalTierTransitions: Long,
     val totalThermalAlerts: Long,
+    val thermalStatus: ThermalStatus = ThermalStatus.NOMINAL,
+    val fastFrameBudgetMs: Double = TierGovernor.FAST_FRAME_BUDGET_MS,
+    val p95FrameBudgetMs: Double = TierGovernor.P95_FRAME_BUDGET_MS,
+    val p50FrameTimeMs: Double = 0.0,
+    val p90FrameTimeMs: Double = 0.0,
+    val p99FrameTimeMs: Double = 0.0,
 )
 
 /**
  * Public runtime control & diagnostics surface for `:streamify-modules:streamify-graphics`.
  * Keeps [SovereignGraphicsEngineLocator] internal while allowing the app shell's
- * beta-toggle controller to invalidate the cached draw-phase engine binding and
- * read live tier/telemetry status without touching ViewModels or platform APIs.
+ * beta-toggle controller to invalidate the cached draw-phase engine binding,
+ * feed frame/thermal/refresh signals, and read live tier/telemetry status
+ * without touching ViewModels or platform APIs.
  */
 object SovereignGraphicsRuntime {
 
@@ -56,6 +64,44 @@ object SovereignGraphicsRuntime {
 
     /** True when the live governor is pinned to [RenderTier.Tier4_Safe]. */
     fun isTier4Safe(): Boolean = currentTier() == RenderTier.Tier4_Safe
+
+    /**
+     * Records a rendered frame duration (milliseconds) into the Koin-bound
+     * [TierGovernor] and [GraphicsTelemetry]. Non-finite or non-positive values
+     * are ignored; never throws when Koin is absent.
+     */
+    fun recordFrame(frameTimeMs: Double) {
+        if (!frameTimeMs.isFinite() || frameTimeMs <= 0.0) return
+        runCatching {
+            val koin = getKoin()
+            koin.getOrNull<TierGovernor>()?.onFrameRendered(frameTimeMs)
+            koin.getOrNull<GraphicsTelemetry>()?.onFrameRendered(frameTimeMs)
+        }
+    }
+
+    /** Forwards a platform thermal update into [TierGovernor] and [GraphicsTelemetry]. */
+    fun reportThermalStatus(status: ThermalStatus) {
+        runCatching {
+            val koin = getKoin()
+            koin.getOrNull<TierGovernor>()?.onThermalStatusChanged(status)
+            koin.getOrNull<GraphicsTelemetry>()?.onThermalStatusChanged(status)
+        }
+    }
+
+    /** Forwards a platform Low Power Mode toggle into [TierGovernor]. */
+    fun reportLowPowerMode(enabled: Boolean) {
+        runCatching {
+            getKoin().getOrNull<TierGovernor>()?.onLowPowerModeEnabled(enabled)
+        }
+    }
+
+    /** Forwards a display refresh rate update (Hz) into [TierGovernor]. */
+    fun reportDisplayRefreshRate(refreshRateHz: Double) {
+        if (!refreshRateHz.isFinite() || refreshRateHz < 1.0) return
+        runCatching {
+            getKoin().getOrNull<TierGovernor>()?.onDisplayRefreshRateChanged(refreshRateHz)
+        }
+    }
 
     /**
      * Collects a point-in-time diagnostics snapshot from Koin (`streamifyGraphicsModule`),
@@ -99,6 +145,12 @@ object SovereignGraphicsRuntime {
             isFallbackActive = fallback,
             totalTierTransitions = snapshot?.totalTierTransitions ?: 0L,
             totalThermalAlerts = snapshot?.totalThermalAlerts ?: 0L,
+            thermalStatus = governor.thermalStatus,
+            fastFrameBudgetMs = governor.fastFrameBudgetMs,
+            p95FrameBudgetMs = governor.p95FrameBudgetMs,
+            p50FrameTimeMs = snapshot?.p50FrameTimeMillis ?: 0.0,
+            p90FrameTimeMs = snapshot?.p90FrameTimeMillis ?: 0.0,
+            p99FrameTimeMs = snapshot?.p99FrameTimeMillis ?: 0.0,
         )
     }
 }

@@ -10,7 +10,7 @@ import kotlin.test.assertNotNull
 
 /**
  * Phase 4, Track A — Shader Compilation Failure Fallback Test
- * (docs/gpu/PHASED_PLAN.md §3 Phase 4; docs/gpu/CI_TESTING_SPEC.md Job 5).
+ * (docs/systems/S24-sovereign-graphics.md; docs/gpu/CI_TESTING_SPEC.md Job 5).
  *
  * Asserts that when a runtime shader program fails compilation (driver rejection,
  * malformed source, out-of-spec GPU), the tier ladder and capability probe

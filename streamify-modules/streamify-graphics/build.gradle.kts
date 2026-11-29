@@ -4,7 +4,7 @@ import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 
 // =============================================================================
 // :streamify-modules:streamify-graphics — Sovereign GPU Engine
-// (docs/gpu/ARCHITECTURE.md, docs/gpu/PHASED_PLAN.md Phase 1 / Phase 2)
+// (docs/gpu/ARCHITECTURE.md, docs/systems/S24-sovereign-graphics.md)
 //
 // Upstream-isolated shader / effect / capability-governor abstraction for
 // Compose Multiplatform.

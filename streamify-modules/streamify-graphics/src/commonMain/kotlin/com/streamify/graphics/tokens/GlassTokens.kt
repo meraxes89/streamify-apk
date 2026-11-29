@@ -8,8 +8,8 @@ import androidx.compose.ui.unit.dp
  * 3-Layer design token hierarchy for the Sovereign GPU Engine
  * (docs/gpu/ARCHITECTURE.md, section 5 — Design Token Integration).
  *
- * Layering rules — this file is frozen public API (`docs/gpu/PHASED_PLAN.md`,
- * Phase 1-B). Do not rename, retype or repurpose existing tokens; additive
+ * Layering rules — this file is frozen public API (docs/systems/S24-sovereign-graphics.md).
+ * Do not rename, retype or repurpose existing tokens; additive
  * changes only.
  *
  *  1. [PrimitiveTokens] — raw, context-free values (color alphas, lens

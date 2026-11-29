@@ -21,7 +21,7 @@ import org.jetbrains.skia.Surface
 
 /**
  * Phase 3, Track A — the zero-allocation audio visualizer pipeline gate
- * (docs/gpu/ARCHITECTURE.md section 4, docs/gpu/PHASED_PLAN.md Phase 3).
+ * (docs/gpu/ARCHITECTURE.md section 4, docs/systems/S24-sovereign-graphics.md).
  *
  * Six enforcement layers over the two Track A deliverables:
  *

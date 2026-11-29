@@ -3,7 +3,7 @@ package com.streamify.graphics.visualizer
 /**
  * Machine-consumed form of the canonical `VisualizerShader` shader
  * (src/commonMain/resources/shaders/VisualizerShader.sksl, docs/gpu/
- * ARCHITECTURE.md section 4, docs/gpu/PHASED_PLAN.md Phase 3 Track A).
+ * ARCHITECTURE.md section 4, docs/systems/S24-sovereign-graphics.md).
  *
  * The `.sksl` file is the canonical, human-reviewed source of truth; this
  * constant is what the platform adapters will feed to Skia
@@ -29,7 +29,7 @@ internal object VisualizerSource {
 // VisualizerShader — canonical Sovereign GPU Engine audio visualizer shader.
 //
 // Single source of truth: docs/gpu/ARCHITECTURE.md §4 and
-// docs/gpu/PHASED_PLAN.md Phase 3 (Track A). Waveforms, spectrum bars and
+// docs/systems/S24-sovereign-graphics.md. Waveforms, spectrum bars and
 // the glowing aura are synthesized entirely inside the fragment shader by
 // sampling the FFT data texture — no geometry, no per-frame uniforms beyond
 // the six below, and strictly zero recomposition on the audio render path.

@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 /**
  * Frozen public facade of the Sovereign GPU Engine audio visualizer
  * (docs/gpu/ARCHITECTURE.md, section 4 "Audio Visualizer Zero-Allocation
- * Draw Pipeline"; docs/gpu/PHASED_PLAN.md, Phase 3-B, Merge Gate 3).
+ * Draw Pipeline"; docs/systems/S24-sovereign-graphics.md).
  *
  * Contract (frozen as of Phase 3 — additive changes only):
  *  * **Draw-phase confinement (hard invariant).** Implemented exclusively

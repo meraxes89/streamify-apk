@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 22c6cde0e3376eb1289496644d82f7a70f8bd799 -->
+<!-- doc-verified-against: b15821374716b71736f128978eb7d2f05c87dd47 -->
 
 ---
 
@@ -241,3 +241,20 @@ python3 scripts/verify_docs.py
   beacon behind `LocalSovereignGraphicsBeta` + `allowsBlurEffects()` (zero change
   when off; `rememberGlassBackdrop`, `rememberGlassLuminance`, and S08 CPU DSP
   remain unchanged).
+* **Governor wiring, environment signals & hardening (Phase 5, ADR-013):**
+  `SovereignGraphicsRuntime` extends `SovereignGraphicsDiagnostics` with
+  `thermalStatus`, `fastFrameBudgetMs`, `p95FrameBudgetMs`, and rolling
+  `p50FrameTimeMs`/`p90FrameTimeMs`/`p99FrameTimeMs`, exposing `recordFrame`,
+  `reportThermalStatus`, `reportLowPowerMode`, and `reportDisplayRefreshRate`.
+  In `composeApp`, `SovereignGraphicsFrameMonitor` attaches
+  `BindSovereignGraphicsEnvironment` (Android Low Power Mode `BroadcastReceiver`,
+  `DisplayManager.DisplayListener`, and API 29+
+  `PowerManager.OnThermalStatusChangedListener` kept out of
+  `:streamify-modules:streamify-graphics` for the Job 2 API-27 `PowerManager`
+  invariant; Desktop display refresh sync preserving `DesktopFrameGovernor`
+  without double-pacing) and `Modifier.sovereignFrameTiming` samples Compose
+  `drawWithContent` duration with zero idle wakeups only while
+  `LocalSovereignGraphicsBeta` is `true`. Settings diagnostics surface thermal
+  state and P99 frame time, and retired `docs/gpu/PHASED_PLAN.md` comment
+  references in `streamify-graphics` were updated to
+  `docs/systems/S24-sovereign-graphics.md` / `docs/gpu/README.md`.
