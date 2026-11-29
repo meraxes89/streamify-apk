@@ -22,4 +22,6 @@ interface HomeBrain {
     )
 
     fun updateConfig(transform: (HomeBrainConfig) -> HomeBrainConfig)
+
+    fun close() {}
 }

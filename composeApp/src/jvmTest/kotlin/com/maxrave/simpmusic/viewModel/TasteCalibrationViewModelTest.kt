@@ -22,6 +22,8 @@ import com.streamify.brain.api.YtmPassthroughSection
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.spi.CatalogPort
 import com.streamify.brain.spi.LibraryPort
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -305,6 +308,99 @@ class TasteCalibrationViewModelTest {
             assertNull(vm.uiState.value.errorMessage)
         } finally {
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun submitUsesInjectedRefreshScopeInsteadOfDetachedScope() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        var cancelledInRefresh = false
+        val suspendingBrain = object : HomeBrain by FakeHomeBrain(
+            config = HomeBrainConfig(minCalibrationArtists = 1, minCalibrationGenres = 1),
+        ) {
+            override suspend fun refresh(forceRemote: Boolean) {
+                started.complete(Unit)
+                try {
+                    gate.await()
+                } catch (ce: CancellationException) {
+                    cancelledInRefresh = true
+                    throw ce
+                }
+            }
+        }
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val vm = TasteCalibrationViewModel(
+                homeBrain = suspendingBrain,
+                catalogPort = FakeCatalogPort(),
+                libraryPort = FakeLibraryPort(),
+                configSource = null,
+                workScope = workScope,
+                completionSaver = {},
+                refreshScope = refreshScope,
+            )
+
+            vm.onIntent(TasteCalibrationIntent.ToggleArtist(CalibrationStarterCatalog.artists.first()))
+            vm.onIntent(TasteCalibrationIntent.NextStep)
+            vm.onIntent(TasteCalibrationIntent.ToggleGenre(GenreId("pop")))
+            vm.onIntent(TasteCalibrationIntent.Submit)
+
+            withTimeout(2_000L) { started.await() }
+            refreshScope.cancel()
+            // Wait briefly for cancellation handler inside suspendingBrain.refresh to run.
+            withTimeout(2_000L) {
+                while (!cancelledInRefresh) {
+                    kotlinx.coroutines.delay(10L)
+                }
+            }
+            assertTrue(cancelledInRefresh, "Calibration post-save refresh must run on injected refreshScope")
+        } finally {
+            workScope.cancel()
+            refreshScope.cancel()
+        }
+    }
+
+    @Test
+    fun searchGenresCancellationPropagatesWithoutCorruptingPreload() = runBlocking {
+        val searchStarted = CompletableDeferred<Unit>()
+        val searchGate = CompletableDeferred<Unit>()
+        var cancellationPropagated = false
+        val cancellingCatalog = object : CatalogPort by FakeCatalogPort() {
+            override suspend fun searchGenres(): ProviderOutcome<List<GenreMixItem>> {
+                searchStarted.complete(Unit)
+                try {
+                    searchGate.await()
+                } catch (ce: CancellationException) {
+                    cancellationPropagated = true
+                    throw ce
+                }
+                return ProviderOutcome.Ok(emptyList())
+            }
+        }
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val vm = TasteCalibrationViewModel(
+                homeBrain = FakeHomeBrain(),
+                catalogPort = cancellingCatalog,
+                libraryPort = FakeLibraryPort(),
+                configSource = null,
+                workScope = workScope,
+                completionSaver = {},
+            )
+
+            withTimeout(2_000L) { searchStarted.await() }
+            workScope.cancel()
+            withTimeout(2_000L) {
+                while (!cancellationPropagated) {
+                    kotlinx.coroutines.delay(10L)
+                }
+            }
+            assertTrue(cancellationPropagated, "CancellationException in searchGenres() must propagate cleanly")
+            assertNull(vm.uiState.value.errorMessage)
+        } finally {
+            workScope.cancel()
         }
     }
 }

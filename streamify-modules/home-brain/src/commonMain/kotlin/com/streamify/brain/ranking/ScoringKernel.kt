@@ -13,6 +13,9 @@ import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
 import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.MergedCandidate
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
@@ -214,8 +217,10 @@ internal class ScoringKernel(
     fun score(
         ctx: ScoringContext,
         candidates: List<MergedCandidate>,
+        coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): List<RankedTrackItem> {
         return candidates.map { merged ->
+            coroutineContext.ensureActive()
             val components = LinkedHashMap<String, Double>(features.size)
             var rawTotal = 0.0
 

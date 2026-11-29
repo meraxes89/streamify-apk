@@ -32,6 +32,8 @@ import com.maxrave.simpmusic.viewModel.AutoEqViewModel
 import com.maxrave.simpmusic.viewModel.SettingsViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.SongSelectionViewModel
+import com.streamify.brain.di.HOME_BRAIN_COMPUTE_DISPATCHER
+import com.streamify.brain.di.HOME_BRAIN_SCOPE
 import com.maxrave.domain.repository.UpdateRepository
 import com.maxrave.simpmusic.data.StreamifyUpdateRepositoryImpl
 import com.maxrave.simpmusic.data.scraper.ExternalPlaylistScraper
@@ -148,18 +150,21 @@ val viewModelModule =
         }
         viewModel {
             HomeViewModel(
-                get(),
-                get(),
-                get(),
-                getOrNull(),
+                dataStoreManager = get(),
+                homeRepository = get(),
+                homeBrain = get(),
+                exposureStore = getOrNull(),
+                flushScope = getOrNull(HOME_BRAIN_SCOPE),
+                brainComputeDispatcher = getOrNull(HOME_BRAIN_COMPUTE_DISPATCHER) ?: kotlinx.coroutines.Dispatchers.Default,
             )
         }
         viewModel {
             TasteCalibrationViewModel(
-                get(),
-                get(),
-                get(),
-                get(),
+                homeBrain = get(),
+                catalogPort = get(),
+                libraryPort = get(),
+                configSource = get(),
+                refreshScope = getOrNull(HOME_BRAIN_SCOPE),
             )
         }
         viewModel {

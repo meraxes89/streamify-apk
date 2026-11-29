@@ -30,16 +30,20 @@ import com.streamify.brain.api.HomeFeedSnapshot
 import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.spi.ExposureStorePort
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -62,16 +66,24 @@ class HomeViewModel(
     private val homeRepository: HomeRepository,
     private val homeBrain: HomeBrain,
     private val exposureStore: ExposureStorePort? = null,
+    private val flushScope: CoroutineScope? = null,
+    private val brainComputeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val workScope: CoroutineScope? = null,
+    autoInit: Boolean = true,
 ) : BaseViewModel() {
+    private val brainScope: CoroutineScope
+        get() = workScope ?: viewModelScope
+
     val homeFeed: StateFlow<HomeFeedSnapshot> = homeBrain.feed
 
     val showDebugScores: StateFlow<Boolean> =
         dataStoreManager
             .getString(HomeBrainPreferenceKeys.DEBUG_SCORE_INSPECTOR)
             .map { it == TRUE }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+            .stateIn(brainScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private var brainRefreshJob: Job? = null
+    private var chartJob: Job? = null
     private val _homeItemList: MutableStateFlow<List<HomeItem>> =
         MutableStateFlow(arrayListOf())
     val homeItemList: StateFlow<List<HomeItem>> = _homeItemList
@@ -89,21 +101,25 @@ class HomeViewModel(
 
     private var homeJob: Job? = null
 
-    val showSnackBarErrorState =
+    private val _showSnackBarErrorState =
         MutableSharedFlow<String>(
             replay = 0,
             extraBufferCapacity = 1,
             onBufferOverflow = BufferOverflow.DROP_OLDEST,
         )
+    val showSnackBarErrorState: SharedFlow<String> = _showSnackBarErrorState.asSharedFlow()
 
     private val _chart: MutableStateFlow<Chart?> = MutableStateFlow(null)
     val chart: StateFlow<Chart?> = _chart
     private val _newRelease: MutableStateFlow<List<HomeItem>> = MutableStateFlow(arrayListOf())
     val newRelease: StateFlow<List<HomeItem>> = _newRelease
-    var regionCodeChart: MutableStateFlow<String?> = MutableStateFlow(null)
+    private val _regionCodeChart: MutableStateFlow<String?> = MutableStateFlow(null)
+    val regionCodeChart: StateFlow<String?> = _regionCodeChart.asStateFlow()
 
-    val loading = MutableStateFlow<Boolean>(true)
-    val loadingChart = MutableStateFlow<Boolean>(true)
+    private val _loading = MutableStateFlow(true)
+    val loading: StateFlow<Boolean> = _loading.asStateFlow()
+    private val _loadingChart = MutableStateFlow(true)
+    val loadingChart: StateFlow<Boolean> = _loadingChart.asStateFlow()
     private var regionCode: String = ""
     private var language: String = ""
 
@@ -126,85 +142,87 @@ class HomeViewModel(
     val homeBackground: StateFlow<String?> = _homeBackground
 
     init {
-        homeJob = Job()
-        viewModelScope.launch {
-            val currentLoc = dataStoreManager.location.first()
-            if (currentLoc.isEmpty() || currentLoc == "VN") {
-                dataStoreManager.setLocation("IN")
+        if (autoInit) {
+            homeJob = Job()
+            brainScope.launch {
+                val currentLoc = dataStoreManager.location.first()
+                if (currentLoc.isEmpty() || currentLoc == "VN") {
+                    dataStoreManager.setLocation("IN")
+                }
+                val currentChart = dataStoreManager.chartKey.first()
+                if (currentChart == null || currentChart == "ZZ" || currentChart == "VN") {
+                    dataStoreManager.setChartKey("IN")
+                }
+                _regionCodeChart.value = dataStoreManager.chartKey.first()
+                homeBrain.onEvent(HomeEvent.RegionChanged(_regionCodeChart.value ?: "IN"))
+                homeBrain.onEvent(HomeEvent.YouTubeLoginChanged(dataStoreManager.loggedIn.first() == TRUE))
+                refreshHomeBrain(forceRemote = false)
+                exploreChart(_regionCodeChart.value ?: "IN", refreshBrain = false)
+                language = dataStoreManager.getString(SELECTED_LANGUAGE).first()
+                    ?: SUPPORTED_LANGUAGE.codes.first()
+                val loginSyncJob =
+                    launch {
+                        dataStoreManager.loggedIn.distinctUntilChanged().drop(1).collect { status ->
+                            homeBrain.onEvent(HomeEvent.YouTubeLoginChanged(status == TRUE))
+                            refreshHomeBrain(forceRemote = true)
+                        }
+                    }
+                //  refresh when region change
+                val job1 =
+                    launch {
+                        dataStoreManager.location.distinctUntilChanged().drop(1).collect {
+                            regionCode = it
+                            getHomeItemList(params.value, refreshBrain = true)
+                        }
+                    }
+                //  refresh when language change
+                val job2 =
+                    launch {
+                        dataStoreManager.language.distinctUntilChanged().drop(1).collect {
+                            language = it
+                            getHomeItemList(params.value, refreshBrain = true)
+                        }
+                    }
+                val job3 =
+                    launch {
+                        dataStoreManager.cookie.distinctUntilChanged().collect {
+                            _accountInfo.emit(
+                                Pair(
+                                    dataStoreManager.getString("AccountName").first(),
+                                    dataStoreManager.getString("AccountThumbUrl").first(),
+                                ),
+                            )
+                        }
+                    }
+                var initialParamsEmission = true
+                val job4 =
+                    launch {
+                        params.collectLatest { moodParam ->
+                            val refreshBrain = !initialParamsEmission
+                            initialParamsEmission = false
+                            getHomeItemList(moodParam, refreshBrain = refreshBrain)
+                        }
+                    }
+                val job6 =
+                    launch {
+                        homeItemList.collectLatest { list ->
+                            _mainHomeThumbnail.value =
+                                list
+                                    .firstOrNull()
+                                    ?.contents
+                                    ?.firstOrNull()
+                                    ?.thumbnails
+                                    ?.lastOrNull()
+                                    ?.url
+                        }
+                    }
+                job1.join()
+                job2.join()
+                job3.join()
+                job4.join()
+                job6.join()
+                loginSyncJob.join()
             }
-            val currentChart = dataStoreManager.chartKey.first()
-            if (currentChart == null || currentChart == "ZZ" || currentChart == "VN") {
-                dataStoreManager.setChartKey("IN")
-            }
-            regionCodeChart.value = dataStoreManager.chartKey.first()
-            homeBrain.onEvent(HomeEvent.RegionChanged(regionCodeChart.value ?: "IN"))
-            homeBrain.onEvent(HomeEvent.YouTubeLoginChanged(dataStoreManager.loggedIn.first() == TRUE))
-            refreshHomeBrain(forceRemote = false)
-            exploreChart(regionCodeChart.value ?: "IN", refreshBrain = false)
-            language = dataStoreManager.getString(SELECTED_LANGUAGE).first()
-                ?: SUPPORTED_LANGUAGE.codes.first()
-            val loginSyncJob =
-                launch {
-                    dataStoreManager.loggedIn.distinctUntilChanged().drop(1).collect { status ->
-                        homeBrain.onEvent(HomeEvent.YouTubeLoginChanged(status == TRUE))
-                        refreshHomeBrain(forceRemote = true)
-                    }
-                }
-            //  refresh when region change
-            val job1 =
-                launch {
-                    dataStoreManager.location.distinctUntilChanged().drop(1).collect {
-                        regionCode = it
-                        getHomeItemList(params.value, refreshBrain = true)
-                    }
-                }
-            //  refresh when language change
-            val job2 =
-                launch {
-                    dataStoreManager.language.distinctUntilChanged().drop(1).collect {
-                        language = it
-                        getHomeItemList(params.value, refreshBrain = true)
-                    }
-                }
-            val job3 =
-                launch {
-                    dataStoreManager.cookie.distinctUntilChanged().collect {
-                        _accountInfo.emit(
-                            Pair(
-                                dataStoreManager.getString("AccountName").first(),
-                                dataStoreManager.getString("AccountThumbUrl").first(),
-                            ),
-                        )
-                    }
-                }
-            var initialParamsEmission = true
-            val job4 =
-                launch {
-                    params.collectLatest { moodParam ->
-                        val refreshBrain = !initialParamsEmission
-                        initialParamsEmission = false
-                        getHomeItemList(moodParam, refreshBrain = refreshBrain)
-                    }
-                }
-            val job6 =
-                launch {
-                    homeItemList.collectLatest { list ->
-                        _mainHomeThumbnail.value =
-                            list
-                                .firstOrNull()
-                                ?.contents
-                                ?.firstOrNull()
-                                ?.thumbnails
-                                ?.lastOrNull()
-                                ?.url
-                    }
-                }
-            job1.join()
-            job2.join()
-            job3.join()
-            job4.join()
-            job6.join()
-            loginSyncJob.join()
         }
     }
 
@@ -215,11 +233,11 @@ class HomeViewModel(
         if (refreshBrain) {
             refreshHomeBrain(forceRemote = true)
         }
-        loading.value = true
+        _loading.value = true
         _homeListState.value = ListState.LOADING
         homeJob?.cancel()
         homeJob =
-            viewModelScope.launch {
+            brainScope.launch {
                 language =
                     dataStoreManager.getString(SELECTED_LANGUAGE).first()
                         ?: SUPPORTED_LANGUAGE.codes.first()
@@ -312,7 +330,7 @@ class HomeViewModel(
                             _exploreMoodItem.value = null
                         }
                     }
-                    regionCodeChart.value = dataStoreManager.chartKey.first()
+                    _regionCodeChart.value = dataStoreManager.chartKey.first()
                     Logger.d("HomeViewModel", "getHomeItemList: $result")
                     dataStoreManager.cookie.first().let {
                         if (it != "") {
@@ -330,13 +348,13 @@ class HomeViewModel(
                         chart is Resource.Error -> chart.message
                         else -> null
                     }?.let { errorMsg ->
-                        showSnackBarErrorState.tryEmit(errorMsg)
+                        _showSnackBarErrorState.tryEmit(errorMsg)
                         makeToast(errorMsg)
                         Logger.w("Error", "getHomeItemList: ${home.message}")
                         Logger.w("Error", "getHomeItemList: ${exploreMoodItem.message}")
                         Logger.w("Error", "getHomeItemList: ${chart.message}")
                     }
-                    loading.value = false
+                    _loading.value = false
                 }
             }
     }
@@ -377,7 +395,7 @@ class HomeViewModel(
                                 _continuation.value = null
                                 val errorMsg = home.message ?: "Unknown error"
                                 Logger.w(tag, "getContinueHomeItem: $errorMsg")
-                                showSnackBarErrorState.tryEmit(errorMsg)
+                                _showSnackBarErrorState.tryEmit(errorMsg)
                                 makeToast(errorMsg)
                                 _homeListState.value = ListState.PAGINATION_EXHAUST
                             }
@@ -395,13 +413,14 @@ class HomeViewModel(
         if (refreshBrain) {
             refreshHomeBrain(forceRemote = true)
         }
-        viewModelScope.launch {
-            loadingChart.value = true
+        chartJob?.cancel()
+        chartJob = brainScope.launch {
+            _loadingChart.value = true
             homeRepository
                 .getChartData(
                     region,
                 ).collect { values ->
-                    regionCodeChart.value = region
+                    _regionCodeChart.value = region
                     dataStoreManager.setChartKey(region)
                     when (values) {
                         is Resource.Success -> {
@@ -412,7 +431,7 @@ class HomeViewModel(
                             _chart.value = null
                         }
                     }
-                    loadingChart.value = false
+                    _loadingChart.value = false
                 }
         }
     }
@@ -451,7 +470,7 @@ class HomeViewModel(
 
     fun refreshHomeBrain(forceRemote: Boolean = false) {
         brainRefreshJob?.cancel()
-        brainRefreshJob = viewModelScope.launch {
+        brainRefreshJob = brainScope.launch(brainComputeDispatcher) {
             homeBrain.refresh(forceRemote = forceRemote)
         }
     }
@@ -533,16 +552,18 @@ class HomeViewModel(
 
     fun flushBrainExposures() {
         val store = exposureStore ?: return
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+        (flushScope ?: brainScope).launch(brainComputeDispatcher) {
             runCatching { store.flush() }
+                .onFailure { if (it is CancellationException) throw it }
         }
     }
 
     override fun onCleared() {
-        super.onCleared()
         flushBrainExposures()
         homeJob?.cancel()
+        chartJob?.cancel()
         brainRefreshJob?.cancel()
+        super.onCleared()
     }
 
     companion object {
