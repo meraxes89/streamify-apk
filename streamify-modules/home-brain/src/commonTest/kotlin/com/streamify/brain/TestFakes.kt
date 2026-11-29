@@ -180,6 +180,7 @@ internal class FakeCatalogPort : CatalogPort {
 
 internal class FakeExposureStorePort : ExposureStorePort {
     val records = ArrayList<ExposureRecord>()
+    var flushCalls: Int = 0
 
     override suspend fun readRecent(sinceEpochMs: Long): List<ExposureRecord> =
         records.filter { it.atEpochMs >= sinceEpochMs }
@@ -197,6 +198,10 @@ internal class FakeExposureStorePort : ExposureStorePort {
         artistIds: List<ArtistId>,
     ) {
         records.removeAll { it.matchesDismissal(trackKey, artistIds) }
+    }
+
+    override suspend fun flush() {
+        flushCalls++
     }
 }
 

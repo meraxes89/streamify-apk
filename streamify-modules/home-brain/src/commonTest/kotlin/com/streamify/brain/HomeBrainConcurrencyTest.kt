@@ -189,4 +189,15 @@ class HomeBrainConcurrencyTest {
 
         assertEquals(cursorBeforeClose, harness.signalLog.latestCursor(), "Events sent after close() must be ignored")
     }
+
+    @Test
+    fun fakeExposureStoreTracksFlushCallsExplicitly() = runTest {
+        val harness = BrainTestHarness(
+            scope = backgroundScope,
+            computeDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        assertEquals(0, harness.exposureStore.flushCalls)
+        harness.exposureStore.flush()
+        assertEquals(1, harness.exposureStore.flushCalls)
+    }
 }
