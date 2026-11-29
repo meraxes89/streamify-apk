@@ -220,6 +220,8 @@ private fun CalibrationScaffoldBody(
             isEditMode = state.isEditMode,
             backdrop = backdrop,
             onDismiss = onDismiss,
+            selectedArtists = state.selectedArtists,
+            selectedGenreCount = state.selectedGenres.size,
             modifier = Modifier.padding(
                 start = horizontalPadding,
                 end = horizontalPadding,
@@ -404,6 +406,7 @@ private fun ArtistsStepBody(
                             )
                             onIntent(TasteCalibrationIntent.ToggleArtist(artist))
                         },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }

@@ -1,15 +1,23 @@
 package com.maxrave.simpmusic.ui.screen.home.calibration
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +66,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -97,6 +106,7 @@ import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.AmbientThemeGlow
 import com.maxrave.simpmusic.ui.component.LiquidGlassIconButton
 import com.maxrave.simpmusic.ui.component.liquidGlass
+import com.maxrave.simpmusic.ui.component.taste.ArtistStack
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.Check
 import com.maxrave.simpmusic.ui.icon.Close
@@ -131,6 +141,8 @@ import simpmusic.composeapp.generated.resources.calibration_genres_hint
 import simpmusic.composeapp.generated.resources.calibration_genres_selected
 import simpmusic.composeapp.generated.resources.calibration_genres_subtitle
 import simpmusic.composeapp.generated.resources.calibration_genres_title
+import simpmusic.composeapp.generated.resources.calibration_live_mix_genres
+import simpmusic.composeapp.generated.resources.calibration_live_mix_label
 import simpmusic.composeapp.generated.resources.calibration_pick_more_artists
 import simpmusic.composeapp.generated.resources.calibration_pick_more_genres
 import simpmusic.composeapp.generated.resources.calibration_progress_cd
@@ -227,8 +239,11 @@ fun CalibrationTopHeader(
     backdrop: PlatformBackdrop,
     onDismiss: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    selectedArtists: List<CalibrationArtistOption> = emptyList(),
+    selectedGenreCount: Int = 0,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val pageBackground = calibrationPageBackground()
     val stepIndex = if (step == CalibrationStep.ARTISTS) 1 else 2
     val progressTarget = when (step) {
         CalibrationStep.ARTISTS -> (selectedCount.toFloat() / targetMinCount.coerceAtLeast(1)).coerceIn(0f, 1f) * 0.5f
@@ -241,6 +256,12 @@ fun CalibrationTopHeader(
     )
     val backLabel = stringResource(Res.string.calibration_back)
     val progressDesc = stringResource(Res.string.calibration_progress_cd, stepIndex)
+    val stackImages = remember(selectedArtists) {
+        selectedArtists
+            .asReversed()
+            .mapNotNull { it.thumbnailUrl?.takeIf { url -> url.isNotBlank() } }
+            .take(5)
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -318,7 +339,55 @@ fun CalibrationTopHeader(
             )
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        AnimatedVisibility(
+            visible = selectedArtists.isNotEmpty(),
+            enter = fadeIn(tween(CalibrationTokens.SELECTION_COLOR_MS)) + expandVertically(),
+            exit = fadeOut(tween(140)) + shrinkVertically(),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                modifier = Modifier.padding(top = 12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    if (stackImages.isNotEmpty()) {
+                        ArtistStack(
+                            images = stackImages,
+                            size = 24.dp,
+                            overlap = 7.dp,
+                            ring = pageBackground,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = stringResource(Res.string.calibration_live_mix_label),
+                        style = typo().labelSmall,
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (selectedGenreCount > 0) {
+                        Text(
+                            text = " · " + pluralStringResource(
+                                Res.plurals.calibration_live_mix_genres,
+                                selectedGenreCount,
+                                selectedGenreCount,
+                            ),
+                            style = typo().bodySmall,
+                            color = colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         Text(
             text = stringResource(
@@ -540,6 +609,17 @@ fun SelectedArtistChipsRow(
 }
 
 @Composable
+private fun rememberPressScale(interactionSource: MutableInteractionSource): Float {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) CalibrationTokens.PRESS_SCALE_DOWN else 1f,
+        animationSpec = tween(durationMillis = CalibrationTokens.PRESS_SCALE_MS, easing = FastOutSlowInEasing),
+        label = "calibration_press_scale",
+    )
+    return scale
+}
+
+@Composable
 fun ArtistCircleTile(
     artist: CalibrationArtistOption,
     isSelected: Boolean,
@@ -549,6 +629,8 @@ fun ArtistCircleTile(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val pageBackground = calibrationPageBackground()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressScale = rememberPressScale(interactionSource)
     val scale by animateFloatAsState(
         targetValue = if (isSelected) CalibrationTokens.SELECTION_SCALE_SELECTED else 1.0f,
         animationSpec = spring(
@@ -584,13 +666,22 @@ fun ArtistCircleTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .defaultMinSize(minWidth = CalibrationTokens.MinTouchTarget, minHeight = CalibrationTokens.MinTouchTarget)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(RoundedCornerShape(CalibrationTokens.GenreTileRadius))
             .semantics(mergeDescendants = true) {
                 role = Role.Checkbox
                 selected = isSelected
                 stateDescription = stateLabel
             }
-            .clickable(onClickLabel = clickLabel, onClick = onToggle)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClickLabel = clickLabel,
+                onClick = onToggle,
+            )
             .padding(vertical = 6.dp, horizontal = 4.dp),
     ) {
         Box(
@@ -678,14 +769,21 @@ fun ArtistCircleTile(
             stringResource(Res.string.calibration_similar_to, it)
         }
         if (subLabel != null) {
-            Text(
-                text = subLabel,
-                style = typo().bodySmall,
-                color = colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = colorScheme.secondaryContainer.copy(alpha = 0.7f),
+            ) {
+                Text(
+                    text = subLabel,
+                    style = typo().bodySmall,
+                    color = colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
         }
     }
 }
@@ -698,6 +796,8 @@ fun GenrePillChip(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressScale = rememberPressScale(interactionSource)
     val bgColor by animateColorAsState(
         targetValue = when {
             isSelected -> colorScheme.primaryContainer
@@ -733,13 +833,22 @@ fun GenrePillChip(
         border = BorderStroke(if (isSelected || genre.isSuggested) 1.5.dp else 1.dp, borderColor),
         modifier = modifier
             .heightIn(min = CalibrationTokens.MinTouchTarget)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(RoundedCornerShape(CalibrationTokens.GenreTileRadius))
             .semantics(mergeDescendants = true) {
                 role = Role.Checkbox
                 selected = isSelected
                 stateDescription = stateLabel
             }
-            .clickable(onClickLabel = clickLabel, onClick = onToggle),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClickLabel = clickLabel,
+                onClick = onToggle,
+            ),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
