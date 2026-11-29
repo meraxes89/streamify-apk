@@ -76,7 +76,9 @@ internal object RoomBrainBootstrapMiner {
             if (song.videoId.isNotBlank()) songsById[song.videoId] = song
         }
         for (song in legacySongs) {
-            if (song.videoId.isNotBlank()) songsById.putIfAbsent(song.videoId, song)
+            if (song.videoId.isNotBlank() && !songsById.containsKey(song.videoId)) {
+                songsById[song.videoId] = song
+            }
         }
         val missingIds = neededIds.filter { it !in songsById }
         for (chunk in missingIds.chunked(SONG_QUERY_CHUNK_SIZE)) {
