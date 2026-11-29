@@ -165,7 +165,17 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
+          EXTRA_ARGS=()
+          if [ "${{ inputs.release_mode }}" != "true" ]; then
+            BASE_VERSION=$(grep -E '^version-name\s*=' gradle/libs.versions.toml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/' | cut -d'-' -f1)
+            VERSION_CODE=$(grep -E '^version-code\s*=' gradle/libs.versions.toml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+            EXTRA_ARGS+=(
+              "-Pstreamify.windows.upgradeUuid=a8f3d2c1-4b5e-4f9a-8c1d-9f1f0000004c"
+              "-Pstreamify.windows.packageVersion=${BASE_VERSION}.${VERSION_CODE}"
+            )
+          fi
           ./gradlew :desktopApp:packageReleaseDistributionForCurrentOS \
+            "${EXTRA_ARGS[@]}" \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Verify size budget

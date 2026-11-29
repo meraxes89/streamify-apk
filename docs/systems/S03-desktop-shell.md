@@ -5,7 +5,7 @@ tier: shell
 status: active
 owner: platform-desktop
 sources: [desktopApp/]
-tests: []
+tests: [composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/desktop/WindowsMsiIdentityTest.kt]
 ---
 
 # S03 — Desktop shell
@@ -24,6 +24,7 @@ tests: []
 
 - Packaged for Windows/macOS/Linux; installers are built by the release workflow.
 - All `AbstractJPackageTask` tasks in `desktopApp/build.gradle.kts` depend on `:composeApp:mpvSetupAll` so `.deb`/`.rpm`/`.msi`/`.dmg` installers stage `mpv-natives/<os>-<arch>` into `appResourcesRootDir`, and `.github/workflows/_ci-desktop.yml` invokes `packageReleaseDistributionForCurrentOS` so CI/release installers run ProGuard shrinking.
+- Windows MSI packaging in `desktopApp/build.gradle.kts` reads `streamify.windows.upgradeUuid` (defaulting to release UUID `6b0d69b1-1f6e-4f29-9f6a-9f1f0000004b`) and `streamify.windows.packageVersion` (defaulting to the base `version-name`). Non-release CI builds pass a separate `upgradeUuid` (`a8f3d2c1-4b5e-4f9a-8c1d-9f1f0000004c`) and numeric `<baseVersion>.<versionCode>` version so CI MSIs get a distinct `jpackage` `ProductCode` and `UpgradeCode` and install side-by-side with signed releases without Windows Installer error `1638` (#413).
 
 ## Interfaces
 
@@ -46,4 +47,4 @@ tests: []
 
 - Add a single runbook for installer troubleshooting.
 
-<!-- doc-verified-against: 3fce4cd9c7268bb7e8dd1113d47e9635d9e81e68 -->
+<!-- doc-verified-against: e4acba39401282f7789799154d1fb2d8d0a796a7 -->
