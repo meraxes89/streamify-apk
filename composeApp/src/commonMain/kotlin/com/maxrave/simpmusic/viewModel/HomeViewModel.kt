@@ -1,21 +1,33 @@
 package com.maxrave.simpmusic.viewModel
 
 import androidx.lifecycle.viewModelScope
+import com.maxrave.common.Config
 import com.maxrave.common.SELECTED_LANGUAGE
 import com.maxrave.common.SUPPORTED_LANGUAGE
 import com.maxrave.domain.data.entities.SongEntity
+import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.home.HomeDataCombine
 import com.maxrave.domain.data.model.home.HomeItem
 import com.maxrave.domain.data.model.home.chart.Chart
 import com.maxrave.domain.data.model.mood.Mood
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+import com.maxrave.domain.mediaservice.handler.PlaylistType
+import com.maxrave.domain.mediaservice.handler.QueueData
 import com.maxrave.domain.repository.HomeRepository
 import com.maxrave.domain.utils.Resource
 import com.maxrave.simpmusic.utils.isExactQuickPicksShelf
 import com.maxrave.simpmusic.utils.pinQuickPicksToTop
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import com.streamify.brain.adapter.HomeBrainPreferenceKeys
+import com.streamify.brain.adapter.toDomainTrack
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.HomeBrain
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.HomeFeedSnapshot
+import com.streamify.brain.api.RankedTrackItem
+import com.streamify.brain.api.TrackKey
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -29,6 +41,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -42,7 +55,17 @@ import simpmusic.composeapp.generated.resources.view_count
 class HomeViewModel(
     private val dataStoreManager: DataStoreManager,
     private val homeRepository: HomeRepository,
+    private val homeBrain: HomeBrain,
 ) : BaseViewModel() {
+    val homeFeed: StateFlow<HomeFeedSnapshot> = homeBrain.feed
+
+    val showDebugScores: StateFlow<Boolean> =
+        dataStoreManager
+            .getString(HomeBrainPreferenceKeys.DEBUG_SCORE_INSPECTOR)
+            .map { it == TRUE }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private var brainRefreshJob: Job? = null
     private val _homeItemList: MutableStateFlow<List<HomeItem>> =
         MutableStateFlow(arrayListOf())
     val homeItemList: StateFlow<List<HomeItem>> = _homeItemList
@@ -108,9 +131,19 @@ class HomeViewModel(
                 dataStoreManager.setChartKey("IN")
             }
             regionCodeChart.value = dataStoreManager.chartKey.first()
+            homeBrain.onEvent(HomeEvent.RegionChanged(regionCodeChart.value ?: "IN"))
+            homeBrain.onEvent(HomeEvent.YouTubeLoginChanged(dataStoreManager.loggedIn.first() == TRUE))
+            refreshHomeBrain(forceRemote = false)
             exploreChart(regionCodeChart.value ?: "IN")
             language = dataStoreManager.getString(SELECTED_LANGUAGE).first()
                 ?: SUPPORTED_LANGUAGE.codes.first()
+            val loginSyncJob =
+                launch {
+                    dataStoreManager.loggedIn.distinctUntilChanged().drop(1).collect { status ->
+                        homeBrain.onEvent(HomeEvent.YouTubeLoginChanged(status == TRUE))
+                        refreshHomeBrain(forceRemote = true)
+                    }
+                }
             //  refresh when region change
             val job1 =
                 launch {
@@ -162,10 +195,12 @@ class HomeViewModel(
             job3.join()
             job4.join()
             job6.join()
+            loginSyncJob.join()
         }
     }
 
     fun getHomeItemList(params: String? = null) {
+        refreshHomeBrain(forceRemote = true)
         loading.value = true
         _homeListState.value = ListState.LOADING
         homeJob?.cancel()
@@ -339,6 +374,8 @@ class HomeViewModel(
     }
 
     fun exploreChart(region: String) {
+        homeBrain.onEvent(HomeEvent.RegionChanged(region))
+        refreshHomeBrain(forceRemote = true)
         viewModelScope.launch {
             loadingChart.value = true
             homeRepository
@@ -363,11 +400,91 @@ class HomeViewModel(
 
     fun setParams(params: String?) {
         _params.value = params
+        homeBrain.onEvent(HomeEvent.MoodFilterChanged(params))
+        refreshHomeBrain(forceRemote = true)
+    }
+
+    fun refreshHomeBrain(forceRemote: Boolean = false) {
+        brainRefreshJob?.cancel()
+        brainRefreshJob = viewModelScope.launch {
+            homeBrain.refresh(forceRemote = forceRemote)
+        }
+    }
+
+    fun onTrackImpression(
+        trackKey: TrackKey,
+        artistIds: List<ArtistId>,
+        shelfId: String,
+        slotIndex: Int,
+        visibleFraction: Float,
+    ) {
+        homeBrain.onEvent(
+            HomeEvent.TrackImpression(
+                trackKey = trackKey,
+                artistIds = artistIds,
+                shelfId = shelfId,
+                slotIndex = slotIndex,
+                visibleFraction = visibleFraction,
+            ),
+        )
+    }
+
+    fun onViewportLocked(shelfId: String, lockedKeys: List<TrackKey>) {
+        homeBrain.onEvent(
+            HomeEvent.ViewportLocked(
+                shelfId = shelfId,
+                lockedTrackKeys = lockedKeys,
+            ),
+        )
+    }
+
+    fun onApplyStagedRefresh() {
+        viewModelScope.launch {
+            homeBrain.applyStagedRefresh()
+        }
+    }
+
+    fun playBrainTracks(
+        items: List<RankedTrackItem>,
+        startIndex: Int = 0,
+        playlistName: String = "Quick picks",
+        startRadioFromSingle: Boolean = false,
+    ) {
+        if (items.isEmpty()) return
+        val clamped = startIndex.coerceIn(0, items.lastIndex)
+        val tracks = items.map { it.toDomainTrack() }.toCollection(arrayListOf<Track>())
+        val chosen = tracks[clamped]
+        if (startRadioFromSingle) {
+            setQueueData(
+                QueueData.Data(
+                    listTracks = arrayListOf(chosen),
+                    firstPlayedTrack = chosen,
+                    playlistId = "RDAMVM${chosen.videoId}",
+                    playlistName = "\"${chosen.title}\" Radio",
+                    playlistType = PlaylistType.RADIO,
+                    continuation = null,
+                ),
+            )
+            loadMediaItem(chosen, type = Config.SONG_CLICK)
+        } else {
+            setQueueData(
+                QueueData.Data(
+                    listTracks = tracks,
+                    firstPlayedTrack = chosen,
+                    playlistId = "RDAMVM${chosen.videoId}",
+                    playlistName = playlistName,
+                    playlistType = PlaylistType.PLAYLIST,
+                    continuation = null,
+                ),
+            )
+            loadMediaItem(chosen, type = Config.PLAYLIST_CLICK, index = clamped)
+        }
     }
 
     override fun onCleared() {
         super.onCleared()
         homeJob?.cancel()
+        brainRefreshJob?.cancel()
     }
 
     companion object {

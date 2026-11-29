@@ -1,0 +1,948 @@
+package com.maxrave.simpmusic.ui.screen.home
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavController
+import coil3.compose.AsyncImage
+import com.maxrave.common.CHART_SUPPORTED_COUNTRY
+import com.maxrave.domain.data.model.browse.album.Track
+import com.maxrave.domain.data.model.browse.artist.ResultPlaylist
+import com.maxrave.domain.data.model.home.chart.ItemArtist
+import com.maxrave.domain.data.model.searchResult.songs.Thumbnail
+import com.maxrave.domain.utils.toSongEntity
+import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.expect.ui.HorizontalScrollBar
+import com.maxrave.simpmusic.extension.mouseDragScroll
+import com.maxrave.simpmusic.getPlatform
+import com.maxrave.simpmusic.ui.component.DropdownButton
+import com.maxrave.simpmusic.ui.component.HomeDiscoverSection
+import com.maxrave.simpmusic.ui.component.HomeItem
+import com.maxrave.simpmusic.ui.component.HomeItemContentPlaylist
+import com.maxrave.simpmusic.ui.component.ItemArtistChart
+import com.maxrave.simpmusic.ui.component.MoodMomentAndGenreHomeItem
+import com.maxrave.simpmusic.ui.component.NowPlayingBottomSheet
+import com.maxrave.simpmusic.ui.component.QuickPicksItem
+import com.maxrave.simpmusic.ui.component.SectionHeaderButton
+import com.maxrave.simpmusic.ui.icon.Refresh
+import com.maxrave.simpmusic.ui.icon.Sensors
+import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.navigation.destination.home.MoodDestination
+import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
+import com.maxrave.simpmusic.ui.navigation.destination.list.LocalPlaylistDestination
+import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
+import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
+import com.maxrave.simpmusic.ui.theme.typo
+import com.maxrave.simpmusic.viewModel.HomeViewModel
+import com.streamify.brain.adapter.formatBrainScore
+import com.streamify.brain.adapter.toDisplayLabel
+import com.streamify.brain.adapter.toDomainContent
+import com.streamify.brain.adapter.toDomainHomeItem
+import com.streamify.brain.adapter.toDomainTrack
+import com.streamify.brain.api.HomeShelf
+import com.streamify.brain.api.RankedArtistItem
+import com.streamify.brain.api.RankedTrackItem
+import com.streamify.brain.api.TrackKey
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import org.jetbrains.compose.resources.stringResource
+import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.let_s_start_with_a_radio
+import simpmusic.composeapp.generated.resources.play_all
+import kotlin.math.abs
+
+private val BrainLandscapeGridItemMaxWidth = 400.dp
+
+private val ArtistMonogramColors = listOf(
+    Color(0xFF4F46E5),
+    Color(0xFF7C3AED),
+    Color(0xFF0891B2),
+    Color(0xFF059669),
+    Color(0xFFD97706),
+    Color(0xFFDB2777),
+)
+
+private val GenreStripeColors = listOf(
+    0xFF4F46E5L,
+    0xFF0891B2L,
+    0xFF7C3AEDL,
+    0xFF059669L,
+    0xFFD97706L,
+    0xFFDB2777L,
+)
+
+/**
+ * Debounced impression tracker: emits [onImpressed] once per key after the composable
+ * stays at least 50% visible within the root viewport for >= 1.2s.
+ */
+fun Modifier.trackImpression(
+    trackKey: TrackKey,
+    onImpressed: (visibleFraction: Float) -> Unit,
+): Modifier = composed {
+    var visibleFraction by remember(trackKey) { mutableFloatStateOf(0f) }
+    val isHalfVisible = visibleFraction >= 0.5f
+
+    LaunchedEffect(isHalfVisible, trackKey) {
+        if (isHalfVisible) {
+            delay(1_200L)
+            onImpressed(visibleFraction)
+        }
+    }
+
+    this.onGloballyPositioned { coords ->
+        if (!coords.isAttached) {
+            visibleFraction = 0f
+            return@onGloballyPositioned
+        }
+        val rootSize = coords.findRootCoordinates().size
+        val bounds = coords.boundsInRoot()
+        val totalArea = bounds.width * bounds.height
+        if (totalArea <= 0f || rootSize.width <= 0 || rootSize.height <= 0) {
+            visibleFraction = 0f
+            return@onGloballyPositioned
+        }
+        val ixLeft = bounds.left.coerceIn(0f, rootSize.width.toFloat())
+        val ixTop = bounds.top.coerceIn(0f, rootSize.height.toFloat())
+        val ixRight = bounds.right.coerceIn(0f, rootSize.width.toFloat())
+        val ixBottom = bounds.bottom.coerceIn(0f, rootSize.height.toFloat())
+        val visibleArea = ((ixRight - ixLeft).coerceAtLeast(0f)) * ((ixBottom - ixTop).coerceAtLeast(0f))
+        visibleFraction = (visibleArea / totalArea).coerceIn(0f, 1f)
+    }
+}
+
+@Composable
+fun HomeBrainShelfRow(
+    shelf: HomeShelf,
+    hasStagedRefresh: Boolean,
+    showDebugScores: Boolean,
+    regionChart: String?,
+    navController: NavController,
+    viewModel: HomeViewModel,
+    onSelectMoodParams: (String?) -> Unit,
+) {
+    when (shelf) {
+        is HomeShelf.QuickPicksShelf -> QuickPicksBrainShelf(
+            shelf = shelf,
+            hasStagedRefresh = hasStagedRefresh,
+            showDebugScores = showDebugScores,
+            navController = navController,
+            viewModel = viewModel,
+        )
+
+        is HomeShelf.ArtistCarouselShelf -> ArtistCarouselBrainShelf(
+            shelf = shelf,
+            navController = navController,
+        )
+
+        is HomeShelf.MixGridShelf -> MixGridBrainShelf(
+            shelf = shelf,
+            navController = navController,
+            onSelectMoodParams = onSelectMoodParams,
+        )
+
+        is HomeShelf.ChartShelf -> ChartBrainShelf(
+            shelf = shelf,
+            regionChart = regionChart ?: shelf.regionCode,
+            showDebugScores = showDebugScores,
+            navController = navController,
+            viewModel = viewModel,
+        )
+
+        is HomeShelf.PlaylistShelf -> PlaylistBrainShelf(
+            shelf = shelf,
+            navController = navController,
+            viewModel = viewModel,
+        )
+
+        is HomeShelf.YtmPassthroughShelf -> {
+            val mapped = remember(shelf) { shelf.toDomainHomeItem() }
+            if (mapped.isSongCardShelf()) {
+                HomeDiscoverSection(
+                    data = mapped,
+                    navController = navController,
+                    homeViewModel = viewModel,
+                )
+            } else {
+                HomeItem(
+                    navController = navController,
+                    data = mapped,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun QuickPicksBrainShelf(
+    shelf: HomeShelf.QuickPicksShelf,
+    hasStagedRefresh: Boolean,
+    showDebugScores: Boolean,
+    navController: NavController,
+    viewModel: HomeViewModel,
+) {
+    val gridState = rememberLazyGridState()
+    val snapperFlingBehavior = rememberSnapFlingBehavior(
+        SnapLayoutInfoProvider(lazyGridState = gridState, snapPosition = SnapPosition.Start),
+    )
+    val isCompactWindow = LocalAppWindowSizeClass.current.isCompact
+    val density = LocalDensity.current
+    var widthDp by remember { mutableStateOf(0.dp) }
+    var sheetTrack by remember { mutableStateOf<Track?>(null) }
+    var debugInspectItem by remember { mutableStateOf<RankedTrackItem?>(null) }
+
+    if (sheetTrack != null) {
+        NowPlayingBottomSheet(
+            onDismiss = { sheetTrack = null },
+            song = sheetTrack?.toSongEntity(),
+            navController = navController,
+        )
+    }
+
+    debugInspectItem?.let { item ->
+        ScoreBreakdownDialog(
+            item = item,
+            onDismiss = { debugInspectItem = null },
+        )
+    }
+
+    LaunchedEffect(gridState, shelf.items) {
+        snapshotFlow {
+            gridState.layoutInfo.visibleItemsInfo
+                .mapNotNull { info -> shelf.items.getOrNull(info.index)?.candidate?.trackKey }
+        }
+            .distinctUntilChanged()
+            .collect { visibleKeys ->
+                if (visibleKeys.isNotEmpty()) {
+                    viewModel.onViewportLocked(shelf.id, visibleKeys)
+                }
+            }
+    }
+
+    val compact = getPlatform() == Platform.Android
+    Column(
+        Modifier
+            .padding(vertical = if (compact) 0.dp else 8.dp)
+            .onGloballyPositioned { coordinates ->
+                with(density) {
+                    widthDp = coordinates.size.width.toDp()
+                }
+            },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = SimpIcons.Sensors,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = stringResource(Res.string.let_s_start_with_a_radio),
+                        style = typo().bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = shelf.title,
+                    style = typo().headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = if (compact) 0.dp else 4.dp),
+                )
+            }
+
+            AnimatedVisibility(visible = hasStagedRefresh) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { viewModel.onApplyStagedRefresh() },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.Refresh,
+                            contentDescription = "Apply new picks",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "New picks ready",
+                            style = typo().bodySmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
+
+            if (shelf.items.isNotEmpty()) {
+                SectionHeaderButton(
+                    text = stringResource(Res.string.play_all),
+                    onClick = { viewModel.playBrainTracks(shelf.items, startIndex = 0, playlistName = shelf.title) },
+                )
+            }
+        }
+
+        val itemWidth = if (isCompactWindow) {
+            (widthDp * 0.84f).coerceIn(220.dp, 320.dp)
+        } else {
+            minOf(widthDp.takeIf { it > 0.dp } ?: BrainLandscapeGridItemMaxWidth, BrainLandscapeGridItemMaxWidth + 30.dp)
+        }
+
+        LazyHorizontalGrid(
+            rows = GridCells.Adaptive(minSize = if (compact) 64.dp else 68.dp),
+            modifier = Modifier
+                .height(if (compact) 268.dp else 296.dp)
+                .mouseDragScroll(gridState, snapperFlingBehavior),
+            state = gridState,
+            flingBehavior = snapperFlingBehavior,
+        ) {
+            itemsIndexed(
+                items = shelf.items,
+                key = { idx, item -> "qp_brain_${item.candidate.trackKey.value}_$idx" },
+            ) { idx, ranked ->
+                val content = remember(ranked) { ranked.toDomainContent() }
+                Column(
+                    modifier = Modifier
+                        .width(itemWidth)
+                        .trackImpression(ranked.candidate.trackKey) { visibleFraction ->
+                            viewModel.onTrackImpression(
+                                trackKey = ranked.candidate.trackKey,
+                                artistIds = ranked.candidate.artistIds,
+                                shelfId = shelf.id,
+                                slotIndex = idx,
+                                visibleFraction = visibleFraction,
+                            )
+                        },
+                ) {
+                    QuickPicksItem(
+                        onClick = {
+                            viewModel.playBrainTracks(
+                                items = shelf.items,
+                                startIndex = idx,
+                                playlistName = shelf.title,
+                                startRadioFromSingle = true,
+                            )
+                        },
+                        onLongClick = {
+                            sheetTrack = ranked.toDomainTrack()
+                        },
+                        data = content,
+                        widthDp = itemWidth,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(start = 64.dp, end = 10.dp),
+                    ) {
+                        Text(
+                            text = ranked.reason.toDisplayLabel(),
+                            style = typo().bodySmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (showDebugScores) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { debugInspectItem = ranked },
+                            ) {
+                                Text(
+                                    text = formatBrainScore(ranked.score),
+                                    style = typo().bodySmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalScrollBar(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            scrollState = gridState,
+            flingBehavior = snapperFlingBehavior,
+        )
+    }
+}
+
+@Composable
+fun ArtistCarouselBrainShelf(
+    shelf: HomeShelf.ArtistCarouselShelf,
+    navController: NavController,
+) {
+    val listState = rememberLazyListState()
+    val flingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = listState))
+    val isCompact = LocalAppWindowSizeClass.current.isCompact
+    val avatarSize = if (isCompact) 92.dp else 108.dp
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = shelf.title,
+            style = typo().headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+        LazyRow(
+            state = listState,
+            flingBehavior = flingBehavior,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .mouseDragScroll(listState, flingBehavior),
+        ) {
+            items(
+                items = shelf.artists,
+                key = { it.artist.artistId.value },
+            ) { item ->
+                ArtistCircleBrainCard(
+                    item = item,
+                    avatarSize = avatarSize,
+                    onClick = {
+                        navController.navigate(
+                            ArtistDestination(channelId = item.artist.artistId.value),
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistCircleBrainCard(
+    item: RankedArtistItem,
+    avatarSize: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+) {
+    val artist = item.artist
+    var imageFailed by remember(artist.thumbnailUrl) { mutableStateOf(false) }
+    val fallbackColor = remember(artist.artistId.value) {
+        ArtistMonogramColors[abs(artist.artistId.value.hashCode()) % ArtistMonogramColors.size]
+    }
+    val initials = remember(artist.name) {
+        artist.name.trim().split(" ").filter { it.isNotEmpty() }.take(2)
+            .joinToString("") { it.first().uppercaseChar().toString() }
+            .ifEmpty { "♪" }
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(avatarSize + 12.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(avatarSize)
+                .clip(CircleShape)
+                .background(fallbackColor.copy(alpha = 0.24f))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape),
+        ) {
+            if (!artist.thumbnailUrl.isNullOrBlank() && !imageFailed) {
+                AsyncImage(
+                    model = artist.thumbnailUrl,
+                    contentDescription = artist.name,
+                    contentScale = ContentScale.Crop,
+                    onError = { imageFailed = true },
+                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                )
+            } else {
+                Text(
+                    text = initials,
+                    style = typo().titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = artist.name,
+            style = typo().titleSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = item.reason.toDisplayLabel(),
+            style = typo().bodySmall.copy(fontSize = 10.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+fun MixGridBrainShelf(
+    shelf: HomeShelf.MixGridShelf,
+    navController: NavController,
+    onSelectMoodParams: (String?) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val flingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = listState))
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = shelf.title,
+            style = typo().headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+        LazyRow(
+            state = listState,
+            flingBehavior = flingBehavior,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .mouseDragScroll(listState, flingBehavior),
+        ) {
+            itemsIndexed(
+                items = shelf.mixes,
+                key = { idx, item -> "mix_${item.mix.id}_$idx" },
+            ) { idx, item ->
+                val stripe = GenreStripeColors[idx % GenreStripeColors.size]
+                MoodMomentAndGenreHomeItem(
+                    title = item.mix.title,
+                    stripeColor = stripe,
+                    onClick = {
+                        val params = item.mix.browseParams
+                        if (!params.isNullOrBlank()) {
+                            navController.navigate(MoodDestination(params = params))
+                        } else {
+                            onSelectMoodParams(null)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ChartBrainShelf(
+    shelf: HomeShelf.ChartShelf,
+    regionChart: String,
+    showDebugScores: Boolean,
+    navController: NavController,
+    viewModel: HomeViewModel,
+) {
+    val density = LocalDensity.current
+    var gridWidthDp by remember { mutableStateOf(0.dp) }
+    var sheetTrack by remember { mutableStateOf<Track?>(null) }
+    var debugInspectItem by remember { mutableStateOf<RankedTrackItem?>(null) }
+    val isPortrait = LocalAppWindowSizeClass.current.isCompact
+
+    if (sheetTrack != null) {
+        NowPlayingBottomSheet(
+            onDismiss = { sheetTrack = null },
+            song = sheetTrack?.toSongEntity(),
+            navController = navController,
+        )
+    }
+
+    debugInspectItem?.let { item ->
+        ScoreBreakdownDialog(item = item, onDismiss = { debugInspectItem = null })
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                with(density) { gridWidthDp = coords.size.width.toDp() }
+            },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = shelf.title,
+                style = typo().headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (shelf.tracks.isNotEmpty()) {
+                SectionHeaderButton(
+                    text = stringResource(Res.string.play_all),
+                    onClick = { viewModel.playBrainTracks(shelf.tracks, startIndex = 0, playlistName = shelf.title) },
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        val selectedIdx = CHART_SUPPORTED_COUNTRY.items.indexOf(regionChart).takeIf { it >= 0 } ?: 1
+        DropdownButton(
+            items = CHART_SUPPORTED_COUNTRY.itemsData.toList(),
+            defaultSelected = CHART_SUPPORTED_COUNTRY.itemsData[selectedIdx],
+        ) { selectedLabel ->
+            val targetIdx = CHART_SUPPORTED_COUNTRY.itemsData.indexOf(selectedLabel)
+            if (targetIdx in CHART_SUPPORTED_COUNTRY.items.indices) {
+                viewModel.exploreChart(CHART_SUPPORTED_COUNTRY.items[targetIdx])
+            }
+        }
+
+        if (shelf.tracks.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            val trackGridState = rememberLazyGridState()
+            val trackFling = rememberSnapFlingBehavior(
+                SnapLayoutInfoProvider(lazyGridState = trackGridState, snapPosition = SnapPosition.Start),
+            )
+            val itemWidth = if (isPortrait) {
+                (gridWidthDp * 0.84f).coerceIn(220.dp, 320.dp)
+            } else {
+                minOf(gridWidthDp.takeIf { it > 0.dp } ?: BrainLandscapeGridItemMaxWidth, BrainLandscapeGridItemMaxWidth)
+            }
+            LazyHorizontalGrid(
+                rows = GridCells.Adaptive(minSize = 64.dp),
+                state = trackGridState,
+                flingBehavior = trackFling,
+                modifier = Modifier
+                    .height(216.dp)
+                    .mouseDragScroll(trackGridState, trackFling),
+            ) {
+                itemsIndexed(
+                    items = shelf.tracks,
+                    key = { idx, t -> "chart_trk_${t.candidate.trackKey.value}_$idx" },
+                ) { idx, ranked ->
+                    Column(
+                        modifier = Modifier
+                            .width(itemWidth)
+                            .trackImpression(ranked.candidate.trackKey) { visibleFraction ->
+                                viewModel.onTrackImpression(
+                                    trackKey = ranked.candidate.trackKey,
+                                    artistIds = ranked.candidate.artistIds,
+                                    shelfId = shelf.id,
+                                    slotIndex = idx,
+                                    visibleFraction = visibleFraction,
+                                )
+                            },
+                    ) {
+                        QuickPicksItem(
+                            onClick = {
+                                viewModel.playBrainTracks(shelf.tracks, startIndex = idx, playlistName = shelf.title)
+                            },
+                            onLongClick = { sheetTrack = ranked.toDomainTrack() },
+                            data = ranked.toDomainContent(),
+                            widthDp = itemWidth,
+                        )
+                        if (showDebugScores) {
+                            Text(
+                                text = "${ranked.reason.toDisplayLabel()} · ${formatBrainScore(ranked.score)}",
+                                style = typo().bodySmall.copy(fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .padding(start = 64.dp)
+                                    .clickable { debugInspectItem = ranked },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (shelf.playlists.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            val plListState = rememberLazyListState()
+            val plFling = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = plListState))
+            LazyRow(
+                state = plListState,
+                flingBehavior = plFling,
+                modifier = Modifier.mouseDragScroll(plListState, plFling),
+            ) {
+                itemsIndexed(
+                    items = shelf.playlists,
+                    key = { idx, pl -> "chart_pl_${pl.playlist.playlistId.value}_$idx" },
+                ) { _, item ->
+                    val pl = item.playlist
+                    val asResult = remember(pl) {
+                        ResultPlaylist(
+                            id = pl.playlistId.value,
+                            author = shelf.regionCode,
+                            thumbnails = pl.thumbnailUrl?.let { listOf(Thumbnail(544, it, 544)) } ?: emptyList(),
+                            title = pl.title,
+                        )
+                    }
+                    HomeItemContentPlaylist(
+                        onClick = {
+                            navController.navigate(
+                                PlaylistDestination(
+                                    playlistId = pl.playlistId.value,
+                                    isYourYouTubePlaylist = false,
+                                ),
+                            )
+                        },
+                        data = asResult,
+                    )
+                }
+            }
+        }
+
+        if (shelf.artists.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            val artGridState = rememberLazyGridState()
+            val artFling = rememberSnapFlingBehavior(
+                SnapLayoutInfoProvider(lazyGridState = artGridState, snapPosition = SnapPosition.Start),
+            )
+            LazyHorizontalGrid(
+                rows = GridCells.Adaptive(minSize = 72.dp),
+                state = artGridState,
+                flingBehavior = artFling,
+                modifier = Modifier
+                    .height(220.dp)
+                    .mouseDragScroll(artGridState, artFling),
+            ) {
+                itemsIndexed(
+                    items = shelf.artists,
+                    key = { idx, a -> "chart_art_${a.artist.artistId.value}_$idx" },
+                ) { idx, ranked ->
+                    val a = ranked.artist
+                    val itemArtist = remember(a, idx) {
+                        ItemArtist(
+                            browseId = a.artistId.value,
+                            rank = (idx + 1).toString(),
+                            subscribers = "",
+                            thumbnails = a.thumbnailUrl?.let { listOf(Thumbnail(240, it, 240)) } ?: emptyList(),
+                            title = a.name,
+                            trend = "",
+                        )
+                    }
+                    ItemArtistChart(
+                        onClick = {
+                            navController.navigate(ArtistDestination(channelId = a.artistId.value))
+                        },
+                        data = itemArtist,
+                        widthDp = if (isPortrait) gridWidthDp.takeIf { it > 0.dp } ?: 320.dp else minOf(gridWidthDp.takeIf { it > 0.dp } ?: BrainLandscapeGridItemMaxWidth, BrainLandscapeGridItemMaxWidth),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PlaylistBrainShelf(
+    shelf: HomeShelf.PlaylistShelf,
+    navController: NavController,
+    viewModel: HomeViewModel,
+) {
+    val listState = rememberLazyListState()
+    val flingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = listState))
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = shelf.title,
+                style = typo().headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+            )
+            if (shelf.highlightTracks.isNotEmpty()) {
+                SectionHeaderButton(
+                    text = stringResource(Res.string.play_all),
+                    onClick = { viewModel.playBrainTracks(shelf.highlightTracks, startIndex = 0, playlistName = shelf.title) },
+                )
+            }
+        }
+
+        LazyRow(
+            state = listState,
+            flingBehavior = flingBehavior,
+            modifier = Modifier
+                .fillMaxWidth()
+                .mouseDragScroll(listState, flingBehavior),
+        ) {
+            itemsIndexed(
+                items = shelf.playlists,
+                key = { idx, item -> "local_pl_${item.playlist.playlistId.value}_$idx" },
+            ) { _, item ->
+                val pl = item.playlist
+                val asResult = remember(pl) {
+                    ResultPlaylist(
+                        id = pl.playlistId.value,
+                        author = "${pl.trackCount} songs",
+                        thumbnails = pl.thumbnailUrl?.let { listOf(Thumbnail(544, it, 544)) } ?: emptyList(),
+                        title = pl.title,
+                    )
+                }
+                HomeItemContentPlaylist(
+                    onClick = {
+                        val numericId = pl.playlistId.value.toLongOrNull()
+                        if (numericId != null) {
+                            navController.navigate(LocalPlaylistDestination(id = numericId))
+                        } else {
+                            navController.navigate(
+                                PlaylistDestination(
+                                    playlistId = pl.playlistId.value,
+                                    isYourYouTubePlaylist = false,
+                                ),
+                            )
+                        }
+                    },
+                    data = asResult,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ScoreBreakdownDialog(
+    item: RankedTrackItem,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Close", style = typo().labelSmall)
+            }
+        },
+        title = {
+            Text(
+                text = item.candidate.title,
+                style = typo().titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    text = "Reason: ${item.reason.toDisplayLabel()}",
+                    style = typo().bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "Pool: ${item.candidate.sourcePool.name} · Origins: ${item.originTags.joinToString { it.name }}",
+                    style = typo().bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "Total Score: ${formatBrainScore(item.score)}  (Fatigue ×${formatBrainScore(item.breakdown.fatigueMultiplier)})",
+                    style = typo().bodyMedium.copy(fontWeight = FontWeight.Bold),
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                item.breakdown.components.entries
+                    .sortedByDescending { abs(it.value) }
+                    .forEach { (feature, weightVal) ->
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(text = feature, style = typo().bodySmall)
+                            Text(
+                                text = formatBrainScore(weightVal),
+                                style = typo().bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                        }
+                    }
+            }
+        },
+    )
+}

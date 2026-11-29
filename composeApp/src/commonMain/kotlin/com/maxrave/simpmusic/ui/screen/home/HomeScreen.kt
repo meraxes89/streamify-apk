@@ -207,6 +207,7 @@ import com.maxrave.simpmusic.viewModel.HomeViewModel.Companion.HOME_PARAMS_SLEEP
 import com.maxrave.simpmusic.viewModel.HomeViewModel.Companion.HOME_PARAMS_WORKOUT
 import com.maxrave.simpmusic.viewModel.ListState
 import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.streamify.brain.api.HomeShelf
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.http.Url
@@ -307,6 +308,8 @@ fun HomeScreen(
     val moodMomentAndGenre by viewModel.exploreMoodItem.collectAsStateWithLifecycle()
     val chartLoading by viewModel.loadingChart.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
+    val homeFeed by viewModel.homeFeed.collectAsStateWithLifecycle()
+    val showDebugScores by viewModel.showDebugScores.collectAsStateWithLifecycle()
     val regionChart by viewModel.regionCodeChart.collectAsStateWithLifecycle()
     val reloadDestination by sharedViewModel.reloadDestination.collectAsStateWithLifecycle()
     val pullToRefreshState = rememberPullToRefreshState()
@@ -717,13 +720,15 @@ fun HomeScreen(
                 )
             },
         ) {
+            val hasBrainShelves = homeFeed.shelves.isNotEmpty()
+            val effectiveLoading = loading && !hasBrainShelves
             Crossfade(
-                targetState = loading,
+                targetState = effectiveLoading,
                 animationSpec = tween(350),
                 label = "Home Shimmer",
-            ) { loading ->
-                if (!loading) {
-                    if (homeData.isEmpty()) {
+            ) { isLoading ->
+                if (!isLoading) {
+                    if (!hasBrainShelves && homeData.isEmpty()) {
                         OfflineErrorState(
                             onRetry = onRefresh,
                             onOpenDownloaded = {
@@ -740,9 +745,90 @@ fun HomeScreen(
                         state = scrollState,
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        itemsIndexed(homeShelves, key = { _, item ->
-                            "shelf_${item.title}_${item.channelId ?: item.moreEndpoint?.browseId ?: item.hashCode()}"
-                        }) { index, item ->
+                        if (hasBrainShelves) {
+                            itemsIndexed(
+                                items = homeFeed.shelves,
+                                key = { _, shelf -> "brain_${shelf.id}" },
+                            ) { index, shelf ->
+                                Box {
+                                    if (index == 0) {
+                                        val glowGradient = remember(animatedColor, pageBackground) {
+                                            listOf(animatedColor, pageBackground)
+                                        }
+                                        val headerOverlayColors = remember(pageBackground) {
+                                            listOf(pageBackground.copy(alpha = 0.6f), pageBackground)
+                                        }
+                                        val scrimBrush = remember(pageBackground) { artworkScrimBrush(pageBackground) }
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .matchParentSize()
+                                                    .layout { measurable, constraints ->
+                                                        val height = constraints.maxHeight + HomeGlowOverflow.roundToPx()
+                                                        val placeable =
+                                                            measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                                                        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+                                                    }.angledGradientBackground(glowGradient, 25f),
+                                        ) {
+                                            if (headerImage != null && !headerImageFailed) {
+                                                val context = LocalPlatformContext.current
+                                                val headerImageRequest = remember(headerImage, context) {
+                                                    ImageRequest
+                                                        .Builder(context)
+                                                        .data(headerImage)
+                                                        .crossfade(550)
+                                                        .build()
+                                                }
+                                                AsyncImage(
+                                                    model = headerImageRequest,
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    onError = { headerImageFailed = true },
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                                Box(
+                                                    Modifier
+                                                        .fillMaxSize()
+                                                        .angledGradientBackground(headerOverlayColors, 25f),
+                                                )
+                                            }
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .fillMaxHeight(0.6f)
+                                                        .align(Alignment.BottomCenter)
+                                                        .background(scrimBrush),
+                                            )
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 15.dp),
+                                    ) {
+                                        if (index == 0) {
+                                            Spacer(
+                                                Modifier.height(
+                                                    with(LocalDensity.current) { topAppBarHeightPx.toDp() } + 8.dp,
+                                                ),
+                                            )
+                                        }
+                                        if (getPlatform() != Platform.Android) Spacer(modifier = Modifier.height(8.dp))
+                                        HomeBrainShelfRow(
+                                            shelf = shelf,
+                                            hasStagedRefresh = homeFeed.hasStagedRefresh,
+                                            showDebugScores = showDebugScores,
+                                            regionChart = regionChart,
+                                            navController = navController,
+                                            viewModel = viewModel,
+                                            onSelectMoodParams = { viewModel.setParams(it) },
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            itemsIndexed(homeShelves, key = { _, item ->
+                                "shelf_${item.title}_${item.channelId ?: item.moreEndpoint?.browseId ?: item.hashCode()}"
+                            }) { index, item ->
                             Box {
                                 if (index == 0) {
                                     val glowGradient = remember(animatedColor, pageBackground) {
@@ -869,6 +955,7 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        }
                         item {
                             AnimatedVisibility(
                                 homeListState == ListState.PAGINATING,
@@ -918,54 +1005,56 @@ fun HomeScreen(
                                     }
                                 }
                             }
-                            item {
-                                Column(
-                                    Modifier
-                                        .padding(vertical = 10.dp)
-                                        .padding(horizontal = 15.dp),
-                                    verticalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    ChartTitle()
-                                    Spacer(modifier = Modifier.height(5.dp))
-                                    Crossfade(targetState = regionChart) {
-                                        if (it != null) {
-                                            DropdownButton(
-                                                items = CHART_SUPPORTED_COUNTRY.itemsData.toList(),
-                                                defaultSelected =
-                                                    CHART_SUPPORTED_COUNTRY.itemsData.getOrNull(
-                                                        CHART_SUPPORTED_COUNTRY.items.indexOf(it),
+                            if (homeFeed.shelves.none { it is HomeShelf.ChartShelf }) {
+                                item {
+                                    Column(
+                                        Modifier
+                                            .padding(vertical = 10.dp)
+                                            .padding(horizontal = 15.dp),
+                                        verticalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        ChartTitle()
+                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Crossfade(targetState = regionChart) {
+                                            if (it != null) {
+                                                DropdownButton(
+                                                    items = CHART_SUPPORTED_COUNTRY.itemsData.toList(),
+                                                    defaultSelected =
+                                                        CHART_SUPPORTED_COUNTRY.itemsData.getOrNull(
+                                                            CHART_SUPPORTED_COUNTRY.items.indexOf(it),
+                                                        )
+                                                            ?: CHART_SUPPORTED_COUNTRY.itemsData[1],
+                                                ) {
+                                                    viewModel.exploreChart(
+                                                        CHART_SUPPORTED_COUNTRY.items[
+                                                            CHART_SUPPORTED_COUNTRY.itemsData.indexOf(
+                                                                it,
+                                                            ),
+                                                        ],
                                                     )
-                                                        ?: CHART_SUPPORTED_COUNTRY.itemsData[1],
-                                            ) {
-                                                viewModel.exploreChart(
-                                                    CHART_SUPPORTED_COUNTRY.items[
-                                                        CHART_SUPPORTED_COUNTRY.itemsData.indexOf(
-                                                            it,
-                                                        ),
-                                                    ],
-                                                )
+                                                }
                                             }
                                         }
-                                    }
-                                    Spacer(modifier = Modifier.height(5.dp))
-                                    Crossfade(
-                                        targetState = chartLoading,
-                                        label = "Chart",
-                                    ) { loading ->
-                                        if (!loading) {
-                                            chart?.let {
-                                                ChartData(
-                                                    chart = it,
-                                                    navController = navController,
+                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Crossfade(
+                                            targetState = chartLoading,
+                                            label = "Chart",
+                                        ) { loading ->
+                                            if (!loading) {
+                                                chart?.let {
+                                                    ChartData(
+                                                        chart = it,
+                                                        navController = navController,
+                                                    )
+                                                }
+                                            } else {
+                                                CenterLoadingBox(
+                                                    modifier =
+                                                        Modifier
+                                                            .fillMaxWidth()
+                                                            .height(400.dp),
                                                 )
                                             }
-                                        } else {
-                                            CenterLoadingBox(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .height(400.dp),
-                                            )
                                         }
                                     }
                                 }
@@ -1378,7 +1467,7 @@ private val LandscapeGridItemMaxWidth = 400.dp
 // A card shelf of songs only that leads to no page of its own ("Your daily discover"). List shelves
 // (Quick picks, Heard in Shorts) carry itemsPerColumn and keep their own look; a shelf with a More
 // page (Listen again can be all songs) keeps its cards; videos draw as wide cards, so never match.
-private fun HomeItem.isSongCardShelf(): Boolean =
+internal fun HomeItem.isSongCardShelf(): Boolean =
     itemsPerColumn == null &&
         moreEndpoint == null &&
         contents.isNotEmpty() &&

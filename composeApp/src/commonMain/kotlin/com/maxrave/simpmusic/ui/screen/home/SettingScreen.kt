@@ -3210,6 +3210,22 @@ fun SettingScreen(
                             navController.navigate(AppLogDestination)
                         },
                     )
+                    val debugDataStore: com.maxrave.domain.manager.DataStoreManager = koinInject()
+                    val debugScoresEnabled by debugDataStore
+                        .getString(com.streamify.brain.adapter.HomeBrainPreferenceKeys.DEBUG_SCORE_INSPECTOR)
+                        .collectAsStateWithLifecycle(initialValue = null)
+                    SettingItem(
+                        title = "HomeBrain Score Inspector",
+                        subtitle = "Show ranking score badges and breakdown dialog on Home Quick Picks",
+                        switch = (debugScoresEnabled == DataStoreManager.TRUE) to { enabled ->
+                            coroutineScope.launch {
+                                debugDataStore.putString(
+                                    com.streamify.brain.adapter.HomeBrainPreferenceKeys.DEBUG_SCORE_INSPECTOR,
+                                    if (enabled) DataStoreManager.TRUE else DataStoreManager.FALSE,
+                                )
+                            }
+                        },
+                    )
                 }
             }
         }

@@ -167,6 +167,7 @@ import com.maxrave.simpmusic.ui.icon.KeyboardDoubleArrowDown
 import com.maxrave.simpmusic.ui.icon.KeyboardDoubleArrowUp
 import com.maxrave.simpmusic.ui.icon.SkipNext
 import com.maxrave.simpmusic.ui.icon.Lyrics
+import com.maxrave.simpmusic.ui.icon.MusicOff
 import com.maxrave.simpmusic.ui.icon.PeopleAlt
 import com.maxrave.simpmusic.ui.icon.PlayCircle
 import com.maxrave.simpmusic.ui.icon.PlaylistAdd
@@ -1965,6 +1966,32 @@ fun NowPlayingBottomSheet(
                                 enable = crossfadeEnabled != DataStoreManager.TRUE,
                             ) {
                                 changePlaybackSpeedPitch = true
+                            }
+                        }
+                    }
+                    if (uiState.songUIState.videoId.isNotBlank()) {
+                        ActionButton(
+                            icon = SimpIcons.ThumbDownOutline,
+                            text = null,
+                            textString = "Not interested in this song",
+                        ) {
+                            viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.NotInterestedTrack)
+                            hideModalBottomSheet()
+                        }
+                        val vetoArtist = uiState.songUIState.listArtists.firstOrNull { !it.id.isNullOrBlank() }
+                        if (vetoArtist != null) {
+                            ActionButton(
+                                icon = SimpIcons.MusicOff,
+                                text = null,
+                                textString = "Hide ${vetoArtist.name} from Home",
+                            ) {
+                                viewModel.onUIEvent(
+                                    NowPlayingBottomSheetUIEvent.NotInterestedArtist(
+                                        artistId = vetoArtist.id.orEmpty(),
+                                        artistName = vetoArtist.name,
+                                    ),
+                                )
+                                hideModalBottomSheet()
                             }
                         }
                     }

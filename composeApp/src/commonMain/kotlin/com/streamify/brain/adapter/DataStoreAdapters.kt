@@ -44,6 +44,7 @@ internal val homeBrainJson: Json = Json {
 
 object HomeBrainPreferenceKeys {
     const val HAS_COMPLETED_TASTE_CALIBRATION = "has_completed_taste_calibration"
+    const val DEBUG_SCORE_INSPECTOR = "home_brain_debug_scores"
     const val SIGNAL_LOG_JSON = "home_brain_signal_log_v1"
     const val BOOTSTRAPPED_FLAG = "home_brain_bootstrapped_v1"
     const val EXPOSURES_JSON = "home_brain_exposures_v1"
