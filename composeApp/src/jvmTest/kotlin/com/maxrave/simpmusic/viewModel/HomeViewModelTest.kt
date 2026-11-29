@@ -209,4 +209,28 @@ class HomeViewModelTest {
             workScope.cancel()
         }
     }
+
+    @Test
+    fun setParamsAlwaysForwardsCanonicalMoodKeyAlongsideLocalizedLabel() = runBlocking {
+        val brain = FakeHomeBrain()
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = fakeDataStore(),
+                homeRepository = fakeHomeRepository(),
+                homeBrain = brain,
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            vm.setParams(HomeViewModel.HOME_PARAMS_FOCUS, moodLabel = "تركيز")
+
+            val event = brain.events.filterIsInstance<HomeEvent.MoodFilterChanged>().single()
+            assertEquals(HomeViewModel.HOME_PARAMS_FOCUS, event.moodParams)
+            assertEquals("تركيز", event.moodLabel)
+            assertEquals("focus", event.moodKey)
+        } finally {
+            workScope.cancel()
+        }
+    }
 }

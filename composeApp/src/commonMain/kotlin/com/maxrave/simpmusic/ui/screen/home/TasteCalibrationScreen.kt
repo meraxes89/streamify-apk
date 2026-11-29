@@ -96,6 +96,7 @@ import simpmusic.composeapp.generated.resources.calibration_empty_pool
 import simpmusic.composeapp.generated.resources.calibration_empty_search_hint
 import simpmusic.composeapp.generated.resources.calibration_empty_search_title
 import simpmusic.composeapp.generated.resources.calibration_more_genres_title
+import simpmusic.composeapp.generated.resources.calibration_save_failed
 import simpmusic.composeapp.generated.resources.calibration_suggested_genres_title
 
 @Composable
@@ -299,10 +300,12 @@ private fun CalibrationScaffoldBody(
                 modifier = Modifier.padding(horizontal = horizontalPadding),
             )
 
-            if (!state.errorMessage.isNullOrBlank()) {
+            val bannerError = state.errorMessage?.takeIf { it.isNotBlank() }
+                ?: if (state.hasGenericSaveError) stringResource(Res.string.calibration_save_failed) else null
+            if (bannerError != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 CalibrationErrorBanner(
-                    message = state.errorMessage,
+                    message = bannerError,
                     onDismiss = { onIntent(TasteCalibrationIntent.ClearError) },
                     modifier = Modifier.padding(horizontal = horizontalPadding),
                 )

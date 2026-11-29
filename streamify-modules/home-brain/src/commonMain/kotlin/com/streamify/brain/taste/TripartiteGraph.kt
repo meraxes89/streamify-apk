@@ -170,7 +170,7 @@ internal class TripartiteGraph(
             for ((v, rawW) in coPlayNeighbors[u]) {
                 val degV = max(1, coPlayNeighbors[v].size)
                 val norm = 1.0 / (degU.toDouble().pow(p) * degV.toDouble().pow(p))
-                coPlayDelta[v] += base * policy.coPlayEdgeWeight * rawW.coerceAtMost(3.0) * norm
+                coPlayDelta[v] += base * policy.coPlayEdgeWeight * rawW.coerceAtMost(policy.maxCoPlayEdgeWeight) * norm
             }
         }
         for (i in trackScores.indices) {

@@ -19,6 +19,7 @@ import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.YtmPassthroughSection
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.config.ShelfSpec
+import com.streamify.brain.config.SimilarityPolicy
 import com.streamify.brain.config.SlotRule
 import com.streamify.brain.spi.IdentityResolver
 import kotlin.math.floor
@@ -46,6 +47,7 @@ internal class ShelfComposer {
             ranked = rankedTracks.filter { it.breakdown.fatigueMultiplier > 0.0 },
             spec = config.quickPicksShelf,
             identityResolver = identityResolver,
+            similarityPolicy = config.similarity,
         )
         if (quickPicksItems.isNotEmpty()) {
             shelves.add(
@@ -174,6 +176,7 @@ internal class ShelfComposer {
         ranked: List<RankedTrackItem>,
         spec: ShelfSpec,
         identityResolver: IdentityResolver? = null,
+        similarityPolicy: SimilarityPolicy = SimilarityPolicy(),
     ): List<RankedTrackItem> {
         if (ranked.isEmpty() || spec.targetCount <= 0) return emptyList()
 
@@ -225,6 +228,7 @@ internal class ShelfComposer {
                     sameAlbumPenalty = spec.sameAlbumPenalty,
                     mmrLambda = spec.mmrLambda,
                     maxRelevance = maxRelevance,
+                    similarityPolicy = similarityPolicy,
                     candidateArtistKeys = ::candidateArtistKeys,
                 )
                 if (choice != null) {
@@ -247,6 +251,7 @@ internal class ShelfComposer {
                         sameAlbumPenalty = spec.sameAlbumPenalty,
                         mmrLambda = spec.mmrLambda,
                         maxRelevance = maxRelevance,
+                        similarityPolicy = similarityPolicy,
                         candidateArtistKeys = ::candidateArtistKeys,
                     )
                     if (choice != null) {
@@ -270,6 +275,7 @@ internal class ShelfComposer {
                         sameAlbumPenalty = spec.sameAlbumPenalty,
                         mmrLambda = spec.mmrLambda,
                         maxRelevance = maxRelevance,
+                        similarityPolicy = similarityPolicy,
                         candidateArtistKeys = ::candidateArtistKeys,
                     )
                     if (choice != null) {
@@ -389,6 +395,7 @@ internal class ShelfComposer {
         sameAlbumPenalty: Double,
         mmrLambda: Double,
         maxRelevance: Double,
+        similarityPolicy: SimilarityPolicy,
         candidateArtistKeys: (RankedTrackItem) -> Set<String>,
     ): RankedTrackItem? {
         if (poolCandidates.isEmpty()) return null
@@ -414,7 +421,7 @@ internal class ShelfComposer {
             val maxSim = if (selected.isEmpty()) {
                 0.0
             } else {
-                selected.maxOf { prev -> itemSimilarity(item, prev, sameAlbumPenalty) }
+                selected.maxOf { prev -> itemSimilarity(item, prev, sameAlbumPenalty, similarityPolicy) }
             }
             val mmr = mmrLambda * normRel - (1.0 - mmrLambda) * maxSim
             if (mmr > bestMmr) {
@@ -445,17 +452,18 @@ internal class ShelfComposer {
         a: RankedTrackItem,
         b: RankedTrackItem,
         sameAlbumPenalty: Double,
+        similarityPolicy: SimilarityPolicy,
     ): Double {
         var sim = 0.0
         val aArtists = a.candidate.artistIds.toSet()
         val bArtists = b.candidate.artistIds.toSet()
         if (aArtists.isNotEmpty() && aArtists.any { it in bArtists }) {
-            sim = max(sim, 0.85)
+            sim = max(sim, similarityPolicy.sameArtistSimilarity)
         }
         val aAlbum = a.candidate.albumId
         val bAlbum = b.candidate.albumId
         if (!aAlbum.isNullOrBlank() && aAlbum == bAlbum) {
-            sim = max(sim, 0.55 + sameAlbumPenalty)
+            sim = max(sim, similarityPolicy.sameAlbumBaseSimilarity + sameAlbumPenalty)
         }
         val aGenres = a.candidate.genres.map { it.value.trim().lowercase() }.toSet()
         val bGenres = b.candidate.genres.map { it.value.trim().lowercase() }.toSet()
@@ -463,7 +471,7 @@ internal class ShelfComposer {
             val overlap = aGenres.intersect(bGenres).size.toDouble()
             val union = aGenres.union(bGenres).size.toDouble()
             if (union > 0.0) {
-                sim = max(sim, (overlap / union) * 0.45)
+                sim = max(sim, (overlap / union) * similarityPolicy.genreJaccardWeight)
             }
         }
         return sim.coerceIn(0.0, 1.0)

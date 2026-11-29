@@ -33,6 +33,7 @@ internal data class ScoringContext(
     val dailySeed: Long,
     val moodLabel: String? = null,
     val moodParams: String? = null,
+    val moodKey: String? = null,
     val artistIdentity: ArtistIdentityIndex? = null,
 )
 
@@ -58,8 +59,11 @@ internal class ScoringKernel(
                 val g = GenreId(it.value.trim().lowercase())
                 (ctx.taste.genreScores[g] ?: 0.0).coerceAtLeast(0.0)
             } ?: 0.0
-            val raw = trackScore * 0.55 + artistScore * 0.70 + genreScore * 0.25
-            saturate(raw, scale = 3.0)
+            val r = ctx.config.ranking
+            val raw = trackScore * r.affinityTrackShare +
+                artistScore * r.affinityArtistShare +
+                genreScore * r.affinityGenreShare
+            saturate(raw, scale = r.affinitySaturationScale)
         },
         WeightedFeature("recency", { it.ranking.recency }) { ctx, item ->
             val recencyMs = item.latestRecencyEpochMs ?: return@WeightedFeature 0.0
@@ -161,18 +165,20 @@ internal class ScoringKernel(
 
             var sum = 0.0
             var count = 0
+            val bpmSigma = ctx.config.ranking.acousticBpmSigma.takeIf { it > 0.0 } ?: 24.0
+            val loudSigma = ctx.config.ranking.acousticLoudnessSigma.takeIf { it > 0.0 } ?: 5.0
             val bpm = feat.bpm
             val centerBpm = profile.preferredBpmCenter
             if (bpm != null && centerBpm != null) {
                 val diff = abs(bpm - centerBpm)
-                sum += exp(-(diff * diff) / (2.0 * 24.0 * 24.0))
+                sum += exp(-(diff * diff) / (2.0 * bpmSigma * bpmSigma))
                 count++
             }
             val loud = feat.loudnessDb?.toDouble()
             val prefLoud = profile.preferredLoudnessDb
             if (loud != null && prefLoud != null) {
                 val diff = abs(loud - prefLoud)
-                sum += exp(-(diff * diff) / (2.0 * 5.0 * 5.0))
+                sum += exp(-(diff * diff) / (2.0 * loudSigma * loudSigma))
                 count++
             }
             // Neutral-centered in [-0.5, +0.5] so unplayed candidates without acoustic tags (0.0)
@@ -206,8 +212,8 @@ internal class ScoringKernel(
         WeightedFeature("dailySeededJitter", { it.ranking.dailySeededJitter }) { ctx, item ->
             deterministicUnitHash(ctx.dailySeed, item.primary.trackKey.value)
         },
-        WeightedFeature("moodFit", { 0.65 }) { ctx, item ->
-            evaluateMoodFit(ctx.moodLabel, ctx.moodParams, item)
+        WeightedFeature("moodFit", { it.ranking.moodFit }) { ctx, item ->
+            evaluateMoodFit(ctx.moodKey, ctx.moodLabel, ctx.moodParams, item)
         },
         WeightedFeature("freshArtistDiscovery", { it.ranking.freshArtistDiscovery }) { ctx, item ->
             evaluateFreshArtistDiscovery(ctx, item)
@@ -406,11 +412,13 @@ internal class ScoringKernel(
     }
 
     private fun evaluateMoodFit(
+        moodKey: String?,
         moodLabel: String?,
         moodParams: String?,
         item: MergedCandidate,
     ): Double {
-        val raw = moodLabel?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val raw = moodKey?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            ?: moodLabel?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
             ?: moodParams?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
             ?: return 0.0
 

@@ -18,6 +18,7 @@ import com.streamify.brain.spi.ExposureStorePort
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.StoredTasteModel
 import com.streamify.brain.spi.TasteStorePort
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -64,8 +65,15 @@ class DataStoreBrainConfigSource(
     suspend fun loadConfig(): HomeBrainConfig {
         val raw = dataStoreManager.getString(HomeBrainPreferenceKeys.CONFIG_JSON).firstOrNull()
         if (raw.isNullOrBlank()) return HomeBrainConfig()
-        return runCatching { homeBrainJson.decodeFromString<HomeBrainConfig>(raw) }
-            .getOrDefault(HomeBrainConfig())
+        val decoded = runCatching { homeBrainJson.decodeFromString<HomeBrainConfig>(raw) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+            ?: return HomeBrainConfig()
+        return if (decoded.schemaVersion == HomeBrainConfig.CURRENT_SCHEMA_VERSION) {
+            decoded
+        } else {
+            HomeBrainConfig()
+        }
     }
 
     suspend fun saveConfig(config: HomeBrainConfig) {

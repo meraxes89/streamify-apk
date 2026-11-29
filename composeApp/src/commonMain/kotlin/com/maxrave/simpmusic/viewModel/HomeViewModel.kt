@@ -442,10 +442,12 @@ class HomeViewModel(
     ) {
         val changed = _params.value != params
         _params.value = params
+        val canonicalKey = moodLabelForParams(params)
         homeBrain.onEvent(
             HomeEvent.MoodFilterChanged(
                 moodParams = params,
-                moodLabel = moodLabel ?: moodLabelForParams(params),
+                moodLabel = moodLabel ?: canonicalKey,
+                moodKey = canonicalKey,
             ),
         )
         // If params value changed, `params.collectLatest` triggers `getHomeItemList(..., refreshBrain = true)`.

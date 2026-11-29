@@ -219,6 +219,8 @@ import simpmusic.composeapp.generated.resources.baseline_favorite_24
 import simpmusic.composeapp.generated.resources.better_lyrics
 import simpmusic.composeapp.generated.resources.bitrate
 import simpmusic.composeapp.generated.resources.bpm
+import simpmusic.composeapp.generated.resources.brain_hide_artist_from_home
+import simpmusic.composeapp.generated.resources.brain_not_interested_song
 import simpmusic.composeapp.generated.resources.can_not_be_empty
 import simpmusic.composeapp.generated.resources.cancel
 import simpmusic.composeapp.generated.resources.cancel_download
@@ -1972,8 +1974,7 @@ fun NowPlayingBottomSheet(
                     if (uiState.songUIState.videoId.isNotBlank()) {
                         ActionButton(
                             icon = SimpIcons.ThumbDownOutline,
-                            text = null,
-                            textString = "Not interested in this song",
+                            text = Res.string.brain_not_interested_song,
                         ) {
                             viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.NotInterestedTrack)
                             hideModalBottomSheet()
@@ -1983,7 +1984,7 @@ fun NowPlayingBottomSheet(
                             ActionButton(
                                 icon = SimpIcons.MusicOff,
                                 text = null,
-                                textString = "Hide ${vetoArtist.name} from Home",
+                                textString = stringResource(Res.string.brain_hide_artist_from_home, vetoArtist.name),
                             ) {
                                 viewModel.onUIEvent(
                                     NowPlayingBottomSheetUIEvent.NotInterestedArtist(

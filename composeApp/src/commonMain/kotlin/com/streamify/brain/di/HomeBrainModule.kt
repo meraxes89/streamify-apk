@@ -123,6 +123,7 @@ val homeBrainModule =
             DefaultIdentityResolver()
         }
         single<HomeBrain> {
+            val configSource = get<DataStoreBrainConfigSource>()
             DefaultHomeBrain(
                 signalLog = get(),
                 library = get(),
@@ -134,6 +135,8 @@ val homeBrainModule =
                 identityResolver = get(),
                 scope = get(HOME_BRAIN_SCOPE),
                 computeDispatcher = get(HOME_BRAIN_COMPUTE_DISPATCHER),
+                configLoader = { configSource.loadConfig() },
+                configSaver = { cfg -> configSource.saveConfig(cfg) },
             )
         } onClose { brain ->
             brain?.close()
