@@ -124,20 +124,29 @@ internal actual object PlatformTokenStore {
         sp.edit().apply {
             putBoolean("has_completed_onboarding", true)
             putString(KEY_SESSION_JSON, encrypted)
-            putString("user_id", session.user.id)
-            putString("user_email", session.user.email)
-            putString("display_name", session.user.displayName)
-            putString("avatar_url", session.user.avatarUrl)
-            putBoolean("is_admin", session.user.isAdmin)
-            AndroidTokenCipher.encrypt(session.accessToken)?.let { putString("access_token", it) }
-            session.refreshToken?.let { rt ->
-                AndroidTokenCipher.encrypt(rt)?.let { putString("refresh_token", it) }
-            }
+            // Scrub legacy plaintext/v1 fields so rotated refresh tokens never linger.
+            remove("user_id")
+            remove("user_email")
+            remove("display_name")
+            remove("avatar_url")
+            remove("is_admin")
+            remove("access_token")
+            remove("refresh_token")
             apply()
         }
     }
 
     actual fun clear() {
-        prefs?.edit()?.clear()?.apply()
+        prefs?.edit()?.apply {
+            remove(KEY_SESSION_JSON)
+            remove("user_id")
+            remove("user_email")
+            remove("display_name")
+            remove("avatar_url")
+            remove("is_admin")
+            remove("access_token")
+            remove("refresh_token")
+            apply()
+        }
     }
 }

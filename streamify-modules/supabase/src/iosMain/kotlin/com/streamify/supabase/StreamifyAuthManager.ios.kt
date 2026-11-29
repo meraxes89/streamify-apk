@@ -1,7 +1,8 @@
 package com.streamify.supabase
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,7 +19,8 @@ actual object StreamifyAuthManager {
     private val _authState = MutableStateFlow<AuthState>(AuthState.Unauthenticated)
     actual val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
-    private val flowCoordinator = OAuthFlowCoordinator()
+    private val backgroundScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val flowCoordinator = OAuthFlowCoordinator(scope = backgroundScope)
     actual val isAuthenticating: StateFlow<Boolean> = flowCoordinator.isAuthenticating
     actual val authError: StateFlow<String?> = flowCoordinator.authError
 
@@ -35,19 +37,20 @@ actual object StreamifyAuthManager {
             _authState.value = AuthState.Authenticated(restored.user)
             val refreshToken = restored.refreshToken
             if (!refreshToken.isNullOrBlank()) {
-                CoroutineScope(Dispatchers.Default).launch {
+                backgroundScope.launch {
                     SupabaseClient.refreshSession(refreshToken)
                 }
             }
         } else if (SupabaseClient.hasValidUserSession()) {
-            val user = SupabaseClient.currentUser.value ?: SupabaseConfig.DEFAULT_USER
-            _authState.value = AuthState.Authenticated(user)
+            val user = SupabaseClient.currentUser.value
+            _authState.value = if (user != null) AuthState.Authenticated(user) else AuthState.Unauthenticated
         } else {
             _authState.value = AuthState.Unauthenticated
         }
     }
 
     actual suspend fun signInWithGoogle(context: Any?): Result<UserProfile> {
+        flowCoordinator.onSignInStarted()
         return try {
             val session = OAuthPkceSession.createSession()
             val defaults = NSUserDefaults.standardUserDefaults
@@ -57,10 +60,18 @@ actual object StreamifyAuthManager {
 
             val authUrl = OAuthPkceSession.buildAuthorizeUrl("streamify://callback", session)
             val nsUrl = NSURL.URLWithString(authUrl)
-                ?: return Result.failure(IllegalStateException("Invalid OAuth URL"))
+                ?: run {
+                    flowCoordinator.onSignInFailed("Invalid OAuth URL")
+                    return Result.failure(IllegalStateException("Invalid OAuth URL"))
+                }
             UIApplication.sharedApplication.openURL(nsUrl)
+            flowCoordinator.onBrowserFallbackLaunched()
             Result.failure(Exception("Continuing sign-in in browser..."))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            flowCoordinator.onSignInCancelled()
+            throw e
         } catch (e: Exception) {
+            flowCoordinator.onSignInFailed(e.message)
             Result.failure(e)
         }
     }
@@ -90,7 +101,7 @@ actual object StreamifyAuthManager {
                     defaults.removeObjectForKey(KEY_PENDING_VERIFIER)
                     defaults.removeObjectForKey(KEY_PENDING_STATE)
                     defaults.removeObjectForKey(KEY_PENDING_TIMESTAMP)
-                    return Result.failure(validation.exceptionOrNull() ?: SecurityException("Validation failed"))
+                    return Result.failure(validation.exceptionOrNull() ?: IllegalStateException("Validation failed"))
                 }
 
                 val verifiedVerifier = validation.getOrThrow()
@@ -106,20 +117,19 @@ actual object StreamifyAuthManager {
             }
 
             if (!data.accessToken.isNullOrBlank()) {
-                return Result.failure(SecurityException("Implicit access_token flow is disabled; PKCE code required"))
+                return Result.failure(IllegalStateException("Implicit access_token flow is disabled; PKCE code required"))
             }
 
             Result.failure(Exception("No authorization code or access token in callback URL"))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
     actual fun signInAsDefaultUser(context: Any?): Result<UserProfile> {
-        val profile = SupabaseConfig.DEFAULT_USER
-        SupabaseClient.setSession(SupabaseConfig.ANON_KEY, profile)
-        _authState.value = AuthState.Authenticated(profile)
-        return Result.success(profile)
+        return Result.failure(IllegalStateException("Default user sign-in is disabled; authenticate with OAuth or signInAsGuest"))
     }
 
     actual fun signInAsGuest(context: Any?): Result<UserProfile> {
@@ -140,7 +150,7 @@ actual object StreamifyAuthManager {
         val tokenToRevoke = SupabaseClient.accessToken.value
         _authState.value = AuthState.Unauthenticated
         SupabaseClient.clearSession()
-        CoroutineScope(Dispatchers.Default).launch {
+        backgroundScope.launch {
             SupabaseClient.signOutRemote(tokenToRevoke)
         }
     }

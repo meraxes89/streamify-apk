@@ -84,19 +84,12 @@ class LoopbackAuthServer {
                             val pathAndQuery = parts[1]
                             val pathOnly = pathAndQuery.substringBefore("?")
 
-                            if (pathOnly == "/callback" || pathOnly.startsWith("/callback")) {
+                            if (isCallbackPath(pathOnly)) {
                                 handledCallback = true
                                 val fullUri = "http://127.0.0.1:$port$pathAndQuery"
                                 callbackData = AuthCallbackParser.parse(fullUri)
 
-                                val htmlBody = if (callbackData.isSuccess) {
-                                    SUCCESS_HTML
-                                } else {
-                                    ERROR_HTML.replace(
-                                        "{{ERROR}}",
-                                        callbackData.errorDescription ?: callbackData.error ?: "Unknown error"
-                                    )
-                                }
+                                val htmlBody = buildCallbackHtmlResponse(callbackData)
 
                                 val response = buildString {
                                     append("HTTP/1.1 200 OK\r\n")
@@ -140,6 +133,30 @@ class LoopbackAuthServer {
     }
 
     companion object {
+        internal fun isCallbackPath(pathOnly: String): Boolean = pathOnly == "/callback"
+
+        internal fun escapeHtml(input: String): String = buildString(input.length) {
+            for (ch in input) {
+                when (ch) {
+                    '&' -> append("&amp;")
+                    '<' -> append("&lt;")
+                    '>' -> append("&gt;")
+                    '"' -> append("&quot;")
+                    '\'' -> append("&#39;")
+                    else -> append(ch)
+                }
+            }
+        }
+
+        internal fun buildCallbackHtmlResponse(callbackData: AuthCallbackData): String {
+            return if (callbackData.isSuccess) {
+                SUCCESS_HTML
+            } else {
+                val safeError = escapeHtml(callbackData.errorDescription ?: callbackData.error ?: "Unknown error")
+                ERROR_HTML.replace("{{ERROR}}", safeError)
+            }
+        }
+
         private const val SUCCESS_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
