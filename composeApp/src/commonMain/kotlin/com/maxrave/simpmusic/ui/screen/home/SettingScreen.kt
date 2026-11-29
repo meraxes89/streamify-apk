@@ -163,6 +163,7 @@ import com.maxrave.simpmusic.viewModel.SettingAlertState
 import com.maxrave.simpmusic.viewModel.SettingBasicAlertState
 import com.maxrave.simpmusic.viewModel.SettingsViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.maxrave.simpmusic.viewModel.YtAtvSlyrLyricsPipeline
 import com.mikepenz.aboutlibraries.entity.Library
 import com.mikepenz.aboutlibraries.ui.compose.ChipColors
 import com.mikepenz.aboutlibraries.ui.compose.LibraryDefaults
@@ -652,7 +653,7 @@ fun SettingScreen(
     val radioAudioOnly by remember { viewModel.radioAudioOnly.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = false)
     val videoQuality by viewModel.videoQuality.collectAsStateWithLifecycle()
     val sendData by remember { viewModel.sendBackToGoogle.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = false)
-    val normalizeVolume by remember { viewModel.normalizeVolume.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = false)
+    val normalizeVolume by remember { viewModel.normalizeVolume.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = true)
     val skipSilent by remember { viewModel.skipSilent.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = false)
     val savePlaybackState by remember { viewModel.savedPlaybackState.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = false)
     val killServiceOnExit by remember { viewModel.killServiceOnExit.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = true)
@@ -712,8 +713,14 @@ fun SettingScreen(
             null
         }
     }
-    val themeMode by sharedViewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_LIGHT)
-    val themeColorSource by sharedViewModel.getThemeColorSource().collectAsStateWithLifecycle(DataStoreManager.THEME_COLOR_DEFAULT)
+    val themeMode by sharedViewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_SYSTEM)
+    val themeColorSource by sharedViewModel.getThemeColorSource().collectAsStateWithLifecycle(
+        if (isWallpaperDynamicColorSupported()) {
+            DataStoreManager.THEME_COLOR_WALLPAPER
+        } else {
+            DataStoreManager.THEME_COLOR_DEFAULT
+        },
+    )
     val customThemeColorHex by sharedViewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
     val nowPlayingStyle by sharedViewModel.getNowPlayingStyle().collectAsStateWithLifecycle(DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY)
     val lyricsStyle by sharedViewModel.getLyricsStyle().collectAsStateWithLifecycle(DataStoreManager.LYRICS_STYLE_CLASSIC)
@@ -1993,6 +2000,7 @@ fun SettingScreen(
                     title = stringResource(Res.string.main_lyrics_provider),
                     subtitle =
                         when (mainLyricsProvider) {
+                            YtAtvSlyrLyricsPipeline.PROVIDER_KEY -> YtAtvSlyrLyricsPipeline.PROVIDER_DISPLAY_NAME
                             DataStoreManager.SIMPMUSIC -> stringResource(Res.string.simpmusic_lyrics)
                             DataStoreManager.YOUTUBE -> stringResource(Res.string.youtube_transcript)
                             DataStoreManager.LRCLIB -> stringResource(Res.string.lrclib)
@@ -2007,6 +2015,8 @@ fun SettingScreen(
                                     SettingAlertState.SelectData(
                                         listSelect =
                                             listOf(
+                                                (mainLyricsProvider == YtAtvSlyrLyricsPipeline.PROVIDER_KEY) to
+                                                    YtAtvSlyrLyricsPipeline.PROVIDER_DISPLAY_NAME,
                                                 (mainLyricsProvider == DataStoreManager.SIMPMUSIC) to
                                                     runBlocking { getString(Res.string.simpmusic_lyrics) },
                                                 (mainLyricsProvider == DataStoreManager.YOUTUBE) to
@@ -2020,11 +2030,12 @@ fun SettingScreen(
                                     runBlocking { getString(Res.string.change) } to { state ->
                                         viewModel.setLyricsProvider(
                                             when (state.selectOne?.getSelectedIndex()) {
-                                                0 -> DataStoreManager.SIMPMUSIC
-                                                1 -> DataStoreManager.YOUTUBE
-                                                2 -> DataStoreManager.LRCLIB
-                                                3 -> DataStoreManager.BETTER_LYRICS
-                                                else -> DataStoreManager.SIMPMUSIC
+                                                0 -> YtAtvSlyrLyricsPipeline.PROVIDER_KEY
+                                                1 -> DataStoreManager.SIMPMUSIC
+                                                2 -> DataStoreManager.YOUTUBE
+                                                3 -> DataStoreManager.LRCLIB
+                                                4 -> DataStoreManager.BETTER_LYRICS
+                                                else -> YtAtvSlyrLyricsPipeline.PROVIDER_KEY
                                             },
                                         )
                                     },

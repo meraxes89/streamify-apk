@@ -24,8 +24,8 @@ tests: []
 ## Current truth
 
 - Vivo variant is a separate shell (S02). `androidApp/build.gradle.kts` declares the packaging excludes; native packaging was removed with the retired engine.
-- `DataStoreManagerImpl` (`core.patch`) defaults unset `THEME_MODE` to `THEME_MODE_LIGHT`, and `StreamifyDefaultsInitializer` no longer overwrites `THEME_MODE_DARK` back to `THEME_MODE_LIGHT` on startup.
-- Shared KMP Compose UI hoists playback timeline collection to leaf composables (`PlayerTimelineLeaf.kt`, `SharedViewModel.currentLyricLineIndex`), provides `LocalAppWindowSizeClass` (`Compact`/`Medium`/`Expanded`) from `App.kt`, and attaches `contentDescription` / `Role.Button` semantics on shared interactive controls.
+- `DataStoreManagerImpl` (`core.patch`) defaults unset `THEME_MODE` to `THEME_MODE_DARK`, and `StreamifyDefaultsInitializer` applies one-time defaults (guarded by `streamify_defaults_v2_applied`) setting `THEME_MODE_SYSTEM`, `THEME_COLOR_WALLPAPER` (when `isWallpaperDynamicColorSupported()` is true), and `normalizeVolume = true` without overwriting subsequent user choices.
+- Shared KMP Compose UI hoists playback timeline collection to leaf composables (`PlayerTimelineLeaf.kt`, `SharedViewModel.currentLyricLineIndex`), provides `LocalAppWindowSizeClass` (`Compact`/`Medium`/`Expanded`) from `App.kt`, attaches `contentDescription` / `Role.Button` semantics on shared interactive controls, and keeps `Modifier.layerBackdrop(backdrop)` anchored to a single content `Box` across `isTablet` orientation transitions on phones.
 
 ## Interfaces
 

@@ -55,7 +55,7 @@ val viewModelModule =
             StreamifyUpdateRepositoryImpl()
         }
         single {
-            ExternalPlaylistScraper()
+            ExternalPlaylistScraper(amazonCatalog = get())
         }
         single {
             PlaylistImportManager(
@@ -110,6 +110,7 @@ val viewModelModule =
         viewModel { SoundCloudPlayerViewModel(get()) }
         viewModel {
             NowPlayingBottomSheetViewModel(
+                get(),
                 get(),
                 get(),
                 get(),

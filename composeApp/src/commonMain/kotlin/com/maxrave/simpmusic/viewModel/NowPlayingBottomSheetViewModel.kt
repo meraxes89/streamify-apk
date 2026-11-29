@@ -30,6 +30,10 @@ import com.maxrave.domain.utils.toTrack
 import com.maxrave.logger.LogLevel
 import com.maxrave.simpmusic.expect.shareUrl
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import com.streamify.amazon.catalog.AmazonCatalogApi
+import com.streamify.amazon.catalog.AmazonTrackCredits
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +43,7 @@ import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.singleOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.component.inject
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.added_to_playlist
@@ -59,7 +64,9 @@ class NowPlayingBottomSheetViewModel(
     private val localPlaylistRepository: LocalPlaylistRepository,
     private val playlistRepository: PlaylistRepository,
     private val songRepository: SongRepository,
+    private val amazonCatalog: AmazonCatalogApi,
 ) : BaseViewModel() {
+    private val trackCreditsResolver = AmazonTrackCreditsResolver(amazonCatalog)
     private val downloadUtils: DownloadHandler by inject()
     private val _uiState: MutableStateFlow<NowPlayingBottomSheetUIState> =
         MutableStateFlow(
@@ -109,6 +116,10 @@ class NowPlayingBottomSheetViewModel(
                 launch {
                     dataStoreManager.lyricsProvider.collectLatest { lyricsProvider ->
                         when (lyricsProvider) {
+                            YtAtvSlyrLyricsPipeline.PROVIDER_KEY -> {
+                                _uiState.update { it.copy(mainLyricsProvider = YtAtvSlyrLyricsPipeline.PROVIDER_KEY) }
+                            }
+
                             SIMPMUSIC -> {
                                 _uiState.update { it.copy(mainLyricsProvider = SIMPMUSIC) }
                             }
@@ -215,6 +226,13 @@ class NowPlayingBottomSheetViewModel(
                                                 Album(name = name, id = song.albumId ?: "")
                                             },
                                     ),
+                                trackCredits =
+                                    trackCreditsResolver.getCached(song.videoId)?.let { cached ->
+                                        NowPlayingBottomSheetUIState.TrackCreditsUiState(
+                                            credits = cached,
+                                            loadedForVideoId = song.videoId,
+                                        )
+                                    } ?: NowPlayingBottomSheetUIState.TrackCreditsUiState(),
                             )
                         }
                     }
@@ -355,7 +373,7 @@ class NowPlayingBottomSheetViewModel(
                 }
 
                 is NowPlayingBottomSheetUIEvent.ChangeLyricsProvider -> {
-                    if (listOf(SIMPMUSIC, YOUTUBE, LRCLIB, BETTER_LYRICS).contains(ev.lyricsProvider)) {
+                    if (listOf(YtAtvSlyrLyricsPipeline.PROVIDER_KEY, SIMPMUSIC, YOUTUBE, LRCLIB, BETTER_LYRICS).contains(ev.lyricsProvider)) {
                         dataStoreManager.setLyricsProvider(ev.lyricsProvider)
                     } else {
                         return@launch
@@ -418,7 +436,61 @@ class NowPlayingBottomSheetViewModel(
                             }
                         }
                 }
+
+                is NowPlayingBottomSheetUIEvent.LoadTrackCredits -> {
+                    loadTrackCredits(songUIState)
+                }
             }
+        }
+    }
+
+    private suspend fun loadTrackCredits(song: NowPlayingBottomSheetUIState.SongUIState) {
+        val videoId = song.videoId
+        if (videoId.isBlank() || song.title.isBlank()) return
+
+        trackCreditsResolver.getCached(videoId)?.let { cached ->
+            _uiState.update {
+                it.copy(
+                    trackCredits =
+                        NowPlayingBottomSheetUIState.TrackCreditsUiState(
+                            credits = cached,
+                            loadedForVideoId = videoId,
+                        ),
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                trackCredits =
+                    NowPlayingBottomSheetUIState.TrackCreditsUiState(
+                        isLoading = true,
+                        loadedForVideoId = videoId,
+                    ),
+            )
+        }
+
+        val primaryArtist = song.listArtists.firstOrNull()?.name.orEmpty()
+        val resolution =
+            withContext(Dispatchers.IO) {
+                trackCreditsResolver.resolve(
+                    videoId = videoId,
+                    title = song.title,
+                    primaryArtist = primaryArtist,
+                    fallbackAlbumName = song.album?.name,
+                )
+            }
+
+        _uiState.update {
+            it.copy(
+                trackCredits =
+                    NowPlayingBottomSheetUIState.TrackCreditsUiState(
+                        credits = resolution.credits,
+                        error = resolution.error,
+                        loadedForVideoId = videoId,
+                    ),
+            )
         }
     }
 }
@@ -430,7 +502,16 @@ data class NowPlayingBottomSheetUIState(
     val listYouTubePlaylist: List<PlaylistsResult>,
     val mainLyricsProvider: String,
     val sleepTimer: SleepTimerState,
+    val trackCredits: TrackCreditsUiState = TrackCreditsUiState(),
 ) {
+    @Immutable
+    data class TrackCreditsUiState(
+        val isLoading: Boolean = false,
+        val credits: AmazonTrackCredits? = null,
+        val error: String? = null,
+        val loadedForVideoId: String = "",
+    )
+
     @Immutable
     data class SongUIState(
         val videoId: String = "",
@@ -487,4 +568,6 @@ sealed class NowPlayingBottomSheetUIEvent {
     ) : NowPlayingBottomSheetUIEvent()
 
     data object Share : NowPlayingBottomSheetUIEvent()
+
+    data object LoadTrackCredits : NowPlayingBottomSheetUIEvent()
 }

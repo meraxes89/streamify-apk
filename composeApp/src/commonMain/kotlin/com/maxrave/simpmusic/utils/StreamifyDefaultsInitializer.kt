@@ -4,20 +4,34 @@ import com.maxrave.common.QUALITY
 import com.maxrave.common.VIDEO_QUALITY
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.logger.Logger
+import com.maxrave.simpmusic.expect.ui.isWallpaperDynamicColorSupported
 import kotlinx.coroutines.flow.first
 
 /**
  * Initializes and enforces Streamify default preferences:
- * 1. Light Mode is default.
- * 2. Analytics page is default landing destination and local tracking is enabled.
- * 3. All sound and video qualities are maxed out by default (256kbps Opus/AAC, 1080p video).
+ * 1. System theme mode and Wallpaper dynamic color (where supported) by default (one-time).
+ * 2. Volume normalization enabled by default (one-time).
+ * 3. Analytics page is default landing destination and local tracking is enabled.
+ * 4. All sound and video qualities are maxed out by default (256kbps Opus/AAC, 1080p video).
  */
 object StreamifyDefaultsInitializer {
 
     private const val TAG = "StreamifyDefaults"
+    private const val DEFAULTS_V2_KEY = "streamify_defaults_v2_applied"
 
     suspend fun initialize(dataStoreManager: DataStoreManager) {
         try {
+            // 0. One-time defaults: system theme, wallpaper color (Android 12+), normalize volume on.
+            // Guarded by a sentinel so explicit user overrides are preserved on subsequent launches.
+            if (dataStoreManager.getString(DEFAULTS_V2_KEY).first() != DataStoreManager.TRUE) {
+                Logger.d("Streamify: Applying one-time theme & audio normalization defaults", TAG)
+                dataStoreManager.setThemeMode(DataStoreManager.THEME_MODE_SYSTEM)
+                if (isWallpaperDynamicColorSupported()) {
+                    dataStoreManager.setThemeColorSource(DataStoreManager.THEME_COLOR_WALLPAPER)
+                }
+                dataStoreManager.setNormalizeVolume(true)
+                dataStoreManager.putString(DEFAULTS_V2_KEY, DataStoreManager.TRUE)
+            }
             // 1. Enable local tracking so Analytics page and Wrapped function out-of-the-box
             val isTracking = dataStoreManager.localTrackingEnabled.first()
             if (isTracking != DataStoreManager.TRUE) {

@@ -721,6 +721,10 @@ internal fun ExpressiveBelowTheFold(
                                         stringResource(Res.string.lyrics_provider_youtube)
                                     }
 
+                                    LyricsProvider.YTM_ATV -> {
+                                        "YouTube Music (SLYR)"
+                                    }
+
                                     LyricsProvider.SPOTIFY -> {
                                         stringResource(Res.string.spotify_lyrics_provider)
                                     }

@@ -156,7 +156,7 @@ class FakeDataStoreManager : DataStoreManager {
     }
     override suspend fun setLoggedIn(logged: Boolean) { setStoredBool("loggedIn", logged) }
 
-    override val normalizeVolume: Flow<String> get() = getOrInitBool("normalizeVolume", false)
+    override val normalizeVolume: Flow<String> get() = getOrInitBool("normalizeVolume", true)
     override suspend fun setNormalizeVolume(normalize: Boolean) { setStoredBool("normalizeVolume", normalize) }
 
     override val skipSilent: Flow<String> get() = getOrInitBool("skipSilent", false)

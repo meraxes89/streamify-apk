@@ -161,6 +161,7 @@ import com.maxrave.simpmusic.ui.icon.DownloadForOfflineOutlined
 import com.maxrave.simpmusic.ui.icon.Downloading
 import com.maxrave.simpmusic.ui.icon.Edit
 import com.maxrave.simpmusic.ui.icon.FavoriteBorder
+import com.maxrave.simpmusic.ui.icon.Info
 import com.maxrave.simpmusic.ui.icon.KeyboardArrowDown
 import com.maxrave.simpmusic.ui.icon.KeyboardDoubleArrowDown
 import com.maxrave.simpmusic.ui.icon.KeyboardDoubleArrowUp
@@ -186,9 +187,12 @@ import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.ui.theme.typo
+import androidx.compose.ui.text.style.TextOverflow
 import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetUIEvent
+import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetUIState
 import com.maxrave.simpmusic.viewModel.NowPlayingBottomSheetViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.maxrave.simpmusic.viewModel.YtAtvSlyrLyricsPipeline
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.map
@@ -1404,6 +1408,7 @@ fun NowPlayingBottomSheet(
     var sleepTimerWarning by remember { mutableStateOf(false) }
     var isBottomSheetVisible by rememberSaveable { mutableStateOf(false) }
     var changePlaybackSpeedPitch by remember { mutableStateOf(false) }
+    var showTrackCredits by remember { mutableStateOf(false) }
     val crossfadeEnabled by dataStoreManager.crossfadeEnabled.collectAsStateWithLifecycle(DataStoreManager.FALSE)
 
     LaunchedEffect(uiState) {
@@ -1505,10 +1510,11 @@ fun NowPlayingBottomSheet(
         var selected by remember {
             mutableIntStateOf(
                 when (uiState.mainLyricsProvider) {
-                    DataStoreManager.SIMPMUSIC -> 0
-                    DataStoreManager.LRCLIB -> 1
-                    DataStoreManager.YOUTUBE -> 2
-                    DataStoreManager.BETTER_LYRICS -> 3
+                    YtAtvSlyrLyricsPipeline.PROVIDER_KEY -> 0
+                    DataStoreManager.SIMPMUSIC -> 1
+                    DataStoreManager.LRCLIB -> 2
+                    DataStoreManager.YOUTUBE -> 3
+                    DataStoreManager.BETTER_LYRICS -> 4
                     else -> 0
                 },
             )
@@ -1535,7 +1541,7 @@ fun NowPlayingBottomSheet(
                     ) {
                         RadioButton(selected = selected == 0, onClick = { selected = 0 })
                         Spacer(modifier = Modifier.size(10.dp))
-                        Text(text = stringResource(Res.string.simpmusic_lyrics), style = typo().labelSmall)
+                        Text(text = YtAtvSlyrLyricsPipeline.PROVIDER_DISPLAY_NAME, style = typo().labelSmall)
                     }
                     Row(
                         modifier =
@@ -1547,7 +1553,7 @@ fun NowPlayingBottomSheet(
                     ) {
                         RadioButton(selected = selected == 1, onClick = { selected = 1 })
                         Spacer(modifier = Modifier.size(10.dp))
-                        Text(text = stringResource(Res.string.lrclib), style = typo().labelSmall)
+                        Text(text = stringResource(Res.string.simpmusic_lyrics), style = typo().labelSmall)
                     }
                     Row(
                         modifier =
@@ -1559,7 +1565,7 @@ fun NowPlayingBottomSheet(
                     ) {
                         RadioButton(selected = selected == 2, onClick = { selected = 2 })
                         Spacer(modifier = Modifier.size(10.dp))
-                        Text(text = stringResource(Res.string.youtube_transcript), style = typo().labelSmall)
+                        Text(text = stringResource(Res.string.lrclib), style = typo().labelSmall)
                     }
                     Row(
                         modifier =
@@ -1571,6 +1577,18 @@ fun NowPlayingBottomSheet(
                     ) {
                         RadioButton(selected = selected == 3, onClick = { selected = 3 })
                         Spacer(modifier = Modifier.size(10.dp))
+                        Text(text = stringResource(Res.string.youtube_transcript), style = typo().labelSmall)
+                    }
+                    Row(
+                        modifier =
+                            Modifier
+                                .padding(horizontal = 4.dp)
+                                .fillMaxWidth()
+                                .clickable { selected = 4 },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = selected == 4, onClick = { selected = 4 })
+                        Spacer(modifier = Modifier.size(10.dp))
                         Text(text = stringResource(Res.string.better_lyrics), style = typo().labelSmall)
                     }
                 }
@@ -1581,11 +1599,12 @@ fun NowPlayingBottomSheet(
                         viewModel.onUIEvent(
                             NowPlayingBottomSheetUIEvent.ChangeLyricsProvider(
                                 when (selected) {
-                                    0 -> DataStoreManager.SIMPMUSIC
-                                    1 -> DataStoreManager.LRCLIB
-                                    2 -> DataStoreManager.YOUTUBE
-                                    3 -> DataStoreManager.BETTER_LYRICS
-                                    else -> DataStoreManager.SIMPMUSIC
+                                    0 -> YtAtvSlyrLyricsPipeline.PROVIDER_KEY
+                                    1 -> DataStoreManager.SIMPMUSIC
+                                    2 -> DataStoreManager.LRCLIB
+                                    3 -> DataStoreManager.YOUTUBE
+                                    4 -> DataStoreManager.BETTER_LYRICS
+                                    else -> YtAtvSlyrLyricsPipeline.PROVIDER_KEY
                                 },
                             ),
                         )
@@ -1603,8 +1622,18 @@ fun NowPlayingBottomSheet(
         )
     }
 
+    if (showTrackCredits) {
+        TrackCreditsBottomSheet(
+            songTitle = uiState.songUIState.title,
+            artistLine = uiState.songUIState.listArtists.joinToString(", ") { it.name },
+            state = uiState.trackCredits,
+            onRetry = { viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.LoadTrackCredits) },
+            onDismiss = { showTrackCredits = false },
+        )
+    }
+
     val hasChildSheetOpen =
-        addToAPlaylist || artist || mainLyricsProvider || sleepTimer || sleepTimerWarning || changePlaybackSpeedPitch
+        addToAPlaylist || artist || mainLyricsProvider || sleepTimer || sleepTimerWarning || changePlaybackSpeedPitch || showTrackCredits
     if (isBottomSheetVisible && !hasChildSheetOpen) {
         ModalBottomSheet(
             onDismissRequest = onDismiss,
@@ -1938,6 +1967,14 @@ fun NowPlayingBottomSheet(
                                 changePlaybackSpeedPitch = true
                             }
                         }
+                    }
+                    ActionButton(
+                        icon = SimpIcons.Info,
+                        text = null,
+                        textString = "Track Credits",
+                    ) {
+                        viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.LoadTrackCredits)
+                        showTrackCredits = true
                     }
                     ActionButton(
                         icon = SimpIcons.Share,
@@ -3491,6 +3528,167 @@ fun EndOfModalBottomSheet() {
                         .dp + 8.dp,
                 ),
     ) {}
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrackCreditsBottomSheet(
+    songTitle: String,
+    artistLine: String,
+    state: NowPlayingBottomSheetUIState.TrackCreditsUiState,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val surfaceColors = rememberSurfaceDarkColors()
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color.Transparent,
+        contentColor = Color.Transparent,
+        dragHandle = null,
+        scrimColor = Color.Black.copy(alpha = .5f),
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+    ) {
+        Card(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight()
+                    .heightIn(max = (getScreenSizeInfo().hDP * 0.75f).dp),
+            shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+            colors = CardDefaults.cardColors().copy(containerColor = surfaceColors.container),
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp),
+            ) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Card(
+                        modifier = Modifier.width(32.dp).height(4.dp),
+                        colors = CardDefaults.cardColors().copy(containerColor = surfaceColors.handle),
+                        shape = RoundedCornerShape(50),
+                    ) {}
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Track Credits",
+                    style = typo().titleMedium,
+                    color = surfaceColors.content,
+                )
+                if (songTitle.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = listOf(songTitle, artistLine).filter { it.isNotBlank() }.joinToString(" • "),
+                        style = typo().bodySmall,
+                        color = surfaceColors.subtitle,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = surfaceColors.disabled, thickness = 0.5.dp)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                when {
+                    state.isLoading -> {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(28.dp),
+                                color = seed,
+                                strokeWidth = 2.5.dp,
+                            )
+                        }
+                    }
+
+                    state.credits != null -> {
+                        val credits = state.credits
+                        val artistsText = credits.primaryArtists.joinToString(", ") { it.name }.ifBlank { artistLine }
+                        TrackCreditRow("Title", credits.title, surfaceColors.content, surfaceColors.subtitle)
+                        if (artistsText.isNotBlank()) {
+                            TrackCreditRow("Performed by", artistsText, surfaceColors.content, surfaceColors.subtitle)
+                        }
+                        credits.album?.name?.takeIf { it.isNotBlank() }?.let { albumName ->
+                            TrackCreditRow("Album", albumName, surfaceColors.content, surfaceColors.subtitle)
+                        }
+                        val releaseText =
+                            credits.releaseDate?.takeIf { it.isNotBlank() }
+                                ?: credits.releaseYear?.toString()
+                        if (!releaseText.isNullOrBlank()) {
+                            TrackCreditRow("Release Date", releaseText, surfaceColors.content, surfaceColors.subtitle)
+                        }
+                        if (credits.label.isNotBlank()) {
+                            TrackCreditRow("Label", credits.label, surfaceColors.content, surfaceColors.subtitle)
+                        }
+                        if (credits.copyright.isNotBlank()) {
+                            TrackCreditRow("Copyright", credits.copyright, surfaceColors.content, surfaceColors.subtitle)
+                        }
+                        if (credits.language.isNotBlank()) {
+                            TrackCreditRow("Language", credits.language, surfaceColors.content, surfaceColors.subtitle)
+                        }
+                        if (credits.asin.isNotBlank()) {
+                            TrackCreditRow("Catalog ASIN", credits.asin, surfaceColors.content, surfaceColors.subtitle)
+                        }
+                        TrackCreditRow("Source", credits.source, surfaceColors.content, surfaceColors.subtitle)
+                    }
+
+                    else -> {
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = state.error ?: "No catalog credits found for this track.",
+                                style = typo().bodyMedium,
+                                color = surfaceColors.subtitle,
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            TextButton(onClick = onRetry) {
+                                Text(text = "Retry", style = typo().labelSmall, color = seed)
+                            }
+                        }
+                    }
+                }
+                EndOfModalBottomSheet()
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackCreditRow(
+    label: String,
+    value: String,
+    contentColor: Color,
+    mutedColor: Color,
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(
+            text = label,
+            style = typo().bodySmall,
+            color = mutedColor,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            style = typo().labelSmall,
+            color = contentColor,
+        )
+    }
 }
 
 sealed class DevLogInType {

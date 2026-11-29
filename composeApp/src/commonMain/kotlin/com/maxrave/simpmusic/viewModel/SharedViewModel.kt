@@ -83,7 +83,10 @@ import com.maxrave.simpmusic.utils.decodePromos
 import com.maxrave.simpmusic.utils.shownPromoIds
 import com.maxrave.simpmusic.utils.withShownPromo
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import com.streamify.amazon.catalog.AmazonCatalogApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -157,6 +160,10 @@ class SharedViewModel(
     }
 
     private val appIdentity: AppIdentity by inject()
+    private val amazonCatalog: AmazonCatalogApi by inject()
+    private val artUpgradeResolver by lazy { AmazonArtUpgradeResolver(amazonCatalog) }
+    private val ytAtvSlyrPipeline by lazy { YtAtvSlyrLyricsPipeline(amazonCatalog) }
+    private var artUpgradeJob: Job? = null
 
     private val _autoInstallCountdownSeconds = MutableStateFlow<Int?>(null)
     val autoInstallCountdownSeconds: StateFlow<Int?> = _autoInstallCountdownSeconds.asStateFlow()
@@ -554,6 +561,7 @@ class SharedViewModel(
                     }
                     state.mediaItem.let { now ->
                         _canvas.value = null
+                        artUpgradeJob?.cancel()
                         getLikeStatus(now.mediaId)
                         getSongInfo(now.mediaId)
                         getFormat(now.mediaId)
@@ -562,6 +570,38 @@ class SharedViewModel(
                                 thumbnailURL = now.metadata.artworkUri,
                                 isVideo = now.isVideo(),
                             )
+                        }
+                        if (artUpgradeResolver.needsArtUpgrade(now.metadata.artworkUri, now.isVideo())) {
+                            val targetVideoId = now.mediaId
+                            val rawTitle = state.songEntity?.title ?: now.metadata.title ?: ""
+                            val rawArtist =
+                                state.songEntity?.artistName?.firstOrNull()
+                                    ?: now.metadata.artist
+                                    ?: ""
+                            val durationSec = state.songEntity?.durationSeconds ?: 0
+                            val artworkUri = now.metadata.artworkUri
+                            val isVideo = now.isVideo()
+                            artUpgradeJob =
+                                viewModelScope.launch {
+                                    val upgraded =
+                                        kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                            artUpgradeResolver.resolve(
+                                                videoId = targetVideoId,
+                                                title = rawTitle,
+                                                artist = rawArtist,
+                                                durationSeconds = durationSec,
+                                                currentArtworkUrl = artworkUri,
+                                                isVideo = isVideo,
+                                            )
+                                        }
+                                    if (upgraded != null &&
+                                        mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId == targetVideoId
+                                    ) {
+                                        _nowPlayingScreenData.update { current ->
+                                            current.copy(thumbnailURL = upgraded)
+                                        }
+                                    }
+                                }
                         }
                     }
                     state.songEntity?.let { song ->
@@ -1847,6 +1887,15 @@ class SharedViewModel(
             resetLyricsVoteState()
             val lyricsProvider = dataStoreManager.lyricsProvider.first()
             when (lyricsProvider) {
+                YtAtvSlyrLyricsPipeline.PROVIDER_KEY -> {
+                    getYtAtvSlyrLyrics(
+                        videoId,
+                        song,
+                        (artist ?: ""),
+                        duration,
+                    )
+                }
+
                 DataStoreManager.SIMPMUSIC -> {
                     getSimpMusicLyrics(
                         videoId,
@@ -1884,6 +1933,44 @@ class SharedViewModel(
         }
     }
 
+    private suspend fun getYtAtvSlyrLyrics(
+        videoId: String,
+        song: SongEntity,
+        artist: String?,
+        duration: Int,
+    ) {
+        val ytAtvLyrics =
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                ytAtvSlyrPipeline.fetchAndCompile(
+                    videoId = videoId,
+                    title = song.title,
+                    artist = artist ?: "",
+                    durationSeconds = duration.takeIf { it > 0 },
+                )
+            }
+        if (ytAtvLyrics != null &&
+            mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId == videoId
+        ) {
+            Logger.d(tag, "Get YTM ATV -> SLYR Lyrics Success for $videoId")
+            updateLyrics(
+                videoId,
+                duration,
+                ytAtvLyrics,
+                false,
+                LyricsProvider.YTM_ATV,
+            )
+            insertLyrics(ytAtvLyrics.toLyricsEntity(videoId))
+            getAITranslationLyrics(videoId, ytAtvLyrics)
+        } else {
+            getSimpMusicLyrics(
+                videoId,
+                song,
+                (artist ?: ""),
+                duration,
+            )
+        }
+    }
+
     private suspend fun getSimpMusicLyrics(
         videoId: String,
         song: SongEntity,
@@ -1909,18 +1996,42 @@ class SharedViewModel(
                     videoId,
                     data,
                 )
-            } else if (dataStoreManager.spotifyLyrics.first() == TRUE) {
-                getSpotifyLyrics(
-                    song.toTrack().copy(durationSeconds = duration),
-                    "${song.title} $artist",
-                    duration,
-                )
             } else {
-                getLrclibLyrics(
-                    song,
-                    (artist ?: ""),
-                    duration,
-                )
+                val ytAtvLyrics =
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        ytAtvSlyrPipeline.fetchAndCompile(
+                            videoId = videoId,
+                            title = song.title,
+                            artist = artist ?: "",
+                            durationSeconds = duration.takeIf { it > 0 },
+                        )
+                    }
+                if (ytAtvLyrics != null &&
+                    mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId == videoId
+                ) {
+                    Logger.d(tag, "Get YTM ATV -> SLYR Lyrics Success for $videoId")
+                    updateLyrics(
+                        videoId,
+                        duration,
+                        ytAtvLyrics,
+                        false,
+                        LyricsProvider.YTM_ATV,
+                    )
+                    insertLyrics(ytAtvLyrics.toLyricsEntity(videoId))
+                    getAITranslationLyrics(videoId, ytAtvLyrics)
+                } else if (dataStoreManager.spotifyLyrics.first() == TRUE) {
+                    getSpotifyLyrics(
+                        song.toTrack().copy(durationSeconds = duration),
+                        "${song.title} $artist",
+                        duration,
+                    )
+                } else {
+                    getLrclibLyrics(
+                        song,
+                        (artist ?: ""),
+                        duration,
+                    )
+                }
             }
         }
     }
@@ -2647,6 +2758,7 @@ sealed class UIEvent {
 enum class LyricsProvider {
     SIMPMUSIC,
     YOUTUBE,
+    YTM_ATV,
     SPOTIFY,
     LRCLIB,
     BETTER_LYRICS,
