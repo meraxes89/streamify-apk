@@ -887,9 +887,10 @@ private fun SoundCloudArtwork(
         // copy is fully transparent, so it leaves no seam (ArtistScreen's header does the same). It fades
         // with the cover, so a canvas or a video that takes over gets the scrim alone. Below Android 12
         // blur is a no-op and the copy matches the cover.
+        val allowLowerBlur = isSovereignBlurAllowed()
         val scrim = MaterialTheme.colorScheme.scrim
         val lowerBlur =
-            remember(lowerBlockHeight, scrim) {
+            remember(lowerBlockHeight, scrim, allowLowerBlur) {
                 Modifier
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
@@ -899,7 +900,7 @@ private fun SoundCloudArtwork(
                             brush = smoothScrimBrush(from = scrim.copy(alpha = 0f), to = scrim, startY = lineY - LOWER_FADE_BAND.toPx(), endY = lineY),
                             blendMode = BlendMode.DstIn,
                         )
-                    }.sovereignBlur(LOWER_BLUR)
+                    }.let { if (allowLowerBlur) it.blur(LOWER_BLUR) else it }
             }
         AsyncImage(
             model = request,
