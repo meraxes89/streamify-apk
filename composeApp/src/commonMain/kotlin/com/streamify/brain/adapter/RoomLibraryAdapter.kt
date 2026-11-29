@@ -18,10 +18,13 @@ import com.streamify.brain.api.SlotPool
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.spi.LibraryPort
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
+import kotlin.concurrent.Volatile
 import kotlin.time.ExperimentalTime
 
 /**
@@ -37,6 +40,20 @@ class RoomLibraryAdapter(
     private val streamRepository: StreamRepository,
 ) : LibraryPort {
     private val tz = TimeZone.currentSystemDefault()
+
+    // Copy-on-write audio-feature cache (videoId -> features, or MISSING_SENTINEL for a known
+    // miss) so repeat refreshes skip Room entirely for already-resolved keys. Plain @Volatile var
+    // swap — no synchronized/java.* — keeping wasmJs compilation valid.
+    @Volatile
+    private var featureCache: Map<TrackKey, AudioFeatures?> = emptyMap()
+
+    companion object {
+        private val MISSING_SENTINEL: AudioFeatures =
+            AudioFeatures(trackKey = TrackKey(""), bpm = -1)
+
+        private const val FEATURE_CACHE_MAX_ENTRIES = 512
+        private const val FEATURE_FETCH_PARALLELISM = 16
+    }
 
     override suspend fun favorites(): List<CandidateItem> = safeList {
         songRepository.getLikedSongs().firstOrNull().orEmpty().mapNotNull { song ->
@@ -143,23 +160,75 @@ class RoomLibraryAdapter(
     override suspend fun audioFeatures(trackIds: List<TrackKey>): Map<TrackKey, AudioFeatures> {
         if (trackIds.isEmpty()) return emptyMap()
         val capped = trackIds.distinct().take(120)
+
+        // Serve from the in-memory LRU first; only keys that missed go to Room. The cache spans
+        // refreshes, so Phase 0 and Phase 1 of one session (and later sessions) stop re-querying
+        // the same `new_format` rows entirely.
         val result = LinkedHashMap<TrackKey, AudioFeatures>(capped.size)
+        val misses = ArrayList<TrackKey>(capped.size)
+        val snapshot = featureCache
         for (key in capped) {
-            val fmt = runCatching { streamRepository.getNewFormat(key.value).firstOrNull() }
-                .onFailure { if (it is CancellationException) throw it }
-                .getOrNull() ?: continue
-            if (fmt.bpm != null || fmt.loudnessDb != null || !fmt.musicKey.isNullOrBlank()) {
-                result[key] = AudioFeatures(
-                    trackKey = key,
-                    bpm = fmt.bpm,
-                    musicKey = fmt.musicKey,
-                    keyScale = fmt.keyScale,
-                    loudnessDb = fmt.loudnessDb,
-                )
+            val cached = snapshot[key]
+            if (cached != null) {
+                if (cached !== MISSING_SENTINEL) result[key] = cached
+            } else {
+                misses.add(key)
             }
+        }
+
+        if (misses.isNotEmpty()) {
+            val fetched = fetchAudioFeatures(misses)
+            result.putAll(fetched)
+            // Bound the cache: once full, rebuild around the current working set instead of
+            // growing unboundedly (simple clock-style reset; misses are cheap to re-fetch).
+            val next = if (snapshot.size + misses.size > FEATURE_CACHE_MAX_ENTRIES) {
+                HashMap(FEATURE_CACHE_MAX_ENTRIES)
+            } else {
+                HashMap(snapshot)
+            }
+            for (key in misses) {
+                next[key] = fetched[key] ?: MISSING_SENTINEL
+            }
+            featureCache = next
         }
         return result
     }
+
+    /**
+     * Bounded-parallel Room reads replacing the old sequential per-key loop: up to
+     * [FEATURE_FETCH_PARALLELISM] `getNewFormat` queries in flight at once, so a 120-key Phase 0
+     * budget no longer serializes 120 round-trips behind one 1000ms deadline.
+     */
+    private suspend fun fetchAudioFeatures(keys: List<TrackKey>): Map<TrackKey, AudioFeatures> =
+        coroutineScope {
+            val out = HashMap<TrackKey, AudioFeatures>(keys.size)
+            keys.chunked(FEATURE_FETCH_PARALLELISM).forEach { chunk ->
+                chunk.map { key ->
+                    async {
+                        val fmt = runCatching { streamRepository.getNewFormat(key.value).firstOrNull() }
+                            .onFailure { if (it is CancellationException) throw it }
+                            .getOrNull()
+                        if (fmt != null && (fmt.bpm != null || fmt.loudnessDb != null || !fmt.musicKey.isNullOrBlank())) {
+                            AudioFeatures(
+                                trackKey = key,
+                                bpm = fmt.bpm,
+                                musicKey = fmt.musicKey,
+                                keyScale = fmt.keyScale,
+                                loudnessDb = fmt.loudnessDb,
+                            )
+                        } else {
+                            null
+                        }
+                    }
+                }.forEach { deferred ->
+                    runCatching { deferred.await() }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
+                        ?.let { out[it.trackKey] = it }
+                }
+            }
+            out
+        }
 
     private fun SongEntity.toCandidateOrNull(
         origin: OriginTag,

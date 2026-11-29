@@ -443,3 +443,28 @@ class DataStoreTasteStoreAdapter(
         }
     }
 }
+
+/**
+ * One-time migration: converts existing Room playback history, liked songs, and playlists (plus
+ * any legacy DataStore signal-log entries) into seed [Signal]s for the segmented store. Calves
+ * the day-1 bootstrap out of the old [DataStoreSignalLogAdapter] so its behavior — including
+ * "never synthesize an Anchor so onboarding still shows once" — carries over unchanged.
+ *
+ * Returns an empty list when there is nothing to seed, in which case the caller simply starts
+ * with an empty log.
+ */
+internal suspend fun migrateLegacyDataStoreBrainState(
+    dataStoreManager: DataStoreManager,
+    analyticsRepository: AnalyticsRepository,
+    songRepository: SongRepository,
+    localPlaylistRepository: LocalPlaylistRepository,
+): List<Signal> {
+    val legacy = DataStoreSignalLogAdapter(
+        dataStoreManager = dataStoreManager,
+        analyticsRepository = analyticsRepository,
+        songRepository = songRepository,
+        localPlaylistRepository = localPlaylistRepository,
+    )
+    val envelopes = legacy.readAfter(0L, limit = 5_000)
+    return envelopes.map { it.signal }
+}

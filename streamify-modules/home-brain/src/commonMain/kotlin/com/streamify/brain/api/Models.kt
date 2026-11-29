@@ -59,6 +59,7 @@ enum class OriginTag {
     GENRE_MIX,
     YTM_PERSONALIZED,
     CACHED_REMOTE,
+    NEW_RELEASE,
 }
 
 @Serializable
@@ -320,6 +321,13 @@ sealed interface HomeShelf {
         val browseId: String? = null,
         val params: String? = null,
         val items: List<YtmPassthroughItem>,
+    ) : HomeShelf
+
+    @Serializable
+    data class NewReleasesShelf(
+        override val id: String,
+        override val title: String,
+        val items: List<RankedTrackItem>,
     ) : HomeShelf
 }
 

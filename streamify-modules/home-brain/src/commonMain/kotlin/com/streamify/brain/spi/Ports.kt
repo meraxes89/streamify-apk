@@ -78,6 +78,27 @@ interface CatalogPort {
         limit: Int = 20,
     ): ProviderOutcome<ChartSummary>
 
+    /**
+     * Personalized "New releases" — albums fresh from YouTube Music. [artistFilter], when non-null,
+     * restricts results to releases whose primary artist matches (by ID or normalized name) one of
+     * the given known artists; null means unfiltered. Adapters are free to return
+     * [ProviderOutcome.Ok] with an empty list when nothing matches.
+     */
+    suspend fun fetchNewReleases(
+        artistFilter: Set<ArtistId>?,
+        artistNameFilter: Set<String>?,
+        limit: Int = 12,
+    ): ProviderOutcome<List<CandidateItem>> = ProviderOutcome.Ok(emptyList())
+
+    /**
+     * Real tracks behind a mood/genre browse page ([GenreMixItem.browseParams]). Adapters pick the
+     * playlists to hydrate; the caller decides which mixes to ask for and how many tracks it needs.
+     */
+    suspend fun fetchMixTracks(
+        mixes: List<GenreMixItem>,
+        perMix: Int = 10,
+    ): ProviderOutcome<List<CandidateItem>> = ProviderOutcome.Ok(emptyList())
+
     suspend fun fetchYtmHomeShelves(
         moodParams: String? = null,
     ): ProviderOutcome<List<YtmPassthroughSection>>
@@ -106,6 +127,27 @@ interface IdentityResolver {
     fun normalizeTitle(title: String): String
 
     fun normalizeArtist(artist: String): String
+
+    /**
+     * Canonical cross-ID artist identity: bridges an [ArtistId] (official `UC…` channel, auto
+     * generated Topic channel, …) with a normalized artist name so the same human artist matches
+     * regardless of which ID variant or bare name a provider happened to return. Pure and stable
+     * for a given pair — no persistence.
+     */
+    fun canonicalArtistKey(
+        artistId: ArtistId?,
+        artistName: String?,
+    ): String
+
+    /**
+     * All canonical artist keys a candidate track's identity maps to — its artist IDs plus the
+     * normalized primary artist name, deduplicated. Empty when the track carries no artist
+     * information at all.
+     */
+    fun canonicalArtistKeys(
+        artistIds: List<ArtistId>,
+        artistNames: List<String>,
+    ): Set<String>
 
     fun deduplicateTracks(candidates: List<CandidateItem>): List<MergedCandidate>
 }

@@ -313,6 +313,29 @@ internal class CandidateHarvester(
             }
         }
 
+        // Logged-out funnel widening: personalized new releases filtered to known/related/anchor
+        // artists, so the pool gains fresh tracks even without a signed-in YTM session.
+        val knownArtistIds = buildSet {
+            addAll(anchorIds)
+            addAll(taste.artistScores.keys)
+            addAll(localPool.followedArtists.map { it.artistId })
+            localPool.artists.forEach { add(it.artistId) }
+        }
+        val knownArtistNames = buildSet {
+            addAll(taste.anchorArtists.map { it.name })
+            addAll(localPool.followedArtists.map { it.name })
+            localPool.artists.forEach { add(it.name) }
+        }
+        val newReleaseDef = async {
+            runWithTimeout("catalog.newReleases", config.timeouts.newReleaseMs) {
+                catalog.fetchNewReleases(
+                    artistFilter = knownArtistIds.takeIf { it.isNotEmpty() },
+                    artistNameFilter = knownArtistNames.takeIf { it.isNotEmpty() },
+                    limit = 12,
+                )
+            }
+        }
+
         val ytmDef = if (isYouTubeLoggedIn) {
             async {
                 runWithTimeout("catalog.ytmHomeShelves", config.timeouts.ytmHomeMs) {
@@ -424,6 +447,42 @@ internal class CandidateHarvester(
             }
         }
 
+        // New releases from known/related/anchor artists feed the dedicated New Releases shelf and
+        // the Quick Picks FRESHNESS pool. Empty when the provider has none matching the filter.
+        val newReleaseTracks = newReleaseDef.await().unwrap(degraded).orEmpty()
+        for (item in newReleaseTracks) {
+            remoteCandidates.add(
+                item.copy(
+                    sourcePool = SlotPool.FRESHNESS,
+                    originTag = OriginTag.NEW_RELEASE,
+                    originLabel = item.originLabel,
+                ),
+            )
+        }
+
+        // Real tracks from mood/genre browse pages matching the user's top/anchor genres or the
+        // active mood chip: hydrate the 2 most relevant mixes only, bounded per mix.
+        val mixesForTracks = (mixes ?: emptyList())
+            .filter { !it.browseParams.isNullOrBlank() }
+            .take(2)
+        val mixTracks = if (mixesForTracks.isNotEmpty()) {
+            val res = runWithTimeout("catalog.mixTracks", config.timeouts.mixTracksMs) {
+                catalog.fetchMixTracks(mixesForTracks, perMix = 10)
+            }
+            res.unwrap(degraded).orEmpty()
+        } else {
+            emptyList()
+        }
+        for (item in mixTracks) {
+            remoteCandidates.add(
+                item.copy(
+                    sourcePool = SlotPool.DISCOVERY,
+                    originTag = OriginTag.GENRE_MIX,
+                    originLabel = item.originLabel,
+                ),
+            )
+        }
+
         val ytmSections = ytmDef?.await()?.unwrap(degraded).orEmpty()
         if (ytmSections.isNotEmpty()) {
             var ytmRank = 0
@@ -480,7 +539,9 @@ internal class CandidateHarvester(
         val hasFreshRemote = enrichedRemote.isNotEmpty() ||
             remoteArtists.isNotEmpty() ||
             !remoteMixes.isNullOrEmpty() ||
-            remoteChart != null
+            remoteChart != null ||
+            newReleaseTracks.isNotEmpty() ||
+            mixTracks.isNotEmpty()
         if (hasFreshRemote) {
             runCatching {
                 val now = clock.nowEpochMs()

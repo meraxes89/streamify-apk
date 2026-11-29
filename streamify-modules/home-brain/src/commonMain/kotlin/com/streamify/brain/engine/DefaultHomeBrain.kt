@@ -19,6 +19,7 @@ import com.streamify.brain.composer.ShelfComposer
 import com.streamify.brain.composer.ViewportLockMerger
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
+import com.streamify.brain.ranking.ArtistIdentityIndex
 import com.streamify.brain.ranking.ScoringContext
 import com.streamify.brain.ranking.ScoringKernel
 import com.streamify.brain.spi.BrainClock
@@ -394,7 +395,15 @@ class DefaultHomeBrain(
                 exposureStore.append(
                     ExposureRecord(
                         trackKey = TrackKey(""),
-                        artistIds = listOf(event.artistId),
+                        // Carry the vetoed artist's normalized name as a pseudo id ("nm:<norm>")
+                        // alongside the real channel id, so "Hide Artist" issued on an official
+                        // channel also suppresses Topic-channel and bare-name items of the same
+                        // human artist. See DefaultIdentityResolver.NAME_KEY_PREFIX.
+                        artistIds = buildList {
+                            add(event.artistId)
+                            val norm = DefaultIdentityResolver().normalizeArtist(event.artistName.orEmpty())
+                            if (norm.isNotEmpty()) add(ArtistId(DefaultIdentityResolver.NAME_KEY_PREFIX + norm))
+                        },
                         shelfId = "veto",
                         atEpochMs = now,
                         kind = ExposureKind.DISMISSED,
@@ -453,6 +462,25 @@ class DefaultHomeBrain(
 
         val dayBucket = now / MS_PER_DAY
         val dailySeed = dayBucket * 6364136223846793005L + seedSalt
+        val artistIdentity = ArtistIdentityIndex(
+            resolver = identityResolver,
+            taste = taste,
+            knownPairs = buildList {
+                for (c in pool.candidates) {
+                    val nameCount = c.artistNames.size
+                    val idCount = c.artistIds.size
+                    val n = maxOf(nameCount, idCount)
+                    for (i in 0 until n) {
+                        val id = c.artistIds.getOrNull(i) ?: continue
+                        val name = c.artistNames.getOrNull(i) ?: continue
+                        if (id.value.isNotBlank() && name.isNotBlank()) add(id to name)
+                    }
+                }
+                for (a in pool.artists) {
+                    if (a.artistId.value.isNotBlank() && a.name.isNotBlank()) add(a.artistId to a.name)
+                }
+            },
+        )
         val scoringCtx = ScoringContext(
             taste = taste,
             tasteCore = defaultTasteCore,
@@ -465,6 +493,7 @@ class DefaultHomeBrain(
             dailySeed = dailySeed,
             moodLabel = activeMoodLabel,
             moodParams = activeMoodParams,
+            artistIdentity = artistIdentity,
         )
         val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks)
 
@@ -481,6 +510,7 @@ class DefaultHomeBrain(
             regionCode = region,
             isYouTubeLoggedIn = isLoggedIn,
             config = config,
+            identityResolver = identityResolver,
         )
 
         return HomeFeedSnapshot(

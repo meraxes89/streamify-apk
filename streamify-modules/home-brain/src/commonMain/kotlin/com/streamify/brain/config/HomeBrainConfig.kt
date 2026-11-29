@@ -80,6 +80,17 @@ data class RankingWeights(
     val ytmLoggedOutFallbackBoost: Double = 0.20,
     val crossPoolResonance: Double = 0.45,
     val dailySeededJitter: Double = 0.08,
+    /**
+     * Lift for unplayed tracks from high-affinity artists. Counterbalances the familiar-bonus
+     * stack so fresh album cuts from favorite artists rotate into Quick Picks naturally.
+     */
+    val freshArtistDiscovery: Double = 0.85,
+    /**
+     * Soft cap on the summed FAMILIAR evidence bonuses (analyticsTop + favoriteBoost +
+     * playlistBoost) after which their stack saturates sub-linearly instead of dwarfing fresh
+     * candidates. 0 disables saturation.
+     */
+    val familiarStackCap: Double = 1.6,
 )
 
 @Serializable
@@ -111,6 +122,8 @@ data class ProviderTimeouts(
     val genreMixesMs: Long = 2_500L,
     val regionalChartsMs: Long = 3_000L,
     val ytmHomeMs: Long = 3_500L,
+    val newReleaseMs: Long = 2_500L,
+    val mixTracksMs: Long = 2_500L,
 )
 
 @Serializable
@@ -157,6 +170,15 @@ data class HomeBrainConfig(
         targetCount = 14,
         maxPerArtist = 1,
         mmrLambda = 0.78,
+    ),
+    val newReleasesShelf: ShelfSpec = ShelfSpec(
+        id = "new_releases_for_you",
+        title = "New releases for you",
+        targetCount = 12,
+        maxPerArtist = 1,
+        maxConsecutiveSameGenre = 2,
+        mmrLambda = 0.75,
+        allowedOrigins = setOf(OriginTag.NEW_RELEASE),
     ),
     val mixGridShelf: ShelfSpec = ShelfSpec(
         id = "genre_mixes",

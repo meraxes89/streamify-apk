@@ -1,0 +1,374 @@
+package com.streamify.brain.adapter
+
+import com.streamify.brain.api.Signal
+import com.streamify.brain.api.SignalEnvelope
+import com.streamify.brain.spi.CachedCandidatePool
+import com.streamify.brain.spi.CandidateCachePort
+import com.streamify.brain.spi.ExposureKind
+import com.streamify.brain.spi.ExposureRecord
+import com.streamify.brain.spi.ExposureStorePort
+import com.streamify.brain.spi.SignalLogPort
+import com.streamify.brain.spi.StoredTasteModel
+import com.streamify.brain.spi.TasteStorePort
+import com.streamify.brain.api.SubjectRef
+import com.streamify.brain.api.TrackKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/**
+ * Minimal append + snapshot persistence the HomeBrain adapters need, implemented per platform
+ * (segmented append log + compacted snapshot files on Android/JVM/iOS; localStorage on wasmJs).
+ * Writes are whole-string; the platform side decides how to make them cheap.
+ *
+ * Public (not internal) because the Android actual's `install(Context)` hook is called from the
+ * `:androidApp` module at process start, before Koin resolves any brain adapter.
+ */
+interface BrainSegmentWriter {
+    /** Appends one JSON line to `log` and returns the new line count. */
+    suspend fun appendLine(segment: String, line: String): Long
+
+    /** Rewrites a segment's compacted snapshot (whole value). */
+    suspend fun writeSnapshot(segment: String, json: String)
+
+    /** Reads a segment's compacted snapshot, or null when none exists. */
+    suspend fun readSnapshot(segment: String): String?
+
+    /** Reads the append log lines of a segment in order. */
+    suspend fun readLines(segment: String): List<String>
+
+    /** Clears both log and snapshot of a segment. */
+    suspend fun clearSegment(segment: String)
+
+    /** Truncates the append log once its lines are folded into the snapshot. */
+    suspend fun truncateLog(segment: String)
+}
+
+internal object BrainSegments {
+    const val SIGNALS = "signals"
+    const val EXPOSURES = "exposures"
+    const val TASTE = "taste"
+    const val CANDIDATES = "candidates"
+}
+
+/**
+ * Platform constructor for the segmented writer: real directory-backed files on JVM/Android,
+ * app-sandbox files on iOS, and localStorage-backed on wasmJs. Each target supplies its own
+ * storage root; the interface semantics stay identical.
+ */
+expect fun createPlatformBrainSegmentWriter(): BrainSegmentWriter
+
+/**
+ * [SignalLogPort] over segmented storage: an append log of single [Signal]s plus a compacted
+ * snapshot of the trimmed [PersistedSignalLogState]. An append writes exactly one new log line —
+ * never a re-serialization of the full 2,000-entry log — and the snapshot recompacts only when
+ * trimming actually evicts entries (at most once per [SNAPSHOT_EVERY] appends).
+ */
+class SegmentedSignalLogAdapter(
+    private val writer: BrainSegmentWriter,
+    private val onBootstrapRequired: suspend () -> List<Signal>,
+) : SignalLogPort {
+    private val mutex = Mutex()
+    private val tailFlow = MutableSharedFlow<SignalEnvelope>(extraBufferCapacity = 64)
+
+    @Serializable
+    internal data class PersistedSignalLogState(
+        val nextCursor: Long = 1L,
+        val entries: List<SignalEnvelope> = emptyList(),
+        val bootstrapped: Boolean = false,
+    )
+
+    private var loaded: PersistedSignalLogState? = null
+    private var appendsSinceSnapshot = 0
+
+    override suspend fun append(signal: Signal): Long = mutex.withLock {
+        val current = ensureLoadedLocked()
+        val cursor = current.nextCursor
+        val envelope = SignalEnvelope(cursor = cursor, signal = signal)
+        writer.appendLine(BrainSegments.SIGNALS, homeBrainJson.encodeToString(envelope))
+        val trimmed = trimRetainingPinned(current.entries + envelope, MAX_LOG_ENTRIES)
+        val updated = current.copy(nextCursor = cursor + 1L, entries = trimmed)
+        appendsSinceSnapshot++
+        // Recompact at most once per SNAPSHOT_EVERY appends (or when trimming evicted entries),
+        // never on every append — that is the whole point of the segmented log.
+        if (appendsSinceSnapshot >= SNAPSHOT_EVERY || trimmed.size < (current.entries.size + 1)) {
+            writer.writeSnapshot(BrainSegments.SIGNALS, homeBrainJson.encodeToString(updated))
+            writer.truncateLog(BrainSegments.SIGNALS)
+            appendsSinceSnapshot = 0
+        }
+        loaded = updated
+        tailFlow.tryEmit(envelope)
+        cursor
+    }
+
+    override suspend fun readAfter(cursor: Long, limit: Int): List<SignalEnvelope> = mutex.withLock {
+        val current = ensureLoadedLocked()
+        current.entries
+            .asSequence()
+            .filter { it.cursor > cursor }
+            .take(limit)
+            .toList()
+    }
+
+    override suspend fun latestCursor(): Long = mutex.withLock {
+        val current = ensureLoadedLocked()
+        (current.nextCursor - 1L).coerceAtLeast(0L)
+    }
+
+    override fun tail(): Flow<SignalEnvelope> = tailFlow.asSharedFlow()
+
+    override suspend fun clear() {
+        mutex.withLock {
+            loaded = PersistedSignalLogState()
+            writer.clearSegment(BrainSegments.SIGNALS)
+        }
+    }
+
+    private suspend fun ensureLoadedLocked(): PersistedSignalLogState {
+        loaded?.let { return it }
+
+        val snapshotRaw = writer.readSnapshot(BrainSegments.SIGNALS)
+        val snapshot = if (!snapshotRaw.isNullOrBlank()) {
+            runCatching { homeBrainJson.decodeFromString<PersistedSignalLogState>(snapshotRaw) }.getOrNull()
+        } else {
+            null
+        }
+
+        val logEnvelopes = writer.readLines(BrainSegments.SIGNALS).mapNotNull { line ->
+            runCatching { homeBrainJson.decodeFromString<SignalEnvelope>(line) }.getOrNull()
+        }
+
+        val base = snapshot ?: PersistedSignalLogState()
+        val merged = LinkedHashMap<Long, SignalEnvelope>(base.entries.size + logEnvelopes.size)
+        for (env in base.entries) merged[env.cursor] = env
+        for (env in logEnvelopes) merged[env.cursor] = env
+        val entries = merged.values.sortedBy { it.cursor }
+
+        if (base.bootstrapped || entries.isNotEmpty()) {
+            val state = PersistedSignalLogState(
+                nextCursor = (entries.lastOrNull()?.cursor ?: (base.nextCursor - 1L)) + 1L,
+                entries = entries,
+                bootstrapped = true,
+            )
+            loaded = state
+            return state
+        }
+
+        // Day-1 bootstrap: convert existing history into seed signals once.
+        val seeds = runCatching { onBootstrapRequired() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
+        var cursor = 1L
+        val seeded = ArrayList<SignalEnvelope>(seeds.size)
+        for (sig in seeds.sortedBy { it.atEpochMs }) {
+            seeded.add(SignalEnvelope(cursor = cursor++, signal = sig))
+        }
+        val state = PersistedSignalLogState(
+            nextCursor = cursor,
+            entries = trimRetainingPinned(seeded, MAX_LOG_ENTRIES),
+            bootstrapped = true,
+        )
+        writer.writeSnapshot(BrainSegments.SIGNALS, homeBrainJson.encodeToString(state))
+        writer.truncateLog(BrainSegments.SIGNALS)
+        loaded = state
+        return state
+    }
+
+    /**
+     * Retains the latest [Signal.Anchor] and latest [Signal.Vetoed] per subject when trimming the
+     * rolling log so calibration selections and blocked items are never evicted by tail history.
+     */
+    private fun trimRetainingPinned(
+        entries: List<SignalEnvelope>,
+        maxEntries: Int,
+    ): List<SignalEnvelope> {
+        if (entries.size <= maxEntries) return entries
+
+        val latestAnchorCursor = entries.lastOrNull { it.signal is Signal.Anchor }?.cursor
+        val latestVetoBySubject = HashMap<SubjectRef, Long>()
+        for (env in entries) {
+            val sig = env.signal
+            if (sig is Signal.Vetoed) {
+                latestVetoBySubject[sig.subject] = env.cursor
+            }
+        }
+
+        val pinned = ArrayList<SignalEnvelope>()
+        val unpinned = ArrayList<SignalEnvelope>()
+        for (env in entries) {
+            val isPinnedAnchor = env.signal is Signal.Anchor && env.cursor == latestAnchorCursor
+            val sig = env.signal
+            val isPinnedVeto = sig is Signal.Vetoed && latestVetoBySubject[sig.subject] == env.cursor
+            if (isPinnedAnchor || isPinnedVeto) {
+                pinned.add(env)
+            } else {
+                unpinned.add(env)
+            }
+        }
+
+        if (pinned.size >= maxEntries) {
+            return pinned.takeLast(maxEntries)
+        }
+        val remainingBudget = maxEntries - pinned.size
+        val kept = pinned + unpinned.takeLast(remainingBudget)
+        return kept.sortedBy { it.cursor }
+    }
+
+    internal companion object {
+        const val MAX_LOG_ENTRIES = 2_000
+        const val SNAPSHOT_EVERY = 200
+    }
+}
+
+/**
+ * [ExposureStorePort] with in-memory write-behind buffering: [append] only touches memory and
+ * never blocks; the buffered records flush to the segment log as one batch after
+ * [flushDelayMs] of quiet (scheduled on [flushScope]), when the buffer reaches
+ * [MAX_BUFFER_BEFORE_FLUSH], or immediately when [flush] is called from a lifecycle stop.
+ * [readRecent] folds the buffer with the persisted records so fresh impressions are visible to
+ * the very next refresh.
+ */
+class BufferedExposureStoreAdapter(
+    private val writer: BrainSegmentWriter,
+    private val flushScope: CoroutineScope,
+    private val flushDelayMs: Long = FLUSH_DEBOUNCE_MS,
+) : ExposureStorePort {
+    private val mutex = Mutex()
+    private val buffer = ArrayList<ExposureRecord>()
+    private var persisted: List<ExposureRecord>? = null
+
+    override suspend fun readRecent(sinceEpochMs: Long): List<ExposureRecord> = mutex.withLock {
+        ensureLoadedLocked().filter { it.atEpochMs >= sinceEpochMs } + buffer.filter { it.atEpochMs >= sinceEpochMs }
+    }
+
+    override suspend fun append(record: ExposureRecord) {
+        val flushNow = mutex.withLock {
+            buffer.add(record)
+            buffer.size >= MAX_BUFFER_BEFORE_FLUSH
+        }
+        if (flushNow) {
+            flush()
+        } else {
+            // Debounced write-behind: one flush job per quiet window, never blocking the caller.
+            flushScope.launch {
+                delay(flushDelayMs)
+                flush()
+            }
+        }
+    }
+
+    /** Flushes the buffer now — call from a lifecycle stop or before process teardown. */
+    suspend fun flush() {
+        mutex.withLock { flushLocked() }
+    }
+
+    private suspend fun flushLocked() {
+        if (buffer.isEmpty()) return
+        val batch = buffer.toList()
+        buffer.clear()
+        val base = ensureLoadedLocked()
+        val combined = (base + batch).takeLast(MAX_EXPOSURES)
+        for (rec in batch) {
+            writer.appendLine(BrainSegments.EXPOSURES, homeBrainJson.encodeToString(rec))
+        }
+        persisted = combined
+        writer.writeSnapshot(BrainSegments.EXPOSURES, homeBrainJson.encodeToString(combined))
+        writer.truncateLog(BrainSegments.EXPOSURES)
+    }
+
+    override suspend fun pruneBefore(cutoffEpochMs: Long) {
+        mutex.withLock {
+            val base = ensureLoadedLocked()
+            val prunedBase = base.filter { it.atEpochMs >= cutoffEpochMs }
+            val prunedBuffer = buffer.filter { it.atEpochMs >= cutoffEpochMs }
+            if (prunedBase.size != base.size || prunedBuffer.size != buffer.size) {
+                persisted = prunedBase
+                buffer.clear()
+                buffer.addAll(prunedBuffer)
+                writer.writeSnapshot(BrainSegments.EXPOSURES, homeBrainJson.encodeToString(prunedBase))
+                writer.truncateLog(BrainSegments.EXPOSURES)
+            }
+        }
+    }
+
+    private suspend fun ensureLoadedLocked(): List<ExposureRecord> {
+        persisted?.let { return it }
+        val snapshotRaw = writer.readSnapshot(BrainSegments.EXPOSURES)
+        val snapshot = if (!snapshotRaw.isNullOrBlank()) {
+            runCatching {
+                homeBrainJson.decodeFromString<List<ExposureRecord>>(snapshotRaw)
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val logRecords = writer.readLines(BrainSegments.EXPOSURES).mapNotNull { line ->
+            runCatching { homeBrainJson.decodeFromString<ExposureRecord>(line) }.getOrNull()
+        }
+        val merged = (snapshot + logRecords)
+            .distinctBy { it.atEpochMs to it.trackKey to it.shelfId to it.slotIndex to it.kind }
+            .sortedBy { it.atEpochMs }
+            .takeLast(MAX_EXPOSURES)
+        persisted = merged
+        return merged
+    }
+
+    internal companion object {
+        const val MAX_EXPOSURES = 1_500
+        const val MAX_BUFFER_BEFORE_FLUSH = 64
+        const val FLUSH_DEBOUNCE_MS = 2_000L
+    }
+}
+
+/** [TasteStorePort] over segmented storage — whole-model snapshot per write (model is one unit). */
+class SegmentedTasteStoreAdapter(
+    private val writer: BrainSegmentWriter,
+) : TasteStorePort {
+    private val mutex = Mutex()
+
+    override suspend fun read(): StoredTasteModel? = mutex.withLock {
+        val raw = writer.readSnapshot(BrainSegments.TASTE)
+        if (raw.isNullOrBlank()) null else runCatching { homeBrainJson.decodeFromString<StoredTasteModel>(raw) }.getOrNull()
+    }
+
+    override suspend fun write(stored: StoredTasteModel) {
+        mutex.withLock {
+            writer.writeSnapshot(BrainSegments.TASTE, homeBrainJson.encodeToString(stored))
+        }
+    }
+
+    override suspend fun clear() {
+        mutex.withLock {
+            writer.clearSegment(BrainSegments.TASTE)
+        }
+    }
+}
+
+/** [CandidateCachePort] over segmented storage — whole-pool snapshot per write. */
+class SegmentedCandidateCacheAdapter(
+    private val writer: BrainSegmentWriter,
+) : CandidateCachePort {
+    private val mutex = Mutex()
+
+    override suspend fun read(maxAgeMs: Long, nowEpochMs: Long): CachedCandidatePool? = mutex.withLock {
+        val raw = writer.readSnapshot(BrainSegments.CANDIDATES)
+        if (raw.isNullOrBlank()) return@withLock null
+        val decoded = runCatching { homeBrainJson.decodeFromString<CachedCandidatePool>(raw) }.getOrNull()
+            ?: return@withLock null
+        if (nowEpochMs - decoded.cachedAtEpochMs <= maxAgeMs) decoded else null
+    }
+
+    override suspend fun write(pool: CachedCandidatePool) {
+        mutex.withLock {
+            writer.writeSnapshot(BrainSegments.CANDIDATES, homeBrainJson.encodeToString(pool))
+        }
+    }
+}

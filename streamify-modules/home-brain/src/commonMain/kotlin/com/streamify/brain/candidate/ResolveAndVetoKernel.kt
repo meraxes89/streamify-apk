@@ -24,12 +24,14 @@ internal class ResolveAndVetoKernel(
     ): List<MergedCandidate> {
         val dismissedTracks = activeDismissedTracks(recentExposures, nowEpochMs, fatiguePolicy)
         val dismissedArtists = activeDismissedArtists(recentExposures, nowEpochMs, fatiguePolicy)
+        val vetoedArtistKeys = buildVetoedArtistKeys(taste, dismissedArtists)
 
         val merged = identityResolver.deduplicateTracks(pool.candidates)
         return merged.mapNotNull { item ->
             val track = item.primary
             val isVetoedTrack = track.trackKey in taste.vetoedTracks || track.trackKey in dismissedTracks
-            val isVetoedArtist = track.artistIds.any { it in taste.vetoedArtists || it in dismissedArtists }
+            val isVetoedArtist = track.artistIds.any { it in taste.vetoedArtists || it in dismissedArtists } ||
+                track.artistKeysIntersect(vetoedArtistKeys)
             val isLiveBroadcast = track.isLive || track.audioFeatures?.isLive == true
             if (isVetoedTrack || isVetoedArtist || isLiveBroadcast) {
                 return@mapNotNull null
@@ -55,9 +57,15 @@ internal class ResolveAndVetoKernel(
         fatiguePolicy: FatiguePolicy,
     ): List<ArtistNode> {
         val dismissedArtists = activeDismissedArtists(recentExposures, nowEpochMs, fatiguePolicy)
+        val vetoedKeys = buildVetoedArtistKeys(taste, dismissedArtists)
         return artists
             .distinctBy { it.artistId }
-            .filter { it.artistId !in taste.vetoedArtists && it.artistId !in dismissedArtists }
+            .filter { node ->
+                node.artistId !in taste.vetoedArtists &&
+                    node.artistId !in dismissedArtists &&
+                    identityResolver.canonicalArtistKeys(listOf(node.artistId), listOf(node.name))
+                        .none { it in vetoedKeys }
+            }
     }
 
     fun filterYtmSections(
@@ -70,11 +78,14 @@ internal class ResolveAndVetoKernel(
         if (sections.isEmpty()) return emptyList()
         val dismissedTracks = activeDismissedTracks(recentExposures, nowEpochMs, fatiguePolicy)
         val dismissedArtists = activeDismissedArtists(recentExposures, nowEpochMs, fatiguePolicy)
+        val vetoedArtistKeys = buildVetoedArtistKeys(taste, dismissedArtists)
         val seenKeys = HashSet<TrackKey>()
 
         return sections.mapNotNull { section ->
             val filteredItems = section.items.filter { item ->
-                val vetoedArtist = item.artistIds.any { it in taste.vetoedArtists || it in dismissedArtists }
+                val vetoedArtist = item.artistIds.any { it in taste.vetoedArtists || it in dismissedArtists } ||
+                    identityResolver.canonicalArtistKeys(item.artistIds, item.artistNames)
+                        .any { it in vetoedArtistKeys }
                 if (vetoedArtist) return@filter false
                 if (item.itemType == YtmPassthroughItem.Kind.TRACK) {
                     val key = identityResolver.canonicalTrackKey(
@@ -89,6 +100,33 @@ internal class ResolveAndVetoKernel(
             }
             if (filteredItems.isEmpty()) null else section.copy(items = filteredItems)
         }
+    }
+
+    /**
+     * Canonical keys of every vetoed / dismissed artist, so "Hide Artist" issued on an official
+     * `UC…` channel also suppresses the auto-generated Topic channel and bare-name items of the
+     * same human artist. Dismissed exposure records carry the vetoed artist's normalized name as
+     * an `nm:` pseudo-id (see [DefaultHomeBrain]'s ArtistVetoed handling), which maps onto the
+     * name-derived keys of incoming candidates.
+     */
+    private fun buildVetoedArtistKeys(
+        taste: TasteSnapshot,
+        dismissedArtists: Set<ArtistId>,
+    ): Set<String> {
+        if (taste.vetoedArtists.isEmpty() && dismissedArtists.isEmpty()) return emptySet()
+        val keys = HashSet<String>(taste.vetoedArtists.size + dismissedArtists.size)
+        for (id in taste.vetoedArtists) {
+            keys.addAll(identityResolver.canonicalArtistKeys(listOf(id), emptyList()))
+        }
+        for (id in dismissedArtists) {
+            keys.addAll(identityResolver.canonicalArtistKeys(listOf(id), emptyList()))
+        }
+        return keys
+    }
+
+    private fun com.streamify.brain.api.CandidateItem.artistKeysIntersect(vetoedKeys: Set<String>): Boolean {
+        if (vetoedKeys.isEmpty() || (artistIds.isEmpty() && artistNames.isEmpty())) return false
+        return identityResolver.canonicalArtistKeys(artistIds, artistNames).any { it in vetoedKeys }
     }
 
     private fun activeDismissedTracks(

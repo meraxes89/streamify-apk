@@ -116,6 +116,10 @@ internal class FakeCatalogPort : CatalogPort {
         { region, _ -> ProviderOutcome.Ok(ChartSummary(regionCode = region)) }
     var ytmShelvesProvider: suspend (String?) -> ProviderOutcome<List<YtmPassthroughSection>> =
         { _ -> ProviderOutcome.Ok(emptyList()) }
+    var newReleasesProvider: suspend (Set<ArtistId>?, Set<String>?, Int) -> ProviderOutcome<List<CandidateItem>> =
+        { _, _, _ -> ProviderOutcome.Ok(emptyList()) }
+    var mixTracksProvider: suspend (List<GenreMixItem>, Int) -> ProviderOutcome<List<CandidateItem>> =
+        { _, _ -> ProviderOutcome.Ok(emptyList()) }
     var searchArtistsList: List<ArtistNode> = emptyList()
     var searchGenresList: List<GenreMixItem> = emptyList()
 
@@ -149,6 +153,17 @@ internal class FakeCatalogPort : CatalogPort {
         regionCode: String,
         limit: Int,
     ): ProviderOutcome<ChartSummary> = regionalChartsProvider(regionCode, limit)
+
+    override suspend fun fetchNewReleases(
+        artistFilter: Set<ArtistId>?,
+        artistNameFilter: Set<String>?,
+        limit: Int,
+    ): ProviderOutcome<List<CandidateItem>> = newReleasesProvider(artistFilter, artistNameFilter, limit)
+
+    override suspend fun fetchMixTracks(
+        mixes: List<GenreMixItem>,
+        perMix: Int,
+    ): ProviderOutcome<List<CandidateItem>> = mixTracksProvider(mixes, perMix)
 
     override suspend fun fetchYtmHomeShelves(
         moodParams: String?,

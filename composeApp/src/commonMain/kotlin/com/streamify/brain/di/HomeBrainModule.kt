@@ -1,14 +1,26 @@
 package com.streamify.brain.di
 
+import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.repository.AnalyticsRepository
+import com.maxrave.domain.repository.ArtistRepository
+import com.maxrave.domain.repository.HomeRepository
+import com.maxrave.domain.repository.LocalPlaylistRepository
+import com.maxrave.domain.repository.PlaylistRepository
+import com.maxrave.domain.repository.SearchRepository
+import com.maxrave.domain.repository.SongRepository
+import com.maxrave.domain.repository.StreamRepository
+import com.maxrave.domain.repository.AlbumRepository
+import com.streamify.brain.adapter.BufferedExposureStoreAdapter
 import com.streamify.brain.adapter.DataStoreBrainConfigSource
-import com.streamify.brain.adapter.DataStoreCandidateCacheAdapter
-import com.streamify.brain.adapter.DataStoreExposureAdapter
-import com.streamify.brain.adapter.DataStoreSignalLogAdapter
-import com.streamify.brain.adapter.DataStoreTasteStoreAdapter
 import com.streamify.brain.adapter.HybridCatalogAdapter
 import com.streamify.brain.adapter.PlatformBrainClock
 import com.streamify.brain.adapter.PlaybackBrainObserver
 import com.streamify.brain.adapter.RoomLibraryAdapter
+import com.streamify.brain.adapter.SegmentedCandidateCacheAdapter
+import com.streamify.brain.adapter.SegmentedSignalLogAdapter
+import com.streamify.brain.adapter.SegmentedTasteStoreAdapter
+import com.streamify.brain.adapter.createPlatformBrainSegmentWriter
+import com.streamify.brain.adapter.migrateLegacyDataStoreBrainState
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.TasteCore
 import com.streamify.brain.candidate.DefaultIdentityResolver
@@ -35,14 +47,23 @@ val homeBrainModule =
         single<BrainClock> {
             PlatformBrainClock(dataStoreManager = get())
         }
-        single {
-            DataStoreSignalLogAdapter(
-                dataStoreManager = get(),
-                analyticsRepository = get(),
-                songRepository = get(),
-                localPlaylistRepository = get(),
+        single<SignalLogPort> {
+            val dataStoreManager = get<DataStoreManager>()
+            val analyticsRepository = get<AnalyticsRepository>()
+            val songRepository = get<SongRepository>()
+            val localPlaylistRepository = get<LocalPlaylistRepository>()
+            SegmentedSignalLogAdapter(
+                writer = createPlatformBrainSegmentWriter(),
+                onBootstrapRequired = {
+                    migrateLegacyDataStoreBrainState(
+                        dataStoreManager = dataStoreManager,
+                        analyticsRepository = analyticsRepository,
+                        songRepository = songRepository,
+                        localPlaylistRepository = localPlaylistRepository,
+                    )
+                },
             )
-        } bind SignalLogPort::class
+        }
         single<LibraryPort> {
             RoomLibraryAdapter(
                 songRepository = get(),
@@ -60,16 +81,20 @@ val homeBrainModule =
                 homeRepository = get(),
                 searchRepository = get(),
                 playlistRepository = get(),
+                albumRepository = get(),
             )
         }
         single<ExposureStorePort> {
-            DataStoreExposureAdapter(dataStoreManager = get())
+            BufferedExposureStoreAdapter(
+                writer = createPlatformBrainSegmentWriter(),
+                flushScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            )
         }
         single<CandidateCachePort> {
-            DataStoreCandidateCacheAdapter(dataStoreManager = get())
+            SegmentedCandidateCacheAdapter(createPlatformBrainSegmentWriter())
         }
         single<TasteStorePort> {
-            DataStoreTasteStoreAdapter(dataStoreManager = get())
+            SegmentedTasteStoreAdapter(createPlatformBrainSegmentWriter())
         }
         single<IdentityResolver> {
             DefaultIdentityResolver()
