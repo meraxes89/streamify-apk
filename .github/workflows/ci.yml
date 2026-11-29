@@ -25,7 +25,7 @@ name: Unified CI Pipeline
 
 on:
   pull_request:
-    branches: [main, 'integration/**']
+    branches: [main, 'integration/**', 'feat/s16-home-brain']
   merge_group:
   push:
     branches: [main]
