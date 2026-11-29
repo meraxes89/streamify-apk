@@ -28,7 +28,11 @@ import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.HomeFeedSnapshot
 import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.TrackKey
+import com.streamify.brain.spi.ExposureStorePort
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -56,6 +60,7 @@ class HomeViewModel(
     private val dataStoreManager: DataStoreManager,
     private val homeRepository: HomeRepository,
     private val homeBrain: HomeBrain,
+    private val exposureStore: ExposureStorePort? = null,
 ) : BaseViewModel() {
     val homeFeed: StateFlow<HomeFeedSnapshot> = homeBrain.feed
 
@@ -520,8 +525,16 @@ class HomeViewModel(
         }
     }
 
+    fun flushBrainExposures() {
+        val store = exposureStore ?: return
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            runCatching { store.flush() }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
+        flushBrainExposures()
         homeJob?.cancel()
         brainRefreshJob?.cancel()
     }

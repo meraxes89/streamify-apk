@@ -57,7 +57,6 @@ class HybridCatalogAdapter(
     private val homeRepository: HomeRepository,
     private val searchRepository: SearchRepository,
     private val playlistRepository: PlaylistRepository,
-    private val albumRepository: AlbumRepository? = null,
 ) : CatalogPort {
     private val artistCacheMutex = Mutex()
     private val artistBrowseCache = LinkedHashMap<String, Pair<Long, ArtistBrowse>>()
@@ -369,14 +368,18 @@ class HybridCatalogAdapter(
                                         .take(perMix)
                                         .mapNotNull { content ->
                                             val vid = content.videoId!!
+                                            // Subtitle format is typically "Artist1, Artist2 • Album • Year"; take only the artist segment.
+                                            val parsedNames = content.subtitle
+                                                .substringBefore(" • ")
+                                                .substringBefore(" · ")
+                                                .split(", ", " & ")
+                                                .map { it.trim() }
+                                                .filter { it.isNotBlank() }
                                             CandidateItem(
                                                 trackKey = TrackKey(vid),
                                                 videoId = vid,
                                                 title = content.title,
-                                                artistNames = content.subtitle
-                                                    ?.split(" • ", ", ")
-                                                    ?.filter { it.isNotBlank() }
-                                                    .orEmpty(),
+                                                artistNames = parsedNames,
                                                 sourcePool = SlotPool.DISCOVERY,
                                                 originTag = OriginTag.GENRE_MIX,
                                                 originLabel = mixName,

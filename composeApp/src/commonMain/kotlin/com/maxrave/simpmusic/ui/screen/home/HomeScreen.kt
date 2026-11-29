@@ -66,6 +66,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -100,6 +101,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
@@ -338,6 +340,14 @@ fun HomeScreen(
     // Home's own lifecycle: RESUMED only while it is the screen in front (not mid-transition to another
     // tab, not behind a system prompt). On Desktop STARTED means its window is showing.
     val homeLifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        viewModel.flushBrainExposures()
+    }
+    DisposableEffect(viewModel) {
+        onDispose {
+            viewModel.flushBrainExposures()
+        }
+    }
     // The language part of the BCP 47 tag: Android's Locale.language still reports the legacy "in"
     // for Indonesian and "iw" for Hebrew, while the config is keyed "id" and "he".
     val language = Locale.current.toLanguageTag().substringBefore('-')

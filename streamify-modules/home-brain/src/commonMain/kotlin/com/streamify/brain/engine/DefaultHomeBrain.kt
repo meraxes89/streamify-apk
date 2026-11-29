@@ -123,7 +123,14 @@ class DefaultHomeBrain(
             }
             is HomeEvent.ArtistVetoed -> {
                 inFlightVetoedArtists.update { it + event.artistId }
-                _feed.update { cur -> viewportMerger.stripVetoedArtist(cur, event.artistId) }
+                _feed.update { cur ->
+                    viewportMerger.stripVetoedArtist(
+                        current = cur,
+                        artistId = event.artistId,
+                        artistName = event.artistName,
+                        identityResolver = identityResolver,
+                    )
+                }
             }
             is HomeEvent.MoodFilterChanged -> {
                 activeMoodParams = event.moodParams
@@ -401,7 +408,7 @@ class DefaultHomeBrain(
                         // human artist. See DefaultIdentityResolver.NAME_KEY_PREFIX.
                         artistIds = buildList {
                             add(event.artistId)
-                            val norm = DefaultIdentityResolver().normalizeArtist(event.artistName.orEmpty())
+                            val norm = identityResolver.normalizeArtist(event.artistName.orEmpty())
                             if (norm.isNotEmpty()) add(ArtistId(DefaultIdentityResolver.NAME_KEY_PREFIX + norm))
                         },
                         shelfId = "veto",
@@ -469,11 +476,14 @@ class DefaultHomeBrain(
                 for (c in pool.candidates) {
                     val nameCount = c.artistNames.size
                     val idCount = c.artistIds.size
-                    val n = maxOf(nameCount, idCount)
-                    for (i in 0 until n) {
-                        val id = c.artistIds.getOrNull(i) ?: continue
-                        val name = c.artistNames.getOrNull(i) ?: continue
-                        if (id.value.isNotBlank() && name.isNotBlank()) add(id to name)
+                    // Pair positionally only when both parallel lists match in length; mismatched
+                    // lists (e.g. a collaborator omitted from artistIds) would mis-pair ids.
+                    if (idCount > 0 && idCount == nameCount) {
+                        for (i in 0 until idCount) {
+                            val id = c.artistIds[i]
+                            val name = c.artistNames[i]
+                            if (id.value.isNotBlank() && name.isNotBlank()) add(id to name)
+                        }
                     }
                 }
                 for (a in pool.artists) {

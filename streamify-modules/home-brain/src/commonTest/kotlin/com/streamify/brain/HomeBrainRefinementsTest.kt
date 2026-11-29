@@ -53,6 +53,52 @@ class HomeBrainRefinementsTest {
     }
 
     @Test
+    fun mismatchedArtistIdsAndNamesDoNotCrossContaminateIdentityIndex() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        brain.saveCalibration(
+            artists = listOf(testAnchor("UC_anchor_a", name = "Artist Alpha")),
+            genres = listOf(GenreId("indie")),
+        )
+
+        // Simulate a collaborator whose ID was null, leaving artistIds=[UC_beta] and artistNames=["Artist Alpha", "Artist Beta"].
+        // DefaultHomeBrain must NOT pair UC_beta -> "Artist Alpha".
+        harness.library.favoritesList = listOf(
+            com.streamify.brain.api.CandidateItem(
+                trackKey = TrackKey("collab_track"),
+                videoId = "collab_track",
+                title = "Collab",
+                artistIds = listOf(ArtistId("UC_beta")),
+                artistNames = listOf("Artist Alpha", "Artist Beta"),
+                sourcePool = SlotPool.FAMILIAR,
+                originTag = OriginTag.FAVORITES,
+            ),
+            com.streamify.brain.api.CandidateItem(
+                trackKey = TrackKey("solo_beta_no_anchor"),
+                videoId = "solo_beta_no_anchor",
+                title = "Solo Beta",
+                artistIds = listOf(ArtistId("UC_beta")),
+                artistNames = listOf("Artist Beta"),
+                sourcePool = SlotPool.DISCOVERY,
+                originTag = OriginTag.RELATED_ARTIST_TOP,
+            ),
+        )
+
+        brain.refresh()
+        val quick = brain.feed.value.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+        val soloBeta = quick.first { it.candidate.trackKey == TrackKey("solo_beta_no_anchor") }
+        assertEquals(
+            0.0,
+            soloBeta.breakdown.components["anchorMatch"] ?: 0.0,
+            "Mismatched index pairing must not attribute Artist Alpha's anchor boost to UC_beta",
+        )
+    }
+
+    @Test
     fun hideArtistSuppressesTopicAndOfficialVariantsAcrossIdsAndBareNames() = runTest {
         val harness = BrainTestHarness(scope = backgroundScope)
         val brain = harness.brain
@@ -78,13 +124,15 @@ class HomeBrainRefinementsTest {
         // Hide the artist via its official channel id, supplying the human-readable name.
         brain.onEvent(HomeEvent.ArtistVetoed(ArtistId("UC_artist_official"), "Aurora"))
 
-        // The synchronous strip removes the exact-id item immediately...
+        // The synchronous strip removes official, Topic, and bare-name items immediately...
         val immediate = brain.feed.value.shelves
             .filterIsInstance<HomeShelf.QuickPicksShelf>()
             .first()
             .items
             .map { it.candidate.trackKey }
         assertFalse(TrackKey("fav_official") in immediate, "official-channel item must vanish synchronously")
+        assertFalse(TrackKey("fav_topic") in immediate, "Topic-channel item must vanish synchronously")
+        assertFalse(TrackKey("fav_nameonly") in immediate, "bare-name item must vanish synchronously")
 
         // ...and once the veto event drains into taste + exposures, the canonical bridge
         // suppresses the Topic-channel and bare-name variants of the same human artist too.

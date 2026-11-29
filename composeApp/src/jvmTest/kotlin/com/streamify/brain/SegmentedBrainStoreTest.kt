@@ -32,15 +32,19 @@ class SegmentedBrainStoreTest {
     private class InMemoryWriter : BrainSegmentWriter {
         val logs = HashMap<String, StringBuilder>()
         val snapshots = HashMap<String, String>()
+        val snapshotWrites = HashMap<String, Int>()
+        val logAppends = HashMap<String, Int>()
 
         override suspend fun appendLine(segment: String, line: String): Long {
             val sb = logs.getOrPut(segment) { StringBuilder() }
             sb.append(line).append('\n')
+            logAppends[segment] = (logAppends[segment] ?: 0) + 1
             return sb.count { it == '\n' }.toLong()
         }
 
         override suspend fun writeSnapshot(segment: String, json: String) {
             snapshots[segment] = json
+            snapshotWrites[segment] = (snapshotWrites[segment] ?: 0) + 1
         }
 
         override suspend fun readSnapshot(segment: String): String? = snapshots[segment]
@@ -154,6 +158,34 @@ class SegmentedBrainStoreTest {
         advanceTimeBy(3_000L)
         val afterDebounce = adapter.readRecent(0L)
         assertEquals(11, afterDebounce.size)
+
+        scope.cancel()
+    }
+
+    @Test
+    fun exposureDebounceCoalescesBurstsWithoutRedundantLogWrites() = runTest {
+        val writer = InMemoryWriter()
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val adapter = BufferedExposureStoreAdapter(
+            writer = writer,
+            flushScope = scope,
+            flushDelayMs = 2_000L,
+        )
+
+        adapter.append(ExposureRecord(TrackKey("t_1"), emptyList(), "quick_picks", 0, 1_000L, ExposureKind.IMPRESSED))
+        advanceTimeBy(1_500L)
+        assertEquals(0, writer.snapshotWrites[BrainSegments.EXPOSURES] ?: 0)
+
+        // Second append resets the 2s quiet timer; at t=2500ms (past t_1's original deadline) nothing has flushed yet.
+        adapter.append(ExposureRecord(TrackKey("t_2"), emptyList(), "quick_picks", 1, 2_500L, ExposureKind.IMPRESSED))
+        advanceTimeBy(1_000L)
+        assertEquals(0, writer.snapshotWrites[BrainSegments.EXPOSURES] ?: 0)
+
+        // Once 2s pass after the last append, one compacted snapshot write lands and no redundant log appends occurred.
+        advanceTimeBy(1_100L)
+        assertEquals(1, writer.snapshotWrites[BrainSegments.EXPOSURES] ?: 0)
+        assertEquals(0, writer.logAppends[BrainSegments.EXPOSURES] ?: 0)
+        assertEquals(2, adapter.readRecent(0L).size)
 
         scope.cancel()
     }

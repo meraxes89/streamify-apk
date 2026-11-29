@@ -84,8 +84,9 @@ internal class ScoringKernel(
             if (shrinkage <= 0.0) return@WeightedFeature 0.0
             val identity = ctx.artistIdentity
             val anchorArtists = ctx.taste.anchorArtists
+            val anchorArtistIds = anchorArtists.map { it.artistId }.toSet()
             val anchorGenres = ctx.taste.anchorGenres.toSet()
-            val directArtist = t.artistIds.any { it in anchorArtists.map { it.artistId }.toSet() } ||
+            val directArtist = t.artistIds.any { it in anchorArtistIds } ||
                 OriginTag.ANCHOR_ARTIST_TOP in item.originTags ||
                 (identity != null && anchorArtists.any { anchor ->
                     identity.matches(t.artistIds, t.artistNames, anchor.artistId, anchor.name)
