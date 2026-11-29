@@ -1,8 +1,12 @@
 package com.streamify.brain.adapter
 
 import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.PlaylistId
+import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.spi.BrainClock
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,19 +14,26 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 
 /**
- * Observes active playback transitions and accumulated active listening time (immune to seeks)
- * from `SharedViewModel`, forwarding [HomeEvent.PlayFinished], [HomeEvent.TrackSkipped], and
- * [HomeEvent.TrackLiked] into [HomeBrain].
+ * Observes active playback transitions, accumulated active listening time (immune to seeks),
+ * likes, and playlist additions from `SharedViewModel` / UI sheets, forwarding enriched
+ * [HomeEvent]s (including cached track genres and shelf origin) into [HomeBrain].
  */
 class PlaybackBrainObserver(
     private val homeBrain: HomeBrain,
     private val clock: BrainClock,
 ) {
+    private data class TrackContext(
+        val genres: List<GenreId>,
+        val sourceOrigin: OriginTag?,
+    )
+
     private data class ActiveSession(
         val videoId: String,
         val artistIds: List<ArtistId>,
+        val genres: List<GenreId>,
         val albumId: String?,
         val durationMs: Long,
+        val sourceOrigin: OriginTag?,
         val lastTickMs: Long,
         val accumulatedMs: Long = 0L,
     ) {
@@ -37,12 +48,51 @@ class PlaybackBrainObserver(
     }
 
     private val active = MutableStateFlow<ActiveSession?>(null)
+    private val trackContexts = MutableStateFlow<Map<String, TrackContext>>(emptyMap())
+
+    /**
+     * Caches genres and shelf origin for tracks launched from a Home shelf so subsequent
+     * playback ticks, completions, skips, likes, and playlist additions carry full context.
+     */
+    fun rememberTrackContexts(items: List<RankedTrackItem>) {
+        if (items.isEmpty()) return
+        trackContexts.update { current ->
+            val next = LinkedHashMap<String, TrackContext>(current.size + items.size)
+            next.putAll(current)
+            for (item in items) {
+                val id = item.candidate.videoId
+                if (id.isBlank()) continue
+                val origin = item.originTags.firstOrNull() ?: item.candidate.originTag
+                next[id] = TrackContext(
+                    genres = item.candidate.genres,
+                    sourceOrigin = origin,
+                )
+            }
+            trimContextCache(next)
+        }
+    }
+
+    fun rememberTrackContext(
+        videoId: String,
+        genres: List<GenreId>,
+        sourceOrigin: OriginTag?,
+    ) {
+        if (videoId.isBlank()) return
+        trackContexts.update { current ->
+            val next = LinkedHashMap<String, TrackContext>(current.size + 1)
+            next.putAll(current)
+            next[videoId] = TrackContext(genres = genres, sourceOrigin = sourceOrigin)
+            trimContextCache(next)
+        }
+    }
 
     fun onTrackChanged(
         videoId: String,
         artistIds: List<String>,
         albumId: String?,
         durationSeconds: Int,
+        genres: List<String> = emptyList(),
+        sourceOrigin: OriginTag? = null,
     ) {
         val current = active.value
         if (current?.videoId == videoId && !current.isReplayCompleted()) {
@@ -58,7 +108,7 @@ class PlaybackBrainObserver(
             return
         }
         flushActiveSession()
-        openSession(videoId, artistIds, albumId, durationSeconds)
+        openSession(videoId, artistIds, albumId, durationSeconds, genres, sourceOrigin)
     }
 
     fun onProgressTick(
@@ -66,12 +116,14 @@ class PlaybackBrainObserver(
         artistIds: List<String>,
         albumId: String?,
         durationSeconds: Int,
+        genres: List<String> = emptyList(),
+        sourceOrigin: OriginTag? = null,
     ) {
         val now = clock.nowEpochMs()
         val current = active.value
         if (current == null || current.videoId != videoId) {
             flushActiveSession()
-            openSession(videoId, artistIds, albumId, durationSeconds, now)
+            openSession(videoId, artistIds, albumId, durationSeconds, genres, sourceOrigin, now)
             return
         }
         active.update { s ->
@@ -101,13 +153,36 @@ class PlaybackBrainObserver(
         videoId: String,
         artistIds: List<String>,
         isLiked: Boolean,
+        genres: List<String> = emptyList(),
     ) {
         if (videoId.isBlank() || videoId.startsWith("trk_")) return
+        val parsedArtists = parseArtistIds(artistIds)
+        val resolvedGenres = resolveGenres(videoId, parsedArtists, genres)
         homeBrain.onEvent(
             HomeEvent.TrackLiked(
                 trackKey = TrackKey(videoId),
-                artistIds = artistIds.filter { it.isNotBlank() }.map { ArtistId(it) },
+                artistIds = parsedArtists,
+                genres = resolvedGenres,
                 isLiked = isLiked,
+            ),
+        )
+    }
+
+    fun onTrackAddedToPlaylist(
+        videoId: String,
+        artistIds: List<String>,
+        playlistId: Long,
+        genres: List<String> = emptyList(),
+    ) {
+        if (videoId.isBlank() || videoId.startsWith("trk_")) return
+        val parsedArtists = parseArtistIds(artistIds)
+        val resolvedGenres = resolveGenres(videoId, parsedArtists, genres)
+        homeBrain.onEvent(
+            HomeEvent.PlaylistAdded(
+                trackKey = TrackKey(videoId),
+                artistIds = parsedArtists,
+                genres = resolvedGenres,
+                playlistId = PlaylistId(playlistId.toString()),
             ),
         )
     }
@@ -117,17 +192,24 @@ class PlaybackBrainObserver(
         artistIds: List<String>,
         albumId: String?,
         durationSeconds: Int,
+        genres: List<String>,
+        sourceOrigin: OriginTag?,
         now: Long = clock.nowEpochMs(),
     ) {
         if (videoId.isBlank() || videoId.startsWith("trk_")) {
             active.value = null
             return
         }
+        val parsedArtists = parseArtistIds(artistIds)
+        val cached = trackContexts.value[videoId]
+        val resolvedGenres = resolveGenres(videoId, parsedArtists, genres)
         active.value = ActiveSession(
             videoId = videoId,
-            artistIds = artistIds.filter { it.isNotBlank() }.map { ArtistId(it) },
+            artistIds = parsedArtists,
+            genres = resolvedGenres,
             albumId = albumId?.takeIf { it.isNotBlank() },
             durationMs = durationSeconds.coerceAtLeast(0).toLong() * 1000L,
+            sourceOrigin = sourceOrigin ?: cached?.sourceOrigin,
             lastTickMs = now,
         )
     }
@@ -145,9 +227,11 @@ class PlaybackBrainObserver(
                 HomeEvent.PlayFinished(
                     trackKey = TrackKey(session.videoId),
                     artistIds = session.artistIds,
+                    genres = session.genres,
                     albumId = session.albumId,
                     playedMs = playedMs,
                     durationMs = durationMs,
+                    sourceOrigin = session.sourceOrigin,
                 ),
             )
         } else {
@@ -155,11 +239,45 @@ class PlaybackBrainObserver(
                 HomeEvent.TrackSkipped(
                     trackKey = TrackKey(session.videoId),
                     artistIds = session.artistIds,
+                    genres = session.genres,
                     playedMs = playedMs,
                     durationMs = durationMs,
+                    sourceOrigin = session.sourceOrigin,
                 ),
             )
         }
+    }
+
+    private fun parseArtistIds(raw: List<String>): List<ArtistId> =
+        raw.filter { it.isNotBlank() }.map { ArtistId(it) }
+
+    private fun resolveGenres(
+        videoId: String,
+        artistIds: List<ArtistId>,
+        explicit: List<String>,
+    ): List<GenreId> {
+        val explicitGenres = explicit.mapNotNull { raw ->
+            raw.trim().lowercase().takeIf { it.isNotEmpty() }?.let(::GenreId)
+        }
+        val cachedGenres = trackContexts.value[videoId]?.genres.orEmpty()
+        val artistGenres = runCatching {
+            val map = homeBrain.tasteCore.snapshot.value.artistGenres
+            artistIds.flatMap { map[it].orEmpty() }
+        }.getOrDefault(emptyList())
+        return (explicitGenres + cachedGenres + artistGenres).distinct()
+    }
+
+    private fun trimContextCache(map: LinkedHashMap<String, TrackContext>): Map<String, TrackContext> {
+        if (map.size <= MAX_CONTEXT_ENTRIES) return map
+        val excess = map.size - MAX_CONTEXT_ENTRIES
+        val iter = map.entries.iterator()
+        repeat(excess) {
+            if (iter.hasNext()) {
+                iter.next()
+                iter.remove()
+            }
+        }
+        return map
     }
 
     companion object {
@@ -167,5 +285,6 @@ class PlaybackBrainObserver(
         private const val MIN_SIGNIFICANT_PLAY_MS = 1_500L
         private const val FALLBACK_FULL_PLAY_MS = 30_000L
         private const val PLAY_FINISHED_RATIO = 0.75
+        private const val MAX_CONTEXT_ENTRIES = 128
     }
 }

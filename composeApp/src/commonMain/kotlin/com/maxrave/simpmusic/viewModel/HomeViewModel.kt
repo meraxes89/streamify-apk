@@ -21,6 +21,7 @@ import com.maxrave.simpmusic.utils.pinQuickPicksToTop
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import com.streamify.brain.adapter.HomeBrainPreferenceKeys
+import com.streamify.brain.adapter.PlaybackBrainObserver
 import com.streamify.brain.adapter.toDomainTrack
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.HomeBrain
@@ -488,6 +489,10 @@ class HomeViewModel(
         }
     }
 
+    private val playbackBrainObserver: PlaybackBrainObserver? by lazy {
+        runCatching { getKoin().getOrNull<PlaybackBrainObserver>() }.getOrNull()
+    }
+
     fun playBrainTracks(
         items: List<RankedTrackItem>,
         startIndex: Int = 0,
@@ -495,6 +500,7 @@ class HomeViewModel(
         startRadioFromSingle: Boolean = false,
     ) {
         if (items.isEmpty()) return
+        playbackBrainObserver?.rememberTrackContexts(items)
         val clamped = startIndex.coerceIn(0, items.lastIndex)
         val tracks = items.map { it.toDomainTrack() }.toCollection(arrayListOf<Track>())
         val chosen = tracks[clamped]

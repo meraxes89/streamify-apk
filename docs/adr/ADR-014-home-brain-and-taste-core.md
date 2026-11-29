@@ -1,12 +1,12 @@
 ---
-id: ADR-012
+id: ADR-014
 title: On-device HomeBrain personalization and TasteCore engine
 status: Accepted
 date: 2026-11-29
 verified: 9f7c5987bb3dbc041deaff9c63d00af0778075d1
 ---
 
-# ADR-012: On-device HomeBrain personalization and TasteCore engine
+# ADR-014: On-device HomeBrain personalization and TasteCore engine
 
 Relates to [S16 — Continuum radio & HomeBrain](../systems/S16-continuum-radio.md) and [ADR-004](ADR-004-ioc-streamify-modules.md).
 
@@ -42,8 +42,9 @@ Streamify's Home screen previously relied directly on YouTube Music's `HomeRepos
   - Complete replay determinism (`Feed = f(SignalLog, Config, Clock, Seed)`) testable in pure `commonTest` without Android or Room.
   - `TasteCore` provides a clean shared foundation for future S16 Continuum endless radio sequencing.
 - **Negative**:
-  - Adds a new Gradle module (`:streamify-home-brain`) and DataStore JSON persistence keys (`home_brain_*`, bounded by entry caps).
+  - Adds a new Gradle module (`:streamify-home-brain`) and segmented local persistence (`home-brain/` segments / `localStorage`, bounded by entry caps).
   - `HomeViewModel` now coordinates both legacy YTM continuation state and `HomeBrain` reactive `homeFeed`.
+  - Radio / Up Next (`S06`/`S07`) intentionally remains on YouTube's server-side radio continuation (`RDAMVM`) rather than overriding queue sequencing with `TasteCore`.
 
 ## Alternatives rejected
 

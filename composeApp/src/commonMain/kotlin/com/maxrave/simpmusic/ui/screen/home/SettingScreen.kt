@@ -86,6 +86,7 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -162,6 +163,9 @@ import com.maxrave.simpmusic.viewModel.SettingBasicAlertState
 import com.maxrave.simpmusic.viewModel.SettingsViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.YtAtvSlyrLyricsPipeline
+import com.streamify.brain.api.HomeBrain
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.TasteSnapshot
 import com.mikepenz.aboutlibraries.entity.Library
 import com.mikepenz.aboutlibraries.ui.compose.ChipColors
 import com.mikepenz.aboutlibraries.ui.compose.LibraryDefaults
@@ -712,6 +716,12 @@ fun SettingScreen(
     val romanizationStored by sharedViewModel.getRomanizationLanguages().collectAsStateWithLifecycle("")
     val japaneseDictionaryState by viewModel.japaneseDictionaryState.collectAsStateWithLifecycle()
     var showColorPickerDialog by rememberSaveable { mutableStateOf(false) }
+    var showHiddenBrainItemsDialog by rememberSaveable { mutableStateOf(false) }
+    val homeBrain = remember {
+        runCatching { org.koin.mp.KoinPlatform.getKoin().getOrNull<HomeBrain>() }.getOrNull()
+    }
+    val tasteSnapshotState = homeBrain?.tasteCore?.snapshot?.collectAsStateWithLifecycle()
+    val tasteSnapshot: TasteSnapshot? = tasteSnapshotState?.value
     val discordLoggedIn by viewModel.discordLoggedIn.collectAsStateWithLifecycle()
     val loggedIn by viewModel.loggedIn.collectAsStateWithLifecycle()
     val syncFollowToYouTube by viewModel.syncFollowToYouTube.collectAsStateWithLifecycle()
@@ -1205,6 +1215,18 @@ fun SettingScreen(
                             ),
                         )
                     },
+                )
+                val hiddenTrackCount = tasteSnapshot?.vetoedTracks?.size ?: 0
+                val hiddenArtistCount = tasteSnapshot?.vetoedArtists?.size ?: 0
+                val hiddenTotalCount = hiddenTrackCount + hiddenArtistCount
+                SettingItem(
+                    title = "Hidden Tracks & Artists",
+                    subtitle = if (hiddenTotalCount == 0) {
+                        "Nothing hidden from your Home feed"
+                    } else {
+                        "$hiddenTrackCount song(s) and $hiddenArtistCount artist(s) hidden — tap to restore"
+                    },
+                    onClick = { showHiddenBrainItemsDialog = true },
                 )
                 SettingItem(
                     title = stringResource(Res.string.youtube_account),
@@ -3475,6 +3497,84 @@ fun SettingScreen(
     if (showLibrarySyncDialog) {
         LibrarySyncDialog(onDismiss = { showLibrarySyncDialog = false })
     }
+    if (showHiddenBrainItemsDialog) {
+        LaunchedEffect(homeBrain) {
+            runCatching { homeBrain?.tasteCore?.syncFromLog() }
+        }
+        val hiddenTracks = tasteSnapshot?.vetoedTracks.orEmpty().toList()
+        val hiddenArtists = tasteSnapshot?.vetoedArtists.orEmpty().toList()
+        val trackLabels = tasteSnapshot?.vetoedTrackLabels.orEmpty()
+        val artistLabels = tasteSnapshot?.vetoedArtistLabels.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showHiddenBrainItemsDialog = false },
+            title = {
+                Text(
+                    text = "Hidden Tracks & Artists",
+                    style = typo().titleSmall,
+                )
+            },
+            text = {
+                if (hiddenTracks.isEmpty() && hiddenArtists.isEmpty()) {
+                    Text(
+                        text = "You haven't hidden any songs or artists from Home yet.",
+                        style = typo().bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.heightIn(max = 360.dp),
+                    ) {
+                        if (hiddenArtists.isNotEmpty()) {
+                            item {
+                                Text(
+                                    text = "Artists",
+                                    style = typo().labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            items(hiddenArtists, key = { "hidden_art_${it.value}" }) { artistId ->
+                                HiddenBrainEntryRow(
+                                    label = artistLabels[artistId] ?: artistId.value,
+                                    onRestore = {
+                                        homeBrain?.onEvent(HomeEvent.UnvetoArtist(artistId, artistLabels[artistId]))
+                                        coroutineScope.launch {
+                                            runCatching { homeBrain?.refresh(forceRemote = false) }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        if (hiddenTracks.isNotEmpty()) {
+                            item {
+                                Text(
+                                    text = "Songs",
+                                    style = typo().labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            items(hiddenTracks, key = { "hidden_trk_${it.value}" }) { trackKey ->
+                                HiddenBrainEntryRow(
+                                    label = trackLabels[trackKey] ?: trackKey.value,
+                                    onRestore = {
+                                        homeBrain?.onEvent(HomeEvent.UnvetoTrack(trackKey))
+                                        coroutineScope.launch {
+                                            runCatching { homeBrain?.refresh(forceRemote = false) }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showHiddenBrainItemsDialog = false }) {
+                    Text(text = stringResource(Res.string.ok))
+                }
+            },
+        )
+    }
     if (showYouTubeAccountDialog) {
         BasicAlertDialog(
             onDismissRequest = { },
@@ -4155,4 +4255,27 @@ private fun ImportProgressDialog(
             }
         },
     )
+}
+
+@Composable
+private fun HiddenBrainEntryRow(
+    label: String,
+    onRestore: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = label,
+            style = typo().bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+        )
+        TextButton(onClick = onRestore) {
+            Text(text = "Restore")
+        }
+    }
 }

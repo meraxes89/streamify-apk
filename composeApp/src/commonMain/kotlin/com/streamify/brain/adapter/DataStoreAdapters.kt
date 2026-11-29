@@ -290,11 +290,12 @@ class DataStoreSignalLogAdapter(
         if (entries.size <= maxEntries) return entries
 
         val latestAnchorCursor = entries.lastOrNull { it.signal is Signal.Anchor }?.cursor
-        val latestVetoBySubject = HashMap<SubjectRef, Long>()
+        val latestVetoBySubject = HashMap<SubjectRef, Pair<Long, Boolean>>()
         for (env in entries) {
-            val sig = env.signal
-            if (sig is Signal.Vetoed) {
-                latestVetoBySubject[sig.subject] = env.cursor
+            when (val sig = env.signal) {
+                is Signal.Vetoed -> latestVetoBySubject[sig.subject] = env.cursor to true
+                is Signal.Unvetoed -> latestVetoBySubject[sig.subject] = env.cursor to false
+                else -> Unit
             }
         }
 
@@ -303,7 +304,7 @@ class DataStoreSignalLogAdapter(
         for (env in entries) {
             val isPinnedAnchor = env.signal is Signal.Anchor && env.cursor == latestAnchorCursor
             val sig = env.signal
-            val isPinnedVeto = sig is Signal.Vetoed && latestVetoBySubject[sig.subject] == env.cursor
+            val isPinnedVeto = sig is Signal.Vetoed && latestVetoBySubject[sig.subject] == (env.cursor to true)
             if (isPinnedAnchor || isPinnedVeto) {
                 pinned.add(env)
             } else {
@@ -362,6 +363,20 @@ class DataStoreExposureAdapter(
         mutex.withLock {
             val list = ensureLoadedLocked()
             val removed = list.removeAll { it.atEpochMs < cutoffEpochMs }
+            if (removed) {
+                persistLocked(list)
+            }
+        }
+    }
+
+    override suspend fun clearDismissed(
+        trackKey: TrackKey?,
+        artistIds: List<ArtistId>,
+    ) {
+        if (trackKey == null && artistIds.isEmpty()) return
+        mutex.withLock {
+            val list = ensureLoadedLocked()
+            val removed = list.removeAll { it.matchesDismissal(trackKey, artistIds) }
             if (removed) {
                 persistLocked(list)
             }

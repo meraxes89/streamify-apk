@@ -19,7 +19,7 @@ decision requires a new ADR that links back.
 | [ADR-009](ADR-009-kotlin-only-audio-pipeline.md) | Kotlin-only audio pipeline | Accepted (supersedes ADR-001/002 for shipped audio) |
 | [ADR-010](ADR-010-kmp-spatial-navigation-architecture.md) | KMP spatial navigation on a single NavHost (RFC-003) | Accepted |
 | [ADR-011](ADR-011-sync-v5-six-plane-architecture.md) | Sync v5 six-plane architecture (S11 / S22 / S23) | Proposed (supersedes ADR-008) |
-| [ADR-012](ADR-012-home-brain-and-taste-core.md) | On-device HomeBrain personalization and TasteCore engine | Accepted |
+| [ADR-014](ADR-014-home-brain-and-taste-core.md) | On-device HomeBrain personalization and TasteCore engine | Accepted |
 
 ## Format
 

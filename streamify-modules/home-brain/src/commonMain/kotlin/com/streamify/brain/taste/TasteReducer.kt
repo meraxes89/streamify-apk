@@ -66,6 +66,8 @@ internal object TasteReducer {
         val liked = next.likedTracks.toMutableSet()
         val vetoedTracks = next.vetoedTracks.toMutableMap()
         val vetoedArtists = next.vetoedArtists.toMutableMap()
+        val vetoedTrackLabels = next.vetoedTrackLabels.toMutableMap()
+        val vetoedArtistLabels = next.vetoedArtistLabels.toMutableMap()
         val circArtists = next.circadianArtists.mapValuesTo(HashMap()) { it.value.toMutableMap() }
         val circGenres = next.circadianGenres.mapValuesTo(HashMap()) { it.value.toMutableMap() }
 
@@ -242,13 +244,34 @@ internal object TasteReducer {
             }
 
             is Signal.Vetoed -> {
+                val label = signal.label?.takeIf { it.isNotBlank() }
                 when (val subj = signal.subject) {
-                    is SubjectRef.Track -> vetoedTracks[subj.trackKey] = signal.atEpochMs
-                    is SubjectRef.Artist -> vetoedArtists[subj.artistId] = signal.atEpochMs
+                    is SubjectRef.Track -> {
+                        vetoedTracks[subj.trackKey] = signal.atEpochMs
+                        if (label != null) vetoedTrackLabels[subj.trackKey] = label
+                    }
+                    is SubjectRef.Artist -> {
+                        vetoedArtists[subj.artistId] = signal.atEpochMs
+                        if (label != null) vetoedArtistLabels[subj.artistId] = label
+                    }
                     is SubjectRef.Genre -> {
                         val g = GenreId(subj.genreId.value.trim().lowercase())
                         genreW[g] = (genreW[g] ?: 0.0) - 2.0
                     }
+                }
+            }
+
+            is Signal.Unvetoed -> {
+                when (val subj = signal.subject) {
+                    is SubjectRef.Track -> {
+                        vetoedTracks.remove(subj.trackKey)
+                        vetoedTrackLabels.remove(subj.trackKey)
+                    }
+                    is SubjectRef.Artist -> {
+                        vetoedArtists.remove(subj.artistId)
+                        vetoedArtistLabels.remove(subj.artistId)
+                    }
+                    is SubjectRef.Genre -> Unit
                 }
             }
 
@@ -286,6 +309,8 @@ internal object TasteReducer {
             likedTracks = liked,
             vetoedTracks = vetoedTracks,
             vetoedArtists = vetoedArtists,
+            vetoedTrackLabels = vetoedTrackLabels,
+            vetoedArtistLabels = vetoedArtistLabels,
             circadianArtists = circArtists.mapValues { (_, m) -> pruneSmallWeights(m, maxNodes) },
             circadianGenres = circGenres.mapValues { (_, m) -> pruneSmallWeights(m, maxNodes) },
             acousticEnrichedTracks = if (next.acousticEnrichedTracks.size > maxNodes) {
@@ -435,6 +460,8 @@ internal object TasteReducer {
             trackScores = diffused.trackScores,
             vetoedTracks = state.vetoedTracks.keys,
             vetoedArtists = state.vetoedArtists.keys,
+            vetoedTrackLabels = state.vetoedTrackLabels,
+            vetoedArtistLabels = state.vetoedArtistLabels,
             circadianArtistScores = decayedCircArtists,
             circadianGenreScores = decayedCircGenres,
             circadianAcousticProfiles = state.circadianAcoustics.mapValues { (_, acc) ->

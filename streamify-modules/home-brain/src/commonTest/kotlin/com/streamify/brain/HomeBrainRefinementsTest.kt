@@ -534,4 +534,57 @@ class HomeBrainRefinementsTest {
             "Back-to-back refresh without events must stay nearly identical",
         )
     }
+
+    @Test
+    fun neutralCenteredAcousticFitDoesNotPenalizeUntaggedDiscoveryTracks() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        val playedMatch = testCandidate("ac_match", artistId = "a_1", origin = OriginTag.FAVORITES)
+        val unplayedUntagged = testCandidate("ac_untagged", artistId = "a_2", origin = OriginTag.NEW_RELEASE)
+        val playedMismatch = testCandidate("ac_mismatch", artistId = "a_3", origin = OriginTag.FAVORITES)
+
+        harness.library.favoritesList = listOf(playedMatch, playedMismatch)
+        harness.library.audioFeaturesMap = mapOf(
+            TrackKey("ac_match") to com.streamify.brain.api.AudioFeatures(
+                trackKey = TrackKey("ac_match"),
+                bpm = 120,
+                loudnessDb = -6.0f,
+            ),
+            TrackKey("ac_mismatch") to com.streamify.brain.api.AudioFeatures(
+                trackKey = TrackKey("ac_mismatch"),
+                bpm = 65,
+                loudnessDb = -18.0f,
+            ),
+        )
+        harness.catalog.newReleaseCandidates = listOf(unplayedUntagged)
+
+        // Train circadian acoustic preference around 120 BPM / -6 dB via two full plays.
+        repeat(2) { idx ->
+            brain.onEvent(
+                HomeEvent.PlayFinished(
+                    trackKey = TrackKey("ac_match"),
+                    artistIds = listOf(ArtistId("a_1")),
+                    playedMs = 200_000L,
+                    durationMs = 210_000L,
+                ),
+            )
+            if (idx == 0) brain.refresh()
+        }
+        brain.refresh()
+
+        val quick = brain.feed.value.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+            .associateBy { it.candidate.trackKey }
+
+        val matchScore = quick[TrackKey("ac_match")]?.breakdown?.components?.get("acousticFit") ?: 0.0
+        val untaggedScore = quick[TrackKey("ac_untagged")]?.breakdown?.components?.get("acousticFit") ?: 0.0
+        val mismatchScore = quick[TrackKey("ac_mismatch")]?.breakdown?.components?.get("acousticFit") ?: 0.0
+
+        assertTrue(matchScore > 0.0, "Matching BPM/loudness must score positively, was $matchScore")
+        assertEquals(0.0, untaggedScore, "Untagged discovery track must stay neutral (0.0)")
+        assertTrue(mismatchScore < 0.0, "Mismatched BPM/loudness must score negatively, was $mismatchScore")
+    }
 }

@@ -57,6 +57,15 @@ sealed interface Signal {
         override val localHourOfDay: Int,
         val subject: SubjectRef,
         val reason: VetoReason = VetoReason.NOT_INTERESTED,
+        val label: String? = null,
+    ) : Signal
+
+    @Serializable
+    data class Unvetoed(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val subject: SubjectRef,
     ) : Signal
 
     @Serializable

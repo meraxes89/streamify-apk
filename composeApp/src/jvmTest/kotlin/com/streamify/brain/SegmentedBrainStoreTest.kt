@@ -293,4 +293,23 @@ class SegmentedBrainStoreTest {
         taste.clear()
         assertNull(taste.read())
     }
+
+    @Test
+    fun clearDismissedRemovesVetoedRecordsAcrossPersistedAndBufferedExposures() = runBlocking {
+        val writer = InMemoryWriter()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val adapter = BufferedExposureStoreAdapter(writer = writer, flushScope = scope, flushDelayMs = 60_000L)
+
+        // Persisted track dismissal + buffered artist dismissal + unrelated impression.
+        adapter.append(ExposureRecord(TrackKey("t_veto"), listOf(ArtistId("a1")), "veto", 0, 1_000L, ExposureKind.DISMISSED))
+        adapter.flush()
+        adapter.append(ExposureRecord(TrackKey(""), listOf(ArtistId("a_bad"), ArtistId("nm:bad artist")), "veto", 0, 2_000L, ExposureKind.DISMISSED))
+        adapter.append(ExposureRecord(TrackKey("t_keep"), listOf(ArtistId("a1")), "quick_picks", 0, 3_000L, ExposureKind.IMPRESSED))
+
+        adapter.clearDismissed(trackKey = TrackKey("t_veto"), artistIds = listOf(ArtistId("nm:bad artist")))
+
+        val remaining = adapter.readRecent(0L)
+        assertEquals(listOf(TrackKey("t_keep")), remaining.map { it.trackKey })
+        scope.cancel()
+    }
 }

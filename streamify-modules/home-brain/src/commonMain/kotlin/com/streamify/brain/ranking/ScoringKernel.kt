@@ -172,7 +172,9 @@ internal class ScoringKernel(
                 sum += exp(-(diff * diff) / (2.0 * 5.0 * 5.0))
                 count++
             }
-            if (count == 0) 0.0 else (sum / count).coerceIn(0.0, 1.0)
+            // Neutral-centered in [-0.5, +0.5] so unplayed candidates without acoustic tags (0.0)
+            // are never penalized relative to previously played tracks.
+            if (count == 0) 0.0 else ((sum / count).coerceIn(0.0, 1.0) - 0.5)
         },
         WeightedFeature("audioQualityFit", { it.ranking.audioQualityFit }) { _, item ->
             when (item.primary.videoType) {

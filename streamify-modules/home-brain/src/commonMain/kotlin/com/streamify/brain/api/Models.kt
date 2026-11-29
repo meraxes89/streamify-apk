@@ -400,16 +400,33 @@ sealed interface HomeEvent {
         val isLiked: Boolean,
     ) : HomeEvent
 
+    data class PlaylistAdded(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val playlistId: PlaylistId,
+    ) : HomeEvent
+
     data class TrackVetoed(
         val trackKey: TrackKey,
         val artistIds: List<ArtistId> = emptyList(),
         val reason: VetoReason = VetoReason.NOT_INTERESTED,
+        val trackTitle: String? = null,
     ) : HomeEvent
 
     data class ArtistVetoed(
         val artistId: ArtistId,
         val artistName: String? = null,
         val reason: VetoReason = VetoReason.BLOCKED_ARTIST,
+    ) : HomeEvent
+
+    data class UnvetoTrack(
+        val trackKey: TrackKey,
+    ) : HomeEvent
+
+    data class UnvetoArtist(
+        val artistId: ArtistId,
+        val artistName: String? = null,
     ) : HomeEvent
 
     data class MoodFilterChanged(
@@ -480,6 +497,8 @@ data class TasteSnapshot(
     val trackScores: Map<TrackKey, Double> = emptyMap(),
     val vetoedTracks: Set<TrackKey> = emptySet(),
     val vetoedArtists: Set<ArtistId> = emptySet(),
+    val vetoedTrackLabels: Map<TrackKey, String> = emptyMap(),
+    val vetoedArtistLabels: Map<ArtistId, String> = emptyMap(),
     val circadianArtistScores: Map<CircadianBucket, Map<ArtistId, Double>> = emptyMap(),
     val circadianGenreScores: Map<CircadianBucket, Map<GenreId, Double>> = emptyMap(),
     val circadianAcousticProfiles: Map<CircadianBucket, AcousticProfile> = emptyMap(),

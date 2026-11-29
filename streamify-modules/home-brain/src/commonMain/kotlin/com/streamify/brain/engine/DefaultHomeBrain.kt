@@ -7,6 +7,7 @@ import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.HomeFeedSnapshot
+import com.streamify.brain.api.PlaylistId
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SubjectRef
 import com.streamify.brain.api.TasteCore
@@ -132,6 +133,12 @@ class DefaultHomeBrain(
                     )
                 }
             }
+            is HomeEvent.UnvetoTrack -> {
+                inFlightVetoedTracks.update { it - event.trackKey }
+            }
+            is HomeEvent.UnvetoArtist -> {
+                inFlightVetoedArtists.update { it - event.artistId }
+            }
             is HomeEvent.MoodFilterChanged -> {
                 activeMoodParams = event.moodParams
                 activeMoodLabel = event.moodLabel
@@ -146,6 +153,7 @@ class DefaultHomeBrain(
             is HomeEvent.PlayFinished,
             is HomeEvent.TrackSkipped,
             is HomeEvent.TrackLiked,
+            is HomeEvent.PlaylistAdded,
             -> Unit
         }
 
@@ -377,6 +385,20 @@ class DefaultHomeBrain(
                 )
             }
 
+            is HomeEvent.PlaylistAdded -> {
+                defaultTasteCore.ingest(
+                    Signal.PlaylistAdded(
+                        id = nextSignalId("pl_add", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        playlistId = event.playlistId,
+                    ),
+                )
+            }
+
             is HomeEvent.TrackVetoed -> {
                 exposureStore.append(
                     ExposureRecord(
@@ -394,6 +416,7 @@ class DefaultHomeBrain(
                         localHourOfDay = hour,
                         subject = SubjectRef.Track(event.trackKey),
                         reason = event.reason,
+                        label = event.trackTitle,
                     ),
                 )
             }
@@ -423,6 +446,38 @@ class DefaultHomeBrain(
                         localHourOfDay = hour,
                         subject = SubjectRef.Artist(event.artistId),
                         reason = event.reason,
+                        label = event.artistName,
+                    ),
+                )
+            }
+
+            is HomeEvent.UnvetoTrack -> {
+                exposureStore.clearDismissed(trackKey = event.trackKey)
+                defaultTasteCore.ingest(
+                    Signal.Unvetoed(
+                        id = nextSignalId("unveto_track", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        subject = SubjectRef.Track(event.trackKey),
+                    ),
+                )
+            }
+
+            is HomeEvent.UnvetoArtist -> {
+                val restoredIds = buildList {
+                    add(event.artistId)
+                    val label = event.artistName
+                        ?: defaultTasteCore.snapshot.value.vetoedArtistLabels[event.artistId]
+                    val norm = identityResolver.normalizeArtist(label.orEmpty())
+                    if (norm.isNotEmpty()) add(ArtistId(DefaultIdentityResolver.NAME_KEY_PREFIX + norm))
+                }
+                exposureStore.clearDismissed(artistIds = restoredIds)
+                defaultTasteCore.ingest(
+                    Signal.Unvetoed(
+                        id = nextSignalId("unveto_artist", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        subject = SubjectRef.Artist(event.artistId),
                     ),
                 )
             }

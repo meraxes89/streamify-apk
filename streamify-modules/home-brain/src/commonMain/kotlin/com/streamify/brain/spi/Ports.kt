@@ -167,7 +167,20 @@ data class ExposureRecord(
     val slotIndex: Int = 0,
     val atEpochMs: Long,
     val kind: ExposureKind,
-)
+) {
+    /** True when this record is a dismissal matching the un-vetoed track or artist IDs. */
+    fun matchesDismissal(
+        targetTrackKey: TrackKey? = null,
+        targetArtistIds: List<ArtistId> = emptyList(),
+    ): Boolean {
+        if (kind != ExposureKind.DISMISSED) return false
+        if (targetTrackKey != null && trackKey == targetTrackKey) return true
+        if (targetArtistIds.isNotEmpty() && trackKey.value.isEmpty() && artistIds.any { it in targetArtistIds }) {
+            return true
+        }
+        return false
+    }
+}
 
 interface ExposureStorePort {
     suspend fun readRecent(sinceEpochMs: Long): List<ExposureRecord>
@@ -175,6 +188,12 @@ interface ExposureStorePort {
     suspend fun append(record: ExposureRecord)
 
     suspend fun pruneBefore(cutoffEpochMs: Long)
+
+    /** Removes any [ExposureKind.DISMISSED] records matching [trackKey] or [artistIds] when un-vetoed. */
+    suspend fun clearDismissed(
+        trackKey: TrackKey? = null,
+        artistIds: List<ArtistId> = emptyList(),
+    ) {}
 
     /** Flushes any buffered records to durable storage; no-op for unbuffered implementations. */
     suspend fun flush() {}
@@ -231,6 +250,8 @@ data class PersistedTasteState(
     val likedTracks: Set<TrackKey> = emptySet(),
     val vetoedTracks: Map<TrackKey, Long> = emptyMap(),
     val vetoedArtists: Map<ArtistId, Long> = emptyMap(),
+    val vetoedTrackLabels: Map<TrackKey, String> = emptyMap(),
+    val vetoedArtistLabels: Map<ArtistId, String> = emptyMap(),
     val circadianArtists: Map<CircadianBucket, Map<ArtistId, Double>> = emptyMap(),
     val circadianGenres: Map<CircadianBucket, Map<GenreId, Double>> = emptyMap(),
     val circadianAcoustics: Map<CircadianBucket, PersistedAcousticAccumulator> = emptyMap(),

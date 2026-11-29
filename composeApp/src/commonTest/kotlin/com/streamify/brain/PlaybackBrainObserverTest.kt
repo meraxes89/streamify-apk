@@ -3,11 +3,18 @@ package com.streamify.brain
 import com.streamify.brain.adapter.PlaybackBrainObserver
 import com.streamify.brain.api.AnchorArtist
 import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.HomeFeedSnapshot
+import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.PlaylistId
+import com.streamify.brain.api.RankedTrackItem
+import com.streamify.brain.api.Reason
+import com.streamify.brain.api.ScoreBreakdown
 import com.streamify.brain.api.Signal
+import com.streamify.brain.api.SlotPool
 import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TasteSnapshot
 import com.streamify.brain.api.TrackKey
@@ -136,5 +143,55 @@ class PlaybackBrainObserverTest {
         observer.onTrackChanged("vid_loop", listOf("art_1"), null, durationSeconds = 40)
         assertEquals(1, brain.events.size)
         assertIs<HomeEvent.PlayFinished>(brain.events.first())
+    }
+
+    @Test
+    fun rememberTrackContextsForwardsGenresAndOriginToPlaybackAndPlaylistEvents() {
+        val clock = FakeClock()
+        val brain = RecordingHomeBrain()
+        val observer = PlaybackBrainObserver(brain, clock)
+
+        observer.rememberTrackContexts(
+            listOf(
+                RankedTrackItem(
+                    candidate = CandidateItem(
+                        trackKey = TrackKey("vid_ctx"),
+                        videoId = "vid_ctx",
+                        title = "Context Song",
+                        artistIds = listOf(ArtistId("art_ctx")),
+                        genres = listOf(GenreId("synthwave"), GenreId("electronic")),
+                        sourcePool = SlotPool.FRESHNESS,
+                        originTag = OriginTag.NEW_RELEASE,
+                    ),
+                    score = 1.0,
+                    breakdown = ScoreBreakdown(
+                        total = 1.0,
+                        components = emptyMap(),
+                        fatigueMultiplier = 1.0,
+                        dominantReason = Reason.RecommendedForYou,
+                    ),
+                    reason = Reason.RecommendedForYou,
+                    originTags = setOf(OriginTag.NEW_RELEASE),
+                ),
+            ),
+        )
+
+        observer.onTrackChanged("vid_ctx", listOf("art_ctx"), null, durationSeconds = 60)
+        repeat(50) {
+            clock.nowMs += 1_000L
+            observer.onProgressTick("vid_ctx", listOf("art_ctx"), null, durationSeconds = 60)
+        }
+        observer.onPlaybackEnded()
+        observer.onTrackAddedToPlaylist("vid_ctx", listOf("art_ctx"), playlistId = 99L)
+
+        assertEquals(2, brain.events.size)
+        val finished = assertIs<HomeEvent.PlayFinished>(brain.events[0])
+        assertEquals(listOf(GenreId("synthwave"), GenreId("electronic")), finished.genres)
+        assertEquals(OriginTag.NEW_RELEASE, finished.sourceOrigin)
+
+        val added = assertIs<HomeEvent.PlaylistAdded>(brain.events[1])
+        assertEquals(TrackKey("vid_ctx"), added.trackKey)
+        assertEquals(PlaylistId("99"), added.playlistId)
+        assertEquals(listOf(GenreId("synthwave"), GenreId("electronic")), added.genres)
     }
 }

@@ -23,7 +23,7 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 ## Does not own
 
 - Upstream YouTube Music / Room repositories inside `core/` (consumed strictly read-only via Koin adapters; `core/` is never modified by S16).
-- Playback queue execution itself (owned by S06/S07 via `SharedViewModel` and `MediaPlayerHandler`).
+- Playback queue & Radio / Up Next execution (`S06`/`S07` via `SharedViewModel`, `MediaPlayerHandler`, and YouTube's server-side `RDAMVM` radio continuation — `TasteCore` is intentionally not wired to override YouTube radio sequencing).
 
 ## Current truth
 
@@ -37,28 +37,27 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 - **Widened logged-out funnel (hardening pass)**: `CatalogPort` gains `fetchNewReleases` (personalized `HomeRepository.getNewRelease()` filtered to known/related/anchor artists by id or normalized name) and `fetchMixTracks` (real tracks behind mood/genre browse pages via `getGenreData`/`getMoodData`, hydrated for the top 2 mixes). `CandidateHarvester` feeds both into the FRESHNESS/DISCOVERY pools, and `ShelfComposer` renders a dedicated `NewReleasesShelf` ("New releases for you", `maxPerArtist = 1`) while logged-in YTM behavior is unchanged.
 - **FAMILIAR score rebalance (hardening pass)**: `ScoringKernel` saturates the stacked familiar bonuses (`analyticsTop + favoriteBoost + playlistBoost`) sub-linearly past `familiarStackCap = 1.6` (component `familiarSaturation`) and adds a `freshArtistDiscovery = 0.85` lift for unplayed tracks from high-affinity artists, so fresh album cuts from favorite artists rotate into Quick Picks instead of losing to ~4.5-stacked old favorites.
 - **Taste Calibration Material 3 UI (`#403`)**: `TasteCalibrationScreen` (`composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/`) uses pure geometry/timing tokens (`CalibrationTokens`), `MaterialTheme.colorScheme` + `typo()` under `ForceDarkContent` on both first-run (`App.kt`) and Settings (`HomeScreenGraph.kt`) entry points, a static `AmbientThemeGlow` backdrop tinted via `rememberPaletteState()` from the latest selected artist's artwork, sibling `LiquidGlassIconButton` / `liquidGlass` footer chrome, `GridCells.Adaptive(88.dp)` for 320dp safety, `category`-grouped genres, `ArtistStack` live mix strip in the header, cross-platform `LocalHapticFeedback`, `strings.xml` + `<plurals>` localization, `>= 48.dp` targets / full semantics, and `TasteCalibrationPreviews`.
+- **Real-time signals, un-veto restore & neutral acoustic fit**: `PlaybackBrainObserver` caches track `genres` + `sourceOrigin` across Home shelf launches (`rememberTrackContexts`), resolves known `artistGenres` from `TasteCore`, and emits `HomeEvent.PlaylistAdded` from `NowPlayingBottomSheetViewModel` / `SongSelectionViewModel` (`Signal.PlaylistAdded`). `HomeEvent.UnvetoTrack` / `HomeEvent.UnvetoArtist` clear both `Signal.Unvetoed` and persisted `ExposureKind.DISMISSED` records (`ExposureStorePort.clearDismissed`), surfaced via **Settings → Content → "Hidden Tracks & Artists"** using stored human-readable labels (`vetoedTrackLabels` / `vetoedArtistLabels`). `ScoringKernel.acousticFit` is neutral-centered in `[-0.5, +0.5]` so unplayed discovery candidates without `NewFormatEntity` BPM/loudness metadata (`0.0`) are not penalized relative to played tracks.
 
 ## Interfaces
 
-- **Ports (`com.streamify.brain.spi`)**: `SignalLogPort`, `LibraryPort`, `CatalogPort` (incl. `fetchNewReleases`, `fetchMixTracks`), `IdentityResolver` (incl. `canonicalArtistKey`, `canonicalArtistKeys`), `ExposureStorePort`, `CandidateCachePort`, `TasteStorePort`, `BrainClock`.
-- **Public API (`com.streamify.brain.api`)**: `HomeBrain` (`feed: StateFlow<HomeFeedSnapshot>`, `onEvent`, `refresh`, `applyStagedRefresh`, `saveCalibration`, `updateConfig`) and `TasteCore` (`snapshot: StateFlow<TasteSnapshot>`, `scoreArtist`, `scoreGenre`, `relatedArtists`, `circadianBoost`). Shelves include `QuickPicksShelf`, `ArtistCarouselShelf`, `MixGridShelf`, `ChartShelf`, `PlaylistShelf`, `YtmPassthroughShelf`, and `NewReleasesShelf`; `OriginTag` includes `NEW_RELEASE`.
+- **Ports (`com.streamify.brain.spi`)**: `SignalLogPort`, `LibraryPort`, `CatalogPort` (incl. `fetchNewReleases`, `fetchMixTracks`), `IdentityResolver` (incl. `canonicalArtistKey`, `canonicalArtistKeys`), `ExposureStorePort` (incl. `clearDismissed`, `flush`), `CandidateCachePort`, `TasteStorePort`, `BrainClock`.
+- **Public API (`com.streamify.brain.api`)**: `HomeBrain` (`feed: StateFlow<HomeFeedSnapshot>`, `onEvent`, `refresh`, `applyStagedRefresh`, `saveCalibration`, `updateConfig`) and `TasteCore` (`snapshot: StateFlow<TasteSnapshot>`, `scoreArtist`, `scoreGenre`, `relatedArtists`, `circadianBoost`). Shelves include `QuickPicksShelf`, `ArtistCarouselShelf`, `MixGridShelf`, `ChartShelf`, `PlaylistShelf`, `YtmPassthroughShelf`, and `NewReleasesShelf`; `OriginTag` includes `NEW_RELEASE`. Events include `PlaylistAdded`, `UnvetoTrack`, and `UnvetoArtist`.
 
 ## Decisions and specs
 
-- ADR: [ADR-012](../adr/ADR-012-home-brain-and-taste-core.md) — pure-KMP `:streamify-home-brain`, immutable `SignalLog`, 6-kernel pipeline, and read-only `core/` boundary.
+- ADR: [ADR-014](../adr/ADR-014-home-brain-and-taste-core.md) — pure-KMP `:streamify-home-brain`, immutable `SignalLog`, 6-kernel pipeline, and read-only `core/` boundary.
 - Spec: [04_neural_continuum.md](../architecture/engines/04_neural_continuum.md) *(historical native/CLAP blueprint; active taste modeling lives in `:streamify-home-brain`)*.
 
 ## Known limits / debt
 
-- `TasteCore` exposes artist/genre/circadian/acoustic profiles for Continuum radio, while the dedicated endless radio queue synthesizer consuming `TasteCore` remains follow-up work.
+- `TasteCore` tracks artist/genre/circadian/acoustic profiles for HomeBrain; YouTube's server-side `RDAMVM` radio continuation remains the Up Next queue engine (`S06`/`S07`).
 - Local Gradle test execution for `:streamify-home-brain:jvmTest` and `:composeApp:jvmTest` is deferred until CI or explicit build verification.
-- The segmented brain store is directory/localStorage-based; a future migration to the shared Room database (S10) is possible but was out of scope for the hardening pass.
+- The segmented brain store is directory/localStorage-based and local-only (not synced across devices or partitioned by account sign-out).
 - New `calibration_*` string resources live in default `values/strings.xml`; non-English locales fall back to English until translated, and rendered TalkBack / RTL passes on device are pending.
 
 ## Refinement backlog
 
-- Wire `TasteCore` circadian + acoustic profiles into S06 endless radio candidate re-ranking.
-- Sync `Signal.Anchor` and active vetoes across devices via S11 Sync v5.
 - Consider hydrating artist albums (beyond `fetchNewReleases`) into the logged-out funnel once `AlbumRepository` paging is exposed through `CatalogPort`.
 
 <!-- doc-verified-against: 9f7c5987bb3dbc041deaff9c63d00af0778075d1 -->

@@ -187,4 +187,67 @@ class FatigueAndVetoTest {
         val exposures = harness.exposureStore.readRecent(0L)
         assertTrue(exposures.any { it.trackKey == TrackKey("imp_1") && it.kind == ExposureKind.IMPRESSED })
     }
+
+    @Test
+    fun unvetoTrackAndArtistRestoreHiddenItemsWithLabelsAndClearDismissals() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        harness.library.favoritesList = listOf(
+            testCandidate("t_v", artistId = "a_keep", origin = OriginTag.FAVORITES),
+            testCandidate("t_art", artistId = "a_hide", origin = OriginTag.FAVORITES),
+            testCandidate("t_ok", artistId = "a_ok", origin = OriginTag.FAVORITES),
+        )
+        brain.refresh()
+
+        brain.onEvent(HomeEvent.TrackVetoed(TrackKey("t_v"), listOf(ArtistId("a_keep")), trackTitle = "Hidden Song"))
+        brain.onEvent(HomeEvent.ArtistVetoed(ArtistId("a_hide"), artistName = "Hidden Artist"))
+        brain.refresh()
+
+        val snapWithVeto = brain.tasteCore.snapshot.value
+        assertEquals("Hidden Song", snapWithVeto.vetoedTrackLabels[TrackKey("t_v")])
+        assertEquals("Hidden Artist", snapWithVeto.vetoedArtistLabels[ArtistId("a_hide")])
+        assertTrue(TrackKey("t_v") in snapWithVeto.vetoedTracks)
+        assertTrue(ArtistId("a_hide") in snapWithVeto.vetoedArtists)
+
+        // Un-veto both and verify dismissals + labels clear and candidates return.
+        brain.onEvent(HomeEvent.UnvetoTrack(TrackKey("t_v")))
+        brain.onEvent(HomeEvent.UnvetoArtist(ArtistId("a_hide"), artistName = "Hidden Artist"))
+        brain.refresh()
+
+        val snapRestored = brain.tasteCore.snapshot.value
+        assertFalse(TrackKey("t_v") in snapRestored.vetoedTracks)
+        assertFalse(ArtistId("a_hide") in snapRestored.vetoedArtists)
+        assertFalse(TrackKey("t_v") in snapRestored.vetoedTrackLabels)
+        assertFalse(ArtistId("a_hide") in snapRestored.vetoedArtistLabels)
+
+        val quickIds = brain.feed.value.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+            .map { it.candidate.trackKey }
+        assertTrue(TrackKey("t_v") in quickIds)
+        assertTrue(TrackKey("t_art") in quickIds)
+    }
+
+    @Test
+    fun playlistAddedEventBoostsTrackAndGenresInTasteCore() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        brain.onEvent(
+            HomeEvent.PlaylistAdded(
+                trackKey = TrackKey("pl_trk"),
+                artistIds = listOf(ArtistId("pl_art")),
+                genres = listOf(com.streamify.brain.api.GenreId("synthwave")),
+                playlistId = com.streamify.brain.api.PlaylistId("42"),
+            ),
+        )
+        brain.refresh()
+
+        val snap = brain.tasteCore.snapshot.value
+        assertTrue((snap.trackScores[TrackKey("pl_trk")] ?: 0.0) > 0.0)
+        assertTrue((snap.artistScores[ArtistId("pl_art")] ?: 0.0) > 0.0)
+        assertTrue((snap.genreScores[com.streamify.brain.api.GenreId("synthwave")] ?: 0.0) > 0.0)
+    }
 }

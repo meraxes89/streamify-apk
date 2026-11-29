@@ -189,6 +189,13 @@ internal class FakeExposureStorePort : ExposureStorePort {
     override suspend fun pruneBefore(cutoffEpochMs: Long) {
         records.removeAll { it.atEpochMs < cutoffEpochMs }
     }
+
+    override suspend fun clearDismissed(
+        trackKey: TrackKey?,
+        artistIds: List<ArtistId>,
+    ) {
+        records.removeAll { it.matchesDismissal(trackKey, artistIds) }
+    }
 }
 
 internal class FakeCandidateCachePort : CandidateCachePort {

@@ -186,8 +186,9 @@ class SegmentedSignalLogAdapter(
     }
 
     /**
-     * Retains the latest [Signal.Anchor] and latest [Signal.Vetoed] per subject when trimming the
-     * rolling log so calibration selections and blocked items are never evicted by tail history.
+     * Retains the latest [Signal.Anchor] and latest active [Signal.Vetoed] per subject when trimming
+     * the rolling log so calibration selections and blocked items are never evicted by tail history,
+     * while a subsequent [Signal.Unvetoed] unpins the superseded veto.
      */
     private fun trimRetainingPinned(
         entries: List<SignalEnvelope>,
@@ -196,11 +197,12 @@ class SegmentedSignalLogAdapter(
         if (entries.size <= maxEntries) return entries
 
         val latestAnchorCursor = entries.lastOrNull { it.signal is Signal.Anchor }?.cursor
-        val latestVetoBySubject = HashMap<SubjectRef, Long>()
+        val latestVetoBySubject = HashMap<SubjectRef, Pair<Long, Boolean>>()
         for (env in entries) {
-            val sig = env.signal
-            if (sig is Signal.Vetoed) {
-                latestVetoBySubject[sig.subject] = env.cursor
+            when (val sig = env.signal) {
+                is Signal.Vetoed -> latestVetoBySubject[sig.subject] = env.cursor to true
+                is Signal.Unvetoed -> latestVetoBySubject[sig.subject] = env.cursor to false
+                else -> Unit
             }
         }
 
@@ -209,7 +211,7 @@ class SegmentedSignalLogAdapter(
         for (env in entries) {
             val isPinnedAnchor = env.signal is Signal.Anchor && env.cursor == latestAnchorCursor
             val sig = env.signal
-            val isPinnedVeto = sig is Signal.Vetoed && latestVetoBySubject[sig.subject] == env.cursor
+            val isPinnedVeto = sig is Signal.Vetoed && latestVetoBySubject[sig.subject] == (env.cursor to true)
             if (isPinnedAnchor || isPinnedVeto) {
                 pinned.add(env)
             } else {
@@ -309,6 +311,25 @@ class BufferedExposureStoreAdapter(
                 buffer.clear()
                 buffer.addAll(prunedBuffer)
                 writer.writeSnapshot(BrainSegments.EXPOSURES, homeBrainJson.encodeToString(prunedBase))
+                writer.truncateLog(BrainSegments.EXPOSURES)
+            }
+        }
+    }
+
+    override suspend fun clearDismissed(
+        trackKey: TrackKey?,
+        artistIds: List<ArtistId>,
+    ) {
+        if (trackKey == null && artistIds.isEmpty()) return
+        mutex.withLock {
+            val base = ensureLoadedLocked()
+            val filteredBase = base.filterNot { it.matchesDismissal(trackKey, artistIds) }
+            val filteredBuffer = buffer.filterNot { it.matchesDismissal(trackKey, artistIds) }
+            if (filteredBase.size != base.size || filteredBuffer.size != buffer.size) {
+                persisted = filteredBase
+                buffer.clear()
+                buffer.addAll(filteredBuffer)
+                writer.writeSnapshot(BrainSegments.EXPOSURES, homeBrainJson.encodeToString(filteredBase))
                 writer.truncateLog(BrainSegments.EXPOSURES)
             }
         }
