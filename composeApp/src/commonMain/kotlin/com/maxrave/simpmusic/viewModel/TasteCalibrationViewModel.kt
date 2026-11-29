@@ -46,6 +46,13 @@ data class CalibrationGenreOption(
     val isSuggested: Boolean = false,
 )
 
+data class CalibrationGenreLane(
+    val id: String,
+    val title: String,
+    val isSuggestedLane: Boolean,
+    val genres: List<CalibrationGenreOption>,
+)
+
 data class TasteCalibrationUiState(
     val step: CalibrationStep = CalibrationStep.ARTISTS,
     val searchQuery: String = "",
@@ -55,6 +62,8 @@ data class TasteCalibrationUiState(
     val selectedArtists: List<CalibrationArtistOption> = emptyList(),
     val genrePool: List<CalibrationGenreOption> = CalibrationStarterCatalog.genres,
     val selectedGenres: List<GenreId> = emptyList(),
+    val activeGenreCategory: String? = null,
+    val lastAddedAnchorId: ArtistId? = null,
     val minArtists: Int = 5,
     val minGenres: Int = 5,
     val isSaving: Boolean = false,
@@ -92,6 +101,7 @@ sealed interface TasteCalibrationIntent {
     data class UpdateSearchQuery(val query: String) : TasteCalibrationIntent
     data class ToggleArtist(val artist: CalibrationArtistOption) : TasteCalibrationIntent
     data class ToggleGenre(val genreId: GenreId) : TasteCalibrationIntent
+    data class SelectGenreCategory(val category: String?) : TasteCalibrationIntent
     data object NextStep : TasteCalibrationIntent
     data object PreviousStep : TasteCalibrationIntent
     data object Submit : TasteCalibrationIntent
@@ -103,10 +113,127 @@ sealed interface TasteCalibrationEffect {
 }
 
 /**
- * Pure selection, chaining, suggestion, and validation rules for Taste Calibration.
+ * Pure selection, chaining, suggestion, swimlane, and validation rules for Taste Calibration.
  * Kept framework-free so `commonTest` can verify all onboarding behaviors deterministically.
  */
 object CalibrationSelectionEngine {
+    const val SUGGESTED_CATEGORY_KEY = "__suggested__"
+    const val DEFAULT_ARTIST_STAGGER_DP = 18
+
+    fun artistStaggerOffsetDp(
+        index: Int,
+        columnCount: Int,
+        staggerDp: Int = DEFAULT_ARTIST_STAGGER_DP,
+    ): Int {
+        if (columnCount <= 1 || staggerDp <= 0 || index < 0) return 0
+        val col = index % columnCount
+        return if (col % 2 == 1) staggerDp else 0
+    }
+
+    fun extractGenreFilterCategories(
+        genres: List<CalibrationGenreOption>,
+        fallbackCategory: String,
+    ): List<String> {
+        val seen = LinkedHashSet<String>()
+        for (g in genres) {
+            val cat = g.category?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackCategory
+            seen.add(cat)
+        }
+        return seen.toList()
+    }
+
+    fun filterGenresByCategory(
+        genres: List<CalibrationGenreOption>,
+        activeCategory: String?,
+        fallbackCategory: String,
+    ): List<CalibrationGenreOption> {
+        val filter = activeCategory?.trim()?.takeIf { it.isNotEmpty() } ?: return genres
+        if (filter == SUGGESTED_CATEGORY_KEY) {
+            return genres.filter { it.isSuggested }
+        }
+        return genres.filter { g ->
+            val cat = g.category?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackCategory
+            cat.equals(filter, ignoreCase = true)
+        }
+    }
+
+    /**
+     * Organizes genres into balanced horizontal floating swimlanes:
+     * suggested artist/history matches lead in Lane 0, followed by contiguous category groups
+     * packed across [maxStandardLanes] so no lane collapses to a single orphan pill.
+     */
+    fun buildGenreSwimlanes(
+        genres: List<CalibrationGenreOption>,
+        suggestedTitle: String,
+        fallbackCategory: String,
+        activeCategory: String? = null,
+        maxStandardLanes: Int = 3,
+    ): List<CalibrationGenreLane> {
+        val filtered = filterGenresByCategory(genres, activeCategory, fallbackCategory)
+        if (filtered.isEmpty()) return emptyList()
+
+        if (activeCategory != null) {
+            val laneTitle = if (activeCategory == SUGGESTED_CATEGORY_KEY) suggestedTitle else activeCategory
+            return listOf(
+                CalibrationGenreLane(
+                    id = "filtered_${laneTitle.lowercase()}",
+                    title = laneTitle,
+                    isSuggestedLane = activeCategory == SUGGESTED_CATEGORY_KEY,
+                    genres = filtered,
+                ),
+            )
+        }
+
+        val lanes = ArrayList<CalibrationGenreLane>()
+        val suggested = filtered.filter { it.isSuggested }
+        if (suggested.isNotEmpty()) {
+            lanes.add(
+                CalibrationGenreLane(
+                    id = "suggested",
+                    title = suggestedTitle,
+                    isSuggestedLane = true,
+                    genres = suggested,
+                ),
+            )
+        }
+
+        val remaining = filtered.filterNot { it.isSuggested }
+        if (remaining.isEmpty()) return lanes
+
+        val byCategory = LinkedHashMap<String, MutableList<CalibrationGenreOption>>()
+        for (option in remaining) {
+            val key = option.category?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackCategory
+            byCategory.getOrPut(key) { ArrayList() }.add(option)
+        }
+
+        val laneCap = maxStandardLanes.coerceIn(1, byCategory.size)
+        val buckets = Array(laneCap) { ArrayList<CalibrationGenreOption>() }
+        val bucketCategories = Array(laneCap) { LinkedHashSet<String>() }
+
+        // Assign larger categories first to the currently lightest lane to keep horizontal lengths balanced.
+        val sortedCategories = byCategory.entries.sortedByDescending { it.value.size }
+        for ((cat, items) in sortedCategories) {
+            val lightestIdx = buckets.indices.minByOrNull { buckets[it].size } ?: 0
+            buckets[lightestIdx].addAll(items)
+            bucketCategories[lightestIdx].add(cat)
+        }
+
+        for (i in buckets.indices) {
+            val items = buckets[i]
+            if (items.isEmpty()) continue
+            val title = bucketCategories[i].take(3).joinToString(" · ")
+            lanes.add(
+                CalibrationGenreLane(
+                    id = "lane_$i",
+                    title = title,
+                    isSuggestedLane = false,
+                    genres = items,
+                ),
+            )
+        }
+        return lanes
+    }
+
     fun validateSelection(
         artistCount: Int,
         genreCount: Int,
@@ -421,12 +548,30 @@ object CalibrationStarterCatalog {
     )
 }
 
-class TasteCalibrationViewModel(
+class TasteCalibrationViewModel internal constructor(
     private val homeBrain: HomeBrain,
     private val catalogPort: CatalogPort,
     private val libraryPort: LibraryPort,
-    private val configSource: DataStoreBrainConfigSource,
+    private val configSource: DataStoreBrainConfigSource?,
+    workScope: CoroutineScope? = null,
+    private val completionSaver: (suspend (Boolean) -> Unit)? = null,
 ) : ViewModel() {
+
+    constructor(
+        homeBrain: HomeBrain,
+        catalogPort: CatalogPort,
+        libraryPort: LibraryPort,
+        configSource: DataStoreBrainConfigSource,
+    ) : this(
+        homeBrain = homeBrain,
+        catalogPort = catalogPort,
+        libraryPort = libraryPort,
+        configSource = configSource,
+        workScope = null,
+        completionSaver = null,
+    )
+
+    private val scope: CoroutineScope = workScope ?: viewModelScope
 
     private val _uiState = MutableStateFlow(
         TasteCalibrationUiState(
@@ -456,7 +601,7 @@ class TasteCalibrationViewModel(
         } else {
             _uiState.update { it.copy(isEditMode = isEditMode) }
             if (isEditMode) {
-                viewModelScope.launch {
+                scope.launch {
                     runCatching { homeBrain.tasteCore.syncFromLog() }
                         .onFailure { if (it is CancellationException) throw it }
                     val synced = homeBrain.tasteCore.snapshot.value
@@ -536,6 +681,13 @@ class TasteCalibrationViewModel(
                 }
             }
 
+            is TasteCalibrationIntent.SelectGenreCategory -> {
+                _uiState.update { state ->
+                    val next = if (state.activeGenreCategory == intent.category) null else intent.category
+                    state.copy(activeGenreCategory = next)
+                }
+            }
+
             TasteCalibrationIntent.NextStep -> {
                 if (_uiState.value.canContinueToGenres) {
                     onIntent(TasteCalibrationIntent.SelectStep(CalibrationStep.GENRES))
@@ -555,7 +707,7 @@ class TasteCalibrationViewModel(
     }
 
     private fun preloadCatalogAndLibrary() {
-        viewModelScope.launch {
+        scope.launch {
             val followed = runCatching { libraryPort.followedArtists() }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrDefault(emptyList())
@@ -630,7 +782,7 @@ class TasteCalibrationViewModel(
             _uiState.update { it.copy(isSearching = false, searchResults = emptyList()) }
             return
         }
-        searchJob = viewModelScope.launch {
+        searchJob = scope.launch {
             _uiState.update { it.copy(isSearching = true) }
             delay(300L)
             val outcome = runCatching { catalogPort.searchArtists(trimmed) }
@@ -671,6 +823,7 @@ class TasteCalibrationViewModel(
             state.copy(
                 artistPool = nextPool,
                 selectedArtists = nextSelected,
+                lastAddedAnchorId = if (added) artist.artistId else null,
                 genrePool = CalibrationSelectionEngine.suggestGenresFor(
                     selectedArtists = nextSelected,
                     baseGenres = state.genrePool,
@@ -681,7 +834,7 @@ class TasteCalibrationViewModel(
         }
 
         if (wasSelected) {
-            viewModelScope.launch {
+            scope.launch {
                 val outcome = runCatching {
                     catalogPort.fetchRelatedArtists(artist.artistId, artist.name, limit = 6)
                 }.onFailure { if (it is CancellationException) throw it }.getOrNull()
@@ -728,7 +881,7 @@ class TasteCalibrationViewModel(
         val current = _uiState.value
         if (!current.canFinish) return
 
-        viewModelScope.launch {
+        scope.launch {
             _uiState.update { it.copy(isSaving = true, errorMessage = null) }
             try {
                 val anchors = current.selectedArtists.map { a ->
@@ -741,7 +894,11 @@ class TasteCalibrationViewModel(
                     )
                 }
                 homeBrain.saveCalibration(anchors, current.selectedGenres)
-                configSource.setCalibrationCompleted(true)
+                if (completionSaver != null) {
+                    completionSaver.invoke(true)
+                } else {
+                    configSource?.setCalibrationCompleted(true)
+                }
                 // Run full remote hydration on a detached scope so closing the onboarding
                 // screen immediately does not cancel the in-flight feed refresh.
                 CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {

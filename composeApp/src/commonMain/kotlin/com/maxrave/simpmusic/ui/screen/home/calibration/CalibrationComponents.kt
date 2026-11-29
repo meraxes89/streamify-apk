@@ -111,12 +111,14 @@ import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.Check
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Error
+import com.maxrave.simpmusic.ui.icon.KeyboardArrowDown
 import com.maxrave.simpmusic.ui.icon.Search
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.theme.desktopPanelDark
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.CalibrationArtistOption
 import com.maxrave.simpmusic.viewModel.CalibrationGenreOption
+import com.maxrave.simpmusic.viewModel.CalibrationSelectionEngine
 import com.maxrave.simpmusic.viewModel.CalibrationStep
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -133,6 +135,8 @@ import simpmusic.composeapp.generated.resources.calibration_continue
 import simpmusic.composeapp.generated.resources.calibration_count_minimum
 import simpmusic.composeapp.generated.resources.calibration_count_ready
 import simpmusic.composeapp.generated.resources.calibration_dismiss_error
+import simpmusic.composeapp.generated.resources.calibration_filter_all
+import simpmusic.composeapp.generated.resources.calibration_filter_suggested
 import simpmusic.composeapp.generated.resources.calibration_finish
 import simpmusic.composeapp.generated.resources.calibration_genre_deselect
 import simpmusic.composeapp.generated.resources.calibration_genre_select
@@ -141,12 +145,13 @@ import simpmusic.composeapp.generated.resources.calibration_genres_hint
 import simpmusic.composeapp.generated.resources.calibration_genres_selected
 import simpmusic.composeapp.generated.resources.calibration_genres_subtitle
 import simpmusic.composeapp.generated.resources.calibration_genres_title
-import simpmusic.composeapp.generated.resources.calibration_live_mix_genres
-import simpmusic.composeapp.generated.resources.calibration_live_mix_label
+import simpmusic.composeapp.generated.resources.calibration_mix_dock_artists
 import simpmusic.composeapp.generated.resources.calibration_pick_more_artists
 import simpmusic.composeapp.generated.resources.calibration_pick_more_genres
 import simpmusic.composeapp.generated.resources.calibration_progress_cd
 import simpmusic.composeapp.generated.resources.calibration_remove_artist
+import simpmusic.composeapp.generated.resources.calibration_review_mix
+import simpmusic.composeapp.generated.resources.calibration_review_mix_close
 import simpmusic.composeapp.generated.resources.calibration_saving
 import simpmusic.composeapp.generated.resources.calibration_search_label
 import simpmusic.composeapp.generated.resources.calibration_search_placeholder
@@ -199,7 +204,12 @@ fun ReactiveCalibrationBackdrop(
         fallback = primary,
         pick = { p -> p.extractGlowAccent(primary) },
     )
-    val tint = if (latestArtworkUrl.isNullOrBlank()) primary else artworkTint
+    val targetTint = if (latestArtworkUrl.isNullOrBlank()) primary else artworkTint
+    val tint by animateColorAsState(
+        targetValue = targetTint,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "calibration_ambient_tint",
+    )
 
     Box(modifier = modifier.background(calibrationPageBackground())) {
         AmbientThemeGlow(tint = tint, modifier = Modifier.fillMaxWidth())
@@ -239,11 +249,8 @@ fun CalibrationTopHeader(
     backdrop: PlatformBackdrop,
     onDismiss: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    selectedArtists: List<CalibrationArtistOption> = emptyList(),
-    selectedGenreCount: Int = 0,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val pageBackground = calibrationPageBackground()
     val stepIndex = if (step == CalibrationStep.ARTISTS) 1 else 2
     val progressTarget = when (step) {
         CalibrationStep.ARTISTS -> (selectedCount.toFloat() / targetMinCount.coerceAtLeast(1)).coerceIn(0f, 1f) * 0.5f
@@ -256,12 +263,6 @@ fun CalibrationTopHeader(
     )
     val backLabel = stringResource(Res.string.calibration_back)
     val progressDesc = stringResource(Res.string.calibration_progress_cd, stepIndex)
-    val stackImages = remember(selectedArtists) {
-        selectedArtists
-            .asReversed()
-            .mapNotNull { it.thumbnailUrl?.takeIf { url -> url.isNotBlank() } }
-            .take(5)
-    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -287,7 +288,7 @@ fun CalibrationTopHeader(
                 }
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = colorScheme.surfaceContainerHigh,
+                    color = colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                     border = BorderStroke(1.dp, colorScheme.outlineVariant),
                 ) {
                     Text(
@@ -310,7 +311,7 @@ fun CalibrationTopHeader(
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Box(
             modifier = Modifier
@@ -338,57 +339,21 @@ fun CalibrationTopHeader(
                     ),
             )
         }
+    }
+}
 
-        AnimatedVisibility(
-            visible = selectedArtists.isNotEmpty(),
-            enter = fadeIn(tween(CalibrationTokens.SELECTION_COLOR_MS)) + expandVertically(),
-            exit = fadeOut(tween(140)) + shrinkVertically(),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-                border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                modifier = Modifier.padding(top = 12.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    if (stackImages.isNotEmpty()) {
-                        ArtistStack(
-                            images = stackImages,
-                            size = 24.dp,
-                            overlap = 7.dp,
-                            ring = pageBackground,
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    Text(
-                        text = stringResource(Res.string.calibration_live_mix_label),
-                        style = typo().labelSmall,
-                        color = colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (selectedGenreCount > 0) {
-                        Text(
-                            text = " · " + pluralStringResource(
-                                Res.plurals.calibration_live_mix_genres,
-                                selectedGenreCount,
-                                selectedGenreCount,
-                            ),
-                            style = typo().bodySmall,
-                            color = colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
+/**
+ * Scrollable hero headline placed inside the feed so the stage opens directly under the compact
+ * glass top bar as the user starts browsing.
+ */
+@Composable
+fun CalibrationHeroIntro(
+    step: CalibrationStep,
+    targetMinCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = stringResource(
                 if (step == CalibrationStep.ARTISTS) {
@@ -474,20 +439,28 @@ fun CalibrationErrorBanner(
 fun CalibrationSearchField(
     query: String,
     isSearching: Boolean,
+    backdrop: PlatformBackdrop,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
     val searchLabel = stringResource(Res.string.calibration_search_label)
+    val shape = RoundedCornerShape(CalibrationTokens.SearchRadius)
 
     Surface(
-        shape = RoundedCornerShape(CalibrationTokens.SearchRadius),
-        color = colorScheme.surfaceContainerHigh,
+        shape = shape,
+        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
         border = BorderStroke(1.dp, colorScheme.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = CalibrationTokens.MinTouchTarget),
+            .heightIn(min = CalibrationTokens.MinTouchTarget)
+            .liquidGlass(
+                backdrop = backdrop,
+                shape = shape,
+                interactive = false,
+                highlight = Highlight(width = CalibrationTokens.GlassRimWidth),
+            ),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -626,6 +599,7 @@ fun ArtistCircleTile(
     circleMaxSize: Dp,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    isSpotlighted: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val pageBackground = calibrationPageBackground()
@@ -639,8 +613,14 @@ fun ArtistCircleTile(
         ),
         label = "artist_tile_scale",
     )
+    // Pure white hairline inset on unselected portraits prevents chromatic edge fringe (better-ui).
+    val unselectedRim = Color.White.copy(alpha = CalibrationTokens.ARTIST_UNSELECTED_RIM_ALPHA)
     val ringColor by animateColorAsState(
-        targetValue = if (isSelected) colorScheme.primary else colorScheme.outlineVariant,
+        targetValue = when {
+            isSelected -> colorScheme.primary
+            isSpotlighted -> colorScheme.secondary.copy(alpha = 0.72f)
+            else -> unselectedRim
+        },
         animationSpec = tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS),
         label = "artist_ring_color",
     )
@@ -710,7 +690,11 @@ fun ArtistCircleTile(
                     .clip(CircleShape)
                     .background(fallbackBg)
                     .border(
-                        width = if (isSelected) CalibrationTokens.SelectionRingWidth else 1.dp,
+                        width = when {
+                            isSelected -> CalibrationTokens.SelectionRingWidth
+                            isSpotlighted -> 1.5.dp
+                            else -> 1.dp
+                        },
                         color = ringColor,
                         shape = CircleShape,
                     ),
@@ -789,6 +773,92 @@ fun ArtistCircleTile(
 }
 
 @Composable
+fun GenreCategoryFilterBar(
+    categories: List<String>,
+    hasSuggested: Boolean,
+    activeCategory: String?,
+    onSelectCategory: (String?) -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp),
+) {
+    val allLabel = stringResource(Res.string.calibration_filter_all)
+    val suggestedLabel = stringResource(Res.string.calibration_filter_suggested)
+
+    LazyRow(
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        item(key = "filter_all") {
+            GenreFilterChip(
+                label = allLabel,
+                selected = activeCategory == null,
+                onClick = { onSelectCategory(null) },
+            )
+        }
+        if (hasSuggested) {
+            item(key = "filter_suggested") {
+                GenreFilterChip(
+                    label = suggestedLabel,
+                    selected = activeCategory == CalibrationSelectionEngine.SUGGESTED_CATEGORY_KEY,
+                    onClick = { onSelectCategory(CalibrationSelectionEngine.SUGGESTED_CATEGORY_KEY) },
+                )
+            }
+        }
+        items(categories, key = { "filter_$it" }) { category ->
+            GenreFilterChip(
+                label = category,
+                selected = activeCategory != null && activeCategory.equals(category, ignoreCase = true),
+                onClick = { onSelectCategory(category) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun GenreFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+        animationSpec = tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS),
+        label = "genre_filter_bg",
+    )
+    val borderColor = if (selected) colorScheme.primary else colorScheme.outlineVariant
+    val fgColor = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .heightIn(min = CalibrationTokens.MinTouchTarget)
+            .clip(RoundedCornerShape(50))
+            .semantics {
+                role = Role.RadioButton
+                this.selected = selected
+            }
+            .clickable(onClick = onClick),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = bgColor,
+            border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+        ) {
+            Text(
+                text = label,
+                style = typo().labelSmall,
+                color = fgColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
 fun GenrePillChip(
     genre: CalibrationGenreOption,
     isSelected: Boolean,
@@ -801,8 +871,8 @@ fun GenrePillChip(
     val bgColor by animateColorAsState(
         targetValue = when {
             isSelected -> colorScheme.primaryContainer
-            genre.isSuggested -> colorScheme.secondaryContainer.copy(alpha = 0.55f)
-            else -> colorScheme.surfaceContainerHigh
+            genre.isSuggested -> colorScheme.secondaryContainer.copy(alpha = 0.62f)
+            else -> colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
         },
         animationSpec = tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS),
         label = "genre_bg",
@@ -828,7 +898,7 @@ fun GenrePillChip(
     )
 
     Surface(
-        shape = RoundedCornerShape(CalibrationTokens.GenreTileRadius),
+        shape = RoundedCornerShape(50),
         color = bgColor,
         border = BorderStroke(if (isSelected || genre.isSuggested) 1.5.dp else 1.dp, borderColor),
         modifier = modifier
@@ -837,7 +907,7 @@ fun GenrePillChip(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clip(RoundedCornerShape(CalibrationTokens.GenreTileRadius))
+            .clip(RoundedCornerShape(50))
             .semantics(mergeDescendants = true) {
                 role = Role.Checkbox
                 selected = isSelected
@@ -888,7 +958,7 @@ fun GenrePillChip(
 @Composable
 fun CalibrationFloatingFooter(
     step: CalibrationStep,
-    selectedArtistCount: Int,
+    selectedArtists: List<CalibrationArtistOption>,
     minArtists: Int,
     selectedGenreCount: Int,
     minGenres: Int,
@@ -897,15 +967,23 @@ fun CalibrationFloatingFooter(
     isSaving: Boolean,
     isCompactWidth: Boolean,
     backdrop: PlatformBackdrop,
+    onRemoveArtist: (CalibrationArtistOption) -> Unit,
     onBackStep: () -> Unit,
     onContinue: () -> Unit,
     onFinish: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val pageBackground = calibrationPageBackground()
     val haptics = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val dockShape = RoundedCornerShape(CalibrationTokens.FloatingDockRadius)
+    var mixTrayExpanded by remember { mutableStateOf(false) }
 
+    LaunchedEffect(selectedArtists.isEmpty()) {
+        if (selectedArtists.isEmpty()) mixTrayExpanded = false
+    }
+
+    val selectedArtistCount = selectedArtists.size
     val remainingArtists = (minArtists - selectedArtistCount).coerceAtLeast(0)
     val remainingGenres = (minGenres - selectedGenreCount).coerceAtLeast(0)
     val statusTitle = if (step == CalibrationStep.ARTISTS) {
@@ -921,13 +999,17 @@ fun CalibrationFloatingFooter(
             pluralStringResource(Res.plurals.calibration_genres_selected, selectedGenreCount, selectedGenreCount)
         }
     }
-    val statusHint = stringResource(
-        if (step == CalibrationStep.ARTISTS) {
-            Res.string.calibration_artists_hint
-        } else {
-            Res.string.calibration_genres_hint
-        },
-    )
+    val statusHint = if (selectedArtists.isNotEmpty() && step == CalibrationStep.GENRES) {
+        stringResource(Res.string.calibration_mix_dock_artists, selectedArtistCount)
+    } else {
+        stringResource(
+            if (step == CalibrationStep.ARTISTS) {
+                Res.string.calibration_artists_hint
+            } else {
+                Res.string.calibration_genres_hint
+            },
+        )
+    }
     val ctaEnabled = if (step == CalibrationStep.ARTISTS) canContinue else canFinish
     val ctaLabel = when {
         isSaving -> stringResource(Res.string.calibration_saving)
@@ -938,74 +1020,93 @@ fun CalibrationFloatingFooter(
             pluralStringResource(Res.plurals.calibration_pick_more_genres, remainingGenres, remainingGenres)
         else -> stringResource(Res.string.calibration_finish)
     }
+    val stackImages = remember(selectedArtists) {
+        selectedArtists
+            .asReversed()
+            .mapNotNull { it.thumbnailUrl?.takeIf { url -> url.isNotBlank() } }
+            .take(4)
+    }
+    val reviewLabel = stringResource(
+        if (mixTrayExpanded) Res.string.calibration_review_mix_close else Res.string.calibration_review_mix,
+        selectedArtistCount,
+    )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (mixTrayExpanded) 180f else 0f,
+        animationSpec = tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS),
+        label = "mix_dock_chevron",
+    )
 
-    Surface(
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant),
-        shape = shape,
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlass(
-                backdrop = backdrop,
-                shape = shape,
-                interactive = false,
-                highlight = Highlight(width = CalibrationTokens.GlassRimWidth),
+            .navigationBarsPadding()
+            .padding(
+                horizontal = CalibrationTokens.FloatingDockMargin,
+                vertical = 12.dp,
             ),
     ) {
-        val stackButtons = isCompactWidth && step == CalibrationStep.GENRES
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+        AnimatedVisibility(
+            visible = mixTrayExpanded && selectedArtists.isNotEmpty(),
+            enter = fadeIn(tween(CalibrationTokens.SELECTION_COLOR_MS)) + expandVertically(),
+            exit = fadeOut(tween(140)) + shrinkVertically(),
         ) {
-            if (stackButtons) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(text = statusTitle, style = typo().titleSmall, color = colorScheme.onSurface)
-                    Text(text = statusHint, style = typo().bodySmall, color = colorScheme.onSurfaceVariant)
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            onBackStep()
-                        },
-                        enabled = !isSaving,
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                        modifier = Modifier.heightIn(min = CalibrationTokens.MinTouchTarget),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.calibration_back),
-                            style = typo().titleSmall,
-                            color = colorScheme.onSurface,
-                        )
-                    }
-                    CalibrationPrimaryCta(
-                        ctaLabel = ctaLabel,
+            Surface(
+                color = colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                shape = RoundedCornerShape(CalibrationTokens.CardRadius),
+                modifier = Modifier
+                    .widthIn(max = 620.dp)
+                    .fillMaxWidth(),
+            ) {
+                SelectedArtistChipsRow(
+                    selectedArtists = selectedArtists,
+                    onRemove = onRemoveArtist,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        Surface(
+            color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            shape = dockShape,
+            modifier = Modifier
+                .widthIn(max = 620.dp)
+                .fillMaxWidth()
+                .liquidGlass(
+                    backdrop = backdrop,
+                    shape = dockShape,
+                    interactive = false,
+                    highlight = Highlight(width = CalibrationTokens.GlassRimWidth),
+                ),
+        ) {
+            val stackButtons = isCompactWidth && step == CalibrationStep.GENRES
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                if (stackButtons) {
+                    MixDockSummaryBlock(
+                        selectedArtists = selectedArtists,
+                        stackImages = stackImages,
+                        pageBackground = pageBackground,
                         statusTitle = statusTitle,
-                        ctaEnabled = ctaEnabled,
-                        isSaving = isSaving,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                            onFinish()
-                        },
+                        statusHint = statusHint,
+                        mixTrayExpanded = mixTrayExpanded,
+                        chevronRotation = chevronRotation,
+                        reviewLabel = reviewLabel,
+                        onToggleTray = { mixTrayExpanded = !mixTrayExpanded },
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                }
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (step == CalibrationStep.GENRES) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         OutlinedButton(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -1023,35 +1124,137 @@ fun CalibrationFloatingFooter(
                                 color = colorScheme.onSurface,
                             )
                         }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = statusTitle,
-                            style = typo().titleSmall,
-                            color = colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = statusHint,
-                            style = typo().bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        CalibrationPrimaryCta(
+                            ctaLabel = ctaLabel,
+                            statusTitle = statusTitle,
+                            ctaEnabled = ctaEnabled,
+                            isSaving = isSaving,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                onFinish()
+                            },
                         )
                     }
-                    CalibrationPrimaryCta(
-                        ctaLabel = ctaLabel,
-                        statusTitle = statusTitle,
-                        ctaEnabled = ctaEnabled,
-                        isSaving = isSaving,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                            if (step == CalibrationStep.ARTISTS) onContinue() else onFinish()
-                        },
-                    )
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (step == CalibrationStep.GENRES) {
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    onBackStep()
+                                },
+                                enabled = !isSaving,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                                modifier = Modifier.heightIn(min = CalibrationTokens.MinTouchTarget),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.calibration_back),
+                                    style = typo().titleSmall,
+                                    color = colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        MixDockSummaryBlock(
+                            selectedArtists = selectedArtists,
+                            stackImages = stackImages,
+                            pageBackground = pageBackground,
+                            statusTitle = statusTitle,
+                            statusHint = statusHint,
+                            mixTrayExpanded = mixTrayExpanded,
+                            chevronRotation = chevronRotation,
+                            reviewLabel = reviewLabel,
+                            onToggleTray = { mixTrayExpanded = !mixTrayExpanded },
+                            modifier = Modifier.weight(1f),
+                        )
+                        CalibrationPrimaryCta(
+                            ctaLabel = ctaLabel,
+                            statusTitle = statusTitle,
+                            ctaEnabled = ctaEnabled,
+                            isSaving = isSaving,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                if (step == CalibrationStep.ARTISTS) onContinue() else onFinish()
+                            },
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MixDockSummaryBlock(
+    selectedArtists: List<CalibrationArtistOption>,
+    stackImages: List<String>,
+    pageBackground: Color,
+    statusTitle: String,
+    statusHint: String,
+    mixTrayExpanded: Boolean,
+    chevronRotation: Float,
+    reviewLabel: String,
+    onToggleTray: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val interactiveModifier = if (selectedArtists.isNotEmpty()) {
+        modifier
+            .heightIn(min = CalibrationTokens.MinTouchTarget)
+            .clip(RoundedCornerShape(16.dp))
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                stateDescription = statusTitle
+            }
+            .clickable(onClickLabel = reviewLabel, onClick = onToggleTray)
+    } else {
+        modifier.heightIn(min = CalibrationTokens.MinTouchTarget)
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = interactiveModifier.padding(horizontal = 4.dp),
+    ) {
+        if (stackImages.isNotEmpty()) {
+            ArtistStack(
+                images = stackImages,
+                size = 24.dp,
+                overlap = 7.dp,
+                ring = pageBackground,
+            )
+        }
+        Column(modifier = Modifier.weight(1f, fill = false)) {
+            Text(
+                text = statusTitle,
+                style = typo().titleSmall,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = statusHint,
+                style = typo().bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (selectedArtists.isNotEmpty()) {
+            Icon(
+                imageVector = SimpIcons.KeyboardArrowDown,
+                contentDescription = null,
+                tint = colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer { rotationZ = chevronRotation },
+            )
         }
     }
 }
