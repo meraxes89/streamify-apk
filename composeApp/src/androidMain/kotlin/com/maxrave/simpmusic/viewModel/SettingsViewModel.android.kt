@@ -24,6 +24,12 @@ import com.maxrave.simpmusic.extension.bytesToMB
 import com.maxrave.simpmusic.extension.getSizeOfFile
 import com.maxrave.simpmusic.extension.zipInputStream
 import com.maxrave.simpmusic.extension.zipOutputStream
+import com.streamify.brain.adapter.AndroidBrainSegmentWriter
+import com.streamify.brain.adapter.HOME_BRAIN_BACKUP_FOLDER
+import com.streamify.brain.adapter.isExportableHomeBrainEntry
+import com.streamify.brain.adapter.prepareHomeBrainAfterBackupRestore
+import com.streamify.brain.spi.ExposureStorePort
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -105,6 +111,10 @@ actual suspend fun restoreNative(
     getData: () -> Unit,
 ) {
     val application: Context = getKoin().get()
+    var restoredHomeBrain = false
+    var homeBrainCleared = false
+    val homeBrainDir = application.filesDir / HOME_BRAIN_BACKUP_FOLDER
+
     application.applicationContext.contentResolver.openInputStream(uri.toAndroidUri())?.use {
         it.zipInputStream().use { inputStream ->
             var entry =
@@ -159,6 +169,19 @@ actual suspend fun restoreNative(
                         restoreFolder(entry.name, inputStream, "download")
                     }
 
+                    entry.name.startsWith("$HOME_BRAIN_BACKUP_FOLDER/") -> {
+                        val rel = entry.name.removePrefix("$HOME_BRAIN_BACKUP_FOLDER/")
+                        if (isExportableHomeBrainEntry(rel)) {
+                            if (!homeBrainCleared) {
+                                clearFolder(homeBrainDir)
+                                homeBrainCleared = true
+                            }
+                            if (restoreHomeBrainEntry(homeBrainDir, rel, inputStream)) {
+                                restoredHomeBrain = true
+                            }
+                        }
+                    }
+
                     else -> {
                         Logger.d("BackupRestore", "Unhandled entry: ${entry.name}")
                     }
@@ -166,6 +189,19 @@ actual suspend fun restoreNative(
                 entry = inputStream.nextEntry
             }
         }
+    }
+    // Re-align HomeBrain after restore: retain restored brain segments if present, or wipe &
+    // trigger a full Room-history bootstrap on restart so imported libraries calibrate at launch.
+    AndroidBrainSegmentWriter.install(application)
+    try {
+        prepareHomeBrainAfterBackupRestore(
+            writer = AndroidBrainSegmentWriter { homeBrainDir },
+            restoredHomeBrainFromArchive = restoredHomeBrain,
+        )
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Logger.e("BackupRestore", "HomeBrain post-restore alignment prep failed", e)
     }
     // Final debug check
     val downloadFolder = application.filesDir / DOWNLOAD_EXOPLAYER_FOLDER
@@ -282,6 +318,45 @@ private fun restoreFolder(
     }
 }
 
+private fun restoreHomeBrainEntry(
+    homeBrainDir: File,
+    relativePath: String,
+    zipInputStream: ZipInputStream,
+): Boolean {
+    return try {
+        val rootCanonical = homeBrainDir.canonicalFile
+        val targetFile = File(rootCanonical, relativePath).canonicalFile
+        if (!targetFile.path.startsWith(rootCanonical.path + File.separator)) {
+            Logger.w("BackupRestore", "Rejected unsafe home-brain entry: $relativePath")
+            return false
+        }
+        targetFile.parentFile?.mkdirs()
+        targetFile.outputStream().use { out -> zipInputStream.copyTo(out) }
+        true
+    } catch (e: Exception) {
+        Logger.e("BackupRestore", "Error restoring home-brain file: $relativePath", e)
+        false
+    }
+}
+
+private fun backupHomeBrainFolder(
+    homeBrainDir: File,
+    zipOutputStream: ZipOutputStream,
+) {
+    if (!homeBrainDir.exists() || !homeBrainDir.isDirectory) return
+    homeBrainDir.listFiles()?.forEach { segDir ->
+        if (!segDir.isDirectory) return@forEach
+        segDir.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            val rel = "${segDir.name}/${file.name}"
+            if (!isExportableHomeBrainEntry(rel)) return@forEach
+            zipOutputStream.putNextEntry(ZipEntry("$HOME_BRAIN_BACKUP_FOLDER/$rel"))
+            file.inputStream().buffered().use { it.copyTo(zipOutputStream) }
+            zipOutputStream.closeEntry()
+        }
+    }
+}
+
 operator fun File.div(child: String): File = File(this, child)
 
 actual suspend fun backupNative(
@@ -290,6 +365,8 @@ actual suspend fun backupNative(
     backupDownloaded: Boolean,
 ) {
     val application: Context = getKoin().get()
+    runCatching { getKoin().getOrNull<ExposureStorePort>()?.flush() }
+        .onFailure { if (it is CancellationException) throw it }
     application.applicationContext.contentResolver.openOutputStream(uri.toAndroidUri())?.use {
         it.buffered().zipOutputStream().use { outputStream ->
             (application.filesDir / "datastore" / "$SETTINGS_FILENAME.preferences_pb")
@@ -306,6 +383,7 @@ actual suspend fun backupNative(
                 outputStream.putNextEntry(ZipEntry(DB_NAME))
                 inputStream.copyTo(outputStream)
             }
+            backupHomeBrainFolder(application.filesDir / HOME_BRAIN_BACKUP_FOLDER, outputStream)
             if (backupDownloaded) {
                 (application.getDatabasePath(EXOPLAYER_DB_NAME))
                     .inputStream()

@@ -61,6 +61,51 @@ internal object BrainSegments {
     const val EXPOSURES = "exposures"
     const val TASTE = "taste"
     const val CANDIDATES = "candidates"
+    const val RESTORE_PENDING = "restore_pending"
+
+    val EXPORTABLE_SEGMENTS: Set<String> = setOf(SIGNALS, EXPOSURES, TASTE)
+}
+
+internal const val HOME_BRAIN_BACKUP_FOLDER = "home-brain"
+
+/**
+ * Trust-boundary validation for `.backup` archive entries targeting [HOME_BRAIN_BACKUP_FOLDER].
+ * Rejects path traversal, backslashes, empty names, and non-exportable transient segments.
+ */
+internal fun isExportableHomeBrainEntry(relativePath: String): Boolean {
+    if (relativePath.isBlank() || relativePath.startsWith("/") || relativePath.contains('\\')) {
+        return false
+    }
+    val segments = relativePath.split('/')
+    if (segments.size != 2) return false
+    if (segments.any { it.isBlank() || it == "." || it == ".." || it.contains("..") }) return false
+    val segmentName = segments[0]
+    val fileName = segments[1]
+    if (segmentName !in BrainSegments.EXPORTABLE_SEGMENTS) return false
+    return fileName == "$segmentName.log" || fileName == "snapshot.json"
+}
+
+/**
+ * Reconciles HomeBrain segments after importing a `.backup` archive and before process restart:
+ * - When the archive carried `home-brain/` segments, retain them and clear stale `candidates`.
+ * - Otherwise (legacy or DB-only `.backup`), wipe stale segments and stage a
+ *   [BrainSegments.RESTORE_PENDING] marker so the next boot mines fresh [Signal]s from the
+ *   restored Room database instead of reusing pre-restore brain state or stale DataStore blobs.
+ */
+suspend fun prepareHomeBrainAfterBackupRestore(
+    writer: BrainSegmentWriter = createPlatformBrainSegmentWriter(),
+    restoredHomeBrainFromArchive: Boolean,
+) {
+    if (restoredHomeBrainFromArchive) {
+        writer.clearSegment(BrainSegments.CANDIDATES)
+        writer.clearSegment(BrainSegments.RESTORE_PENDING)
+    } else {
+        writer.clearSegment(BrainSegments.SIGNALS)
+        writer.clearSegment(BrainSegments.EXPOSURES)
+        writer.clearSegment(BrainSegments.TASTE)
+        writer.clearSegment(BrainSegments.CANDIDATES)
+        writer.writeSnapshot(BrainSegments.RESTORE_PENDING, "room")
+    }
 }
 
 /**
@@ -79,6 +124,7 @@ expect fun createPlatformBrainSegmentWriter(): BrainSegmentWriter
 class SegmentedSignalLogAdapter(
     private val writer: BrainSegmentWriter,
     private val onBootstrapRequired: suspend () -> List<Signal>,
+    private val onRestoreBootstrapRequired: suspend () -> List<Signal> = onBootstrapRequired,
 ) : SignalLogPort {
     private val mutex = Mutex()
     private val tailFlow = MutableSharedFlow<SignalEnvelope>(extraBufferCapacity = 64)
@@ -139,6 +185,21 @@ class SegmentedSignalLogAdapter(
     private suspend fun ensureLoadedLocked(): PersistedSignalLogState {
         loaded?.let { return it }
 
+        val pendingRestore = writer.readSnapshot(BrainSegments.RESTORE_PENDING)
+        if (pendingRestore != null) {
+            val seeds = runCatching { onRestoreBootstrapRequired() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(emptyList())
+            val state = buildBootstrappedState(seeds)
+            writer.writeSnapshot(BrainSegments.SIGNALS, homeBrainJson.encodeToString(state))
+            writer.truncateLog(BrainSegments.SIGNALS)
+            writer.clearSegment(BrainSegments.TASTE)
+            writer.clearSegment(BrainSegments.CANDIDATES)
+            writer.clearSegment(BrainSegments.RESTORE_PENDING)
+            loaded = state
+            return state
+        }
+
         val snapshotRaw = writer.readSnapshot(BrainSegments.SIGNALS)
         val snapshot = if (!snapshotRaw.isNullOrBlank()) {
             runCatching { homeBrainJson.decodeFromString<PersistedSignalLogState>(snapshotRaw) }.getOrNull()
@@ -170,20 +231,24 @@ class SegmentedSignalLogAdapter(
         val seeds = runCatching { onBootstrapRequired() }
             .onFailure { if (it is CancellationException) throw it }
             .getOrDefault(emptyList())
+        val state = buildBootstrappedState(seeds)
+        writer.writeSnapshot(BrainSegments.SIGNALS, homeBrainJson.encodeToString(state))
+        writer.truncateLog(BrainSegments.SIGNALS)
+        loaded = state
+        return state
+    }
+
+    private fun buildBootstrappedState(seeds: List<Signal>): PersistedSignalLogState {
         var cursor = 1L
         val seeded = ArrayList<SignalEnvelope>(seeds.size)
         for (sig in seeds.sortedBy { it.atEpochMs }) {
             seeded.add(SignalEnvelope(cursor = cursor++, signal = sig))
         }
-        val state = PersistedSignalLogState(
+        return PersistedSignalLogState(
             nextCursor = cursor,
             entries = trimRetainingPinned(seeded, MAX_LOG_ENTRIES),
             bootstrapped = true,
         )
-        writer.writeSnapshot(BrainSegments.SIGNALS, homeBrainJson.encodeToString(state))
-        writer.truncateLog(BrainSegments.SIGNALS)
-        loaded = state
-        return state
     }
 
     /**
