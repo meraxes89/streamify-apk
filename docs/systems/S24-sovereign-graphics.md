@@ -13,11 +13,11 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * System: `S24` — Sovereign GPU Engine (`:streamify-modules:streamify-graphics`)
 * Status: **Active** (Apple matrix landed on `feat/gpu-universal-apple-matrix` → `integration/sovereign-graphics`)
 * Owner: graphics subsystem (`docs/gpu/`)
-* Decision record: [ADR-010](../adr/ADR-010-sovereign-gpu-engine.md)
+* Decision record: [ADR-012](../adr/ADR-012-sovereign-gpu-engine.md)
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 5286b8486a114eb58d1ce8355baefb6b98602555 -->
+<!-- doc-verified-against: 2eb57d783db364077fbf116b9070dc4576637887 -->
 
 ---
 

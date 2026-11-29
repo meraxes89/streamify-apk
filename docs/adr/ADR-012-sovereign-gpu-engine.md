@@ -1,4 +1,4 @@
-# ADR-010: Sovereign GPU Engine capability matrix over Skia
+# ADR-012: Sovereign GPU Engine capability matrix over Skia
 
 * Status: Accepted
 * Date: 2026-11-25

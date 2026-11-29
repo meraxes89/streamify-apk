@@ -15,7 +15,7 @@ Crucially, it guarantees rock-solid stability and locked 60 FPS on low-end hardw
 | [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md) | **Developer & Extension Playbook**: Practical guide for UI devs to offload rendering to the GPU and GPU devs to extend shaders, hardware, and SPI effects. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Full technical specification: Skia/HWUI pipeline, SkSL universal IR (with the precision contract), 4-tier capability matrix, and zero-allocation FFT data-texture visualizer. |
 | [../systems/S24-sovereign-graphics.md](../systems/S24-sovereign-graphics.md) | **S24 system contract**: the Apple Silicon & iOS/macOS GPU spectrum matrix — thermal bridge, ProMotion budgeting, TBDR dynamic resolution scaling, simulator safety, verification matrix. |
-| [../adr/ADR-010-sovereign-gpu-engine.md](../adr/ADR-010-sovereign-gpu-engine.md) | Decision record for the capability matrix (Skia-riding, 2-axis evaluation, Apple thermal/ProMotion/TBDR posture). |
+| [../adr/ADR-012-sovereign-gpu-engine.md](../adr/ADR-012-sovereign-gpu-engine.md) | Decision record for the capability matrix (Skia-riding, 2-axis evaluation, Apple thermal/ProMotion/TBDR posture). |
 | [CI_TESTING_SPEC.md](CI_TESTING_SPEC.md) | Automated testing specification triggered when GPU files change: software-raster tests (Tier 4), headless Skia tests, API 27 emulation, shader-failover gates, and the iOS native compile + simulator test gate. |
 | [parity/](parity/) | **S24 Kyant optical parity evidence**: side-by-side golden renders (Kyant reference / S24 / pre-upgrade) across light, dark and saturated backdrops. |
 
