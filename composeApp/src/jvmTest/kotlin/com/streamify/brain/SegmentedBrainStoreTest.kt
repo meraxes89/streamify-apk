@@ -3,6 +3,7 @@ package com.streamify.brain
 import com.streamify.brain.adapter.BrainSegments
 import com.streamify.brain.adapter.BrainSegmentWriter
 import com.streamify.brain.adapter.BufferedExposureStoreAdapter
+import com.streamify.brain.adapter.JvmBrainSegmentWriter
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.adapter.SegmentedCandidateCacheAdapter
 import com.streamify.brain.api.CandidateItem
@@ -426,5 +427,35 @@ class SegmentedBrainStoreTest {
         assertFalse(isExportableHomeBrainEntry("../secret.json"))
         assertFalse(isExportableHomeBrainEntry("signals\\snapshot.json"))
         assertFalse(isExportableHomeBrainEntry("signals/sub/snapshot.json"))
+    }
+
+    @Test
+    fun jvmBrainSegmentWriterSatisfiesAppendSnapshotTruncateAndClearContract() = runBlocking {
+        val segment = "contract_test_${System.nanoTime()}"
+        val writers: List<BrainSegmentWriter> = listOf(InMemoryWriter(), JvmBrainSegmentWriter())
+        for (writer in writers) {
+            try {
+                writer.clearSegment(segment)
+                assertNull(writer.readSnapshot(segment))
+                assertTrue(writer.readLines(segment).isEmpty())
+
+                assertEquals(1L, writer.appendLine(segment, """{"n":1}"""))
+                assertEquals(2L, writer.appendLine(segment, """{"n":2}"""))
+                assertEquals(listOf("""{"n":1}""", """{"n":2}"""), writer.readLines(segment))
+
+                writer.writeSnapshot(segment, """{"cursor":2}""")
+                assertEquals("""{"cursor":2}""", writer.readSnapshot(segment))
+
+                writer.truncateLog(segment)
+                assertTrue(writer.readLines(segment).isEmpty())
+                assertEquals("""{"cursor":2}""", writer.readSnapshot(segment))
+
+                writer.clearSegment(segment)
+                assertNull(writer.readSnapshot(segment))
+                assertTrue(writer.readLines(segment).isEmpty())
+            } finally {
+                writer.clearSegment(segment)
+            }
+        }
     }
 }
