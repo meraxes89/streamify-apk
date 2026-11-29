@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: c39292c202691a791fe6c203cc4058858a9a8cfc -->
+<!-- doc-verified-against: 22c6cde0e3376eb1289496644d82f7a70f8bd799 -->
 
 ---
 
@@ -230,3 +230,14 @@ python3 scripts/verify_docs.py
   `AmbientGlowSource.kt`) registered in `GraphicsEffectRegistry`, wired into
   `NowPlayingContentAppleMusic.kt` via `Modifier.streamifyEffect(...)` under
   `LocalSovereignGraphicsBeta` with `fallbackColor`.
+* **GPU data textures & Visualizer lane (Phase 4, ADR-013):** Added
+  `Modifier.streamifyGpuVisualizer(...)` (`Modifier.streamifyGpuVisualizer.kt`)
+  wiring `FftDataTexture.update` (with zero-allocation resampling for shorter
+  app spectrum arrays), `VisualizerEffect`, `EffectUniformSlot.DataTexture`,
+  and `Modifier.streamifyEffect` for GPU-evaluated waveform/spectrum/aura styles
+  on Tier 1/2, keeping `Modifier.streamifyVisualizer` explicitly documented as
+  the CPU `drawSpectrum` lane. `composeApp` exposes `Modifier.sovereignAudioVisualizer`
+  (`SovereignGpuVisualizer.kt`) and gates `SireenBrandingBadge.kt`'s micro-spectrum
+  beacon behind `LocalSovereignGraphicsBeta` + `allowsBlurEffects()` (zero change
+  when off; `rememberGlassBackdrop`, `rememberGlassLuminance`, and S08 CPU DSP
+  remain unchanged).
