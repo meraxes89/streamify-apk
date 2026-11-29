@@ -37,6 +37,7 @@ tests: []
 
 - The shared Compose UI now derives navigation transitions per destination from the `ScreenPolicyRegistry` (`composeApp/.../ui/navigation/ScreenPolicy.kt`), and shell chrome (bottom bar / rail / mini player) reactively from `currentBackStackEntryAsState()` — the imperative `hideNavBar`/`showNavBar` callbacks are gone. All of it is behind the `enableSpatialNavigation` beta toggle (Settings → Appearance), off by default; the single `NavHost` tree is never swapped when the flag flips, so the back stack survives toggling.
 - Predictive back runs through `PlatformPredictiveBackHandler` (expect/actual in `composeApp`), with overlays settling linearly on release; hero morphing (`Modifier.sharedHero`) is gated for Tier 4 software rasterizers and reduced motion.
+- Vivo shares `androidApp/src/main/java` (`SimpMusicApplication`) and `composeApp`, so it automatically loads `streamifyGraphicsModule` and `SovereignGraphicsBetaController` (`LocalSovereignGraphicsBeta`, default off; Tier 3 acrylic lane on API 26–30 / Vivo 1712, ADR-013, S24).
 
 ## Known limits / debt
 
@@ -46,4 +47,4 @@ tests: []
 
 - Document the Vivo release checklist in one place.
 
-<!-- doc-verified-against: 1b46593b4163e4022f3500375a32f0a313fc7326 -->
+<!-- doc-verified-against: d35976ac8c974abc5f862a149aee0c469dabfc44 -->

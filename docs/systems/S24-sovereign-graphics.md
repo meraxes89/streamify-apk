@@ -13,11 +13,11 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * System: `S24` — Sovereign GPU Engine (`:streamify-modules:streamify-graphics`)
 * Status: **Active** (Apple matrix landed on `feat/gpu-universal-apple-matrix` → `integration/sovereign-graphics`)
 * Owner: graphics subsystem (`docs/gpu/`)
-* Decision record: [ADR-012](../adr/ADR-012-sovereign-gpu-engine.md)
+* Decision record: [ADR-012](../adr/ADR-012-sovereign-gpu-engine.md) · [ADR-013](../adr/ADR-013-sovereign-gpu-beta-toggle.md)
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 2eb57d783db364077fbf116b9070dc4576637887 -->
+<!-- doc-verified-against: 6b4da10e3bfb431074881ae9cc02beaae8134856 -->
 
 ---
 
@@ -197,3 +197,12 @@ python3 scripts/verify_docs.py
   facade-level offscreen seam (`GraphicsLayer.toImageBitmap()` is suspend);
   the DRS pass is the machinery that seam feeds, exercised end-to-end by the
   CI offscreen gates.
+* **Beta toggle & diagnostics (Phase 1, ADR-013):** `SovereignGraphicsBetaController`
+  (`composeApp/.../ui/theme/SovereignGraphicsBetaController.kt`) owns the
+  default-off `sovereign_graphics_beta` flag over `DataStoreManager.getString` /
+  `putString` plus the `RemoteGreetingManager` remote kill-switch
+  (`sovereign_graphics_beta_killed`), exposing `LocalSovereignGraphicsBeta`
+  through `AppTheme`. `streamifyGraphicsModule` remains bound lazily on Android,
+  Vivo (`vivoAndroidApp` shares `SimpMusicApplication` + `composeApp`), Desktop,
+  iOS, and Web, binds `GraphicsTelemetry`, and feeds `SovereignGraphicsRuntime`
+  (`diagnostics()` / `resetEngineCache()`) for the Settings status readout.

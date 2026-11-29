@@ -10,6 +10,7 @@ import com.streamify.graphics.governor.CapabilityProbe
 import com.streamify.graphics.governor.RenderTier
 import com.streamify.graphics.governor.TierGovernor
 import com.streamify.graphics.governor.platformDisplayRefreshRateHz
+import com.streamify.graphics.telemetry.GraphicsTelemetry
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
@@ -42,7 +43,10 @@ val streamifyGraphicsModule: Module = module {
     // inside the actual. The governor consumes the same instance.
     single { ShaderProvider.probe() }
 
+    single { GraphicsTelemetry() }
+
     single {
+        val telemetry: GraphicsTelemetry = get()
         // S24 Track B: the governor budgets against the platform's real
         // display cadence (UIScreen.maximumFramesPerSecond on iOS, the AWT
         // display mode on desktop) instead of a static 16.6 ms assumption —
@@ -53,11 +57,14 @@ val streamifyGraphicsModule: Module = module {
         ).apply {
             // Every tier transition invalidates the facade's cached engine
             // binding so the next draw pass re-resolves through Koin under
-            // the new tier. The callback fires on whichever thread performed
-            // the transition (frame thread or thermal listener thread);
+            // the new tier, and logs the event to GraphicsTelemetry.
             // SovereignGraphicsEngineLocator.reset() is a volatile null-out
-            // and therefore safe from any thread.
-            onTierChanged = { _, _ -> SovereignGraphicsEngineLocator.reset() }
+            // and GraphicsTelemetry uses a lock-free spinlock, so both are
+            // safe from any thread.
+            onTierChanged = { from, to ->
+                telemetry.onTierTransition(from, to)
+                SovereignGraphicsEngineLocator.reset()
+            }
 
             // S24 Track A: the platform environment bridge attaches the
             // native thermal / Low Power Mode observers (Apple lane) —

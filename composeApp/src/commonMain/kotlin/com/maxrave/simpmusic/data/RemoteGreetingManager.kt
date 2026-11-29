@@ -157,6 +157,11 @@ object RemoteGreetingManager {
                         activeConfig = parsed
                         lastFetchTimeMillis = currentTime
                         _greetingFlow.value = resolveGreeting(now().time.hour)
+                        runCatching {
+                            org.koin.mp.KoinPlatform.getKoin()
+                                .getOrNull<com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController>()
+                                ?.setRemoteKillSwitch(parsed.sovereign_graphics_beta_killed)
+                        }
                         Logger.d(TAG, "Successfully updated remote greetings config (v${parsed.version})")
                     }
                 }
@@ -173,6 +178,7 @@ data class RemoteGreetingConfig(
     val version: Int = 1,
     val slots: List<GreetingSlot> = emptyList(),
     val special_events: List<SpecialEvent> = emptyList(),
+    val sovereign_graphics_beta_killed: Boolean = false,
 )
 
 @Serializable

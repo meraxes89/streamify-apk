@@ -20,6 +20,7 @@ decision requires a new ADR that links back.
 | [ADR-010](ADR-010-kmp-spatial-navigation-architecture.md) | KMP spatial navigation on a single NavHost (RFC-003) | Accepted |
 | [ADR-011](ADR-011-sync-v5-six-plane-architecture.md) | Sync v5 six-plane architecture (S11 / S22 / S23) | Proposed (supersedes ADR-008) |
 | [ADR-012](ADR-012-sovereign-gpu-engine.md) | Sovereign GPU Engine capability matrix over Skia (Apple thermal/ProMotion/TBDR) | Accepted |
+| [ADR-013](ADR-013-sovereign-gpu-beta-toggle.md) | Sovereign GPU Engine opt-in beta toggle and runtime diagnostics | Accepted |
 
 ## Format
 
