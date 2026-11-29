@@ -9,8 +9,7 @@ import kotlin.time.TimeSource
 
 /**
  * Classification of a logged telemetry event (docs/gpu/ARCHITECTURE.md,
- * section 3, axis 3 "Runtime Governor & Thermals"; docs/gpu/PHASED_PLAN.md,
- * Phase 3-B: "promotions, demotions, thermal throttling alerts").
+ * section 3, axis 3 "Runtime Governor & Thermals"; docs/systems/S24-sovereign-graphics.md).
  */
 enum class TierEventKind {
     /** The TierGovernor moved up the capability ladder (e.g. Tier 2 -> Tier 1). */
@@ -47,7 +46,7 @@ data class TierTransitionEvent(
 /**
  * Immutable, self-contained diagnostic view of the graphics telemetry
  * engine — the model diagnostic menus and overlay HUDs consume
- * (docs/gpu/PHASED_PLAN.md, Phase 3-B). Percentiles use the nearest-rank
+ * (docs/systems/S24-sovereign-graphics.md). Percentiles use the nearest-rank
  * method, matching the arithmetic of the `TierGovernor` P95 demotion gate
  * (rank = ceil(p * n), 1-based, clamped to the sample count). Safe to
  * retain, diff or hand across threads.
@@ -83,7 +82,7 @@ data class TelemetrySnapshot(
 
 /**
  * Real-time graphics telemetry engine of the Sovereign GPU Engine
- * (docs/gpu/PHASED_PLAN.md, Phase 3-B; docs/gpu/ARCHITECTURE.md, sections
+ * (docs/systems/S24-sovereign-graphics.md; docs/gpu/ARCHITECTURE.md, sections
  * 3 and 4): rolling P50 / P90 / P99 frame render times over the last
  * [DEFAULT_WINDOW_SIZE] frames, plus a bounded log of tier transition
  * events (promotions, demotions, thermal throttling alerts) forwarded

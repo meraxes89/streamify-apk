@@ -15,8 +15,8 @@ import org.koin.core.module.Module
 import org.koin.dsl.module
 
 /**
- * Koin wiring for the Sovereign GPU Engine (docs/gpu/PHASED_PLAN.md,
- * Phase 2: "Wire into Koin").
+ * Koin wiring for the Sovereign GPU Engine (docs/systems/S24-sovereign-graphics.md,
+ * docs/gpu/README.md).
  *
  * Phase 2 binds the [SovereignGraphicsEngine] port to the tier-governed
  * engine: a [TierGovernor] owns the live render tier, per-tier engine

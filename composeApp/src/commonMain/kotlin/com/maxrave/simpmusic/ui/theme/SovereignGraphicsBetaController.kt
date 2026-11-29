@@ -125,7 +125,12 @@ class SovereignGraphicsBetaController(
             } else {
                 "GPU shader lane (${diagnostics.shaderCapability.name})"
             }
-            return "$baseDescription\nActive: ${diagnostics.currentTier.name} (ceiling ${diagnostics.hardwareCeiling.name}) · $lane · $renderer · transitions=${diagnostics.totalTierTransitions}"
+            val p99Suffix = if (diagnostics.p99FrameTimeMs > 0.0) {
+                " · p99=${((diagnostics.p99FrameTimeMs * 10.0).toInt() / 10.0)}ms"
+            } else {
+                ""
+            }
+            return "$baseDescription\nActive: ${diagnostics.currentTier.name} (ceiling ${diagnostics.hardwareCeiling.name}) · $lane · $renderer · thermal=${diagnostics.thermalStatus.name} · transitions=${diagnostics.totalTierTransitions}$p99Suffix"
         }
     }
 }

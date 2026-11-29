@@ -1,9 +1,8 @@
 package com.streamify.graphics.visualizer
 
 /**
- * Zero-allocation staging core of the Phase 3-A audio visualizer data
- * texture (docs/gpu/ARCHITECTURE.md section 4, docs/gpu/PHASED_PLAN.md
- * Phase 3 Track A).
+ * Zero-allocation staging core of the audio visualizer data
+ * texture (docs/gpu/ARCHITECTURE.md section 4, docs/systems/S24-sovereign-graphics.md).
  *
  * Passing FFT frames through Compose state recomposes the tree on every
  * frame; instead, the DSP producer's 1024-bin float frame is encoded

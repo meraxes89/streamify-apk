@@ -35,7 +35,7 @@ import java.nio.ByteBuffer
 
 /**
  * Android actual of the platform shader adapter
- * (docs/gpu/PHASED_PLAN.md Phase 2, Track A deliverable 1).
+ * (docs/systems/S24-sovereign-graphics.md, docs/gpu/README.md).
  *
  * ## The three lanes (docs/gpu/ARCHITECTURE.md section 3)
  *

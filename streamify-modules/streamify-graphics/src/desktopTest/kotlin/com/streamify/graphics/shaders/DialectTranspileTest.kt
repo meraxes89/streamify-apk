@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 
 /**
  * Phase 1, Track A — dialect transpilation gate for the canonical
- * `LiquidGlassCore.sksl` (docs/gpu/ARCHITECTURE.md §2, docs/gpu/PHASED_PLAN.md §3).
+ * `LiquidGlassCore.sksl` (docs/gpu/ARCHITECTURE.md §2, docs/systems/S24-sovereign-graphics.md).
  *
  * The single canonical SkSL source must compile through Skia's
  * [RuntimeEffect.makeForShader] on the Desktop JVM lane (skikoCommonMain

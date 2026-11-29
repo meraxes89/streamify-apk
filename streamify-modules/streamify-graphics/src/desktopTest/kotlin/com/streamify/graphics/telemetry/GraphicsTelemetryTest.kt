@@ -27,7 +27,7 @@ import kotlinx.coroutines.yield
 
 /**
  * Phase 3, Track B — telemetry engine + draw-phase confinement gate
- * (docs/gpu/PHASED_PLAN.md Phase 3, Merge Gate 3: "Recomposition assertion
+ * (docs/systems/S24-sovereign-graphics.md; "Recomposition assertion
  * test confirms 0 recompositions during 60 seconds of simulated playback";
  * docs/gpu/ARCHITECTURE.md sections 3-5; docs/gpu/CI_TESTING_SPEC.md).
  *
@@ -58,7 +58,7 @@ class GraphicsTelemetryTest {
 
     // ------------------------------------------------------------------
     // 1. Rolling percentiles ("P50, P90, P99 frame render times over the
-    //    last 60 frames", docs/gpu/PHASED_PLAN.md Phase 3-B)
+    //    last 60 frames", docs/systems/S24-sovereign-graphics.md)
     // ------------------------------------------------------------------
 
     @Test
