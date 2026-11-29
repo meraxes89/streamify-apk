@@ -54,3 +54,5 @@ Streamify's Home screen previously relied directly on YouTube Music's `HomeRepos
 ## Compliance
 
 - Verified by pure `commonTest` suites in `streamify-modules/home-brain/src/commonTest/` (`TasteCoreGraphTest`, `FatigueAndVetoTest`, `HomeOrchestratorKernelTest`, `HomeBrainScenarioSimulationTest`), adapter/UI tests in `composeApp/src/{commonTest,jvmTest}/`, `ScreenPolicyTest` / `NavigationContractTest`, and `python3 scripts/verify_docs.py`.
+
+<!-- doc-verified-against: 6eca5165fffece29f294bcfe8f646b58623f2e2e -->
