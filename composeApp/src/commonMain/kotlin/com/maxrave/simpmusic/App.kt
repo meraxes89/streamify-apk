@@ -101,6 +101,8 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
+import com.maxrave.simpmusic.ui.screen.home.TasteCalibrationScreen
+import com.streamify.brain.adapter.DataStoreBrainConfigSource
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.MixForYouDestination
@@ -272,7 +274,13 @@ fun App(
     }
 
     val streamifyAuthState by StreamifyAuthManager.authState.collectAsStateWithLifecycle()
+    val brainConfigSource: DataStoreBrainConfigSource = koinInject()
+    val hasCompletedTasteCalibration by brainConfigSource.hasCompletedCalibration.collectAsStateWithLifecycle(initialValue = null)
     val isEntranceBlocking = isSplashVisible || streamifyAuthState is AuthState.Loading
+    val needsTasteCalibration =
+        streamifyAuthState is AuthState.Authenticated &&
+            !isEntranceBlocking &&
+            hasCompletedTasteCalibration == false
 
     val startupPermissionRequester = rememberStartupPermissionRequester()
     var hasCheckedStartupPermissions by rememberSaveable {
@@ -329,6 +337,8 @@ fun App(
     // Child screens (HomeScreen) wait until none is up; see LocalAppDialogOpen.
     val appDialogOpen =
         isEntranceBlocking ||
+            needsTasteCalibration ||
+            (streamifyAuthState is AuthState.Authenticated && hasCompletedTasteCalibration == null) ||
             sleepTimerState.isDone ||
             autoInstallCountdownSeconds != null ||
             shouldShowUpdateDialog ||
@@ -1401,6 +1411,19 @@ fun App(
         }
     }
 }
+
+        AnimatedVisibility(
+            visible = needsTasteCalibration,
+            enter = fadeIn(animationSpec = tween(280)),
+            exit = fadeOut(animationSpec = tween(280)),
+        ) {
+            TasteCalibrationScreen(
+                isEditMode = false,
+                onCompleted = {
+                    // Completion updates DataStoreBrainConfigSource.hasCompletedCalibration reactively.
+                },
+            )
+        }
 
         AnimatedVisibility(
             visible = isEntranceBlocking,

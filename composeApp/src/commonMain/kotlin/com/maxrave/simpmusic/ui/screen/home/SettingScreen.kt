@@ -549,7 +549,7 @@ private fun isGroupMatch(key: String, query: String): Boolean {
     val keywords = when (key) {
         "login_sync_section" -> "sync device pair account library local network login peer"
         "user_interface" -> "interface theme dark light color dynamic accent liquid glass appearance font now playing lyrics style desktop window amoled spatial navigation transition motion hero shared element predictive back animation"
-        "content" -> "content language location explicit country region stream video audio track filter search"
+        "content" -> "content language location explicit country region stream video audio track filter search taste profile calibration artists genres home recommendations"
         "audio" -> "audio quality high opus 256kbps dolby atmos equalizer graphic eq delay reverb 8d spatial sound bit depth"
         "playback" -> "playback volume normalize skip silent silence crossfade dj mode gapless fade kill service state cast"
         "listening_history" -> "history tracking clear listening stats recent"
@@ -1195,6 +1195,17 @@ fun SettingScreen(
                     icon = SimpIcons.LibraryMusic,
                     iconTint = Color(0xFF3F51B5),
                 ) {
+                SettingItem(
+                    title = "Refine Taste Profile",
+                    subtitle = "Choose favorite artists and genres to tune your Home feed",
+                    onClick = {
+                        navController.navigate(
+                            com.maxrave.simpmusic.ui.navigation.destination.home.TasteCalibrationDestination(
+                                isEditMode = true,
+                            ),
+                        )
+                    },
+                )
                 SettingItem(
                     title = stringResource(Res.string.youtube_account),
                     subtitle = stringResource(Res.string.manage_your_youtube_accounts),

@@ -11,6 +11,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherSettin
 import com.maxrave.simpmusic.ui.navigation.destination.home.MoodDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.SettingsDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.TasteCalibrationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
@@ -55,6 +56,7 @@ object DestinationClassIndex {
         put(MoodDestination::class.qualifiedName!!, MoodDestination::class)
         put(ListenTogetherDestination::class.qualifiedName!!, ListenTogetherDestination::class)
         put(ListenTogetherSettingsDestination::class.qualifiedName!!, ListenTogetherSettingsDestination::class)
+        put(TasteCalibrationDestination::class.qualifiedName!!, TasteCalibrationDestination::class)
         put(LibraryDynamicPlaylistDestination::class.qualifiedName!!, LibraryDynamicPlaylistDestination::class)
         put(AlbumDestination::class.qualifiedName!!, AlbumDestination::class)
         put(ArtistDestination::class.qualifiedName!!, ArtistDestination::class)

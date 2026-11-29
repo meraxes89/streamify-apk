@@ -12,6 +12,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherSettin
 import com.maxrave.simpmusic.ui.navigation.destination.home.MoodDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.SettingsDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.TasteCalibrationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
@@ -48,7 +49,7 @@ class ScreenPolicyTest {
         FullscreenDestination::class, SettingsDestination::class, NotificationDestination::class,
         CreditDestination::class, AppLogDestination::class, AdminDashboardDestination::class,
         AnnouncementInboxDestination::class, MoodDestination::class, ListenTogetherDestination::class,
-        ListenTogetherSettingsDestination::class, LibraryDynamicPlaylistDestination::class,
+        ListenTogetherSettingsDestination::class, TasteCalibrationDestination::class, LibraryDynamicPlaylistDestination::class,
         AlbumDestination::class, ArtistDestination::class, PlaylistDestination::class,
         LocalPlaylistDestination::class, PodcastDestination::class, BrowseDestination::class,
         MoreAlbumsDestination::class, LoginDestination::class, SpotifyLoginDestination::class,
@@ -82,7 +83,7 @@ class ScreenPolicyTest {
 
     @Test
     fun takeoversAreImmersiveDarkSlides() {
-        listOf(WrappedDestination::class, FullscreenDestination::class).forEach { k ->
+        listOf(WrappedDestination::class, FullscreenDestination::class, TasteCalibrationDestination::class).forEach { k ->
             val p = ScreenPolicyRegistry.policyFor(k)
             assertEquals(TransitionKind.SlideVertical, p.transition, "\$k slides vertically")
             assertFalse(p.chrome.showNavBar, "\$k hides the bar")

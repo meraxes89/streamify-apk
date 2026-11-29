@@ -13,12 +13,14 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherSettin
 import com.maxrave.simpmusic.ui.navigation.destination.home.MoodDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.SettingsDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.TasteCalibrationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.AnnouncementInboxDestination
 import com.maxrave.simpmusic.ui.screen.home.ListenTogetherScreen
 import com.maxrave.simpmusic.ui.screen.home.ListenTogetherSettingsScreen
 import com.maxrave.simpmusic.ui.screen.home.MoodScreen
 import com.maxrave.simpmusic.ui.screen.home.NotificationScreen
 import com.maxrave.simpmusic.ui.screen.home.SettingScreen
+import com.maxrave.simpmusic.ui.screen.home.TasteCalibrationScreen
 import com.maxrave.simpmusic.ui.screen.other.AdminDashboardScreen
 import com.maxrave.simpmusic.ui.screen.other.AppLogScreen
 import com.maxrave.simpmusic.ui.screen.other.CreditScreen
@@ -79,6 +81,14 @@ fun NavGraphBuilder.homeScreenGraph(
         SettingScreen(
             navController = navController,
             innerPadding = innerPadding,
+        )
+    }
+    appComposable<TasteCalibrationDestination>(spatialEnabled) { entry ->
+        val isEditMode = entry.toRoute<TasteCalibrationDestination>().isEditMode
+        TasteCalibrationScreen(
+            isEditMode = isEditMode,
+            onCompleted = { navController.navigateUp() },
+            onDismiss = { navController.navigateUp() },
         )
     }
 }

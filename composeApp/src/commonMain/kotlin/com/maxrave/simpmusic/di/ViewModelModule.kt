@@ -36,6 +36,7 @@ import com.maxrave.domain.repository.UpdateRepository
 import com.maxrave.simpmusic.data.StreamifyUpdateRepositoryImpl
 import com.maxrave.simpmusic.data.scraper.ExternalPlaylistScraper
 import com.maxrave.simpmusic.data.scraper.PlaylistImportManager
+import com.maxrave.simpmusic.viewModel.TasteCalibrationViewModel
 import com.maxrave.simpmusic.viewModel.TasteViewModel
 import com.maxrave.simpmusic.viewModel.WrappedViewModel
 import org.koin.core.module.dsl.viewModel
@@ -147,6 +148,14 @@ val viewModelModule =
         }
         viewModel {
             HomeViewModel(
+                get(),
+                get(),
+            )
+        }
+        viewModel {
+            TasteCalibrationViewModel(
+                get(),
+                get(),
                 get(),
                 get(),
             )

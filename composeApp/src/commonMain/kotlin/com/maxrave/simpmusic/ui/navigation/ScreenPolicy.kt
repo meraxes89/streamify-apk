@@ -11,6 +11,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherSettin
 import com.maxrave.simpmusic.ui.navigation.destination.home.MoodDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.SettingsDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.TasteCalibrationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
@@ -130,6 +131,7 @@ object ScreenPolicyRegistry {
         put(MoodDestination::class, PUSH)
         put(ListenTogetherDestination::class, MODAL_PUSH)
         put(ListenTogetherSettingsDestination::class, PUSH)
+        put(TasteCalibrationDestination::class, IMMERSIVE_DARK)
 
         // ── LibraryScreenGraph ───────────────────────────────────────────────────
         put(LibraryDynamicPlaylistDestination::class, DETAIL)
