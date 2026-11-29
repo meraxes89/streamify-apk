@@ -54,6 +54,7 @@ class GlassRenderRequest(
     val maxScrim: Float = PrimitiveTokens.scrimDarkenMax,
     val blurScale: Float = 1f,
     val sourceOffset: () -> Offset = { Offset.Zero },
+    val ownsBackdropLayer: Boolean = false,
 )
 
 /**

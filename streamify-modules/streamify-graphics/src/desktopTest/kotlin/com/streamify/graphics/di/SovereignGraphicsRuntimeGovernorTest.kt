@@ -75,6 +75,7 @@ class SovereignGraphicsRuntimeGovernorTest {
 
         val promoted = assertNotNull(SovereignGraphicsRuntime.diagnostics(isFallbackIfMissing = false))
         assertEquals(RenderTier.Tier1_Ultra, promoted.currentTier)
+        assertEquals(RenderTier.Tier1_Ultra, SovereignGraphicsRuntime.tierFlow.value)
         assertEquals(1L, promoted.totalTierTransitions)
         assertTrue(promoted.p50FrameTimeMs > 0.0)
         assertTrue(promoted.p90FrameTimeMs > 0.0)
@@ -110,6 +111,7 @@ class SovereignGraphicsRuntimeGovernorTest {
         val critical = assertNotNull(SovereignGraphicsRuntime.diagnostics(isFallbackIfMissing = false))
         assertEquals(ThermalStatus.CRITICAL, critical.thermalStatus)
         assertEquals(RenderTier.Tier4_Safe, critical.currentTier)
+        assertEquals(RenderTier.Tier4_Safe, SovereignGraphicsRuntime.tierFlow.value)
         assertTrue(SovereignGraphicsRuntime.isTier4Safe())
     }
 

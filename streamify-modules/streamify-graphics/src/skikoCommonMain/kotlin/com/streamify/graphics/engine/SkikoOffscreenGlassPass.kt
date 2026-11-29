@@ -80,6 +80,9 @@ internal class SkikoOffscreenGlassPass(
 
     private var cachedOffsetX: Float = 0f
     private var cachedOffsetY: Float = 0f
+    private var cachedTint: Color = Color.Unspecified
+    private var cachedDarkenAmount: Float = Float.NaN
+    private val paint = Paint()
 
     /**
      * Renders the refracted glass composite for [backdrop] at the physical
@@ -89,9 +92,9 @@ internal class SkikoOffscreenGlassPass(
      * The [tint] is folded into the shader's own `tintColor` mix, so the
      * returned image is the *complete* glass surface fill; the engine adds
      * only the specular rim on top. Returns the cached image while
-     * [backdrop] is the same instance with unchanged dimensions, and
-     * `null` — never an exception — when any stage fails, in which case
-     * the engine falls back to its stopgap composite.
+     * [backdrop] is the same instance with unchanged dimensions, tint,
+     * darkenAmount, and offset, and `null` — never an exception — when
+     * any stage fails, in which case the engine falls back to its stopgap composite.
      */
     fun render(
         backdrop: ImageBitmap,
@@ -106,13 +109,14 @@ internal class SkikoOffscreenGlassPass(
         val h = passHeightFor(heightPx)
         if (w <= 0 || h <= 0) return null
 
-        // Steady state: same snapshot, same pass dimensions, same crop offset —
+        // Steady state: same snapshot, pass dimensions, crop offset, tint, darken —
         // cached result, zero allocation, zero Skia work.
         if (backdrop === convertedFrom &&
             renderedFrom != null &&
             cachedResult != null &&
             passWidth == w && passHeight == h &&
-            cachedOffsetX == offsetX && cachedOffsetY == offsetY
+            cachedOffsetX == offsetX && cachedOffsetY == offsetY &&
+            cachedTint == tint && cachedDarkenAmount == darkenAmount
         ) {
             return cachedResult
         }
@@ -122,8 +126,11 @@ internal class SkikoOffscreenGlassPass(
                 runCatching { Image.makeFromBitmap(bitmap) }.getOrNull()
             }
         if (skiaBackdrop == null) return null
+        if (skiaBackdrop !== convertedImage) {
+            convertedImage?.close()
+            convertedImage = skiaBackdrop
+        }
         convertedFrom = backdrop
-        convertedImage = skiaBackdrop
 
         val result = runCatching {
             renderFresh(skiaBackdrop, w, h, tint, darkenAmount, offsetX, offsetY)
@@ -133,8 +140,21 @@ internal class SkikoOffscreenGlassPass(
             cachedResult = result
             cachedOffsetX = offsetX
             cachedOffsetY = offsetY
+            cachedTint = tint
+            cachedDarkenAmount = darkenAmount
         }
         return result
+    }
+
+    internal fun close() {
+        surface?.close()
+        surface = null
+        convertedImage?.close()
+        convertedImage = null
+        renderedFrom = null
+        convertedFrom = null
+        cachedResult = null
+        paint.close()
     }
 
     private fun renderFresh(
@@ -186,10 +206,14 @@ internal class SkikoOffscreenGlassPass(
                 passWidth = w
                 passHeight = h
             }
-        target.canvas.drawRect(
-            Rect.makeWH(w.toFloat(), h.toFloat()),
-            Paint().apply { shader = program.makeShader() },
-        )
+        val composedShader = program.makeShader()
+        paint.shader = composedShader
+        try {
+            target.canvas.drawRect(Rect.makeWH(w.toFloat(), h.toFloat()), paint)
+        } finally {
+            paint.shader = null
+            composedShader.close()
+        }
         return target.makeImageSnapshot().toComposeImageBitmapOrNull()
     }
 

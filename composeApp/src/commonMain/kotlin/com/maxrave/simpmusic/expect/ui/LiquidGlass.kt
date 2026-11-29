@@ -24,6 +24,7 @@ import com.kyant.backdrop.effects.vibrancy
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.drawInteractiveGlass
+import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
 import com.streamify.graphics.api.GlassBackdropSnapshot
 import com.streamify.graphics.api.rememberGlassBackdrop
@@ -47,7 +48,7 @@ typealias PlatformBackdrop = LayerBackdrop
  * only while [LocalSovereignGraphicsBeta] is `true`.
  */
 internal class SovereignBackdropState(
-    val backgroundColor: Color,
+    var backgroundColor: Color,
     val layer: GraphicsLayer,
     val snapshot: GlassBackdropSnapshot?,
 ) {
@@ -58,7 +59,7 @@ internal class SovereignBackdropState(
 /**
  * Pure commonMain reference-identity registry pairing active [LayerBackdrop] instances
  * with their beta-gated [SovereignBackdropState]. Empty whenever `sovereignGraphicsBeta`
- * is `false`, guaranteeing zero capture/readback overhead on the off path.
+ * or `liquidGlassEnabled` is `false`, guaranteeing zero capture/readback overhead on the off path.
  */
 internal object SovereignBackdropRegistry {
     private val entries = mutableListOf<Pair<LayerBackdrop, SovereignBackdropState>>()
@@ -98,6 +99,7 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier =
                         drawRect(state.backgroundColor)
                         this@drawWithContent.drawContent()
                     }
+                    state.snapshot?.requestCapture()
                 } finally {
                     state.isRecording = false
                 }
@@ -111,18 +113,19 @@ fun rememberBackdrop(color: Color): PlatformBackdrop {
         drawRect(color)
         drawContent()
     }
-    if (!LocalSovereignGraphicsBeta.current) {
+    if (!LocalSovereignGraphicsBeta.current || !LocalLiquidGlassEnabled.current) {
         return native
     }
     val sovereignLayer = rememberGraphicsLayer()
     // Android AGSL / RenderEffect lanes consume GraphicsLayer directly on GPU;
     // only Skiko targets need the offscreen ImageBitmap snapshot bridge.
     val snapshot = if (getPlatform() != Platform.Android) {
-        rememberGlassBackdrop(sovereignLayer)
+        rememberGlassBackdrop(sovereignLayer, captureOnDemand = true)
     } else {
         null
     }
-    val state = remember(native, sovereignLayer, snapshot, color) {
+    // Never key on `color` (async palette updates would recreate state and wipe sourceCoordinates).
+    val state = remember(native, sovereignLayer, snapshot) {
         SovereignBackdropState(
             backgroundColor = color,
             layer = sovereignLayer,
@@ -130,6 +133,10 @@ fun rememberBackdrop(color: Color): PlatformBackdrop {
         ).also { created ->
             SovereignBackdropRegistry.register(native, created)
         }
+    }
+    if (state.backgroundColor != color) {
+        state.backgroundColor = color
+        state.snapshot?.requestCapture()
     }
     DisposableEffect(native, state) {
         SovereignBackdropRegistry.register(native, state)

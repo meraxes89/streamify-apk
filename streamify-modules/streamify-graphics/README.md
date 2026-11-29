@@ -85,11 +85,12 @@ All app integrations in `composeApp` are gated behind **`LocalSovereignGraphicsB
 - **`Modifier.sovereignAudioVisualizer(...)`** (`composeApp/src/commonMain/.../ui/component/SovereignGpuVisualizer.kt`)
   - Uses GPU `streamifyGpuVisualizer` when `LocalSovereignGraphicsBeta.current && SovereignGraphicsRuntime.allowsBlurEffects()`; delegates to CPU `Modifier.streamifyVisualizer` otherwise.
 - **`SireenBrandingBadge.kt`**
-  - Renders its 3-bar acoustic micro-spectrum beacon through `Modifier.streamifyGpuVisualizer(SPECTRUM_BARS)` when beta is on and tier permits (`>= Tier2_Balanced`), and keeps the standard Compose `Canvas` bars when off or demoted.
+  - Outer pill uses `Modifier.liquidGlass(...)`; its 3-bar translucent micro-spectrum acoustic beacon intentionally stays on the transparent `Canvas` path (`VisualizerShader.sksl` renders 64 bars over an opaque `alpha = 1.0` background).
 
 ### 5. Runtime Governor, Draw-Pass Frame Probe & Environment Signals
 - **Zero-Idle Frame Duration Probe (`SovereignGraphicsFrameMonitor.kt`, `App.kt`)**
-  - `Modifier.sovereignFrameTiming(isSovereignGraphicsBeta)` uses `Modifier.drawWithContent` + `TimeSource.Monotonic` on the root `Box` in `App.kt` to measure actual Compose draw passes (`0.05 ms`–`150 ms` accepted; pauses/resume gaps ignored; zero background wakeups) and feeds `SovereignGraphicsRuntime.recordFrame(...)`.
+  - `Modifier.sovereignFrameTiming(isSovereignGraphicsBeta)` uses `Modifier.drawWithContent` + `TimeSource.Monotonic` on the root `Box` in `App.kt` to measure actual Compose draw passes (`> 0 ms` to `150 ms` accepted; pause/resume gaps ignored; zero background wakeups) and feeds `SovereignGraphicsRuntime.recordFrame(...)`.
+  - On Skiko targets, `rememberGlassBackdrop(..., captureOnDemand = true)` uses `withInfiniteAnimationFrameNanos` (respecting `DesktopFrameGovernor`) and snapshots only when `Modifier.layerBackdrop` re-records or background color changes.
 - **Platform Environment Observers (`BindSovereignGraphicsEnvironment` in `composeApp/.../expect/ui/SovereignEnvironmentMonitor.*`)**
   - **Android:** `ACTION_POWER_SAVE_MODE_CHANGED` (`ContextCompat.RECEIVER_NOT_EXPORTED`), `DisplayManager.DisplayListener` (`Display.DEFAULT_DISPLAY`), and `@RequiresApi(29)` `Android29ThermalBridge` (`PowerManager.OnThermalStatusChangedListener`) forward into `SovereignGraphicsRuntime.reportLowPowerMode` / `reportDisplayRefreshRate` / `reportThermalStatus`. Kept in `composeApp/src/androidMain` so `streamify-graphics` keeps **zero** `android.os.PowerManager` code references (Job 2 API-27 invariant).
   - **Desktop (`jvmMain`):** syncs monitor cadence via `SkikoDesktopBackendConfig.currentDisplayRefreshRateHz()` when beta attaches.

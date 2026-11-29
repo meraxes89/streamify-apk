@@ -78,6 +78,7 @@ import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.DeviceVolumeController
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
 import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
+import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberDeviceVolumeController
@@ -864,7 +865,8 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
     // The tint still rides on top, but as a translucent wash rather than the whole background:
     // it keeps the vertical darkening that makes the controls readable at the bottom, while the
     // frosted artwork shows through it.
-    if (LocalSovereignGraphicsBeta.current) {
+    // Tier 3/4 falls back to the multi-stop vertical backdropBrush rather than a flat single color.
+    if (LocalSovereignGraphicsBeta.current && isSovereignBlurAllowed()) {
         val topColor = remember(seedColor) { appleMusicGradientColorAt(seedColor, 0f) }
         val bottomColor = remember(seedColor) { appleMusicGradientColorAt(seedColor, 1f) }
         val fallbackColor = remember(seedColor) { appleMusicGradientColorAt(seedColor, 0.48f).copy(alpha = BACKDROP_TINT_ALPHA) }

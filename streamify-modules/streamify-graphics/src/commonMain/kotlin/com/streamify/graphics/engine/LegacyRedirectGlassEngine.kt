@@ -37,6 +37,9 @@ import com.streamify.graphics.tokens.SemanticTokens
 internal object LegacyRedirectGlassEngine : SovereignGraphicsEngine {
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
+        if (request.ownsBackdropLayer && request.backdrop.renderEffect != null) {
+            request.backdrop.renderEffect = null
+        }
         val outline = request.shape.createOutline(
             size = scope.size,
             layoutDirection = scope.layoutDirection,
