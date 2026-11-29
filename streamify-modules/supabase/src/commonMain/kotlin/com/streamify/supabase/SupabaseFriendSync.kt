@@ -54,15 +54,15 @@ object SupabaseFriendSync {
         positionMs: Long = 0L,
         isPlaying: Boolean = true,
         currentHour: Int = 12,
-        userId: String? = null
+        @Suppress("UNUSED_PARAMETER") userId: String? = null
     ): Result<Boolean> = withContext(ioDispatcher) {
         try {
             if (!SupabaseClient.hasValidUserSession()) {
                 return@withContext Result.failure(IllegalStateException("Not authenticated"))
             }
-            val user = SupabaseClient.currentUser.value
-            val targetUserId = user?.id?.takeIf { it.isNotBlank() && !it.startsWith("guest") }
-                ?: userId?.takeIf { it.isNotBlank() && !it.startsWith("guest") }
+            val sessionUserId = SupabaseClient.currentUser.value?.id
+                ?.trim()
+                ?.takeIf { it.isNotBlank() && !it.startsWith("guest") }
                 ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
 
             // Increment monotonic listener statistics in `profiles` (listening_seconds, total_plays)
@@ -70,18 +70,23 @@ object SupabaseFriendSync {
                 put("p_listening_seconds", (positionMs / 1000).toInt().coerceAtLeast(0))
                 put("p_total_plays", 1)
                 put("p_top_track", "$title - $artist")
-                put("p_user_id", targetUserId)
+                put("p_user_id", sessionUserId)
             }.toString()
 
-            SupabaseClient.httpClient.post("${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/upsert_user_telemetry") {
+            val resp = SupabaseClient.httpClient.post("${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/upsert_user_telemetry") {
                 header("apikey", SupabaseConfig.ANON_KEY)
                 header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
                 contentType(ContentType.Application.Json)
                 setBody(rpcPayload)
             }
 
-            Result.success(true)
+            if (resp.status.isSuccess()) {
+                Result.success(true)
+            } else {
+                Result.failure(Exception("upsert_user_telemetry failed HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
+            }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }

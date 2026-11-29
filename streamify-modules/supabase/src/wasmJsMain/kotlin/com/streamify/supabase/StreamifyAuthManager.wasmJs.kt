@@ -2,8 +2,9 @@ package com.streamify.supabase
 
 import kotlinx.browser.sessionStorage
 import kotlinx.browser.window
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,7 +14,8 @@ actual object StreamifyAuthManager {
     private val _authState = MutableStateFlow<AuthState>(AuthState.Unauthenticated)
     actual val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
-    private val flowCoordinator = OAuthFlowCoordinator()
+    private val backgroundScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val flowCoordinator = OAuthFlowCoordinator(scope = backgroundScope)
     actual val isAuthenticating: StateFlow<Boolean> = flowCoordinator.isAuthenticating
     actual val authError: StateFlow<String?> = flowCoordinator.authError
 
@@ -29,7 +31,7 @@ actual object StreamifyAuthManager {
         val callbackData = AuthCallbackParser.parse(href)
         if (callbackData.isSuccess || callbackData.isError) {
             _authState.value = AuthState.Loading
-            CoroutineScope(Dispatchers.Default).launch {
+            backgroundScope.launch {
                 val result = handleAuthCallback(href, context)
                 runCatching {
                     val cleanUrl = "${window.location.origin}${window.location.pathname}"
@@ -47,7 +49,7 @@ actual object StreamifyAuthManager {
             _authState.value = AuthState.Authenticated(restored.user)
             val refreshToken = restored.refreshToken
             if (!refreshToken.isNullOrBlank()) {
-                CoroutineScope(Dispatchers.Default).launch {
+                backgroundScope.launch {
                     SupabaseClient.refreshSession(refreshToken)
                 }
             }
@@ -127,6 +129,8 @@ actual object StreamifyAuthManager {
             }
 
             Result.failure(Exception("No authorization code or access token in callback URL"))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -154,7 +158,7 @@ actual object StreamifyAuthManager {
         val tokenToRevoke = SupabaseClient.accessToken.value
         _authState.value = AuthState.Unauthenticated
         SupabaseClient.clearSession()
-        CoroutineScope(Dispatchers.Default).launch {
+        backgroundScope.launch {
             SupabaseClient.signOutRemote(tokenToRevoke)
         }
     }

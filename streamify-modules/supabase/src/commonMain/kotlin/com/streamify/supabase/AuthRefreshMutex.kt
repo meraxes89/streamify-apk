@@ -1,11 +1,12 @@
 package com.streamify.supabase
 
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 
 /**
@@ -82,15 +83,21 @@ class AuthRefreshMutex(
             if (existing != null && existing.isActive) {
                 existing
             } else {
+                var createdDeferred: Deferred<Result<TokenSession>>? = null
                 val newDeferred = scope.async {
                     try {
                         refreshAction()
                     } finally {
-                        mutex.withLock {
-                            inFlightDeferred = null
+                        withContext(NonCancellable) {
+                            mutex.withLock {
+                                if (inFlightDeferred === createdDeferred) {
+                                    inFlightDeferred = null
+                                }
+                            }
                         }
                     }
                 }
+                createdDeferred = newDeferred
                 inFlightDeferred = newDeferred
                 newDeferred
             }

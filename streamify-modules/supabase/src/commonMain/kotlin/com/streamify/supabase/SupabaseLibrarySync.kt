@@ -49,6 +49,10 @@ object SupabaseLibrarySync {
 
     private const val BASE62_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
     private const val MAX_FIXED_BASE62_POS = 14_776_335 // 62^4 - 1
+    private val SAFE_TRACK_ID_REGEX = Regex("^[A-Za-z0-9_.:-]{1,128}$")
+
+    internal fun isSafePostgrestFilterId(id: String): Boolean =
+        id.isNotBlank() && !id.startsWith("trk_") && SAFE_TRACK_ID_REGEX.matches(id)
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -266,15 +270,44 @@ object SupabaseLibrarySync {
         }
     }
 
+    private suspend inline fun <reified T> fetchAllPages(
+        url: String,
+        order: String,
+        errorLabel: String,
+        pageSize: Int = 500,
+        crossinline configure: HttpRequestBuilder.() -> Unit,
+    ): Result<List<T>> {
+        val allItems = mutableListOf<T>()
+        var offset = 0
+        while (true) {
+            val resp = getWithAuthRetry(url) {
+                configure()
+                parameter("order", order)
+                parameter("offset", offset.toString())
+                parameter("limit", pageSize.toString())
+            }
+            if (!resp.status.isSuccess()) {
+                return Result.failure(Exception("HTTP ${resp.status.value} fetching $errorLabel"))
+            }
+            val page = json.decodeFromString<List<T>>(resp.bodyAsText())
+            if (page.isEmpty()) break
+            allItems.addAll(page)
+            offset += page.size
+            if (page.size < pageSize) break
+        }
+        return Result.success(allItems)
+    }
+
     /**
      * Fetches CloudTrack metadata for a list of track IDs from the `tracks` view (`track_index`).
-     * Batches requests in chunks of 40 IDs to avoid query string truncation.
+     * Batches requests in chunks of 40 IDs to avoid query string truncation and validates IDs
+     * to prevent PostgREST filter injection.
      */
     suspend fun fetchTracksByIds(trackIds: List<String>): Result<Map<String, CloudTrack>> = withContext(ioDispatcher) {
         try {
             val cleanIds = trackIds.asSequence()
                 .map { it.trim() }
-                .filter { it.isNotBlank() && !it.startsWith("trk_") }
+                .filter { isSafePostgrestFilterId(it) }
                 .distinct()
                 .toList()
             if (cleanIds.isEmpty()) return@withContext Result.success(emptyMap())
@@ -338,18 +371,16 @@ object SupabaseLibrarySync {
         try {
             val targetUserId = resolveAuthenticatedUserId(userId)
                 ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
-            val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/user_item_favorites") {
+            fetchAllPages<CloudUserItemFavorite>(
+                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/user_item_favorites",
+                order = "created_at.asc,item_type.asc,item_id.asc",
+                errorLabel = "user_item_favorites ($itemType)",
+            ) {
                 parameter("user_id", "eq.$targetUserId")
                 parameter("item_type", "eq.$itemType")
                 parameter("deleted_at", "is.null")
                 parameter("select", "item_id")
-            }
-            if (resp.status.isSuccess()) {
-                val list = json.decodeFromString<List<CloudUserItemFavorite>>(resp.bodyAsText())
-                Result.success(list.map { it.itemId })
-            } else {
-                Result.failure(Exception("HTTP ${resp.status.value} fetching user_item_favorites ($itemType)"))
-            }
+            }.map { list -> list.map { it.itemId } }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)
@@ -369,16 +400,15 @@ object SupabaseLibrarySync {
         try {
             val targetUserId = resolveAuthenticatedUserId(userId)
                 ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
-            val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/user_item_favorites") {
+            fetchAllPages<CloudUserItemFavorite>(
+                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/user_item_favorites",
+                order = "created_at.asc,item_type.asc,item_id.asc",
+                errorLabel = "user_item_favorites metadata ($itemType)",
+            ) {
                 parameter("user_id", "eq.$targetUserId")
                 parameter("item_type", "eq.$itemType")
                 parameter("deleted_at", "is.null")
                 parameter("select", "user_id,item_type,item_id,metadata,created_at")
-            }
-            if (resp.status.isSuccess()) {
-                Result.success(json.decodeFromString<List<CloudUserItemFavorite>>(resp.bodyAsText()))
-            } else {
-                Result.failure(Exception("HTTP ${resp.status.value} fetching user_item_favorites metadata ($itemType)"))
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -410,9 +440,11 @@ object SupabaseLibrarySync {
                 put("item_type", itemType)
                 put("item_id", itemId)
                 if (metadata != null) {
-                    put("metadata", buildJsonObject {
+                    val metaObj = buildJsonObject {
                         metadata.forEach { (k, v) -> put(k, v) }
-                    })
+                    }
+                    put("meta", metaObj)
+                    put("metadata", metaObj)
                 }
             }
             val ops = buildJsonArray {
@@ -522,15 +554,14 @@ object SupabaseLibrarySync {
         try {
             val targetUserId = resolveAuthenticatedUserId(userId)
                 ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
-            val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/user_library_tracks") {
+            fetchAllPages<CloudLibraryTrack>(
+                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/user_library_tracks",
+                order = "added_at.asc,track_id.asc",
+                errorLabel = "user_library_tracks",
+            ) {
                 parameter("user_id", "eq.$targetUserId")
                 parameter("deleted_at", "is.null")
                 parameter("select", "track_id,user_id,added_at,modified_hlc")
-            }
-            if (resp.status.isSuccess()) {
-                Result.success(json.decodeFromString<List<CloudLibraryTrack>>(resp.bodyAsText()))
-            } else {
-                Result.failure(Exception("HTTP ${resp.status.value} fetching user_library_tracks"))
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -611,15 +642,14 @@ object SupabaseLibrarySync {
         try {
             val targetUserId = resolveAuthenticatedUserId(userId)
                 ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
-            val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/user_podcast_episode_state") {
+            fetchAllPages<CloudEpisodeState>(
+                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/user_podcast_episode_state",
+                order = "episode_id.asc",
+                errorLabel = "user_podcast_episode_state",
+            ) {
                 parameter("user_id", "eq.$targetUserId")
                 parameter("deleted_at", "is.null")
                 parameter("select", "episode_id,podcast_id,position_sec,completed,modified_hlc,updated_at,user_id")
-            }
-            if (resp.status.isSuccess()) {
-                Result.success(json.decodeFromString<List<CloudEpisodeState>>(resp.bodyAsText()))
-            } else {
-                Result.failure(Exception("HTTP ${resp.status.value} fetching user_podcast_episode_state"))
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -737,14 +767,13 @@ object SupabaseLibrarySync {
         try {
             val targetUserId = resolveAuthenticatedUserId(userId)
                 ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
-            val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/playlists") {
+            fetchAllPages<CloudPlaylist>(
+                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/playlists",
+                order = "created_at.asc,id.asc",
+                errorLabel = "playlists",
+            ) {
                 parameter("user_id", "eq.$targetUserId")
                 parameter("deleted_at", "is.null")
-            }
-            if (resp.status.isSuccess()) {
-                Result.success(json.decodeFromString<List<CloudPlaylist>>(resp.bodyAsText()))
-            } else {
-                Result.failure(Exception("HTTP ${resp.status.value} fetching playlists"))
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -763,16 +792,17 @@ object SupabaseLibrarySync {
      */
     suspend fun fetchCloudPlaylistTracksWithMetadataResult(playlistId: String): Result<List<CloudPlaylistTrackWithMetadata>> = withContext(ioDispatcher) {
         try {
-            val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/playlist_tracks") {
+            if (!SupabaseClient.hasValidUserSession()) {
+                return@withContext Result.failure(IllegalStateException("Not authenticated"))
+            }
+            fetchAllPages<CloudPlaylistTrackWithMetadata>(
+                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/playlist_tracks",
+                order = "position.asc,id.asc",
+                errorLabel = "playlist_tracks for $playlistId",
+            ) {
                 parameter("playlist_id", "eq.$playlistId")
                 parameter("deleted_at", "is.null")
-                parameter("order", "position.asc")
                 parameter("select", "id,playlist_id,track_id,position,tracks(*)")
-            }
-            if (resp.status.isSuccess()) {
-                Result.success(json.decodeFromString<List<CloudPlaylistTrackWithMetadata>>(resp.bodyAsText()))
-            } else {
-                Result.failure(Exception("HTTP ${resp.status.value} fetching playlist_tracks for $playlistId"))
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -791,20 +821,18 @@ object SupabaseLibrarySync {
      */
     suspend fun fetchCloudPlaylistTracks(playlistId: String): List<String> = withContext(ioDispatcher) {
         try {
-            val resp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/playlist_tracks") {
+            if (!SupabaseClient.hasValidUserSession()) return@withContext emptyList()
+            fetchAllPages<CloudPlaylistTrack>(
+                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/playlist_tracks",
+                order = "position.asc,track_id.asc",
+                errorLabel = "playlist_tracks for $playlistId",
+            ) {
                 parameter("playlist_id", "eq.$playlistId")
                 parameter("deleted_at", "is.null")
-                parameter("order", "position.asc")
                 parameter("select", "track_id")
-                header("apikey", SupabaseConfig.ANON_KEY)
-                header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
-            }
-            if (resp.status.isSuccess()) {
-                val list = json.decodeFromString<List<CloudPlaylistTrack>>(resp.bodyAsText())
+            }.map { list ->
                 list.map { it.trackId }.filter { it.isNotBlank() }
-            } else {
-                emptyList()
-            }
+            }.getOrDefault(emptyList())
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             emptyList()

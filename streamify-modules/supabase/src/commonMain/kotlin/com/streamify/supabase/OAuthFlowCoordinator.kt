@@ -1,7 +1,7 @@
 package com.streamify.supabase
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +20,7 @@ import kotlinx.coroutines.sync.withLock
  * [authError].
  */
 internal class OAuthFlowCoordinator(
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher),
 ) {
     private val callbackMutex = Mutex()
 
@@ -64,7 +64,14 @@ internal class OAuthFlowCoordinator(
         _authError.value = null
         return scope.launch {
             callbackMutex.withLock {
-                val result = runCatching { block() }.getOrElse { Result.failure(it) }
+                val result = try {
+                    block()
+                } catch (e: CancellationException) {
+                    onSignInCancelled()
+                    throw e
+                } catch (e: Throwable) {
+                    Result.failure(e)
+                }
                 if (result.isSuccess) {
                     onSignInSucceeded()
                 } else {

@@ -49,4 +49,23 @@ class PkceCryptoTest {
             assertTrue(hexCharset.contains(char), "Character '$char' is not valid hex")
         }
     }
+
+    @Test
+    fun generateCodeVerifierUsesRejectionSamplingToEliminateModuloBias() {
+        // Feed biased bytes >= 198 first (which would bias indices 0..57 under naive % 66),
+        // followed by bytes 0..65 covering the full charset uniformly.
+        val calls = mutableListOf<Int>()
+        var phase = 0
+        val verifier = PkceCrypto.generateCodeVerifierFromBytes(66) { size ->
+            calls.add(size)
+            when (phase++) {
+                0 -> ByteArray(size) { (198 + (it % 58)).toByte() } // all >= 198 -> all rejected
+                else -> ByteArray(66) { it.toByte() } // exact 0..65 -> maps 1:1 to PKCE_CHARSET
+            }
+        }
+
+        val expectedCharset = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+        assertEquals(expectedCharset, verifier)
+        assertTrue(calls.size >= 2, "Bytes >= 198 must be rejected and trigger additional sampling")
+    }
 }

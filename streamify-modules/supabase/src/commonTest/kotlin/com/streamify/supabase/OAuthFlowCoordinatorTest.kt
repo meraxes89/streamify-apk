@@ -1,5 +1,6 @@
 package com.streamify.supabase
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -61,6 +62,34 @@ class OAuthFlowCoordinatorTest {
         assertEquals("Token exchange timed out", coordinator.authError.value)
 
         coordinator.clearError()
+        assertNull(coordinator.authError.value)
+        appScope.cancel()
+    }
+
+    @Test
+    fun cancelledCallbackRethrowsCancellationAndResetsAuthenticatingWithoutError() = runTest {
+        val appScope = CoroutineScope(SupervisorJob())
+        val coordinator = OAuthFlowCoordinator(scope = appScope)
+        val started = CompletableDeferred<Unit>()
+        var cancellationRethrown = false
+
+        val job = coordinator.submitCallback {
+            started.complete(Unit)
+            try {
+                CompletableDeferred<Result<UserProfile>>().await()
+            } catch (e: CancellationException) {
+                cancellationRethrown = true
+                throw e
+            }
+        }
+
+        started.await()
+        assertTrue(coordinator.isAuthenticating.value)
+        job.cancel()
+        job.join()
+
+        assertTrue(cancellationRethrown)
+        assertFalse(coordinator.isAuthenticating.value)
         assertNull(coordinator.authError.value)
         appScope.cancel()
     }
