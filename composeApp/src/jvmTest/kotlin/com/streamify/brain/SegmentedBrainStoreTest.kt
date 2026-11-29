@@ -66,9 +66,6 @@ class SegmentedBrainStoreTest {
         }
     }
 
-    private fun entriesCountFor(writer: InMemoryWriter): Int =
-        (writer.snapshots[BrainSegments.SIGNALS] ?: "").length
-
     @Test
     fun signalLogAppendsIncrementallyAndSnapshotsAfterThreshold() = runBlocking {
         val writer = InMemoryWriter()
@@ -101,7 +98,11 @@ class SegmentedBrainStoreTest {
                 ),
             )
         }
-        assertTrue(writer.snapshots[BrainSegments.SIGNALS].isNullOrBlank())
+        assertTrue(
+            (writer.snapshotWrites[BrainSegments.SIGNALS] ?: 0) == 1,
+            "only the one-time bootstrap snapshot should exist before SNAPSHOT_EVERY appends",
+        )
+        assertEquals(11, writer.logAppends[BrainSegments.SIGNALS] ?: 0)
 
         // Crossing SNAPSHOT_EVERY appends compacts into a snapshot and truncates the log.
         repeat(SegmentedSignalLogAdapter.SNAPSHOT_EVERY + 5) { idx ->
@@ -118,15 +119,15 @@ class SegmentedBrainStoreTest {
         }
         val snap = writer.snapshots[BrainSegments.SIGNALS]
         assertTrue(!snap.isNullOrBlank(), "snapshot must be written after threshold")
+        assertEquals(2, writer.snapshotWrites[BrainSegments.SIGNALS] ?: 0)
         val logLines = writer.logs[BrainSegments.SIGNALS]?.toString()?.count { it == '\n' } ?: 0
-        assertTrue(
-            logLines < entriesCountFor(writer),
-            "log ($logLines lines) must be far smaller than total entries after compaction",
-        )
+        assertEquals(16, logLines, "compaction must truncate log after SNAPSHOT_EVERY and keep only tail appends")
 
-        // Read-back merges snapshot + any newer log lines.
-        val entries = adapter.readAfter(0L, limit = 10_000)
-        assertEquals(adapter.latestCursor().toInt(), entries.size)
+        // Fresh adapter reload merges the compacted snapshot + remaining tail log lines from storage.
+        val reloaded = SegmentedSignalLogAdapter(writer, onBootstrapRequired = { emptyList() })
+        val entries = reloaded.readAfter(0L, limit = 10_000)
+        assertEquals(reloaded.latestCursor().toInt(), entries.size)
+        assertEquals(216, entries.size)
         assertTrue(entries.zipWithNext().all { (a, b) -> a.cursor < b.cursor }, "cursors must stay monotonic")
     }
 
@@ -234,7 +235,7 @@ class SegmentedBrainStoreTest {
     fun exposurePruneBeforeDropsOldRecordsOnly() = runBlocking {
         val writer = InMemoryWriter()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val adapter = BufferedExposureStoreAdapter(writer = writer, flushScope = scope, flushDelayMs = 100L)
+        val adapter = BufferedExposureStoreAdapter(writer = writer, flushScope = scope, flushDelayMs = 60_000L)
 
         adapter.append(ExposureRecord(TrackKey("t_old"), emptyList(), "quick_picks", 0, 1_000L, ExposureKind.IMPRESSED))
         adapter.append(ExposureRecord(TrackKey("t_new"), emptyList(), "quick_picks", 1, 5_000L, ExposureKind.PLAYED))
@@ -250,7 +251,7 @@ class SegmentedBrainStoreTest {
     fun exposureStoreCapsPersistedRecords() = runBlocking {
         val writer = InMemoryWriter()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val adapter = BufferedExposureStoreAdapter(writer = writer, flushScope = scope, flushDelayMs = 100L)
+        val adapter = BufferedExposureStoreAdapter(writer = writer, flushScope = scope, flushDelayMs = 60_000L)
 
         repeat(BufferedExposureStoreAdapter.MAX_EXPOSURES + 50) { idx ->
             adapter.append(
