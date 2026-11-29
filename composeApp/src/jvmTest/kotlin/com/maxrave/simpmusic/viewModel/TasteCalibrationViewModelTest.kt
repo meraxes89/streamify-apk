@@ -265,7 +265,7 @@ class TasteCalibrationViewModelTest {
             assertEquals(1, brain.savedCalibrations.size)
             assertEquals(2, brain.savedCalibrations.first().first.size)
             assertEquals(listOf(GenreId("pop"), GenreId("indie")), brain.savedCalibrations.first().second)
-            assertEquals(listOf(TasteCalibrationEffect.CalibrationSaved), receivedEffects)
+            assertEquals<List<TasteCalibrationEffect>>(listOf(TasteCalibrationEffect.CalibrationSaved), receivedEffects)
             collector.cancel()
         } finally {
             scope.cancel()
