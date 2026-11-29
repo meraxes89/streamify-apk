@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.ui.screen.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -55,10 +56,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
@@ -79,6 +82,7 @@ import com.maxrave.simpmusic.ui.screen.home.calibration.ReactiveCalibrationBackd
 import com.maxrave.simpmusic.ui.screen.home.calibration.calibrationPageBackground
 import com.maxrave.simpmusic.ui.theme.AppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.CalibrationSelectionEngine
 import com.maxrave.simpmusic.viewModel.CalibrationStep
@@ -236,14 +240,22 @@ private fun CalibrationScaffoldBody(
         104.dp
     }
 
+    val reduceMotion = LocalReduceMotion.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+
     // Content bleeds full-height beneath translucent floating header & detached glass mix dock.
     Box(modifier = modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = state.step,
             transitionSpec = {
-                val forward = targetState == CalibrationStep.GENRES
-                (slideInHorizontally { width -> if (forward) width / 4 else -width / 4 } + fadeIn())
-                    .togetherWith(slideOutHorizontally { width -> if (forward) -width / 4 else width / 4 } + fadeOut())
+                if (reduceMotion) {
+                    fadeIn(snap()).togetherWith(fadeOut(snap()))
+                } else {
+                    val forward = targetState == CalibrationStep.GENRES
+                    val sign = calibrationStepSlideSign(forward = forward, isRtl = isRtl)
+                    (slideInHorizontally { width -> sign * (width / 4) } + fadeIn())
+                        .togetherWith(slideOutHorizontally { width -> -sign * (width / 4) } + fadeOut())
+                }
             },
             label = "calibration_step_transition",
             modifier = Modifier.fillMaxSize(),
@@ -377,6 +389,7 @@ private fun ArtistsStepBody(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
     val isCompact = windowSize == AppWindowSizeClass.Compact
     val minTileWidth = if (isCompact) {
         CalibrationTokens.ArtistMinTileCompact
@@ -498,7 +511,7 @@ private fun ArtistsStepBody(
                             onIntent(TasteCalibrationIntent.ToggleArtist(artist))
                         },
                         modifier = Modifier
-                            .animateItem()
+                            .then(if (reduceMotion) Modifier else Modifier.animateItem())
                             .padding(top = stagger, bottom = inverseStagger),
                     )
                 }
@@ -517,6 +530,7 @@ private fun GenresStepBody(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
     val selectedIds = state.selectedGenreIds
     val suggestedTitle = stringResource(Res.string.calibration_suggested_genres_title)
     val fallbackCategory = stringResource(Res.string.calibration_more_genres_title)
@@ -624,7 +638,7 @@ private fun GenresStepBody(
                                     )
                                     onIntent(TasteCalibrationIntent.ToggleGenre(genre.id))
                                 },
-                                modifier = Modifier.animateItem(),
+                                modifier = if (reduceMotion) Modifier else Modifier.animateItem(),
                             )
                         }
                     }
@@ -633,6 +647,11 @@ private fun GenresStepBody(
         }
     }
 }
+
+internal fun calibrationStepSlideSign(
+    forward: Boolean,
+    isRtl: Boolean,
+): Int = (if (forward) 1 else -1) * (if (isRtl) -1 else 1)
 
 private fun performSelectionHaptic(
     haptics: HapticFeedback,

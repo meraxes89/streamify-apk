@@ -1,6 +1,8 @@
 package com.maxrave.simpmusic.ui.screen.home.calibration
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -114,7 +116,9 @@ import com.maxrave.simpmusic.ui.icon.Error
 import com.maxrave.simpmusic.ui.icon.KeyboardArrowDown
 import com.maxrave.simpmusic.ui.icon.Search
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.ui.theme.desktopPanelDark
+import com.maxrave.simpmusic.ui.theme.motionSpec
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.CalibrationArtistOption
 import com.maxrave.simpmusic.viewModel.CalibrationGenreOption
@@ -207,7 +211,7 @@ fun ReactiveCalibrationBackdrop(
     val targetTint = if (latestArtworkUrl.isNullOrBlank()) primary else artworkTint
     val tint by animateColorAsState(
         targetValue = targetTint,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        animationSpec = motionSpec(tween(durationMillis = 420, easing = FastOutSlowInEasing)),
         label = "calibration_ambient_tint",
     )
 
@@ -258,7 +262,7 @@ fun CalibrationTopHeader(
     }
     val animatedProgress by animateFloatAsState(
         targetValue = progressTarget.coerceIn(0.08f, 1f),
-        animationSpec = tween(durationMillis = CalibrationTokens.PROGRESS_ANIM_MS, easing = FastOutSlowInEasing),
+        animationSpec = motionSpec(tween(durationMillis = CalibrationTokens.PROGRESS_ANIM_MS, easing = FastOutSlowInEasing)),
         label = "calibration_progress",
     )
     val backLabel = stringResource(Res.string.calibration_back)
@@ -308,6 +312,7 @@ fun CalibrationTopHeader(
                 },
                 style = typo().labelSmall,
                 color = if (selectedCount >= targetMinCount) colorScheme.primary else colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
 
@@ -584,9 +589,10 @@ fun SelectedArtistChipsRow(
 @Composable
 private fun rememberPressScale(interactionSource: MutableInteractionSource): Float {
     val pressed by interactionSource.collectIsPressedAsState()
+    val reduceMotion = LocalReduceMotion.current
     val scale by animateFloatAsState(
-        targetValue = if (pressed) CalibrationTokens.PRESS_SCALE_DOWN else 1f,
-        animationSpec = tween(durationMillis = CalibrationTokens.PRESS_SCALE_MS, easing = FastOutSlowInEasing),
+        targetValue = if (!reduceMotion && pressed) CalibrationTokens.PRESS_SCALE_DOWN else 1f,
+        animationSpec = motionSpec(tween(durationMillis = CalibrationTokens.PRESS_SCALE_MS, easing = FastOutSlowInEasing)),
         label = "calibration_press_scale",
     )
     return scale
@@ -605,11 +611,14 @@ fun ArtistCircleTile(
     val pageBackground = calibrationPageBackground()
     val interactionSource = remember { MutableInteractionSource() }
     val pressScale = rememberPressScale(interactionSource)
+    val reduceMotion = LocalReduceMotion.current
     val scale by animateFloatAsState(
-        targetValue = if (isSelected) CalibrationTokens.SELECTION_SCALE_SELECTED else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
+        targetValue = if (!reduceMotion && isSelected) CalibrationTokens.SELECTION_SCALE_SELECTED else 1.0f,
+        animationSpec = motionSpec(
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
         ),
         label = "artist_tile_scale",
     )
@@ -621,7 +630,7 @@ fun ArtistCircleTile(
             isSpotlighted -> colorScheme.secondary.copy(alpha = 0.72f)
             else -> unselectedRim
         },
-        animationSpec = tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS),
+        animationSpec = motionSpec(tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS)),
         label = "artist_ring_color",
     )
 
@@ -824,7 +833,7 @@ private fun GenreFilterChip(
     val colorScheme = MaterialTheme.colorScheme
     val bgColor by animateColorAsState(
         targetValue = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-        animationSpec = tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS),
+        animationSpec = motionSpec(tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS)),
         label = "genre_filter_bg",
     )
     val borderColor = if (selected) colorScheme.primary else colorScheme.outlineVariant
@@ -874,7 +883,7 @@ fun GenrePillChip(
             genre.isSuggested -> colorScheme.secondaryContainer.copy(alpha = 0.62f)
             else -> colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
         },
-        animationSpec = tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS),
+        animationSpec = motionSpec(tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS)),
         label = "genre_bg",
     )
     val borderColor by animateColorAsState(
@@ -883,7 +892,7 @@ fun GenrePillChip(
             genre.isSuggested -> colorScheme.secondary
             else -> colorScheme.outlineVariant
         },
-        animationSpec = tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS),
+        animationSpec = motionSpec(tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS)),
         label = "genre_border",
     )
     val labelColor = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface
@@ -1030,9 +1039,10 @@ fun CalibrationFloatingFooter(
         if (mixTrayExpanded) Res.string.calibration_review_mix_close else Res.string.calibration_review_mix,
         selectedArtistCount,
     )
+    val reduceMotion = LocalReduceMotion.current
     val chevronRotation by animateFloatAsState(
         targetValue = if (mixTrayExpanded) 180f else 0f,
-        animationSpec = tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS),
+        animationSpec = motionSpec(tween(durationMillis = CalibrationTokens.SELECTION_COLOR_MS)),
         label = "mix_dock_chevron",
     )
 
@@ -1049,8 +1059,8 @@ fun CalibrationFloatingFooter(
     ) {
         AnimatedVisibility(
             visible = mixTrayExpanded && selectedArtists.isNotEmpty(),
-            enter = fadeIn(tween(CalibrationTokens.SELECTION_COLOR_MS)) + expandVertically(),
-            exit = fadeOut(tween(140)) + shrinkVertically(),
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(CalibrationTokens.SELECTION_COLOR_MS)) + expandVertically(),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(140)) + shrinkVertically(),
         ) {
             Surface(
                 color = colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),

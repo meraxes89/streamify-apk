@@ -82,6 +82,7 @@ import com.maxrave.simpmusic.expect.openUrl
 import com.maxrave.simpmusic.expect.ui.BindNavigationBackHandler
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
+import com.maxrave.simpmusic.expect.ui.rememberIsReducedMotionEnabled
 import com.maxrave.simpmusic.expect.ui.rememberStartupPermissionRequester
 import com.maxrave.simpmusic.expect.ui.shouldPromptStartupPermissions
 import com.maxrave.simpmusic.expect.ui.shouldPromptUnknownSourcesPermission
@@ -206,9 +207,10 @@ fun App(
     val isSpatialNavigationEnabled by viewModel.getEnableSpatialNavigation().collectAsStateWithLifecycle(DataStoreManager.FALSE)
     // Hero morphing additionally needs the capability gate: Tier 4 software rasterizers
     // (RFC-001 §3) and reduced-motion settings get the flag's transitions but no morphs.
+    val reduceMotion = rememberIsReducedMotionEnabled()
     val heroesAllowed = SpatialCapability.heroesAllowed(
         betaEnabled = isSpatialNavigationEnabled == TRUE,
-        reduceMotion = false,
+        reduceMotion = reduceMotion,
     )
     // Analytics only makes sense with local tracking on, so its tab follows that setting (enabled by default).
     val isLocalTrackingEnabled by viewModel.getLocalTrackingEnabled().collectAsStateWithLifecycle(DataStoreManager.TRUE)
