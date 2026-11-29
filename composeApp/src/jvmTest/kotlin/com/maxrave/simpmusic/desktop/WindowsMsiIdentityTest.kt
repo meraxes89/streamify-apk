@@ -25,10 +25,12 @@ class WindowsMsiIdentityTest {
         val ciDesktopWorkflow = Files.readString(repoRoot.resolve(".github/workflows/_ci-desktop.yml"))
 
         val packageName =
-            Regex("""packageName\s*=\s*"([^"]+)"""")
-                .find(buildGradle)
-                ?.groupValues
-                ?.get(1)
+            requireNotNull(
+                Regex("""packageName\s*=\s*"([^"]+)"""")
+                    .find(buildGradle)
+                    ?.groupValues
+                    ?.get(1),
+            ) { "desktopApp/build.gradle.kts must define packageName" }
         assertEquals("Streamify", packageName)
 
         val releaseUpgradeUuid =
