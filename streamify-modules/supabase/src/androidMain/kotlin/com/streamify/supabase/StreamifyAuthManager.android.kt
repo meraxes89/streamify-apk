@@ -13,8 +13,10 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +27,8 @@ actual object StreamifyAuthManager {
     private val _authState = MutableStateFlow<AuthState>(AuthState.Loading)
     actual val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
-    private val flowCoordinator = OAuthFlowCoordinator()
+    private val backgroundScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val flowCoordinator = OAuthFlowCoordinator(scope = backgroundScope)
     actual val isAuthenticating: StateFlow<Boolean> = flowCoordinator.isAuthenticating
     actual val authError: StateFlow<String?> = flowCoordinator.authError
 
@@ -54,7 +57,7 @@ actual object StreamifyAuthManager {
             _authState.value = AuthState.Authenticated(restored.user)
             val refreshToken = restored.refreshToken
             if (!refreshToken.isNullOrBlank()) {
-                CoroutineScope(Dispatchers.IO).launch {
+                backgroundScope.launch {
                     SupabaseClient.refreshSession(refreshToken)
                 }
             }
@@ -111,6 +114,9 @@ actual object StreamifyAuthManager {
                 flowCoordinator.onSignInFailed(msg)
                 Result.failure(Exception(msg))
             }
+        } catch (e: CancellationException) {
+            flowCoordinator.onSignInCancelled()
+            throw e
         } catch (e: Exception) {
             android.util.Log.w("StreamifyAuth", "Google Sign-In failed: ${e.message}", e)
             if (tryLaunchWebOAuth(ctx)) {
@@ -191,6 +197,9 @@ actual object StreamifyAuthManager {
             }
 
             Result.failure(Exception("No authorization code or access token found in callback URL"))
+        } catch (e: CancellationException) {
+            flowCoordinator.onSignInCancelled()
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -219,6 +228,8 @@ actual object StreamifyAuthManager {
             customTabsIntent.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             customTabsIntent.launchUrl(context, uri)
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.e("StreamifyAuth", "Failed to launch web OAuth", e)
             false
@@ -255,7 +266,7 @@ actual object StreamifyAuthManager {
         val tokenToRevoke = SupabaseClient.accessToken.value
         SupabaseClient.clearSession()
         _authState.value = AuthState.Unauthenticated
-        CoroutineScope(Dispatchers.IO).launch {
+        backgroundScope.launch {
             SupabaseClient.signOutRemote(tokenToRevoke)
         }
     }

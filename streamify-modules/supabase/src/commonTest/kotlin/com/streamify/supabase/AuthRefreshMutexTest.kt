@@ -1,7 +1,10 @@
 package com.streamify.supabase
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlin.time.Clock
@@ -99,5 +102,33 @@ class AuthRefreshMutexTest {
         // Invalid non-positive server timestamp must be ignored.
         mutex.recordServerTime(0L)
         assertEquals(-600_000L, mutex.serverClockSkewMs)
+    }
+
+    @Test
+    fun executeSingleFlightClearsInFlightSlotWhenScopeCancelled() = runTest {
+        val mutex = AuthRefreshMutex()
+        val started = CompletableDeferred<Unit>()
+        val cancelledScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob())
+
+        val firstJob = async {
+            mutex.executeSingleFlight(cancelledScope) {
+                started.complete(Unit)
+                CompletableDeferred<Result<TokenSession>>().await()
+            }
+        }
+        started.await()
+        cancelledScope.cancel()
+
+        val firstResult = runCatching { firstJob.await() }
+        assertTrue(firstResult.exceptionOrNull() is CancellationException)
+
+        // Subsequent refresh MUST execute a new action rather than sticking on the cancelled deferred.
+        var secondExecuted = false
+        val second = mutex.executeSingleFlight(this) {
+            secondExecuted = true
+            Result.success(TokenSession("fresh", "fresh_rt", 200_000L))
+        }
+        assertTrue(secondExecuted)
+        assertEquals("fresh", second.getOrNull()?.accessToken)
     }
 }

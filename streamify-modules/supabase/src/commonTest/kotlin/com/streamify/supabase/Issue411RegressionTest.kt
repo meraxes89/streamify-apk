@@ -12,6 +12,9 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
@@ -511,5 +514,225 @@ class Issue411RegressionTest {
         val token = SupabaseClient.ensureValidAccessToken()
         assertTrue(refreshCalled, "Clock skew +10m must trigger proactive refresh when token expires in 9m locally")
         assertEquals("refreshed_jwt", token)
+    }
+
+    // ── Finding 12: Refresh survives caller cancellation via application authScope ──
+
+    @Test
+    fun refreshSessionSurvivesCancellingCallerAndPersistsRotatedToken() = runTest {
+        signIn()
+        val requestEntered = CompletableDeferred<Unit>()
+        val releaseServer = CompletableDeferred<Unit>()
+
+        installMockClient { url, _ ->
+            if (url.endsWith("/auth/v1/token?grant_type=refresh_token")) {
+                requestEntered.complete(Unit)
+                releaseServer.await()
+                HttpStatusCode.OK to (
+                    """{"access_token":"rotated_access","refresh_token":"rotated_refresh","expires_in":3600}""" to emptyMap()
+                )
+            } else {
+                HttpStatusCode.NotFound to ("{}" to emptyMap())
+            }
+        }
+
+        val caller1 = launch { SupabaseClient.refreshSession() }
+        requestEntered.await()
+        val caller2 = async { SupabaseClient.refreshSession() }
+        caller1.cancel()
+        releaseServer.complete(Unit)
+
+        val res2 = caller2.await()
+        assertEquals("rotated_access", res2.getOrNull())
+        assertEquals("rotated_access", SupabaseClient.accessToken.value)
+        assertEquals("rotated_refresh", SupabaseClient.refreshToken.value)
+    }
+
+    // ── Finding 13: Pagination across favorites, library tracks, episodes, playlists, playlist tracks ──
+
+    @Test
+    fun cloudReadsPaginateAcrossFull500RowPages() = runTest {
+        signIn()
+        fun page500(prefix: String): String = buildJsonArray {
+            for (i in 0 until 500) {
+                add(buildJsonObject {
+                    put("id", "$prefix-$i")
+                    put("user_id", authenticatedUser.id)
+                    put("item_type", "artist")
+                    put("item_id", "$prefix-$i")
+                    put("track_id", "$prefix-$i")
+                    put("episode_id", "$prefix-$i")
+                    put("podcast_id", "pod-1")
+                    put("playlist_id", "pl-1")
+                    put("name", "$prefix-$i")
+                    put("position", i)
+                })
+            }
+        }.toString()
+
+        fun pageTail(prefix: String): String = buildJsonArray {
+            add(buildJsonObject {
+                put("id", "$prefix-tail")
+                put("user_id", authenticatedUser.id)
+                put("item_type", "artist")
+                put("item_id", "$prefix-tail")
+                put("track_id", "$prefix-tail")
+                put("episode_id", "$prefix-tail")
+                put("podcast_id", "pod-1")
+                put("playlist_id", "pl-1")
+                put("name", "$prefix-tail")
+                put("position", 500)
+            })
+        }.toString()
+
+        installMockClient { url, _ ->
+            val offset = Regex("offset=(\\d+)").find(url)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val body = if (offset == 0) page500("p0") else pageTail("p1")
+            HttpStatusCode.OK to (body to emptyMap())
+        }
+
+        assertEquals(501, SupabaseLibrarySync.fetchCloudItemFavoritesResult("artist").getOrThrow().size)
+        assertEquals(501, SupabaseLibrarySync.fetchCloudItemFavoritesWithMetadataResult("artist").getOrThrow().size)
+        assertEquals(501, SupabaseLibrarySync.fetchCloudLibraryTracksResult().getOrThrow().size)
+        assertEquals(501, SupabaseLibrarySync.fetchCloudEpisodeStatesResult().getOrThrow().size)
+        assertEquals(501, SupabaseLibrarySync.fetchCloudPlaylistsResult().getOrThrow().size)
+        assertEquals(501, SupabaseLibrarySync.fetchCloudPlaylistTracksWithMetadataResult("pl-1").getOrThrow().size)
+        assertEquals(501, SupabaseLibrarySync.fetchCloudPlaylistTracks("pl-1").size)
+    }
+
+    // ── Finding 14: PostgREST filter injection prevented in fetchTracksByIds ──
+
+    @Test
+    fun fetchTracksByIdsRejectsUnsafeCharactersFromPostgrestFilter() = runTest {
+        signIn()
+        var capturedUrl: String? = null
+        installMockClient { url, _ ->
+            capturedUrl = url
+            HttpStatusCode.OK to ("""[{"id":"dQw4w9WgXcQ","title":"Valid","artist":"Artist"}]""" to emptyMap())
+        }
+
+        val result = SupabaseLibrarySync.fetchTracksByIds(
+            listOf(
+                "dQw4w9WgXcQ",
+                "bad\"),id.neq.null,(\"x",
+                "semi;colon",
+                "back\\slash",
+                "trk_local_stub",
+            )
+        ).getOrThrow()
+
+        assertEquals(1, result.size)
+        assertTrue(result.containsKey("dQw4w9WgXcQ"))
+        val url = capturedUrl!!
+        assertTrue(url.contains("dQw4w9WgXcQ"))
+        assertFalse(url.contains("bad"))
+        assertFalse(url.contains("semi"))
+        assertFalse(url.contains("back"))
+    }
+
+    // ── Finding 15: Profile upsert uses structured JSON and surfaces HTTP errors ──
+
+    @Test
+    fun ensureProfileSerializesSpecialCharsSafelyAndSurfacesFailures() = runTest {
+        signIn()
+        var capturedPayload: String? = null
+        var statusToReturn = HttpStatusCode.Created
+
+        installMockClient { _, body ->
+            capturedPayload = body
+            statusToReturn to (if (statusToReturn == HttpStatusCode.Created) "" else "rls denied") to emptyMap()
+        }
+
+        val specialProfile = UserProfile(
+            id = "11111111-1111-4111-8111-111111111111",
+            email = "a+b@example.com",
+            displayName = "O\"Brien\\Admin\nLine2",
+            avatarUrl = "https://cdn.example.com/a?x=\"1\"",
+        )
+        assertTrue(SupabaseClient.ensureProfile(specialProfile).isSuccess)
+        val parsed = json.parseToJsonElement(capturedPayload!!).jsonObject
+        assertEquals("O\"Brien\\Admin\nLine2", parsed["display_name"]!!.jsonPrimitive.content)
+        assertEquals("https://cdn.example.com/a?x=\"1\"", parsed["avatar_url"]!!.jsonPrimitive.content)
+
+        statusToReturn = HttpStatusCode.Forbidden
+        assertTrue(SupabaseClient.ensureProfile(specialProfile).isFailure)
+    }
+
+    // ── Finding 16: Favorite metadata written under meta and metadata ──
+
+    @Test
+    fun syncItemFavoriteEmitsMetaAndMetadataForCompatAndV5() = runTest {
+        signIn()
+        var pushBody: String? = null
+        installMockClient { url, body ->
+            if (url.endsWith("/rpc/sync_push_v5")) {
+                pushBody = body
+                val muts = json.parseToJsonElement(body).jsonObject["p_mutations"]!!.jsonArray
+                val mutId = muts[0].jsonObject["mutation_id"]!!.jsonPrimitive.content
+                HttpStatusCode.OK to (
+                    """{"protocol_version":5,"status":"OK","head_rev":"5","results":[{"mutation_id":"$mutId","status":"applied","rev":"5"}]}""" to emptyMap()
+                )
+            } else {
+                HttpStatusCode.NotFound to ("{}" to emptyMap())
+            }
+        }
+
+        val ok = SupabaseLibrarySync.syncItemFavorite(
+            itemType = "album",
+            itemId = "MPREb_123",
+            isFavorited = true,
+            metadata = mapOf("title" to "After Hours", "cover_url" to "https://img/a.jpg"),
+            hlc = 7777L,
+        )
+        assertTrue(ok.isSuccess)
+        val payload = json.parseToJsonElement(pushBody!!).jsonObject["p_mutations"]!!.jsonArray[0]
+            .jsonObject["payload"]!!.jsonObject
+        assertEquals("After Hours", payload["meta"]!!.jsonObject["title"]!!.jsonPrimitive.content)
+        assertEquals("After Hours", payload["metadata"]!!.jsonObject["title"]!!.jsonPrimitive.content)
+    }
+
+    // ── Finding 18: reportPlayback checks HTTP status and ignores spoofed userId ──
+
+    @Test
+    fun reportPlaybackFailsOnNonSuccessStatusAndUsesAuthenticatedSessionUser() = runTest {
+        signIn()
+        var capturedPayload: String? = null
+        var statusToReturn = HttpStatusCode.Unauthorized
+
+        installMockClient { _, body ->
+            capturedPayload = body
+            statusToReturn to ("unauthorized" to emptyMap())
+        }
+
+        val failedRes = SupabaseFriendSync.reportPlayback(
+            trackId = "dQw4w9WgXcQ",
+            title = "Song",
+            artist = "Artist",
+            positionMs = 30_000L,
+            userId = "spoofed-other-user-id",
+        )
+        assertTrue(failedRes.isFailure, "HTTP 401 from upsert_user_telemetry must return failure")
+        val sentUserId = json.parseToJsonElement(capturedPayload!!).jsonObject["p_user_id"]!!.jsonPrimitive.content
+        assertEquals(authenticatedUser.id, sentUserId, "Must use session user id, not caller-supplied userId")
+
+        statusToReturn = HttpStatusCode.OK
+        val okRes = SupabaseFriendSync.reportPlayback(
+            trackId = "dQw4w9WgXcQ",
+            title = "Song",
+            artist = "Artist",
+            positionMs = 30_000L,
+            userId = "spoofed-other-user-id",
+        )
+        assertTrue(okRes.isSuccess)
+    }
+
+    // ── Finding 19: Default HttpClient configures bounded request/connect/socket timeouts ──
+
+    @Test
+    fun defaultHttpClientInstallsHttpTimeout() {
+        assertTrue(SupabaseClient.isHttpTimeoutInstalledOnDefaultClient())
+        assertTrue(SupabaseClient.DEFAULT_REQUEST_TIMEOUT_MS in 1_000L..60_000L)
+        assertTrue(SupabaseClient.DEFAULT_CONNECT_TIMEOUT_MS in 1_000L..60_000L)
+        assertTrue(SupabaseClient.DEFAULT_SOCKET_TIMEOUT_MS in 1_000L..60_000L)
     }
 }

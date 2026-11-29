@@ -1,6 +1,14 @@
 package com.streamify.supabase
 
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 
-internal val ioDispatcher: CoroutineDispatcher = Dispatchers.Default
+internal expect val platformIoDispatcher: CoroutineDispatcher
+
+private var ioDispatcherOverride: CoroutineDispatcher? = null
+
+internal val ioDispatcher: CoroutineDispatcher
+    get() = ioDispatcherOverride ?: platformIoDispatcher
+
+internal fun setIoDispatcherForTesting(dispatcher: CoroutineDispatcher?) {
+    ioDispatcherOverride = dispatcher
+}

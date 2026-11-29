@@ -1,7 +1,8 @@
 package com.streamify.supabase
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,7 +19,8 @@ actual object StreamifyAuthManager {
     private val _authState = MutableStateFlow<AuthState>(AuthState.Unauthenticated)
     actual val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
-    private val flowCoordinator = OAuthFlowCoordinator()
+    private val backgroundScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val flowCoordinator = OAuthFlowCoordinator(scope = backgroundScope)
     actual val isAuthenticating: StateFlow<Boolean> = flowCoordinator.isAuthenticating
     actual val authError: StateFlow<String?> = flowCoordinator.authError
 
@@ -35,7 +37,7 @@ actual object StreamifyAuthManager {
             _authState.value = AuthState.Authenticated(restored.user)
             val refreshToken = restored.refreshToken
             if (!refreshToken.isNullOrBlank()) {
-                CoroutineScope(Dispatchers.Default).launch {
+                backgroundScope.launch {
                     SupabaseClient.refreshSession(refreshToken)
                 }
             }
@@ -48,6 +50,7 @@ actual object StreamifyAuthManager {
     }
 
     actual suspend fun signInWithGoogle(context: Any?): Result<UserProfile> {
+        flowCoordinator.onSignInStarted()
         return try {
             val session = OAuthPkceSession.createSession()
             val defaults = NSUserDefaults.standardUserDefaults
@@ -57,10 +60,18 @@ actual object StreamifyAuthManager {
 
             val authUrl = OAuthPkceSession.buildAuthorizeUrl("streamify://callback", session)
             val nsUrl = NSURL.URLWithString(authUrl)
-                ?: return Result.failure(IllegalStateException("Invalid OAuth URL"))
+                ?: run {
+                    flowCoordinator.onSignInFailed("Invalid OAuth URL")
+                    return Result.failure(IllegalStateException("Invalid OAuth URL"))
+                }
             UIApplication.sharedApplication.openURL(nsUrl)
+            flowCoordinator.onBrowserFallbackLaunched()
             Result.failure(Exception("Continuing sign-in in browser..."))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            flowCoordinator.onSignInCancelled()
+            throw e
         } catch (e: Exception) {
+            flowCoordinator.onSignInFailed(e.message)
             Result.failure(e)
         }
     }
@@ -110,6 +121,8 @@ actual object StreamifyAuthManager {
             }
 
             Result.failure(Exception("No authorization code or access token in callback URL"))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -137,7 +150,7 @@ actual object StreamifyAuthManager {
         val tokenToRevoke = SupabaseClient.accessToken.value
         _authState.value = AuthState.Unauthenticated
         SupabaseClient.clearSession()
-        CoroutineScope(Dispatchers.Default).launch {
+        backgroundScope.launch {
             SupabaseClient.signOutRemote(tokenToRevoke)
         }
     }
