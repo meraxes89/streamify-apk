@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -138,26 +139,28 @@ fun Modifier.trackImpression(
     trackKey: TrackKey,
     onImpressed: (visibleFraction: Float) -> Unit,
 ): Modifier = composed {
-    var visibleFraction by remember(trackKey) { mutableFloatStateOf(0f) }
-    val isHalfVisible = visibleFraction >= 0.5f
+    val visibleFractionState = remember(trackKey) { mutableFloatStateOf(0f) }
+    val isHalfVisible by remember(trackKey) {
+        derivedStateOf { visibleFractionState.floatValue >= 0.5f }
+    }
 
     LaunchedEffect(isHalfVisible, trackKey) {
         if (isHalfVisible) {
             delay(1_200L)
-            onImpressed(visibleFraction)
+            onImpressed(visibleFractionState.floatValue)
         }
     }
 
     this.onGloballyPositioned { coords ->
         if (!coords.isAttached) {
-            visibleFraction = 0f
+            visibleFractionState.floatValue = 0f
             return@onGloballyPositioned
         }
         val rootSize = coords.findRootCoordinates().size
         val bounds = coords.boundsInRoot()
         val totalArea = bounds.width * bounds.height
         if (totalArea <= 0f || rootSize.width <= 0 || rootSize.height <= 0) {
-            visibleFraction = 0f
+            visibleFractionState.floatValue = 0f
             return@onGloballyPositioned
         }
         val ixLeft = bounds.left.coerceIn(0f, rootSize.width.toFloat())
@@ -165,7 +168,7 @@ fun Modifier.trackImpression(
         val ixRight = bounds.right.coerceIn(0f, rootSize.width.toFloat())
         val ixBottom = bounds.bottom.coerceIn(0f, rootSize.height.toFloat())
         val visibleArea = ((ixRight - ixLeft).coerceAtLeast(0f)) * ((ixBottom - ixTop).coerceAtLeast(0f))
-        visibleFraction = (visibleArea / totalArea).coerceIn(0f, 1f)
+        visibleFractionState.floatValue = (visibleArea / totalArea).coerceIn(0f, 1f)
     }
 }
 
