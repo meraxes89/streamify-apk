@@ -111,6 +111,7 @@ class DefaultHomeBrain(
     private val pendingEventJobs = Channel<Job>(
         capacity = PENDING_EVENT_CAPACITY,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        onUndeliveredElement = { dropped -> dropped.cancel() },
     )
     private val sessionImpressions = HashSet<String>()
 
@@ -194,7 +195,9 @@ class DefaultHomeBrain(
                 handleEventAsync(event)
             }
         }
-        pendingEventJobs.trySend(job)
+        if (!pendingEventJobs.trySend(job).isSuccess) {
+            job.cancel()
+        }
     }
 
     override suspend fun refresh(forceRemote: Boolean) = withContext(computeDispatcher) {

@@ -240,4 +240,32 @@ class HomeBrainConcurrencyTest {
         harness.brain.applyStagedRefresh()
         assertEquals(revisionAfterLocal, harness.brain.feed.value.revision)
     }
+
+    @Test
+    fun overflowBeyond256PendingEventsCancelsEvictedJobsSoNoneLeakPastRefresh() = runTest {
+        val harness = BrainTestHarness(
+            scope = backgroundScope,
+            computeDispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        repeat(320) { idx ->
+            harness.brain.onEvent(
+                HomeEvent.TrackLiked(
+                    trackKey = TrackKey("ov_$idx"),
+                    artistIds = listOf(ArtistId("ov_art_$idx")),
+                    isLiked = true,
+                ),
+            )
+        }
+        harness.brain.refresh()
+
+        val cursorImmediatelyAfterRefresh = harness.signalLog.latestCursor()
+        // Advance scheduler; no evicted/untracked event jobs may still be running and appending.
+        advanceUntilIdle()
+        assertEquals(
+            cursorImmediatelyAfterRefresh,
+            harness.signalLog.latestCursor(),
+            "Evicted event jobs must be cancelled instead of mutating signalLog after refresh()",
+        )
+    }
 }
