@@ -77,9 +77,9 @@ class AppScreenPoliciesTest {
         )
 
     @Test
-    fun all28DestinationsHaveExplicitPolicies() {
-        assertEquals(28, allRouteKeys.size)
-        assertEquals(28, AppScreenPolicies.routes.size)
+    fun all29DestinationsHaveExplicitPolicies() {
+        assertEquals(29, allRouteKeys.size)
+        assertEquals(29, AppScreenPolicies.routes.size)
         for (key in allRouteKeys) {
             assertTrue(AppScreenPolicies.routes.containsKey(key), "Missing policy for $key")
         }

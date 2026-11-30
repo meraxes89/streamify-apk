@@ -125,8 +125,11 @@ class RoomBrainBootstrapMinerTest {
         )
 
         val played = signals.filterIsInstance<Signal.Played>()
-        // legacy_trk inLibrary (Nov 1) precedes ev_trk playback event (Nov 20) after chronological sort.
-        assertEquals(listOf(TrackKey("legacy_trk"), TrackKey("ev_trk")), played.map { it.trackKey })
+        // legacy_trk inLibrary (Nov 1) precedes ev_trk playback event (Nov 20) after chronological sort,
+        // with legacy playTime=240 treated as play count capped at 10 and ev_trk not duplicated.
+        assertEquals(listOf(TrackKey("legacy_trk"), TrackKey("ev_trk")), played.map { it.trackKey }.distinct())
+        assertEquals(10, played.count { it.trackKey == TrackKey("legacy_trk") })
+        assertEquals(1, played.count { it.trackKey == TrackKey("ev_trk") })
         val legacySig = played.first { it.trackKey == TrackKey("legacy_trk") }
         assertEquals(listOf(ArtistId("UC_legacy")), legacySig.artistIds)
         assertEquals(240_000L, legacySig.playedMs)
