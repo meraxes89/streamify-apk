@@ -370,6 +370,7 @@ class TasteCoreGraphTest {
                 durationMs = 0L,
             ),
             weights = HomeBrainConfig().weights,
+            lastTrackPlayEpochMs = null,
         )
         assertEquals(com.streamify.brain.taste.WeightChannel.SKIP_PENALTY, evaluated.channel)
         assertTrue(evaluated.delta < 0.0)

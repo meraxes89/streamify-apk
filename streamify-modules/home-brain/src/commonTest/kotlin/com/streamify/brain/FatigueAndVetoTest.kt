@@ -5,10 +5,13 @@ import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.TrackKey
+import com.streamify.brain.candidate.HarvestedPool
 import com.streamify.brain.config.FatiguePolicy
+import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
 import com.streamify.brain.spi.ExposureKind
 import com.streamify.brain.spi.ExposureRecord
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -263,8 +266,18 @@ class FatigueAndVetoTest {
 
             override suspend fun pruneBefore(cutoffEpochMs: Long) {}
         }
-        val harness = BrainTestHarness(scope = backgroundScope, exposures = failingExposures)
-        val brain = harness.brain
+        val brain = com.streamify.brain.DefaultHomeBrain(
+            signalLog = FakeSignalLogPort(),
+            library = FakeLibraryPort(),
+            catalog = FakeCatalogPort(),
+            exposureStore = failingExposures,
+            candidateCache = FakeCandidateCachePort(),
+            tasteStore = FakeTasteStorePort(),
+            clock = TestClock(),
+            identityResolver = com.streamify.brain.candidate.DefaultIdentityResolver(),
+            initialConfig = HomeBrainConfig(),
+            scope = backgroundScope,
+        )
 
         brain.onEvent(
             HomeEvent.TrackVetoed(
@@ -304,17 +317,17 @@ class FatigueAndVetoTest {
             origin = OriginTag.RELATED_ARTIST_TOP,
         ).copy(artistNames = listOf("Someone Else"))
 
-        val filtered = kernel.dedupAndFilter(
-            pool = com.streamify.brain.api.CandidatePool(
-                items = listOf(topicAliasCandidate, otherCandidate),
+        val filtered = kernel.resolveAndFilterTracks(
+            pool = HarvestedPool(
+                candidates = listOf(topicAliasCandidate, otherCandidate),
             ),
             taste = taste,
-            exposures = emptyList(),
+            recentExposures = emptyList(),
             nowEpochMs = 10_000L,
-            policy = HomeBrainConfig().fatigue,
+            fatiguePolicy = HomeBrainConfig().fatigue,
         )
 
-        assertEquals(listOf(TrackKey("t_other")), filtered.items.map { it.trackKey })
+        assertEquals(listOf(TrackKey("t_other")), filtered.map { it.primary.trackKey })
     }
 
     @Test
@@ -343,7 +356,7 @@ class FatigueAndVetoTest {
             ),
         )
 
-        val factor = fatigue.fatigueMultiplier(
+        val factor = fatigue.multiplier(
             trackKey = TrackKey("t_candidate"),
             artistIds = listOf(ArtistId("UC_official_aurora")),
             exposures = exposures,
@@ -386,7 +399,7 @@ class FatigueAndVetoTest {
             com.streamify.brain.api.ProviderOutcome.Ok(listOf(topic, kept))
         }
 
-        val refreshJob = kotlinx.coroutines.launch {
+        val refreshJob = launch {
             harness.brain.refresh(forceRemote = true)
         }
         testScheduler.advanceUntilIdle()
@@ -464,12 +477,10 @@ class FatigueAndVetoTest {
         )
         val sections = listOf(
             com.streamify.brain.api.YtmPassthroughSection(
-                id = "sec_1",
                 title = "Section 1",
                 items = listOf(sharedTrack, sharedTrack),
             ),
             com.streamify.brain.api.YtmPassthroughSection(
-                id = "sec_2",
                 title = "Section 2",
                 items = listOf(sharedTrack),
             ),

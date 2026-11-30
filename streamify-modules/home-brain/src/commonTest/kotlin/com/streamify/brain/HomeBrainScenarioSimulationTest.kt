@@ -42,7 +42,7 @@ class HomeBrainScenarioSimulationTest {
             }
             harness.catalog.relatedArtistsProvider = { _, _, _ ->
                 ProviderOutcome.Ok(
-                    listOf(ArtistNode(artistId = ArtistId("rel_99"), name = "Rel 99", genres = listOf("synth"))),
+                    listOf(ArtistNode(artistId = ArtistId("rel_99"), name = "Rel 99", genres = listOf(GenreId("synth")))),
                 )
             }
             harness.catalog.genreMixesProvider = { _, _, _ ->

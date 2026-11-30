@@ -234,7 +234,7 @@ class HomeBrainConcurrencyTest {
             )
         }
 
-        val refreshJob = kotlinx.coroutines.launch {
+        val refreshJob = launch {
             harness.brain.refresh()
         }
         // Let Phase 0 publish LOCAL_READY and suspend inside remote harvest.

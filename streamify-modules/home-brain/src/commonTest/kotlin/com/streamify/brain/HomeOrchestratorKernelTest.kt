@@ -80,7 +80,7 @@ class HomeOrchestratorKernelTest {
         }
         harness.catalog.relatedArtistsProvider = { _, _, _ ->
             ProviderOutcome.Ok(
-                listOf(ArtistNode(artistId = ArtistId("rel_art_1"), name = "Related Gem", genres = listOf("dream"))),
+                listOf(ArtistNode(artistId = ArtistId("rel_art_1"), name = "Related Gem", genres = listOf(GenreId("dream")))),
             )
         }
         harness.catalog.trackRadioProvider = { _, _ ->
