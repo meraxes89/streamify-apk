@@ -23,7 +23,7 @@ tests: []
 ## Current truth
 
 - Doc integrity is part of Tier-1 preflight: `docs_ledger_check.py` and `verify_docs.py` both run there.
-- In `.github/workflows/_ci-desktop.yml`, non-release Windows packaging (`release_mode != true`) passes `-Pstreamify.windows.upgradeUuid=a8f3d2c1-4b5e-4f9a-8c1d-9f1f0000004c` and `-Pstreamify.windows.packageVersion=${BASE_VERSION}.${VERSION_CODE}` to `:desktopApp:packageReleaseDistributionForCurrentOS` so CI `.msi` artifacts use a separate Windows Installer product line (`ProductCode` + `UpgradeCode`) from `release.yml` / `nightly.yml` builds (#413).
+- In `.github/workflows/_ci-desktop.yml`, non-release Windows packaging (`release_mode != true`) passes `-Pstreamify.windows.upgradeUuid=a8f3d2c1-4b5e-4f9a-8c1d-9f1f0000004c` and `-Pstreamify.windows.packageVersion=${MAJOR_MINOR}.${CI_BUILD}` (`<major>.<minor>.<10000 + versionCode % 55000>`) to `:desktopApp:packageReleaseDistributionForCurrentOS` so CI `.msi` artifacts use a separate Windows Installer product line (`ProductCode` + `UpgradeCode`) from `release.yml` / `nightly.yml` builds (#413).
 
 ## Interfaces
 
