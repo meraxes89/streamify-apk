@@ -266,7 +266,7 @@ class FatigueAndVetoTest {
 
             override suspend fun pruneBefore(cutoffEpochMs: Long) {}
         }
-        val brain = com.streamify.brain.DefaultHomeBrain(
+        val brain = com.streamify.brain.engine.DefaultHomeBrain(
             signalLog = FakeSignalLogPort(),
             library = FakeLibraryPort(),
             catalog = FakeCatalogPort(),
@@ -320,6 +320,17 @@ class FatigueAndVetoTest {
         val filtered = kernel.resolveAndFilterTracks(
             pool = HarvestedPool(
                 candidates = listOf(topicAliasCandidate, otherCandidate),
+                artists = emptyList(),
+                mixes = emptyList(),
+                chart = null,
+                playlists = emptyList(),
+                ytmSections = emptyList(),
+                followedArtists = emptyList(),
+                historyRecords = emptyList(),
+                favoriteTracks = emptyList(),
+                audioFeatures = emptyMap(),
+                discoveredRelatedEdges = emptyMap(),
+                degradedProviders = emptyList(),
             ),
             taste = taste,
             recentExposures = emptyList(),
