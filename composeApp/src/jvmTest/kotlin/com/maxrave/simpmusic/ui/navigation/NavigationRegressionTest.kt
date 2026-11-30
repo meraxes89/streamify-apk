@@ -48,6 +48,14 @@ class NavigationRegressionTest {
             source.contains("shouldDismissOnBackPress = false"),
             "ModalBottomSheet must disable Material3 internal back press so PlatformPredictiveBackHandler owns it",
         )
+        assertFalse(
+            source.contains("settlePredictiveRelease(commit = true)"),
+            "NowPlayingScreen must not launch settlePredictiveRelease(commit = true) concurrently with hideSheet()",
+        )
+        assertTrue(
+            source.contains("predictiveProgressFlow.tryEmit"),
+            "NowPlayingScreen must avoid launching a new coroutine per predictive-back frame",
+        )
     }
 
     @Test
