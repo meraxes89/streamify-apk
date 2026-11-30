@@ -4274,7 +4274,10 @@ private fun HiddenBrainEntryRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(end = 8.dp),
         )
-        TextButton(onClick = onRestore) {
+        TextButton(
+            onClick = onRestore,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
             Text(text = "Restore")
         }
     }
