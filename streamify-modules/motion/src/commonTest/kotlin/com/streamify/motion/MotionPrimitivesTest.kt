@@ -81,4 +81,27 @@ class MotionPrimitivesTest {
         assertEquals(p1.hashCode(), p2.hashCode())
         assertNotEquals(p1, p3)
     }
+
+    @Test
+    fun playerMorphMathFadesMiniEarlyAndExpandedLate() {
+        assertEquals(1f, PlayerMorphMath.miniChromeAlpha(0f), absoluteTolerance = 1e-4f)
+        assertEquals(0f, PlayerMorphMath.miniChromeAlpha(0.25f), absoluteTolerance = 1e-4f)
+        assertEquals(0f, PlayerMorphMath.miniChromeAlpha(0.8f), absoluteTolerance = 1e-4f)
+
+        assertEquals(0f, PlayerMorphMath.expandedChromeAlpha(0f), absoluteTolerance = 1e-4f)
+        assertEquals(0f, PlayerMorphMath.expandedChromeAlpha(0.35f), absoluteTolerance = 1e-4f)
+        assertTrue(PlayerMorphMath.expandedChromeAlpha(0.675f) in 0.45f..0.55f)
+        assertEquals(1f, PlayerMorphMath.expandedChromeAlpha(1f), absoluteTolerance = 1e-4f)
+
+        assertEquals(8.dp, PlayerMorphMath.artCornerDp(0f))
+        assertEquals(12.dp, PlayerMorphMath.artCornerDp(0.5f))
+        assertEquals(16.dp, PlayerMorphMath.artCornerDp(1f))
+    }
+
+    @Test
+    fun dampedOverscrollDeltaSaturatesWithinMaxOffset() {
+        assertEquals(45f, dampedOverscrollDelta(currentOffset = 0f, delta = 100f, maxOffsetPx = 96f), absoluteTolerance = 1e-4f)
+        assertEquals(96f, dampedOverscrollDelta(currentOffset = 80f, delta = 100f, maxOffsetPx = 96f), absoluteTolerance = 1e-4f)
+        assertEquals(-96f, dampedOverscrollDelta(currentOffset = -80f, delta = -100f, maxOffsetPx = 96f), absoluteTolerance = 1e-4f)
+    }
 }

@@ -13,6 +13,8 @@ A Kotlin Multiplatform (`android`, `jvm`, `wasmJs`, `iosArm64`, `iosSimulatorArm
 - `TactileTier` / `Modifier.tactilePress` — mass-calibrated spring press scale (`Hero 0.89f`, `Icon 0.92f`, `Control 0.95f`, `Surface 0.975f`) without alpha dimming or release holds.
 - `StaggeredEntranceHost` / `Modifier.staggeredEnter` — micro-displacement (`14.dp` Y-shift + fade, `260 ms`, `24 ms` stagger capped at index `6`, `350 ms` async-data cutoff).
 - `AnimatedIconSwap` — asymmetric fade-out (`100 ms` accelerate) / fade-in (`150 ms` decelerate) for icon/toggle swaps.
+- `PlayerMorphMath` / `rememberPlayerMorphState` / `Modifier.swipeUpToExpand` — continuous `0f..1f` MiniPlayer <-> NowPlaying morph math and drag-up expansion.
+- `rememberPlatformOverscrollEffect` / `SpringOverscrollEffect` — Desktop/Wasm-only spring overscroll (`I-003`), preserving native Android 12+ stretch and iOS rubber-band.
 
 ---
 
