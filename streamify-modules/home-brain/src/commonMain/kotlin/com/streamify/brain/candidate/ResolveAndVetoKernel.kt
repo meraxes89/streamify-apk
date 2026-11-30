@@ -79,9 +79,9 @@ internal class ResolveAndVetoKernel(
         val dismissedTracks = activeDismissedTracks(recentExposures, nowEpochMs, fatiguePolicy)
         val dismissedArtists = activeDismissedArtists(recentExposures, nowEpochMs, fatiguePolicy)
         val vetoedArtistKeys = buildVetoedArtistKeys(taste, dismissedArtists)
-        val seenKeys = HashSet<TrackKey>()
 
         return sections.mapNotNull { section ->
+            val seenKeys = HashSet<TrackKey>()
             val filteredItems = section.items.filter { item ->
                 val vetoedArtist = item.artistIds.any { it in taste.vetoedArtists || it in dismissedArtists } ||
                     identityResolver.canonicalArtistKeys(item.artistIds, item.artistNames)

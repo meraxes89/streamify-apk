@@ -449,4 +449,42 @@ class FatigueAndVetoTest {
         val rev5 = harness.brain.feed.value.revision
         assertTrue(rev5 > rev4, "Refresh after artist veto must advance revision ($rev5 > $rev4)")
     }
+
+    @Test
+    fun filterYtmSectionsDeduplicatesPerSectionNotGlobally() = runTest {
+        val kernel = com.streamify.brain.candidate.ResolveAndVetoKernel(
+            com.streamify.brain.candidate.DefaultIdentityResolver(),
+        )
+        val sharedTrack = com.streamify.brain.api.YtmPassthroughItem(
+            id = "ytm_shared",
+            title = "Shared Track",
+            itemType = com.streamify.brain.api.YtmPassthroughItem.Kind.TRACK,
+            artistIds = listOf(ArtistId("a_1")),
+            artistNames = listOf("Artist One"),
+        )
+        val sections = listOf(
+            com.streamify.brain.api.YtmPassthroughSection(
+                id = "sec_1",
+                title = "Section 1",
+                items = listOf(sharedTrack, sharedTrack),
+            ),
+            com.streamify.brain.api.YtmPassthroughSection(
+                id = "sec_2",
+                title = "Section 2",
+                items = listOf(sharedTrack),
+            ),
+        )
+
+        val filtered = kernel.filterYtmSections(
+            sections = sections,
+            taste = com.streamify.brain.api.TasteSnapshot(),
+            recentExposures = emptyList(),
+            nowEpochMs = 10_000L,
+            fatiguePolicy = HomeBrainConfig().fatigue,
+        )
+
+        assertEquals(2, filtered.size, "Second section must not be dropped when it overlaps with first section")
+        assertEquals(1, filtered[0].items.size, "Duplicates within the same section must still be removed")
+        assertEquals(1, filtered[1].items.size)
+    }
 }
