@@ -117,7 +117,7 @@ class DefaultHomeBrain(
     private var calibrationCounter = 0
     private val signalSeq = MutableStateFlow(0L)
     private val inFlightVetoedTracks = MutableStateFlow<Set<TrackKey>>(emptySet())
-    private val inFlightVetoedArtists = MutableStateFlow<Set<ArtistId>>(emptySet())
+    private val inFlightVetoedArtists = MutableStateFlow<Map<ArtistId, String?>>(emptyMap())
 
     @Volatile
     private var activeMoodParams: String? = null
@@ -147,7 +147,7 @@ class DefaultHomeBrain(
                 _feed.update { cur -> viewportMerger.stripVetoedTrack(cur, event.trackKey) }
             }
             is HomeEvent.ArtistVetoed -> {
-                inFlightVetoedArtists.update { it + event.artistId }
+                inFlightVetoedArtists.update { it + (event.artistId to event.artistName) }
                 _feed.update { cur ->
                     viewportMerger.stripVetoedArtist(
                         current = cur,
@@ -699,8 +699,13 @@ class DefaultHomeBrain(
         for (trackKey in inFlightVetoedTracks.value) {
             out = viewportMerger.stripTrackFromSnapshot(out, trackKey)
         }
-        for (artistId in inFlightVetoedArtists.value) {
-            out = viewportMerger.stripArtistFromSnapshot(out, artistId)
+        for ((artistId, artistName) in inFlightVetoedArtists.value) {
+            out = viewportMerger.stripVetoedArtist(
+                current = out,
+                artistId = artistId,
+                artistName = artistName,
+                identityResolver = identityResolver,
+            )
         }
         return out
     }

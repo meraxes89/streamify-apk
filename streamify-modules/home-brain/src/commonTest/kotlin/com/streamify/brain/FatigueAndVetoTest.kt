@@ -359,4 +359,56 @@ class FatigueAndVetoTest {
             "Recent alias play 5m ago must trigger artist cooldown even when an older direct-ID play exists, was $factor",
         )
     }
+
+    @Test
+    fun inFlightArtistVetoSuppressesDirectAndTopicAliasDuringHydration() = runTest {
+        val remoteGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val official = testCandidate(
+            id = "aurora_official",
+            artistId = "UC_aurora",
+            origin = OriginTag.FAVORITES,
+        ).copy(artistNames = listOf("Aurora"))
+        val topic = testCandidate(
+            id = "aurora_topic",
+            artistId = "UC_aurora_topic",
+            origin = OriginTag.NEW_RELEASE,
+        ).copy(artistNames = listOf("Aurora - Topic"))
+        val kept = testCandidate(
+            id = "other_trk",
+            artistId = "UC_other",
+            origin = OriginTag.NEW_RELEASE,
+        ).copy(artistNames = listOf("Other Artist"))
+
+        harness.library.favoritesList = listOf(official)
+        harness.catalog.newReleasesProvider = { _, _, _ ->
+            remoteGate.await()
+            com.streamify.brain.api.ProviderOutcome.Ok(listOf(topic, kept))
+        }
+
+        val refreshJob = kotlinx.coroutines.launch {
+            harness.brain.refresh(forceRemote = true)
+        }
+        testScheduler.advanceUntilIdle()
+
+        // Veto the artist while Phase 1 remote harvest is suspended.
+        harness.brain.onEvent(
+            HomeEvent.ArtistVetoed(
+                artistId = ArtistId("UC_aurora"),
+                artistName = "Aurora",
+            ),
+        )
+        remoteGate.complete(Unit)
+        refreshJob.join()
+
+        val allTrackIds = harness.brain.feed.value.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .flatMap { it.items }
+            .map { it.candidate.trackKey }
+            .toSet()
+
+        assertFalse(TrackKey("aurora_official") in allTrackIds)
+        assertFalse(TrackKey("aurora_topic") in allTrackIds)
+        assertTrue(TrackKey("other_trk") in allTrackIds)
+    }
 }
