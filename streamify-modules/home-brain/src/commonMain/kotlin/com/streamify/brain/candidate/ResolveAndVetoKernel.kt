@@ -116,7 +116,9 @@ internal class ResolveAndVetoKernel(
         if (taste.vetoedArtists.isEmpty() && dismissedArtists.isEmpty()) return emptySet()
         val keys = HashSet<String>(taste.vetoedArtists.size + dismissedArtists.size)
         for (id in taste.vetoedArtists) {
-            keys.addAll(identityResolver.canonicalArtistKeys(listOf(id), emptyList()))
+            val label = taste.vetoedArtistLabels[id]
+            val names = if (label.isNullOrBlank()) emptyList() else listOf(label)
+            keys.addAll(identityResolver.canonicalArtistKeys(listOf(id), names))
         }
         for (id in dismissedArtists) {
             keys.addAll(identityResolver.canonicalArtistKeys(listOf(id), emptyList()))

@@ -284,4 +284,36 @@ class FatigueAndVetoTest {
         assertTrue(TrackKey("veto_fail_trk") in snap.vetoedTracks)
         assertTrue(ArtistId("veto_fail_art2") in snap.vetoedArtists)
     }
+
+    @Test
+    fun vetoedArtistSuppressesTopicAndNameAliasesEvenWithNoDismissExposures() = runTest {
+        val resolver = com.streamify.brain.candidate.DefaultIdentityResolver()
+        val kernel = com.streamify.brain.candidate.ResolveAndVetoKernel(resolver)
+        val taste = com.streamify.brain.api.TasteSnapshot(
+            vetoedArtists = setOf(ArtistId("UC_official_aurora")),
+            vetoedArtistLabels = mapOf(ArtistId("UC_official_aurora") to "Aurora"),
+        )
+        val topicAliasCandidate = testCandidate(
+            id = "t_topic",
+            artistId = "UC_topic_aurora",
+            origin = OriginTag.RELATED_ARTIST_TOP,
+        ).copy(artistNames = listOf("Aurora - Topic"))
+        val otherCandidate = testCandidate(
+            id = "t_other",
+            artistId = "UC_other",
+            origin = OriginTag.RELATED_ARTIST_TOP,
+        ).copy(artistNames = listOf("Someone Else"))
+
+        val filtered = kernel.dedupAndFilter(
+            pool = com.streamify.brain.api.CandidatePool(
+                items = listOf(topicAliasCandidate, otherCandidate),
+            ),
+            taste = taste,
+            exposures = emptyList(),
+            nowEpochMs = 10_000L,
+            policy = HomeBrainConfig().fatigue,
+        )
+
+        assertEquals(listOf(TrackKey("t_other")), filtered.items.map { it.trackKey })
+    }
 }
