@@ -18,7 +18,7 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
   - `MotionKind`, `ChromePolicy`, `ScreenPolicy`, `PolicyResolver`, `policyResolverOf`
   - `MotionSpec` and pair-based `MotionResolver.resolve(initial, target, pop)`
   - `NavigationCapability.heroesAllowed(reduceMotion, tier4SoftwareRasterizer)`
-  - `StreamifyNavHost`, `rememberChromePolicy`, `streamifyComposable`
+  - `StreamifyNavHost`, `rememberChromePolicy`, `streamifyComposable`, `NavEntranceInfo`, `LocalNavEntranceInfo`
   - `StreamifySharedTransitionLayout`, `HeroKey` (with explicit `mount` discriminator), `Modifier.sharedHero`
   - `PlatformPredictiveBackHandler` (`expect`/`actual` for Android, JVM, iOS, WasmJS) and `settlePredictiveRelease`
 
@@ -50,4 +50,4 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Evaluate Felicity-style item-level spring overscroll (`I-003`) as a separate follow-up.
 
-<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->
+<!-- doc-verified-against: 70a54357c3d4ab02ef8a995d889b150b8814e46b -->

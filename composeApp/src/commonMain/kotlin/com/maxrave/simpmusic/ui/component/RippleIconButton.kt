@@ -1,10 +1,12 @@
 package com.maxrave.simpmusic.ui.component
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -12,6 +14,9 @@ import androidx.compose.ui.unit.dp
 import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.streamify.motion.AnimatedIconSwap
+import com.streamify.motion.TactileTier
+import com.streamify.motion.tactilePress
 
 @Composable
 fun RippleIconButton(
@@ -20,11 +25,14 @@ fun RippleIconButton(
     fillMaxSize: Boolean = false,
     tint: Color = Color.White,
     contentDescription: String? = null,
+    tier: TactileTier = TactileTier.Icon,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     IconButton(
         onClick = onClick,
-        modifier = modifier,
+        interactionSource = interactionSource,
+        modifier = modifier.tactilePress(interactionSource, tier = tier),
     ) {
         Icon(
             imageVector,
@@ -40,16 +48,21 @@ fun PlayPauseButton(
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
     tint: Color = Color.White,
+    tier: TactileTier = TactileTier.Hero,
     onClick: () -> Unit,
 ) {
-    RippleIconButton(
-        if (!isPlaying) {
-            SimpIcons.PlayArrow
-        } else {
-            SimpIcons.Pause
-        },
-        modifier = modifier,
-        tint = tint,
+    val interactionSource = remember { MutableInteractionSource() }
+    IconButton(
         onClick = onClick,
-    )
+        interactionSource = interactionSource,
+        modifier = modifier.tactilePress(interactionSource, tier = tier),
+    ) {
+        AnimatedIconSwap(targetState = isPlaying, label = "playPauseSwap") { playing ->
+            Icon(
+                imageVector = if (!playing) SimpIcons.PlayArrow else SimpIcons.Pause,
+                contentDescription = null,
+                tint = tint,
+            )
+        }
+    }
 }

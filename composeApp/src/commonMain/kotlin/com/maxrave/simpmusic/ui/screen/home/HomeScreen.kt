@@ -245,6 +245,10 @@ import simpmusic.composeapp.generated.resources.top_artists
 import simpmusic.composeapp.generated.resources.warning
 import simpmusic.composeapp.generated.resources.what_is_best_choice_today
 import simpmusic.composeapp.generated.resources.workout
+import com.streamify.motion.StaggeredEntranceHost
+import com.streamify.motion.staggeredEnter
+
+private var hasAnimatedHomeColdStart: Boolean = false
 
 // Launch banner timing: how long Home's own launch dialogs get to settle, and how long the screen must
 // stay free of other dialogs before the banner draws.
@@ -756,16 +760,33 @@ fun HomeScreen(
                         )
                         return@Crossfade
                     }
-                    LazyColumn(
-                        state = scrollState,
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    val shouldAnimateHome =
+                        remember {
+                            val allow = !hasAnimatedHomeColdStart
+                            hasAnimatedHomeColdStart = true
+                            allow
+                        }
+                    StaggeredEntranceHost(
+                        entranceKey = "home_cold_start",
+                        shouldAnimate = shouldAnimateHome,
                     ) {
+                        LazyColumn(
+                            state = scrollState,
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
                         if (hasBrainShelves) {
                             itemsIndexed(
                                 items = homeFeed.shelves,
                                 key = { _, shelf -> "brain_${shelf.id}" },
                             ) { index, shelf ->
-                                Box {
+                                Box(
+                                    modifier =
+                                        if (index in 1..6) {
+                                            Modifier.staggeredEnter(index = index - 1)
+                                        } else {
+                                            Modifier
+                                        },
+                                ) {
                                     if (index == 0) {
                                         val glowGradient = remember(animatedColor, pageBackground) {
                                             listOf(animatedColor, pageBackground)
@@ -844,7 +865,14 @@ fun HomeScreen(
                             itemsIndexed(homeShelves, key = { _, item ->
                                 "shelf_${item.title}_${item.channelId ?: item.moreEndpoint?.browseId ?: item.hashCode()}"
                             }) { index, item ->
-                            Box {
+                            Box(
+                                modifier =
+                                    if (index in 1..6) {
+                                        Modifier.staggeredEnter(index = index - 1)
+                                    } else {
+                                        Modifier
+                                    },
+                            ) {
                                 if (index == 0) {
                                     val glowGradient = remember(animatedColor, pageBackground) {
                                         listOf(animatedColor, pageBackground)
@@ -1078,6 +1106,7 @@ fun HomeScreen(
                         item {
                             EndOfPage()
                         }
+                    }
                     }
                     VerticalScrollBar(
                         scrollState = scrollState,
