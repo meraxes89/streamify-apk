@@ -233,6 +233,20 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         com.maxrave.simpmusic.utils.StreamifyDefaultsInitializer.initialize(dataStoreManager)
     }
 
+    // Sovereign Notifications (RFC-007): start sleep-proof 15-minute desktop heartbeat
+    val desktopNotifScheduler = com.streamify.notifications.DesktopNotificationScheduler(
+        client = getKoin().get(),
+        store = getKoin().get(),
+        deviceContextProvider = {
+            com.streamify.notifications.NotificationRuntimeConfig.buildDeviceContext(
+                installId = System.getProperty("user.name").orEmpty().ifBlank { "desktop-install" },
+                platform = "desktop",
+                locale = java.util.Locale.getDefault().toLanguageTag(),
+            )
+        },
+    )
+    desktopNotifScheduler.start(startupScope)
+
     // Reactively apply locale without blocking main startup
     startupScope.launch {
         dataStoreManager.language.collect { lang ->
