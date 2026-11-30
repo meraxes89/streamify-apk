@@ -26,7 +26,7 @@ Registered in `settings.gradle.kts` as `:streamify-navigation` and exposed via `
 | `ChromePolicy` | Declarative shell chrome visibility flags (`showNavBar`, `showMiniPlayer`) |
 | `ScreenPolicy` | Per-route `motion` + `chrome` pair |
 | `PolicyResolver` / `policyResolverOf` | Route-normalized `NavDestination? -> ScreenPolicy` lookup |
-| `MotionResolver` / `MotionSpec` | Pair-based `resolve(initial, target, pop)` transition resolution (500 ms decelerated, mirrored pop, 25% SharedAxisX drift) |
+| `MotionResolver` / `MotionSpec` | Pair-based `resolve(initial, target, pop)` transition resolution (340 ms cubic-bezier, mirrored pop, 25% SharedAxisX drift, 0.93f/1.04f SharedAxisZ) |
 | `NavigationCapability` | Explicit capability gate (`heroesAllowed(reduceMotion, tier4SoftwareRasterizer)`) |
 | `StreamifyNavHost` | Single `NavHost` wrapper that never captures `policies` inside `NavGraphBuilder` (stable graph identity) |
 | `rememberChromePolicy` | Reactive `State<ChromePolicy>` derived from `currentBackStackEntryAsState()` |
@@ -35,7 +35,7 @@ Registered in `settings.gradle.kts` as `:streamify-navigation` and exposed via `
 | `NavEntranceInfo` / `LocalNavEntranceInfo` | Per-entry entrance metadata (`entryId`, `isPop`, `motionKind`, `durationMillis`) for downstream choreography |
 | `HeroKey` / `Modifier.sharedHero` | Value-class hero key with explicit `mount` discriminator and safe no-op detach |
 | `PlatformPredictiveBackHandler` | `expect`/`actual` predictive back (`PredictiveBackHandler` on Android; Esc/popstate/edge-swipe commit on JVM/Wasm/iOS) |
-| `settlePredictiveRelease` | Linear (`LinearEasing`) release settle for predictive-back overlays |
+| `settlePredictiveRelease` | Critically damped spring (`0.95f`, `380f`) release settle for predictive-back overlays |
 
 ---
 

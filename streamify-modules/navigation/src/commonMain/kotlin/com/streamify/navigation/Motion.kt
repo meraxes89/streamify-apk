@@ -2,6 +2,7 @@ package com.streamify.navigation
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -33,19 +34,16 @@ data class MotionSpec(
  * mirrors the push that entered it.
  */
 object MotionResolver {
-    const val DEFAULT_DURATION_MS: Int = 500
+    const val DEFAULT_DURATION_MS: Int = 340
     const val SHARED_AXIS_X_FRACTION: Float = 0.25f
-    const val SHARED_AXIS_Z_SCALE_IN: Float = 0.85f
-    const val SHARED_AXIS_Z_SCALE_OUT: Float = 1.15f
+    const val SHARED_AXIS_Z_SCALE_IN: Float = 0.93f
+    const val SHARED_AXIS_Z_SCALE_OUT: Float = 1.04f
 
     /**
-     * Felicity `DecelerateInterpolator(3f)` equivalent: `1 - (1 - t)^6`.
+     * Tuned decelerated cubic-bezier (`0.22, 1, 0.36, 1`) replacing the 500 ms `1 - (1 - t)^6`
+     * curve so transitions settle cleanly without a 200 ms dead tail.
      */
-    val DecelerateEasing: Easing = Easing { x ->
-        val inv = 1f - x
-        val inv2 = inv * inv
-        1f - inv2 * inv2 * inv2
-    }
+    val DecelerateEasing: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
     fun resolve(
         initial: ScreenPolicy,
