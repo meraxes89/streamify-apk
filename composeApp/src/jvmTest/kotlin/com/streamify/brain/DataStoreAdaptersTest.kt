@@ -352,7 +352,6 @@ class DataStoreAdaptersTest {
             analyticsRepository = analyticsRepo,
             songRepository = songRepo,
             localPlaylistRepository = playlistRepo,
-            legacyPlayedSongs = listOf(heavySong, oneOffSong),
         )
         val heavyPlays = mined.filterIsInstance<Signal.Played>().filter { it.trackKey == TrackKey("heavy_v1") }
         val oneOffPlays = mined.filterIsInstance<Signal.Played>().filter { it.trackKey == TrackKey("oneoff_v2") }
