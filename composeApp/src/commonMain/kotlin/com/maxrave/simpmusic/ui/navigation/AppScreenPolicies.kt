@@ -33,13 +33,13 @@ import com.streamify.navigation.MotionKind
 import com.streamify.navigation.PolicyResolver
 import com.streamify.navigation.ScreenPolicy
 import com.streamify.navigation.policyResolverOf
+import kotlinx.serialization.serializer
 
 /**
  * App-owned route-to-[ScreenPolicy] mapping for all 28 destinations across the 5 graphs.
  */
 object AppScreenPolicies {
-    private inline fun <reified T : Any> key(): String =
-        requireNotNull(T::class.qualifiedName) { "Destination ${T::class} must have a qualifiedName" }
+    inline fun <reified T : Any> routeKey(): String = serializer<T>().descriptor.serialName
 
     private val topLevelTab = ScreenPolicy(
         motion = MotionKind.Fade,
@@ -73,38 +73,38 @@ object AppScreenPolicies {
 
     val routes: Map<String, ScreenPolicy> = mapOf(
         // Top-level tabs
-        key<HomeDestination>() to topLevelTab,
-        key<SearchDestination>() to topLevelTab,
-        key<LibraryDestination>() to topLevelTab,
-        key<MixForYouDestination>() to topLevelTab,
-        key<AnalyticsDestination>() to topLevelTab,
+        routeKey<HomeDestination>() to topLevelTab,
+        routeKey<SearchDestination>() to topLevelTab,
+        routeKey<LibraryDestination>() to topLevelTab,
+        routeKey<MixForYouDestination>() to topLevelTab,
+        routeKey<AnalyticsDestination>() to topLevelTab,
         // Detail / drill-down screens
-        key<AlbumDestination>() to detailScreen,
-        key<ArtistDestination>() to detailScreen,
-        key<PlaylistDestination>() to detailScreen,
-        key<PodcastDestination>() to detailScreen,
-        key<LocalPlaylistDestination>() to detailScreen,
-        key<LibraryDynamicPlaylistDestination>() to detailScreen,
-        key<MoreAlbumsDestination>() to detailScreen,
-        key<BrowseDestination>() to detailScreen,
-        key<MoodDestination>() to detailScreen,
+        routeKey<AlbumDestination>() to detailScreen,
+        routeKey<ArtistDestination>() to detailScreen,
+        routeKey<PlaylistDestination>() to detailScreen,
+        routeKey<PodcastDestination>() to detailScreen,
+        routeKey<LocalPlaylistDestination>() to detailScreen,
+        routeKey<LibraryDynamicPlaylistDestination>() to detailScreen,
+        routeKey<MoreAlbumsDestination>() to detailScreen,
+        routeKey<BrowseDestination>() to detailScreen,
+        routeKey<MoodDestination>() to detailScreen,
         // Secondary / utility screens
-        key<SettingsDestination>() to secondaryScreen,
-        key<NotificationDestination>() to secondaryScreen,
-        key<AnnouncementInboxDestination>() to secondaryScreen,
-        key<CreditDestination>() to secondaryScreen,
-        key<AppLogDestination>() to secondaryScreen,
-        key<AdminDashboardDestination>() to secondaryScreen,
-        key<ListenTogetherDestination>() to secondaryScreen,
-        key<ListenTogetherSettingsDestination>() to secondaryScreen,
+        routeKey<SettingsDestination>() to secondaryScreen,
+        routeKey<NotificationDestination>() to secondaryScreen,
+        routeKey<AnnouncementInboxDestination>() to secondaryScreen,
+        routeKey<CreditDestination>() to secondaryScreen,
+        routeKey<AppLogDestination>() to secondaryScreen,
+        routeKey<AdminDashboardDestination>() to secondaryScreen,
+        routeKey<ListenTogetherDestination>() to secondaryScreen,
+        routeKey<ListenTogetherSettingsDestination>() to secondaryScreen,
         // Full-bleed takeovers
-        key<WrappedDestination>() to fullscreenTakeover,
-        key<FullscreenDestination>() to fullscreenTakeover,
+        routeKey<WrappedDestination>() to fullscreenTakeover,
+        routeKey<FullscreenDestination>() to fullscreenTakeover,
         // Login flows
-        key<LoginDestination>() to loginScreen,
-        key<SpotifyLoginDestination>() to loginScreen,
-        key<DiscordLoginDestination>() to loginScreen,
-        key<LastfmLoginDestination>() to loginScreen,
+        routeKey<LoginDestination>() to loginScreen,
+        routeKey<SpotifyLoginDestination>() to loginScreen,
+        routeKey<DiscordLoginDestination>() to loginScreen,
+        routeKey<LastfmLoginDestination>() to loginScreen,
     )
 
     val resolver: PolicyResolver = policyResolverOf(routes = routes)

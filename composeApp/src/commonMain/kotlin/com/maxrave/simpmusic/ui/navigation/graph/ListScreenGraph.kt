@@ -25,7 +25,6 @@ import com.maxrave.simpmusic.ui.screen.other.PodcastScreen
 @ExperimentalMaterial3Api
 @ExperimentalFoundationApi
 fun NavGraphBuilder.listScreenGraph(
-    innerPadding: PaddingValues,
     navController: NavController,
 ) {
     streamifyComposable<AlbumDestination> { entry ->
@@ -52,7 +51,7 @@ fun NavGraphBuilder.listScreenGraph(
     streamifyComposable<MoreAlbumsDestination> { entry ->
         val data = entry.toRoute<MoreAlbumsDestination>()
         MoreAlbumsScreen(
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
             navController = navController,
             type = data.type,
             id = data.id,
@@ -61,7 +60,7 @@ fun NavGraphBuilder.listScreenGraph(
     streamifyComposable<BrowseDestination> { entry ->
         val data = entry.toRoute<BrowseDestination>()
         BrowseScreen(
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
             navController = navController,
             browseId = data.browseId,
             params = data.params,
