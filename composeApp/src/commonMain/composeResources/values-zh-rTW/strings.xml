@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="Song_and_artist_name">單曲 • %1$s</string>
     <string name="playlist_and_author">播放清單 • %1$s</string>
@@ -106,7 +106,7 @@
     <string name="about">關於</string>
     <string name="let_s_start_with_a_radio">推薦電台</string>
     <string name="let_s_pick_a_playlist_for_you">為您推薦的播放清單</string>
-    <string name="moods_amp_moment"><![CDATA[情境和場景]]></string>
+    <string name="moods_amp_moment">情境和場景</string>
     <string name="genre">類型</string>
     <string name="what_is_best_choice_today">今日熱門</string>
     <string name="chart">國家</string>
@@ -267,7 +267,7 @@
     <string name="backup_create_failed">備份建立失敗</string>
     <string name="main_lyrics_provider">主要歌詞來源</string>
     <string name="use_ai_translation">使用AI歌詞翻譯</string>
-    <string name="use_ai_translation_description"></string>
+    <string name="use_ai_translation_description" />
     <string name="translation_language">譯文語言</string>
     <string name="follow_app_language">使用應用程式語言</string>
     <string name="email">電子信箱</string>
@@ -484,8 +484,8 @@
     <string name="do_not_show_again">以後不再提示</string>
     <string name="auto_check_for_update">自動檢查更新</string>
     <string name="auto_check_for_update_description">啓動時檢查更新</string>
-    <string name="playback_speed_pitch"><![CDATA[回放速度與音調]]></string>
-    <string name="playback_speed_pitch_disabled"><![CDATA[播放速度和音調（啟用交叉淡入淡出時禁用）]]></string>
+    <string name="playback_speed_pitch">回放速度與音調</string>
+    <string name="playback_speed_pitch_disabled">播放速度和音調（啟用交叉淡入淡出時禁用）</string>
     <string name="playback_speed">回放速度</string>
     <string name="pitch">音調</string>
     <string name="merging_audio_and_video">音訊與視訊合併</string>
@@ -732,7 +732,6 @@
     <string name="max_selection_reached">您一次最多可以選擇%1$d首歌</string>
     <string name="exit_selection">退出選取模式</string>
     <string name="remove_from_playlist">從播放清單移除</string>
-    <!-- Listen Together -->
     <string name="listen_together">Listen Together</string>
     <string name="lt_tagline">無論心之所向，共同聆聽你所愛。創建一個房間並分享房間代碼，與朋友一同聆聽吧。</string>
     <string name="lt_not_connected">未連線</string>
@@ -902,7 +901,7 @@
     <string name="taste_loading">AI將會分析你過去 12 個月聽過的內容。</string>
     <string name="taste_not_enough_data">我們需要過去12個月最少 %1$s 天的播放資料。您目前擁有 %2$s 天的資料。</string>
     <string name="taste_not_configured_title">AI還未設定完成</string>
-    <string name="taste_not_configured">在「設定」>「AI」中新增一組API金鑰，如此一來AI將可以讀取您的音樂品味。</string>
+    <string name="taste_not_configured">在「設定」&gt;「AI」中新增一組API金鑰，如此一來AI將可以讀取您的音樂品味。</string>
     <string name="taste_error_title">所設定的AI回傳了一個錯誤</string>
     <string name="taste_error_generic">AI並沒有提供一個可用的解答。請稍後再試。</string>
     <string name="taste_error_with_code">%1$s (錯誤 %2$s)</string>
@@ -935,4 +934,97 @@
     <string name="weekday_friday">週五</string>
     <string name="weekday_saturday">週六</string>
     <string name="weekday_sunday">星期天</string>
+    <string name="calibration_step_badge">第 %1$d 步（共 2 步）</string>
+    <string name="calibration_count_ready">已選擇 %1$d 項 · 就緒</string>
+    <string name="calibration_count_minimum">至少 %1$d / %2$d</string>
+    <string name="calibration_back">返回</string>
+    <string name="calibration_progress_cd">Calibration progress, step %1$d of 2</string>
+    <string name="calibration_artists_title">選擇你喜歡的藝人</string>
+    <string name="calibration_artists_subtitle">Select at least %1$d artists. Tap an artist to reveal similar voices.</string>
+    <string name="calibration_genres_title">選擇你的核心曲風</string>
+    <string name="calibration_genres_subtitle">Select %1$d or more genres to calibrate your daily Quick Picks.</string>
+    <string name="calibration_search_label">搜尋藝人</string>
+    <string name="calibration_search_placeholder">搜尋任意藝人…</string>
+    <string name="calibration_clear_search">清除搜尋</string>
+    <string name="calibration_empty_search_title">No results for "%1$s"</string>
+    <string name="calibration_empty_search_hint">Check the spelling or clear search to browse picks.</string>
+    <string name="calibration_empty_pool">No artists available right now.</string>
+    <string name="calibration_dismiss_error">Dismiss error</string>
+    <string name="calibration_state_selected">已選擇</string>
+    <string name="calibration_state_not_selected">未選擇</string>
+    <string name="calibration_genre_suggested">推薦符合</string>
+    <string name="calibration_artist_select">Select %1$s</string>
+    <string name="calibration_artist_deselect">Remove %1$s</string>
+    <string name="calibration_remove_artist">Remove %1$s</string>
+    <string name="calibration_similar_to">Similar to %1$s</string>
+    <string name="calibration_genre_select">Select %1$s</string>
+    <string name="calibration_genre_deselect">Remove %1$s</string>
+    <string name="calibration_suggested_genres_title">Suggested from your artists</string>
+    <string name="calibration_more_genres_title">More genres &amp; moods</string>
+    <plurals name="calibration_pick_more_artists">
+        <item quantity="one">Pick %1$d more artist</item>
+        <item quantity="other">Pick %1$d more artists</item>
+    </plurals>
+    <plurals name="calibration_artists_selected">
+        <item quantity="one">%1$d artist selected</item>
+        <item quantity="other">%1$d artists selected</item>
+    </plurals>
+    <plurals name="calibration_pick_more_genres">
+        <item quantity="one">Pick %1$d more genre</item>
+        <item quantity="other">Pick %1$d more genres</item>
+    </plurals>
+    <plurals name="calibration_genres_selected">
+        <item quantity="one">%1$d genre selected</item>
+        <item quantity="other">%1$d genres selected</item>
+    </plurals>
+    <string name="calibration_artists_hint">No limit — pick as many as you like</string>
+    <string name="calibration_genres_hint">Highlighted from your selected artists</string>
+    <string name="calibration_saving">正在調整…</string>
+    <string name="calibration_continue">繼續</string>
+    <string name="calibration_finish">建立我的首頁</string>
+    <string name="calibration_live_mix_label">Your mix so far</string>
+    <plurals name="calibration_live_mix_genres">
+        <item quantity="one">%1$d sound picked</item>
+        <item quantity="other">%1$d sounds picked</item>
+    </plurals>
+    <string name="calibration_filter_all">全部曲風</string>
+    <string name="calibration_filter_suggested">推薦</string>
+    <string name="calibration_review_mix">Review %1$d picked artists</string>
+    <string name="calibration_review_mix_close">Hide picked artists</string>
+    <string name="calibration_mix_dock_artists">%1$d artists</string>
+    <string name="calibration_empty_genre_filter">No genres match this filter.</string>
+    <string name="calibration_save_failed">無法儲存你的偏好設定。</string>
+    <string name="brain_shelf_top_related_artists">Top &amp; related artists</string>
+    <string name="brain_shelf_new_releases">New releases for you</string>
+    <string name="brain_shelf_genre_mixes">Genre &amp; mood mixes</string>
+    <string name="brain_shelf_regional_charts">Regional charts</string>
+    <string name="brain_shelf_personal_playlists">From your playlists</string>
+    <string name="brain_apply_new_picks">Apply new picks</string>
+    <string name="brain_new_picks_ready">New picks ready</string>
+    <string name="brain_close">關閉</string>
+    <string name="brain_debug_reason">Reason: %1$s</string>
+    <string name="brain_debug_pool_origins">Pool: %1$s · Origins: %2$s</string>
+    <string name="brain_debug_total_score">Total Score: %1$s  (Fatigue ×%2$s)</string>
+    <string name="brain_reason_recently_played">最近播放</string>
+    <string name="brain_reason_top_song">Top song</string>
+    <string name="brain_reason_because_picked">Because you picked %1$s</string>
+    <string name="brain_reason_from_favorites">來自最愛</string>
+    <string name="brain_reason_similar_to">Similar to %1$s</string>
+    <string name="brain_reason_from_playlist">From %1$s</string>
+    <string name="brain_reason_trending_in">Trending · %1$s</string>
+    <string name="brain_reason_genre_mix">Mix · %1$s</string>
+    <string name="brain_reason_for_you">為你推薦</string>
+    <string name="brain_not_interested_song">對此歌曲不感興趣</string>
+    <string name="brain_hide_artist_from_home">在首頁隱藏 %1$s</string>
+    <string name="brain_refine_taste_title">調整品味偏好</string>
+    <string name="brain_refine_taste_subtitle">Choose favorite artists and genres to tune your Home feed</string>
+    <string name="brain_hidden_items_title">已隱藏的歌曲與藝人</string>
+    <string name="brain_hidden_items_empty">Nothing hidden from your Home feed</string>
+    <string name="brain_hidden_items_summary">%1$d song(s) and %2$d artist(s) hidden — tap to restore</string>
+    <string name="brain_hidden_items_dialog_empty">You haven\'t hidden any songs or artists from Home yet.</string>
+    <string name="brain_hidden_artists_header">藝人</string>
+    <string name="brain_hidden_songs_header">歌曲</string>
+    <string name="brain_restore">復原</string>
+    <string name="brain_score_inspector_title">HomeBrain Score Inspector</string>
+    <string name="brain_score_inspector_subtitle">Show ranking score badges and breakdown dialog on Home Quick Picks</string>
 </resources>

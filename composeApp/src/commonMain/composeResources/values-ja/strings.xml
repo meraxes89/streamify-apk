@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="Song_and_artist_name">曲 • %1$s</string>
     <string name="playlist_and_author">再生リスト • %1$s</string>
@@ -108,7 +108,7 @@
     <string name="about">説明</string>
     <string name="let_s_start_with_a_radio">ラジオモードで聽く</string>
     <string name="let_s_pick_a_playlist_for_you">あなたにおすすめの再生リスト</string>
-    <string name="moods_amp_moment"><![CDATA[ムード]]></string>
+    <string name="moods_amp_moment">ムード</string>
     <string name="mood">ムード</string>
     <string name="genre">ジャンル</string>
     <string name="what_is_best_choice_today">今日のベストチョイス</string>
@@ -498,8 +498,8 @@
     <string name="do_not_show_again">再び表示しない</string>
     <string name="auto_check_for_update">最新版を自動で確認</string>
     <string name="auto_check_for_update_description">アプリを開いた時に更新を確認します</string>
-    <string name="playback_speed_pitch"><![CDATA[再生速度とピッチ]]></string>
-    <string name="playback_speed_pitch_disabled"><![CDATA[再生速度とピッチ（クロスフェードが有効の場合は無効）]]></string>
+    <string name="playback_speed_pitch">再生速度とピッチ</string>
+    <string name="playback_speed_pitch_disabled">再生速度とピッチ（クロスフェードが有効の場合は無効）</string>
     <string name="playback_speed">再生速度</string>
     <string name="pitch">ピッチ</string>
     <string name="merging_audio_and_video">音声と動画を統合中</string>
@@ -753,7 +753,6 @@
     <string name="max_selection_reached">一度に %1$d 曲まで選択できます</string>
     <string name="exit_selection">選択解除</string>
     <string name="remove_from_playlist">プレイリストから削除</string>
-    <!-- Listen Together -->
     <string name="listen_together">一緒に聴こう</string>
     <string name="lt_tagline">1曲を、同じところから、みんなで一緒に。ルームを作成して、コードを友達と共有しましょう。</string>
     <string name="lt_not_connected">接続されていません</string>
@@ -991,4 +990,97 @@
     <string name="comments_load_error">コメントを読み込めませんでした</string>
     <string name="comment_post_error">コメントを投稿できませんでした</string>
     <string name="comments_need_channel">コメントするためにはYoutubeチャンネルを作成する必要があります</string>
+    <string name="calibration_step_badge">ステップ %1$d / 2</string>
+    <string name="calibration_count_ready">%1$d 件選択 · 準備完了</string>
+    <string name="calibration_count_minimum">最低 %1$d / %2$d</string>
+    <string name="calibration_back">戻る</string>
+    <string name="calibration_progress_cd">Calibration progress, step %1$d of 2</string>
+    <string name="calibration_artists_title">好きなアーティストを選択</string>
+    <string name="calibration_artists_subtitle">Select at least %1$d artists. Tap an artist to reveal similar voices.</string>
+    <string name="calibration_genres_title">好みのジャンルを選択</string>
+    <string name="calibration_genres_subtitle">Select %1$d or more genres to calibrate your daily Quick Picks.</string>
+    <string name="calibration_search_label">アーティストを検索</string>
+    <string name="calibration_search_placeholder">アーティストを検索…</string>
+    <string name="calibration_clear_search">検索をクリア</string>
+    <string name="calibration_empty_search_title">No results for "%1$s"</string>
+    <string name="calibration_empty_search_hint">Check the spelling or clear search to browse picks.</string>
+    <string name="calibration_empty_pool">No artists available right now.</string>
+    <string name="calibration_dismiss_error">Dismiss error</string>
+    <string name="calibration_state_selected">選択済み</string>
+    <string name="calibration_state_not_selected">未選択</string>
+    <string name="calibration_genre_suggested">おすすめ</string>
+    <string name="calibration_artist_select">Select %1$s</string>
+    <string name="calibration_artist_deselect">Remove %1$s</string>
+    <string name="calibration_remove_artist">Remove %1$s</string>
+    <string name="calibration_similar_to">Similar to %1$s</string>
+    <string name="calibration_genre_select">Select %1$s</string>
+    <string name="calibration_genre_deselect">Remove %1$s</string>
+    <string name="calibration_suggested_genres_title">Suggested from your artists</string>
+    <string name="calibration_more_genres_title">More genres &amp; moods</string>
+    <plurals name="calibration_pick_more_artists">
+        <item quantity="one">Pick %1$d more artist</item>
+        <item quantity="other">Pick %1$d more artists</item>
+    </plurals>
+    <plurals name="calibration_artists_selected">
+        <item quantity="one">%1$d artist selected</item>
+        <item quantity="other">%1$d artists selected</item>
+    </plurals>
+    <plurals name="calibration_pick_more_genres">
+        <item quantity="one">Pick %1$d more genre</item>
+        <item quantity="other">Pick %1$d more genres</item>
+    </plurals>
+    <plurals name="calibration_genres_selected">
+        <item quantity="one">%1$d genre selected</item>
+        <item quantity="other">%1$d genres selected</item>
+    </plurals>
+    <string name="calibration_artists_hint">No limit — pick as many as you like</string>
+    <string name="calibration_genres_hint">Highlighted from your selected artists</string>
+    <string name="calibration_saving">調整中…</string>
+    <string name="calibration_continue">次へ</string>
+    <string name="calibration_finish">ホームを作成</string>
+    <string name="calibration_live_mix_label">Your mix so far</string>
+    <plurals name="calibration_live_mix_genres">
+        <item quantity="one">%1$d sound picked</item>
+        <item quantity="other">%1$d sounds picked</item>
+    </plurals>
+    <string name="calibration_filter_all">すべて</string>
+    <string name="calibration_filter_suggested">おすすめ</string>
+    <string name="calibration_review_mix">Review %1$d picked artists</string>
+    <string name="calibration_review_mix_close">Hide picked artists</string>
+    <string name="calibration_mix_dock_artists">%1$d artists</string>
+    <string name="calibration_empty_genre_filter">No genres match this filter.</string>
+    <string name="calibration_save_failed">好みを保存できませんでした。</string>
+    <string name="brain_shelf_top_related_artists">Top &amp; related artists</string>
+    <string name="brain_shelf_new_releases">New releases for you</string>
+    <string name="brain_shelf_genre_mixes">Genre &amp; mood mixes</string>
+    <string name="brain_shelf_regional_charts">Regional charts</string>
+    <string name="brain_shelf_personal_playlists">From your playlists</string>
+    <string name="brain_apply_new_picks">Apply new picks</string>
+    <string name="brain_new_picks_ready">New picks ready</string>
+    <string name="brain_close">閉じる</string>
+    <string name="brain_debug_reason">Reason: %1$s</string>
+    <string name="brain_debug_pool_origins">Pool: %1$s · Origins: %2$s</string>
+    <string name="brain_debug_total_score">Total Score: %1$s  (Fatigue ×%2$s)</string>
+    <string name="brain_reason_recently_played">最近再生</string>
+    <string name="brain_reason_top_song">Top song</string>
+    <string name="brain_reason_because_picked">Because you picked %1$s</string>
+    <string name="brain_reason_from_favorites">お気に入りから</string>
+    <string name="brain_reason_similar_to">Similar to %1$s</string>
+    <string name="brain_reason_from_playlist">From %1$s</string>
+    <string name="brain_reason_trending_in">Trending · %1$s</string>
+    <string name="brain_reason_genre_mix">Mix · %1$s</string>
+    <string name="brain_reason_for_you">あなたにおすすめ</string>
+    <string name="brain_not_interested_song">この曲に興味がない</string>
+    <string name="brain_hide_artist_from_home">ホームから %1$s を非表示</string>
+    <string name="brain_refine_taste_title">好みのプロフィールを調整</string>
+    <string name="brain_refine_taste_subtitle">Choose favorite artists and genres to tune your Home feed</string>
+    <string name="brain_hidden_items_title">非表示の曲とアーティスト</string>
+    <string name="brain_hidden_items_empty">Nothing hidden from your Home feed</string>
+    <string name="brain_hidden_items_summary">%1$d song(s) and %2$d artist(s) hidden — tap to restore</string>
+    <string name="brain_hidden_items_dialog_empty">You haven\'t hidden any songs or artists from Home yet.</string>
+    <string name="brain_hidden_artists_header">アーティスト</string>
+    <string name="brain_hidden_songs_header">曲</string>
+    <string name="brain_restore">復元</string>
+    <string name="brain_score_inspector_title">HomeBrain Score Inspector</string>
+    <string name="brain_score_inspector_subtitle">Show ranking score badges and breakdown dialog on Home Quick Picks</string>
 </resources>

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="Song_and_artist_name">Песня • %1$s</string>
     <string name="playlist_and_author">Плейлист • %1$s</string>
@@ -114,7 +114,7 @@
     <string name="about">Информация</string>
     <string name="let_s_start_with_a_radio">ДАВАЙТЕ НАЧНЕМ С РАДИО</string>
     <string name="let_s_pick_a_playlist_for_you">ДАВАЙТЕ ВЫБЕРЕМ ПЛЕЙЛИСТ ДЛЯ ВАС</string>
-    <string name="moods_amp_moment"><![CDATA[Настроение и Моменты]]></string>
+    <string name="moods_amp_moment">Настроение и Моменты</string>
     <string name="mood">Настроение</string>
     <string name="genre">Жанр</string>
     <string name="what_is_best_choice_today">КАКОЙ ЛУЧШИЙ ВЫБОР СЕГОДНЯ</string>
@@ -507,8 +507,8 @@
     <string name="do_not_show_again">Больше не показывать</string>
     <string name="auto_check_for_update">Автоматически проверять обновления</string>
     <string name="auto_check_for_update_description">Проверьте наличие обновлений при открытии приложения</string>
-    <string name="playback_speed_pitch"><![CDATA[Скорость и высота воспроизведения]]></string>
-    <string name="playback_speed_pitch_disabled"><![CDATA[Скорость и высота тона воспроизведения (отключено при включенном кроссфейде)]]></string>
+    <string name="playback_speed_pitch">Скорость и высота воспроизведения</string>
+    <string name="playback_speed_pitch_disabled">Скорость и высота тона воспроизведения (отключено при включенном кроссфейде)</string>
     <string name="playback_speed">Скорость воспроизведения</string>
     <string name="pitch">Тон</string>
     <string name="merging_audio_and_video">Объединение аудио и видео</string>
@@ -763,7 +763,6 @@
     <string name="max_selection_reached">Вы можете выбрать до %1$d песен за раз</string>
     <string name="exit_selection">Выйти из выделения</string>
     <string name="remove_from_playlist">Удалить из плейлиста</string>
-    <!-- Listen Together -->
     <string name="listen_together">Listen Together</string>
     <string name="lt_tagline">Одна песня, одна позиция, вместе. Создайте комнату и поделитесь кодом с друзьями.</string>
     <string name="lt_not_connected">Не подключено</string>
@@ -933,7 +932,7 @@
     <string name="taste_loading">ИИ собирает информацию о том, что Вы слушали последние 12 месяцев.</string>
     <string name="taste_not_enough_data">Требуется как минимум %1$s дней прослушивания за последние 12 месяцев, у Вас пока что только %2$s.</string>
     <string name="taste_not_configured_title">ИИ не настроен</string>
-    <string name="taste_not_configured">Добавьте ключ API в "Настройки -> ИИ", чтобы ИИ смог прочитать Ваш музыкальный вкус.</string>
+    <string name="taste_not_configured">Добавьте ключ API в "Настройки -&gt; ИИ", чтобы ИИ смог прочитать Ваш музыкальный вкус.</string>
     <string name="taste_error_title">ИИ сообщил об ошибке</string>
     <string name="taste_error_generic">ИИ не дал внятного ответа. Попробуйте еще раз.</string>
     <string name="taste_error_with_code">%1$s (ошибка %2$s)</string>
@@ -1001,4 +1000,97 @@
     <string name="comments_load_error">Не удалось загрузить комментарии</string>
     <string name="comment_post_error">Не удалось опубликовать ваш комментарий</string>
     <string name="comments_need_channel">Создайте YouTube канал, чтобы прокомментировать</string>
+    <string name="calibration_step_badge">Шаг %1$d из 2</string>
+    <string name="calibration_count_ready">Выбрано: %1$d · Готово</string>
+    <string name="calibration_count_minimum">Минимум %1$d / %2$d</string>
+    <string name="calibration_back">Назад</string>
+    <string name="calibration_progress_cd">Calibration progress, step %1$d of 2</string>
+    <string name="calibration_artists_title">Выберите любимых исполнителей</string>
+    <string name="calibration_artists_subtitle">Select at least %1$d artists. Tap an artist to reveal similar voices.</string>
+    <string name="calibration_genres_title">Выберите основные жанры</string>
+    <string name="calibration_genres_subtitle">Select %1$d or more genres to calibrate your daily Quick Picks.</string>
+    <string name="calibration_search_label">Поиск исполнителей</string>
+    <string name="calibration_search_placeholder">Найти исполнителя…</string>
+    <string name="calibration_clear_search">Очистить поиск</string>
+    <string name="calibration_empty_search_title">No results for "%1$s"</string>
+    <string name="calibration_empty_search_hint">Check the spelling or clear search to browse picks.</string>
+    <string name="calibration_empty_pool">No artists available right now.</string>
+    <string name="calibration_dismiss_error">Dismiss error</string>
+    <string name="calibration_state_selected">Выбрано</string>
+    <string name="calibration_state_not_selected">Не выбрано</string>
+    <string name="calibration_genre_suggested">Рекомендовано</string>
+    <string name="calibration_artist_select">Select %1$s</string>
+    <string name="calibration_artist_deselect">Remove %1$s</string>
+    <string name="calibration_remove_artist">Remove %1$s</string>
+    <string name="calibration_similar_to">Similar to %1$s</string>
+    <string name="calibration_genre_select">Select %1$s</string>
+    <string name="calibration_genre_deselect">Remove %1$s</string>
+    <string name="calibration_suggested_genres_title">Suggested from your artists</string>
+    <string name="calibration_more_genres_title">More genres &amp; moods</string>
+    <plurals name="calibration_pick_more_artists">
+        <item quantity="one">Pick %1$d more artist</item>
+        <item quantity="other">Pick %1$d more artists</item>
+    </plurals>
+    <plurals name="calibration_artists_selected">
+        <item quantity="one">%1$d artist selected</item>
+        <item quantity="other">%1$d artists selected</item>
+    </plurals>
+    <plurals name="calibration_pick_more_genres">
+        <item quantity="one">Pick %1$d more genre</item>
+        <item quantity="other">Pick %1$d more genres</item>
+    </plurals>
+    <plurals name="calibration_genres_selected">
+        <item quantity="one">%1$d genre selected</item>
+        <item quantity="other">%1$d genres selected</item>
+    </plurals>
+    <string name="calibration_artists_hint">No limit — pick as many as you like</string>
+    <string name="calibration_genres_hint">Highlighted from your selected artists</string>
+    <string name="calibration_saving">Настройка…</string>
+    <string name="calibration_continue">Продолжить</string>
+    <string name="calibration_finish">Создать ленту</string>
+    <string name="calibration_live_mix_label">Your mix so far</string>
+    <plurals name="calibration_live_mix_genres">
+        <item quantity="one">%1$d sound picked</item>
+        <item quantity="other">%1$d sounds picked</item>
+    </plurals>
+    <string name="calibration_filter_all">Все жанры</string>
+    <string name="calibration_filter_suggested">Рекомендованные</string>
+    <string name="calibration_review_mix">Review %1$d picked artists</string>
+    <string name="calibration_review_mix_close">Hide picked artists</string>
+    <string name="calibration_mix_dock_artists">%1$d artists</string>
+    <string name="calibration_empty_genre_filter">No genres match this filter.</string>
+    <string name="calibration_save_failed">Не удалось сохранить настройки вкуса.</string>
+    <string name="brain_shelf_top_related_artists">Top &amp; related artists</string>
+    <string name="brain_shelf_new_releases">New releases for you</string>
+    <string name="brain_shelf_genre_mixes">Genre &amp; mood mixes</string>
+    <string name="brain_shelf_regional_charts">Regional charts</string>
+    <string name="brain_shelf_personal_playlists">From your playlists</string>
+    <string name="brain_apply_new_picks">Apply new picks</string>
+    <string name="brain_new_picks_ready">New picks ready</string>
+    <string name="brain_close">Закрыть</string>
+    <string name="brain_debug_reason">Reason: %1$s</string>
+    <string name="brain_debug_pool_origins">Pool: %1$s · Origins: %2$s</string>
+    <string name="brain_debug_total_score">Total Score: %1$s  (Fatigue ×%2$s)</string>
+    <string name="brain_reason_recently_played">Недавно прослушано</string>
+    <string name="brain_reason_top_song">Top song</string>
+    <string name="brain_reason_because_picked">Because you picked %1$s</string>
+    <string name="brain_reason_from_favorites">Из избранного</string>
+    <string name="brain_reason_similar_to">Similar to %1$s</string>
+    <string name="brain_reason_from_playlist">From %1$s</string>
+    <string name="brain_reason_trending_in">Trending · %1$s</string>
+    <string name="brain_reason_genre_mix">Mix · %1$s</string>
+    <string name="brain_reason_for_you">Для вас</string>
+    <string name="brain_not_interested_song">Не интересует этот трек</string>
+    <string name="brain_hide_artist_from_home">Скрыть %1$s с главной</string>
+    <string name="brain_refine_taste_title">Настроить профиль вкуса</string>
+    <string name="brain_refine_taste_subtitle">Choose favorite artists and genres to tune your Home feed</string>
+    <string name="brain_hidden_items_title">Скрытые треки и исполнители</string>
+    <string name="brain_hidden_items_empty">Nothing hidden from your Home feed</string>
+    <string name="brain_hidden_items_summary">%1$d song(s) and %2$d artist(s) hidden — tap to restore</string>
+    <string name="brain_hidden_items_dialog_empty">You haven\'t hidden any songs or artists from Home yet.</string>
+    <string name="brain_hidden_artists_header">Исполнители</string>
+    <string name="brain_hidden_songs_header">Треки</string>
+    <string name="brain_restore">Восстановить</string>
+    <string name="brain_score_inspector_title">HomeBrain Score Inspector</string>
+    <string name="brain_score_inspector_subtitle">Show ranking score badges and breakdown dialog on Home Quick Picks</string>
 </resources>

@@ -1243,4 +1243,15 @@
     <string name="brain_reason_for_you">For you</string>
     <string name="brain_not_interested_song">Not interested in this song</string>
     <string name="brain_hide_artist_from_home">Hide %1$s from Home</string>
+    <string name="brain_refine_taste_title">Refine Taste Profile</string>
+    <string name="brain_refine_taste_subtitle">Choose favorite artists and genres to tune your Home feed</string>
+    <string name="brain_hidden_items_title">Hidden Tracks &amp; Artists</string>
+    <string name="brain_hidden_items_empty">Nothing hidden from your Home feed</string>
+    <string name="brain_hidden_items_summary">%1$d song(s) and %2$d artist(s) hidden — tap to restore</string>
+    <string name="brain_hidden_items_dialog_empty">You haven\'t hidden any songs or artists from Home yet.</string>
+    <string name="brain_hidden_artists_header">Artists</string>
+    <string name="brain_hidden_songs_header">Songs</string>
+    <string name="brain_restore">Restore</string>
+    <string name="brain_score_inspector_title">HomeBrain Score Inspector</string>
+    <string name="brain_score_inspector_subtitle">Show ranking score badges and breakdown dialog on Home Quick Picks</string>
 </resources>

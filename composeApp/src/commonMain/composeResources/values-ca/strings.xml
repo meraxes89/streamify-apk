@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="Song_and_artist_name">Cançó • %1$s</string>
     <string name="playlist_and_author">Llista de reproducció • %1$s</string>
@@ -97,7 +97,7 @@
     <string name="about">Sobre</string>
     <string name="let_s_start_with_a_radio">COMENÇEM AMB UNA RÀDIO</string>
     <string name="let_s_pick_a_playlist_for_you">ESCOLLIM UNA LLISTA DE REPRODUCCIÓ PER A TU</string>
-    <string name="moods_amp_moment"><![CDATA[Estat d'ànim i moment]]></string>
+    <string name="moods_amp_moment">Estat d'ànim i moment</string>
     <string name="genre">Gènere</string>
     <string name="what_is_best_choice_today">QUÈ ÉS LA MILLOR ELECCIÓ AVUI</string>
     <string name="chart">Gràfic</string>
@@ -389,8 +389,8 @@
     <string name="do_not_show_again">No ho tornis a mostrar</string>
     <string name="auto_check_for_update">Busca actualitzacions automàticament</string>
     <string name="auto_check_for_update_description">Busca actualitzacions cada cop que l'aplicació s'obre</string>
-    <string name="playback_speed_pitch"><![CDATA[Velocitat de reproducció i to]]></string>
-    <string name="playback_speed_pitch_disabled"><![CDATA[Velocitat de reproducció i to (desactivat quan l'encadenament està activat)]]></string>
+    <string name="playback_speed_pitch">Velocitat de reproducció i to</string>
+    <string name="playback_speed_pitch_disabled">Velocitat de reproducció i to (desactivat quan l'encadenament està activat)</string>
     <string name="playback_speed">Velocitat de reproducció</string>
     <string name="pitch">To</string>
     <string name="merging_audio_and_video">Fusionant àudio i vídeo</string>
@@ -543,5 +543,97 @@
     <string name="home_offline_title">No s'ha pogut connectar</string>
     <string name="home_offline_subtitle">Comprova la connexió a internet i torna-ho a provar, o escolta la música que tens baixada.</string>
     <string name="listen_to_downloaded">Escolta la música descarregada</string>
-    <!-- Listen Together -->
+    <string name="calibration_step_badge">Step %1$d of 2</string>
+    <string name="calibration_count_ready">%1$d selected · Ready</string>
+    <string name="calibration_count_minimum">%1$d / %2$d minimum</string>
+    <string name="calibration_back">Back</string>
+    <string name="calibration_progress_cd">Calibration progress, step %1$d of 2</string>
+    <string name="calibration_artists_title">Choose artists you love</string>
+    <string name="calibration_artists_subtitle">Select at least %1$d artists. Tap an artist to reveal similar voices.</string>
+    <string name="calibration_genres_title">Pick your core sounds</string>
+    <string name="calibration_genres_subtitle">Select %1$d or more genres to calibrate your daily Quick Picks.</string>
+    <string name="calibration_search_label">Search artists</string>
+    <string name="calibration_search_placeholder">Search any artist…</string>
+    <string name="calibration_clear_search">Clear search</string>
+    <string name="calibration_empty_search_title">No results for "%1$s"</string>
+    <string name="calibration_empty_search_hint">Check the spelling or clear search to browse picks.</string>
+    <string name="calibration_empty_pool">No artists available right now.</string>
+    <string name="calibration_dismiss_error">Dismiss error</string>
+    <string name="calibration_state_selected">Selected</string>
+    <string name="calibration_state_not_selected">Not selected</string>
+    <string name="calibration_genre_suggested">Suggested match</string>
+    <string name="calibration_artist_select">Select %1$s</string>
+    <string name="calibration_artist_deselect">Remove %1$s</string>
+    <string name="calibration_remove_artist">Remove %1$s</string>
+    <string name="calibration_similar_to">Similar to %1$s</string>
+    <string name="calibration_genre_select">Select %1$s</string>
+    <string name="calibration_genre_deselect">Remove %1$s</string>
+    <string name="calibration_suggested_genres_title">Suggested from your artists</string>
+    <string name="calibration_more_genres_title">More genres &amp; moods</string>
+    <plurals name="calibration_pick_more_artists">
+        <item quantity="one">Pick %1$d more artist</item>
+        <item quantity="other">Pick %1$d more artists</item>
+    </plurals>
+    <plurals name="calibration_artists_selected">
+        <item quantity="one">%1$d artist selected</item>
+        <item quantity="other">%1$d artists selected</item>
+    </plurals>
+    <plurals name="calibration_pick_more_genres">
+        <item quantity="one">Pick %1$d more genre</item>
+        <item quantity="other">Pick %1$d more genres</item>
+    </plurals>
+    <plurals name="calibration_genres_selected">
+        <item quantity="one">%1$d genre selected</item>
+        <item quantity="other">%1$d genres selected</item>
+    </plurals>
+    <string name="calibration_artists_hint">No limit — pick as many as you like</string>
+    <string name="calibration_genres_hint">Highlighted from your selected artists</string>
+    <string name="calibration_saving">Tuning…</string>
+    <string name="calibration_continue">Continue</string>
+    <string name="calibration_finish">Build my feed</string>
+    <string name="calibration_live_mix_label">Your mix so far</string>
+    <plurals name="calibration_live_mix_genres">
+        <item quantity="one">%1$d sound picked</item>
+        <item quantity="other">%1$d sounds picked</item>
+    </plurals>
+    <string name="calibration_filter_all">All sounds</string>
+    <string name="calibration_filter_suggested">Suggested</string>
+    <string name="calibration_review_mix">Review %1$d picked artists</string>
+    <string name="calibration_review_mix_close">Hide picked artists</string>
+    <string name="calibration_mix_dock_artists">%1$d artists</string>
+    <string name="calibration_empty_genre_filter">No genres match this filter.</string>
+    <string name="calibration_save_failed">Could not save your taste preferences.</string>
+    <string name="brain_shelf_top_related_artists">Top &amp; related artists</string>
+    <string name="brain_shelf_new_releases">New releases for you</string>
+    <string name="brain_shelf_genre_mixes">Genre &amp; mood mixes</string>
+    <string name="brain_shelf_regional_charts">Regional charts</string>
+    <string name="brain_shelf_personal_playlists">From your playlists</string>
+    <string name="brain_apply_new_picks">Apply new picks</string>
+    <string name="brain_new_picks_ready">New picks ready</string>
+    <string name="brain_close">Close</string>
+    <string name="brain_debug_reason">Reason: %1$s</string>
+    <string name="brain_debug_pool_origins">Pool: %1$s · Origins: %2$s</string>
+    <string name="brain_debug_total_score">Total Score: %1$s  (Fatigue ×%2$s)</string>
+    <string name="brain_reason_recently_played">Recently played</string>
+    <string name="brain_reason_top_song">Top song</string>
+    <string name="brain_reason_because_picked">Because you picked %1$s</string>
+    <string name="brain_reason_from_favorites">From favorites</string>
+    <string name="brain_reason_similar_to">Similar to %1$s</string>
+    <string name="brain_reason_from_playlist">From %1$s</string>
+    <string name="brain_reason_trending_in">Trending · %1$s</string>
+    <string name="brain_reason_genre_mix">Mix · %1$s</string>
+    <string name="brain_reason_for_you">For you</string>
+    <string name="brain_not_interested_song">Not interested in this song</string>
+    <string name="brain_hide_artist_from_home">Hide %1$s from Home</string>
+    <string name="brain_refine_taste_title">Refine Taste Profile</string>
+    <string name="brain_refine_taste_subtitle">Choose favorite artists and genres to tune your Home feed</string>
+    <string name="brain_hidden_items_title">Hidden Tracks &amp; Artists</string>
+    <string name="brain_hidden_items_empty">Nothing hidden from your Home feed</string>
+    <string name="brain_hidden_items_summary">%1$d song(s) and %2$d artist(s) hidden — tap to restore</string>
+    <string name="brain_hidden_items_dialog_empty">You haven\'t hidden any songs or artists from Home yet.</string>
+    <string name="brain_hidden_artists_header">Artists</string>
+    <string name="brain_hidden_songs_header">Songs</string>
+    <string name="brain_restore">Restore</string>
+    <string name="brain_score_inspector_title">HomeBrain Score Inspector</string>
+    <string name="brain_score_inspector_subtitle">Show ranking score badges and breakdown dialog on Home Quick Picks</string>
 </resources>

@@ -190,6 +190,17 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.base_url
+import simpmusic.composeapp.generated.resources.brain_hidden_artists_header
+import simpmusic.composeapp.generated.resources.brain_hidden_items_dialog_empty
+import simpmusic.composeapp.generated.resources.brain_hidden_items_empty
+import simpmusic.composeapp.generated.resources.brain_hidden_items_summary
+import simpmusic.composeapp.generated.resources.brain_hidden_items_title
+import simpmusic.composeapp.generated.resources.brain_hidden_songs_header
+import simpmusic.composeapp.generated.resources.brain_refine_taste_subtitle
+import simpmusic.composeapp.generated.resources.brain_refine_taste_title
+import simpmusic.composeapp.generated.resources.brain_restore
+import simpmusic.composeapp.generated.resources.brain_score_inspector_subtitle
+import simpmusic.composeapp.generated.resources.brain_score_inspector_title
 import simpmusic.composeapp.generated.resources.configured
 import simpmusic.composeapp.generated.resources.custom_base_url
 import simpmusic.composeapp.generated.resources.custom_base_url_message
@@ -1206,8 +1217,8 @@ fun SettingScreen(
                     iconTint = Color(0xFF3F51B5),
                 ) {
                 SettingItem(
-                    title = "Refine Taste Profile",
-                    subtitle = "Choose favorite artists and genres to tune your Home feed",
+                    title = stringResource(Res.string.brain_refine_taste_title),
+                    subtitle = stringResource(Res.string.brain_refine_taste_subtitle),
                     onClick = {
                         navController.navigate(
                             com.maxrave.simpmusic.ui.navigation.destination.home.TasteCalibrationDestination(
@@ -1220,11 +1231,15 @@ fun SettingScreen(
                 val hiddenArtistCount = tasteSnapshot?.vetoedArtists?.size ?: 0
                 val hiddenTotalCount = hiddenTrackCount + hiddenArtistCount
                 SettingItem(
-                    title = "Hidden Tracks & Artists",
+                    title = stringResource(Res.string.brain_hidden_items_title),
                     subtitle = if (hiddenTotalCount == 0) {
-                        "Nothing hidden from your Home feed"
+                        stringResource(Res.string.brain_hidden_items_empty)
                     } else {
-                        "$hiddenTrackCount song(s) and $hiddenArtistCount artist(s) hidden — tap to restore"
+                        stringResource(
+                            Res.string.brain_hidden_items_summary,
+                            hiddenTrackCount,
+                            hiddenArtistCount,
+                        )
                     },
                     onClick = { showHiddenBrainItemsDialog = true },
                 )
@@ -3237,8 +3252,8 @@ fun SettingScreen(
                         .getString(com.streamify.brain.adapter.HomeBrainPreferenceKeys.DEBUG_SCORE_INSPECTOR)
                         .collectAsStateWithLifecycle(initialValue = null)
                     SettingItem(
-                        title = "HomeBrain Score Inspector",
-                        subtitle = "Show ranking score badges and breakdown dialog on Home Quick Picks",
+                        title = stringResource(Res.string.brain_score_inspector_title),
+                        subtitle = stringResource(Res.string.brain_score_inspector_subtitle),
                         switch = (debugScoresEnabled == DataStoreManager.TRUE) to { enabled ->
                             coroutineScope.launch {
                                 debugDataStore.putString(
@@ -3509,14 +3524,14 @@ fun SettingScreen(
             onDismissRequest = { showHiddenBrainItemsDialog = false },
             title = {
                 Text(
-                    text = "Hidden Tracks & Artists",
+                    text = stringResource(Res.string.brain_hidden_items_title),
                     style = typo().titleMedium,
                 )
             },
             text = {
                 if (hiddenTracks.isEmpty() && hiddenArtists.isEmpty()) {
                     Text(
-                        text = "You haven't hidden any songs or artists from Home yet.",
+                        text = stringResource(Res.string.brain_hidden_items_dialog_empty),
                         style = typo().bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -3528,7 +3543,7 @@ fun SettingScreen(
                         if (hiddenArtists.isNotEmpty()) {
                             item {
                                 Text(
-                                    text = "Artists",
+                                    text = stringResource(Res.string.brain_hidden_artists_header),
                                     style = typo().titleSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -3548,7 +3563,7 @@ fun SettingScreen(
                         if (hiddenTracks.isNotEmpty()) {
                             item {
                                 Text(
-                                    text = "Songs",
+                                    text = stringResource(Res.string.brain_hidden_songs_header),
                                     style = typo().titleSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -4278,7 +4293,7 @@ private fun HiddenBrainEntryRow(
             onClick = onRestore,
             modifier = Modifier.heightIn(min = 48.dp),
         ) {
-            Text(text = "Restore")
+            Text(text = stringResource(Res.string.brain_restore))
         }
     }
 }
