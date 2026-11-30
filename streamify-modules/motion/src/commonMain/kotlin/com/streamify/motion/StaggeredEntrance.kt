@@ -11,11 +11,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlin.time.TimeSource
 
 /**
  * Computes the clamped stagger delay for an item at [index], capping at [maxStaggerIndex]
- * so long lists do not stall off-screen items.
+ * so only above-the-fold items stagger.
  */
 internal fun computeStaggerDelayMs(
     index: Int,
@@ -28,12 +32,20 @@ class StaggeredEntranceState internal constructor(
     val shouldAnimate: Boolean,
 ) {
     private val completedIndices = HashSet<Int>()
+    private val mountedMark = TimeSource.Monotonic.markNow()
 
     fun isCompleted(index: Int): Boolean = completedIndices.contains(index)
 
     fun markCompleted(index: Int) {
         completedIndices.add(index)
     }
+
+    /**
+     * Returns `true` when async data arrived after [cutoffMs], indicating stagger should
+     * be skipped in favor of a fast fade-in.
+     */
+    fun isAsyncTimedOut(cutoffMs: Long = DEFAULT_ASYNC_CUTOFF_MS): Boolean =
+        mountedMark.elapsedNow().inWholeMilliseconds > cutoffMs
 }
 
 val LocalStaggeredEntranceState: ProvidableCompositionLocal<StaggeredEntranceState?> =
@@ -41,10 +53,6 @@ val LocalStaggeredEntranceState: ProvidableCompositionLocal<StaggeredEntranceSta
 
 /**
  * Scopes serial item-entrance choreography for a screen or section.
- *
- * Pass `entranceKey = LocalNavEntranceInfo.current?.entryId` and
- * `shouldAnimate = LocalNavEntranceInfo.current?.shouldAnimateEntrance() ?: true`
- * so fresh forward/tab entries cascade in series while back-pops and scroll-backs stay instant.
  */
 @Composable
 fun StaggeredEntranceHost(
@@ -61,16 +69,18 @@ fun StaggeredEntranceHost(
 }
 
 /**
- * Animates an item into view in series (`scale 0.7f -> 1f`, `alpha 0f -> 1f`, `350 ms`
- * `decelerate_cubic`, `35 ms` stagger per index), matching Felicity's `list_animation_controller`
- * and `zoom_in.xml`.
+ * Animates an item into view using axis-aligned micro-displacement (`14.dp -> 0.dp` Y-shift + fade,
+ * `260 ms`, `24 ms` stagger capped at index `6`). If async data arrives more than `350 ms` after
+ * [StaggeredEntranceHost] mounted, falls back to a clean `150 ms` fade-in without stagger.
  */
 fun Modifier.staggeredEnter(
     index: Int,
     staggerMs: Int = DEFAULT_STAGGER_MS,
     maxStaggerIndex: Int = DEFAULT_MAX_STAGGER_INDEX,
     durationMs: Int = DEFAULT_ENTRANCE_DURATION_MS,
-    initialScale: Float = DEFAULT_INITIAL_SCALE,
+    translationYDp: Dp = DEFAULT_TRANSLATION_Y_DP,
+    tileScale: Boolean = false,
+    asyncCutoffMs: Long = DEFAULT_ASYNC_CUTOFF_MS,
 ): Modifier = composed {
     val config = LocalMotionConfig.current
     val hostState = LocalStaggeredEntranceState.current
@@ -84,33 +94,45 @@ fun Modifier.staggeredEnter(
         return@composed this
     }
 
+    val asyncTimedOut = remember(hostState?.entranceKey, index) {
+        hostState?.isAsyncTimedOut(asyncCutoffMs) ?: false
+    }
     val progress = remember(hostState?.entranceKey, index) { Animatable(0f) }
 
     LaunchedEffect(hostState?.entranceKey, index) {
-        val delayMs = computeStaggerDelayMs(index, staggerMs, maxStaggerIndex)
-        if (delayMs > 0) {
-            delay(delayMs.toLong())
+        if (!asyncTimedOut) {
+            val delayMs = computeStaggerDelayMs(index, staggerMs, maxStaggerIndex)
+            if (delayMs > 0) {
+                delay(delayMs.toLong())
+            }
         }
         progress.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = durationMs,
+                durationMillis = if (asyncTimedOut) ASYNC_FADE_DURATION_MS else durationMs,
                 easing = MotionCurves.DecelerateCubicEasing,
             ),
         )
         hostState?.markCompleted(index)
     }
 
+    val translationPx = with(LocalDensity.current) { translationYDp.toPx() }
     val p = progress.value
-    val scale = initialScale + (1f - initialScale) * p
+    val scale = if (tileScale && !asyncTimedOut) TILE_INITIAL_SCALE + (1f - TILE_INITIAL_SCALE) * p else 1f
+    val yOffset = if (asyncTimedOut) 0f else (1f - p) * translationPx
+
     this.graphicsLayer {
+        translationY = yOffset
         scaleX = scale
         scaleY = scale
         alpha = p
     }
 }
 
-private const val DEFAULT_STAGGER_MS = 35
-private const val DEFAULT_MAX_STAGGER_INDEX = 10
-private const val DEFAULT_ENTRANCE_DURATION_MS = 350
-private const val DEFAULT_INITIAL_SCALE = 0.7f
+private const val DEFAULT_STAGGER_MS = 24
+private const val DEFAULT_MAX_STAGGER_INDEX = 6
+private const val DEFAULT_ENTRANCE_DURATION_MS = 260
+private const val ASYNC_FADE_DURATION_MS = 150
+private const val DEFAULT_ASYNC_CUTOFF_MS = 350L
+private const val TILE_INITIAL_SCALE = 0.97f
+private val DEFAULT_TRANSLATION_Y_DP = 14.dp

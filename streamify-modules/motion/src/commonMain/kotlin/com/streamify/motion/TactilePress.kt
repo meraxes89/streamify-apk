@@ -1,7 +1,7 @@
 package com.streamify.motion
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -14,56 +14,73 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import kotlinx.coroutines.delay
 
 /**
- * Applies Felicity's physical press-scale + alpha dip and optional haptic tick
- * (`DynamicRippleImageButton` / `FelicityButtonGroup` pattern) without triggering relayout.
+ * Surface-mass-calibrated press scale & haptic tiers.
+ * Larger surfaces have heavier perceived mass and therefore smaller scale travel.
+ */
+enum class TactileTier(val pressScale: Float) {
+    /** Main Play/Pause FAB. */
+    Hero(0.89f),
+
+    /** Toolbar icons, transport controls. */
+    Icon(0.92f),
+
+    /** Filter chips, pills, compact buttons. */
+    Control(0.95f),
+
+    /** Album cards, TasteCard, list rows. */
+    Surface(0.975f),
+}
+
+/**
+ * Applies spring-driven press scale calibrated to [tier] and optional haptic feedback,
+ * without alpha dimming or artificial release holds.
  */
 fun Modifier.tactilePress(
     interactionSource: InteractionSource,
+    tier: TactileTier = TactileTier.Icon,
     enabled: Boolean = true,
-    pressedScale: Float = 0.85f,
-    pressedAlpha: Float = 0.65f,
     hapticOnPress: Boolean = true,
 ): Modifier = composed {
     val config = LocalMotionConfig.current
     val haptic = LocalHapticFeedback.current
-    val rawPressed by interactionSource.collectIsPressedAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
 
     val active = enabled && config.enableTactileScale && !config.reduceMotion
-    var visualPressed by remember { mutableStateOf(false) }
+    var wasPressed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(rawPressed, active) {
+    LaunchedEffect(pressed, active, tier) {
         if (!active) {
-            visualPressed = false
+            wasPressed = false
             return@LaunchedEffect
         }
-        if (rawPressed) {
-            visualPressed = true
+        if (pressed && !wasPressed) {
+            wasPressed = true
             if (hapticOnPress && config.enableHaptics) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                when (tier) {
+                    TactileTier.Hero -> haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    TactileTier.Icon -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    TactileTier.Control -> if (config.enableControlHaptics) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    TactileTier.Surface -> Unit
+                }
             }
-        } else if (visualPressed) {
-            // Brief hold so fast taps visibly depress (matches DynamicRippleImageButton's 50 ms delay)
-            delay(RELEASE_HOLD_DELAY_MS)
-            visualPressed = false
+        } else if (!pressed) {
+            wasPressed = false
         }
     }
 
-    val targetScale = if (visualPressed) pressedScale else 1f
-    val targetAlpha = if (visualPressed) pressedAlpha else 1f
-    val duration = if (visualPressed) PRESS_DURATION_MS else RELEASE_DURATION_MS
-
+    val targetScale = if (active && pressed) tier.pressScale else 1f
     val scale by animateFloatAsState(
         targetValue = targetScale,
-        animationSpec = tween(durationMillis = duration, easing = MotionCurves.LinearOutSlowInEasing),
+        animationSpec = if (pressed) {
+            spring(dampingRatio = 0.9f, stiffness = 900f)
+        } else {
+            spring(dampingRatio = 0.78f, stiffness = 500f)
+        },
         label = "tactileScale",
-    )
-    val alpha by animateFloatAsState(
-        targetValue = targetAlpha,
-        animationSpec = tween(durationMillis = duration, easing = MotionCurves.LinearOutSlowInEasing),
-        label = "tactileAlpha",
     )
 
     if (!active) {
@@ -72,11 +89,6 @@ fun Modifier.tactilePress(
         this.graphicsLayer {
             scaleX = scale
             scaleY = scale
-            this.alpha = alpha
         }
     }
 }
-
-private const val PRESS_DURATION_MS = 120
-private const val RELEASE_DURATION_MS = 220
-private const val RELEASE_HOLD_DELAY_MS = 50L

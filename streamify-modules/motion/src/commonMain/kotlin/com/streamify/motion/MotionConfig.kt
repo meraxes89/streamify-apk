@@ -12,6 +12,7 @@ data class MotionConfig(
     val reduceMotion: Boolean = false,
     val enableTactileScale: Boolean = true,
     val enableHaptics: Boolean = true,
+    val enableControlHaptics: Boolean = true,
     val enableStaggeredEntrance: Boolean = true,
 )
 
