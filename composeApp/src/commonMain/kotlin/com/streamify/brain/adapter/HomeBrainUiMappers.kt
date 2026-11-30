@@ -107,18 +107,6 @@ fun YtmPassthroughItem.toDomainContent(): Content {
     )
 }
 
-fun Reason.toDisplayLabel(): String = when (this) {
-    Reason.RecentlyPlayed -> "Recently played"
-    Reason.YourTopSong -> "Top song"
-    is Reason.BecauseYouSelected -> "Because you picked $artistName"
-    Reason.FromYourFavorites -> "From favorites"
-    is Reason.SimilarTo -> "Similar to $artistName"
-    is Reason.FromYourPlaylist -> "From $playlistName"
-    is Reason.TrendingIn -> "Trending · $region"
-    is Reason.GenrePick -> "Mix · $genre"
-    Reason.RecommendedForYou -> "For you"
-}
-
 @Composable
 fun Reason.localizedDisplayLabel(): String = when (this) {
     Reason.RecentlyPlayed -> stringResource(Res.string.brain_reason_recently_played)

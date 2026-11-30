@@ -1,7 +1,6 @@
 package com.streamify.brain
 
 import com.streamify.brain.adapter.formatBrainScore
-import com.streamify.brain.adapter.toDisplayLabel
 import com.streamify.brain.adapter.toDomainContent
 import com.streamify.brain.adapter.toDomainHomeItem
 import com.streamify.brain.adapter.toDomainTrack
@@ -95,17 +94,7 @@ class HomeBrainUiMappersTest {
     }
 
     @Test
-    fun reasonDisplayLabelsAndScoreFormattingAreConcise() {
-        assertEquals("Recently played", Reason.RecentlyPlayed.toDisplayLabel())
-        assertEquals("Top song", Reason.YourTopSong.toDisplayLabel())
-        assertEquals("Because you picked Daft Punk", Reason.BecauseYouSelected("Daft Punk").toDisplayLabel())
-        assertEquals("From favorites", Reason.FromYourFavorites.toDisplayLabel())
-        assertEquals("Similar to Tame Impala", Reason.SimilarTo("Tame Impala").toDisplayLabel())
-        assertEquals("From Late Drive", Reason.FromYourPlaylist("Late Drive").toDisplayLabel())
-        assertEquals("Trending · IN", Reason.TrendingIn("IN").toDisplayLabel())
-        assertEquals("Mix · Synthwave", Reason.GenrePick("Synthwave").toDisplayLabel())
-        assertEquals("For you", Reason.RecommendedForYou.toDisplayLabel())
-
+    fun scoreFormattingIsConciseAndPreservesNegativeSign() {
         assertEquals("2.46", formatBrainScore(2.456))
         assertEquals("0.05", formatBrainScore(0.05))
         assertEquals("-0.01", formatBrainScore(-0.006))
