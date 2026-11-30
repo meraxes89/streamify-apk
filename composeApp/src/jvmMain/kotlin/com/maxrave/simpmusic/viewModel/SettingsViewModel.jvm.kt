@@ -126,8 +126,7 @@ actual suspend fun backupNative(
     uri: Uri,
     backupDownloaded: Boolean,
 ) {
-    runCatching { getKoin().getOrNull<ExposureStorePort>()?.flush() }
-        .onFailure { if (it is CancellationException) throw it }
+    getKoin().getOrNull<ExposureStorePort>()?.flush()
     FileOutputStream(File(uri.toString())).use {
         it.buffered().zipOutputStream().use { outputStream ->
             File(getHomeFolderPath(listOf(".simpmusic")), "$SETTINGS_FILENAME.preferences_pb")

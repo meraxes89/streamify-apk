@@ -370,8 +370,7 @@ actual suspend fun backupNative(
     backupDownloaded: Boolean,
 ) {
     val application: Context = getKoin().get()
-    runCatching { getKoin().getOrNull<ExposureStorePort>()?.flush() }
-        .onFailure { if (it is CancellationException) throw it }
+    getKoin().getOrNull<ExposureStorePort>()?.flush()
     application.applicationContext.contentResolver.openOutputStream(uri.toAndroidUri())?.use {
         it.buffered().zipOutputStream().use { outputStream ->
             (application.filesDir / "datastore" / "$SETTINGS_FILENAME.preferences_pb")
