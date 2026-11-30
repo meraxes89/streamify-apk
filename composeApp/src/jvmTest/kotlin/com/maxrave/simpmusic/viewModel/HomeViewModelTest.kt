@@ -255,15 +255,22 @@ class HomeViewModelTest {
                         originTag = com.streamify.brain.api.OriginTag.FAVORITES,
                     ),
                     score = 1.0,
+                    breakdown = com.streamify.brain.api.ScoreBreakdown(
+                        total = 1.0,
+                        components = emptyMap(),
+                        fatigueMultiplier = 1.0,
+                        dominantReason = com.streamify.brain.api.Reason.YourTopSong,
+                    ),
+                    reason = com.streamify.brain.api.Reason.YourTopSong,
                 ),
             )
 
             val (finiteQueue, _) = vm.buildBrainQueueData(items, startRadioFromSingle = false)
-            assertEquals(com.maxrave.media3.service.PlaylistType.PLAYLIST, finiteQueue.playlistType)
+            assertEquals(com.maxrave.domain.mediaservice.handler.PlaylistType.PLAYLIST, finiteQueue.playlistType)
             assertEquals(null, finiteQueue.playlistId)
 
             val (radioQueue, _) = vm.buildBrainQueueData(items, startRadioFromSingle = true)
-            assertEquals(com.maxrave.media3.service.PlaylistType.RADIO, radioQueue.playlistType)
+            assertEquals(com.maxrave.domain.mediaservice.handler.PlaylistType.RADIO, radioQueue.playlistType)
             assertEquals("RDAMVMvid_1", radioQueue.playlistId)
         } finally {
             workScope.cancel()

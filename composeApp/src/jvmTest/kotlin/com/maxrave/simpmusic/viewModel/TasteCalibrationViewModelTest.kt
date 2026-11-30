@@ -92,7 +92,7 @@ class TasteCalibrationViewModelTest {
         override suspend fun audioFeatures(trackIds: List<TrackKey>): Map<TrackKey, AudioFeatures> = emptyMap()
     }
 
-    private class FakeCatalogPort : CatalogPort {
+    private open class FakeCatalogPort : CatalogPort {
         var remoteGenres: List<GenreMixItem> = emptyList()
         var relatedByArtist: Map<ArtistId, List<ArtistNode>> = emptyMap()
 

@@ -13,6 +13,8 @@ import com.streamify.brain.adapter.DataStoreExposureAdapter
 import com.streamify.brain.adapter.DataStoreSignalLogAdapter
 import com.streamify.brain.adapter.DataStoreTasteStoreAdapter
 import com.streamify.brain.adapter.HomeBrainPreferenceKeys
+import com.streamify.brain.adapter.RoomBrainBootstrapMiner
+import com.streamify.brain.adapter.RoomLibraryAdapter
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.OriginTag
@@ -273,20 +275,34 @@ class DataStoreAdaptersTest {
 
     @Test
     fun roomLibraryAndBootstrapTreatTotalPlayTimeAsPlayCountNotSeconds() = runBlocking {
-        val heavySong = com.maxrave.domain.data.entities.SongEntity(
+        val heavySong = SongEntity(
             videoId = "heavy_v1",
             title = "Heavy Favourite",
             artistId = listOf("a_heavy"),
             artistName = listOf("Heavy Artist"),
+            duration = "3:30",
             durationSeconds = 210,
+            isAvailable = true,
+            isExplicit = false,
+            likeStatus = "INDIFFERENT",
+            videoType = "MUSIC_VIDEO_TYPE_ATV",
+            category = null,
+            resultType = null,
             totalPlayTime = 50L,
         )
-        val oneOffSong = com.maxrave.domain.data.entities.SongEntity(
+        val oneOffSong = SongEntity(
             videoId = "oneoff_v2",
             title = "One Off",
             artistId = listOf("a_one"),
             artistName = listOf("One Artist"),
+            duration = "3:00",
             durationSeconds = 180,
+            isAvailable = true,
+            isExplicit = false,
+            likeStatus = "INDIFFERENT",
+            videoType = "MUSIC_VIDEO_TYPE_ATV",
+            category = null,
+            resultType = null,
             totalPlayTime = 1L,
         )
         val songRepo = java.lang.reflect.Proxy.newProxyInstance(

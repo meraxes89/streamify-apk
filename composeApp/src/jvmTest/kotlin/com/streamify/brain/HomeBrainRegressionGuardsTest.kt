@@ -127,7 +127,7 @@ class HomeBrainRegressionGuardsTest {
             shelvesSource.contains("derivedStateOf { visibleFractionState.floatValue >= 0.5f }"),
             "trackImpression must derive threshold state via derivedStateOf to avoid per-frame recomposition",
         )
-        val indexKeyRegex = Regex("""key\s*=\s*\{[^}]*_\$idx""")
+        val indexKeyRegex = Regex("key\\s*=\\s*\\{[^}]*_\\\$idx")
         assertFalse(
             indexKeyRegex.containsMatchIn(shelvesSource),
             "Lazy keys in HomeBrainShelves.kt must not embed _\$idx",

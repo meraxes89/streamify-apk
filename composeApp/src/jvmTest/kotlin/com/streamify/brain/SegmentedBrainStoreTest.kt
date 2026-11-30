@@ -490,7 +490,7 @@ class SegmentedBrainStoreTest {
                 artistIds = listOf(ArtistId("art_1")),
                 shelfId = "quick_picks",
                 slotIndex = 0,
-                kind = ExposureKind.IMPRESSION,
+                kind = ExposureKind.IMPRESSED,
             )
             adapter.append(record)
 
@@ -593,7 +593,7 @@ class SegmentedBrainStoreTest {
                 artistIds = listOf(ArtistId("pre_art")),
                 shelfId = "quick_picks",
                 slotIndex = 0,
-                kind = ExposureKind.IMPRESSION,
+                kind = ExposureKind.IMPRESSED,
             )
             adapter.append(preRestore)
             // Clear while the debounce timer is armed; the timer must be cancelled and
@@ -704,6 +704,7 @@ class SegmentedBrainStoreTest {
                         name = "Pinned Artist",
                     ),
                 ),
+                genres = emptyList(),
             ),
         )
         adapter.append(
