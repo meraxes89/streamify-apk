@@ -46,4 +46,4 @@ tests: [streamify-modules/supabase/src/commonTest/]
 
 - Add an auth-flow sequence diagram to the playbook.
 
-<!-- doc-verified-against: 9f7c5987bb3dbc041deaff9c63d00af0778075d1 -->
+<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->

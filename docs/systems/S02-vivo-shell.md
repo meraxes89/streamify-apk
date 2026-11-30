@@ -34,6 +34,9 @@ tests: []
 
 - Decision: [ADR-005-vivo-package-identity-and-oauth-resolution](../adr/ADR-005-vivo-package-identity-and-oauth-resolution.md)
 
+## Current truth additions (ADR-013, S24)
+
+- Vivo shares `androidApp/src/main/java` (`SimpMusicApplication`) and `composeApp`, so it automatically loads `streamifyGraphicsModule` and `SovereignGraphicsBetaController` (`LocalSovereignGraphicsBeta`, default off; Tier 3 acrylic lane on API 26–30 / Vivo 1712, ADR-013, S24).
 ## Known limits / debt
 
 - Store-specific QA is manual and not in the deep matrix.
@@ -42,4 +45,4 @@ tests: []
 
 - Document the Vivo release checklist in one place.
 
-<!-- doc-verified-against: 358012400edeb418f4cdcda0da281139abc10650 -->
+<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->

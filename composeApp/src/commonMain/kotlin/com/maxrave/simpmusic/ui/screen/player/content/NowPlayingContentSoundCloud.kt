@@ -97,8 +97,10 @@ import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
 import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
+import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
+import com.maxrave.simpmusic.expect.ui.sovereignBlur
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.extension.LeftToRight
 import com.maxrave.simpmusic.extension.formatDuration
@@ -345,11 +347,16 @@ private fun NowPlayingSoundCloudLayout(
     val pausedProgress = animateFloatAsState(if (paused) 1f else 0f, tween(PAUSE_FADE_MS), label = "soundCloudPaused")
     val waveformFold = animateFloatAsState(if (paused && !scrubbing) 1f else 0f, tween(PAUSE_FADE_MS), label = "soundCloudFold")
     val stripAlpha = { 1f - pausedProgress.value }
+    val allowBlur = isSovereignBlurAllowed()
     val pausedBlur =
-        remember(pausedProgress) {
-            Modifier.graphicsLayer {
-                val radius = PAUSED_BLUR.toPx() * pausedProgress.value
-                renderEffect = if (radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
+        remember(pausedProgress, allowBlur) {
+            if (allowBlur) {
+                Modifier.graphicsLayer {
+                    val radius = PAUSED_BLUR.toPx() * pausedProgress.value
+                    renderEffect = if (radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
+                }
+            } else {
+                Modifier
             }
         }
     // The lower block's height, which places the lyric line for the blur and the scrim under it.
@@ -877,9 +884,10 @@ private fun SoundCloudArtwork(
         // copy is fully transparent, so it leaves no seam (ArtistScreen's header does the same). It fades
         // with the cover, so a canvas or a video that takes over gets the scrim alone. Below Android 12
         // blur is a no-op and the copy matches the cover.
+        val allowLowerBlur = isSovereignBlurAllowed()
         val scrim = MaterialTheme.colorScheme.scrim
         val lowerBlur =
-            remember(lowerBlockHeight, scrim) {
+            remember(lowerBlockHeight, scrim, allowLowerBlur) {
                 Modifier
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
@@ -889,7 +897,7 @@ private fun SoundCloudArtwork(
                             brush = smoothScrimBrush(from = scrim.copy(alpha = 0f), to = scrim, startY = lineY - LOWER_FADE_BAND.toPx(), endY = lineY),
                             blendMode = BlendMode.DstIn,
                         )
-                    }.blur(LOWER_BLUR)
+                    }.let { if (allowLowerBlur) it.blur(LOWER_BLUR) else it }
             }
         AsyncImage(
             model = request,

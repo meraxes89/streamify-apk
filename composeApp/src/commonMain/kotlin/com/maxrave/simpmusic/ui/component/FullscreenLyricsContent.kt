@@ -87,6 +87,7 @@ import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.toggleMiniPlayer
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.isLyricsBlurSupported
+import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.extension.KeepScreenOn
@@ -180,7 +181,9 @@ fun FullscreenLyricsContent(
         .getLyricsStyle()
         .collectAsStateWithLifecycle(DataStoreManager.LYRICS_STYLE_CLASSIC)
     val fullscreenAppleLyrics =
-        fullscreenLyricsStyle == DataStoreManager.LYRICS_STYLE_APPLE_MUSIC && isLyricsBlurSupported()
+        fullscreenLyricsStyle == DataStoreManager.LYRICS_STYLE_APPLE_MUSIC &&
+            isLyricsBlurSupported() &&
+            isSovereignBlurAllowed()
     val screenDataState by sharedViewModel.nowPlayingScreenData.collectAsStateWithLifecycle()
     // Same correction LyricsView applies to the sheet itself, so the line the share picker opens on
     // is the line the listener is actually hearing.

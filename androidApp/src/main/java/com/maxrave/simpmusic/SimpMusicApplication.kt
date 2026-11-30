@@ -77,6 +77,7 @@ class SimpMusicApplication :
             )
             loadKoinModules(viewModelModule)
             loadKoinModules(com.streamify.jam.di.streamifyAllModules)
+            loadKoinModules(com.streamify.graphics.di.streamifyGraphicsModule)
             loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
             loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
             loadKoinModules(com.streamify.brain.di.homeBrainModule)

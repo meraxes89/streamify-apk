@@ -125,6 +125,9 @@ import com.streamify.supabase.StreamifyAuthManager
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreenContent
 import com.maxrave.simpmusic.ui.theme.AppTheme
+import com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController
+import com.maxrave.simpmusic.ui.theme.SovereignGraphicsFrameMonitor
+import com.maxrave.simpmusic.ui.theme.sovereignFrameTiming
 import com.maxrave.simpmusic.ui.theme.toAppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.ForceDarkContent
 import com.maxrave.simpmusic.ui.theme.desktopPanelDark
@@ -200,6 +203,11 @@ fun App(
     val showNotificationPermissionDialog by viewModel.showNotificationPermissionDialog.collectAsStateWithLifecycle()
 
     val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.FALSE)
+    val sovereignGraphicsBetaController: SovereignGraphicsBetaController = koinInject()
+    LaunchedEffect(sovereignGraphicsBetaController) {
+        sovereignGraphicsBetaController.observeDataStore()
+    }
+    val isSovereignGraphicsBeta by sovereignGraphicsBetaController.sovereignGraphicsBeta.collectAsStateWithLifecycle(false)
     val reduceMotion = rememberIsReducedMotionEnabled()
     // Analytics only makes sense with local tracking on, so its tab follows that setting (enabled by default).
     val isLocalTrackingEnabled by viewModel.getLocalTrackingEnabled().collectAsStateWithLifecycle(DataStoreManager.TRUE)
@@ -668,7 +676,9 @@ fun App(
         customThemeColor = parseThemeColorHex(customThemeColorHex),
         // The setting governs Desktop too, the same as Android: off, every glass surface draws flat.
         liquidGlassEnabled = isLiquidGlassEnabled == TRUE,
+        sovereignGraphicsBeta = isSovereignGraphicsBeta,
     ) {
+        SovereignGraphicsFrameMonitor(enabled = isSovereignGraphicsBeta)
         androidx.compose.runtime.CompositionLocalProvider(
             com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass provides appWindowSizeClass,
             LocalFallbackBackHandler provides { enabled, onBack ->
@@ -710,7 +720,13 @@ fun App(
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF060608))) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .sovereignFrameTiming(isSovereignGraphicsBeta)
+                    .background(Color(0xFF060608)),
+        ) {
             when (streamifyAuthState) {
                 is AuthState.Unauthenticated -> {
                     GoogleOnboardingAuthScreen(

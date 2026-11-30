@@ -126,7 +126,7 @@ import com.maxrave.simpmusic.expect.ui.isLyricsBlurSupported
 import com.maxrave.simpmusic.expect.ui.isWallpaperDynamicColorSupported
 import com.maxrave.simpmusic.expect.ui.openEqResult
 import com.maxrave.simpmusic.expect.ui.rememberLocalNetworkPermission
-import com.maxrave.simpmusic.extension.barBlurStyle
+import com.maxrave.simpmusic.extension.sovereignBarBlurStyle
 import com.maxrave.simpmusic.extension.bytesToMB
 import com.maxrave.simpmusic.extension.displayString
 import com.maxrave.simpmusic.extension.isTwoLetterCode
@@ -153,9 +153,11 @@ import com.maxrave.simpmusic.ui.navigation.destination.login.DiscordLoginDestina
 import com.maxrave.simpmusic.ui.navigation.destination.login.LastfmLoginDestination
 import com.maxrave.simpmusic.ui.navigation.destination.login.LoginDestination
 import com.maxrave.simpmusic.ui.navigation.destination.login.SpotifyLoginDestination
+import com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController
 import com.maxrave.simpmusic.ui.theme.md_theme_dark_primary
 import com.maxrave.simpmusic.ui.theme.parseThemeColorHex
 import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.maxrave.simpmusic.utils.VersionManager
 import com.maxrave.simpmusic.viewModel.ImportViewModel
 import com.maxrave.simpmusic.viewModel.SettingAlertState
@@ -291,6 +293,8 @@ import simpmusic.composeapp.generated.resources.enable_animated_artwork
 import simpmusic.composeapp.generated.resources.enable_canvas
 import simpmusic.composeapp.generated.resources.enable_liquid_glass_effect
 import simpmusic.composeapp.generated.resources.enable_liquid_glass_effect_description
+import simpmusic.composeapp.generated.resources.enable_sovereign_gpu_beta
+import simpmusic.composeapp.generated.resources.enable_sovereign_gpu_beta_description
 import simpmusic.composeapp.generated.resources.enable_rich_presence
 import simpmusic.composeapp.generated.resources.enable_scrobbling
 import simpmusic.composeapp.generated.resources.enable_sponsor_block
@@ -561,7 +565,7 @@ private fun isGroupMatch(key: String, query: String): Boolean {
     val q = query.trim().lowercase()
     val keywords = when (key) {
         "login_sync_section" -> "sync device pair account library local network login peer"
-        "user_interface" -> "interface theme dark light color dynamic accent liquid glass appearance font now playing lyrics style desktop window amoled spatial navigation transition motion hero shared element predictive back animation"
+        "user_interface" -> "interface theme dark light color dynamic accent liquid glass appearance font now playing lyrics style desktop window amoled sovereign gpu shader skia agsl beta spatial navigation transition motion hero shared element predictive back animation"
         "content" -> "content language location explicit country region stream video audio track filter search taste profile calibration artists genres home recommendations"
         "audio" -> "audio quality high opus 256kbps dolby atmos equalizer graphic eq delay reverb 8d spatial sound bit depth"
         "playback" -> "playback volume normalize skip silent silence crossfade dj mode gapless fade kill service state cast"
@@ -710,6 +714,17 @@ fun SettingScreen(
     val nightlyUpdatesEnabled by viewModel.nightlyUpdatesEnabled.collectAsStateWithLifecycle()
     val autoInstallUpdates by viewModel.autoInstallUpdates.collectAsStateWithLifecycle()
     val enableLiquidGlass by viewModel.enableLiquidGlass.collectAsStateWithLifecycle()
+    val sovereignGraphicsBetaController: SovereignGraphicsBetaController = koinInject()
+    val sovereignGraphicsBeta by sovereignGraphicsBetaController.sovereignGraphicsBeta.collectAsStateWithLifecycle(false)
+    val sovereignGraphicsRemoteKilled by sovereignGraphicsBetaController.remoteKilled.collectAsStateWithLifecycle(false)
+    val sovereignGraphicsLiveTier by SovereignGraphicsRuntime.tierFlow.collectAsStateWithLifecycle()
+    val sovereignGraphicsDiagnostics = remember(sovereignGraphicsBeta, sovereignGraphicsRemoteKilled, sovereignGraphicsLiveTier) {
+        if (sovereignGraphicsBeta && !sovereignGraphicsRemoteKilled) {
+            SovereignGraphicsRuntime.diagnostics()
+        } else {
+            null
+        }
+    }
     val themeMode by sharedViewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_SYSTEM)
     val themeColorSource by sharedViewModel.getThemeColorSource().collectAsStateWithLifecycle(
         if (isWallpaperDynamicColorSupported()) {
@@ -1191,6 +1206,25 @@ fun SettingScreen(
                         subtitle = stringResource(Res.string.enable_liquid_glass_effect_description),
                         smallSubtitle = true,
                         switch = (enableLiquidGlass to { viewModel.setEnableLiquidGlass(it) }),
+                    )
+                    val sovereignBetaBaseDesc = stringResource(Res.string.enable_sovereign_gpu_beta_description)
+                    SettingItem(
+                        title = stringResource(Res.string.enable_sovereign_gpu_beta),
+                        subtitle = SovereignGraphicsBetaController.formatDiagnosticsSubtitle(
+                            baseDescription = sovereignBetaBaseDesc,
+                            diagnostics = sovereignGraphicsDiagnostics,
+                            betaEnabled = sovereignGraphicsBeta,
+                            remoteKilled = sovereignGraphicsRemoteKilled,
+                        ),
+                        smallSubtitle = true,
+                        isEnable = !sovereignGraphicsRemoteKilled,
+                        switch = (
+                            sovereignGraphicsBeta to { enabled ->
+                                coroutineScope.launch {
+                                    sovereignGraphicsBetaController.setEnabled(enabled)
+                                }
+                            }
+                        ),
                     )
                 }
                 }
@@ -4042,7 +4076,7 @@ fun SettingScreen(
             // The house recipe from AlbumScreen's bars, thinned: ultraThin's built-in tint stacked
             // on this page's dark ground read as a solid lid. 0.3 keeps the blur doing the work and
             // the tint only settling legibility.
-            modifier = Modifier.hazeBlur(HazeInput.Sources(hazeState), barBlurStyle(settingBarTint, 0.3f)),
+            modifier = Modifier.hazeBlur(HazeInput.Sources(hazeState), sovereignBarBlurStyle(settingBarTint, 0.3f)),
         )
     }
 }

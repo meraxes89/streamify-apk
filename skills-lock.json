@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "skills": {
+    "compose-graphics": {
+      "source": "AThevon/genjutsu",
+      "commit": "a22540b623590505879d6489dd03d7f3072bce05",
+      "sourceType": "github",
+      "skillPath": "skills/_jutsu/compose-graphics/SKILL.md",
+      "computedHash": "c021aa1f5b771a455d5e3035c49b91ea2794cc29cdf8d26a43e2bb06d3ddd803",
+      "installMode": "copy"
+    },
+    "kmp-compose-visuals": {
+      "source": "filippkowalski/kmp-skills-by-filip",
+      "commit": "13211c14104ef03a25cbce0edd56f3b6ff21c2df",
+      "sourceType": "github",
+      "skillPath": "skills/kmp-compose-visuals/SKILL.md",
+      "computedHash": "d549fa41e7206635a4f6630d8778a10aa4b4054f452ed6aecef27194bbe1bc09",
+      "installMode": "copy"
+    },
+    "sksl-writer": {
+      "source": "ABHIGYAN-MOHANTA/sksl-writer",
+      "commit": "8cd7d328f56b7a0bb6ccd9e2a8f3dcd1116109e7",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "a95602af9e076a36a13e3bd680994ec20d0821b8f37c50720907a8150b556327",
+      "installMode": "copy"
+    }
+  }
+}
