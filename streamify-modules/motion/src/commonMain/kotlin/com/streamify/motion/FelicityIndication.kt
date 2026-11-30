@@ -1,6 +1,7 @@
 package com.streamify.motion
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.InteractionSource
@@ -39,6 +40,7 @@ data class FelicityRippleConfig(
     val minReleaseDurationMs: Int = 360,
     val maxReleaseDurationMs: Int = 420,
     val pressTargetFraction: Float = 0.75f,
+    val pressInitialFraction: Float = 0.25f,
     val minVisibleFraction: Float = 0.12f,
     val maxAlpha: Float = 0.25f,
 )
@@ -121,12 +123,12 @@ private class FelicityIndicationNode(
             pressColorFraction.snapTo(0f)
             if (maxR > 0f) {
                 launch {
-                    radiusAnim.snapTo(0f)
+                    radiusAnim.snapTo(maxR * config.pressInitialFraction)
                     radiusAnim.animateTo(
                         targetValue = maxR * config.pressTargetFraction,
                         animationSpec = tween(
                             durationMillis = config.pressGrowDurationMs,
-                            easing = MotionCurves.DecelerateCubicEasing,
+                            easing = PRESS_GROW_EASING,
                         ),
                     )
                 }
@@ -135,7 +137,7 @@ private class FelicityIndicationNode(
                 targetValue = 1f,
                 animationSpec = tween(
                     durationMillis = config.pressGrowDurationMs,
-                    easing = MotionCurves.DecelerateCubicEasing,
+                    easing = PRESS_GROW_EASING,
                 ),
             )
         }
@@ -242,3 +244,5 @@ private class FelicityIndicationNode(
         }
     }
 }
+
+private val PRESS_GROW_EASING = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
