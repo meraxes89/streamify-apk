@@ -107,8 +107,6 @@ import simpmusic.composeapp.generated.resources.wrapped_share
 import simpmusic.composeapp.generated.resources.wrapped_tap_to_begin
 import simpmusic.composeapp.generated.resources.wrapped_tap_to_continue
 import simpmusic.composeapp.generated.resources.wrapped_year
-import com.maxrave.simpmusic.ui.navigation.SharedKeys
-import com.maxrave.simpmusic.ui.navigation.sharedHero
 import kotlin.random.Random
 
 /**
@@ -235,9 +233,6 @@ private fun WrappedReel(
     wrapped: WrappedYear,
     onClose: () -> Unit,
 ) {
-    // The reel side of the Analytics→Wrapped morph: the whole reel grows out of the entry
-    // card the user tapped. Keyed by the year, exactly as WrappedEntryCard keys it.
-    val reelHeroKey = SharedKeys.hero(SharedKeys.Origin.WRAPPED, wrapped.year.toString())
     val cards = remember(wrapped) { wrapped.cards }
     val pagerState = rememberPagerState(pageCount = { cards.size })
     val scope = rememberCoroutineScope()
@@ -303,7 +298,6 @@ private fun WrappedReel(
         modifier =
             Modifier
                 .fillMaxSize()
-                .sharedHero(reelHeroKey)
                 .pointerInput(cards) {
                     detectTapGestures(
                         onPress = {
