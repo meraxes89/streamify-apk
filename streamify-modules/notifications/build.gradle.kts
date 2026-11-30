@@ -30,7 +30,9 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.datetime)
-                implementation(libs.ktor.client.core)
+                // Public API (SignedManifestClient, NotificationRuntime, AndroidNotificationDispatcher)
+                // exposes HttpClient, so consumers need it on their compile classpath.
+                api(libs.ktor.client.core)
             }
         }
         commonTest {
