@@ -103,6 +103,9 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherDestin
 import com.maxrave.simpmusic.ui.navigation.destination.home.SettingsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.LocalPlaylistDestination
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
+import com.streamify.motion.StaggeredEntranceHost
+import com.streamify.motion.staggeredEnter
+import com.streamify.navigation.LocalNavEntranceInfo
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.LibraryViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
@@ -255,6 +258,11 @@ fun LibraryScreen(
     // The floating chip row refracts the page scrolling under it, so the page is the glass source and
     // the row its sibling (nesting the row inside the source is the RuntimeShader feedback loop).
     val chipBackdrop = rememberBackdrop(MaterialTheme.colorScheme.background)
+    val entranceInfo = LocalNavEntranceInfo.current
+    StaggeredEntranceHost(
+        entranceKey = entranceInfo?.entryId,
+        shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
+    ) {
     Crossfade(
         modifier = Modifier.then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier).hazeSource(hazeState),
         targetState = currentFilter,
@@ -297,14 +305,21 @@ fun LibraryScreen(
                         state = state,
                     ) {
                         item {
-                            LibraryTilingBox(navController, libraryOverview, cachedPreview)
+                            Box(modifier = Modifier.staggeredEnter(index = 0)) {
+                                LibraryTilingBox(navController, libraryOverview, cachedPreview)
+                            }
                         }
 
                         // Playlists carousel section on the main Library page
                         val localPlaylistsList = yourLocalPlaylist.data
                         if (!localPlaylistsList.isNullOrEmpty() || yourLocalPlaylist is LocalResource.Success) {
                             item(key = "playlists_section") {
-                                Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 10.dp)
+                                        .staggeredEnter(index = 1),
+                                ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -390,7 +405,9 @@ fun LibraryScreen(
                                         onGenerate = tasteViewModel::generate,
                                         onOpenSettings = { navController.navigate(SettingsDestination) },
                                         onShare = { sharingTaste = it },
-                                        modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+                                        modifier = Modifier
+                                            .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+                                            .staggeredEnter(index = 2),
                                     )
                                 }
                             }
@@ -398,32 +415,36 @@ fun LibraryScreen(
 
                         if (!listCanvasSong.data.isNullOrEmpty()) {
                             item {
-                                LibraryItem(
-                                    state =
-                                        LibraryItemState(
-                                            type = LibraryItemType.CanvasSong,
-                                            data = listCanvasSong.data ?: emptyList(),
-                                            isLoading = listCanvasSong is LocalResource.Loading,
-                                        ),
-                                    navController = navController,
-                                )
+                                Box(modifier = Modifier.staggeredEnter(index = 3)) {
+                                    LibraryItem(
+                                        state =
+                                            LibraryItemState(
+                                                type = LibraryItemType.CanvasSong,
+                                                data = listCanvasSong.data ?: emptyList(),
+                                                isLoading = listCanvasSong is LocalResource.Loading,
+                                            ),
+                                        navController = navController,
+                                    )
+                                }
                             }
                         }
 
                         item {
-                            LibraryItem(
-                                state =
-                                    LibraryItemState(
-                                        type =
-                                            LibraryItemType.RecentlyAdded(
-                                                playingVideoId = nowPlaying,
-                                            ),
-                                        data = recentlyAdded.data ?: emptyList(),
-                                        isLoading = recentlyAdded is LocalResource.Loading,
-                                    ),
-                                navController = navController,
-                                selectionState = selectionState,
-                            )
+                            Box(modifier = Modifier.staggeredEnter(index = 4)) {
+                                LibraryItem(
+                                    state =
+                                        LibraryItemState(
+                                            type =
+                                                LibraryItemType.RecentlyAdded(
+                                                    playingVideoId = nowPlaying,
+                                                ),
+                                            data = recentlyAdded.data ?: emptyList(),
+                                            isLoading = recentlyAdded is LocalResource.Loading,
+                                        ),
+                                    navController = navController,
+                                    selectionState = selectionState,
+                                )
+                            }
                         }
                         item {
                             EndOfPage()
@@ -526,6 +547,7 @@ fun LibraryScreen(
                 }
             }
         }
+    }
     }
     sharingTaste?.let { profile ->
         ShareTasteSheet(profile = profile, onDismiss = { sharingTaste = null })
