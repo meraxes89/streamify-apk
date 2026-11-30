@@ -118,6 +118,7 @@ import com.maxrave.domain.utils.connectArtists
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.toggleMiniPlayer
+import com.maxrave.simpmusic.expect.ui.sovereignShadow
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.extension.LeftToRight
 import com.maxrave.simpmusic.extension.elapsedLabel
@@ -298,7 +299,7 @@ fun MiniPlayer(
                             Modifier.liquidGlass(backdrop, layer, luminance, RoundedCornerShape(16.dp))
                         } else {
                             Modifier
-                                .shadow(
+                                .sovereignShadow(
                                     elevation = 8.dp,
                                     shape = miniPlayerShape,
                                     clip = false,
@@ -692,7 +693,7 @@ fun MiniPlayer(
                         Modifier.liquidGlass(backdrop, layer, luminance, capsuleShape, blurScale = 1.2f)
                     } else {
                         Modifier
-                            .shadow(
+                            .sovereignShadow(
                                 elevation = 8.dp,
                                 shape = capsuleShape,
                                 clip = false,

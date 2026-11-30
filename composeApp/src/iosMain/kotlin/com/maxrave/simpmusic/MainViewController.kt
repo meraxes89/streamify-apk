@@ -4,6 +4,7 @@ import androidx.compose.ui.window.ComposeUIViewController
 import com.maxrave.common.AppIdentity
 import com.maxrave.data.di.loader.loadAllModules
 import com.maxrave.simpmusic.di.viewModelModule
+import com.streamify.graphics.di.streamifyGraphicsModule
 import com.streamify.amazon.catalog.di.amazonCatalogModule
 import com.streamify.jam.di.streamifyJamModule
 import com.streamify.lyrics.slyr.di.streamifyLyricsSlyrModule
@@ -32,6 +33,7 @@ fun initKoinIos(versionName: String = BuildKonfig.versionName) {
             streamifyLyricsSlyrModule,
             supabaseModule,
             streamifyJamModule,
+            streamifyGraphicsModule,
             amazonCatalogModule,
             com.streamify.sync.v5.di.syncV5Module,
             com.streamify.brain.di.homeBrainModule,
