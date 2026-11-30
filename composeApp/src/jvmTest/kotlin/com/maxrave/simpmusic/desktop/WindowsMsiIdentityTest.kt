@@ -70,13 +70,21 @@ class WindowsMsiIdentityTest {
                 ?.get(1)
         assertNotNull(ciUpgradeUuid, "_ci-desktop.yml must pass -Pstreamify.windows.upgradeUuid for non-release builds")
         assertTrue(
-            ciDesktopWorkflow.contains("""-Pstreamify.windows.packageVersion=${'$'}{BASE_VERSION}.${'$'}{VERSION_CODE}"""),
-            "_ci-desktop.yml must pass numeric -Pstreamify.windows.packageVersion for non-release builds",
+            ciDesktopWorkflow.contains("""CI_BUILD=${'$'}((10000 + (VERSION_CODE % 55000)))"""),
+            "_ci-desktop.yml must compute 3-part MSI build number within WiX bounds",
+        )
+        assertTrue(
+            ciDesktopWorkflow.contains("""-Pstreamify.windows.packageVersion=${'$'}{MAJOR_MINOR}.${'$'}{CI_BUILD}"""),
+            "_ci-desktop.yml must pass 3-part numeric -Pstreamify.windows.packageVersion for non-release builds",
         )
 
-        val ciPackageVersion = "$baseVersion.$versionCode"
-        assertValidWixVersion(baseVersion)
-        assertValidWixVersion(ciPackageVersion)
+        val baseParts = baseVersion.split('.')
+        assertEquals(3, baseParts.size, "Release baseVersion '$baseVersion' must be MAJOR.MINOR.BUILD")
+        val versionCodeNum = versionCode.toInt()
+        val ciPackageVersion = "${baseParts[0]}.${baseParts[1]}.${10000 + (versionCodeNum % 55000)}"
+        assertValidMsiVersion(baseVersion)
+        assertValidMsiVersion(ciPackageVersion)
+        assertNotEquals(baseVersion, ciPackageVersion)
 
         assertEquals(UUID.fromString(releaseUpgradeUuid), UUID.fromString(RELEASE_UPGRADE_UUID))
         val parsedCiUpgradeUuid = UUID.fromString(ciUpgradeUuid)
@@ -93,16 +101,13 @@ class WindowsMsiIdentityTest {
         version: String,
     ): UUID = UUID.nameUUIDFromBytes("ProductCode/$vendor/$name/$version".toByteArray(Charsets.UTF_8))
 
-    private fun assertValidWixVersion(version: String) {
+    private fun assertValidMsiVersion(version: String) {
         val parts = version.split('.')
-        assertTrue(parts.size in 3..4, "WiX version '$version' must have 3 or 4 numeric components")
-        val nums = parts.map { it.toIntOrNull() ?: error("Non-numeric WiX version component in '$version'") }
+        assertEquals(3, parts.size, "Compose Desktop MSI version '$version' must have 3 numeric components (MAJOR.MINOR.BUILD)")
+        val nums = parts.map { it.toIntOrNull() ?: error("Non-numeric MSI version component in '$version'") }
         assertTrue(nums[0] in 0..255, "Major version out of range in '$version'")
         assertTrue(nums[1] in 0..255, "Minor version out of range in '$version'")
         assertTrue(nums[2] in 0..65535, "Build version out of range in '$version'")
-        if (nums.size == 4) {
-            assertTrue(nums[3] in 0..65535, "Revision version out of range in '$version'")
-        }
     }
 
     private fun locateRepoRoot(): Path {
