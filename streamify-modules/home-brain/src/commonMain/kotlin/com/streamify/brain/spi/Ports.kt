@@ -197,6 +197,9 @@ interface ExposureStorePort {
 
     /** Flushes any buffered records to durable storage; no-op for unbuffered implementations. */
     suspend fun flush() {}
+
+    /** Cancels pending flushes and clears buffered/persisted exposure records. */
+    suspend fun clear() {}
 }
 
 @Serializable

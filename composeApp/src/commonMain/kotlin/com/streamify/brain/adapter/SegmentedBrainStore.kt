@@ -196,6 +196,7 @@ class SegmentedSignalLogAdapter(
             val state = buildBootstrappedState(seedsResult.getOrThrow())
             writer.writeSnapshot(BrainSegments.SIGNALS, homeBrainJson.encodeToString(state))
             writer.truncateLog(BrainSegments.SIGNALS)
+            writer.clearSegment(BrainSegments.EXPOSURES)
             writer.clearSegment(BrainSegments.TASTE)
             writer.clearSegment(BrainSegments.CANDIDATES)
             writer.clearSegment(BrainSegments.RESTORE_PENDING)
@@ -359,6 +360,16 @@ class BufferedExposureStoreAdapter(
             }
             pendingFlushJob = null
             flushLocked()
+        }
+    }
+
+    override suspend fun clear() {
+        mutex.withLock {
+            pendingFlushJob?.cancel()
+            pendingFlushJob = null
+            buffer.clear()
+            persisted = null
+            writer.clearSegment(BrainSegments.EXPOSURES)
         }
     }
 

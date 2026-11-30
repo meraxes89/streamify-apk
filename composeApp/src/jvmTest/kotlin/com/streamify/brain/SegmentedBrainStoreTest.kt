@@ -566,4 +566,77 @@ class SegmentedBrainStoreTest {
         assertNull(writer.readSnapshot(BrainSegments.RESTORE_PENDING))
         assertEquals(2, attempts)
     }
+
+    @Test
+    fun exposureAdapterClearCancelsPendingDebounceAndDropsCacheAndSegment() = runBlocking {
+        val writer = InMemoryWriter()
+        val debounceGate = CompletableDeferred<Unit>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val adapter = BufferedExposureStoreAdapter(
+                writer = writer,
+                flushScope = scope,
+                flushDelayMs = 1_000L,
+                delayFn = { debounceGate.await() },
+            )
+            val preRestore = ExposureRecord(
+                atEpochMs = 1_000L,
+                trackKey = TrackKey("pre_restore_trk"),
+                artistIds = listOf(ArtistId("pre_art")),
+                shelfId = "quick_picks",
+                slotIndex = 0,
+                kind = ExposureKind.IMPRESSION,
+            )
+            adapter.append(preRestore)
+            // Clear while the debounce timer is armed; the timer must be cancelled and
+            // must not write pre-restore data even if the gate completes afterwards.
+            adapter.clear()
+            debounceGate.complete(Unit)
+            yield()
+
+            assertTrue(adapter.readRecent(0L).isEmpty())
+            assertNull(writer.readSnapshot(BrainSegments.EXPOSURES))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun restorePendingMarkerClearsStaleExposuresSegment() = runBlocking {
+        val writer = InMemoryWriter()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val exposures = BufferedExposureStoreAdapter(
+                writer = writer,
+                flushScope = scope,
+                flushDelayMs = 60_000L,
+            )
+            exposures.append(
+                ExposureRecord(
+                    atEpochMs = 1_000L,
+                    trackKey = TrackKey("stale_trk"),
+                    artistIds = listOf(ArtistId("stale_art")),
+                    shelfId = "quick_picks",
+                    slotIndex = 0,
+                    kind = ExposureKind.DISMISSED,
+                ),
+            )
+            exposures.flush()
+            assertNotNull(writer.readSnapshot(BrainSegments.EXPOSURES))
+
+            // Simulate marker-only restore path.
+            writer.writeSnapshot(BrainSegments.RESTORE_PENDING, "room")
+            val signals = SegmentedSignalLogAdapter(
+                writer = writer,
+                onBootstrapRequired = { emptyList() },
+                onRestoreBootstrapRequired = { emptyList() },
+            )
+            signals.readAfter(0L)
+
+            assertNull(writer.readSnapshot(BrainSegments.EXPOSURES))
+            assertNull(writer.readSnapshot(BrainSegments.RESTORE_PENDING))
+        } finally {
+            scope.cancel()
+        }
+    }
 }

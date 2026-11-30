@@ -46,6 +46,11 @@ actual suspend fun restoreNative(
     var restoredHomeBrain = false
     var homeBrainCleared = false
 
+    // Cancel any pending exposure debounce timer and drop in-memory cache before touching
+    // backup segments on disk so a pre-restore snapshot cannot overwrite restored state.
+    runCatching { getKoin().getOrNull<ExposureStorePort>()?.clear() }
+        .onFailure { if (it is CancellationException) throw it }
+
     ZipInputStream(
         FileInputStream(File(uri.toString())),
     ).use { inputStream ->

@@ -115,6 +115,11 @@ actual suspend fun restoreNative(
     var homeBrainCleared = false
     val homeBrainDir = application.filesDir / HOME_BRAIN_BACKUP_FOLDER
 
+    // Cancel any pending exposure debounce timer and drop in-memory cache before touching
+    // backup segments on disk so a pre-restore snapshot cannot overwrite restored state.
+    runCatching { getKoin().getOrNull<ExposureStorePort>()?.clear() }
+        .onFailure { if (it is CancellationException) throw it }
+
     application.applicationContext.contentResolver.openInputStream(uri.toAndroidUri())?.use {
         it.zipInputStream().use { inputStream ->
             var entry =
