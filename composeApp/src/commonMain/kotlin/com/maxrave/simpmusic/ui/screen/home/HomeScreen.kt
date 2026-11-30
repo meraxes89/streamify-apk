@@ -343,11 +343,6 @@ fun HomeScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         viewModel.flushBrainExposures()
     }
-    DisposableEffect(viewModel) {
-        onDispose {
-            viewModel.flushBrainExposures()
-        }
-    }
     // The language part of the BCP 47 tag: Android's Locale.language still reports the legacy "in"
     // for Indonesian and "iw" for Hebrew, while the config is keyed "id" and "he".
     val language = Locale.current.toLanguageTag().substringBefore('-')

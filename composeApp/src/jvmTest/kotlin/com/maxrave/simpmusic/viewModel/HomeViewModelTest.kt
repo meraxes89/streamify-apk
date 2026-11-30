@@ -269,4 +269,44 @@ class HomeViewModelTest {
             workScope.cancel()
         }
     }
+
+    @Test
+    fun flushBrainExposuresCoalescesConcurrentCallsIntoSingleTrackedJob() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val gatedStore = object : ExposureStorePort {
+            override suspend fun readRecent(sinceEpochMs: Long): List<ExposureRecord> = emptyList()
+            override suspend fun append(record: ExposureRecord) {}
+            override suspend fun pruneBefore(cutoffEpochMs: Long) {}
+            override suspend fun flush() {
+                calls++
+                gate.await()
+            }
+        }
+        val flushScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = fakeDataStore(),
+                homeRepository = fakeHomeRepository(),
+                homeBrain = FakeHomeBrain(),
+                exposureStore = gatedStore,
+                flushScope = flushScope,
+                brainComputeDispatcher = Dispatchers.Default,
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            val job1 = vm.flushBrainExposures()
+            val job2 = vm.flushBrainExposures()
+            assertEquals(job1, job2, "Concurrent flushBrainExposures() must reuse the active Job")
+
+            gate.complete(Unit)
+            withTimeout(2_000L) { job1?.join() }
+            assertEquals(1, calls)
+        } finally {
+            flushScope.cancel()
+            workScope.cancel()
+        }
+    }
 }

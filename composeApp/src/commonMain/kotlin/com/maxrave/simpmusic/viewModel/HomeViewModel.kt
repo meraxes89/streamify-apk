@@ -568,12 +568,20 @@ class HomeViewModel(
         return queueData to clamped
     }
 
-    fun flushBrainExposures() {
-        val store = exposureStore ?: return
-        (flushScope ?: brainScope).launch(brainComputeDispatcher) {
-            runCatching { store.flush() }
-                .onFailure { if (it is CancellationException) throw it }
+    private var activeFlushJob: Job? = null
+
+    fun flushBrainExposures(): Job? {
+        val store = exposureStore ?: return null
+        val existing = activeFlushJob
+        if (existing != null && existing.isActive) return existing
+        val job = (flushScope ?: brainScope).launch(brainComputeDispatcher) {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching { store.flush() }
+                    .onFailure { if (it is CancellationException) throw it }
+            }
         }
+        activeFlushJob = job
+        return job
     }
 
     override fun onCleared() {
