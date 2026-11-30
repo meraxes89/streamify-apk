@@ -41,5 +41,4 @@ Registered in `settings.gradle.kts` as `:streamify-navigation` and exposed via `
 ## Testing & Verification
 
 - Pure Kotlin unit tests in `streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigation/` (`MotionAndPolicyTest.kt`).
-- Back-stack preservation instrumentation/Compose test in `composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/ui/navigation/NavigationBackStackTest.kt`.
 - Per `AGENTS.md`, Gradle builds and tests are not executed locally on Termux; CI verifies all five KMP targets.
