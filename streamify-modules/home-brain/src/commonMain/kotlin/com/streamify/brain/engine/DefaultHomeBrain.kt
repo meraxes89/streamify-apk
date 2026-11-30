@@ -113,7 +113,7 @@ class DefaultHomeBrain(
     private val sessionImpressions = HashSet<String>()
 
     private val sessionId = "hb_${clock.nowEpochMs()}"
-    private var revisionCounter = 0L
+    private val revisionCounter = MutableStateFlow(0L)
     private var calibrationCounter = 0
     private val signalSeq = MutableStateFlow(0L)
     private val inFlightVetoedTracks = MutableStateFlow<Set<TrackKey>>(emptySet())
@@ -144,17 +144,21 @@ class DefaultHomeBrain(
             }
             is HomeEvent.TrackVetoed -> {
                 inFlightVetoedTracks.update { it + event.trackKey }
-                _feed.update { cur -> viewportMerger.stripVetoedTrack(cur, event.trackKey) }
+                _feed.update { cur ->
+                    val stripped = viewportMerger.stripVetoedTrack(cur, event.trackKey)
+                    if (stripped.shelves != cur.shelves) stripped.copy(revision = nextRevision()) else stripped
+                }
             }
             is HomeEvent.ArtistVetoed -> {
                 inFlightVetoedArtists.update { it + (event.artistId to event.artistName) }
                 _feed.update { cur ->
-                    viewportMerger.stripVetoedArtist(
+                    val stripped = viewportMerger.stripVetoedArtist(
                         current = cur,
                         artistId = event.artistId,
                         artistName = event.artistName,
                         identityResolver = identityResolver,
                     )
+                    if (stripped.shelves != cur.shelves) stripped.copy(revision = nextRevision()) else stripped
                 }
             }
             is HomeEvent.UnvetoTrack -> {
@@ -347,7 +351,7 @@ class DefaultHomeBrain(
                 cur.copy(
                     needsCalibration = false,
                     hasStagedRefresh = false,
-                    revision = ++revisionCounter,
+                    revision = nextRevision(),
                 )
             }
         }
@@ -671,7 +675,7 @@ class DefaultHomeBrain(
 
         return HomeFeedSnapshot(
             sessionId = sessionId,
-            revision = ++revisionCounter,
+            revision = nextRevision(),
             phase = phase,
             needsCalibration = !taste.hasCalibration,
             shelves = shelves,
@@ -716,6 +720,8 @@ class DefaultHomeBrain(
             job.join()
         }
     }
+
+    private fun nextRevision(): Long = revisionCounter.updateAndGet { it + 1L }
 
     private fun nextSignalId(prefix: String, nowMs: Long): String {
         val seq = signalSeq.updateAndGet { it + 1L }

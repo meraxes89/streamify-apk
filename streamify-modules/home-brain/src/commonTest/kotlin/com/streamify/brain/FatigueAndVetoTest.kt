@@ -411,4 +411,42 @@ class FatigueAndVetoTest {
         assertFalse(TrackKey("aurora_topic") in allTrackIds)
         assertTrue(TrackKey("other_trk") in allTrackIds)
     }
+
+    @Test
+    fun snapshotRevisionsStrictlyIncreaseAcrossRefreshesAndVetoes() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val t1 = testCandidate("rev_t1", artistId = "rev_a1", origin = OriginTag.FAVORITES)
+        val t2 = testCandidate("rev_t2", artistId = "rev_a2", origin = OriginTag.FAVORITES)
+        val t3 = testCandidate("rev_t3", artistId = "rev_a3", origin = OriginTag.FAVORITES)
+        harness.library.favoritesList = listOf(t1, t2, t3)
+
+        harness.brain.refresh()
+        val rev1 = harness.brain.feed.value.revision
+
+        harness.brain.onEvent(
+            HomeEvent.TrackVetoed(
+                trackKey = TrackKey("rev_t1"),
+                artistIds = listOf(ArtistId("rev_a1")),
+            ),
+        )
+        val rev2 = harness.brain.feed.value.revision
+        assertTrue(rev2 > rev1, "Track veto must advance revision ($rev2 > $rev1)")
+
+        harness.brain.refresh(forceRemote = true)
+        val rev3 = harness.brain.feed.value.revision
+        assertTrue(rev3 > rev2, "Refresh after veto must advance revision without colliding ($rev3 > $rev2)")
+
+        harness.brain.onEvent(
+            HomeEvent.ArtistVetoed(
+                artistId = ArtistId("rev_a2"),
+                artistName = "Artist Two",
+            ),
+        )
+        val rev4 = harness.brain.feed.value.revision
+        assertTrue(rev4 > rev3, "Artist veto must advance revision ($rev4 > $rev3)")
+
+        harness.brain.refresh(forceRemote = true)
+        val rev5 = harness.brain.feed.value.revision
+        assertTrue(rev5 > rev4, "Refresh after artist veto must advance revision ($rev5 > $rev4)")
+    }
 }

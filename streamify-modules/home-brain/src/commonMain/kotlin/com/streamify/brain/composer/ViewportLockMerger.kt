@@ -166,7 +166,7 @@ internal class ViewportLockMerger {
             }
         }
         if (nextShelves == snap.shelves) return snap
-        return snap.copy(shelves = nextShelves, revision = snap.revision + 1)
+        return snap.copy(shelves = nextShelves)
     }
 
     fun stripArtistFromSnapshot(
@@ -233,6 +233,6 @@ internal class ViewportLockMerger {
             }
         }
         if (nextShelves == snap.shelves) return snap
-        return snap.copy(shelves = nextShelves, revision = snap.revision + 1)
+        return snap.copy(shelves = nextShelves)
     }
 }
