@@ -114,6 +114,7 @@ import com.maxrave.simpmusic.ui.navigation.graph.AppNavigationGraph
 import com.streamify.motion.LocalMotionConfig
 import com.streamify.motion.rememberPlatformIndication
 import com.streamify.motion.rememberPlatformMotionConfig
+import com.streamify.motion.swipeUpToExpand
 import com.streamify.navigation.LocalFallbackBackHandler
 import com.streamify.navigation.rememberChromePolicy
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
@@ -793,7 +794,10 @@ fun App(
                                                 horizontal = 16.dp,
                                             ).padding(
                                                 bottom = 4.dp,
-                                            ),
+                                            )
+                                            .swipeUpToExpand {
+                                                isShowNowPlaylistScreen = true
+                                            },
                                         backdrop = backdrop,
                                         navController = navController,
                                         onClick = {
@@ -854,6 +858,9 @@ fun App(
                                         ).padding(
                                             bottom = 4.dp,
                                         )
+                                        .swipeUpToExpand {
+                                            isShowNowPlaylistScreen = true
+                                        }
                                 } else {
                                     // Floating capsule, Apple Music style: a fixed size so it never
                                     // stretches to the window width, and no haze at all — the capsule
