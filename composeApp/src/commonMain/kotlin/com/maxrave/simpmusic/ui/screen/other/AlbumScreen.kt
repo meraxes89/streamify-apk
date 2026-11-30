@@ -103,6 +103,9 @@ import com.maxrave.simpmusic.ui.component.selection.SongSelectionTopAppBar
 import com.maxrave.simpmusic.ui.component.selection.rememberSongSelectionState
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.DownloadForOffline
+import com.streamify.motion.StaggeredEntranceHost
+import com.streamify.motion.staggeredEnter
+import com.streamify.navigation.LocalNavEntranceInfo
 import com.maxrave.simpmusic.ui.icon.MoreVert
 import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
@@ -229,7 +232,12 @@ fun AlbumScreen(
     Crossfade(uiState.loadState) {
         when (it) {
             LocalPlaylistState.PlaylistLoadState.Success -> {
-                LazyColumn(
+                val entranceInfo = LocalNavEntranceInfo.current
+                StaggeredEntranceHost(
+                    entranceKey = entranceInfo?.entryId,
+                    shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
+                ) {
+                    LazyColumn(
                     modifier =
                         Modifier
                             .fillMaxWidth()
@@ -863,7 +871,21 @@ fun AlbumScreen(
                     }) { index ->
                         val item = uiState.listTrack.getOrNull(index)
                         if (item != null) {
-                            Column(modifier = Modifier.animateItem()) {
+                            Column(
+                                modifier = Modifier
+                                    .animateItem()
+                                    .let { mod ->
+                                        if (index <= 6) {
+                                            mod.staggeredEnter(
+                                                index = index,
+                                                staggerMs = 22,
+                                                translationYDp = 12.dp,
+                                            )
+                                        } else {
+                                            mod
+                                        }
+                                    },
+                            ) {
                                 SongFullWidthItems(
                                     forceDark = isDark,
                                     isPlaying = item.videoId == playingVideoId,
@@ -1071,6 +1093,7 @@ fun AlbumScreen(
                             )
                         },
                     )
+                }
                 }
             }
 

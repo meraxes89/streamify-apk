@@ -38,6 +38,9 @@ object MotionResolver {
     const val SHARED_AXIS_X_FRACTION: Float = 0.25f
     const val SHARED_AXIS_Z_SCALE_IN: Float = 0.93f
     const val SHARED_AXIS_Z_SCALE_OUT: Float = 1.04f
+    private const val TAB_FADE_DURATION_MS: Int = 150
+    private const val TAB_LIFT_DURATION_MS: Int = 200
+    private const val TAB_LIFT_INITIAL_SCALE: Float = 0.985f
 
     /**
      * Tuned decelerated cubic-bezier (`0.22, 1, 0.36, 1`) replacing the 500 ms `1 - (1 - t)^6`
@@ -83,7 +86,13 @@ object MotionResolver {
                 val startScale = if (spec.forward) SHARED_AXIS_Z_SCALE_IN else SHARED_AXIS_Z_SCALE_OUT
                 fadeIn(floatSpec) + scaleIn(animationSpec = floatSpec, initialScale = startScale)
             }
-            MotionKind.Fade -> fadeIn(floatSpec)
+            MotionKind.Fade -> {
+                fadeIn(tween(durationMillis = TAB_FADE_DURATION_MS, easing = DecelerateEasing)) +
+                    scaleIn(
+                        animationSpec = tween(durationMillis = TAB_LIFT_DURATION_MS, easing = DecelerateEasing),
+                        initialScale = TAB_LIFT_INITIAL_SCALE,
+                    )
+            }
             MotionKind.SlideVertical -> {
                 val sign = if (spec.forward) 1 else -1
                 fadeIn(floatSpec) + slideInVertically(intOffsetSpec) { fullHeight ->
@@ -114,7 +123,7 @@ object MotionResolver {
                 val targetScale = if (spec.forward) SHARED_AXIS_Z_SCALE_OUT else SHARED_AXIS_Z_SCALE_IN
                 fadeOut(floatSpec) + scaleOut(animationSpec = floatSpec, targetScale = targetScale)
             }
-            MotionKind.Fade -> fadeOut(floatSpec)
+            MotionKind.Fade -> fadeOut(tween(durationMillis = TAB_FADE_DURATION_MS, easing = DecelerateEasing))
             MotionKind.SlideVertical -> {
                 val sign = if (spec.forward) -1 else 1
                 fadeOut(floatSpec) + slideOutVertically(intOffsetSpec) { fullHeight ->
