@@ -80,7 +80,7 @@ object AndroidNotificationDispatcher {
         val localized = NotificationEvaluator.resolveContent(item.content, locale) ?: return false
         val channelId = "$CHANNEL_PREFIX${resolveChannelKey(item.channel)}"
 
-        val intent = buildTapIntent(context, item.action)
+        val intent = buildTapIntent(context, item.action) ?: return false
         val pendingIntent = PendingIntent.getActivity(
             context,
             item.id.hashCode(),
@@ -120,16 +120,18 @@ object AndroidNotificationDispatcher {
         }
     }
 
-    private fun buildTapIntent(context: Context, action: NotificationAction): Intent {
-        if (action.type == "DeepLink" && !action.url.isNullOrBlank()) {
-            return Intent(Intent.ACTION_VIEW, Uri.parse(action.url)).apply {
-                setPackage(context.packageName)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    private fun buildTapIntent(context: Context, action: NotificationAction): Intent? {
+        val candidate =
+            if (action.type == "DeepLink" && !action.url.isNullOrBlank()) {
+                Intent(Intent.ACTION_VIEW, Uri.parse(action.url)).setPackage(context.packageName)
+            } else {
+                context.packageManager.getLaunchIntentForPackage(context.packageName)
             }
-        }
-        return context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        } ?: Intent()
+        // Resolve to a concrete component so the PendingIntent is never handed to an
+        // unspecified third party (CodeQL: use of implicit PendingIntents).
+        val component = candidate?.resolveActivity(context.packageManager) ?: return null
+        return Intent(candidate).setComponent(component)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 
     private suspend fun loadSafeBitmap(
