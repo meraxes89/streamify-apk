@@ -65,9 +65,15 @@ class DataStoreAdaptersTest {
         Proxy.newProxyInstance(
             AnalyticsRepository::class.java.classLoader,
             arrayOf(AnalyticsRepository::class.java),
-        ) { _, method, _ ->
+        ) { _, method, args ->
             when (method.name) {
-                "getPlaybackEventsByOffset" -> flowOf(events)
+                "getPlaybackEventsByOffset",
+                "getPlaybackEventsByOffsetAndTimestamp",
+                -> {
+                    val offset = (args?.getOrNull(0) as? Int)?.coerceAtLeast(0) ?: 0
+                    val limit = (args?.getOrNull(1) as? Int)?.coerceAtLeast(0) ?: events.size
+                    flowOf(events.drop(offset).take(limit))
+                }
                 else -> flowOf(emptyList<Any>())
             }
         } as AnalyticsRepository

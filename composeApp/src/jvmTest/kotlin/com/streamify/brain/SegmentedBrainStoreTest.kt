@@ -432,7 +432,15 @@ class SegmentedBrainStoreTest {
     @Test
     fun jvmBrainSegmentWriterSatisfiesAppendSnapshotTruncateAndClearContract() = runBlocking {
         val segment = "contract_test_${System.nanoTime()}"
-        val writers: List<BrainSegmentWriter> = listOf(InMemoryWriter(), JvmBrainSegmentWriter())
+        val kvBacking = HashMap<String, String>()
+        val kvWriter = com.streamify.brain.adapter.KeyValueBrainSegmentWriter(
+            storage = object : com.streamify.brain.adapter.BrainKeyValueStorage {
+                override fun getItem(key: String): String? = kvBacking[key]
+                override fun setItem(key: String, value: String) { kvBacking[key] = value }
+                override fun removeItem(key: String) { kvBacking.remove(key) }
+            },
+        )
+        val writers: List<BrainSegmentWriter> = listOf(InMemoryWriter(), JvmBrainSegmentWriter(), kvWriter)
         for (writer in writers) {
             try {
                 writer.clearSegment(segment)
@@ -676,6 +684,63 @@ class SegmentedBrainStoreTest {
         writer.writeSnapshot("taste", """{"v":2}""")
         assertFalse(writer.isStorageDegraded)
         assertEquals("""{"v":2}""", backing["hb_taste_snap"])
+    }
+
+    @Test
+    fun segmentedSignalLogRetainsPinnedAnchorAndVetoAcross2100Signals() = runBlocking {
+        val writer = InMemoryWriter()
+        val adapter = SegmentedSignalLogAdapter(
+            writer = writer,
+            onBootstrapRequired = { emptyList() },
+        )
+        adapter.append(
+            Signal.Anchor(
+                id = "seg_anc",
+                atEpochMs = 1_000L,
+                localHourOfDay = 9,
+                artists = listOf(
+                    com.streamify.brain.api.AnchorArtist(
+                        artistId = ArtistId("a_pin"),
+                        name = "Pinned Artist",
+                    ),
+                ),
+            ),
+        )
+        adapter.append(
+            Signal.Vetoed(
+                id = "seg_veto",
+                atEpochMs = 1_100L,
+                localHourOfDay = 9,
+                subject = com.streamify.brain.api.SubjectRef.Track(TrackKey("seg_blocked")),
+            ),
+        )
+
+        repeat(2_100) { idx ->
+            adapter.append(
+                Signal.Played(
+                    id = "seg_p_$idx",
+                    atEpochMs = 2_000L + idx * 1_000L,
+                    localHourOfDay = 12,
+                    trackKey = TrackKey("seg_t_$idx"),
+                    playedMs = 180_000L,
+                    durationMs = 180_000L,
+                ),
+            )
+        }
+
+        val reloaded = SegmentedSignalLogAdapter(
+            writer = writer,
+            onBootstrapRequired = { emptyList() },
+        )
+        val retained = reloaded.readAfter(0L, limit = 5_000)
+        assertEquals(2_000, retained.size)
+        assertTrue(retained.any { it.signal is Signal.Anchor })
+        assertTrue(
+            retained.any {
+                val s = it.signal
+                s is Signal.Vetoed && s.subject == com.streamify.brain.api.SubjectRef.Track(TrackKey("seg_blocked"))
+            },
+        )
     }
 
     @Test

@@ -191,14 +191,32 @@ class HomeBrainConcurrencyTest {
     }
 
     @Test
-    fun fakeExposureStoreTracksFlushCallsExplicitly() = runTest {
+    fun impressionEventsFilterBelowHalfVisibilityAndRecordVisibleImpressions() = runTest {
         val harness = BrainTestHarness(
             scope = backgroundScope,
             computeDispatcher = StandardTestDispatcher(testScheduler),
         )
-        assertEquals(0, harness.exposureStore.flushCalls)
-        harness.exposureStore.flush()
-        assertEquals(1, harness.exposureStore.flushCalls)
+        harness.brain.onEvent(
+            HomeEvent.TrackImpression(
+                trackKey = TrackKey("hidden_imp"),
+                artistIds = listOf(ArtistId("a_1")),
+                shelfId = "quick_picks",
+                slotIndex = 0,
+                visibleFraction = 0.25f,
+            ),
+        )
+        harness.brain.onEvent(
+            HomeEvent.TrackImpression(
+                trackKey = TrackKey("visible_imp"),
+                artistIds = listOf(ArtistId("a_1")),
+                shelfId = "quick_picks",
+                slotIndex = 1,
+                visibleFraction = 0.75f,
+            ),
+        )
+        advanceUntilIdle()
+        val recorded = harness.exposureStore.readRecent(0L)
+        assertEquals(listOf(TrackKey("visible_imp")), recorded.map { it.trackKey })
     }
 
     @Test

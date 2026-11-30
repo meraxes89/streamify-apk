@@ -431,9 +431,14 @@ class HomeBrainRefinementsTest {
         val newReleasesPerDay = ArrayList<List<TrackKey>>(14)
 
         repeat(14) { day ->
-            harness.clock.hourOfDay = 9 + (day % 3)
-            // Two refreshes per day, like a morning open and an evening open.
+            // Sweep all four circadian buckets (morning=8, afternoon=14, evening=20, night=1).
             repeat(2) { session ->
+                harness.clock.hourOfDay = when {
+                    session == 0 && day % 2 == 0 -> 8
+                    session == 0 -> 14
+                    day % 2 == 0 -> 20
+                    else -> 1
+                }
                 brain.refresh()
                 val quick = brain.feed.value.shelves
                     .filterIsInstance<HomeShelf.QuickPicksShelf>()
