@@ -20,12 +20,23 @@ import com.maxrave.domain.utils.toQueryList
 import com.maxrave.logger.LogLevel
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.HomeBrain
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.HomeShelf
+import com.streamify.brain.api.RankedArtistItem
+import com.streamify.brain.api.TrackKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -97,6 +108,7 @@ class SearchViewModel(
     private val dataStoreManager: DataStoreManager,
     private val searchRepository: SearchRepository,
     private val homeRepository: HomeRepository,
+    private val homeBrain: HomeBrain? = null,
 ) : BaseViewModel() {
     private val _searchScreenUIState = MutableStateFlow<SearchScreenUIState>(SearchScreenUIState.Empty)
     val searchScreenUIState: StateFlow<SearchScreenUIState> get() = _searchScreenUIState.asStateFlow()
@@ -113,9 +125,32 @@ class SearchViewModel(
     private val _lastPlayedSearchTrack = MutableStateFlow<Track?>(null)
     val lastPlayedSearchTrack: StateFlow<Track?> get() = _lastPlayedSearchTrack.asStateFlow()
 
-    /** Browse categories shown on the empty search screen, the way YouTube Music itself does. */
-    private val _moodAndGenres: MutableStateFlow<Mood?> = MutableStateFlow(null)
-    val moodAndGenres: StateFlow<Mood?> get() = _moodAndGenres.asStateFlow()
+    /** Browse categories shown on the empty search screen, ordered by [TasteCore] genre affinity. */
+    private val _rawMoodAndGenres: MutableStateFlow<Mood?> = MutableStateFlow(null)
+    val moodAndGenres: StateFlow<Mood?> =
+        if (homeBrain != null) {
+            combine(_rawMoodAndGenres, homeBrain.tasteCore.snapshot) { mood, _ ->
+                mood?.let { rankMoodSectionsByTaste(it, homeBrain.tasteCore::scoreGenre) }
+            }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        } else {
+            _rawMoodAndGenres.asStateFlow()
+        }
+
+    /** Personalized artist suggestions from [HomeBrain] for zero-query search discovery. */
+    val suggestedArtists: StateFlow<List<RankedArtistItem>> =
+        if (homeBrain != null) {
+            combine(homeBrain.feed, homeBrain.tasteCore.snapshot) { feed, taste ->
+                feed.shelves
+                    .filterIsInstance<HomeShelf.ArtistCarouselShelf>()
+                    .firstOrNull()
+                    ?.artists
+                    ?.filter { it.artist.artistId !in taste.vetoedArtists }
+                    ?.take(8)
+                    .orEmpty()
+            }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        } else {
+            MutableStateFlow(emptyList())
+        }
 
     /** Cover art per category params, filled in as tiles scroll into view. */
     private val _moodArtwork: MutableStateFlow<Map<String, String>> = MutableStateFlow(emptyMap())
@@ -135,11 +170,11 @@ class SearchViewModel(
      * the search tab would be pure waste.
      */
     private fun getMoodAndGenres() {
-        if (_moodAndGenres.value != null) return
+        if (_rawMoodAndGenres.value != null) return
         viewModelScope.launch {
             homeRepository.getMoodAndMomentsData().collect { resource ->
                 if (resource is Resource.Success) {
-                    _moodAndGenres.value = resource.data
+                    _rawMoodAndGenres.value = resource.data
                 }
             }
         }
@@ -222,6 +257,16 @@ class SearchViewModel(
         val updated = listOf(track) + current.take(9)
         _lastPlayedSearchTracks.value = updated
         _lastPlayedSearchTrack.value = track
+        if (track.videoId.isNotBlank()) {
+            homeBrain?.onEvent(
+                HomeEvent.SearchResultSelected(
+                    trackKey = TrackKey(track.videoId),
+                    artistIds = track.artists
+                        ?.mapNotNull { artist -> artist.id?.takeIf { it.isNotBlank() }?.let(::ArtistId) }
+                        .orEmpty(),
+                ),
+            )
+        }
         viewModelScope.launch {
             runCatching {
                 val json = searchJson.encodeToString(updated)
@@ -230,6 +275,27 @@ class SearchViewModel(
                 Logger.e(tag, "Failed to encode last played search tracks: $it")
             }
         }
+    }
+
+    /** Emit a lightweight search-intent signal when the user opens an artist from Search. */
+    fun recordSearchArtistSelected(artistId: String) {
+        if (artistId.isBlank()) return
+        homeBrain?.onEvent(
+            HomeEvent.SearchResultSelected(
+                artistIds = listOf(ArtistId(artistId)),
+            ),
+        )
+    }
+
+    /** Emit a lightweight search-intent signal when the user opens a mood/genre tile from Search. */
+    fun recordSearchGenreSelected(genreLabel: String) {
+        val normalized = genreLabel.trim().lowercase()
+        if (normalized.isEmpty()) return
+        homeBrain?.onEvent(
+            HomeEvent.SearchResultSelected(
+                genres = listOf(GenreId(normalized)),
+            ),
+        )
     }
 
     fun addLastPlayedSearchTrack(track: Track) = setLastPlayedSearchTrack(track)
@@ -575,6 +641,25 @@ class SearchViewModel(
         }
     }
 }
+
+/**
+ * Reorders each [MoodSection]'s tiles by the user's [TasteCore] genre affinity while keeping
+ * Kotlin's stable sort order for ties so un-scored categories retain YouTube's natural sequence.
+ */
+internal fun rankMoodSectionsByTaste(
+    mood: Mood,
+    scoreGenre: (GenreId) -> Double,
+): Mood =
+    mood.copy(
+        sections = mood.sections.map { section ->
+            section.copy(
+                items = section.items.sortedByDescending { item ->
+                    val normalized = item.title.trim().lowercase()
+                    if (normalized.isEmpty()) 0.0 else scoreGenre(GenreId(normalized))
+                },
+            )
+        },
+    )
 
 private const val LAST_PLAYED_SEARCH_TRACK_KEY = "last_played_search_track"
 private val searchJson = Json { ignoreUnknownKeys = true }

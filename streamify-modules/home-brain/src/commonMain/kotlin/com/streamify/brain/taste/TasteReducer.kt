@@ -230,6 +230,29 @@ internal object TasteReducer {
                 )
             }
 
+            is Signal.SearchIntent -> {
+                val effectiveKey = signal.trackKey
+                    ?: signal.artistIds.firstOrNull()?.let { TrackKey("search_artist:${it.value}") }
+                val eval = WeightEvaluator.evaluate(signal, config.weights, null)
+                if (effectiveKey != null) {
+                    val inferredGenres = registerMetadata(effectiveKey, signal.artistIds, signal.genres)
+                    applyTrackDelta(effectiveKey, eval.channel, eval.delta)
+                    recordCircadian(
+                        bucket = CircadianBucket.fromHour(signal.localHourOfDay),
+                        artists = signal.artistIds,
+                        rawGenres = inferredGenres,
+                        positiveDelta = eval.delta * 0.4,
+                    )
+                } else {
+                    recordCircadian(
+                        bucket = CircadianBucket.fromHour(signal.localHourOfDay),
+                        artists = signal.artistIds,
+                        rawGenres = signal.genres,
+                        positiveDelta = eval.delta * 0.4,
+                    )
+                }
+            }
+
             is Signal.Anchor -> {
                 anchorArtists = signal.artists
                 anchorGenres = signal.genres

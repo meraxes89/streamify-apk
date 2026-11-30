@@ -407,6 +407,12 @@ sealed interface HomeEvent {
         val playlistId: PlaylistId,
     ) : HomeEvent
 
+    data class SearchResultSelected(
+        val trackKey: TrackKey? = null,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+    ) : HomeEvent
+
     data class TrackVetoed(
         val trackKey: TrackKey,
         val artistIds: List<ArtistId> = emptyList(),

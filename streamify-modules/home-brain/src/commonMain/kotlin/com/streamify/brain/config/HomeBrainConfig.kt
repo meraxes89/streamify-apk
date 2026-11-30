@@ -29,6 +29,7 @@ data class WeightPolicy(
     val likedWeight: Double = 2.2,
     val unlikedPenalty: Double = -0.4,
     val playlistAddedWeight: Double = 2.2,
+    val searchIntentWeight: Double = 0.65,
     val anchorArtistWeight: Double = 1.6,
     val anchorGenreWeight: Double = 1.2,
     val minPlaybackWeight: Double = 0.05,

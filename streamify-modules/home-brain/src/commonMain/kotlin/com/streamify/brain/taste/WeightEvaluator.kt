@@ -94,6 +94,12 @@ internal object WeightEvaluator {
             effectivePlayMassDelta = 0.0,
         )
 
+        is Signal.SearchIntent -> EvaluatedSignalWeight(
+            channel = WeightChannel.PLAY_POSITIVE,
+            delta = weights.searchIntentWeight,
+            effectivePlayMassDelta = 0.0,
+        )
+
         is Signal.Anchor,
         is Signal.Vetoed,
         is Signal.Unvetoed,

@@ -377,4 +377,52 @@ class TasteCoreGraphTest {
         assertTrue(evaluated.delta < 0.0)
         assertEquals(0.0, evaluated.effectivePlayMassDelta)
     }
+
+    @Test
+    fun searchIntentBoostsArtistAndGenreAffinityWithoutOverpoweringLikes() = runTest {
+        val clock = TestClock()
+        val core = DefaultTasteCore(FakeSignalLogPort(), FakeTasteStorePort(), clock)
+
+        core.ingest(
+            Signal.SearchIntent(
+                id = "search_trk",
+                atEpochMs = clock.nowEpochMs(),
+                localHourOfDay = 14,
+                trackKey = TrackKey("searched_track"),
+                artistIds = listOf(ArtistId("searched_artist")),
+                genres = listOf(GenreId("shoegaze")),
+            ),
+        )
+        core.ingest(
+            Signal.SearchIntent(
+                id = "search_art_only",
+                atEpochMs = clock.nowEpochMs(),
+                localHourOfDay = 14,
+                trackKey = null,
+                artistIds = listOf(ArtistId("tapped_artist")),
+            ),
+        )
+        core.ingest(
+            Signal.Liked(
+                id = "liked_trk",
+                atEpochMs = clock.nowEpochMs(),
+                localHourOfDay = 14,
+                trackKey = TrackKey("liked_track"),
+                artistIds = listOf(ArtistId("liked_artist")),
+                genres = listOf(GenreId("jazz")),
+                isLiked = true,
+            ),
+        )
+
+        val searchedArtistScore = core.scoreArtist(ArtistId("searched_artist"))
+        val tappedArtistScore = core.scoreArtist(ArtistId("tapped_artist"))
+        val likedArtistScore = core.scoreArtist(ArtistId("liked_artist"))
+        assertTrue(searchedArtistScore > 0.0, "Search track intent should boost artist affinity")
+        assertTrue(tappedArtistScore > 0.0, "Search artist-only tap should boost artist affinity")
+        assertTrue(core.scoreGenre(GenreId("shoegaze")) > 0.0, "Search genre should boost genre affinity")
+        assertTrue(
+            likedArtistScore > searchedArtistScore,
+            "Explicit like ($likedArtistScore) should outweigh lightweight search intent ($searchedArtistScore)",
+        )
+    }
 }
