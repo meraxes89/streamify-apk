@@ -22,8 +22,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.streamify.notifications.DeviceContext
@@ -33,15 +36,22 @@ import com.streamify.notifications.NotificationEvaluator
 import com.streamify.notifications.NotificationPayload
 import com.streamify.notifications.NotificationStore
 import com.streamify.notifications.readNotificationPlatformHealth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
 
+@OptIn(ExperimentalTime::class)
 @Composable
 fun NotificationDiagnosticsDialog(
     store: NotificationStore,
     deviceContext: DeviceContext,
     onDismiss: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf(NotificationDiagnosticsSnapshot()) }
     val health = remember { readNotificationPlatformHealth() }
     var draftJson by remember { mutableStateOf("") }
@@ -64,7 +74,12 @@ fun NotificationDiagnosticsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Sync & Trust", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "Sync & Trust",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() },
+                )
                 Text("Last Sync: ${snapshot.lastSyncAtEpochMs}", style = MaterialTheme.typography.bodySmall)
                 Text("Origin: ${snapshot.lastSyncOrigin ?: "—"}", style = MaterialTheme.typography.bodySmall)
                 Text("HTTP Status: ${snapshot.lastHttpStatus ?: "—"} | keyId: ${snapshot.verifiedKeyId ?: "—"}", style = MaterialTheme.typography.bodySmall)
@@ -74,13 +89,23 @@ fun NotificationDiagnosticsDialog(
                 }
 
                 HorizontalDivider()
-                Text("OS Health", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "OS Health",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() },
+                )
                 Text("Platform: ${health.platform} | OS Enabled: ${health.osPermissionGranted}", style = MaterialTheme.typography.bodySmall)
                 Text("Standby Bucket: ${health.standbyBucket}", style = MaterialTheme.typography.bodySmall)
                 Text("Muted Channels: ${health.mutedChannels.ifEmpty { setOf("none") }.joinToString()}", style = MaterialTheme.typography.bodySmall)
 
                 HorizontalDivider()
-                Text("Last AuditLog (${snapshot.lastAuditLog.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "Last AuditLog (${snapshot.lastAuditLog.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() },
+                )
                 if (snapshot.lastAuditLog.isEmpty()) {
                     Text("No audit entries recorded yet.", style = MaterialTheme.typography.bodySmall)
                 } else {
@@ -94,11 +119,17 @@ fun NotificationDiagnosticsDialog(
                 }
 
                 HorizontalDivider()
-                Text("Load Local Draft JSON (Dry-Run)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "Load Local Draft JSON (Dry-Run)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() },
+                )
                 OutlinedTextField(
                     value = draftJson,
                     onValueChange = { draftJson = it },
                     modifier = Modifier.fillMaxWidth().height(110.dp),
+                    label = { Text("Notification payload JSON") },
                     placeholder = { Text("Paste NotificationPayload JSON...") },
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -106,21 +137,30 @@ fun NotificationDiagnosticsDialog(
                         onClick = {
                             dryRunError = null
                             dryRunPlan = null
-                            runCatching {
-                                val payload = json.decodeFromString<NotificationPayload>(draftJson)
-                                val nowMs = Clock.System.now().toEpochMilliseconds()
-                                NotificationEvaluator.evaluate(
-                                    manifest = payload,
-                                    state = com.streamify.notifications.NotificationState(),
-                                    ctx = deviceContext.copy(
-                                        notificationsEnabledByOs = health.osPermissionGranted,
-                                        mutedChannels = health.mutedChannels,
-                                    ),
-                                    nowEpochMs = nowMs,
-                                    localHour = 12,
-                                )
-                            }.onSuccess { dryRunPlan = it }
-                                .onFailure { dryRunError = it.message ?: "Invalid JSON" }
+                            scope.launch {
+                                runCatching {
+                                    val payload = json.decodeFromString<NotificationPayload>(draftJson)
+                                    val now = Clock.System.now()
+                                    val nowMs = now.toEpochMilliseconds()
+                                    val localNow = now.toLocalDateTime(TimeZone.currentSystemDefault())
+                                    val todayEpochDay = localNow.date.toEpochDays().toLong()
+                                    val currentState = store.getState(todayEpochDay)
+                                    NotificationEvaluator.evaluate(
+                                        manifest = payload,
+                                        state = currentState,
+                                        ctx = deviceContext.copy(
+                                            notificationsEnabledByOs = health.osPermissionGranted,
+                                            mutedChannels = health.mutedChannels,
+                                        ),
+                                        nowEpochMs = nowMs,
+                                        localHour = localNow.hour,
+                                    )
+                                }.onSuccess { dryRunPlan = it }
+                                    .onFailure {
+                                        if (it is CancellationException) throw it
+                                        dryRunError = it.message ?: "Invalid JSON"
+                                    }
+                            }
                         },
                     ) {
                         Text("Run Dry-Run")
