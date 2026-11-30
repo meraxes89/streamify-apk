@@ -149,6 +149,7 @@ kotlin {
             api(projects.streamifyJam)
             api(projects.streamifyAmazonCatalog)
             api(projects.streamifyNavigation)
+            api(projects.streamifyMotion)
 
             // Last.fm (gated: real scrobbler for full builds, no-op stub for FOSS builds).
             // `api` rather than `implementation` so :androidApp can hand it the credentials from
