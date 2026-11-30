@@ -187,10 +187,13 @@ class SegmentedSignalLogAdapter(
 
         val pendingRestore = writer.readSnapshot(BrainSegments.RESTORE_PENDING)
         if (pendingRestore != null) {
-            val seeds = runCatching { onRestoreBootstrapRequired() }
+            val seedsResult = runCatching { onRestoreBootstrapRequired() }
                 .onFailure { if (it is CancellationException) throw it }
-                .getOrDefault(emptyList())
-            val state = buildBootstrappedState(seeds)
+            if (seedsResult.isFailure) {
+                // Keep RESTORE_PENDING and loaded = null so the next call retries restore mining.
+                return PersistedSignalLogState()
+            }
+            val state = buildBootstrappedState(seedsResult.getOrThrow())
             writer.writeSnapshot(BrainSegments.SIGNALS, homeBrainJson.encodeToString(state))
             writer.truncateLog(BrainSegments.SIGNALS)
             writer.clearSegment(BrainSegments.TASTE)
@@ -228,10 +231,13 @@ class SegmentedSignalLogAdapter(
         }
 
         // Day-1 bootstrap: convert existing history into seed signals once.
-        val seeds = runCatching { onBootstrapRequired() }
+        val seedsResult = runCatching { onBootstrapRequired() }
             .onFailure { if (it is CancellationException) throw it }
-            .getOrDefault(emptyList())
-        val state = buildBootstrappedState(seeds)
+        if (seedsResult.isFailure) {
+            // Leave loaded = null and do not persist bootstrapped = true so the next call retries.
+            return PersistedSignalLogState()
+        }
+        val state = buildBootstrappedState(seedsResult.getOrThrow())
         writer.writeSnapshot(BrainSegments.SIGNALS, homeBrainJson.encodeToString(state))
         writer.truncateLog(BrainSegments.SIGNALS)
         loaded = state

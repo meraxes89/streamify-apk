@@ -501,4 +501,69 @@ class SegmentedBrainStoreTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun dayOneBootstrapFailureRetriesOnNextReadInsteadOfMarkingBootstrapped() = runBlocking {
+        val writer = InMemoryWriter()
+        var attempts = 0
+        val seed = Signal.Liked(
+            id = "seed_1",
+            atEpochMs = 1_000L,
+            localHourOfDay = 10,
+            trackKey = TrackKey("trk_seed"),
+            isLiked = true,
+        )
+        val adapter = SegmentedSignalLogAdapter(
+            writer = writer,
+            onBootstrapRequired = {
+                attempts++
+                if (attempts == 1) throw IllegalStateException("Room DB locked")
+                listOf(seed)
+            },
+        )
+
+        // First attempt fails: returns empty without persisting bootstrapped = true.
+        assertTrue(adapter.readAfter(0L).isEmpty())
+        assertNull(writer.readSnapshot(BrainSegments.SIGNALS))
+
+        // Second attempt retries and succeeds.
+        val recovered = adapter.readAfter(0L)
+        assertEquals(1, recovered.size)
+        assertEquals(seed.id, recovered.first().signal.id)
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun restoreBootstrapFailureKeepsPendingMarkerAndRetriesOnNextRead() = runBlocking {
+        val writer = InMemoryWriter()
+        prepareHomeBrainAfterBackupRestore(writer = writer, restoredHomeBrainFromArchive = false)
+        assertNotNull(writer.readSnapshot(BrainSegments.RESTORE_PENDING))
+
+        var attempts = 0
+        val restoredSeed = Signal.Liked(
+            id = "restored_seed",
+            atEpochMs = 2_000L,
+            localHourOfDay = 14,
+            trackKey = TrackKey("trk_restored"),
+            isLiked = true,
+        )
+        val adapter = SegmentedSignalLogAdapter(
+            writer = writer,
+            onBootstrapRequired = { emptyList() },
+            onRestoreBootstrapRequired = {
+                attempts++
+                if (attempts == 1) throw IllegalStateException("Room DB temporarily unavailable")
+                listOf(restoredSeed)
+            },
+        )
+
+        assertTrue(adapter.readAfter(0L).isEmpty())
+        assertNotNull(writer.readSnapshot(BrainSegments.RESTORE_PENDING))
+
+        val recovered = adapter.readAfter(0L)
+        assertEquals(1, recovered.size)
+        assertEquals(restoredSeed.id, recovered.first().signal.id)
+        assertNull(writer.readSnapshot(BrainSegments.RESTORE_PENDING))
+        assertEquals(2, attempts)
+    }
 }
