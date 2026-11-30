@@ -896,10 +896,14 @@ fun GenrePillChip(
         label = "genre_border",
     )
     val labelColor = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface
-    val stateLabel = when {
-        isSelected -> stringResource(Res.string.calibration_state_selected)
-        genre.isSuggested -> stringResource(Res.string.calibration_genre_suggested)
-        else -> stringResource(Res.string.calibration_state_not_selected)
+    val selectedState = stringResource(
+        if (isSelected) Res.string.calibration_state_selected else Res.string.calibration_state_not_selected,
+    )
+    val suggestedState = stringResource(Res.string.calibration_genre_suggested)
+    val stateLabel = if (genre.isSuggested) {
+        "$selectedState, $suggestedState"
+    } else {
+        selectedState
     }
     val clickLabel = stringResource(
         if (isSelected) Res.string.calibration_genre_deselect else Res.string.calibration_genre_select,
