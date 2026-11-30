@@ -368,7 +368,7 @@ fun QuickPicksBrainShelf(
         ) {
             itemsIndexed(
                 items = shelf.items,
-                key = { idx, item -> "qp_brain_${item.candidate.trackKey.value}_$idx" },
+                key = { _, item -> "qp_brain_${item.candidate.trackKey.value}" },
             ) { idx, ranked ->
                 val content = remember(ranked) { ranked.toDomainContent() }
                 Column(
@@ -636,7 +636,7 @@ fun MixGridBrainShelf(
         ) {
             itemsIndexed(
                 items = shelf.mixes,
-                key = { idx, item -> "mix_${item.mix.id}_$idx" },
+                key = { _, item -> "mix_${item.mix.id}" },
             ) { idx, item ->
                 val stripe = accentPalette[idx % accentPalette.size].toArgb().toLong()
                 MoodMomentAndGenreHomeItem(
@@ -748,7 +748,7 @@ fun ChartBrainShelf(
             ) {
                 itemsIndexed(
                     items = shelf.tracks,
-                    key = { idx, t -> "chart_trk_${t.candidate.trackKey.value}_$idx" },
+                    key = { _, t -> "chart_trk_${t.candidate.trackKey.value}" },
                 ) { idx, ranked ->
                     Column(
                         modifier = Modifier
@@ -803,7 +803,7 @@ fun ChartBrainShelf(
             ) {
                 itemsIndexed(
                     items = shelf.playlists,
-                    key = { idx, pl -> "chart_pl_${pl.playlist.playlistId.value}_$idx" },
+                    key = { _, pl -> "chart_pl_${pl.playlist.playlistId.value}" },
                 ) { _, item ->
                     val pl = item.playlist
                     val asResult = remember(pl) {
@@ -845,7 +845,7 @@ fun ChartBrainShelf(
             ) {
                 itemsIndexed(
                     items = shelf.artists,
-                    key = { idx, a -> "chart_art_${a.artist.artistId.value}_$idx" },
+                    key = { _, a -> "chart_art_${a.artist.artistId.value}" },
                 ) { idx, ranked ->
                     val a = ranked.artist
                     val itemArtist = remember(a, idx) {
@@ -915,7 +915,7 @@ fun PlaylistBrainShelf(
         ) {
             itemsIndexed(
                 items = shelf.playlists,
-                key = { idx, item -> "local_pl_${item.playlist.playlistId.value}_$idx" },
+                key = { _, item -> "local_pl_${item.playlist.playlistId.value}" },
             ) { _, item ->
                 val pl = item.playlist
                 val trackCountLabel = pluralStringResource(Res.plurals.liked_songs_count, pl.trackCount, pl.trackCount)
@@ -1024,7 +1024,7 @@ fun NewReleasesBrainShelf(
         ) {
             itemsIndexed(
                 items = shelf.items,
-                key = { idx, t -> "newrel_trk_${t.candidate.trackKey.value}_$idx" },
+                key = { _, t -> "newrel_trk_${t.candidate.trackKey.value}" },
             ) { idx, ranked ->
                 val content = remember(ranked) { ranked.toDomainContent() }
                 Column(
