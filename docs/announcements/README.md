@@ -1,6 +1,9 @@
 # Streamify Remote Announcement & Launch Popup Guide
 
-This directory houses the live remote announcement manifest consumed by all Streamify client applications (Android, Desktop, and WASM) via GitHub Raw CDN.
+This directory houses the live remote announcement manifest consumed by all Streamify client applications (Android, Desktop, iOS, and WASM) via GitHub Raw CDN.
+
+> [!NOTE]
+> This manifest powers **in-app launch modals and the What's New inbox** only. For **OS system-tray / scheduled notifications**, see [`docs/announcement/README.md`](../announcement/README.md) (`docs/announcement/notification.json`).
 
 ---
 
@@ -198,7 +201,7 @@ If a previously deployed announcement contains a typo or broken asset:
 
 ### Architecture & Security Model
 All Streamify clients (Android, Desktop, iOS, and Web/WASM) enforce authentic **Ed25519 asymmetric signature verification** on the remote announcement manifest before parsing or displaying any announcement content:
-- **Pinned Release Public Key**: `e5eb74f63c8f8b3949826354f923c66f9de58f8e7b1e4277b7bf0e7f7b32cb64` (pinned in `RemoteSecurity.kt: PINNED_MANIFEST_PUBLIC_KEY_HEX`).
+- **Pinned Release Public Key**: `6e7e1c77f43e3694677340a27c3872d42932f5cdfd9e4520c00e9bbe72dc93cf` (pinned in `RemoteSecurity.kt`: `PinnedManifestSignatureVerifier.PINNED_STREAMIFY_RELEASE_PUBKEY_HEX`, overridable at build time via `BuildKonfig.announcementReleasePubkeyHex`).
 - **Signature Format**: 128-character hexadecimal Ed25519 signature stored in `manifest.json` under `"signatureHex"`.
 - **Canonical Payload Binding**: Signing and verification are computed over a normalized canonical representation: the exact UTF-8 content of `manifest.json` with `"signatureHex": ""` (empty string), avoiding whitespace desynchronization or formatting artifacts.
 - **Fail-Closed Behavior**: If an untrusted actor modifies the manifest or pushes an announcement without a valid Ed25519 signature from the pinned private key, the client rejects the payload, logs an error, and silently falls back to cached announcements.
@@ -216,7 +219,7 @@ Whenever you edit, add, or remove announcements in `docs/announcements/manifest.
    The script verifies the signature immediately after generation and updates `docs/announcements/manifest.json` in-place:
    ```
    Successfully signed manifest.json
-   Public Key (hex): e5eb74f63c8f8b3949826354f923c66f9de58f8e7b1e4277b7bf0e7f7b32cb64
+   Public Key (hex): 6e7e1c77f43e3694677340a27c3872d42932f5cdfd9e4520c00e9bbe72dc93cf
    Signature (hex): <128_hex_signature>
    ```
 4. **Commit & Push**:
