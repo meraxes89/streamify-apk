@@ -356,4 +356,23 @@ class TasteCoreGraphTest {
         assertTrue((snap.artistScores[ArtistId("a_fallback")] ?: 0.0) > 0.0)
         assertTrue((snap.trackScores[TrackKey("tk_fallback")] ?: 0.0) > 0.0)
     }
+
+    @Test
+    fun unknownDurationSkipIsScoredAsEarlySkipInsteadOfFullPlay() = runTest {
+        val evaluated = com.streamify.brain.taste.WeightEvaluator.evaluate(
+            signal = Signal.Skipped(
+                id = "skip_live",
+                atEpochMs = 10_000L,
+                localHourOfDay = 12,
+                trackKey = TrackKey("live_trk"),
+                artistIds = listOf(ArtistId("live_art")),
+                playedMs = 5_000L,
+                durationMs = 0L,
+            ),
+            weights = HomeBrainConfig().weights,
+        )
+        assertEquals(com.streamify.brain.taste.WeightChannel.SKIP_PENALTY, evaluated.channel)
+        assertTrue(evaluated.delta < 0.0)
+        assertEquals(0.0, evaluated.effectivePlayMassDelta)
+    }
 }

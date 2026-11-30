@@ -53,7 +53,11 @@ internal object WeightEvaluator {
         }
 
         is Signal.Skipped -> {
-            val ratio = completionRatio(signal.playedMs, signal.durationMs)
+            val ratio = if (signal.durationMs <= 0L) {
+                0.0
+            } else {
+                completionRatio(signal.playedMs, signal.durationMs)
+            }
             when {
                 ratio >= weights.outroSkipMinRatio -> EvaluatedSignalWeight(
                     channel = WeightChannel.PLAY_POSITIVE,
