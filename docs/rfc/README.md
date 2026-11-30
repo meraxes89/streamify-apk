@@ -9,7 +9,7 @@ immutable. Keep rejected RFCs — the "why not" is the valuable part.
 |---|---|---|---|---|
 | [RFC-001](RFC-001-sovereign-gpu-offload.md) | Sovereign direct GPU offload | Draft | — | Core engineering |
 | [RFC-002](RFC-002-backend-cloud-graph.md) | Backend cloud graph / V4 schema + contract v3 | Draft for review | [ADR-008](../adr/ADR-008-server-contract-v4-and-sync-dataplane-hardening.md) (partial) | Backend architecture |
-| [RFC-003](RFC-003-kmp-spatial-navigation.md) | KMP spatial navigation, predictive back & shared elements | Draft | — | Core engineering |
+| [RFC-003](RFC-003-kmp-spatial-navigation.md) | KMP spatial navigation, predictive back & shared elements | Superseded | [ADR-010](../adr/ADR-010-kmp-spatial-navigation-architecture.md) (HISTORICAL) | Core engineering |
 | [RFC-004](RFC-004-adaptive-auto-dsp.md) | Adaptive auto-DSP reference chain | Draft | — | Core engineering / audio |
 | [RFC-005](RFC-005-signed-release-policy-and-gates.md) | Signed release policy & capability-gated updates | Accepted | [#372](https://github.com/meraxes89/streamify-apk/issues/372) | Core engineering |
 
@@ -28,4 +28,4 @@ Former paths `docs/BACKEND_ARCHITECTURE_RFC.md` and
 `docs/architecture/GPU_DIRECT_DRIVER_OFFLOAD_RFC.md` are retired; both RFCs now
 live only in this directory.
 
-<!-- doc-verified-against: 2ef784d84528c94b98a0412d8cc5101453e15b90 -->
+<!-- doc-verified-against: b8f2ff5905ee1d766a31d42401050037233c0c19 -->

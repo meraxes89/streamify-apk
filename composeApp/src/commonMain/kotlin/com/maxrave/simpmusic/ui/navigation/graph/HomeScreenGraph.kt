@@ -3,8 +3,8 @@ package com.maxrave.simpmusic.ui.navigation.graph
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
+import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
-import com.maxrave.simpmusic.ui.navigation.appComposable
 import com.maxrave.simpmusic.ui.navigation.destination.home.AdminDashboardDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.AppLogDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.CreditDestination
@@ -26,56 +26,55 @@ import com.maxrave.simpmusic.ui.screen.other.CreditScreen
 fun NavGraphBuilder.homeScreenGraph(
     innerPadding: PaddingValues,
     navController: NavController,
-    spatialEnabled: Boolean = false,
 ) {
-    appComposable<AdminDashboardDestination>(spatialEnabled) {
+    composable<AdminDashboardDestination> {
         AdminDashboardScreen(
             paddingValues = innerPadding,
             navController = navController,
         )
     }
-    appComposable<CreditDestination>(spatialEnabled) {
+    composable<CreditDestination> {
         CreditScreen(
             paddingValues = innerPadding,
             navController = navController,
         )
     }
-    appComposable<AnnouncementInboxDestination>(spatialEnabled) {
+    composable<AnnouncementInboxDestination> {
         com.streamify.announcements.ui.AnnouncementInboxScreen(
             navController = navController
         )
     }
-    appComposable<AppLogDestination>(spatialEnabled) {
+    composable<AppLogDestination> {
         AppLogScreen(
             paddingValues = innerPadding,
             navController = navController,
         )
     }
-    appComposable<MoodDestination>(spatialEnabled) { entry ->
+    composable<MoodDestination> { entry ->
         val params = entry.toRoute<MoodDestination>().params
         MoodScreen(
             navController = navController,
             params = params,
         )
     }
-    appComposable<ListenTogetherDestination>(spatialEnabled) {
+    composable<ListenTogetherDestination> {
         ListenTogetherScreen(
             navController = navController,
             innerPadding = innerPadding,
         )
     }
-    appComposable<ListenTogetherSettingsDestination>(spatialEnabled) {
+    composable<ListenTogetherSettingsDestination> {
         ListenTogetherSettingsScreen(
             navController = navController,
             innerPadding = innerPadding,
         )
     }
-    appComposable<NotificationDestination>(spatialEnabled) {
+    composable<NotificationDestination> {
         NotificationScreen(
             navController = navController,
         )
     }
-    appComposable<SettingsDestination>(spatialEnabled) {
+    composable<SettingsDestination> {
         SettingScreen(
             navController = navController,
             innerPadding = innerPadding,
