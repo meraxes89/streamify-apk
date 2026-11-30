@@ -1,6 +1,8 @@
 package com.maxrave.simpmusic.ui.component
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -477,24 +479,41 @@ internal inline fun <reified T> GridLibraryPlaylist(
                             }
                         }
                     }
-                    items(list) { item ->
+                    items(
+                        items = list,
+                        key = { item ->
+                            when (item) {
+                                is AlbumEntity -> "album_${item.browseId}"
+                                is PlaylistEntity -> "playlist_${item.id}"
+                                is LocalPlaylistEntity -> "local_${item.id}"
+                                else -> "${extractLibraryItemTitle(item)}_${item.hashCode()}"
+                            }
+                        },
+                    ) { item ->
                         if (item !is PlaylistType) {
                             return@items
                         }
+                        val itemAnimModifier = Modifier.animateItem(
+                            fadeInSpec = tween(durationMillis = 180, delayMillis = 40),
+                            fadeOutSpec = tween(durationMillis = 100),
+                            placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+                        )
                         if (isGridView) {
-                            HomeItemContentPlaylist(
-                                onClick = { onItemClick(item) },
-                                data = item,
-                                thumbSize = 132.dp,
-                                // The cell decides the width now, so the artwork follows it instead of
-                                // being pinned to thumbSize and cropped by a narrower cell.
-                                fillMaxWidth = true,
-                            )
+                            Box(modifier = itemAnimModifier) {
+                                HomeItemContentPlaylist(
+                                    onClick = { onItemClick(item) },
+                                    data = item,
+                                    thumbSize = 132.dp,
+                                    // The cell decides the width now, so the artwork follows it instead of
+                                    // being pinned to thumbSize and cropped by a narrower cell.
+                                    fillMaxWidth = true,
+                                )
+                            }
                         } else {
                             PlaylistFullWidthItems(
                                 data = item,
                                 onClickListener = { onItemClick(item) },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = itemAnimModifier.fillMaxWidth(),
                             )
                         }
                     }

@@ -32,48 +32,54 @@ fun StreamifyNavHost(
     reduceMotion: Boolean = false,
     builder: NavGraphBuilder.() -> Unit,
 ) {
-    NavHost(
-        navController = navController,
-        startDestination = startDestination,
-        modifier = modifier,
-        enterTransition = {
-            val spec = MotionResolver.resolve(
-                initial = policies.policyFor(initialState.destination),
-                target = policies.policyFor(targetState.destination),
-                pop = false,
-                reduceMotion = reduceMotion,
-            )
-            MotionResolver.enterTransition(spec)
-        },
-        exitTransition = {
-            val spec = MotionResolver.resolve(
-                initial = policies.policyFor(initialState.destination),
-                target = policies.policyFor(targetState.destination),
-                pop = false,
-                reduceMotion = reduceMotion,
-            )
-            MotionResolver.exitTransition(spec)
-        },
-        popEnterTransition = {
-            val spec = MotionResolver.resolve(
-                initial = policies.policyFor(initialState.destination),
-                target = policies.policyFor(targetState.destination),
-                pop = true,
-                reduceMotion = reduceMotion,
-            )
-            MotionResolver.enterTransition(spec)
-        },
-        popExitTransition = {
-            val spec = MotionResolver.resolve(
-                initial = policies.policyFor(initialState.destination),
-                target = policies.policyFor(targetState.destination),
-                pop = true,
-                reduceMotion = reduceMotion,
-            )
-            MotionResolver.exitTransition(spec)
-        },
-        builder = builder,
-    )
+    val entranceRegistry = remember { NavEntranceRegistry() }
+
+    CompositionLocalProvider(LocalNavEntranceRegistry provides entranceRegistry) {
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+            modifier = modifier,
+            enterTransition = {
+                val spec = MotionResolver.resolve(
+                    initial = policies.policyFor(initialState.destination),
+                    target = policies.policyFor(targetState.destination),
+                    pop = false,
+                    reduceMotion = reduceMotion,
+                )
+                entranceRegistry.record(targetState.id, spec)
+                MotionResolver.enterTransition(spec)
+            },
+            exitTransition = {
+                val spec = MotionResolver.resolve(
+                    initial = policies.policyFor(initialState.destination),
+                    target = policies.policyFor(targetState.destination),
+                    pop = false,
+                    reduceMotion = reduceMotion,
+                )
+                MotionResolver.exitTransition(spec)
+            },
+            popEnterTransition = {
+                val spec = MotionResolver.resolve(
+                    initial = policies.policyFor(initialState.destination),
+                    target = policies.policyFor(targetState.destination),
+                    pop = true,
+                    reduceMotion = reduceMotion,
+                )
+                entranceRegistry.record(targetState.id, spec)
+                MotionResolver.enterTransition(spec)
+            },
+            popExitTransition = {
+                val spec = MotionResolver.resolve(
+                    initial = policies.policyFor(initialState.destination),
+                    target = policies.policyFor(targetState.destination),
+                    pop = true,
+                    reduceMotion = reduceMotion,
+                )
+                MotionResolver.exitTransition(spec)
+            },
+            builder = builder,
+        )
+    }
 }
 
 /**
@@ -94,14 +100,26 @@ fun rememberChromePolicy(
 
 /**
  * Registers a typed destination inside [StreamifyNavHost] and provides
- * [LocalNavAnimatedVisibilityScope] to its content without setting per-destination
- * transition lambdas that would shadow [StreamifyNavHost]'s pair-based resolver.
+ * [LocalNavAnimatedVisibilityScope] and [LocalNavEntranceInfo] to its content without setting
+ * per-destination transition lambdas that would shadow [StreamifyNavHost]'s pair-based resolver.
  */
 inline fun <reified T : Any> NavGraphBuilder.streamifyComposable(
     noinline content: @Composable AnimatedVisibilityScope.(NavBackStackEntry) -> Unit,
 ) {
     composable<T> { entry ->
-        CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+        val registry = LocalNavEntranceRegistry.current
+        val entranceInfo = remember(entry.id, registry) {
+            registry?.infoFor(entry.id) ?: NavEntranceInfo(
+                entryId = entry.id,
+                isPop = false,
+                motionKind = MotionKind.None,
+                durationMillis = 0,
+            )
+        }
+        CompositionLocalProvider(
+            LocalNavAnimatedVisibilityScope provides this,
+            LocalNavEntranceInfo provides entranceInfo,
+        ) {
             content(entry)
         }
     }

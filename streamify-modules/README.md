@@ -30,7 +30,8 @@ through three mechanisms (decision record:
 | graphics | `:streamify-modules:streamify-graphics` | Sovereign GPU Engine: `Modifier.streamifyGlass` liquid-glass facade over `LiquidGlassCore.sksl` (SkSL/AGSL, Kyant optical parity — directional 45° rim, 1.5× vibrancy, adaptive "đục đen" scrim, fluid press interaction), 3-layer design tokens, TierGovernor 4-tier capability ladder, headless Skia parity golden tests (docs/gpu/) |
 | amazon-catalog | `:streamify-amazon-catalog` | Anonymous Amazon Music catalog metadata, search, browse, podcasts, stations, audio badges, credits, and tokenless YT ATV lyrics |
 | home-brain | `:streamify-home-brain` | Pure-KMP on-device personalization engine (`TasteCore` tripartite + co-play graph & circadian/acoustic profile; `HomeOrchestrator` 6-kernel feed composer with fatigue guards, vetoes, and viewport-locked reveal) |
-| navigation | `:streamify-navigation` | KMP spatial navigation, pair-based `MotionResolver`, reactive `ChromePolicy`, `StreamifyNavHost`, `StreamifySharedTransitionLayout`/`Modifier.sharedHero`, and `PlatformPredictiveBackHandler` |
+| navigation | `:streamify-navigation` | KMP spatial navigation, pair-based `MotionResolver`, reactive `ChromePolicy`, `StreamifyNavHost`, `StreamifySharedTransitionLayout`/`Modifier.sharedHero`, `LocalNavEntranceInfo`, and `PlatformPredictiveBackHandler` |
+| motion | `:streamify-motion` | KMP tactile & choreography primitives: `FelicityIndication` (sticky two-phase ripple), `Modifier.tactilePress`, `StaggeredEntranceHost`/`Modifier.staggeredEnter`, `AnimatedIconSwap`, and `MotionConfig` |
 
 ## lyrics-slyr (PR #253)
 
@@ -72,4 +73,4 @@ module (plain Ktor REST; Realtime is configured server-side).
 
 ---
 Verified against commit 8b858b1c. Staleness protocol: docs/adr/README.md.
-<!-- doc-verified-against: 26d38d2faa59d125fa203d09d4c9fec060ba6b3a -->
+<!-- doc-verified-against: 70a54357c3d4ab02ef8a995d889b150b8814e46b -->
