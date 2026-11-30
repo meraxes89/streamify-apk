@@ -226,7 +226,7 @@ private fun SoundCloudLyricsPage(
     val paletteColor = state.startColor.value
     val seedColor = if (paletteColor == Color.Black) seed else paletteColor
     val localDensity = LocalDensity.current
-    com.maxrave.simpmusic.expect.ui.PlatformBackHandler(onBack = onBack)
+    com.maxrave.simpmusic.expect.ui.PlatformBackHandler(enabled = true, onBack = onBack)
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AppleMusicArtworkBackdrop(state = state, actions = actions, seedColor = seedColor)
         AppleMusicLyricsView(
