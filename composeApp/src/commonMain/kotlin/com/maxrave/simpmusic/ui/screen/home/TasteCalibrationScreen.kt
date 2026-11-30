@@ -58,7 +58,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -244,7 +246,12 @@ private fun CalibrationScaffoldBody(
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     // Content bleeds full-height beneath translucent floating header & detached glass mix dock.
-    Box(modifier = modifier.fillMaxSize()) {
+    // Traversal indices restore top-to-bottom accessibility focus order without altering z-order.
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .semantics { isTraversalGroup = true },
+    ) {
         AnimatedContent(
             targetState = state.step,
             transitionSpec = {
@@ -258,7 +265,12 @@ private fun CalibrationScaffoldBody(
                 }
             },
             label = "calibration_step_transition",
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics {
+                    isTraversalGroup = true
+                    traversalIndex = 1f
+                },
         ) { step ->
             when (step) {
                 CalibrationStep.ARTISTS -> ArtistsStepBody(
@@ -284,6 +296,10 @@ private fun CalibrationScaffoldBody(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
+                .semantics {
+                    isTraversalGroup = true
+                    traversalIndex = 0f
+                }
                 .background(
                     Brush.verticalGradient(
                         0f to pageBackground.copy(alpha = 0.94f),
@@ -349,6 +365,10 @@ private fun CalibrationScaffoldBody(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .semantics {
+                    isTraversalGroup = true
+                    traversalIndex = 2f
+                }
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
