@@ -105,22 +105,20 @@ import simpmusic.composeapp.generated.resources.five_seconds
 fun FullscreenPlayer(
     navController: NavController,
     sharedViewModel: SharedViewModel = koinInject(),
-    hideNavBar: () -> Unit = {},
-    showNavBar: () -> Unit = {},
+    showNowPlayingSheet: () -> Unit = {},
 ) {
     var isFullScreen by remember { mutableStateOf(true) }
     val isInPipMode = rememberIsInPipMode()
 
     FullScreenRotationImmersive(
         onLaunch = {
-            hideNavBar()
             isFullScreen = true
             sharedViewModel.setFullScreen(true)
         },
         onDispose = {
             sharedViewModel.setFullScreen(false)
             isFullScreen = false
-            showNavBar()
+            showNowPlayingSheet()
         },
     )
 
