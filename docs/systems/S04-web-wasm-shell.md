@@ -25,6 +25,7 @@ tests: []
 - wasmJs browser target is configured in `composeApp/build.gradle.kts`; it is a **browser/demo target** where `:data` is substituted with `:room-wasm-stub` (`WebKoin.kt` + `DemoCatalogLoader.kt`).
 - `room-wasm-stub`'s `UUID.randomUUID()` generates RFC 4122 v4 UUIDs, `isOnUnmeteredNetwork()` fails safe to `false`, and `WasmFakeSyncOutboxRepository` persists pending/rejected outbox state in `localStorage`.
 - `server/src/platform/bundle-gate.mjs` (`verifyMerkle`) fails closed when `.bundle.json` or `rootHash` is missing and verifies `manifest.rootHash` against the content-addressed directory name.
+- Shared Compose navigation, motion, and reactive chrome use `:streamify-navigation` (S24, [ADR-012](../adr/ADR-012-streamify-navigation-module.md)), with `LocalFallbackBackHandler` bridging `WebBackHandlerRegistry`.
 
 ## Interfaces
 
@@ -42,4 +43,4 @@ tests: []
 
 - State explicitly which features are browser-only no-ops.
 
-<!-- doc-verified-against: b8f2ff5905ee1d766a31d42401050037233c0c19 -->
+<!-- doc-verified-against: 358012400edeb418f4cdcda0da281139abc10650 -->
