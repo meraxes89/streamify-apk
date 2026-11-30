@@ -15,6 +15,7 @@ import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.streamify.motion.AnimatedIconSwap
+import com.streamify.motion.TactileTier
 import com.streamify.motion.tactilePress
 
 @Composable
@@ -24,13 +25,14 @@ fun RippleIconButton(
     fillMaxSize: Boolean = false,
     tint: Color = Color.White,
     contentDescription: String? = null,
+    tier: TactileTier = TactileTier.Icon,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     IconButton(
         onClick = onClick,
         interactionSource = interactionSource,
-        modifier = modifier.tactilePress(interactionSource),
+        modifier = modifier.tactilePress(interactionSource, tier = tier),
     ) {
         Icon(
             imageVector,
@@ -46,13 +48,14 @@ fun PlayPauseButton(
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
     tint: Color = Color.White,
+    tier: TactileTier = TactileTier.Hero,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     IconButton(
         onClick = onClick,
         interactionSource = interactionSource,
-        modifier = modifier.tactilePress(interactionSource),
+        modifier = modifier.tactilePress(interactionSource, tier = tier),
     ) {
         AnimatedIconSwap(targetState = isPlaying, label = "playPauseSwap") { playing ->
             Icon(

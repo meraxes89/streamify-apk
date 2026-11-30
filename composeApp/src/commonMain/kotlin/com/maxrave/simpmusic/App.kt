@@ -111,10 +111,9 @@ import com.maxrave.simpmusic.ui.navigation.destination.player.FullscreenDestinat
 import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
 import com.maxrave.simpmusic.ui.navigation.AppScreenPolicies
 import com.maxrave.simpmusic.ui.navigation.graph.AppNavigationGraph
-import com.streamify.motion.FelicityIndication
-import com.streamify.motion.FelicityRippleConfig
 import com.streamify.motion.LocalMotionConfig
-import com.streamify.motion.MotionConfig
+import com.streamify.motion.rememberPlatformIndication
+import com.streamify.motion.rememberPlatformMotionConfig
 import com.streamify.navigation.LocalFallbackBackHandler
 import com.streamify.navigation.rememberChromePolicy
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
@@ -646,25 +645,19 @@ fun App(
         // The setting governs Desktop too, the same as Android: off, every glass surface draws flat.
         liquidGlassEnabled = isLiquidGlassEnabled == TRUE,
     ) {
-        val felicityIndication =
-            remember(
-                MaterialTheme.colorScheme.onSurfaceVariant,
-                MaterialTheme.colorScheme.primary,
-            ) {
-                FelicityIndication(
-                    FelicityRippleConfig(
-                        startColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        endColor = MaterialTheme.colorScheme.primary,
-                    ),
-                )
-            }
+        val platformMotionConfig = rememberPlatformMotionConfig()
+        val platformIndication =
+            rememberPlatformIndication(
+                startColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                endColor = MaterialTheme.colorScheme.primary,
+            )
         androidx.compose.runtime.CompositionLocalProvider(
             com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass provides appWindowSizeClass,
             LocalFallbackBackHandler provides { enabled, onBack ->
                 PlatformBackHandler(enabled = enabled, onBack = onBack)
             },
-            LocalMotionConfig provides MotionConfig(),
-            LocalIndication provides felicityIndication,
+            LocalMotionConfig provides platformMotionConfig,
+            LocalIndication provides platformIndication,
         ) {
         LaunchedEffect(platformContext) {
             StreamifyAuthManager.init(platformContext)

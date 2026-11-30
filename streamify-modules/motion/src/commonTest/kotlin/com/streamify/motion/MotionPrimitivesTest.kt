@@ -39,11 +39,11 @@ class MotionPrimitivesTest {
 
     @Test
     fun staggerDelayClampsNegativeAndHighIndices() {
-        assertEquals(0, computeStaggerDelayMs(index = -3, staggerMs = 35, maxStaggerIndex = 10))
-        assertEquals(0, computeStaggerDelayMs(index = 0, staggerMs = 35, maxStaggerIndex = 10))
-        assertEquals(140, computeStaggerDelayMs(index = 4, staggerMs = 35, maxStaggerIndex = 10))
-        assertEquals(350, computeStaggerDelayMs(index = 10, staggerMs = 35, maxStaggerIndex = 10))
-        assertEquals(350, computeStaggerDelayMs(index = 42, staggerMs = 35, maxStaggerIndex = 10))
+        assertEquals(0, computeStaggerDelayMs(index = -3, staggerMs = 24, maxStaggerIndex = 6))
+        assertEquals(0, computeStaggerDelayMs(index = 0, staggerMs = 24, maxStaggerIndex = 6))
+        assertEquals(96, computeStaggerDelayMs(index = 4, staggerMs = 24, maxStaggerIndex = 6))
+        assertEquals(144, computeStaggerDelayMs(index = 6, staggerMs = 24, maxStaggerIndex = 6))
+        assertEquals(144, computeStaggerDelayMs(index = 42, staggerMs = 24, maxStaggerIndex = 6))
     }
 
     @Test
@@ -56,7 +56,15 @@ class MotionPrimitivesTest {
     }
 
     @Test
-    fun felicityIndicationImplementsStructuralEquality() {
+    fun tactileTierScalesScaleInverselyWithSurfaceMass() {
+        assertTrue(TactileTier.Hero.pressScale < TactileTier.Icon.pressScale)
+        assertTrue(TactileTier.Icon.pressScale < TactileTier.Control.pressScale)
+        assertTrue(TactileTier.Control.pressScale < TactileTier.Surface.pressScale)
+        assertTrue(TactileTier.Surface.pressScale < 1f)
+    }
+
+    @Test
+    fun indicationsImplementStructuralEquality() {
         val a = FelicityIndication(FelicityRippleConfig(endColor = Color.Cyan, cornerRadius = 12.dp))
         val b = FelicityIndication(FelicityRippleConfig(endColor = Color.Cyan, cornerRadius = 12.dp))
         val c = FelicityIndication(FelicityRippleConfig(endColor = Color.Magenta, cornerRadius = 12.dp))
@@ -64,5 +72,13 @@ class MotionPrimitivesTest {
         assertEquals(a, b)
         assertEquals(a.hashCode(), b.hashCode())
         assertNotEquals(a, c)
+
+        val p1 = PointerIndication(hoverColor = Color.Gray, pressColor = Color.Cyan, cornerRadius = 8.dp)
+        val p2 = PointerIndication(hoverColor = Color.Gray, pressColor = Color.Cyan, cornerRadius = 8.dp)
+        val p3 = PointerIndication(hoverColor = Color.Gray, pressColor = Color.Red, cornerRadius = 8.dp)
+
+        assertEquals(p1, p2)
+        assertEquals(p1.hashCode(), p2.hashCode())
+        assertNotEquals(p1, p3)
     }
 }
