@@ -34,11 +34,6 @@ tests: [composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/desktop/WindowsMsiId
 
 - Spec: [MULTIPLATFORM_PLAN_27_10.MD](../architecture/MULTIPLATFORM_PLAN_27_10.MD)
 
-## Current truth additions (RFC-003, #355)
-
-- The shared Compose UI now derives navigation transitions per destination from the `ScreenPolicyRegistry` (`composeApp/.../ui/navigation/ScreenPolicy.kt`), and shell chrome (bottom bar / rail / mini player) reactively from `currentBackStackEntryAsState()` — the imperative `hideNavBar`/`showNavBar` callbacks are gone. All of it is behind the `enableSpatialNavigation` beta toggle (Settings → Appearance), off by default; the single `NavHost` tree is never swapped when the flag flips, so the back stack survives toggling.
-- Predictive back runs through `PlatformPredictiveBackHandler` (expect/actual in `composeApp`), with overlays settling linearly on release; hero morphing (`Modifier.sharedHero`) is gated for Tier 4 software rasterizers and reduced motion.
-
 ## Known limits / debt
 
 - Desktop device hotplug/sleep handling has known gaps in the Phase-1 audit (historical).
@@ -47,4 +42,4 @@ tests: [composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/desktop/WindowsMsiId
 
 - Add a single runbook for installer troubleshooting.
 
-<!-- doc-verified-against: e4acba39401282f7789799154d1fb2d8d0a796a7 -->
+<!-- doc-verified-against: b8f2ff5905ee1d766a31d42401050037233c0c19 -->
