@@ -342,7 +342,10 @@ class HomeBrainRefinementsTest {
         assertTrue(saturationDelta < 0.0, "stacked familiar bonuses must be saturated (delta $saturationDelta)")
         val stackedAfter = stackedRaw + saturationDelta
         assertTrue(stackedAfter < stackedRaw, "post-saturation stack ($stackedAfter) must be below the raw stack ($stackedRaw)")
-        assertTrue(stackedAfter <= 2.0, "post-saturation stack ($stackedAfter) must stay under the saturated ceiling")
+        assertTrue(
+            stackedAfter < HomeBrainConfig().ranking.familiarStackCap,
+            "post-saturation stack ($stackedAfter) must stay below familiarStackCap (${HomeBrainConfig().ranking.familiarStackCap})",
+        )
 
         // The fresh unplayed track from the same favorite artist gets its fair boost.
         assertTrue(freshCut.breakdown.components["freshArtistDiscovery"]!! > 0.0, "fresh-artist discovery boost must fire")

@@ -256,7 +256,7 @@ internal class ScoringKernel(
                 (components["playlistBoost"] ?: 0.0)
             var total = rawTotal
             if (stackCap > 0.0 && stackedRaw > stackCap) {
-                val saturated = stackCap * (stackedRaw / (stackedRaw + stackCap)) * 2.0
+                val saturated = stackCap * (stackedRaw / (stackedRaw + stackCap))
                 total = rawTotal - stackedRaw + saturated
                 components["familiarSaturation"] = saturated - stackedRaw
             }
