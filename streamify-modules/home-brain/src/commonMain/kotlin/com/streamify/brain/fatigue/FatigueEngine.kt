@@ -61,22 +61,20 @@ internal class FatigueEngine {
                     latestTrackPlayMs = rec.atEpochMs
                 }
             }
-            if (artistIds.isNotEmpty() && rec.artistIds.any { it in artistIds }) {
-                if (latestArtistPlayMs == null || rec.atEpochMs > latestArtistPlayMs) {
-                    latestArtistPlayMs = rec.atEpochMs
-                }
-            } else if (candidateKeys.isNotEmpty() && rec.artistIds.isNotEmpty() && latestArtistPlayMs == null) {
-                // Canonical bridge: lowercase play-record ids (and "nm:" pseudo-ids) intersect
-                // the scored track's canonical keys.
-                val recKeys = rec.artistIds.mapNotNull { id ->
+            val isDirectArtistMatch = artistIds.isNotEmpty() && rec.artistIds.any { it in artistIds }
+            val isAliasArtistMatch = !isDirectArtistMatch &&
+                candidateKeys.isNotEmpty() &&
+                rec.artistIds.any { id ->
                     val raw = id.value.trim()
-                    when {
+                    val key = when {
                         raw.isEmpty() -> null
                         raw.startsWith("nm:") -> raw
                         else -> raw.lowercase()
                     }
+                    key != null && key in candidateKeys
                 }
-                if (recKeys.isNotEmpty() && recKeys.any { it in candidateKeys }) {
+            if (isDirectArtistMatch || isAliasArtistMatch) {
+                if (latestArtistPlayMs == null || rec.atEpochMs > latestArtistPlayMs) {
                     latestArtistPlayMs = rec.atEpochMs
                 }
             }

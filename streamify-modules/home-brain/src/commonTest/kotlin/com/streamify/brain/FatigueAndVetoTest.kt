@@ -316,4 +316,47 @@ class FatigueAndVetoTest {
 
         assertEquals(listOf(TrackKey("t_other")), filtered.items.map { it.trackKey })
     }
+
+    @Test
+    fun artistCooldownUsesNewestMatchAcrossDirectIdAndCanonicalAlias() = runTest {
+        val resolver = com.streamify.brain.candidate.DefaultIdentityResolver()
+        val fatigue = com.streamify.brain.fatigue.FatigueEngine()
+        val policy = HomeBrainConfig().fatigue
+        val now = 10_000_000_000L
+        val twoHoursAgo = now - 2L * 60L * 60L * 1000L
+        val fiveMinutesAgo = now - 5L * 60L * 1000L
+
+        val exposures = listOf(
+            com.streamify.brain.spi.ExposureRecord(
+                trackKey = TrackKey("t_old_play"),
+                artistIds = listOf(ArtistId("UC_official_aurora")),
+                shelfId = "playback",
+                atEpochMs = twoHoursAgo,
+                kind = com.streamify.brain.spi.ExposureKind.PLAYED,
+            ),
+            com.streamify.brain.spi.ExposureRecord(
+                trackKey = TrackKey("t_recent_alias"),
+                artistIds = listOf(ArtistId("nm:aurora")),
+                shelfId = "playback",
+                atEpochMs = fiveMinutesAgo,
+                kind = com.streamify.brain.spi.ExposureKind.PLAYED,
+            ),
+        )
+
+        val factor = fatigue.fatigueMultiplier(
+            trackKey = TrackKey("t_candidate"),
+            artistIds = listOf(ArtistId("UC_official_aurora")),
+            exposures = exposures,
+            nowEpochMs = now,
+            policy = policy,
+            artistKeysResolver = {
+                resolver.canonicalArtistKeys(listOf(ArtistId("UC_official_aurora")), listOf("Aurora"))
+            },
+        )
+
+        assertTrue(
+            factor < 1.0,
+            "Recent alias play 5m ago must trigger artist cooldown even when an older direct-ID play exists, was $factor",
+        )
+    }
 }
