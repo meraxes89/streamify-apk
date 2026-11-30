@@ -104,6 +104,7 @@ if (streamifyDir.exists()) {
         ":streamify-supabase",
         ":streamify-jam",
         ":streamify-ffmpeg-compat-shim",
+        ":streamify-modules:streamify-graphics",
         ":streamify-amazon-catalog",
         ":streamify-home-brain",
         ":streamify-navigation",
@@ -115,6 +116,9 @@ if (streamifyDir.exists()) {
     project(":streamify-supabase").projectDir = File(streamifyDir, "supabase")
     project(":streamify-jam").projectDir = File(streamifyDir, "jam")
     project(":streamify-ffmpeg-compat-shim").projectDir = File(streamifyDir, "ffmpeg-compat-shim")
+    // Sovereign GPU Engine (docs/gpu/): nested Gradle path so the CI task
+    // selectors in docs/gpu/CI_TESTING_SPEC.md resolve as documented.
+    project(":streamify-modules:streamify-graphics").projectDir = File(streamifyDir, "streamify-graphics")
     project(":streamify-amazon-catalog").projectDir = File(streamifyDir, "amazon-catalog")
     project(":streamify-home-brain").projectDir = File(streamifyDir, "home-brain")
     project(":streamify-navigation").projectDir = File(streamifyDir, "navigation")

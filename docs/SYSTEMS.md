@@ -54,16 +54,17 @@ Read order:
 | S21 | Server | backend | active | Fastify modular monolith: 6 vertical slices | `server/src/` | [12](architecture/engines/12_server_security.md) | [ADR-008](adr/ADR-008-server-contract-v4-and-sync-dataplane-hardening.md) |
 | S22 | Supabase | backend | active | Schema, RLS, RPCs, realtime, migrations | `supabase/` | [BACKEND RFC](rfc/RFC-002-backend-cloud-graph.md) | [ADR-003](adr/ADR-003-hybrid-sqlite-supabase-sync.md), [ADR-006](adr/ADR-006-unified-hybrid-sync-v2.md) |
 | S23 | CI, release & docs | engineering | active | 11 workflows, release gates, doc integrity scripts | `.github/workflows/`, `scripts/`, `docs/` | — | — |
+| S24 | Sovereign GPU engine | client | active | Skia/Metal runtime shaders, DRS, thermal/refresh governor | `streamify-modules/streamify-graphics/`, `docs/gpu/` | [ARCHITECTURE](gpu/ARCHITECTURE.md) | [ADR-012](adr/ADR-012-sovereign-gpu-engine.md), [ADR-013](adr/ADR-013-sovereign-gpu-beta-toggle.md) |
 | S24 | Navigation module | client | active | KMP spatial motion, pair-based `MotionResolver`, reactive chrome policy, `StreamifyNavHost`, hero scopes, `PlatformPredictiveBackHandler` | `streamify-modules/navigation/` | [RFC-006](rfc/RFC-006-kmp-navigation-module.md) | [ADR-012](adr/ADR-012-streamify-navigation-module.md) |
 
 ## Adding or retiring a subsystem
 
 1. Append a row to `IDEA_LOG.md` first; do not create a page for a spark.
-2. When the idea survives, allocate the next ID (`S24`), add the index row and
+2. When the idea survives, allocate the next ID (`S25`), add the index row and
    a stub page **before** the code lands.
 3. If the change is expensive to reverse, write an RFC; once accepted, write a
    new ADR that links back to it.
 4. On removal, set `status: removed`, record the removal commit and successor,
    and keep the page. Never delete the page or renumber the ID.
 
-<!-- doc-verified-against: 55a142a0f36167ac288884d5a6131ab658ec0e52 -->
+<!-- doc-verified-against: 26d38d2faa59d125fa203d09d4c9fec060ba6b3a -->

@@ -43,4 +43,4 @@ tests: [composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/desktop/WindowsMsiId
 
 - Add a single runbook for installer troubleshooting.
 
-<!-- doc-verified-against: 358012400edeb418f4cdcda0da281139abc10650 -->
+<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.expect.ui.sovereignBlur
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.theme.typo
 import kotlin.math.abs
@@ -226,7 +227,7 @@ fun Modifier.appleMusicLyricFocus(
                     } else {
                         BlurredEdgeTreatment.Unbounded
                     }
-                Modifier.blur(blurRadius, edge)
+                Modifier.sovereignBlur(blurRadius, edge)
             } else {
                 Modifier
             },

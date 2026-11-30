@@ -78,9 +78,11 @@ import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.DeviceVolumeController
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
 import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
+import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberDeviceVolumeController
+import com.maxrave.simpmusic.expect.ui.sovereignBlur
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.extension.LeftToRight
 import com.maxrave.simpmusic.extension.smoothScrimBrush
@@ -111,8 +113,12 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.displayName
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicMesh
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicTypography
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
+import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.graphics.api.EffectUniformSlot
+import com.streamify.graphics.api.streamifyEffect
+import com.streamify.graphics.effect.AmbientGlowEffect
 import com.maxrave.simpmusic.viewModel.NowPlayingScreenData
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.UIEvent
@@ -853,13 +859,34 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
                 val fallback = backdropUrl?.replace("maxresdefault", "hqdefault")
                 if (fallback != null && fallback != backdropUrl) backdropUrl = fallback
             },
-            modifier = Modifier.fillMaxSize().blur(BACKDROP_BLUR_RADIUS, BlurredEdgeTreatment.Unbounded),
+            modifier = Modifier.fillMaxSize().sovereignBlur(BACKDROP_BLUR_RADIUS, BlurredEdgeTreatment.Unbounded),
         )
     }
     // The tint still rides on top, but as a translucent wash rather than the whole background:
     // it keeps the vertical darkening that makes the controls readable at the bottom, while the
     // frosted artwork shows through it.
-    Box(modifier = Modifier.fillMaxSize().alpha(BACKDROP_TINT_ALPHA).background(backdropBrush))
+    // Tier 3/4 falls back to the multi-stop vertical backdropBrush rather than a flat single color.
+    if (LocalSovereignGraphicsBeta.current && isSovereignBlurAllowed()) {
+        val topColor = remember(seedColor) { appleMusicGradientColorAt(seedColor, 0f) }
+        val bottomColor = remember(seedColor) { appleMusicGradientColorAt(seedColor, 1f) }
+        val fallbackColor = remember(seedColor) { appleMusicGradientColorAt(seedColor, 0.48f).copy(alpha = BACKDROP_TINT_ALPHA) }
+        val uniforms = remember(topColor, bottomColor) {
+            listOf(
+                EffectUniformSlot.Color4("topColor") { topColor },
+                EffectUniformSlot.Color4("bottomColor") { bottomColor },
+                EffectUniformSlot.Float1("alphaScale") { BACKDROP_TINT_ALPHA },
+            )
+        }
+        Box(
+            modifier = Modifier.fillMaxSize().streamifyEffect(
+                effectId = AmbientGlowEffect.ID,
+                fallbackColor = fallbackColor,
+                uniforms = uniforms,
+            ),
+        )
+    } else {
+        Box(modifier = Modifier.fillMaxSize().alpha(BACKDROP_TINT_ALPHA).background(backdropBrush))
+    }
 }
 
 @Composable
@@ -1409,7 +1436,7 @@ private fun TopBandBlur(
             modifier
                 .fillMaxSize()
                 .appleMusicFadeBetween(transparentAt = fadeTo, opaqueAt = solidTo)
-                .blur(TOP_BAND_BLUR),
+                .sovereignBlur(TOP_BAND_BLUR),
     )
 }
 

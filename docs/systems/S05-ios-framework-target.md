@@ -43,4 +43,4 @@ tests: []
 
 - Document the real iOS capability surface once an app shell exists.
 
-<!-- doc-verified-against: 358012400edeb418f4cdcda0da281139abc10650 -->
+<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->

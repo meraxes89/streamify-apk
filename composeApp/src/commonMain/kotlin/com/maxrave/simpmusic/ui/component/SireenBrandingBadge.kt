@@ -88,7 +88,7 @@ fun SireenBrandingBadge(
 
     // Micro-spectrum animated equalizer bars (gentle, non-distracting)
     val infiniteTransition = rememberInfiniteTransition(label = "microSpectrum")
-    val bar1Phase by infiniteTransition.animateFloat(
+    val bar1State = infiniteTransition.animateFloat(
         initialValue = 0.35f,
         targetValue = 0.85f,
         animationSpec = infiniteRepeatable(
@@ -97,7 +97,7 @@ fun SireenBrandingBadge(
         ),
         label = "bar1",
     )
-    val bar2Phase by infiniteTransition.animateFloat(
+    val bar2State = infiniteTransition.animateFloat(
         initialValue = 0.80f,
         targetValue = 0.35f,
         animationSpec = infiniteRepeatable(
@@ -106,7 +106,7 @@ fun SireenBrandingBadge(
         ),
         label = "bar2",
     )
-    val bar3Phase by infiniteTransition.animateFloat(
+    val bar3State = infiniteTransition.animateFloat(
         initialValue = 0.40f,
         targetValue = 0.95f,
         animationSpec = infiniteRepeatable(
@@ -154,8 +154,11 @@ fun SireenBrandingBadge(
             ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 1. Micro-Spectrum Acoustic Beacon
+            // 1. Micro-Spectrum Acoustic Beacon (3 translucent rounded bars over the glass pill)
             Canvas(modifier = Modifier.size(width = 8.dp, height = 8.5.dp)) {
+                val bar1Phase = bar1State.value
+                val bar2Phase = bar2State.value
+                val bar3Phase = bar3State.value
                 val barW = 1.5.dp.toPx()
                 val gap = 1.3.dp.toPx()
                 val maxH = size.height

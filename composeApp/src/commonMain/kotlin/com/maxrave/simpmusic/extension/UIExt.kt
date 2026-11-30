@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
+import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -717,19 +718,34 @@ fun rememberPaletteColor(
 fun barBlurStyle(
     tint: Color,
     tintAlpha: Float,
+    allowBlur: Boolean = true,
 ): HazeBlurStyle =
     HazeBlurStyle {
-        blurRadius(24.dp)
+        blurRadius(if (allowBlur) 24.dp else 0.dp)
         backgroundColor(tint)
-        colorEffects(listOf(HazeColorEffect.tint(tint.copy(alpha = tintAlpha))))
+        colorEffects(listOf(HazeColorEffect.tint(tint.copy(alpha = if (allowBlur) tintAlpha else 1f))))
         fallbackColorEffect(HazeColorEffect.tint(tint.copy(alpha = 1f)))
     }
+
+/**
+ * Beta-gated [barBlurStyle]: preserves full Haze blur parity when `LocalSovereignGraphicsBeta`
+ * is `false` or on Tier 1/2, and falls back to opaque tinting when demoted to Tier 3/4.
+ */
+@Composable
+fun sovereignBarBlurStyle(
+    tint: Color,
+    tintAlpha: Float,
+): HazeBlurStyle = barBlurStyle(tint = tint, tintAlpha = tintAlpha, allowBlur = isSovereignBlurAllowed())
 
 /** [HazeMaterials.ultraThin] for the plain top bars, with the same opaque fallback as [barBlurStyle]. */
 @Composable
 fun ultraThinBarStyle(): HazeBlurStyle {
     val surface = MaterialTheme.colorScheme.surface
-    return HazeMaterials.ultraThin(surface).then { fallbackColorEffect(HazeColorEffect.tint(surface)) }
+    return if (isSovereignBlurAllowed()) {
+        HazeMaterials.ultraThin(surface).then { fallbackColorEffect(HazeColorEffect.tint(surface)) }
+    } else {
+        barBlurStyle(surface, tintAlpha = 1f, allowBlur = false)
+    }
 }
 
 /**

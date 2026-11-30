@@ -84,7 +84,7 @@ import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
-import com.maxrave.simpmusic.extension.barBlurStyle
+import com.maxrave.simpmusic.extension.sovereignBarBlurStyle
 import com.maxrave.simpmusic.extension.mouseDragScroll
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.FormatListBulleted
@@ -323,7 +323,7 @@ fun DesktopSidebar(
                     Modifier
                         .matchParentSize()
                         .graphicsLayer { alpha = blurAlpha }
-                        .hazeBlur(HazeInput.Sources(hazeState), barBlurStyle(containerColor, 0.3f)),
+                        .hazeBlur(HazeInput.Sources(hazeState), sovereignBarBlurStyle(containerColor, 0.3f)),
                 )
             }
             Column(
