@@ -464,4 +464,58 @@ class TasteCalibrationViewModelTest {
             ),
         )
     }
+
+    @Test
+    fun submitCalibrationWaitsForPendingRelatedArtistJobsAndSavesLatestAnchors() = runBlocking {
+        val relatedGate = CompletableDeferred<Unit>()
+        val brain = FakeHomeBrain(
+            config = HomeBrainConfig(minCalibrationArtists = 1, minCalibrationGenres = 1),
+        )
+        val catalog = object : FakeCatalogPort() {
+            override suspend fun fetchRelatedArtists(
+                artistId: ArtistId,
+                artistName: String,
+                limit: Int,
+            ): ProviderOutcome<List<ArtistNode>> {
+                relatedGate.await()
+                return ProviderOutcome.Ok(
+                    listOf(
+                        ArtistNode(
+                            artistId = ArtistId("related_1"),
+                            name = "Related One",
+                        ),
+                    ),
+                )
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = TasteCalibrationViewModel(
+                homeBrain = brain,
+                catalogPort = catalog,
+                libraryPort = FakeLibraryPort(),
+                configSource = null,
+                workScope = scope,
+                completionSaver = {},
+            )
+
+            val artist = CalibrationStarterCatalog.artists.first()
+            vm.onIntent(TasteCalibrationIntent.ToggleArtist(artist))
+            vm.onIntent(TasteCalibrationIntent.NextStep)
+            vm.onIntent(TasteCalibrationIntent.ToggleGenre(GenreId("pop")))
+            vm.onIntent(TasteCalibrationIntent.Submit)
+
+            // Unblock related-artist fetch after Submit was already invoked.
+            relatedGate.complete(Unit)
+
+            val saved = brain.savedCalibrations.single()
+            val savedAnchor = saved.first.single()
+            assertTrue(
+                ArtistId("related_1") in savedAnchor.relatedArtistIds,
+                "Saved anchor must include relatedArtistIds fetched before submit finished",
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
 }

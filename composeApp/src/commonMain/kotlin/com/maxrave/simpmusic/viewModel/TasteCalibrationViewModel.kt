@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -841,8 +842,9 @@ class TasteCalibrationViewModel internal constructor(
             )
         }
 
+        relatedArtistJobs.remove(artist.artistId)?.cancel()
         if (wasSelected) {
-            scope.launch {
+            val job = scope.launch {
                 val outcome = runCatching {
                     catalogPort.fetchRelatedArtists(artist.artistId, artist.name, limit = 6)
                 }.onFailure { if (it is CancellationException) throw it }.getOrNull()
@@ -882,8 +884,16 @@ class TasteCalibrationViewModel internal constructor(
                     }
                 }
             }
+            relatedArtistJobs[artist.artistId] = job
+            job.invokeOnCompletion {
+                if (relatedArtistJobs[artist.artistId] === job) {
+                    relatedArtistJobs.remove(artist.artistId)
+                }
+            }
         }
     }
+
+    private val relatedArtistJobs = HashMap<ArtistId, Job>()
 
     private fun submitCalibration() {
         val current = _uiState.value
@@ -892,7 +902,14 @@ class TasteCalibrationViewModel internal constructor(
         scope.launch {
             _uiState.update { it.copy(isSaving = true, errorMessage = null, hasGenericSaveError = false) }
             try {
-                val anchors = current.selectedArtists.map { a ->
+                val pendingRelated = relatedArtistJobs.values.toList()
+                if (pendingRelated.isNotEmpty()) {
+                    kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+                        pendingRelated.joinAll()
+                    }
+                }
+                val latest = _uiState.value
+                val anchors = latest.selectedArtists.map { a ->
                     AnchorArtist(
                         artistId = a.artistId,
                         name = a.name,
@@ -901,7 +918,7 @@ class TasteCalibrationViewModel internal constructor(
                         genres = a.genres,
                     )
                 }
-                homeBrain.saveCalibration(anchors, current.selectedGenres)
+                homeBrain.saveCalibration(anchors, latest.selectedGenres)
                 if (completionSaver != null) {
                     completionSaver.invoke(true)
                 } else {
