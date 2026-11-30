@@ -15,6 +15,7 @@ import com.streamify.brain.spi.PersistedTasteState
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.StoredTasteModel
 import com.streamify.brain.spi.TasteStorePort
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -150,7 +151,9 @@ class DefaultTasteCore(
     private suspend fun ensureLoadedLocked() {
         if (loadedFromStore || state.cursor > 0L) return
         loadedFromStore = true
-        val stored = tasteStore.read()
+        val stored = runCatching { tasteStore.read() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
         if (stored != null && stored.version == TasteReducer.TASTE_MODEL_VERSION) {
             state = stored.state
         }
@@ -177,13 +180,15 @@ class DefaultTasteCore(
     private suspend fun persistAndEmitLocked(config: HomeBrainConfig) {
         val ctx = currentCoroutineContext()
         ctx.ensureActive()
-        tasteStore.write(
-            StoredTasteModel(
-                version = TasteReducer.TASTE_MODEL_VERSION,
-                cursor = state.cursor,
-                state = state,
-            ),
-        )
+        runCatching {
+            tasteStore.write(
+                StoredTasteModel(
+                    version = TasteReducer.TASTE_MODEL_VERSION,
+                    cursor = state.cursor,
+                    state = state,
+                ),
+            )
+        }.onFailure { if (it is CancellationException) throw it }
         _snapshot.value = TasteReducer.projectSnapshot(
             state = state,
             nowEpochMs = clock.nowEpochMs(),

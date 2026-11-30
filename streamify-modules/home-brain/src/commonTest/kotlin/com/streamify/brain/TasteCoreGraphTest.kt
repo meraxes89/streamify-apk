@@ -319,4 +319,41 @@ class TasteCoreGraphTest {
         assertTrue(persisted.state.trackArtists.size <= 100)
         assertTrue(persisted.state.recentTrackPlayTimes.size <= 100)
     }
+
+    @Test
+    fun unreadableTasteStoreFallsBackToFoldingFromSignalLog() = runTest {
+        val clock = TestClock(hourOfDay = 12)
+        val signalLog = FakeSignalLogPort()
+        signalLog.append(
+            Signal.Played(
+                id = "p_fallback",
+                atEpochMs = clock.nowEpochMs(),
+                localHourOfDay = 12,
+                trackKey = TrackKey("tk_fallback"),
+                artistIds = listOf(ArtistId("a_fallback")),
+                genres = listOf(GenreId("indie")),
+                playedMs = 180_000L,
+                durationMs = 180_000L,
+            ),
+        )
+        val failingStore = object : com.streamify.brain.spi.TasteStorePort {
+            override suspend fun read(): com.streamify.brain.spi.StoredTasteModel? {
+                throw IllegalStateException("EIO reading snapshot.json")
+            }
+
+            override suspend fun write(model: com.streamify.brain.spi.StoredTasteModel) {
+                throw IllegalStateException("EIO writing snapshot.json")
+            }
+
+            override suspend fun clear() {}
+        }
+
+        val core = DefaultTasteCore(signalLog, failingStore, clock) { HomeBrainConfig() }
+        core.syncFromLog()
+
+        val snap = core.snapshot.value
+        assertEquals(1L, snap.cursor)
+        assertTrue((snap.artistScores[ArtistId("a_fallback")] ?: 0.0) > 0.0)
+        assertTrue((snap.trackScores[TrackKey("tk_fallback")] ?: 0.0) > 0.0)
+    }
 }

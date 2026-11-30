@@ -216,7 +216,8 @@ class DefaultHomeBrain(
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrDefault(false)
 
-            defaultTasteCore.syncFromLog()
+            runCatching { defaultTasteCore.syncFromLog() }
+                .onFailure { if (it is CancellationException) throw it }
             var taste = defaultTasteCore.snapshot.value
             inFlightVetoedTracks.update { it - taste.vetoedTracks }
             inFlightVetoedArtists.update { it - taste.vetoedArtists }
