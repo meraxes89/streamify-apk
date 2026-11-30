@@ -3510,7 +3510,7 @@ fun SettingScreen(
             title = {
                 Text(
                     text = "Hidden Tracks & Artists",
-                    style = typo().titleSmall,
+                    style = typo().titleMedium,
                 )
             },
             text = {
@@ -3529,7 +3529,7 @@ fun SettingScreen(
                             item {
                                 Text(
                                     text = "Artists",
-                                    style = typo().labelMedium,
+                                    style = typo().titleSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                             }
@@ -3549,7 +3549,7 @@ fun SettingScreen(
                             item {
                                 Text(
                                     text = "Songs",
-                                    style = typo().labelMedium,
+                                    style = typo().titleSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                             }
