@@ -66,7 +66,7 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :composeApp:jvmTest \
+          ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Package installers
@@ -145,7 +145,7 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :composeApp:jvmTest \
+          ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Install WiX Toolset 3.14
@@ -236,7 +236,7 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :composeApp:jvmTest \
+          ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Package installers

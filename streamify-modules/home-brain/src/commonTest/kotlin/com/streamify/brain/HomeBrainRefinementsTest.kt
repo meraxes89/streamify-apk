@@ -545,7 +545,7 @@ class HomeBrainRefinementsTest {
         val playedMismatch = testCandidate("ac_mismatch", artistId = "a_3", origin = OriginTag.FAVORITES)
 
         harness.library.favoritesList = listOf(playedMatch, playedMismatch)
-        harness.library.audioFeaturesMap = mapOf(
+        harness.library.featuresMap = mapOf(
             TrackKey("ac_match") to com.streamify.brain.api.AudioFeatures(
                 trackKey = TrackKey("ac_match"),
                 bpm = 120,
@@ -557,7 +557,7 @@ class HomeBrainRefinementsTest {
                 loudnessDb = -18.0f,
             ),
         )
-        harness.catalog.newReleaseCandidates = listOf(unplayedUntagged)
+        harness.catalog.newReleasesProvider = { _, _, _ -> ProviderOutcome.Ok(listOf(unplayedUntagged)) }
 
         // Train circadian acoustic preference around 120 BPM / -6 dB via two full plays.
         repeat(2) { idx ->
