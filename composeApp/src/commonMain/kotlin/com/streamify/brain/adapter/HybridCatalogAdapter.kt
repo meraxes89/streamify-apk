@@ -289,8 +289,8 @@ class HybridCatalogAdapter(
         limit: Int,
     ): ProviderOutcome<List<CandidateItem>> {
         val resolver = DefaultIdentityResolver()
-        val newReleaseStr = runCatching { getString(Res.string.new_release) }.getOrDefault("New releases")
-        val musicVideoStr = runCatching { getString(Res.string.music_video) }.getOrDefault("Music videos")
+        val newReleaseStr = safeString(Res.string.new_release, "New releases")
+        val musicVideoStr = safeString(Res.string.music_video, "Music videos")
         val res = awaitResource("newReleases", homeRepository.getNewRelease(newReleaseStr, musicVideoStr))
         return when (res) {
             is ProviderOutcome.Ok -> {
@@ -590,11 +590,16 @@ class HybridCatalogAdapter(
         }
     }
 
+    private suspend fun safeString(res: org.jetbrains.compose.resources.StringResource, fallback: String): String =
+        runCatching { getString(res) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(fallback)
+
     private suspend fun resolveViewString(): String =
-        runCatching { getString(Res.string.view_count) }.getOrDefault("views")
+        safeString(Res.string.view_count, "views")
 
     private suspend fun resolveSongString(): String =
-        runCatching { getString(Res.string.song) }.getOrDefault("Song")
+        safeString(Res.string.song, "Song")
 
     private companion object {
         private const val ARTIST_CACHE_TTL_MS = 30_000L
