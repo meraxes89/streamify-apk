@@ -83,22 +83,15 @@ fun LastfmLoginScreen(
     innerPadding: PaddingValues,
     navController: NavController,
     viewModel: LogInViewModel = koinViewModel(),
-    hideBottomNavigation: () -> Unit,
-    showBottomNavigation: () -> Unit,
 ) {
     val state by viewModel.lastfmState.collectAsStateWithLifecycle()
     val loggedIn by viewModel.lastfmLoggedIn.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     var callbackInput by rememberSaveable { mutableStateOf("") }
 
-    LaunchedEffect(Unit) {
-        hideBottomNavigation()
-    }
-
     DisposableEffect(Unit) {
         onDispose {
             viewModel.resetLastfmState()
-            showBottomNavigation()
         }
     }
 

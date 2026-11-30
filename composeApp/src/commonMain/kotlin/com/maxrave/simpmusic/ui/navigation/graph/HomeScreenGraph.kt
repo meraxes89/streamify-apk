@@ -3,9 +3,9 @@ package com.maxrave.simpmusic.ui.navigation.graph
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.maxrave.simpmusic.ui.navigation.destination.home.AdminDashboardDestination
+import com.streamify.navigation.streamifyComposable
 import com.maxrave.simpmusic.ui.navigation.destination.home.AppLogDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.CreditDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherDestination
@@ -27,54 +27,54 @@ fun NavGraphBuilder.homeScreenGraph(
     innerPadding: PaddingValues,
     navController: NavController,
 ) {
-    composable<AdminDashboardDestination> {
+    streamifyComposable<AdminDashboardDestination> {
         AdminDashboardScreen(
             paddingValues = innerPadding,
             navController = navController,
         )
     }
-    composable<CreditDestination> {
+    streamifyComposable<CreditDestination> {
         CreditScreen(
             paddingValues = innerPadding,
             navController = navController,
         )
     }
-    composable<AnnouncementInboxDestination> {
+    streamifyComposable<AnnouncementInboxDestination> {
         com.streamify.announcements.ui.AnnouncementInboxScreen(
             navController = navController
         )
     }
-    composable<AppLogDestination> {
+    streamifyComposable<AppLogDestination> {
         AppLogScreen(
             paddingValues = innerPadding,
             navController = navController,
         )
     }
-    composable<MoodDestination> { entry ->
+    streamifyComposable<MoodDestination> { entry ->
         val params = entry.toRoute<MoodDestination>().params
         MoodScreen(
             navController = navController,
             params = params,
         )
     }
-    composable<ListenTogetherDestination> {
+    streamifyComposable<ListenTogetherDestination> {
         ListenTogetherScreen(
             navController = navController,
             innerPadding = innerPadding,
         )
     }
-    composable<ListenTogetherSettingsDestination> {
+    streamifyComposable<ListenTogetherSettingsDestination> {
         ListenTogetherSettingsScreen(
             navController = navController,
             innerPadding = innerPadding,
         )
     }
-    composable<NotificationDestination> {
+    streamifyComposable<NotificationDestination> {
         NotificationScreen(
             navController = navController,
         )
     }
-    composable<SettingsDestination> {
+    streamifyComposable<SettingsDestination> {
         SettingScreen(
             navController = navController,
             innerPadding = innerPadding,
