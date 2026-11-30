@@ -639,4 +639,42 @@ class SegmentedBrainStoreTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun keyValueWriterPropagatesWriteFailuresLogsWarningAndKeepsInMemoryFallback() = runBlocking {
+        val backing = HashMap<String, String>()
+        val warnings = ArrayList<String>()
+        var failWrites = true
+        val storage = object : com.streamify.brain.adapter.BrainKeyValueStorage {
+            override fun getItem(key: String): String? = backing[key]
+            override fun setItem(key: String, value: String) {
+                if (failWrites) throw IllegalStateException("QuotaExceededError")
+                backing[key] = value
+            }
+            override fun removeItem(key: String) {
+                backing.remove(key)
+            }
+        }
+        val writer = com.streamify.brain.adapter.KeyValueBrainSegmentWriter(
+            storage = storage,
+            onPersistFailure = { msg, _ -> warnings.add(msg) },
+        )
+
+        val snapError = runCatching { writer.writeSnapshot("taste", """{"v":1}""") }.exceptionOrNull()
+        assertNotNull(snapError)
+        assertTrue(writer.isStorageDegraded)
+        assertEquals(1, warnings.size)
+        // In-memory fallback still serves the session read.
+        assertEquals("""{"v":1}""", writer.readSnapshot("taste"))
+
+        val appendError = runCatching { writer.appendLine("signals", """{"id":1}""") }.exceptionOrNull()
+        assertNotNull(appendError)
+        assertEquals(listOf("""{"id":1}"""), writer.readLines("signals"))
+
+        // Once storage recovers, writes succeed and clear the degraded flag.
+        failWrites = false
+        writer.writeSnapshot("taste", """{"v":2}""")
+        assertFalse(writer.isStorageDegraded)
+        assertEquals("""{"v":2}""", backing["hb_taste_snap"])
+    }
 }

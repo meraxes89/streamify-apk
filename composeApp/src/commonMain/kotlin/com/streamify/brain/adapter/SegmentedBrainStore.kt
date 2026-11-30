@@ -490,3 +490,94 @@ class SegmentedCandidateCacheAdapter(
         }
     }
 }
+
+/**
+ * Key-value storage abstraction used by targets without a POSIX filesystem (e.g. `wasmJs`
+ * `localStorage`).
+ */
+interface BrainKeyValueStorage {
+    fun getItem(key: String): String?
+    fun setItem(key: String, value: String)
+    fun removeItem(key: String)
+}
+
+/**
+ * [BrainSegmentWriter] backed by a [BrainKeyValueStorage] with an in-memory fallback cache.
+ * Write failures are recorded in the in-memory fallback so the current session stays consistent,
+ * surfaced via [onPersistFailure], and rethrown so callers do not silently assume durability.
+ */
+open class KeyValueBrainSegmentWriter(
+    private val storage: BrainKeyValueStorage,
+    private val onPersistFailure: (String, Throwable) -> Unit = { _, _ -> },
+) : BrainSegmentWriter {
+    private val mutex = Mutex()
+    private val fallbackCache = HashMap<String, String>()
+
+    var isStorageDegraded: Boolean = false
+        private set
+
+    private fun logKey(segment: String) = "hb_${segment}_log"
+    private fun snapKey(segment: String) = "hb_${segment}_snap"
+
+    private fun readStorage(key: String): String? {
+        val persisted = try {
+            storage.getItem(key)
+        } catch (t: Throwable) {
+            isStorageDegraded = true
+            onPersistFailure("Failed reading HomeBrain key '$key'; using in-memory fallback", t)
+            null
+        }
+        return persisted ?: fallbackCache[key]
+    }
+
+    private fun writeStorage(key: String, value: String) {
+        fallbackCache[key] = value
+        try {
+            storage.setItem(key, value)
+            isStorageDegraded = false
+        } catch (t: Throwable) {
+            isStorageDegraded = true
+            onPersistFailure("Failed persisting HomeBrain key '$key'; keeping in-memory fallback only", t)
+            throw t
+        }
+    }
+
+    private fun removeStorage(key: String) {
+        fallbackCache.remove(key)
+        try {
+            storage.removeItem(key)
+        } catch (t: Throwable) {
+            isStorageDegraded = true
+            onPersistFailure("Failed removing HomeBrain key '$key'", t)
+            throw t
+        }
+    }
+
+    override suspend fun appendLine(segment: String, line: String): Long = mutex.withLock {
+        val existing = readStorage(logKey(segment)).orEmpty()
+        val updated = existing + line + "\n"
+        writeStorage(logKey(segment), updated)
+        updated.count { it == '\n' }.toLong()
+    }
+
+    override suspend fun writeSnapshot(segment: String, json: String) = mutex.withLock {
+        writeStorage(snapKey(segment), json)
+    }
+
+    override suspend fun readSnapshot(segment: String): String? = mutex.withLock {
+        readStorage(snapKey(segment))
+    }
+
+    override suspend fun readLines(segment: String): List<String> = mutex.withLock {
+        readStorage(logKey(segment)).orEmpty().split('\n').filter { it.isNotBlank() }
+    }
+
+    override suspend fun clearSegment(segment: String) = mutex.withLock {
+        removeStorage(logKey(segment))
+        removeStorage(snapKey(segment))
+    }
+
+    override suspend fun truncateLog(segment: String) = mutex.withLock {
+        removeStorage(logKey(segment))
+    }
+}
