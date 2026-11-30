@@ -23,13 +23,11 @@ enum class MotionKind {
 }
 
 /**
- * Declarative shell chrome visibility and surface hints for a destination.
+ * Declarative shell chrome visibility for a destination.
  */
 data class ChromePolicy(
     val showNavBar: Boolean = true,
     val showMiniPlayer: Boolean = true,
-    val forceDarkContent: Boolean = false,
-    val immersive: Boolean = false,
 )
 
 /**

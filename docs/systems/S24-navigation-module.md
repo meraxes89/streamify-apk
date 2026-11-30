@@ -5,7 +5,7 @@ tier: client
 status: active
 owner: core-engineering
 sources: [streamify-modules/navigation/]
-tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigation/]
+tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigation/, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/navigation/AppScreenPoliciesTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/ui/navigation/NavigationRegressionTest.kt]
 ---
 
 # S24 — Navigation module
@@ -50,4 +50,4 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Evaluate Felicity-style item-level spring overscroll (`I-003`) as a separate follow-up.
 
-<!-- doc-verified-against: 2e75ee94bfb2ce262666eca606befdcaa88c8c11 -->
+<!-- doc-verified-against: f0ba61c1f222827b4f7101e56baf0be549aad439 -->

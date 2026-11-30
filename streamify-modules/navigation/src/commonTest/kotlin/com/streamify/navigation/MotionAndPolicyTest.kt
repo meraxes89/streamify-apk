@@ -142,4 +142,22 @@ class MotionAndPolicyTest {
         assertFalse(resolverV2.policyFor(destination).chrome.showNavBar)
         assertEquals("com.maxrave.SettingsDestination", destination.route)
     }
+
+    @Test
+    fun popAlwaysMirrorsOutgoingInitialPolicyAcrossAllPairs() {
+        for (initialKind in MotionKind.entries) {
+            for (targetKind in MotionKind.entries) {
+                val initial = ScreenPolicy(motion = initialKind)
+                val target = ScreenPolicy(motion = targetKind)
+
+                val push = MotionResolver.resolve(initial = initial, target = target, pop = false)
+                assertEquals(targetKind, push.kind)
+                assertTrue(push.forward)
+
+                val pop = MotionResolver.resolve(initial = initial, target = target, pop = true)
+                assertEquals(initialKind, pop.kind)
+                assertFalse(pop.forward)
+            }
+        }
+    }
 }
