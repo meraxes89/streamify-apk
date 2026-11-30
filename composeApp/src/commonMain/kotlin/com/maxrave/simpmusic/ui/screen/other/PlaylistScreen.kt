@@ -1357,15 +1357,16 @@ fun PlaylistScreen(
                     )
                 }
                 if (itemBottomSheetShow && currentItem != null) {
-                    val track = currentItem?.toSongEntity() ?: return@Crossfade
-                    NowPlayingBottomSheet(
-                        onDismiss = {
-                            itemBottomSheetShow = false
-                            currentItem = null
-                        },
-                        navController = navController,
-                        song = track,
-                    )
+                    currentItem?.toSongEntity()?.let { track ->
+                        NowPlayingBottomSheet(
+                            onDismiss = {
+                                itemBottomSheetShow = false
+                                currentItem = null
+                            },
+                            navController = navController,
+                            song = track,
+                        )
+                    }
                 }
                 if (playlistBottomSheetShow) {
                     Logger.w("PlaylistScreen", "PlaylistBottomSheet")
