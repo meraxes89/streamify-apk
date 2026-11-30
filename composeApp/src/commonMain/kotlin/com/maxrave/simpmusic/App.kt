@@ -2,8 +2,6 @@ package com.maxrave.simpmusic
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -80,6 +78,7 @@ import com.maxrave.simpmusic.expect.Orientation
 import com.maxrave.simpmusic.expect.currentOrientation
 import com.maxrave.simpmusic.expect.openUrl
 import com.maxrave.simpmusic.expect.ui.BindNavigationBackHandler
+import com.maxrave.simpmusic.expect.ui.PlatformBackHandler
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberStartupPermissionRequester
@@ -109,13 +108,10 @@ import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.player.FullscreenDestination
 import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
-import com.maxrave.simpmusic.ui.navigation.DestinationClassIndex
-import com.maxrave.simpmusic.ui.navigation.ScreenPolicyRegistry
-import com.maxrave.simpmusic.ui.navigation.SpatialCapability
-import com.maxrave.simpmusic.ui.navigation.LocalSharedTransitionScope
-import com.maxrave.simpmusic.ui.navigation.SharedTransitionScopeHolder
-import com.maxrave.simpmusic.ui.navigation.TransitionKind
+import com.maxrave.simpmusic.ui.navigation.AppScreenPolicies
 import com.maxrave.simpmusic.ui.navigation.graph.AppNavigationGraph
+import com.streamify.navigation.LocalFallbackBackHandler
+import com.streamify.navigation.rememberChromePolicy
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
 import com.maxrave.simpmusic.expect.ui.rememberPlatformContext
 import com.maxrave.simpmusic.ui.screen.login.GoogleOnboardingAuthScreen
@@ -171,15 +167,6 @@ import simpmusic.composeapp.generated.resources.update_message
 import simpmusic.composeapp.generated.resources.yes
 import kotlin.time.ExperimentalTime
 
-/**
- * The destination class of the current entry, used ONLY for policy lookup. Null when
- * the graph has not settled yet (splash) — the registry then answers the default.
- */
-fun currentDestinationClass(entry: androidx.navigation.NavBackStackEntry?): kotlin.reflect.KClass<*>? {
-    val route = entry?.destination?.route ?: return null
-    return DestinationClassIndex.classFor(route)
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class)
 @Composable
 fun App(
@@ -207,15 +194,6 @@ fun App(
         sovereignGraphicsBetaController.observeDataStore()
     }
     val isSovereignGraphicsBeta by sovereignGraphicsBetaController.sovereignGraphicsBeta.collectAsStateWithLifecycle(false)
-    // RFC-003 §3.1: the spatial navigation beta. One flag gates transitions, heroes and
-    // predictive back; the NavHost tree itself is never swapped (zero-breakage rollout).
-    val isSpatialNavigationEnabled by viewModel.getEnableSpatialNavigation().collectAsStateWithLifecycle(DataStoreManager.FALSE)
-    // Hero morphing additionally needs the capability gate: Tier 4 software rasterizers
-    // (RFC-001 §3) and reduced-motion settings get the flag's transitions but no morphs.
-    val heroesAllowed = SpatialCapability.heroesAllowed(
-        betaEnabled = isSpatialNavigationEnabled == TRUE,
-        reduceMotion = false,
-    )
     // Analytics only makes sense with local tracking on, so its tab follows that setting (enabled by default).
     val isLocalTrackingEnabled by viewModel.getLocalTrackingEnabled().collectAsStateWithLifecycle(DataStoreManager.TRUE)
     val showAnalyticsTab = isLocalTrackingEnabled != DataStoreManager.FALSE
@@ -260,10 +238,6 @@ fun App(
     var isInFullscreen by rememberSaveable {
         mutableStateOf(false)
     }
-
-    // Reactive chrome (RFC-003 §3.2): the bar/rail visibility is DERIVED below from the
-    // current entry's ScreenPolicy, never set by screens, so a cancelled predictive back
-    // gesture cannot desync it.
 
     var shouldShowUpdateDialog by rememberSaveable {
         mutableStateOf(false)
@@ -610,13 +584,8 @@ fun App(
     }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
-    // The one place chrome is decided: the policy of the CURRENT destination. Sheets that
-    // live outside the NavHost (Now Playing) still suppress the bar through the existing
-    // isInFullscreen / isShowNowPlaylistScreen reads below.
-    val currentPolicy by remember {
-        derivedStateOf { ScreenPolicyRegistry.policyFor(currentDestinationClass(navBackStackEntry)) }
-    }
-    val isNavBarVisible = currentPolicy.chrome.showNavBar && !isShowNowPlaylistScreen
+    val chromePolicy by rememberChromePolicy(navController, AppScreenPolicies.resolver)
+    val isNavBarVisible = chromePolicy.showNavBar && !isShowNowPlaylistScreen
     LaunchedEffect(navBackStackEntry) {
         Logger.d("MainActivity", "Current destination: ${navBackStackEntry?.destination?.route}")
         if (navBackStackEntry?.destination?.hierarchy?.any {
@@ -684,6 +653,9 @@ fun App(
         SovereignGraphicsFrameMonitor(enabled = isSovereignGraphicsBeta)
         androidx.compose.runtime.CompositionLocalProvider(
             com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass provides appWindowSizeClass,
+            LocalFallbackBackHandler provides { enabled, onBack ->
+                PlatformBackHandler(enabled = enabled, onBack = onBack)
+            },
         ) {
         LaunchedEffect(platformContext) {
             StreamifyAuthManager.init(platformContext)
@@ -870,7 +842,7 @@ fun App(
                 ) {
                     val tabletMiniPlayer: @Composable (Modifier) -> Unit = { modifier ->
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = isShowMiniPlayer && isTablet && currentPolicy.chrome.showMiniPlayer,
+                            visible = isShowMiniPlayer && isTablet && chromePolicy.showMiniPlayer,
                             modifier = modifier,
                             enter = fadeIn() + slideInHorizontally(),
                             exit = fadeOut(),
@@ -945,7 +917,7 @@ fun App(
                                         },
                                     ),
                             ) {
-                                if (isTablet && currentPolicy.chrome.showNavBar) {
+                                if (isTablet && chromePolicy.showNavBar) {
                                     if (isDesktopShell) {
                                         DesktopSidebar(
                                             navController = navController,
@@ -1001,42 +973,21 @@ fun App(
                                                 },
                                             ).hazeSource(hazeState),
                                     ) {
-                                        @OptIn(ExperimentalSharedTransitionApi::class)
-                                        SharedTransitionLayout {
-                                            val sharedScope = this
-                                            val sharedScopeHolder = remember(sharedScope) {
-                                                object : SharedTransitionScopeHolder {
-                                                    @Composable
-                                                    override fun sharedElement(
-                                                        modifier: Modifier,
-                                                        key: Any,
-                                                        animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope,
-                                                    ): Modifier = with(sharedScope) {
-                                                        modifier.sharedElement(
-                                                            sharedContentState = rememberSharedContentState(key = key),
-                                                            animatedVisibilityScope = animatedVisibilityScope,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            CompositionLocalProvider(
-                                                LocalAppDialogOpen provides appDialogOpen,
-                                                LocalNowPlayingOpen provides isShowNowPlaylistScreen,
-                                                LocalUserStarted provides userStarted,
-                                                LocalSharedTransitionScope provides if (heroesAllowed) sharedScopeHolder else null,
-                                            ) {
-                                                AppNavigationGraph(
-                                                    innerPadding = innerPadding,
-                                                    navController = navController,
-                                                    spatialEnabled = isSpatialNavigationEnabled == TRUE,
-                                                    showNowPlayingSheet = {
-                                                        isShowNowPlaylistScreen = true
-                                                    },
-                                                    onScrolling = {
-                                                        isScrolledToTop = it
-                                                    },
-                                                )
-                                            }
+                                        CompositionLocalProvider(
+                                            LocalAppDialogOpen provides appDialogOpen,
+                                            LocalNowPlayingOpen provides isShowNowPlaylistScreen,
+                                            LocalUserStarted provides userStarted,
+                                        ) {
+                                            AppNavigationGraph(
+                                                innerPadding = innerPadding,
+                                                navController = navController,
+                                                showNowPlayingSheet = {
+                                                    isShowNowPlaylistScreen = true
+                                                },
+                                                onScrolling = {
+                                                    isScrolledToTop = it
+                                                },
+                                            )
                                         }
                                     }
                                     if (!isDesktopShell) {

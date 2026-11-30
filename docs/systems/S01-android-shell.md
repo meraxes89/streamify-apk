@@ -26,6 +26,7 @@ tests: []
 - Vivo variant is a separate shell (S02). `androidApp/build.gradle.kts` declares the packaging excludes; native packaging was removed with the retired engine.
 - `DataStoreManagerImpl` (`core.patch`) defaults unset `THEME_MODE` to `THEME_MODE_DARK`, and `StreamifyDefaultsInitializer` applies one-time defaults (guarded by `streamify_defaults_v2_applied`) setting `THEME_MODE_SYSTEM`, `THEME_COLOR_WALLPAPER` (when `isWallpaperDynamicColorSupported()` is true), and `normalizeVolume = true` without overwriting subsequent user choices.
 - Shared KMP Compose UI hoists playback timeline collection to leaf composables (`PlayerTimelineLeaf.kt`, `SharedViewModel.currentLyricLineIndex`), provides `LocalAppWindowSizeClass` (`Compact`/`Medium`/`Expanded`) from `App.kt`, attaches `contentDescription` / `Role.Button` semantics on shared interactive controls, and keeps `Modifier.layerBackdrop(backdrop)` anchored to a single content `Box` across `isTablet` orientation transitions on phones.
+- Navigation, spatial motion (`MotionResolver`), reactive shell chrome (`rememberChromePolicy`), and predictive back (`PlatformPredictiveBackHandler`) are driven by `:streamify-navigation` (S24, [ADR-012](../adr/ADR-012-streamify-navigation-module.md)) via `AppScreenPolicies` without imperative `hideNavBar`/`showNavBar` callbacks or feature flags.
 
 ## Interfaces
 
@@ -35,12 +36,9 @@ tests: []
 
 - Spec: [11_playback_ui.md](../architecture/engines/11_playback_ui.md)
 
-## Current truth additions (RFC-003, #355)
+## Current truth additions (ADR-013, S24)
 
-- The shared Compose UI now derives navigation transitions per destination from the `ScreenPolicyRegistry` (`composeApp/.../ui/navigation/ScreenPolicy.kt`), and shell chrome (bottom bar / rail / mini player) reactively from `currentBackStackEntryAsState()` — the imperative `hideNavBar`/`showNavBar` callbacks are gone. All of it is behind the `enableSpatialNavigation` beta toggle (Settings → Appearance), off by default; the single `NavHost` tree is never swapped when the flag flips, so the back stack survives toggling.
-- Predictive back runs through `PlatformPredictiveBackHandler` (expect/actual in `composeApp`), with overlays settling linearly on release; hero morphing (`Modifier.sharedHero`) is gated for Tier 4 software rasterizers and reduced motion.
 - `SimpMusicApplication` loads `streamifyGraphicsModule` alongside `viewModelModule`, which binds `SovereignGraphicsBetaController` (`sovereign_graphics_beta`, default off) and exposes `LocalSovereignGraphicsBeta` + diagnostics in Settings → Appearance (ADR-013, S24).
-
 ## Known limits / debt
 
 - Manifest hygiene has prior audit findings (audit doc `docs/nano/PHASE_1_AUDIO_DSP_AUDIT.md`, historical).
@@ -49,4 +47,4 @@ tests: []
 
 - Re-verify manifest permissions against current targetSdk.
 
-<!-- doc-verified-against: d35976ac8c974abc5f862a149aee0c469dabfc44 -->
+<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->

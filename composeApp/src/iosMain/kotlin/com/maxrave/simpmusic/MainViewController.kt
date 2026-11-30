@@ -30,6 +30,30 @@ fun initKoinIos(versionName: String = BuildKonfig.versionName) {
         modules(viewModelModule)
         modules(mediaHalModule, streamifyLyricsSlyrModule, supabaseModule, streamifyJamModule, streamifyGraphicsModule, amazonCatalogModule, com.streamify.sync.v5.di.syncV5Module)
     }
+
+    com.streamify.notifications.IosNotificationHealthCache.refreshAuthorizationStatus()
+    val koin = org.koin.mp.KoinPlatform.getKoin()
+    val coordinator = com.streamify.notifications.IosBackgroundSyncCoordinator(
+        client = koin.get(),
+        store = koin.get(),
+        deviceContextProvider = {
+            val installId = platform.UIKit.UIDevice.currentDevice.identifierForVendor?.UUIDString ?: "ios-install"
+            val locale = platform.Foundation.NSLocale.currentLocale.localeIdentifier
+            com.streamify.notifications.NotificationRuntimeConfig.buildDeviceContext(
+                installId = installId,
+                platform = "ios",
+                locale = locale,
+                appVersion = versionName,
+            )
+        },
+    )
+    coordinator.register()
+}
+
+fun registerIosNotificationCryptoBridge(
+    verifier: (payloadBytes: ByteArray, signatureHex: String, publicKeyHex: String) -> Boolean,
+) {
+    com.streamify.notifications.IosNotificationCryptoBridge.verifyEd25519 = verifier
 }
 
 fun MainViewController() = ComposeUIViewController { App() }

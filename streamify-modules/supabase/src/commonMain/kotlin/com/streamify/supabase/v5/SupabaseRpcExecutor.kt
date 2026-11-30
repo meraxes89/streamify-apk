@@ -2,6 +2,7 @@ package com.streamify.supabase.v5
 
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.SupabaseConfig
+import com.streamify.supabase.SupabaseLibrarySync
 import com.streamify.supabase.ioDispatcher
 import com.streamify.supabase.resolvePlatformDeviceInfo
 import io.ktor.client.HttpClient
@@ -147,6 +148,11 @@ open class SupabaseRpcExecutor(
         deviceId: String,
         decode: (JsonObject) -> T,
     ): RpcResult<T> {
+        val httpDateMs = SupabaseLibrarySync.parseHttpDateToEpochMs(response.headers[HttpHeaders.Date])
+        if (httpDateMs != null) {
+            skewEstimator.recordSample(httpDateMs)
+            SupabaseClient.refreshCoordinator.recordServerTime(httpDateMs)
+        }
         val statusCode = response.status.value
         val rawBody = runCatching { response.bodyAsText() }.getOrElse { "" }
         if (statusCode == 429) {
@@ -182,6 +188,7 @@ open class SupabaseRpcExecutor(
         val serverTimeMs = root["server_time_ms"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
         if (serverTimeMs != null) {
             skewEstimator.recordSample(serverTimeMs)
+            SupabaseClient.refreshCoordinator.recordServerTime(serverTimeMs)
         }
 
         return when (val topStatus = root["status"]?.jsonPrimitive?.contentOrNull) {

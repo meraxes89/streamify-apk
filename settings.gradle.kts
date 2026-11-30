@@ -105,7 +105,9 @@ if (streamifyDir.exists()) {
         ":streamify-jam",
         ":streamify-ffmpeg-compat-shim",
         ":streamify-modules:streamify-graphics",
-        ":streamify-amazon-catalog"
+        ":streamify-amazon-catalog",
+        ":streamify-navigation",
+        ":streamify-notifications"
     )
     project(":streamify-media-hal").projectDir = File(streamifyDir, "media-hal")
     project(":streamify-lyrics-slyr").projectDir = File(streamifyDir, "lyrics-slyr")
@@ -116,6 +118,8 @@ if (streamifyDir.exists()) {
     // selectors in docs/gpu/CI_TESTING_SPEC.md resolve as documented.
     project(":streamify-modules:streamify-graphics").projectDir = File(streamifyDir, "streamify-graphics")
     project(":streamify-amazon-catalog").projectDir = File(streamifyDir, "amazon-catalog")
+    project(":streamify-navigation").projectDir = File(streamifyDir, "navigation")
+    project(":streamify-notifications").projectDir = File(streamifyDir, "notifications")
 }
 
 // Legacy modules preservation (archived for git history and reference; not built in CMP)

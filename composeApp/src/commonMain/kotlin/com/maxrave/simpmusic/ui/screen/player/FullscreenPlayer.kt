@@ -105,9 +105,6 @@ import simpmusic.composeapp.generated.resources.five_seconds
 fun FullscreenPlayer(
     navController: NavController,
     sharedViewModel: SharedViewModel = koinInject(),
-    // Chrome (bottom bar / mini player visibility) is derived by App.kt from this
-    // destination's ScreenPolicy — see RFC-003 §3.2. No callbacks here anymore, so a
-    // cancelled predictive back gesture can never leave the chrome desynced.
     showNowPlayingSheet: () -> Unit = {},
 ) {
     var isFullScreen by remember { mutableStateOf(true) }
@@ -121,6 +118,7 @@ fun FullscreenPlayer(
         onDispose = {
             sharedViewModel.setFullScreen(false)
             isFullScreen = false
+            showNowPlayingSheet()
         },
     )
 

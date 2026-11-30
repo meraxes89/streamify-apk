@@ -59,8 +59,9 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.graphics.graphicsLayer
-import com.maxrave.simpmusic.ui.navigation.settlePredictiveRelease
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.streamify.navigation.PlatformPredictiveBackHandler
+import com.streamify.navigation.settlePredictiveRelease
 import androidx.navigation.NavController
 import com.kmpalette.rememberPaletteState
 import com.maxrave.common.Config.MAIN_PLAYER
@@ -152,31 +153,18 @@ fun NowPlayingScreen(
         }
     }
 
-    // RFC-003 §3.3: this sheet lives OUTSIDE the NavHost, so it drives its own predictive
-    // back. While a gesture drags, the sheet shrinks up to 8% in the DRAW phase (the
-    // graphicsLayer on the ModalBottomSheet below reads the animatable, never recomposing);
-    // a cancelled gesture settles back LINEARLY to rest, a committed one to collapse — no
-    // snapping either way.
-    // androidx.compose.animation.Animatable above is the Color typealias used by the gradient
-    // animatables below; the sheet scale needs the generic core Animatable<Float, ...>.
     val predictiveSheetScale = remember { androidx.compose.animation.core.Animatable(1f) }
-    com.maxrave.simpmusic.expect.ui.PlatformPredictiveBackHandler(
-        enabled = true,
-        onProgress = { progress ->
-            coroutineScope.launch { predictiveSheetScale.snapTo(1f - 0.08f * progress) }
-        },
-        onCancel = {
-            coroutineScope.launch {
-                predictiveSheetScale.settlePredictiveRelease(commit = false, scope = coroutineScope)
-            }
-        },
-        onCommit = {
-            coroutineScope.launch {
-                predictiveSheetScale.settlePredictiveRelease(commit = true, scope = coroutineScope)
-            }
-            hideSheet()
-        },
-    )
+    val predictiveProgressFlow = remember {
+        kotlinx.coroutines.flow.MutableSharedFlow<Float>(
+            extraBufferCapacity = 1,
+            onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+        )
+    }
+    LaunchedEffect(predictiveProgressFlow) {
+        predictiveProgressFlow.collect { progress ->
+            predictiveSheetScale.snapTo(1f - 0.08f * progress)
+        }
+    }
 
     ModalBottomSheet(
         modifier =
@@ -189,6 +177,7 @@ fun NowPlayingScreen(
         onDismissRequest = {
             onDismiss()
         },
+        properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         containerColor = Color.Black,
         dragHandle = {},
         scrimColor = Color.Black.copy(alpha = .5f),
@@ -196,6 +185,20 @@ fun NowPlayingScreen(
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         shape = RectangleShape,
     ) {
+        PlatformPredictiveBackHandler(
+            enabled = true,
+            onProgress = { progress ->
+                predictiveProgressFlow.tryEmit(progress)
+            },
+            onCancel = {
+                coroutineScope.launch {
+                    predictiveSheetScale.settlePredictiveRelease(commit = false)
+                }
+            },
+            onCommit = {
+                hideSheet()
+            },
+        )
         NowPlayingScreenContent(
             sharedViewModel = sharedViewModel,
             navController = navController,

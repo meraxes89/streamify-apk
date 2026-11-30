@@ -17,10 +17,12 @@ decision requires a new ADR that links back.
 | [ADR-007](ADR-007-user-graph-alignment-and-cross-device-continuity.md) | User graph alignment and cross-device continuity | Accepted |
 | [ADR-008](ADR-008-server-contract-v4-and-sync-dataplane-hardening.md) | Server Contract v4 and sync data-plane hardening | Accepted (superseded by ADR-011) |
 | [ADR-009](ADR-009-kotlin-only-audio-pipeline.md) | Kotlin-only audio pipeline | Accepted (supersedes ADR-001/002 for shipped audio) |
-| [ADR-010](ADR-010-kmp-spatial-navigation-architecture.md) | KMP spatial navigation on a single NavHost (RFC-003) | Accepted |
+| [ADR-010](ADR-010-kmp-spatial-navigation-architecture.md) | KMP spatial navigation on a single NavHost (RFC-003) | Superseded by ADR-012 |
 | [ADR-011](ADR-011-sync-v5-six-plane-architecture.md) | Sync v5 six-plane architecture (S11 / S22 / S23) | Proposed (supersedes ADR-008) |
 | [ADR-012](ADR-012-sovereign-gpu-engine.md) | Sovereign GPU Engine capability matrix over Skia (Apple thermal/ProMotion/TBDR) | Accepted |
+| [ADR-012](ADR-012-streamify-navigation-module.md) | Reusable `:streamify-navigation` KMP module (RFC-006) | Accepted (supersedes ADR-010) |
 | [ADR-013](ADR-013-sovereign-gpu-beta-toggle.md) | Sovereign GPU Engine opt-in beta toggle and runtime diagnostics | Accepted |
+| [ADR-015](ADR-015-sovereign-notification-architecture.md) | Sovereign zero-Firebase notification architecture (RFC-007) | Proposed |
 
 ## Format
 
@@ -58,4 +60,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: d35976ac8c974abc5f862a149aee0c469dabfc44 -->
+<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->

@@ -1,8 +1,10 @@
 package com.streamify.supabase
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,7 +17,8 @@ actual object StreamifyAuthManager {
     private val _authState = MutableStateFlow<AuthState>(AuthState.Unauthenticated)
     actual val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
-    private val flowCoordinator = OAuthFlowCoordinator()
+    private val backgroundScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val flowCoordinator = OAuthFlowCoordinator(scope = backgroundScope)
     actual val isAuthenticating: StateFlow<Boolean> = flowCoordinator.isAuthenticating
     actual val authError: StateFlow<String?> = flowCoordinator.authError
 
@@ -27,9 +30,22 @@ actual object StreamifyAuthManager {
 
     private var pendingCodeVerifier: String? = null
     private var pendingState: String? = null
+    private var pendingTimestampMs: Long = 0L
     private var pendingRedirectUri: String? = null
     private var activeServer: LoopbackAuthServer? = null
     private var activeCompletionDeferred: CompletableDeferred<Result<UserProfile>>? = null
+
+    internal fun setPendingPkceForTesting(
+        verifier: String?,
+        state: String?,
+        timestampMs: Long,
+        redirectUri: String? = "streamify://callback",
+    ) {
+        pendingCodeVerifier = verifier
+        pendingState = state
+        pendingTimestampMs = timestampMs
+        pendingRedirectUri = redirectUri
+    }
 
     actual fun init(context: Any?) {
         PlatformTokenStore.init(context)
@@ -38,19 +54,20 @@ actual object StreamifyAuthManager {
             _authState.value = AuthState.Authenticated(restored.user)
             val refreshToken = restored.refreshToken
             if (!refreshToken.isNullOrBlank()) {
-                CoroutineScope(Dispatchers.IO).launch {
+                backgroundScope.launch {
                     SupabaseClient.refreshSession(refreshToken)
                 }
             }
         } else if (SupabaseClient.hasValidUserSession()) {
-            val user = SupabaseClient.currentUser.value ?: SupabaseConfig.DEFAULT_USER
-            _authState.value = AuthState.Authenticated(user)
+            val user = SupabaseClient.currentUser.value
+            _authState.value = if (user != null) AuthState.Authenticated(user) else AuthState.Unauthenticated
         } else {
             _authState.value = AuthState.Unauthenticated
         }
     }
 
-    actual suspend fun signInWithGoogle(context: Any?): Result<UserProfile> = withContext(Dispatchers.IO) {
+    actual suspend fun signInWithGoogle(context: Any?): Result<UserProfile> = withContext(ioDispatcher) {
+        flowCoordinator.onSignInStarted()
         val server = LoopbackAuthServer()
         activeServer = server
         val completion = CompletableDeferred<Result<UserProfile>>()
@@ -63,6 +80,7 @@ actual object StreamifyAuthManager {
 
             pendingCodeVerifier = session.verifier
             pendingState = session.state
+            pendingTimestampMs = session.timestampMs
             pendingRedirectUri = redirectUri
 
             val authUrl = OAuthPkceSession.buildAuthorizeUrl(redirectUri, session)
@@ -121,8 +139,17 @@ actual object StreamifyAuthManager {
 
             val finalResult = completion.await()
             loopbackJob.cancel()
+            finalResult.onSuccess {
+                flowCoordinator.onSignInSucceeded()
+            }.onFailure { err ->
+                flowCoordinator.onSignInFailed(err.message)
+            }
             finalResult
+        } catch (e: CancellationException) {
+            flowCoordinator.onSignInCancelled()
+            throw e
         } catch (e: Exception) {
+            flowCoordinator.onSignInFailed(e.message)
             Result.failure(e)
         } finally {
             server.stop()
@@ -130,11 +157,12 @@ actual object StreamifyAuthManager {
             activeCompletionDeferred = null
             pendingCodeVerifier = null
             pendingState = null
+            pendingTimestampMs = 0L
             pendingRedirectUri = null
         }
     }
 
-    actual suspend fun handleAuthCallback(callbackUri: String, context: Any?): Result<UserProfile> = withContext(Dispatchers.IO) {
+    actual suspend fun handleAuthCallback(callbackUri: String, context: Any?): Result<UserProfile> = withContext(ioDispatcher) {
         try {
             val data = AuthCallbackParser.parse(callbackUri)
             if (data.isError) {
@@ -155,7 +183,8 @@ actual object StreamifyAuthManager {
                 val validation = OAuthPkceSession.validateCallback(
                     callbackData = data,
                     storedState = pendingState,
-                    storedVerifier = verifier
+                    storedVerifier = verifier,
+                    storedTimestampMs = pendingTimestampMs,
                 )
 
                 if (validation.isFailure) {
@@ -190,6 +219,10 @@ actual object StreamifyAuthManager {
             activeCompletionDeferred?.complete(noTokenErr)
             activeServer?.stop()
             return@withContext noTokenErr
+        } catch (e: CancellationException) {
+            activeCompletionDeferred?.cancel(e)
+            activeServer?.stop()
+            throw e
         } catch (e: Exception) {
             val err = Result.failure<UserProfile>(e)
             activeCompletionDeferred?.complete(err)
@@ -199,10 +232,7 @@ actual object StreamifyAuthManager {
     }
 
     actual fun signInAsDefaultUser(context: Any?): Result<UserProfile> {
-        val profile = SupabaseConfig.DEFAULT_USER
-        SupabaseClient.setSession(SupabaseConfig.ANON_KEY, profile)
-        _authState.value = AuthState.Authenticated(profile)
-        return Result.success(profile)
+        return Result.failure(SecurityException("Default user sign-in is disabled; authenticate with OAuth or signInAsGuest"))
     }
 
     actual fun signInAsGuest(context: Any?): Result<UserProfile> {
@@ -223,12 +253,18 @@ actual object StreamifyAuthManager {
         val tokenToRevoke = SupabaseClient.accessToken.value
         _authState.value = AuthState.Unauthenticated
         SupabaseClient.clearSession()
-        CoroutineScope(Dispatchers.IO).launch {
+        backgroundScope.launch {
             SupabaseClient.signOutRemote(tokenToRevoke)
         }
     }
 
+    internal var browserLauncherOverride: ((String) -> Unit)? = null
+
     private fun launchSystemBrowser(url: String) {
+        browserLauncherOverride?.let {
+            it(url)
+            return
+        }
         try {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
                 Desktop.getDesktop().browse(URI(url))

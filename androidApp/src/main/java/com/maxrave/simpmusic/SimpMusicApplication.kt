@@ -120,6 +120,40 @@ class SimpMusicApplication :
         AppContext.apply {
             set(applicationContext)
         }
+
+        // Sovereign Notifications (RFC-007): initialize runtime, health context, and WorkManager schedule
+        com.streamify.notifications.AndroidNotificationContextHolder.appContext = applicationContext
+        val notifStore = get<com.streamify.notifications.NotificationStore>()
+        com.streamify.notifications.NotificationRuntimeRegistry.runtime =
+            com.streamify.notifications.NotificationRuntime(
+                client = get<com.streamify.notifications.SignedManifestClient>(),
+                store = notifStore,
+                httpClient = get(org.koin.core.qualifier.named("notifications")),
+                deviceContextProvider = {
+                    val installId = android.provider.Settings.Secure.getString(
+                        contentResolver,
+                        android.provider.Settings.Secure.ANDROID_ID,
+                    ).orEmpty().ifBlank { "android-install" }
+                    com.streamify.notifications.NotificationRuntimeConfig.buildDeviceContext(
+                        installId = installId,
+                        platform = "android",
+                        locale = java.util.Locale.getDefault().toLanguageTag(),
+                        appVersion = BuildConfig.VERSION_NAME,
+                    )
+                },
+                smallIconResId = R.drawable.mono,
+            )
+        applicationScope.launch {
+            val pollHours = notifStore.getPollIntervalHours()
+            com.streamify.notifications.NotificationWorkScheduler.syncPeriodicSchedule(
+                this@SimpMusicApplication,
+                pollHours,
+            )
+            com.streamify.notifications.NotificationWorkScheduler.triggerForegroundSyncIfDue(
+                this@SimpMusicApplication,
+                System.currentTimeMillis(),
+            )
+        }
     }
 
     override fun onTerminate() {

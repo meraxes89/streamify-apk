@@ -1,17 +1,24 @@
 package com.streamify.announcements.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,8 +37,11 @@ import com.mikepenz.markdown.m3.markdownTypography
 import com.streamify.announcements.Announcement
 import com.streamify.announcements.AnnouncementAction
 import com.streamify.announcements.DeepLinkAllowlist
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.ic_instagram
+import simpmusic.composeapp.generated.resources.ic_x
 import simpmusic.composeapp.generated.resources.later
 
 /**
@@ -127,6 +137,47 @@ fun StreamifyAnnouncementModal(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val url = "https://instagram.com/sireen_yadav"
+                            if (DeepLinkAllowlist.isAllowed(url)) {
+                                uriHandler.openUri(url)
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_instagram),
+                            contentDescription = "Instagram",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = "Instagram", style = typo().bodySmall)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val url = "https://x.com/sireenyadav"
+                            if (DeepLinkAllowlist.isAllowed(url)) {
+                                uriHandler.openUri(url)
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_x),
+                            contentDescription = "X",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = "X", style = typo().bodySmall)
+                    }
+                }
             }
         }
     )

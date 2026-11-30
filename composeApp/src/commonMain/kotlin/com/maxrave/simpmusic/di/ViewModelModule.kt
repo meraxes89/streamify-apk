@@ -48,6 +48,7 @@ val viewModelModule =
                 dataStoreManager = getOrNull(),
             )
         }
+        includes(com.streamify.notifications.notificationModule)
         single<com.streamify.sync.SyncOutboxRepository> {
             com.streamify.sync.createPlatformSyncOutboxRepository()
         }

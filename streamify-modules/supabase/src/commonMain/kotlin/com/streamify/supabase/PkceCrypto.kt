@@ -32,17 +32,34 @@ object PkceCrypto {
         0x90befffa.toInt(), 0xa4506ceb.toInt(), 0xbef9a3f7.toInt(), 0xc67178f2.toInt()
     )
 
+    private const val PKCE_UNBIASED_LIMIT = (256 / PKCE_CHARSET.length) * PKCE_CHARSET.length // 198
+
     /**
-     * Generates a high-entropy cryptographically random code_verifier (RFC 7636 Section 4.1).
+     * Generates a high-entropy cryptographically random code_verifier (RFC 7636 Section 4.1)
+     * using rejection sampling to eliminate modulo bias across [PKCE_CHARSET].
      * @param length Character length, must be between 43 and 128 (default 64).
      */
-    fun generateCodeVerifier(length: Int = 64): String {
+    fun generateCodeVerifier(length: Int = 64): String =
+        generateCodeVerifierFromBytes(length, ::secureRandomBytes)
+
+    internal fun generateCodeVerifierFromBytes(
+        length: Int = 64,
+        nextBytes: (Int) -> ByteArray,
+    ): String {
         require(length in 43..128) { "code_verifier length must be between 43 and 128 characters, got $length" }
-        val randomBytes = secureRandomBytes(length)
         val chars = CharArray(length)
-        for (i in 0 until length) {
-            val idx = (randomBytes[i].toInt() and 0xFF) % PKCE_CHARSET.length
-            chars[i] = PKCE_CHARSET[idx]
+        var filled = 0
+        while (filled < length) {
+            val needed = length - filled
+            // Draw slightly extra bytes to minimize extra CSPRNG calls on rejected >= 198 samples.
+            val batch = nextBytes(needed + (needed / 3).coerceAtLeast(8))
+            for (b in batch) {
+                val u = b.toInt() and 0xFF
+                if (u < PKCE_UNBIASED_LIMIT) {
+                    chars[filled++] = PKCE_CHARSET[u % PKCE_CHARSET.length]
+                    if (filled == length) break
+                }
+            }
         }
         return chars.concatToString()
     }

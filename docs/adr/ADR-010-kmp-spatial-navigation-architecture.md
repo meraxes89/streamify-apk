@@ -1,12 +1,14 @@
 ---
 id: ADR-010
 title: KMP spatial navigation on a single NavHost
-status: Accepted
+status: Superseded
 date: 2026-11-26
-verified: 25fce5ccb006d3f719c5bd10f97ab46776379f61
+verified: b8f2ff5905ee1d766a31d42401050037233c0c19
 ---
 
 # ADR-010: KMP spatial navigation on a single NavHost
+
+> **HISTORICAL — Superseded:** The `enableSpatialNavigation` beta and in-app navigation registry described here were removed in #355 (PR A) due to `NavHost` graph-identity back-stack loss, target-only pop resolution, and unreachable `LocalNavAnimatedVisibilityScope` on shell overlays. The architecture will be rebuilt as `:streamify-navigation`.
 
 Implements [RFC-003](../rfc/RFC-003-kmp-spatial-navigation.md) (tracking issue #355).
 

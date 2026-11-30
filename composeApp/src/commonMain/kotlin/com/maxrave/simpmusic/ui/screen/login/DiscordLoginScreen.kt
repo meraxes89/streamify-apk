@@ -15,6 +15,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,8 +53,6 @@ fun DiscordLoginScreen(
     var devLoginSheet by rememberSaveable {
         mutableStateOf(false)
     }
-    // Bottom navigation is hidden while a login destination is current — derived by
-    // App.kt from this destination's ChromePolicy, never set from here (RFC-003 §3.2).
 
     val state = rememberWebViewState()
     Box(modifier = Modifier.fillMaxSize()) {

@@ -1,7 +1,9 @@
 package com.streamify.supabase
 
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.pluginOrNull
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -11,8 +13,9 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,7 +34,7 @@ import kotlinx.serialization.json.put
  */
 object SupabaseClient {
 
-    private val _currentUser = MutableStateFlow<UserProfile?>(SupabaseConfig.DEFAULT_USER)
+    private val _currentUser = MutableStateFlow<UserProfile?>(null)
     val currentUser: StateFlow<UserProfile?> = _currentUser.asStateFlow()
 
     private val _accessToken = MutableStateFlow<String?>(null)
@@ -45,7 +48,16 @@ object SupabaseClient {
 
     val refreshCoordinator = AuthRefreshMutex()
 
-    val httpClient: HttpClient by lazy {
+    private val authScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private var authScopeOverride: CoroutineScope? = null
+    private val effectiveAuthScope: CoroutineScope
+        get() = authScopeOverride ?: authScope
+
+    internal const val DEFAULT_REQUEST_TIMEOUT_MS = 20_000L
+    internal const val DEFAULT_CONNECT_TIMEOUT_MS = 10_000L
+    internal const val DEFAULT_SOCKET_TIMEOUT_MS = 20_000L
+
+    private val defaultHttpClient: HttpClient by lazy {
         HttpClient {
             install(ContentNegotiation) {
                 json(Json {
@@ -55,8 +67,27 @@ object SupabaseClient {
                     coerceInputValues = true
                 })
             }
+            install(HttpTimeout) {
+                requestTimeoutMillis = DEFAULT_REQUEST_TIMEOUT_MS
+                connectTimeoutMillis = DEFAULT_CONNECT_TIMEOUT_MS
+                socketTimeoutMillis = DEFAULT_SOCKET_TIMEOUT_MS
+            }
         }
     }
+
+    private var httpClientOverride: HttpClient? = null
+    private var skipTokenStoreForTesting: Boolean = false
+
+    val httpClient: HttpClient
+        get() = httpClientOverride ?: defaultHttpClient
+
+    internal fun setTestingEnvironment(client: HttpClient?) {
+        httpClientOverride = client
+        skipTokenStoreForTesting = (client != null)
+    }
+
+    internal fun isHttpTimeoutInstalledOnDefaultClient(): Boolean =
+        defaultHttpClient.pluginOrNull(HttpTimeout) != null
 
     /**
      * SEC-09 invariant: Admin is a server-verified claim ONLY.
@@ -83,7 +114,7 @@ object SupabaseClient {
         expiresAtEpochMs: Long = 0L,
     ) {
         _accessToken.value = token
-        _currentUser.value = profile ?: SupabaseConfig.DEFAULT_USER
+        _currentUser.value = profile
         _refreshToken.value = refreshToken
         _expiresAtEpochMs.value = expiresAtEpochMs
     }
@@ -92,8 +123,10 @@ object SupabaseClient {
         _accessToken.value = null
         _refreshToken.value = null
         _expiresAtEpochMs.value = 0L
-        _currentUser.value = SupabaseConfig.DEFAULT_USER
-        PlatformTokenStore.clear()
+        _currentUser.value = null
+        if (!skipTokenStoreForTesting) {
+            PlatformTokenStore.clear()
+        }
     }
 
     /**
@@ -107,13 +140,15 @@ object SupabaseClient {
                     header("apikey", SupabaseConfig.ANON_KEY)
                     header("Authorization", "Bearer $token")
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 // Best-effort revocation; local session is already cleared.
             }
         }
     }
 
     internal fun persistCurrentSession() {
+        if (skipTokenStoreForTesting) return
         val token = _accessToken.value ?: return
         if (token.isBlank() || token == SupabaseConfig.ANON_KEY) return
         val user = _currentUser.value ?: return
@@ -155,13 +190,20 @@ object SupabaseClient {
         return getAuthToken()
     }
 
+    private fun recordServerDateHeader(response: io.ktor.client.statement.HttpResponse) {
+        SupabaseLibrarySync.parseHttpDateToEpochMs(response.headers[io.ktor.http.HttpHeaders.Date])?.let {
+            refreshCoordinator.recordServerTime(it)
+        }
+    }
+
     private fun parseExpiresAtEpochMs(rootObj: kotlinx.serialization.json.JsonObject): Long {
         val expiresAtSec = rootObj["expires_at"]?.jsonPrimitive?.content?.toLongOrNull()
         val expiresInSec = rootObj["expires_in"]?.jsonPrimitive?.content?.toLongOrNull() ?: 3600L
         return if (expiresAtSec != null && expiresAtSec > 0L) {
             expiresAtSec * 1000L
         } else {
-            Clock.System.now().toEpochMilliseconds() + (expiresInSec * 1000L)
+            val serverNow = Clock.System.now().toEpochMilliseconds() + refreshCoordinator.serverClockSkewMs
+            serverNow + (expiresInSec * 1000L)
         }
     }
 
@@ -193,6 +235,7 @@ object SupabaseClient {
                 contentType(ContentType.Application.Json)
                 setBody(payload)
             }
+            recordServerDateHeader(response)
 
             val bodyText = response.bodyAsText()
             if (response.status.isSuccess()) {
@@ -235,6 +278,7 @@ object SupabaseClient {
                 Result.failure(Exception("Google Sign-In failed: $bodyText"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -253,6 +297,7 @@ object SupabaseClient {
                 header("apikey", SupabaseConfig.ANON_KEY)
                 header("Authorization", "Bearer $token")
             }
+            recordServerDateHeader(response)
 
             val bodyText = response.bodyAsText()
             if (response.status.isSuccess()) {
@@ -288,6 +333,7 @@ object SupabaseClient {
                 Result.failure(Exception("Token verification failed: $bodyText"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -301,8 +347,7 @@ object SupabaseClient {
         if (tokenToUse.isNullOrBlank()) {
             return@withContext Result.failure(Exception("No refresh token available"))
         }
-        val callerScope = CoroutineScope(coroutineContext)
-        val sessionResult = refreshCoordinator.executeSingleFlight(callerScope) {
+        val sessionResult = refreshCoordinator.executeSingleFlight(effectiveAuthScope) {
             try {
                 val url = "${SupabaseConfig.SUPABASE_URL}/auth/v1/token?grant_type=refresh_token"
                 val payload = buildJsonObject {
@@ -313,6 +358,7 @@ object SupabaseClient {
                     contentType(ContentType.Application.Json)
                     setBody(payload)
                 }
+                recordServerDateHeader(response)
                 val bodyText = response.bodyAsText()
                 if (response.status.isSuccess()) {
                     val jsonParser = Json { ignoreUnknownKeys = true }
@@ -330,6 +376,7 @@ object SupabaseClient {
                     Result.failure(Exception("Token refresh failed: $bodyText"))
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 Result.failure(e)
             }
         }
@@ -376,6 +423,7 @@ object SupabaseClient {
                     response = fallbackResponse
                 }
             }
+            recordServerDateHeader(response)
 
             val bodyText = response.bodyAsText()
             if (response.status.isSuccess()) {
@@ -418,6 +466,7 @@ object SupabaseClient {
                 Result.failure(Exception("PKCE code exchange failed: $bodyText"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -438,6 +487,7 @@ object SupabaseClient {
             val text = resp.bodyAsText().trim()
             text.equals("true", ignoreCase = true)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             false
         }
     }
@@ -445,25 +495,34 @@ object SupabaseClient {
     /**
      * Ensures user profile exists in `profiles` table.
      */
-    suspend fun ensureProfile(user: UserProfile) = withContext(ioDispatcher) {
+    suspend fun ensureProfile(user: UserProfile): Result<Unit> = withContext(ioDispatcher) {
         try {
+            if (!hasValidUserSession() || user.id.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Not authenticated"))
+            }
             val url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles?on_conflict=id"
-            val jsonPayload = """
-                {
-                    "id": "${user.id}",
-                    "email": "${user.email}",
-                    "display_name": "${user.displayName}",
-                    "avatar_url": "${user.avatarUrl}"
-                }
-            """.trimIndent()
+            val jsonPayload = buildJsonObject {
+                put("id", user.id)
+                put("email", user.email)
+                put("display_name", user.displayName)
+                put("avatar_url", user.avatarUrl)
+            }.toString()
 
-            httpClient.post(url) {
+            val resp = httpClient.post(url) {
                 header("apikey", SupabaseConfig.ANON_KEY)
                 header("Authorization", "Bearer ${getAuthToken()}")
                 header("Prefer", "resolution=merge-duplicates")
                 contentType(ContentType.Application.Json)
                 setBody(jsonPayload)
             }
-        } catch (_: Exception) {}
+            if (resp.status.isSuccess()) {
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception("ensureProfile failed HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
     }
 }

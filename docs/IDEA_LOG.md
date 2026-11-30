@@ -43,5 +43,7 @@ Rules:
 | ID | Date | Idea | Status | Why / next | Evidence |
 |---|---|---|---|---|---|
 | I-001 | 2026-11-26 | Adaptive auto-DSP reference chain driven by loudness / measurement analysis | explored | Needs review before commitment | RFC-004, #357 |
+| I-002 | 2026-11-30 | Reusable KMP navigation, motion, reactive chrome & predictive-back module (`:streamify-navigation` -> S24) | accepted | Implemented in `streamify-modules/navigation/` | #355, S24 |
+| I-003 | 2026-11-30 | Felicity-style item-level spring overscroll across lists | spark | Deferred out of #355 navigation module migration | — |
 
-<!-- doc-verified-against: a4a7e0abb36f38ba5b6b8d6dcaa4b1529070a3dc -->
+<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->

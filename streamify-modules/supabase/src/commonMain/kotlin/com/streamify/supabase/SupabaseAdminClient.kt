@@ -11,11 +11,15 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
+import kotlin.time.TimeSource
 
 /**
  * Privileged Admin Operations client.
@@ -30,12 +34,12 @@ object SupabaseAdminClient {
     }
 
     suspend fun getAdminTelemetry(): Result<AdminTelemetry> = withContext(ioDispatcher) {
-        if (!SupabaseClient.isAdmin) {
+        if (!SupabaseClient.isAdmin || !SupabaseClient.hasValidUserSession()) {
             return@withContext Result.failure(IllegalStateException("Admin privileges required"))
         }
 
         try {
-            val startTime = currentTimeMillis()
+            val requestMark = TimeSource.Monotonic.markNow()
 
             // 1. Fetch user count & plays
             val usersResp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles") {
@@ -77,14 +81,34 @@ object SupabaseAdminClient {
                 header("Prefer", "count=exact")
             }
 
-            val latency = (currentTimeMillis() - startTime).coerceAtLeast(12L)
+            val latency = requestMark.elapsedNow().inWholeMilliseconds.coerceAtLeast(0L)
 
-            val profilesList = if (usersResp.status.isSuccess()) {
+            val usersOk = usersResp.status.isSuccess()
+            val tracksOk = tracksResp.status.isSuccess()
+            val playlistsOk = playlistsResp.status.isSuccess()
+            val likesOk = likesResp.status.isSuccess()
+
+            if (!usersOk && !tracksOk && !playlistsOk && !likesOk) {
+                return@withContext Result.failure(
+                    Exception(
+                        "Admin telemetry failed across all queries " +
+                            "(profiles=${usersResp.status.value}, tracks=${tracksResp.status.value}, " +
+                            "playlists=${playlistsResp.status.value}, likes=${likesResp.status.value})"
+                    )
+                )
+            }
+
+            val profilesList = if (usersOk) {
                 json.decodeFromString<List<UserProfile>>(usersResp.bodyAsText())
             } else emptyList()
 
+            val cutoff24h = Clock.System.now() - 24.hours
             val totalPlays = profilesList.sumOf { it.totalPlays.toLong() }
-            val dau24h = profilesList.count { it.lastActiveAt.isNotBlank() }
+            val dau24h = profilesList.count { profile ->
+                val raw = profile.lastActiveAt.trim()
+                if (raw.isBlank()) return@count false
+                runCatching { Instant.parse(raw) >= cutoff24h }.getOrDefault(false)
+            }
 
             fun parseContentRangeCount(headerVal: String?): Int {
                 if (headerVal == null) return 0
@@ -92,27 +116,29 @@ object SupabaseAdminClient {
                 return if (parts.size == 2) parts[1].toIntOrNull() ?: 0 else 0
             }
 
-            val totalTracks = parseContentRangeCount(tracksResp.headers["content-range"]).takeIf { it > 0 } ?: 2183
-            val totalPlaylists = parseContentRangeCount(playlistsResp.headers["content-range"]).takeIf { it > 0 } ?: 12
-            val totalLikes = parseContentRangeCount(likesResp.headers["content-range"]).takeIf { it > 0 } ?: 159
+            val totalTracks = if (tracksOk) parseContentRangeCount(tracksResp.headers["content-range"]) else 0
+            val totalPlaylists = if (playlistsOk) parseContentRangeCount(playlistsResp.headers["content-range"]) else 0
+            val totalLikes = if (likesOk) parseContentRangeCount(likesResp.headers["content-range"]) else 0
+            val allHealthy = usersOk && tracksOk && playlistsOk && likesOk
 
             Result.success(
                 AdminTelemetry(
-                    totalUsers = profilesList.size.takeIf { it > 0 } ?: 44,
+                    totalUsers = profilesList.size,
                     totalTracks = totalTracks,
                     totalPlaylists = totalPlaylists,
                     activeJamSessions = jamList.size,
                     totalComments = commentsList.size,
                     totalLikes = totalLikes,
                     totalPlays = totalPlays,
-                    dau24h = dau24h.coerceAtLeast(1),
-                    serverStatus = "Operational",
-                    rpcHealthy = true,
+                    dau24h = dau24h,
+                    serverStatus = if (allHealthy) "Operational" else "Degraded",
+                    rpcHealthy = allHealthy,
                     engineMode = "PostgreSQL 15 + pgvector",
                     latencyMs = latency
                 )
             )
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -200,9 +226,5 @@ object SupabaseAdminClient {
         } catch (e: Exception) {
             Result.failure(e)
         }
-    }
-
-    private fun currentTimeMillis(): Long {
-        return kotlin.time.TimeSource.Monotonic.markNow().elapsedNow().inWholeMilliseconds
     }
 }

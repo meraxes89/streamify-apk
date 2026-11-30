@@ -1,0 +1,129 @@
+package com.streamify.navigation
+
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import kotlin.math.roundToInt
+
+/**
+ * Resolved transition specification for a single navigation leg.
+ */
+data class MotionSpec(
+    val kind: MotionKind,
+    val forward: Boolean,
+    val durationMillis: Int = MotionResolver.DEFAULT_DURATION_MS,
+)
+
+/**
+ * Pair-based transition resolver modelled on Felicity's `BaseSeekableTransition` and
+ * `SeekableSharedAxis*Transition` family.
+ *
+ * On push (`pop = false`), the **target** destination's [ScreenPolicy.motion] governs the
+ * transition (`forward = true`). On pop (`pop = true`), the **initial** (outgoing)
+ * destination's [ScreenPolicy.motion] governs the transition (`forward = false`), so popping
+ * mirrors the push that entered it.
+ */
+object MotionResolver {
+    const val DEFAULT_DURATION_MS: Int = 500
+    const val SHARED_AXIS_X_FRACTION: Float = 0.25f
+    const val SHARED_AXIS_Z_SCALE_IN: Float = 0.85f
+    const val SHARED_AXIS_Z_SCALE_OUT: Float = 1.15f
+
+    /**
+     * Felicity `DecelerateInterpolator(3f)` equivalent: `1 - (1 - t)^6`.
+     */
+    val DecelerateEasing: Easing = Easing { x ->
+        val inv = 1f - x
+        val inv2 = inv * inv
+        1f - inv2 * inv2 * inv2
+    }
+
+    fun resolve(
+        initial: ScreenPolicy,
+        target: ScreenPolicy,
+        pop: Boolean,
+        reduceMotion: Boolean = false,
+    ): MotionSpec {
+        if (reduceMotion) {
+            return MotionSpec(kind = MotionKind.None, forward = !pop, durationMillis = 0)
+        }
+        val governing = if (pop) initial else target
+        val duration = if (governing.motion == MotionKind.None) 0 else DEFAULT_DURATION_MS
+        return MotionSpec(
+            kind = governing.motion,
+            forward = !pop,
+            durationMillis = duration,
+        )
+    }
+
+    fun enterTransition(spec: MotionSpec): EnterTransition {
+        if (spec.kind == MotionKind.None || spec.durationMillis <= 0) {
+            return EnterTransition.None
+        }
+        val floatSpec = tween<Float>(durationMillis = spec.durationMillis, easing = DecelerateEasing)
+        val intOffsetSpec = tween<androidx.compose.ui.unit.IntOffset>(
+            durationMillis = spec.durationMillis,
+            easing = DecelerateEasing,
+        )
+        return when (spec.kind) {
+            MotionKind.SharedAxisX -> {
+                val sign = if (spec.forward) 1 else -1
+                fadeIn(floatSpec) + slideInHorizontally(intOffsetSpec) { fullWidth ->
+                    sign * (fullWidth * SHARED_AXIS_X_FRACTION).roundToInt()
+                }
+            }
+            MotionKind.SharedAxisZ -> {
+                val startScale = if (spec.forward) SHARED_AXIS_Z_SCALE_IN else SHARED_AXIS_Z_SCALE_OUT
+                fadeIn(floatSpec) + scaleIn(animationSpec = floatSpec, initialScale = startScale)
+            }
+            MotionKind.Fade -> fadeIn(floatSpec)
+            MotionKind.SlideVertical -> {
+                val sign = if (spec.forward) 1 else -1
+                fadeIn(floatSpec) + slideInVertically(intOffsetSpec) { fullHeight ->
+                    sign * fullHeight
+                }
+            }
+            MotionKind.None -> EnterTransition.None
+        }
+    }
+
+    fun exitTransition(spec: MotionSpec): ExitTransition {
+        if (spec.kind == MotionKind.None || spec.durationMillis <= 0) {
+            return ExitTransition.None
+        }
+        val floatSpec = tween<Float>(durationMillis = spec.durationMillis, easing = DecelerateEasing)
+        val intOffsetSpec = tween<androidx.compose.ui.unit.IntOffset>(
+            durationMillis = spec.durationMillis,
+            easing = DecelerateEasing,
+        )
+        return when (spec.kind) {
+            MotionKind.SharedAxisX -> {
+                val sign = if (spec.forward) -1 else 1
+                fadeOut(floatSpec) + slideOutHorizontally(intOffsetSpec) { fullWidth ->
+                    sign * (fullWidth * SHARED_AXIS_X_FRACTION).roundToInt()
+                }
+            }
+            MotionKind.SharedAxisZ -> {
+                val targetScale = if (spec.forward) SHARED_AXIS_Z_SCALE_OUT else SHARED_AXIS_Z_SCALE_IN
+                fadeOut(floatSpec) + scaleOut(animationSpec = floatSpec, targetScale = targetScale)
+            }
+            MotionKind.Fade -> fadeOut(floatSpec)
+            MotionKind.SlideVertical -> {
+                val sign = if (spec.forward) -1 else 1
+                fadeOut(floatSpec) + slideOutVertically(intOffsetSpec) { fullHeight ->
+                    sign * fullHeight
+                }
+            }
+            MotionKind.None -> ExitTransition.None
+        }
+    }
+}

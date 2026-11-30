@@ -1,13 +1,12 @@
 package com.maxrave.simpmusic.ui.navigation.graph
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.toRoute
-import com.maxrave.simpmusic.ui.navigation.appComposable
 import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
+import com.streamify.navigation.streamifyComposable
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.BrowseDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.LocalPlaylistDestination
@@ -25,51 +24,49 @@ import com.maxrave.simpmusic.ui.screen.other.PodcastScreen
 @ExperimentalMaterial3Api
 @ExperimentalFoundationApi
 fun NavGraphBuilder.listScreenGraph(
-    innerPadding: PaddingValues,
     navController: NavController,
-    spatialEnabled: Boolean = false,
 ) {
-    appComposable<AlbumDestination>(spatialEnabled) { entry ->
+    streamifyComposable<AlbumDestination> { entry ->
         val data = entry.toRoute<AlbumDestination>()
         AlbumScreen(
             browseId = data.browseId,
             navController = navController,
         )
     }
-    appComposable<ArtistDestination>(spatialEnabled) { entry ->
+    streamifyComposable<ArtistDestination> { entry ->
         val data = entry.toRoute<ArtistDestination>()
         ArtistScreen(
             channelId = data.channelId,
             navController = navController,
         )
     }
-    appComposable<LocalPlaylistDestination>(spatialEnabled) { entry ->
+    streamifyComposable<LocalPlaylistDestination> { entry ->
         val data = entry.toRoute<LocalPlaylistDestination>()
         LocalPlaylistScreen(
             id = data.id,
             navController = navController,
         )
     }
-    appComposable<MoreAlbumsDestination>(spatialEnabled) { entry ->
+    streamifyComposable<MoreAlbumsDestination> { entry ->
         val data = entry.toRoute<MoreAlbumsDestination>()
         MoreAlbumsScreen(
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
             navController = navController,
             type = data.type,
             id = data.id,
         )
     }
-    appComposable<BrowseDestination>(spatialEnabled) { entry ->
+    streamifyComposable<BrowseDestination> { entry ->
         val data = entry.toRoute<BrowseDestination>()
         BrowseScreen(
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
             navController = navController,
             browseId = data.browseId,
             params = data.params,
             title = data.title,
         )
     }
-    appComposable<PlaylistDestination>(spatialEnabled) { entry ->
+    streamifyComposable<PlaylistDestination> { entry ->
         val data = entry.toRoute<PlaylistDestination>()
         PlaylistScreen(
             playlistId = data.playlistId,
@@ -77,7 +74,7 @@ fun NavGraphBuilder.listScreenGraph(
             navController = navController,
         )
     }
-    appComposable<PodcastDestination>(spatialEnabled) { entry ->
+    streamifyComposable<PodcastDestination> { entry ->
         val data = entry.toRoute<PodcastDestination>()
         PodcastScreen(
             podcastId = data.podcastId,

@@ -213,6 +213,20 @@ compose.desktop {
                     extraKeysRawXml = macExtraPlistKeys
                 }
             }
+            val baseDesktopVersion =
+                libs.versions.version.name
+                    .get()
+                    .substringBefore('-')
+            val windowsUpgradeUuid =
+                providers
+                    .gradleProperty("streamify.windows.upgradeUuid")
+                    .orElse("6b0d69b1-1f6e-4f29-9f6a-9f1f0000004b")
+                    .get()
+            val windowsPackageVersion =
+                providers
+                    .gradleProperty("streamify.windows.packageVersion")
+                    .orElse(baseDesktopVersion)
+                    .get()
             windows {
                 includeAllModules = true
                 perUserInstall = true
@@ -220,11 +234,8 @@ compose.desktop {
                 menu = true
                 shortcut = true
                 menuGroup = "Streamify"
-                upgradeUuid = "6b0d69b1-1f6e-4f29-9f6a-9f1f0000004b"
-                packageVersion =
-                    libs.versions.version.name
-                        .get()
-                        .substringBefore('-')
+                upgradeUuid = windowsUpgradeUuid
+                packageVersion = windowsPackageVersion
                 iconFile.set(rootDir.resolve("composeApp/icon/circle_app_icon.ico"))
             }
             linux {

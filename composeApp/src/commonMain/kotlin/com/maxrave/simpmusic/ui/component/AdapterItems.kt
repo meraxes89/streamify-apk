@@ -128,8 +128,6 @@ import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalForceDarkText
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
-import com.maxrave.simpmusic.ui.navigation.SharedKeys
-import com.maxrave.simpmusic.ui.navigation.sharedHero
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.HomeViewModel
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
@@ -386,7 +384,6 @@ fun HomeContentCard(
                 data = temp,
                 fillMaxWidth = fillMaxWidth,
                 onPlay = temp.hoverPlay(viewModel),
-                heroKey = SharedKeys.hero(SharedKeys.Origin.PLAYLIST, playlistId),
             )
         }
     } else if ((browseId != null && temp.videoId == null) || (browseId != null && temp.videoId == "")) {
@@ -410,7 +407,6 @@ fun HomeContentCard(
                 data = temp,
                 fillMaxWidth = fillMaxWidth,
                 onPlay = temp.hoverPlay(viewModel),
-                heroKey = SharedKeys.hero(SharedKeys.Origin.PODCAST, browseId),
             )
         } else {
             HomeItemContentPlaylist(
@@ -424,7 +420,6 @@ fun HomeContentCard(
                 data = temp,
                 fillMaxWidth = fillMaxWidth,
                 onPlay = temp.hoverPlay(viewModel),
-                heroKey = SharedKeys.hero(SharedKeys.Origin.ALBUM, browseId),
             )
         }
     } else if (temp.thumbnails.firstOrNull()?.width != temp.thumbnails.firstOrNull()?.height) {
@@ -642,9 +637,6 @@ fun HomeItemContentPlaylist(
     fillMaxWidth: Boolean = false,
     // Home's hover play button; null leaves the card exactly as it was.
     onPlay: (() -> Unit)? = null,
-    // RFC-003 §3.4: the card side of a card→detail-header morph. Null on mounts that
-    // never navigate (e.g. a mood shelf), set by the caller that knows the destination.
-    heroKey: String? = null,
 ) {
     val titleColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
     val textWidth = if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.width(thumbSize)
@@ -781,10 +773,7 @@ fun HomeItemContentPlaylist(
                                 )
                                 .clip(
                                     ArtworkShape,
-                                ).hoverZoom(hovered)
-                                .then(
-                                    if (heroKey != null) Modifier.sharedHero(heroKey) else Modifier,
-                                ),
+                                ).hoverZoom(hovered),
                     )
                 }
                 if (onPlay != null) HoverPlayButton(visible = hovered, onClick = onPlay)

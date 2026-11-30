@@ -107,8 +107,6 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import coil3.compose.AsyncImage
-import com.maxrave.simpmusic.ui.navigation.SharedKeys
-import com.maxrave.simpmusic.ui.navigation.sharedHero
 import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -558,8 +556,7 @@ fun LocalPlaylistScreen(
                                         },
                                         modifier =
                                             Modifier
-                                                .fillMaxSize()
-                                                .sharedHero(SharedKeys.hero(SharedKeys.Origin.LOCAL_PLAYLIST, id.toString())),
+                                                .fillMaxSize(),
                                     )
                                     // Scrim spans 70% of the artwork (not a fixed 200dp): the shorter the
                                     // ramp, the steeper the alpha, and a steep ramp is what makes the fade
