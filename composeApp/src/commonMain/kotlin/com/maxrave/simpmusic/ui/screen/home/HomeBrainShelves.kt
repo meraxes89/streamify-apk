@@ -536,7 +536,7 @@ fun ArtistCarouselBrainShelf(
 }
 
 @Composable
-private fun ArtistCircleBrainCard(
+internal fun ArtistCircleBrainCard(
     item: RankedArtistItem,
     avatarSize: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,

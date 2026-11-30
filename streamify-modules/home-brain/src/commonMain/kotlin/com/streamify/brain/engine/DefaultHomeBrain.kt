@@ -186,6 +186,7 @@ class DefaultHomeBrain(
             is HomeEvent.TrackSkipped,
             is HomeEvent.TrackLiked,
             is HomeEvent.PlaylistAdded,
+            is HomeEvent.SearchResultSelected,
             -> Unit
         }
 
@@ -489,6 +490,21 @@ class DefaultHomeBrain(
                         playlistId = event.playlistId,
                     ),
                 )
+            }
+
+            is HomeEvent.SearchResultSelected -> {
+                if (event.trackKey != null || event.artistIds.isNotEmpty() || event.genres.isNotEmpty()) {
+                    defaultTasteCore.ingest(
+                        Signal.SearchIntent(
+                            id = nextSignalId("search", now),
+                            atEpochMs = now,
+                            localHourOfDay = hour,
+                            trackKey = event.trackKey,
+                            artistIds = event.artistIds,
+                            genres = event.genres,
+                        ),
+                    )
+                }
             }
 
             is HomeEvent.TrackVetoed -> {

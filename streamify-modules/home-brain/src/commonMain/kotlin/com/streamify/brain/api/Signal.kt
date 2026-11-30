@@ -99,6 +99,16 @@ sealed interface Signal {
         val shelfId: String,
         val slotIndex: Int,
     ) : Signal
+
+    @Serializable
+    data class SearchIntent(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey? = null,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+    ) : Signal
 }
 
 @Serializable

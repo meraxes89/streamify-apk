@@ -5,7 +5,7 @@ tier: feature
 status: active
 owner: recommendation
 sources: [streamify-modules/home-brain, composeApp/src/commonMain/kotlin/com/streamify/brain, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/calibration, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/expect/ui/PlatformMotion.kt, docs/architecture/engines/04_neural_continuum.md]
-tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/kotlin/com/streamify/brain, composeApp/src/jvmTest/kotlin/com/streamify/brain, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/viewModel/TasteCalibrationSelectionTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/viewModel/TasteCalibrationViewModelTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/viewModel/HomeViewModelTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/theme/HomeBrainMotionAndTokensTest.kt, composeApp/src/commonTest/kotlin/com/streamify/brain/RoomBrainBootstrapMinerTest.kt]
+tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/kotlin/com/streamify/brain, composeApp/src/jvmTest/kotlin/com/streamify/brain, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/viewModel/TasteCalibrationSelectionTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/viewModel/SearchTasteRankingTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/viewModel/TasteCalibrationViewModelTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/viewModel/HomeViewModelTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/theme/HomeBrainMotionAndTokensTest.kt, composeApp/src/commonTest/kotlin/com/streamify/brain/RoomBrainBootstrapMinerTest.kt]
 ---
 
 # S16 — Continuum radio & HomeBrain
@@ -44,6 +44,8 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
   - Mood scoring uses a canonical `moodKey` on `HomeEvent.MoodFilterChanged` / `ScoringContext` independent of localized UI labels; `moodFit`, affinity/acoustic/similarity/co-play tuning constants are exposed in `HomeBrainConfig`; `DataStoreBrainConfigSource.loadConfig`/`saveConfig` with `CURRENT_SCHEMA_VERSION` validation is wired into `DefaultHomeBrain`; and shelf titles, reason labels, staged-refresh/debug UI, veto sheet actions, and calibration save error copy resolve from `values/strings.xml`.
   - Host reduced-motion preferences (`rememberIsReducedMotionEnabled` across Android/Desktop/iOS/WasmJS → `LocalReduceMotion` in `AppTheme` and `App.kt`) gate S16 animations and `HeartCheckBox` bursts; calibration step transitions mirror in RTL; shelf headings (`heading()`), live regions (`LiveRegionMode.Polite`), 48dp minimum touch targets, and merged `Role.Checkbox` / `Role.Button` semantics cover `HomeBrainShelves`, `CalibrationComponents`, and `ModalBottomSheet`; and shelf accent palettes live in `AppColors.brainAccentPalette` (`Color.kt`/`Theme.kt`).
 
+- **Search Intent & Zero-Query Discovery**: `Signal.SearchIntent` (`HomeEvent.SearchResultSelected`, weighted `searchIntentWeight = 0.65` on `PLAY_POSITIVE` without inflating `effectivePlayMassDelta`) captures explicit track, artist, and mood/genre selections from `SearchViewModel` / `SearchScreen`; `SearchViewModel` reorders zero-query `MoodSection` browse tiles via `TasteCore.scoreGenre` (`rankMoodSectionsByTaste`) and surfaces non-vetoed `suggestedArtists` from `HomeBrain.feed`'s `ArtistCarouselShelf` on the empty Search screen.
+
 ## Interfaces
 
 - **Ports (`com.streamify.brain.spi`)**: `SignalLogPort`, `LibraryPort`, `CatalogPort` (incl. `fetchNewReleases`, `fetchMixTracks`), `IdentityResolver` (incl. `canonicalArtistKey`, `canonicalArtistKeys`), `ExposureStorePort` (incl. `clearDismissed`, `flush`), `CandidateCachePort`, `TasteStorePort`, `BrainClock`.
@@ -66,4 +68,4 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 
 - Consider hydrating artist albums (beyond `fetchNewReleases`) into the logged-out funnel once `AlbumRepository` paging is exposed through `CatalogPort`.
 
-<!-- doc-verified-against: 26d38d2faa59d125fa203d09d4c9fec060ba6b3a -->
+<!-- doc-verified-against: 3c45208f0b283b1f23899476b110f5eddcc0e00d -->

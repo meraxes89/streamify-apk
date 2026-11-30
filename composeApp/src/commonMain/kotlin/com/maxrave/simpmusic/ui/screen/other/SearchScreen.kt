@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -152,6 +153,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.PodcastDestination
 import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
+import com.maxrave.simpmusic.ui.screen.home.ArtistCircleBrainCard
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.SearchScreenUIState
@@ -205,6 +207,7 @@ fun SearchScreen(
     val moodAndGenres by searchViewModel.moodAndGenres.collectAsStateWithLifecycle()
     val moodArtwork by searchViewModel.moodArtwork.collectAsStateWithLifecycle()
     val lastPlayedSearchTracks by searchViewModel.lastPlayedSearchTracks.collectAsStateWithLifecycle()
+    val suggestedArtists by searchViewModel.suggestedArtists.collectAsStateWithLifecycle()
 
     var searchUIType by rememberSaveable { mutableStateOf(SearchUIType.EMPTY) }
     var searchText by rememberSaveable { mutableStateOf("") }
@@ -490,6 +493,7 @@ fun SearchScreen(
                                         }
 
                                         is ArtistsResult -> {
+                                            searchViewModel.recordSearchArtistSelected(item.browseId)
                                             navController.navigate(
                                                 ArtistDestination(item.browseId),
                                             )
@@ -819,6 +823,41 @@ fun SearchScreen(
                                     )
                                 }
                             }
+                            if (suggestedArtists.isNotEmpty()) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Text(
+                                        text = stringResource(Res.string.artists),
+                                        style = typo().titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp),
+                                    )
+                                }
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        items(
+                                            items = suggestedArtists,
+                                            key = { it.artist.artistId.value },
+                                        ) { artistItem ->
+                                            ArtistCircleBrainCard(
+                                                item = artistItem,
+                                                avatarSize = 88.dp,
+                                                onClick = {
+                                                    searchViewModel.recordSearchArtistSelected(
+                                                        artistItem.artist.artistId.value,
+                                                    )
+                                                    navController.navigate(
+                                                        ArtistDestination(artistItem.artist.artistId.value),
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             item(span = { GridItemSpan(maxLineSpan) }) {
                                 Column(
                                     modifier =
@@ -880,6 +919,7 @@ fun SearchScreen(
                                         title = item.title,
                                         artworkUrl = moodArtwork[item.params],
                                     ) {
+                                        searchViewModel.recordSearchGenreSelected(item.title)
                                         navController.navigate(MoodDestination(item.params))
                                     }
                                 }
@@ -1009,6 +1049,9 @@ fun SearchScreen(
                                                                             SearchArtistGridCard(
                                                                                 artist = result,
                                                                                 onClick = {
+                                                                                    searchViewModel.recordSearchArtistSelected(
+                                                                                        result.browseId,
+                                                                                    )
                                                                                     navController.navigate(
                                                                                         ArtistDestination(result.browseId),
                                                                                     )
@@ -1065,6 +1108,7 @@ fun SearchScreen(
                                                                                 else -> false
                                                                             },
                                                                         onArtistClick = { browseId ->
+                                                                            searchViewModel.recordSearchArtistSelected(browseId)
                                                                             navController.navigate(
                                                                                 ArtistDestination(browseId),
                                                                             )
@@ -1250,6 +1294,9 @@ fun SearchScreen(
                                                                             ArtistFullWidthItems(
                                                                                 data = result,
                                                                                 onClickListener = {
+                                                                                    searchViewModel.recordSearchArtistSelected(
+                                                                                        result.browseId,
+                                                                                    )
                                                                                     navController.navigate(
                                                                                         ArtistDestination(
                                                                                             result.browseId,
