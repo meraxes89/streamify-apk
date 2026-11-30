@@ -24,6 +24,7 @@ tests: []
 
 - Exists because the Vivo store requires a distinct package identity; see the ADR for the callback decision.
 - Origin Island and notification-shade thumbnails rely on `ArtworkEnrichingPlayer` in `SimpleMediaService` (`core.patch`) proactively prefetching opaque `<=512px` JPEG `artworkData` on `delegate` transitions, enriching `getMediaMetadata()`/`getCurrentMediaItem()`/`getMediaItemAt()`, and emitting `onEvents(EVENT_MEDIA_METADATA_CHANGED)` alongside `onMediaMetadataChanged` (with `PlatformMediaController` key diagnostics).
+- Shared Compose navigation, motion, reactive chrome, and predictive back use `:streamify-navigation` (S24, [ADR-012](../adr/ADR-012-streamify-navigation-module.md)) via `AppScreenPolicies`.
 
 ## Interfaces
 
@@ -41,4 +42,4 @@ tests: []
 
 - Document the Vivo release checklist in one place.
 
-<!-- doc-verified-against: b8f2ff5905ee1d766a31d42401050037233c0c19 -->
+<!-- doc-verified-against: 358012400edeb418f4cdcda0da281139abc10650 -->

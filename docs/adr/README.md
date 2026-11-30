@@ -17,8 +17,9 @@ decision requires a new ADR that links back.
 | [ADR-007](ADR-007-user-graph-alignment-and-cross-device-continuity.md) | User graph alignment and cross-device continuity | Accepted |
 | [ADR-008](ADR-008-server-contract-v4-and-sync-dataplane-hardening.md) | Server Contract v4 and sync data-plane hardening | Accepted (superseded by ADR-011) |
 | [ADR-009](ADR-009-kotlin-only-audio-pipeline.md) | Kotlin-only audio pipeline | Accepted (supersedes ADR-001/002 for shipped audio) |
-| [ADR-010](ADR-010-kmp-spatial-navigation-architecture.md) | KMP spatial navigation on a single NavHost (RFC-003) | Superseded (beta removed in #355) |
+| [ADR-010](ADR-010-kmp-spatial-navigation-architecture.md) | KMP spatial navigation on a single NavHost (RFC-003) | Superseded by ADR-012 |
 | [ADR-011](ADR-011-sync-v5-six-plane-architecture.md) | Sync v5 six-plane architecture (S11 / S22 / S23) | Proposed (supersedes ADR-008) |
+| [ADR-012](ADR-012-streamify-navigation-module.md) | Reusable `:streamify-navigation` KMP module (RFC-006) | Accepted (supersedes ADR-010) |
 
 ## Format
 
@@ -56,4 +57,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: b8f2ff5905ee1d766a31d42401050037233c0c19 -->
+<!-- doc-verified-against: 358012400edeb418f4cdcda0da281139abc10650 -->

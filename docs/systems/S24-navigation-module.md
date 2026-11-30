@@ -30,22 +30,24 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Scaffolded as a standalone KMP library (`android`, `jvm`, `wasmJs`, `iosArm64`, `iosSimulatorArm64`) with `compose.compiler` and `navigation-compose 2.9.2`.
 - `StreamifyNavHost` keeps `NavGraphBuilder` identity stable across policy/config updates: `policies` is evaluated inside NavHost-level transition lambdas and `rememberChromePolicy`, never captured in `builder`.
-- `composeApp` declares `api(projects.streamifyNavigation)` (Phase B); app graph adoption follows in Phase C.
+- `composeApp` adopts `:streamify-navigation` across `App.kt`, all 5 navigation graphs (`StreamifyNavHost`, `streamifyComposable`), `AppScreenPolicies` (28 destinations), `NowPlayingScreen`, `NowPlayingContentSoundCloud`, and `SearchScreen` (`PlatformPredictiveBackHandler`).
 
 ## Interfaces
 
-- `composeApp` → `:streamify-navigation` (`PolicyResolver`, `StreamifyNavHost`, `rememberChromePolicy`, `StreamifySharedTransitionLayout`, `streamifyComposable`, `Modifier.sharedHero`, `PlatformPredictiveBackHandler`).
+- `composeApp` → `:streamify-navigation` (`PolicyResolver`, `StreamifyNavHost`, `rememberChromePolicy`, `StreamifySharedTransitionLayout`, `streamifyComposable`, `Modifier.sharedHero`, `PlatformPredictiveBackHandler`, `LocalFallbackBackHandler`).
 
 ## Decisions and specs
 
 - Idea log: [I-002](../IDEA_LOG.md) (#355)
+- Spec: [RFC-006](../rfc/RFC-006-kmp-navigation-module.md)
+- Decision: [ADR-012](../adr/ADR-012-streamify-navigation-module.md)
 
 ## Known limits / debt
 
-- App routes and shell overlays are not yet wired to `:streamify-navigation` in Phase B.
+- `MiniPlayer` ↔ `NowPlayingScreen` hero morphing awaits moving shell overlays into a shared `AnimatedVisibilityScope`; `sharedHero` is not attached to non-scoped overlays.
 
 ## Refinement backlog
 
-- Complete Phase C app adoption (`App.kt`, 5 navigation graphs, shell overlays) and add `RFC-006` / `ADR-012`.
+- Evaluate Felicity-style item-level spring overscroll (`I-003`) as a separate follow-up.
 
 <!-- doc-verified-against: 2e75ee94bfb2ce262666eca606befdcaa88c8c11 -->
