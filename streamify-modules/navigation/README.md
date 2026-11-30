@@ -31,7 +31,8 @@ Registered in `settings.gradle.kts` as `:streamify-navigation` and exposed via `
 | `StreamifyNavHost` | Single `NavHost` wrapper that never captures `policies` inside `NavGraphBuilder` (stable graph identity) |
 | `rememberChromePolicy` | Reactive `State<ChromePolicy>` derived from `currentBackStackEntryAsState()` |
 | `StreamifySharedTransitionLayout` | Shell-wide `SharedTransitionLayout` + `LocalSharedTransitionScope` provider |
-| `streamifyComposable` | Destination helper providing `LocalNavAnimatedVisibilityScope` without shadowing `NavHost` lambdas |
+| `streamifyComposable` | Destination helper providing `LocalNavAnimatedVisibilityScope` and `LocalNavEntranceInfo` without shadowing `NavHost` lambdas |
+| `NavEntranceInfo` / `LocalNavEntranceInfo` | Per-entry entrance metadata (`entryId`, `isPop`, `motionKind`, `durationMillis`) for downstream choreography |
 | `HeroKey` / `Modifier.sharedHero` | Value-class hero key with explicit `mount` discriminator and safe no-op detach |
 | `PlatformPredictiveBackHandler` | `expect`/`actual` predictive back (`PredictiveBackHandler` on Android; Esc/popstate/edge-swipe commit on JVM/Wasm/iOS) |
 | `settlePredictiveRelease` | Linear (`LinearEasing`) release settle for predictive-back overlays |

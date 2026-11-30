@@ -18,7 +18,7 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
   - `MotionKind`, `ChromePolicy`, `ScreenPolicy`, `PolicyResolver`, `policyResolverOf`
   - `MotionSpec` and pair-based `MotionResolver.resolve(initial, target, pop)`
   - `NavigationCapability.heroesAllowed(reduceMotion, tier4SoftwareRasterizer)`
-  - `StreamifyNavHost`, `rememberChromePolicy`, `streamifyComposable`
+  - `StreamifyNavHost`, `rememberChromePolicy`, `streamifyComposable`, `NavEntranceInfo`, `LocalNavEntranceInfo`
   - `StreamifySharedTransitionLayout`, `HeroKey` (with explicit `mount` discriminator), `Modifier.sharedHero`
   - `PlatformPredictiveBackHandler` (`expect`/`actual` for Android, JVM, iOS, WasmJS) and `settlePredictiveRelease`
 
