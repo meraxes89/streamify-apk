@@ -121,17 +121,22 @@ object AndroidNotificationDispatcher {
     }
 
     private fun buildTapIntent(context: Context, action: NotificationAction): Intent? {
+        val deepLinkUrl = action.url?.takeIf { action.type == "DeepLink" && it.isNotBlank() }
         val candidate =
-            if (action.type == "DeepLink" && !action.url.isNullOrBlank()) {
-                Intent(Intent.ACTION_VIEW, Uri.parse(action.url)).setPackage(context.packageName)
+            if (deepLinkUrl != null) {
+                Intent(Intent.ACTION_VIEW, Uri.parse(deepLinkUrl)).setPackage(context.packageName)
             } else {
                 context.packageManager.getLaunchIntentForPackage(context.packageName)
             }
-        // Resolve to a concrete component so the PendingIntent is never handed to an
-        // unspecified third party (CodeQL: use of implicit PendingIntents).
-        val component = candidate?.resolveActivity(context.packageManager) ?: return null
-        return Intent(candidate).setComponent(component)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        // Build a new explicit intent from the resolved activity: the destination
+        // component must be set on the exact Intent handed to the PendingIntent
+        // (CodeQL: use of implicit PendingIntents).
+        val activity = candidate?.resolveActivityInfo(context.packageManager, 0) ?: return null
+        val explicit = Intent()
+        explicit.setClassName(activity.packageName, activity.name)
+        if (deepLinkUrl != null) explicit.data = Uri.parse(deepLinkUrl)
+        explicit.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return explicit
     }
 
     private suspend fun loadSafeBitmap(
