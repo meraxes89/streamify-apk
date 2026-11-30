@@ -1,0 +1,144 @@
+package com.streamify.brain.adapter
+
+import androidx.compose.runtime.Composable
+import com.maxrave.domain.data.model.browse.album.Track
+import com.maxrave.domain.data.model.home.Content
+import com.maxrave.domain.data.model.home.HomeItem
+import com.maxrave.domain.data.model.searchResult.songs.Album
+import com.maxrave.domain.data.model.searchResult.songs.Artist
+import com.maxrave.domain.data.model.searchResult.songs.Thumbnail
+import com.maxrave.domain.utils.toTrack
+import com.streamify.brain.api.CandidateItem
+import com.streamify.brain.api.HomeShelf
+import com.streamify.brain.api.RankedTrackItem
+import com.streamify.brain.api.Reason
+import com.streamify.brain.api.YtmPassthroughItem
+import org.jetbrains.compose.resources.stringResource
+import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.brain_reason_because_picked
+import simpmusic.composeapp.generated.resources.brain_reason_for_you
+import simpmusic.composeapp.generated.resources.brain_reason_from_favorites
+import simpmusic.composeapp.generated.resources.brain_reason_from_playlist
+import simpmusic.composeapp.generated.resources.brain_reason_genre_mix
+import simpmusic.composeapp.generated.resources.brain_reason_recently_played
+import simpmusic.composeapp.generated.resources.brain_reason_similar_to
+import simpmusic.composeapp.generated.resources.brain_reason_top_song
+import simpmusic.composeapp.generated.resources.brain_reason_trending_in
+import simpmusic.composeapp.generated.resources.brain_shelf_genre_mixes
+import simpmusic.composeapp.generated.resources.brain_shelf_new_releases
+import simpmusic.composeapp.generated.resources.brain_shelf_personal_playlists
+import simpmusic.composeapp.generated.resources.brain_shelf_regional_charts
+import simpmusic.composeapp.generated.resources.brain_shelf_top_related_artists
+import simpmusic.composeapp.generated.resources.quick_picks
+import kotlin.math.roundToInt
+
+fun CandidateItem.toDomainContent(): Content {
+    val artistPairs = buildList {
+        val count = maxOf(artistIds.size, artistNames.size)
+        for (i in 0 until count) {
+            val id = artistIds.getOrNull(i)?.value?.takeIf { it.isNotBlank() }
+            val name = artistNames.getOrNull(i)?.takeIf { it.isNotBlank() } ?: id ?: continue
+            add(Artist(id = id, name = name))
+        }
+    }
+    return Content(
+        album = albumId?.let { Album(id = it, name = albumName.orEmpty()) }
+            ?: albumName?.takeIf { it.isNotBlank() }?.let { Album(id = "", name = it) },
+        artists = artistPairs.ifEmpty { null },
+        description = null,
+        isExplicit = isExplicit,
+        playlistId = null,
+        browseId = null,
+        thumbnails = thumbnailUrl?.takeIf { it.isNotBlank() }?.let {
+            listOf(Thumbnail(height = 544, url = it, width = 544))
+        } ?: emptyList(),
+        title = title,
+        videoId = videoId,
+        views = null,
+        durationSeconds = durationSeconds.takeIf { it > 0 },
+        videoType = videoType,
+        isLive = isLive,
+    )
+}
+
+fun RankedTrackItem.toDomainContent(): Content = candidate.toDomainContent()
+
+fun RankedTrackItem.toDomainTrack(): Track = candidate.toDomainContent().toTrack()
+
+fun HomeShelf.YtmPassthroughShelf.toDomainHomeItem(): HomeItem {
+    val mappedContents = items.map { item -> item.toDomainContent() }
+    return HomeItem(
+        contents = mappedContents,
+        title = title,
+        subtitle = subtitle,
+        thumbnail = thumbnailUrl?.takeIf { it.isNotBlank() }?.let {
+            listOf(Thumbnail(height = 544, url = it, width = 544))
+        },
+        moreEndpoint = browseId?.takeIf { it.isNotBlank() }?.let { bid ->
+            HomeItem.MoreEndpoint(browseId = bid, params = params)
+        },
+    )
+}
+
+fun YtmPassthroughItem.toDomainContent(): Content {
+    val artistPairs = buildList {
+        val count = maxOf(artistIds.size, artistNames.size)
+        for (i in 0 until count) {
+            val aid = artistIds.getOrNull(i)?.value?.takeIf { it.isNotBlank() }
+            val name = artistNames.getOrNull(i)?.takeIf { it.isNotBlank() } ?: aid ?: continue
+            add(Artist(id = aid, name = name))
+        }
+    }
+    return Content(
+        album = albumId?.takeIf { it.isNotBlank() }?.let { Album(id = it, name = "") },
+        artists = artistPairs.ifEmpty { null },
+        description = subtitle,
+        isExplicit = isExplicit,
+        playlistId = playlistId,
+        browseId = browseId ?: if (itemType != YtmPassthroughItem.Kind.TRACK) id else null,
+        thumbnails = thumbnailUrl?.takeIf { it.isNotBlank() }?.let {
+            listOf(Thumbnail(height = 544, url = it, width = 544))
+        } ?: emptyList(),
+        title = title,
+        videoId = if (itemType == YtmPassthroughItem.Kind.TRACK) id else null,
+        views = null,
+        videoType = videoType,
+        isLive = isLive,
+    )
+}
+
+@Composable
+fun Reason.localizedDisplayLabel(): String = when (this) {
+    Reason.RecentlyPlayed -> stringResource(Res.string.brain_reason_recently_played)
+    Reason.YourTopSong -> stringResource(Res.string.brain_reason_top_song)
+    is Reason.BecauseYouSelected -> stringResource(Res.string.brain_reason_because_picked, artistName)
+    Reason.FromYourFavorites -> stringResource(Res.string.brain_reason_from_favorites)
+    is Reason.SimilarTo -> stringResource(Res.string.brain_reason_similar_to, artistName)
+    is Reason.FromYourPlaylist -> stringResource(Res.string.brain_reason_from_playlist, playlistName)
+    is Reason.TrendingIn -> stringResource(Res.string.brain_reason_trending_in, region)
+    is Reason.GenrePick -> stringResource(Res.string.brain_reason_genre_mix, genre)
+    Reason.RecommendedForYou -> stringResource(Res.string.brain_reason_for_you)
+}
+
+@Composable
+fun localizedBrainShelfTitle(
+    shelfId: String,
+    fallbackTitle: String,
+): String = when (shelfId) {
+    "quick_picks" -> stringResource(Res.string.quick_picks)
+    "top_and_related_artists" -> stringResource(Res.string.brain_shelf_top_related_artists)
+    "new_releases_for_you" -> stringResource(Res.string.brain_shelf_new_releases)
+    "genre_mixes" -> stringResource(Res.string.brain_shelf_genre_mixes)
+    "regional_charts" -> stringResource(Res.string.brain_shelf_regional_charts)
+    "personal_playlists" -> stringResource(Res.string.brain_shelf_personal_playlists)
+    else -> fallbackTitle
+}
+
+fun formatBrainScore(value: Double): String {
+    val scaled = (value * 100.0).roundToInt()
+    val sign = if (scaled < 0) "-" else ""
+    val absScaled = kotlin.math.abs(scaled)
+    val whole = absScaled / 100
+    val frac = (absScaled % 100).toString().padStart(2, '0')
+    return "$sign$whole.$frac"
+}

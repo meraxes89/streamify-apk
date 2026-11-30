@@ -1,0 +1,286 @@
+package com.streamify.brain.spi
+
+import com.streamify.brain.api.AnchorArtist
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.ArtistNode
+import com.streamify.brain.api.AudioFeatures
+import com.streamify.brain.api.CandidateItem
+import com.streamify.brain.api.ChartSummary
+import com.streamify.brain.api.CircadianBucket
+import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.GenreMixItem
+import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.PlayRecord
+import com.streamify.brain.api.PlaylistSummary
+import com.streamify.brain.api.ProviderOutcome
+import com.streamify.brain.api.Signal
+import com.streamify.brain.api.SignalEnvelope
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.api.YtmPassthroughSection
+import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
+
+interface SignalLogPort {
+    suspend fun append(signal: Signal): Long
+
+    suspend fun readAfter(cursor: Long, limit: Int = 500): List<SignalEnvelope>
+
+    suspend fun latestCursor(): Long
+
+    fun tail(): Flow<SignalEnvelope>
+
+    suspend fun clear()
+}
+
+interface LibraryPort {
+    suspend fun favorites(): List<CandidateItem>
+
+    suspend fun history(limit: Int = 100): List<PlayRecord>
+
+    suspend fun analyticsTopTracks(limit: Int = 50): List<CandidateItem>
+
+    suspend fun playlists(): List<PlaylistSummary>
+
+    suspend fun followedArtists(): List<ArtistNode>
+
+    suspend fun audioFeatures(trackIds: List<TrackKey>): Map<TrackKey, AudioFeatures>
+}
+
+interface CatalogPort {
+    suspend fun isYouTubeLoggedIn(): Boolean = false
+
+    suspend fun fetchArtistTopTracks(
+        artistId: ArtistId,
+        artistName: String,
+        limit: Int = 10,
+        originTag: OriginTag = OriginTag.RELATED_ARTIST_TOP,
+    ): ProviderOutcome<List<CandidateItem>>
+
+    suspend fun fetchRelatedArtists(
+        artistId: ArtistId,
+        artistName: String,
+        limit: Int = 10,
+    ): ProviderOutcome<List<ArtistNode>>
+
+    suspend fun fetchTrackRadio(
+        seedTrackIds: List<TrackKey>,
+        perSeed: Int = 10,
+    ): ProviderOutcome<List<CandidateItem>>
+
+    suspend fun fetchGenreMixes(
+        preferredGenres: List<GenreId>,
+        moodParams: String? = null,
+        limit: Int = 12,
+    ): ProviderOutcome<List<GenreMixItem>>
+
+    suspend fun fetchRegionalCharts(
+        regionCode: String,
+        limit: Int = 20,
+    ): ProviderOutcome<ChartSummary>
+
+    /**
+     * Personalized "New releases" — albums fresh from YouTube Music. [artistFilter], when non-null,
+     * restricts results to releases whose primary artist matches (by ID or normalized name) one of
+     * the given known artists; null means unfiltered. Adapters are free to return
+     * [ProviderOutcome.Ok] with an empty list when nothing matches.
+     */
+    suspend fun fetchNewReleases(
+        artistFilter: Set<ArtistId>?,
+        artistNameFilter: Set<String>?,
+        limit: Int = 12,
+    ): ProviderOutcome<List<CandidateItem>> = ProviderOutcome.Ok(emptyList())
+
+    /**
+     * Real tracks behind a mood/genre browse page ([GenreMixItem.browseParams]). Adapters pick the
+     * playlists to hydrate; the caller decides which mixes to ask for and how many tracks it needs.
+     */
+    suspend fun fetchMixTracks(
+        mixes: List<GenreMixItem>,
+        perMix: Int = 10,
+    ): ProviderOutcome<List<CandidateItem>> = ProviderOutcome.Ok(emptyList())
+
+    suspend fun fetchYtmHomeShelves(
+        moodParams: String? = null,
+    ): ProviderOutcome<List<YtmPassthroughSection>>
+
+    suspend fun searchArtists(query: String): ProviderOutcome<List<ArtistNode>>
+
+    suspend fun searchGenres(): ProviderOutcome<List<GenreMixItem>>
+}
+
+data class MergedCandidate(
+    val primary: CandidateItem,
+    val originTags: Set<OriginTag>,
+    val originLabels: Map<OriginTag, String>,
+    val bestAnalyticsPlayCount: Int,
+    val bestYtmRank: Int?,
+    val latestRecencyEpochMs: Long?,
+)
+
+interface IdentityResolver {
+    fun canonicalTrackKey(
+        rawVideoId: String?,
+        title: String,
+        primaryArtist: String?,
+    ): TrackKey
+
+    fun normalizeTitle(title: String): String
+
+    fun normalizeArtist(artist: String): String
+
+    /**
+     * Canonical cross-ID artist identity: bridges an [ArtistId] (official `UC…` channel, auto
+     * generated Topic channel, …) with a normalized artist name so the same human artist matches
+     * regardless of which ID variant or bare name a provider happened to return. Pure and stable
+     * for a given pair — no persistence.
+     */
+    fun canonicalArtistKey(
+        artistId: ArtistId?,
+        artistName: String?,
+    ): String
+
+    /**
+     * All canonical artist keys a candidate track's identity maps to — its artist IDs plus the
+     * normalized primary artist name, deduplicated. Empty when the track carries no artist
+     * information at all.
+     */
+    fun canonicalArtistKeys(
+        artistIds: List<ArtistId>,
+        artistNames: List<String>,
+    ): Set<String>
+
+    fun deduplicateTracks(candidates: List<CandidateItem>): List<MergedCandidate>
+}
+
+@Serializable
+enum class ExposureKind {
+    IMPRESSED,
+    PLAYED,
+    DISMISSED,
+}
+
+@Serializable
+data class ExposureRecord(
+    val trackKey: TrackKey,
+    val artistIds: List<ArtistId> = emptyList(),
+    val shelfId: String,
+    val slotIndex: Int = 0,
+    val atEpochMs: Long,
+    val kind: ExposureKind,
+) {
+    /** True when this record is a dismissal matching the un-vetoed track or artist IDs. */
+    fun matchesDismissal(
+        targetTrackKey: TrackKey? = null,
+        targetArtistIds: List<ArtistId> = emptyList(),
+    ): Boolean {
+        if (kind != ExposureKind.DISMISSED) return false
+        if (targetTrackKey != null && trackKey == targetTrackKey) return true
+        if (targetArtistIds.isNotEmpty() && trackKey.value.isEmpty() && artistIds.any { it in targetArtistIds }) {
+            return true
+        }
+        return false
+    }
+}
+
+interface ExposureStorePort {
+    suspend fun readRecent(sinceEpochMs: Long): List<ExposureRecord>
+
+    suspend fun append(record: ExposureRecord)
+
+    suspend fun pruneBefore(cutoffEpochMs: Long)
+
+    /** Removes any [ExposureKind.DISMISSED] records matching [trackKey] or [artistIds] when un-vetoed. */
+    suspend fun clearDismissed(
+        trackKey: TrackKey? = null,
+        artistIds: List<ArtistId> = emptyList(),
+    ) {}
+
+    /** Flushes any buffered records to durable storage; no-op for unbuffered implementations. */
+    suspend fun flush() {}
+
+    /** Cancels pending flushes and clears buffered/persisted exposure records. */
+    suspend fun clear() {}
+}
+
+@Serializable
+data class CachedCandidatePool(
+    val cachedAtEpochMs: Long,
+    val regionCode: String,
+    val candidates: List<CandidateItem> = emptyList(),
+    val artists: List<ArtistNode> = emptyList(),
+    val mixes: List<GenreMixItem> = emptyList(),
+    val chart: ChartSummary? = null,
+)
+
+interface CandidateCachePort {
+    suspend fun read(maxAgeMs: Long, nowEpochMs: Long): CachedCandidatePool?
+
+    suspend fun write(pool: CachedCandidatePool)
+}
+
+@Serializable
+data class PersistedAcousticAccumulator(
+    val bpmSum: Double = 0.0,
+    val bpmCount: Int = 0,
+    val bpmMin: Int? = null,
+    val bpmMax: Int? = null,
+    val loudnessSum: Double = 0.0,
+    val loudnessCount: Int = 0,
+    val keyCounts: Map<String, Int> = emptyMap(),
+)
+
+@Serializable
+data class PersistedTasteState(
+    val cursor: Long = 0L,
+    val lastFoldEpochMs: Long = 0L,
+    val totalEffectivePlayMass: Double = 0.0,
+    val anchorArtists: List<AnchorArtist> = emptyList(),
+    val anchorGenres: List<GenreId> = emptyList(),
+    val calibrationRevision: Int = 0,
+    val trackPlayWeights: Map<TrackKey, Double> = emptyMap(),
+    val trackSkipWeights: Map<TrackKey, Double> = emptyMap(),
+    val trackFavWeights: Map<TrackKey, Double> = emptyMap(),
+    val artistWeights: Map<ArtistId, Double> = emptyMap(),
+    val genreWeights: Map<GenreId, Double> = emptyMap(),
+    val trackArtists: Map<TrackKey, List<ArtistId>> = emptyMap(),
+    val trackGenres: Map<TrackKey, List<GenreId>> = emptyMap(),
+    val artistGenres: Map<ArtistId, Set<GenreId>> = emptyMap(),
+    val relatedArtists: Map<ArtistId, Set<ArtistId>> = emptyMap(),
+    val coPlayEdges: Map<TrackKey, Map<TrackKey, Double>> = emptyMap(),
+    val recentTrackPlayTimes: Map<TrackKey, Long> = emptyMap(),
+    val lastSessionTrack: TrackKey? = null,
+    val lastSessionTrackAtMs: Long = 0L,
+    val likedTracks: Set<TrackKey> = emptySet(),
+    val vetoedTracks: Map<TrackKey, Long> = emptyMap(),
+    val vetoedArtists: Map<ArtistId, Long> = emptyMap(),
+    val vetoedTrackLabels: Map<TrackKey, String> = emptyMap(),
+    val vetoedArtistLabels: Map<ArtistId, String> = emptyMap(),
+    val circadianArtists: Map<CircadianBucket, Map<ArtistId, Double>> = emptyMap(),
+    val circadianGenres: Map<CircadianBucket, Map<GenreId, Double>> = emptyMap(),
+    val circadianAcoustics: Map<CircadianBucket, PersistedAcousticAccumulator> = emptyMap(),
+    val globalAcoustics: PersistedAcousticAccumulator = PersistedAcousticAccumulator(),
+    val acousticEnrichedTracks: Set<TrackKey> = emptySet(),
+)
+
+@Serializable
+data class StoredTasteModel(
+    val version: Int,
+    val cursor: Long,
+    val state: PersistedTasteState,
+)
+
+interface TasteStorePort {
+    suspend fun read(): StoredTasteModel?
+
+    suspend fun write(stored: StoredTasteModel)
+
+    suspend fun clear()
+}
+
+interface BrainClock {
+    fun nowEpochMs(): Long
+
+    fun localHourOfDay(): Int
+
+    fun regionCode(): String
+}

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="Song_and_artist_name">曲目 • %1$s</string>
     <string name="playlist_and_author">播放列表 • %1$s</string>
@@ -97,7 +97,7 @@
     <string name="about">关于</string>
     <string name="let_s_start_with_a_radio">从一个电台开始吧</string>
     <string name="let_s_pick_a_playlist_for_you">挑选一个歌单吧</string>
-    <string name="moods_amp_moment"><![CDATA[心情 & 时刻]]></string>
+    <string name="moods_amp_moment">心情 &amp; 时刻</string>
     <string name="genre">流派</string>
     <string name="what_is_best_choice_today">今日热门</string>
     <string name="chart">图表</string>
@@ -397,8 +397,8 @@
     <string name="do_not_show_again">不再显示</string>
     <string name="auto_check_for_update">自动检查更新</string>
     <string name="auto_check_for_update_description">当您打开应用程序时检查更新</string>
-    <string name="playback_speed_pitch"><![CDATA[播放速度与音调]]></string>
-    <string name="playback_speed_pitch_disabled"><![CDATA[播放速度和音调 (启用交叉淡入淡出时禁用)]]></string>
+    <string name="playback_speed_pitch">播放速度与音调</string>
+    <string name="playback_speed_pitch_disabled">播放速度和音调 (启用交叉淡入淡出时禁用)</string>
     <string name="playback_speed">播放速度</string>
     <string name="pitch">音调</string>
     <string name="merging_audio_and_video">正在合并音频和视频</string>
@@ -420,7 +420,7 @@
     <string name="disabled">停用</string>
     <string name="fade_audio_effect_duration">淡出音频效果持续时间(ms) (设置为0表示禁用)</string>
     <string name="duration">持续时间</string>
-    <string name="invalid_number"></string>
+    <string name="invalid_number" />
     <string name="shuffle_not_available">随机播放功能暂不可用</string>
     <string name="radio_not_available">随机播放功能不可用</string>
     <string name="visitor_data_retrieved">已获取访客数据</string>
@@ -572,5 +572,97 @@
     <string name="import_result_skipped">已跳过 %1$d 条目，因为文件中缺少相应的歌曲。</string>
     <string name="import_failed">导入失败</string>
     <string name="import_invalid_file">此文件不是一个有效的 SimpMusic 导入文件。请先在simpmusic.org转换您的库。</string>
-    <!-- Listen Together -->
+    <string name="calibration_step_badge">第 %1$d 步（共 2 步）</string>
+    <string name="calibration_count_ready">已选择 %1$d 项 · 就绪</string>
+    <string name="calibration_count_minimum">至少 %1$d / %2$d</string>
+    <string name="calibration_back">返回</string>
+    <string name="calibration_progress_cd">Calibration progress, step %1$d of 2</string>
+    <string name="calibration_artists_title">选择你喜欢的艺人</string>
+    <string name="calibration_artists_subtitle">Select at least %1$d artists. Tap an artist to reveal similar voices.</string>
+    <string name="calibration_genres_title">选择你的核心曲风</string>
+    <string name="calibration_genres_subtitle">Select %1$d or more genres to calibrate your daily Quick Picks.</string>
+    <string name="calibration_search_label">搜索艺人</string>
+    <string name="calibration_search_placeholder">搜索任意艺人…</string>
+    <string name="calibration_clear_search">清除搜索</string>
+    <string name="calibration_empty_search_title">No results for "%1$s"</string>
+    <string name="calibration_empty_search_hint">Check the spelling or clear search to browse picks.</string>
+    <string name="calibration_empty_pool">No artists available right now.</string>
+    <string name="calibration_dismiss_error">Dismiss error</string>
+    <string name="calibration_state_selected">已选择</string>
+    <string name="calibration_state_not_selected">未选择</string>
+    <string name="calibration_genre_suggested">推荐匹配</string>
+    <string name="calibration_artist_select">Select %1$s</string>
+    <string name="calibration_artist_deselect">Remove %1$s</string>
+    <string name="calibration_remove_artist">Remove %1$s</string>
+    <string name="calibration_similar_to">Similar to %1$s</string>
+    <string name="calibration_genre_select">Select %1$s</string>
+    <string name="calibration_genre_deselect">Remove %1$s</string>
+    <string name="calibration_suggested_genres_title">Suggested from your artists</string>
+    <string name="calibration_more_genres_title">More genres &amp; moods</string>
+    <plurals name="calibration_pick_more_artists">
+        <item quantity="one">Pick %1$d more artist</item>
+        <item quantity="other">Pick %1$d more artists</item>
+    </plurals>
+    <plurals name="calibration_artists_selected">
+        <item quantity="one">%1$d artist selected</item>
+        <item quantity="other">%1$d artists selected</item>
+    </plurals>
+    <plurals name="calibration_pick_more_genres">
+        <item quantity="one">Pick %1$d more genre</item>
+        <item quantity="other">Pick %1$d more genres</item>
+    </plurals>
+    <plurals name="calibration_genres_selected">
+        <item quantity="one">%1$d genre selected</item>
+        <item quantity="other">%1$d genres selected</item>
+    </plurals>
+    <string name="calibration_artists_hint">No limit — pick as many as you like</string>
+    <string name="calibration_genres_hint">Highlighted from your selected artists</string>
+    <string name="calibration_saving">正在调整…</string>
+    <string name="calibration_continue">继续</string>
+    <string name="calibration_finish">生成我的推荐</string>
+    <string name="calibration_live_mix_label">Your mix so far</string>
+    <plurals name="calibration_live_mix_genres">
+        <item quantity="one">%1$d sound picked</item>
+        <item quantity="other">%1$d sounds picked</item>
+    </plurals>
+    <string name="calibration_filter_all">全部曲风</string>
+    <string name="calibration_filter_suggested">推荐</string>
+    <string name="calibration_review_mix">Review %1$d picked artists</string>
+    <string name="calibration_review_mix_close">Hide picked artists</string>
+    <string name="calibration_mix_dock_artists">%1$d artists</string>
+    <string name="calibration_empty_genre_filter">No genres match this filter.</string>
+    <string name="calibration_save_failed">无法保存你的偏好设置。</string>
+    <string name="brain_shelf_top_related_artists">Top &amp; related artists</string>
+    <string name="brain_shelf_new_releases">New releases for you</string>
+    <string name="brain_shelf_genre_mixes">Genre &amp; mood mixes</string>
+    <string name="brain_shelf_regional_charts">Regional charts</string>
+    <string name="brain_shelf_personal_playlists">From your playlists</string>
+    <string name="brain_apply_new_picks">Apply new picks</string>
+    <string name="brain_new_picks_ready">New picks ready</string>
+    <string name="brain_close">关闭</string>
+    <string name="brain_debug_reason">Reason: %1$s</string>
+    <string name="brain_debug_pool_origins">Pool: %1$s · Origins: %2$s</string>
+    <string name="brain_debug_total_score">Total Score: %1$s  (Fatigue ×%2$s)</string>
+    <string name="brain_reason_recently_played">最近播放</string>
+    <string name="brain_reason_top_song">Top song</string>
+    <string name="brain_reason_because_picked">Because you picked %1$s</string>
+    <string name="brain_reason_from_favorites">来自收藏</string>
+    <string name="brain_reason_similar_to">Similar to %1$s</string>
+    <string name="brain_reason_from_playlist">From %1$s</string>
+    <string name="brain_reason_trending_in">Trending · %1$s</string>
+    <string name="brain_reason_genre_mix">Mix · %1$s</string>
+    <string name="brain_reason_for_you">为你推荐</string>
+    <string name="brain_not_interested_song">对此歌曲不感兴趣</string>
+    <string name="brain_hide_artist_from_home">在主页隐藏 %1$s</string>
+    <string name="brain_refine_taste_title">调整品味偏好</string>
+    <string name="brain_refine_taste_subtitle">Choose favorite artists and genres to tune your Home feed</string>
+    <string name="brain_hidden_items_title">已隐藏的歌曲和艺人</string>
+    <string name="brain_hidden_items_empty">Nothing hidden from your Home feed</string>
+    <string name="brain_hidden_items_summary">%1$d song(s) and %2$d artist(s) hidden — tap to restore</string>
+    <string name="brain_hidden_items_dialog_empty">You haven\'t hidden any songs or artists from Home yet.</string>
+    <string name="brain_hidden_artists_header">艺人</string>
+    <string name="brain_hidden_songs_header">歌曲</string>
+    <string name="brain_restore">恢复</string>
+    <string name="brain_score_inspector_title">HomeBrain Score Inspector</string>
+    <string name="brain_score_inspector_subtitle">Show ranking score badges and breakdown dialog on Home Quick Picks</string>
 </resources>

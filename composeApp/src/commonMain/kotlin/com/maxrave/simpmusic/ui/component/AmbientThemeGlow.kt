@@ -26,6 +26,7 @@ import com.maxrave.simpmusic.extension.artworkScrimBrush
 import com.maxrave.simpmusic.extension.rgbFactor
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.theme.desktopPanelDark
+import com.maxrave.simpmusic.ui.theme.motionSpec
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.http.Url
@@ -77,7 +78,7 @@ fun AmbientThemeGlow(
                 // pastel primary handed in here at 0.3 read as near-black.
                 else -> tint.rgbFactor(0.45f)
             },
-        animationSpec = tween(500),
+        animationSpec = motionSpec(tween(500)),
         label = "ambientGlow",
     )
     Box(

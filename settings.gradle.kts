@@ -105,6 +105,7 @@ if (streamifyDir.exists()) {
         ":streamify-jam",
         ":streamify-ffmpeg-compat-shim",
         ":streamify-amazon-catalog",
+        ":streamify-home-brain",
         ":streamify-navigation",
         ":streamify-notifications"
     )
@@ -114,6 +115,7 @@ if (streamifyDir.exists()) {
     project(":streamify-jam").projectDir = File(streamifyDir, "jam")
     project(":streamify-ffmpeg-compat-shim").projectDir = File(streamifyDir, "ffmpeg-compat-shim")
     project(":streamify-amazon-catalog").projectDir = File(streamifyDir, "amazon-catalog")
+    project(":streamify-home-brain").projectDir = File(streamifyDir, "home-brain")
     project(":streamify-navigation").projectDir = File(streamifyDir, "navigation")
     project(":streamify-notifications").projectDir = File(streamifyDir, "notifications")
 }

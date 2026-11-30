@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -102,6 +103,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -167,6 +175,7 @@ import com.maxrave.simpmusic.ui.icon.KeyboardDoubleArrowDown
 import com.maxrave.simpmusic.ui.icon.KeyboardDoubleArrowUp
 import com.maxrave.simpmusic.ui.icon.SkipNext
 import com.maxrave.simpmusic.ui.icon.Lyrics
+import com.maxrave.simpmusic.ui.icon.MusicOff
 import com.maxrave.simpmusic.ui.icon.PeopleAlt
 import com.maxrave.simpmusic.ui.icon.PlayCircle
 import com.maxrave.simpmusic.ui.icon.PlaylistAdd
@@ -185,6 +194,8 @@ import com.maxrave.simpmusic.ui.icon.Update
 import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
+import com.maxrave.simpmusic.ui.theme.motionSpec
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.ui.theme.typo
 import androidx.compose.ui.text.style.TextOverflow
@@ -218,6 +229,8 @@ import simpmusic.composeapp.generated.resources.baseline_favorite_24
 import simpmusic.composeapp.generated.resources.better_lyrics
 import simpmusic.composeapp.generated.resources.bitrate
 import simpmusic.composeapp.generated.resources.bpm
+import simpmusic.composeapp.generated.resources.brain_hide_artist_from_home
+import simpmusic.composeapp.generated.resources.brain_not_interested_song
 import simpmusic.composeapp.generated.resources.can_not_be_empty
 import simpmusic.composeapp.generated.resources.cancel
 import simpmusic.composeapp.generated.resources.cancel_download
@@ -1968,6 +1981,31 @@ fun NowPlayingBottomSheet(
                             }
                         }
                     }
+                    if (uiState.songUIState.videoId.isNotBlank()) {
+                        ActionButton(
+                            icon = SimpIcons.ThumbDownOutline,
+                            text = Res.string.brain_not_interested_song,
+                        ) {
+                            viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.NotInterestedTrack)
+                            hideModalBottomSheet()
+                        }
+                        val vetoArtist = uiState.songUIState.listArtists.firstOrNull { !it.id.isNullOrBlank() }
+                        if (vetoArtist != null) {
+                            ActionButton(
+                                icon = SimpIcons.MusicOff,
+                                text = null,
+                                textString = stringResource(Res.string.brain_hide_artist_from_home, vetoArtist.name),
+                            ) {
+                                viewModel.onUIEvent(
+                                    NowPlayingBottomSheetUIEvent.NotInterestedArtist(
+                                        artistId = vetoArtist.id.orEmpty(),
+                                        artistName = vetoArtist.name,
+                                    ),
+                                )
+                                hideModalBottomSheet()
+                            }
+                        }
+                    }
                     ActionButton(
                         icon = SimpIcons.Info,
                         text = null,
@@ -2033,11 +2071,17 @@ fun ActionButton(
 ) {
     val c = rememberSurfaceDarkColors()
     val resolvedIconColor = if (iconColor == Color.Unspecified) c.content else iconColor
+    val labelText = if (text != null) stringResource(text) else textString ?: ""
     Box(
+        contentAlignment = Alignment.CenterStart,
         modifier =
             Modifier
                 .fillMaxWidth()
-                .wrapContentHeight(Alignment.CenterVertically)
+                .defaultMinSize(minHeight = 48.dp)
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    if (!enable) disabled()
+                }
                 .then(
                     if (enable) Modifier.clickable { onClick.invoke() } else Modifier.greyScale(),
                 ),
@@ -2048,7 +2092,7 @@ fun ActionButton(
         ) {
             Image(
                 imageVector = icon,
-                contentDescription = if (text != null) stringResource(text) else textString ?: "",
+                contentDescription = null,
                 modifier =
                     Modifier
                         .wrapContentSize(Alignment.Center)
@@ -2061,7 +2105,7 @@ fun ActionButton(
                     },
             )
             Text(
-                text = if (text != null) stringResource(text) else textString ?: "",
+                text = labelText,
                 style = typo().labelSmall,
                 color = if (enable) textColor ?: c.content else c.disabled,
                 modifier =
@@ -2080,11 +2124,22 @@ fun CheckBoxActionButton(
     onChangeListener: (checked: Boolean) -> Unit,
 ) {
     var stateChecked by remember { mutableStateOf(defaultChecked) }
+    val likedLabel = stringResource(Res.string.liked)
+    val likeLabel = stringResource(Res.string.like)
+    val stateLabel = if (stateChecked) likedLabel else likeLabel
+    val clickLabel = if (stateChecked) likeLabel else likedLabel
     Box(
+        contentAlignment = Alignment.CenterStart,
         modifier =
             Modifier
-                .wrapContentSize(align = Alignment.Center)
-                .clickable {
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .semantics(mergeDescendants = true) {
+                    role = Role.Checkbox
+                    toggleableState = if (stateChecked) ToggleableState.On else ToggleableState.Off
+                    stateDescription = stateLabel
+                }
+                .clickable(onClickLabel = clickLabel) {
                     stateChecked = !stateChecked
                     onChangeListener(stateChecked)
                 },
@@ -2100,22 +2155,20 @@ fun CheckBoxActionButton(
                 if (isHeartIcon) {
                     HeartCheckBox(checked = stateChecked, size = 30)
                 } else {
-                    Crossfade(stateChecked) {
+                    Crossfade(
+                        targetState = stateChecked,
+                        animationSpec = motionSpec(tween()),
+                    ) {
                         if (it) {
-                            Icon(SimpIcons.CheckCircle, "")
+                            Icon(SimpIcons.CheckCircle, null)
                         } else {
-                            Icon(SimpIcons.AddCircleOutline, "")
+                            Icon(SimpIcons.AddCircleOutline, null)
                         }
                     }
                 }
             }
             Text(
-                text =
-                    if (stateChecked) {
-                        stringResource(Res.string.liked)
-                    } else {
-                        stringResource(Res.string.like)
-                    },
+                text = stateLabel,
                 style = typo().labelSmall,
                 // Matches [ActionButton], which this sits directly above in every sheet that uses
                 // both — without it the label alone falls back to the colour typo() carries.
@@ -2137,6 +2190,27 @@ fun HeartCheckBox(
     onStateChange: (() -> Unit)? = null,
 ) {
     val burstState = rememberHeartBurstState()
+    val reduceMotion = LocalReduceMotion.current
+    val likedLabel = stringResource(Res.string.liked)
+    val likeLabel = stringResource(Res.string.like)
+    val interactiveModifier =
+        if (onStateChange != null) {
+            Modifier
+                .semantics(mergeDescendants = true) {
+                    role = Role.Checkbox
+                    toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+                    stateDescription = if (checked) likedLabel else likeLabel
+                }
+                .clickable(onClickLabel = if (checked) likeLabel else likedLabel) {
+                    // Judged at TAP time: tapping an unchecked heart is a like. Firing from the
+                    // tap — not from watching `checked` — is what keeps a track change onto an
+                    // already-liked song from celebrating a like nobody gave.
+                    if (!checked && !reduceMotion) burstState.fire()
+                    onStateChange.invoke()
+                }
+        } else {
+            Modifier
+        }
     Box(
         modifier =
             Modifier
@@ -2145,25 +2219,23 @@ fun HeartCheckBox(
                 // would trim it to the heart's own circle.
                 .heartBurst(burstState)
                 .clip(CircleShape)
-                .clickable {
-                    // Judged at TAP time: tapping an unchecked heart is a like. Firing from the
-                    // tap — not from watching `checked` — is what keeps a track change onto an
-                    // already-liked song from celebrating a like nobody gave.
-                    if (!checked) burstState.fire()
-                    onStateChange?.invoke()
-                },
+                .then(interactiveModifier),
     ) {
-        Crossfade(targetState = checked, modifier = Modifier.fillMaxSize()) {
+        Crossfade(
+            targetState = checked,
+            animationSpec = motionSpec(tween()),
+            modifier = Modifier.fillMaxSize(),
+        ) {
             if (it) {
                 Image(
                     painter = painterResource(Res.drawable.baseline_favorite_24),
-                    contentDescription = "Favorite checked",
+                    contentDescription = null,
                     modifier = Modifier.fillMaxSize().padding(4.dp),
                 )
             } else {
                 Image(
                     imageVector = SimpIcons.FavoriteBorder,
-                    contentDescription = "Favorite unchecked",
+                    contentDescription = null,
                     modifier = Modifier.fillMaxSize().padding(4.dp),
                     colorFilter = ColorFilter.tint(tint),
                 )

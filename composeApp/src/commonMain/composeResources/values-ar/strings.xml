@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="Song_and_artist_name">أغنية • %1$s</string>
     <string name="playlist_and_author">قائمة تشغيل • %1$s</string>
@@ -93,7 +93,7 @@
     <string name="about">حول</string>
     <string name="let_s_start_with_a_radio">لنبدأ مع الراديو</string>
     <string name="let_s_pick_a_playlist_for_you">هيا نختار قائمة تشغيل لك</string>
-    <string name="moods_amp_moment"><![CDATA[Moods & Moment]]></string>
+    <string name="moods_amp_moment">Moods &amp; Moment</string>
     <string name="genre">النوع</string>
     <string name="what_is_best_choice_today">ما هو أفضل خيار اليوم</string>
     <string name="chart">المخطط</string>
@@ -167,7 +167,7 @@
     <string name="save_shuffle_and_repeat_mode">حفظ الوضع العشوائي و التكرار</string>
     <string name="skip_silent">تخطي الوضع الصامت</string>
     <string name="skip_no_music_part">تخطي لا جزء موسيقى</string>
-    <string name="time_out_check_internet_connection_or_change_piped_instance_in_settings"></string>
+    <string name="time_out_check_internet_connection_or_change_piped_instance_in_settings" />
     <string name="save_last_played">حفظ آخر تشغيل</string>
     <string name="save_last_played_track_and_queue">حفظ آخر مسار وقائمة الانتظار تم تشغيله</string>
     <string name="update_available">تحديث جديد متوفر</string>
@@ -274,7 +274,7 @@
     <string name="such_as_music_video_lyrics_video_podcasts_and_more">مثل الموسيقي والفيديو وكلمات الأغاني و Podcasts والمزيد</string>
     <string name="video_quality">جودة الفيديو</string>
     <plurals name="n_song">
-        <item quantity="zero"></item>
+        <item quantity="zero" />
         <item quantity="one">%d أغاني</item>
         <item quantity="two">%d أغاني</item>
         <item quantity="few">%d أغاني</item>
@@ -351,8 +351,100 @@
     <string name="loading">جاري التحميل</string>
     <string name="updating">جاري التحديث</string>
     <string name="go_to_log_in_page">الذهاب إلى صفحة تسجيل الدخول</string>
-    <string name="proxy_host"></string>
+    <string name="proxy_host" />
     <string name="download_speed">سرعة التحميل %1$s </string>
     <string name="import_invalid_file">هذا الملف ليس ملف استيراد SimpMusic صالح. حول مكتبتك علي simpmusic.org أولا.</string>
-    <!-- Listen Together -->
+    <string name="calibration_step_badge">الخطوة %1$d من 2</string>
+    <string name="calibration_count_ready">تم اختيار %1$d · جاهز</string>
+    <string name="calibration_count_minimum">%1$d / %2$d كحد أدنى</string>
+    <string name="calibration_back">رجوع</string>
+    <string name="calibration_progress_cd">تقدم المعايرة، الخطوة %1$d من 2</string>
+    <string name="calibration_artists_title">اختر الفنانين الذين تحبهم</string>
+    <string name="calibration_artists_subtitle">اختر %1$d فنانين على الأقل. اضغط على فنان لاكتشاف أصوات مشابهة.</string>
+    <string name="calibration_genres_title">اختر أنماطك الأساسية</string>
+    <string name="calibration_genres_subtitle">اختر %1$d أنماط أو أكثر لضبط اختياراتك السريعة اليومية.</string>
+    <string name="calibration_search_label">ابحث عن فنانين</string>
+    <string name="calibration_search_placeholder">ابحث عن أي فنان…</string>
+    <string name="calibration_clear_search">مسح البحث</string>
+    <string name="calibration_empty_search_title">لا توجد نتائج لـ "%1$s"</string>
+    <string name="calibration_empty_search_hint">Check the spelling or clear search to browse picks.</string>
+    <string name="calibration_empty_pool">No artists available right now.</string>
+    <string name="calibration_dismiss_error">Dismiss error</string>
+    <string name="calibration_state_selected">محدد</string>
+    <string name="calibration_state_not_selected">غير محدد</string>
+    <string name="calibration_genre_suggested">اقتراح مطابق</string>
+    <string name="calibration_artist_select">Select %1$s</string>
+    <string name="calibration_artist_deselect">Remove %1$s</string>
+    <string name="calibration_remove_artist">Remove %1$s</string>
+    <string name="calibration_similar_to">Similar to %1$s</string>
+    <string name="calibration_genre_select">Select %1$s</string>
+    <string name="calibration_genre_deselect">Remove %1$s</string>
+    <string name="calibration_suggested_genres_title">Suggested from your artists</string>
+    <string name="calibration_more_genres_title">More genres &amp; moods</string>
+    <plurals name="calibration_pick_more_artists">
+        <item quantity="one">Pick %1$d more artist</item>
+        <item quantity="other">Pick %1$d more artists</item>
+    </plurals>
+    <plurals name="calibration_artists_selected">
+        <item quantity="one">%1$d artist selected</item>
+        <item quantity="other">%1$d artists selected</item>
+    </plurals>
+    <plurals name="calibration_pick_more_genres">
+        <item quantity="one">Pick %1$d more genre</item>
+        <item quantity="other">Pick %1$d more genres</item>
+    </plurals>
+    <plurals name="calibration_genres_selected">
+        <item quantity="one">%1$d genre selected</item>
+        <item quantity="other">%1$d genres selected</item>
+    </plurals>
+    <string name="calibration_artists_hint">No limit — pick as many as you like</string>
+    <string name="calibration_genres_hint">Highlighted from your selected artists</string>
+    <string name="calibration_saving">جارٍ الضبط…</string>
+    <string name="calibration_continue">متابعة</string>
+    <string name="calibration_finish">إنشاء صفحتي الرئيسية</string>
+    <string name="calibration_live_mix_label">Your mix so far</string>
+    <plurals name="calibration_live_mix_genres">
+        <item quantity="one">%1$d sound picked</item>
+        <item quantity="other">%1$d sounds picked</item>
+    </plurals>
+    <string name="calibration_filter_all">كل الأنماط</string>
+    <string name="calibration_filter_suggested">مقترح</string>
+    <string name="calibration_review_mix">Review %1$d picked artists</string>
+    <string name="calibration_review_mix_close">Hide picked artists</string>
+    <string name="calibration_mix_dock_artists">%1$d artists</string>
+    <string name="calibration_empty_genre_filter">No genres match this filter.</string>
+    <string name="calibration_save_failed">تعذر حفظ تفضيلات الذوق الخاصة بك.</string>
+    <string name="brain_shelf_top_related_artists">Top &amp; related artists</string>
+    <string name="brain_shelf_new_releases">New releases for you</string>
+    <string name="brain_shelf_genre_mixes">Genre &amp; mood mixes</string>
+    <string name="brain_shelf_regional_charts">Regional charts</string>
+    <string name="brain_shelf_personal_playlists">From your playlists</string>
+    <string name="brain_apply_new_picks">Apply new picks</string>
+    <string name="brain_new_picks_ready">New picks ready</string>
+    <string name="brain_close">إغلاق</string>
+    <string name="brain_debug_reason">Reason: %1$s</string>
+    <string name="brain_debug_pool_origins">Pool: %1$s · Origins: %2$s</string>
+    <string name="brain_debug_total_score">Total Score: %1$s  (Fatigue ×%2$s)</string>
+    <string name="brain_reason_recently_played">تم تشغيله مؤخراً</string>
+    <string name="brain_reason_top_song">Top song</string>
+    <string name="brain_reason_because_picked">Because you picked %1$s</string>
+    <string name="brain_reason_from_favorites">من المفضلة</string>
+    <string name="brain_reason_similar_to">Similar to %1$s</string>
+    <string name="brain_reason_from_playlist">From %1$s</string>
+    <string name="brain_reason_trending_in">Trending · %1$s</string>
+    <string name="brain_reason_genre_mix">Mix · %1$s</string>
+    <string name="brain_reason_for_you">لك</string>
+    <string name="brain_not_interested_song">غير مهتم بهذه الأغنية</string>
+    <string name="brain_hide_artist_from_home">إخفاء %1$s من الرئيسية</string>
+    <string name="brain_refine_taste_title">تحسين ملف الذوق</string>
+    <string name="brain_refine_taste_subtitle">Choose favorite artists and genres to tune your Home feed</string>
+    <string name="brain_hidden_items_title">الأغاني والفنانون المخفيون</string>
+    <string name="brain_hidden_items_empty">Nothing hidden from your Home feed</string>
+    <string name="brain_hidden_items_summary">%1$d song(s) and %2$d artist(s) hidden — tap to restore</string>
+    <string name="brain_hidden_items_dialog_empty">You haven\'t hidden any songs or artists from Home yet.</string>
+    <string name="brain_hidden_artists_header">الفنانون</string>
+    <string name="brain_hidden_songs_header">الأغاني</string>
+    <string name="brain_restore">استعادة</string>
+    <string name="brain_score_inspector_title">HomeBrain Score Inspector</string>
+    <string name="brain_score_inspector_subtitle">Show ranking score badges and breakdown dialog on Home Quick Picks</string>
 </resources>

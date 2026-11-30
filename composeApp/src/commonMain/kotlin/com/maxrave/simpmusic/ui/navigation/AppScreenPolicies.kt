@@ -11,6 +11,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherSettin
 import com.maxrave.simpmusic.ui.navigation.destination.home.MoodDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.SettingsDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.TasteCalibrationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
@@ -98,6 +99,7 @@ object AppScreenPolicies {
         // Full-bleed takeovers
         routeKey<WrappedDestination>() to fullscreenTakeover,
         routeKey<FullscreenDestination>() to fullscreenTakeover,
+        routeKey<TasteCalibrationDestination>() to fullscreenTakeover,
         // Login flows
         routeKey<LoginDestination>() to loginScreen,
         routeKey<SpotifyLoginDestination>() to loginScreen,

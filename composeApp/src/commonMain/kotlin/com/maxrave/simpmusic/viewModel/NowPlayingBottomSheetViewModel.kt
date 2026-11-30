@@ -32,6 +32,12 @@ import com.maxrave.simpmusic.expect.shareUrl
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import com.streamify.amazon.catalog.AmazonCatalogApi
 import com.streamify.amazon.catalog.AmazonTrackCredits
+import com.streamify.brain.adapter.PlaybackBrainObserver
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.HomeBrain
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.PlaylistId
+import com.streamify.brain.api.TrackKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
@@ -68,6 +74,8 @@ class NowPlayingBottomSheetViewModel(
 ) : BaseViewModel() {
     private val trackCreditsResolver = AmazonTrackCreditsResolver(amazonCatalog)
     private val downloadUtils: DownloadHandler by inject()
+    private val homeBrain: HomeBrain? by lazy { getKoin().getOrNull() }
+    private val playbackBrainObserver: PlaybackBrainObserver? by lazy { getKoin().getOrNull() }
     private val _uiState: MutableStateFlow<NowPlayingBottomSheetUIState> =
         MutableStateFlow(
             NowPlayingBottomSheetUIState(
@@ -351,6 +359,22 @@ class NowPlayingBottomSheetViewModel(
                                 errorMessage = getString(Res.string.error),
                             ).collectLatestResource(
                                 onSuccess = {
+                                    val obs = playbackBrainObserver
+                                    if (obs != null) {
+                                        obs.onTrackAddedToPlaylist(
+                                            videoId = songEntity.videoId,
+                                            artistIds = songEntity.artistId.orEmpty(),
+                                            playlistId = ev.playlistId,
+                                        )
+                                    } else {
+                                        homeBrain?.onEvent(
+                                            HomeEvent.PlaylistAdded(
+                                                trackKey = TrackKey(songEntity.videoId),
+                                                artistIds = songEntity.artistId.orEmpty().filter { id -> id.isNotBlank() }.map(::ArtistId),
+                                                playlistId = PlaylistId(ev.playlistId.toString()),
+                                            ),
+                                        )
+                                    }
                                     makeToast(it ?: getString(Res.string.added_to_playlist))
                                 },
                                 onError = {
@@ -439,6 +463,32 @@ class NowPlayingBottomSheetViewModel(
 
                 is NowPlayingBottomSheetUIEvent.LoadTrackCredits -> {
                     loadTrackCredits(songUIState)
+                }
+
+                is NowPlayingBottomSheetUIEvent.NotInterestedTrack -> {
+                    if (songUIState.videoId.isNotBlank()) {
+                        homeBrain?.onEvent(
+                            HomeEvent.TrackVetoed(
+                                trackKey = TrackKey(songUIState.videoId),
+                                artistIds = songUIState.listArtists
+                                    .mapNotNull { artist -> artist.id?.takeIf { it.isNotBlank() }?.let { ArtistId(it) } },
+                                trackTitle = songUIState.title.takeIf { it.isNotBlank() },
+                            ),
+                        )
+                        makeToast("Removed \"${songUIState.title}\" from Home picks (restore in Settings)")
+                    }
+                }
+
+                is NowPlayingBottomSheetUIEvent.NotInterestedArtist -> {
+                    if (ev.artistId.isNotBlank()) {
+                        homeBrain?.onEvent(
+                            HomeEvent.ArtistVetoed(
+                                artistId = ArtistId(ev.artistId),
+                                artistName = ev.artistName,
+                            ),
+                        )
+                        makeToast("Hidden ${ev.artistName} from Home (restore in Settings)")
+                    }
                 }
             }
         }
@@ -570,4 +620,11 @@ sealed class NowPlayingBottomSheetUIEvent {
     data object Share : NowPlayingBottomSheetUIEvent()
 
     data object LoadTrackCredits : NowPlayingBottomSheetUIEvent()
+
+    data object NotInterestedTrack : NowPlayingBottomSheetUIEvent()
+
+    data class NotInterestedArtist(
+        val artistId: String,
+        val artistName: String,
+    ) : NowPlayingBottomSheetUIEvent()
 }

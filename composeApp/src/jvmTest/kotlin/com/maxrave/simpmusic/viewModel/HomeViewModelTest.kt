@@ -1,0 +1,319 @@
+package com.maxrave.simpmusic.viewModel
+
+import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.repository.HomeRepository
+import com.streamify.brain.api.AnchorArtist
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.HomeBrain
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.HomeFeedSnapshot
+import com.streamify.brain.api.Signal
+import com.streamify.brain.api.TasteCore
+import com.streamify.brain.api.TasteSnapshot
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.spi.ExposureRecord
+import com.streamify.brain.spi.ExposureStorePort
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.lang.reflect.Proxy
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class HomeViewModelTest {
+
+    private fun fakeDataStore(): DataStoreManager {
+        val backing = HashMap<String, MutableStateFlow<String?>>()
+        return Proxy.newProxyInstance(
+            DataStoreManager::class.java.classLoader,
+            arrayOf(DataStoreManager::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getString" -> {
+                    val key = args[0] as String
+                    backing.getOrPut(key) { MutableStateFlow(null) }
+                }
+                "putString" -> {
+                    val key = args[0] as String
+                    val value = args[1] as String
+                    backing.getOrPut(key) { MutableStateFlow(null) }.value = value
+                    Unit
+                }
+                else -> null
+            }
+        } as DataStoreManager
+    }
+
+    private fun fakeHomeRepository(): HomeRepository =
+        Proxy.newProxyInstance(
+            HomeRepository::class.java.classLoader,
+            arrayOf(HomeRepository::class.java),
+        ) { _, _, _ ->
+            emptyFlow<Any>()
+        } as HomeRepository
+
+    private class FakeHomeBrain : HomeBrain {
+        val events = ArrayList<HomeEvent>()
+        var onRefresh: suspend (Boolean) -> Unit = {}
+
+        override val feed: StateFlow<HomeFeedSnapshot> = MutableStateFlow(HomeFeedSnapshot.Empty)
+        override val tasteCore: TasteCore = object : TasteCore {
+            override val snapshot: StateFlow<TasteSnapshot> = MutableStateFlow(TasteSnapshot())
+            override fun scoreArtist(id: ArtistId): Double = 0.0
+            override fun scoreGenre(id: GenreId): Double = 0.0
+            override fun relatedArtists(limit: Int): List<ArtistId> = emptyList()
+            override fun circadianBoost(artistIds: List<ArtistId>, genres: List<GenreId>, hourOfDay: Int): Double = 0.0
+            override suspend fun ingest(signal: Signal) = Unit
+            override suspend fun syncFromLog() = Unit
+            override suspend fun rebuild() = Unit
+        }
+
+        override fun currentConfig(): HomeBrainConfig = HomeBrainConfig()
+        override fun onEvent(event: HomeEvent) {
+            events.add(event)
+        }
+        override suspend fun refresh(forceRemote: Boolean) = onRefresh(forceRemote)
+        override suspend fun applyStagedRefresh() = Unit
+        override suspend fun saveCalibration(artists: List<AnchorArtist>, genres: List<GenreId>) = Unit
+        override fun updateConfig(transform: (HomeBrainConfig) -> HomeBrainConfig) = Unit
+    }
+
+    private class RecordingExposureStore : ExposureStorePort {
+        var flushCalls: Int = 0
+        val flushed = CompletableDeferred<Unit>()
+
+        override suspend fun readRecent(sinceEpochMs: Long): List<ExposureRecord> = emptyList()
+        override suspend fun append(record: ExposureRecord) = Unit
+        override suspend fun pruneBefore(cutoffEpochMs: Long) = Unit
+        override suspend fun clearDismissed(trackKey: TrackKey?, artistIds: List<ArtistId>) = Unit
+        override suspend fun flush() {
+            flushCalls++
+            flushed.complete(Unit)
+        }
+    }
+
+    @Test
+    fun exposedUiFlowsAreReadOnlyAndNotMutableFlows() = runBlocking {
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = fakeDataStore(),
+                homeRepository = fakeHomeRepository(),
+                homeBrain = FakeHomeBrain(),
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            assertFalse(vm.loading is MutableStateFlow<*>)
+            assertFalse(vm.loadingChart is MutableStateFlow<*>)
+            assertFalse(vm.regionCodeChart is MutableStateFlow<*>)
+            assertFalse(vm.showSnackBarErrorState is MutableSharedFlow<*>)
+        } finally {
+            workScope.cancel()
+        }
+    }
+
+    @Test
+    fun refreshHomeBrainCancelsPreviousInFlightRefresh() = runBlocking {
+        val firstStarted = CompletableDeferred<Unit>()
+        val firstGate = CompletableDeferred<Unit>()
+        val secondDone = CompletableDeferred<Unit>()
+        var firstCancelled = false
+        var calls = 0
+
+        val brain = FakeHomeBrain().apply {
+            onRefresh = { _ ->
+                calls++
+                if (calls == 1) {
+                    firstStarted.complete(Unit)
+                    try {
+                        firstGate.await()
+                    } catch (ce: CancellationException) {
+                        firstCancelled = true
+                        throw ce
+                    }
+                } else {
+                    secondDone.complete(Unit)
+                }
+            }
+        }
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = fakeDataStore(),
+                homeRepository = fakeHomeRepository(),
+                homeBrain = brain,
+                brainComputeDispatcher = Dispatchers.Default,
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            vm.refreshHomeBrain(forceRemote = false)
+            withTimeout(2_000L) { firstStarted.await() }
+
+            // Triggering via exploreChart or setParams must funnel through refreshHomeBrain and cancel job #1.
+            vm.exploreChart("US", refreshBrain = true)
+            withTimeout(2_000L) { secondDone.await() }
+            withTimeout(2_000L) {
+                while (!firstCancelled) {
+                    delay(10L)
+                }
+            }
+
+            assertTrue(firstCancelled, "Superseded brain refresh must be cancelled before starting a new one")
+            assertEquals(2, calls)
+        } finally {
+            workScope.cancel()
+        }
+    }
+
+    @Test
+    fun flushBrainExposuresRunsOnInjectedFlushScope() = runBlocking {
+        val exposureStore = RecordingExposureStore()
+        val flushScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = fakeDataStore(),
+                homeRepository = fakeHomeRepository(),
+                homeBrain = FakeHomeBrain(),
+                exposureStore = exposureStore,
+                flushScope = flushScope,
+                brainComputeDispatcher = Dispatchers.Default,
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            // Cancel workScope first to verify flushBrainExposures runs on the injected flushScope.
+            workScope.cancel()
+            vm.flushBrainExposures()
+            withTimeout(2_000L) { exposureStore.flushed.await() }
+
+            assertEquals(1, exposureStore.flushCalls)
+        } finally {
+            flushScope.cancel()
+            workScope.cancel()
+        }
+    }
+
+    @Test
+    fun setParamsAlwaysForwardsCanonicalMoodKeyAlongsideLocalizedLabel() = runBlocking {
+        val brain = FakeHomeBrain()
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = fakeDataStore(),
+                homeRepository = fakeHomeRepository(),
+                homeBrain = brain,
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            vm.setParams(HomeViewModel.HOME_PARAMS_FOCUS, moodLabel = "تركيز")
+
+            val event = brain.events.filterIsInstance<HomeEvent.MoodFilterChanged>().single()
+            assertEquals(HomeViewModel.HOME_PARAMS_FOCUS, event.moodParams)
+            assertEquals("تركيز", event.moodLabel)
+            assertEquals("focus", event.moodKey)
+        } finally {
+            workScope.cancel()
+        }
+    }
+
+    @Test
+    fun finiteBrainQueueDoesNotUseRadioPlaylistId() = runBlocking {
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = fakeDataStore(),
+                homeRepository = fakeHomeRepository(),
+                homeBrain = FakeHomeBrain(),
+                workScope = workScope,
+                autoInit = false,
+            )
+            val items = listOf(
+                com.streamify.brain.api.RankedTrackItem(
+                    candidate = com.streamify.brain.api.CandidateItem(
+                        trackKey = TrackKey("vid_1"),
+                        videoId = "vid_1",
+                        title = "Track One",
+                        sourcePool = com.streamify.brain.api.SlotPool.FAMILIAR,
+                        originTag = com.streamify.brain.api.OriginTag.FAVORITES,
+                    ),
+                    score = 1.0,
+                    breakdown = com.streamify.brain.api.ScoreBreakdown(
+                        total = 1.0,
+                        components = emptyMap(),
+                        fatigueMultiplier = 1.0,
+                        dominantReason = com.streamify.brain.api.Reason.YourTopSong,
+                    ),
+                    reason = com.streamify.brain.api.Reason.YourTopSong,
+                ),
+            )
+
+            val (finiteQueue, _) = vm.buildBrainQueueData(items, startRadioFromSingle = false)
+            assertEquals(com.maxrave.domain.mediaservice.handler.PlaylistType.PLAYLIST, finiteQueue.playlistType)
+            assertEquals(null, finiteQueue.playlistId)
+
+            val (radioQueue, _) = vm.buildBrainQueueData(items, startRadioFromSingle = true)
+            assertEquals(com.maxrave.domain.mediaservice.handler.PlaylistType.RADIO, radioQueue.playlistType)
+            assertEquals("RDAMVMvid_1", radioQueue.playlistId)
+        } finally {
+            workScope.cancel()
+        }
+    }
+
+    @Test
+    fun flushBrainExposuresCoalescesConcurrentCallsIntoSingleTrackedJob() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val gatedStore = object : ExposureStorePort {
+            override suspend fun readRecent(sinceEpochMs: Long): List<ExposureRecord> = emptyList()
+            override suspend fun append(record: ExposureRecord) {}
+            override suspend fun pruneBefore(cutoffEpochMs: Long) {}
+            override suspend fun flush() {
+                calls++
+                gate.await()
+            }
+        }
+        val flushScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = fakeDataStore(),
+                homeRepository = fakeHomeRepository(),
+                homeBrain = FakeHomeBrain(),
+                exposureStore = gatedStore,
+                flushScope = flushScope,
+                brainComputeDispatcher = Dispatchers.Default,
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            val job1 = vm.flushBrainExposures()
+            val job2 = vm.flushBrainExposures()
+            assertEquals(job1, job2, "Concurrent flushBrainExposures() must reuse the active Job")
+
+            gate.complete(Unit)
+            withTimeout(2_000L) { job1?.join() }
+            assertEquals(1, calls)
+        } finally {
+            flushScope.cancel()
+            workScope.cancel()
+        }
+    }
+}
