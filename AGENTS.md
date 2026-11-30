@@ -66,7 +66,7 @@ builds to verify. The repo has **not** adopted PowerSync — S11 still uses
 
 ## Working agreement
 
-- Keep PR sizing pragmatic by feasibility: prefer focused changes, but do not split cohesive work into unnecessary separate PRs — a single combined PR divided into clear phases/commits works just as well as separate small PRs depending on scope and coupling.
+- Keep changes small and single-purpose; one finding per PR.
 - Reuse existing helpers, components, and patterns before adding new ones.
 - Preserve the surrounding code's style, naming, and layering.
 - Do not rewrite unrelated user changes or generated files.
