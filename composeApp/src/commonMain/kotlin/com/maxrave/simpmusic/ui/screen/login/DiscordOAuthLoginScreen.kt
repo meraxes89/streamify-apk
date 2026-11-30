@@ -75,17 +75,22 @@ fun DiscordOAuthLoginScreen(
     innerPadding: PaddingValues,
     navController: NavController,
     viewModel: LogInViewModel = koinViewModel(),
+    hideBottomNavigation: () -> Unit,
+    showBottomNavigation: () -> Unit,
 ) {
     val state by viewModel.discordLoginState.collectAsStateWithLifecycle()
     val loggedIn by viewModel.discordLoggedIn.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     var callbackInput by rememberSaveable { mutableStateOf("") }
 
-    // Bottom navigation is hidden while a login destination is current — derived by
-    // App.kt from this destination's ChromePolicy, never set from here (RFC-003 §3.2).
+    LaunchedEffect(Unit) {
+        hideBottomNavigation()
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             viewModel.resetDiscordLoginState()
+            showBottomNavigation()
         }
     }
 

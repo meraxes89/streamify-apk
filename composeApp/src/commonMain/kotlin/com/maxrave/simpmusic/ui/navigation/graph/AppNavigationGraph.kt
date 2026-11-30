@@ -1,17 +1,20 @@
 package com.maxrave.simpmusic.ui.navigation.graph
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
-import com.maxrave.simpmusic.ui.navigation.SpatialTransitions
-import com.maxrave.simpmusic.ui.navigation.LegacyTransitions
-import com.maxrave.simpmusic.ui.navigation.appComposable
+import androidx.navigation.compose.composable
 import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
+import com.maxrave.simpmusic.ui.theme.ForceDarkContent
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.MixForYouDestination
 import com.maxrave.simpmusic.ui.navigation.destination.player.FullscreenDestination
@@ -24,14 +27,6 @@ import com.maxrave.simpmusic.ui.screen.library.MixForYouScreen
 import com.maxrave.simpmusic.ui.screen.other.SearchScreen
 import com.maxrave.simpmusic.ui.screen.player.FullscreenPlayer
 
-/**
- * The ONE NavHost of the app.
- *
- * The spatial navigation beta toggles behaviour inside this tree (per-route
- * transition lambdas via [appComposable], hero wiring via the CompositionLocals
- * provided around it) — it never swaps or rewraps the tree itself, so flipping
- * the setting in Settings cannot reset the back stack.
- */
 @Composable
 @ExperimentalMaterial3Api
 @ExperimentalFoundationApi
@@ -39,42 +34,40 @@ fun AppNavigationGraph(
     innerPadding: PaddingValues,
     navController: NavHostController,
     startDestination: Any = HomeDestination,
-    spatialEnabled: Boolean = false,
+    hideNavBar: () -> Unit = { },
+    showNavBar: (shouldShowNowPlayingSheet: Boolean) -> Unit = { },
     showNowPlayingSheet: () -> Unit = {},
     onScrolling: (onTop: Boolean) -> Unit = {},
 ) {
     NavHost(
         navController,
         startDestination = startDestination,
-        // Defaults for any destination NOT built by appComposable (none today, but
-        // the NavHost-level lambdas are also what a nested graph's root inherits):
-        // the legacy slide when the beta is off, the shared-axis default on.
         enterTransition = {
-            if (spatialEnabled) SpatialTransitions.enter(com.maxrave.simpmusic.ui.navigation.TransitionKind.SharedAxisX) else LegacyTransitions.enter()
+            fadeIn() + slideInHorizontally { it }
         },
         exitTransition = {
-            if (spatialEnabled) SpatialTransitions.exit(com.maxrave.simpmusic.ui.navigation.TransitionKind.SharedAxisX) else LegacyTransitions.exit()
+            fadeOut() + slideOutHorizontally { -it }
         },
         popEnterTransition = {
-            if (spatialEnabled) SpatialTransitions.popEnter(com.maxrave.simpmusic.ui.navigation.TransitionKind.SharedAxisX) else LegacyTransitions.popEnter()
+            fadeIn() + slideInHorizontally { -it }
         },
         popExitTransition = {
-            if (spatialEnabled) SpatialTransitions.popExit(com.maxrave.simpmusic.ui.navigation.TransitionKind.SharedAxisX) else LegacyTransitions.popExit()
+            fadeOut() + slideOutHorizontally { it }
         },
     ) {
         // Bottom bar destinations
-        appComposable<HomeDestination>(spatialEnabled) {
+        composable<HomeDestination> {
             HomeScreen(
                 onScrolling = onScrolling,
                 navController = navController,
             )
         }
-        appComposable<SearchDestination>(spatialEnabled) {
+        composable<SearchDestination> {
             SearchScreen(
                 navController = navController,
             )
         }
-        appComposable<LibraryDestination>(spatialEnabled) {
+        composable<LibraryDestination> {
             LibraryScreen(
                 innerPadding = innerPadding,
                 navController = navController,
@@ -82,7 +75,7 @@ fun AppNavigationGraph(
             )
         }
         // Only reachable as a tab while signed in to YouTube
-        appComposable<MixForYouDestination>(spatialEnabled) {
+        composable<MixForYouDestination> {
             MixForYouScreen(
                 innerPadding = innerPadding,
                 navController = navController,
@@ -91,57 +84,63 @@ fun AppNavigationGraph(
         }
         // Only reachable as a tab while local tracking is enabled.
         // Follows the app's ambient theme mode (light/dark/custom).
-        appComposable<AnalyticsDestination>(spatialEnabled) {
+        composable<AnalyticsDestination> {
             AnalyticsScreen(
                 navController = navController,
                 innerPadding = innerPadding,
             )
         }
         // Reached only from the Analytics screen's entry banner, so it inherits that screen's
-        // gate on local tracking. ForceDarkContent comes from the ScreenPolicy registry now
-        // (appComposable reads it), for the same reason as before: the reel is drawn on its own
-        // near-black ground whatever the user's theme is, because it is an event and because
-        // every card is also a share image that has to survive leaving the app.
-        //
-        // Chrome (bar/mini player hidden) is NOT set from here anymore: App.kt derives it
-        // reactively from this entry's ScreenPolicy, so a cancelled predictive back gesture
-        // cannot desync it.
-        appComposable<WrappedDestination>(spatialEnabled) {
-            WrappedScreen(
-                navController = navController,
-            )
+        // gate on local tracking. ForceDarkContent for a different reason than Analytics: the reel
+        // is drawn on its own near-black ground whatever the user's theme is, because it is an
+        // event and because every card is also a share image that has to survive leaving the app.
+        composable<WrappedDestination> {
+            ForceDarkContent {
+                WrappedScreen(
+                    navController = navController,
+                    hideNavBar = hideNavBar,
+                    // Deliberately not the fullscreen player's `showNavBar(true)` + open sheet:
+                    // leaving the reel goes back to Analytics, and raising the Now Playing sheet
+                    // over it would be a screen the user never asked for.
+                    showNavBar = { showNavBar(false) },
+                )
+            }
         }
-        appComposable<FullscreenDestination>(spatialEnabled) {
-            FullscreenPlayer(
-                navController,
-                showNowPlayingSheet = {
-                    showNowPlayingSheet.invoke()
-                },
-            )
+        composable<FullscreenDestination> {
+            ForceDarkContent {
+                FullscreenPlayer(
+                    navController,
+                    hideNavBar = hideNavBar,
+                    showNavBar = {
+                        showNavBar.invoke(true)
+                        showNowPlayingSheet.invoke()
+                    },
+                )
+            }
         }
         // Home screen graph
         homeScreenGraph(
             innerPadding = innerPadding,
             navController = navController,
-            spatialEnabled = spatialEnabled,
         )
         // Library screen graph
         libraryScreenGraph(
             innerPadding = innerPadding,
             navController = navController,
-            spatialEnabled = spatialEnabled,
         )
         // List screen graph
         listScreenGraph(
             innerPadding = innerPadding,
             navController = navController,
-            spatialEnabled = spatialEnabled,
         )
         // Login screen graph
         loginScreenGraph(
             innerPadding = innerPadding,
             navController = navController,
-            spatialEnabled = spatialEnabled,
+            hideBottomBar = hideNavBar,
+            showBottomBar = {
+                showNavBar(false)
+            },
         )
     }
 }
