@@ -222,7 +222,12 @@ fun SearchScreen(
         focusManager.clearFocus()
         keyboardController?.hide()
     }
-    com.maxrave.simpmusic.expect.ui.PlatformBackHandler(enabled = isSearchPanelVisible, onBack = dismissSearchPanel)
+    com.streamify.navigation.PlatformPredictiveBackHandler(
+        enabled = isSearchPanelVisible,
+        onProgress = { },
+        onCancel = { },
+        onCommit = dismissSearchPanel,
+    )
 
     // The bar floats OVER the content (a Box, not a Column) so there is something behind it to
     // blur — same arrangement HomeScreen uses. Each branch owns a scroll state, hoisted here so

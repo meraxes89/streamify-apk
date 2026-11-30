@@ -60,6 +60,8 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.streamify.navigation.PlatformPredictiveBackHandler
+import com.streamify.navigation.settlePredictiveRelease
 import androidx.navigation.NavController
 import com.kmpalette.rememberPaletteState
 import com.maxrave.common.Config.MAIN_PLAYER
@@ -151,10 +153,33 @@ fun NowPlayingScreen(
         }
     }
 
+    val predictiveSheetScale = remember { androidx.compose.animation.core.Animatable(1f) }
+    PlatformPredictiveBackHandler(
+        enabled = true,
+        onProgress = { progress ->
+            coroutineScope.launch { predictiveSheetScale.snapTo(1f - 0.08f * progress) }
+        },
+        onCancel = {
+            coroutineScope.launch {
+                predictiveSheetScale.settlePredictiveRelease(commit = false)
+            }
+        },
+        onCommit = {
+            coroutineScope.launch {
+                predictiveSheetScale.settlePredictiveRelease(commit = true)
+            }
+            hideSheet()
+        },
+    )
+
     ModalBottomSheet(
         modifier =
             Modifier
-                .fillMaxHeight(),
+                .fillMaxHeight()
+                .graphicsLayer {
+                    scaleX = predictiveSheetScale.value
+                    scaleY = predictiveSheetScale.value
+                },
         onDismissRequest = {
             onDismiss()
         },
