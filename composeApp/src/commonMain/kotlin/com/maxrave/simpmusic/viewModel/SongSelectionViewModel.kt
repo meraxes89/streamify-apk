@@ -10,6 +10,12 @@ import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.collectResource
 import com.maxrave.domain.utils.toTrack
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import com.streamify.brain.adapter.PlaybackBrainObserver
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.HomeBrain
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.PlaylistId
+import com.streamify.brain.api.TrackKey
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.firstOrNull
@@ -112,6 +118,11 @@ class SongSelectionViewModel(
         }
     }
 
+    private val homeBrain: HomeBrain? by lazy { runCatching { getKoin().getOrNull<HomeBrain>() }.getOrNull() }
+    private val playbackBrainObserver: PlaybackBrainObserver? by lazy {
+        runCatching { getKoin().getOrNull<PlaybackBrainObserver>() }.getOrNull()
+    }
+
     fun addToPlaylist(
         playlistId: Long,
         videoIds: List<String>,
@@ -131,7 +142,25 @@ class SongSelectionViewModel(
                         updatedYtMessage = getString(Res.string.added_to_playlist),
                         errorMessage = getString(Res.string.error),
                     ).collectResource(
-                        onSuccess = { added++ },
+                        onSuccess = {
+                            added++
+                            val obs = playbackBrainObserver
+                            if (obs != null) {
+                                obs.onTrackAddedToPlaylist(
+                                    videoId = song.videoId,
+                                    artistIds = song.artistId.orEmpty(),
+                                    playlistId = playlistId,
+                                )
+                            } else {
+                                homeBrain?.onEvent(
+                                    HomeEvent.PlaylistAdded(
+                                        trackKey = TrackKey(song.videoId),
+                                        artistIds = song.artistId.orEmpty().filter { it.isNotBlank() }.map(::ArtistId),
+                                        playlistId = PlaylistId(playlistId.toString()),
+                                    ),
+                                )
+                            }
+                        },
                         onError = { },
                     )
             }

@@ -1,0 +1,127 @@
+package com.streamify.brain.taste
+
+import com.streamify.brain.api.AcousticProfile
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.AudioFeatures
+import com.streamify.brain.api.CircadianBucket
+import com.streamify.brain.api.GenreId
+import com.streamify.brain.config.DecayPolicy
+import com.streamify.brain.config.GraphPolicy
+import com.streamify.brain.spi.PersistedAcousticAccumulator
+import kotlin.math.max
+import kotlin.math.min
+
+internal object CircadianProfile {
+    fun computeBoost(
+        artistIds: List<ArtistId>,
+        genres: List<GenreId>,
+        hourOfDay: Int,
+        circadianArtistScores: Map<CircadianBucket, Map<ArtistId, Double>>,
+        circadianGenreScores: Map<CircadianBucket, Map<GenreId, Double>>,
+        decay: DecayPolicy,
+        graph: GraphPolicy,
+    ): Double {
+        if (decay.circadianBoostMax <= 0.0) return 0.0
+        val bucket = CircadianBucket.fromHour(hourOfDay)
+
+        val artistLift = channelLift(
+            keys = artistIds,
+            targetBucket = bucket,
+            bucketMap = circadianArtistScores,
+        )
+        val normalizedGenres = genres.map { GenreId(it.value.trim().lowercase()) }.filter { it.value.isNotEmpty() }
+        val genreLift = channelLift(
+            keys = normalizedGenres,
+            targetBucket = bucket,
+            bucketMap = circadianGenreScores,
+        )
+
+        val combined = when {
+            artistIds.isNotEmpty() && normalizedGenres.isNotEmpty() ->
+                artistLift * graph.artistChannelAlpha + genreLift * graph.genreChannelAlpha
+            artistIds.isNotEmpty() -> artistLift
+            normalizedGenres.isNotEmpty() -> genreLift
+            else -> 0.0
+        }
+
+        return (combined * decay.circadianBoostMax).coerceIn(0.0, decay.circadianBoostMax)
+    }
+
+    private fun <K> channelLift(
+        keys: List<K>,
+        targetBucket: CircadianBucket,
+        bucketMap: Map<CircadianBucket, Map<K, Double>>,
+    ): Double {
+        if (keys.isEmpty()) return 0.0
+        var targetSum = 0.0
+        var totalSum = 0.0
+        for (b in CircadianBucket.entries) {
+            val weights = bucketMap[b] ?: continue
+            for (k in keys) {
+                val w = (weights[k] ?: 0.0).coerceAtLeast(0.0)
+                totalSum += w
+                if (b == targetBucket) {
+                    targetSum += w
+                }
+            }
+        }
+        if (totalSum <= 0.0 || targetSum <= 0.0) return 0.0
+        val share = targetSum / totalSum
+        // Uniform baseline across 4 buckets is 0.25; excess above 0.25 represents genuine time-of-day affinity.
+        val excess = ((share - 0.25) / 0.75).coerceIn(0.0, 1.0)
+        val confidence = targetSum / (targetSum + 3.0)
+        return (excess * confidence).coerceIn(0.0, 1.0)
+    }
+
+    fun accumulateAudioFeatures(
+        acc: PersistedAcousticAccumulator,
+        features: AudioFeatures,
+    ): PersistedAcousticAccumulator {
+        val bpm = features.bpm?.takeIf { it in 35..240 }
+        val loudness = features.loudnessDb?.toDouble()?.takeIf { it in -60.0..12.0 }
+        val keyLabel = buildKeyLabel(features.musicKey, features.keyScale)
+
+        return acc.copy(
+            bpmSum = acc.bpmSum + (bpm?.toDouble() ?: 0.0),
+            bpmCount = acc.bpmCount + if (bpm != null) 1 else 0,
+            bpmMin = when {
+                bpm == null -> acc.bpmMin
+                acc.bpmMin == null -> bpm
+                else -> min(acc.bpmMin, bpm)
+            },
+            bpmMax = when {
+                bpm == null -> acc.bpmMax
+                acc.bpmMax == null -> bpm
+                else -> max(acc.bpmMax, bpm)
+            },
+            loudnessSum = acc.loudnessSum + (loudness ?: 0.0),
+            loudnessCount = acc.loudnessCount + if (loudness != null) 1 else 0,
+            keyCounts = if (keyLabel != null) {
+                acc.keyCounts + (keyLabel to ((acc.keyCounts[keyLabel] ?: 0) + 1))
+            } else {
+                acc.keyCounts
+            },
+        )
+    }
+
+    fun toProfile(acc: PersistedAcousticAccumulator): AcousticProfile {
+        val sampleCount = max(acc.bpmCount, acc.loudnessCount)
+        return AcousticProfile(
+            preferredBpmMin = acc.bpmMin,
+            preferredBpmMax = acc.bpmMax,
+            preferredBpmCenter = if (acc.bpmCount > 0) acc.bpmSum / acc.bpmCount else null,
+            preferredLoudnessDb = if (acc.loudnessCount > 0) acc.loudnessSum / acc.loudnessCount else null,
+            dominantKeys = acc.keyCounts.entries
+                .sortedByDescending { it.value }
+                .take(4)
+                .map { it.key },
+            sampleCount = sampleCount,
+        )
+    }
+
+    private fun buildKeyLabel(musicKey: String?, keyScale: String?): String? {
+        val key = musicKey?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val scale = keyScale?.trim()?.takeIf { it.isNotEmpty() }
+        return if (scale != null) "$key $scale" else key
+    }
+}

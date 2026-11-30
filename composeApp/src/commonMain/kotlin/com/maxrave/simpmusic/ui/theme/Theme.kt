@@ -1,5 +1,7 @@
 package com.maxrave.simpmusic.ui.theme
 
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -22,6 +24,7 @@ import com.materialkolor.rememberDynamicColorScheme
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.simpmusic.expect.ui.SystemBarAppearanceEffect
 import com.maxrave.simpmusic.expect.ui.platformDynamicColorScheme
+import com.maxrave.simpmusic.expect.ui.rememberIsReducedMotionEnabled
 
 /**
  * Semantic colors that sit outside the Material 3 ColorScheme.
@@ -35,6 +38,7 @@ data class AppColors(
     val shimmerLine: Color,
     val overlay: Color,
     val overlayHeavy: Color,
+    val brainAccentPalette: List<Color>,
 )
 
 private val DarkAppColors =
@@ -45,6 +49,7 @@ private val DarkAppColors =
         shimmerLine = shimmerLine,
         overlay = overlay,
         overlayHeavy = blackMoreOverlay,
+        brainAccentPalette = brainAccentPaletteDark,
     )
 
 // Overlays stay dark in both themes: they cover artwork, where content is always light.
@@ -52,6 +57,7 @@ private val LightAppColors =
     DarkAppColors.copy(
         shimmerBackground = shimmerBackgroundLight,
         shimmerLine = shimmerLineLight,
+        brainAccentPalette = brainAccentPaletteLight,
     )
 
 val LocalAppColors = staticCompositionLocalOf { DarkAppColors }
@@ -61,6 +67,20 @@ val ArtworkShape = RoundedCornerShape(4.dp)
 
 /** True in dark theme. Provided by [AppTheme] so platform glass (blur/tint) can adapt reliably. */
 val LocalIsDarkTheme = staticCompositionLocalOf { true }
+
+/** True when the host OS or browser prefers reduced motion. Provided by [AppTheme]. */
+val LocalReduceMotion = staticCompositionLocalOf { false }
+
+/** Collapses [spec] to [snap] when [reduceMotion] is true. */
+fun <T> resolveMotionSpec(
+    reduceMotion: Boolean,
+    spec: FiniteAnimationSpec<T>,
+): FiniteAnimationSpec<T> = if (reduceMotion) snap() else spec
+
+/** Collapses [spec] to [snap] when [LocalReduceMotion] is active. */
+@Composable
+fun <T> motionSpec(spec: FiniteAnimationSpec<T>): FiniteAnimationSpec<T> =
+    resolveMotionSpec(LocalReduceMotion.current, spec)
 
 /**
  * Whether liquid-glass surfaces may actually draw glass.
@@ -132,6 +152,7 @@ fun AppTheme(
         () -> Unit,
 ) {
     val isDark = isDarkTheme(themeMode)
+    val reduceMotion = rememberIsReducedMotionEnabled()
     val wallpaperScheme =
         if (themeColorSource == DataStoreManager.THEME_COLOR_WALLPAPER) {
             platformDynamicColorScheme(isDark)
@@ -175,6 +196,7 @@ fun AppTheme(
                 LocalContentColor provides colorScheme.onSurfaceVariant,
                 LocalAppColors provides if (isDark) DarkAppColors else LightAppColors,
                 LocalIsDarkTheme provides isDark,
+                LocalReduceMotion provides reduceMotion,
                 LocalForcedDarkColorScheme provides forcedDarkScheme,
                 LocalLiquidGlassEnabled provides liquidGlassEnabled,
                 content = content,

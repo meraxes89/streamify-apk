@@ -28,6 +28,7 @@ through three mechanisms (decision record:
 | jam | `:streamify-jam` | `StreamifyJamCoordinator` — a pure-Kotlin `StateFlow` room state machine (create/join via 6-char code, transport/track broadcast keyed to `DacPresentationClock` timestamps) — plus the `BlendGenerator` (Jaccard blend score `jaccard*60+40`, clamped 45-98). Note: this module does not wrap the Rust jam engine; the two coexist (see ADR-004) |
 | ffmpeg-compat-shim | `:streamify-ffmpeg-compat-shim` | `com.arthenica.ffmpegkit` API implemented with zero-re-encode `MediaExtractor`/`MediaMuxer` remux; Android-only |
 | amazon-catalog | `:streamify-amazon-catalog` | Anonymous Amazon Music catalog metadata, search, browse, podcasts, stations, audio badges, credits, and tokenless YT ATV lyrics |
+| home-brain | `:streamify-home-brain` | Pure-KMP on-device personalization engine (`TasteCore` tripartite + co-play graph & circadian/acoustic profile; `HomeOrchestrator` 6-kernel feed composer with fatigue guards, vetoes, and viewport-locked reveal) |
 | navigation | `:streamify-navigation` | KMP spatial navigation, pair-based `MotionResolver`, reactive `ChromePolicy`, `StreamifyNavHost`, `StreamifySharedTransitionLayout`/`Modifier.sharedHero`, `LocalNavEntranceInfo`, and `PlatformPredictiveBackHandler` |
 | motion | `:streamify-motion` | KMP tactile & choreography primitives: `FelicityIndication` (sticky two-phase ripple), `Modifier.tactilePress`, `StaggeredEntranceHost`/`Modifier.staggeredEnter`, `AnimatedIconSwap`, and `MotionConfig` |
 

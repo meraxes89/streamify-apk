@@ -1,0 +1,108 @@
+package com.streamify.brain.api
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Append-only immutable behavioral and calibration facts.
+ * Signals store *what* happened and *when* — never baked-in weights or scores.
+ */
+@Serializable
+sealed interface Signal {
+    val id: String
+    val atEpochMs: Long
+    val localHourOfDay: Int
+
+    @Serializable
+    data class Played(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val albumId: String? = null,
+        val playedMs: Long,
+        val durationMs: Long,
+        val sourceOrigin: OriginTag? = null,
+    ) : Signal
+
+    @Serializable
+    data class Skipped(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val playedMs: Long,
+        val durationMs: Long,
+        val sourceOrigin: OriginTag? = null,
+    ) : Signal
+
+    @Serializable
+    data class Liked(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val isLiked: Boolean,
+    ) : Signal
+
+    @Serializable
+    data class Vetoed(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val subject: SubjectRef,
+        val reason: VetoReason = VetoReason.NOT_INTERESTED,
+        val label: String? = null,
+    ) : Signal
+
+    @Serializable
+    data class Unvetoed(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val subject: SubjectRef,
+    ) : Signal
+
+    @Serializable
+    data class PlaylistAdded(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val playlistId: PlaylistId,
+    ) : Signal
+
+    @Serializable
+    data class Anchor(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val artists: List<AnchorArtist>,
+        val genres: List<GenreId>,
+        val calibrationRevision: Int = 1,
+    ) : Signal
+
+    @Serializable
+    data class Impressed(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val shelfId: String,
+        val slotIndex: Int,
+    ) : Signal
+}
+
+@Serializable
+data class SignalEnvelope(
+    val cursor: Long,
+    val signal: Signal,
+)

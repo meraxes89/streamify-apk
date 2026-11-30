@@ -12,6 +12,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherSettin
 import com.maxrave.simpmusic.ui.navigation.destination.home.MoodDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.SettingsDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.TasteCalibrationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
@@ -53,6 +54,7 @@ class AppScreenPoliciesTest {
         AppScreenPolicies.routeKey<ListenTogetherSettingsDestination>(),
         AppScreenPolicies.routeKey<NotificationDestination>(),
         AppScreenPolicies.routeKey<SettingsDestination>(),
+        AppScreenPolicies.routeKey<TasteCalibrationDestination>(),
         AppScreenPolicies.routeKey<LibraryDynamicPlaylistDestination>(),
         AppScreenPolicies.routeKey<AlbumDestination>(),
         AppScreenPolicies.routeKey<ArtistDestination>(),
@@ -75,9 +77,9 @@ class AppScreenPoliciesTest {
         )
 
     @Test
-    fun all28DestinationsHaveExplicitPolicies() {
-        assertEquals(28, allRouteKeys.size)
-        assertEquals(28, AppScreenPolicies.routes.size)
+    fun all29DestinationsHaveExplicitPolicies() {
+        assertEquals(29, allRouteKeys.size)
+        assertEquals(29, AppScreenPolicies.routes.size)
         for (key in allRouteKeys) {
             assertTrue(AppScreenPolicies.routes.containsKey(key), "Missing policy for $key")
         }

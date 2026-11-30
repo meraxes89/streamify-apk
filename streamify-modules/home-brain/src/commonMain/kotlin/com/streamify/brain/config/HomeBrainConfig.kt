@@ -1,0 +1,293 @@
+package com.streamify.brain.config
+
+import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.SlotPool
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class DecayPolicy(
+    val playHalfLifeDays: Double = 14.0,
+    val earlySkipHalfLifeDays: Double = 4.0,
+    val favoriteHalfLifeDays: Double = 90.0,
+    val anchorPriorMass: Double = 45.0,
+    val circadianBoostMax: Double = 0.18,
+)
+
+@Serializable
+data class WeightPolicy(
+    val fullPlayThresholdRatio: Double = 0.75,
+    val fullPlayWeight: Double = 1.0,
+    val repeatPlayWeight: Double = 1.4,
+    val repeatWindowHours: Double = 24.0,
+    val partialPlayMinRatio: Double = 0.30,
+    val partialPlayWeight: Double = 0.25,
+    val earlySkipMaxRatio: Double = 0.20,
+    val earlySkipMaxPlayedMs: Long = 25_000L,
+    val earlySkipPenalty: Double = -0.70,
+    val outroSkipMinRatio: Double = 0.85,
+    val outroSkipWeight: Double = 0.85,
+    val likedWeight: Double = 2.2,
+    val unlikedPenalty: Double = -0.4,
+    val playlistAddedWeight: Double = 2.2,
+    val anchorArtistWeight: Double = 1.6,
+    val anchorGenreWeight: Double = 1.2,
+    val minPlaybackWeight: Double = 0.05,
+)
+
+@Serializable
+data class GraphPolicy(
+    val artistChannelAlpha: Double = 0.72,
+    val genreChannelAlpha: Double = 0.28,
+    val coPlayEdgeWeight: Double = 0.35,
+    val maxCoPlayEdgeWeight: Double = 3.0,
+    val relatedArtistEdgeWeight: Double = 0.48,
+    val degreeNormalizationPower: Double = 0.5,
+    val coPlayWindowMinutes: Int = 20,
+    val maxCoPlayNeighborsPerTrack: Int = 12,
+    val maxNodesRetained: Int = 5_000,
+)
+
+@Serializable
+data class FatiguePolicy(
+    val recentPlayCooldownHours: Double = 6.0,
+    val recentPlayCooldownFloor: Double = 0.05,
+    val recentArtistCooldownMinutes: Double = 90.0,
+    val recentArtistCooldownFactor: Double = 0.45,
+    val overplayWindowHours: Double = 72.0,
+    val overplaySoftThreshold: Int = 4,
+    val overplayDecayPerExtraPlay: Double = 0.55,
+    val impressionWindowHours: Double = 48.0,
+    val impressionDecayFactor: Double = 0.76,
+    val maxIgnoredImpressionsBeforeMute: Int = 4,
+    val ignoredImpressionMuteHours: Double = 72.0,
+    val explicitDismissDays: Int = 30,
+)
+
+@Serializable
+data class RankingWeights(
+    val affinity: Double = 1.35,
+    val recency: Double = 0.65,
+    val analyticsTop: Double = 0.85,
+    val favoriteBoost: Double = 0.90,
+    val playlistBoost: Double = 0.75,
+    val anchorMatch: Double = 1.15,
+    val relatedArtistBridge: Double = 0.95,
+    val trackRadioBridge: Double = 0.90,
+    val circadianLift: Double = 1.0,
+    val acousticFit: Double = 0.45,
+    val audioQualityFit: Double = 0.30,
+    val regionalFreshness: Double = 0.70,
+    val ytmLoggedInBoost: Double = 2.4,
+    val ytmLoggedOutFallbackBoost: Double = 0.20,
+    val crossPoolResonance: Double = 0.45,
+    val dailySeededJitter: Double = 0.08,
+    /**
+     * Lift for unplayed tracks from high-affinity artists. Counterbalances the familiar-bonus
+     * stack so fresh album cuts from favorite artists rotate into Quick Picks naturally.
+     */
+    val freshArtistDiscovery: Double = 0.85,
+    /**
+     * Soft cap on the summed FAMILIAR evidence bonuses (analyticsTop + favoriteBoost +
+     * playlistBoost) after which their stack saturates sub-linearly instead of dwarfing fresh
+     * candidates. 0 disables saturation.
+     */
+    val familiarStackCap: Double = 1.6,
+    val moodFit: Double = 0.65,
+    val affinityTrackShare: Double = 0.55,
+    val affinityArtistShare: Double = 0.70,
+    val affinityGenreShare: Double = 0.25,
+    val affinitySaturationScale: Double = 3.0,
+    val acousticBpmSigma: Double = 24.0,
+    val acousticLoudnessSigma: Double = 5.0,
+)
+
+@Serializable
+data class SimilarityPolicy(
+    val sameArtistSimilarity: Double = 0.85,
+    val sameAlbumBaseSimilarity: Double = 0.55,
+    val genreJaccardWeight: Double = 0.45,
+)
+
+@Serializable
+data class SlotRule(
+    val pool: SlotPool,
+    val ratio: Double,
+    val backfillOrder: List<SlotPool> = emptyList(),
+)
+
+@Serializable
+data class ShelfSpec(
+    val id: String,
+    val title: String,
+    val targetCount: Int,
+    val maxPerArtist: Int = 1,
+    val maxConsecutiveSameGenre: Int = 2,
+    val sameAlbumPenalty: Double = 0.25,
+    val mmrLambda: Double = 0.72,
+    val slotRules: List<SlotRule> = emptyList(),
+    val allowedOrigins: Set<OriginTag> = OriginTag.entries.toSet(),
+) {
+    fun validated(defaults: ShelfSpec): ShelfSpec = copy(
+        targetCount = targetCount.coerceIn(1, 100),
+        maxPerArtist = maxPerArtist.coerceIn(1, 20),
+        maxConsecutiveSameGenre = maxConsecutiveSameGenre.coerceIn(1, 20),
+        sameAlbumPenalty = sameAlbumPenalty.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+            ?: defaults.sameAlbumPenalty,
+        mmrLambda = mmrLambda.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: defaults.mmrLambda,
+        slotRules = if (slotRules.isEmpty() && defaults.slotRules.isNotEmpty()) {
+            defaults.slotRules
+        } else {
+            slotRules.map { rule ->
+                rule.copy(ratio = rule.ratio.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0)
+            }
+        },
+    )
+}
+
+@Serializable
+data class ProviderTimeouts(
+    val localBudgetMs: Long = 1_000L,
+    val artistTopTracksMs: Long = 2_500L,
+    val relatedArtistsMs: Long = 2_500L,
+    val trackRadioMs: Long = 2_500L,
+    val genreMixesMs: Long = 2_500L,
+    val regionalChartsMs: Long = 3_000L,
+    val ytmHomeMs: Long = 3_500L,
+    val newReleaseMs: Long = 2_500L,
+    val mixTracksMs: Long = 2_500L,
+)
+
+@Serializable
+data class HomeBrainConfig(
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
+    val decay: DecayPolicy = DecayPolicy(),
+    val weights: WeightPolicy = WeightPolicy(),
+    val graph: GraphPolicy = GraphPolicy(),
+    val fatigue: FatiguePolicy = FatiguePolicy(),
+    val ranking: RankingWeights = RankingWeights(),
+    val similarity: SimilarityPolicy = SimilarityPolicy(),
+    val timeouts: ProviderTimeouts = ProviderTimeouts(),
+    val remoteCandidateCacheTtlMs: Long = 12L * 60L * 60L * 1000L,
+    val minCalibrationArtists: Int = 5,
+    val minCalibrationGenres: Int = 5,
+    val quickPicksShelf: ShelfSpec = ShelfSpec(
+        id = "quick_picks",
+        title = "Quick picks",
+        targetCount = 24,
+        maxPerArtist = 1,
+        maxConsecutiveSameGenre = 2,
+        sameAlbumPenalty = 0.22,
+        mmrLambda = 0.72,
+        slotRules = listOf(
+            SlotRule(
+                pool = SlotPool.FAMILIAR,
+                ratio = 0.55,
+                backfillOrder = listOf(SlotPool.DISCOVERY, SlotPool.FRESHNESS),
+            ),
+            SlotRule(
+                pool = SlotPool.DISCOVERY,
+                ratio = 0.28,
+                backfillOrder = listOf(SlotPool.FRESHNESS, SlotPool.FAMILIAR),
+            ),
+            SlotRule(
+                pool = SlotPool.FRESHNESS,
+                ratio = 0.17,
+                backfillOrder = listOf(SlotPool.DISCOVERY, SlotPool.FAMILIAR),
+            ),
+        ),
+    ),
+    val artistCarouselShelf: ShelfSpec = ShelfSpec(
+        id = "top_and_related_artists",
+        title = "Top & related artists",
+        targetCount = 14,
+        maxPerArtist = 1,
+        mmrLambda = 0.78,
+    ),
+    val newReleasesShelf: ShelfSpec = ShelfSpec(
+        id = "new_releases_for_you",
+        title = "New releases for you",
+        targetCount = 12,
+        maxPerArtist = 1,
+        maxConsecutiveSameGenre = 2,
+        mmrLambda = 0.75,
+        allowedOrigins = setOf(OriginTag.NEW_RELEASE),
+    ),
+    val mixGridShelf: ShelfSpec = ShelfSpec(
+        id = "genre_mixes",
+        title = "Genre & mood mixes",
+        targetCount = 12,
+        maxPerArtist = 2,
+        mmrLambda = 0.75,
+    ),
+    val chartShelf: ShelfSpec = ShelfSpec(
+        id = "regional_charts",
+        title = "Regional charts",
+        targetCount = 16,
+        maxPerArtist = 2,
+        mmrLambda = 0.80,
+    ),
+    val playlistShelf: ShelfSpec = ShelfSpec(
+        id = "personal_playlists",
+        title = "From your playlists",
+        targetCount = 10,
+        maxPerArtist = 2,
+        mmrLambda = 0.82,
+    ),
+) {
+    fun validated(): HomeBrainConfig {
+        val defaults = HomeBrainConfig()
+        return copy(
+            decay = decay.copy(
+                playHalfLifeDays = decay.playHalfLifeDays.takeIf { it.isFinite() && it > 0.0 }
+                    ?: defaults.decay.playHalfLifeDays,
+                earlySkipHalfLifeDays = decay.earlySkipHalfLifeDays.takeIf { it.isFinite() && it > 0.0 }
+                    ?: defaults.decay.earlySkipHalfLifeDays,
+                favoriteHalfLifeDays = decay.favoriteHalfLifeDays.takeIf { it.isFinite() && it > 0.0 }
+                    ?: defaults.decay.favoriteHalfLifeDays,
+                anchorPriorMass = decay.anchorPriorMass.takeIf { it.isFinite() }?.coerceAtLeast(1.0)
+                    ?: defaults.decay.anchorPriorMass,
+            ),
+            fatigue = fatigue.copy(
+                recentPlayCooldownHours = fatigue.recentPlayCooldownHours.takeIf { it.isFinite() }
+                    ?.coerceAtLeast(0.0) ?: defaults.fatigue.recentPlayCooldownHours,
+                recentPlayCooldownFloor = fatigue.recentPlayCooldownFloor.takeIf { it.isFinite() }
+                    ?.coerceIn(0.0, 1.0) ?: defaults.fatigue.recentPlayCooldownFloor,
+                recentArtistCooldownMinutes = fatigue.recentArtistCooldownMinutes.takeIf { it.isFinite() }
+                    ?.coerceAtLeast(0.0) ?: defaults.fatigue.recentArtistCooldownMinutes,
+                recentArtistCooldownFactor = fatigue.recentArtistCooldownFactor.takeIf { it.isFinite() }
+                    ?.coerceIn(0.0, 1.0) ?: defaults.fatigue.recentArtistCooldownFactor,
+                overplaySoftThreshold = fatigue.overplaySoftThreshold.coerceAtLeast(1),
+                maxIgnoredImpressionsBeforeMute = fatigue.maxIgnoredImpressionsBeforeMute.coerceAtLeast(1),
+                explicitDismissDays = fatigue.explicitDismissDays.coerceAtLeast(1),
+            ),
+            ranking = ranking.copy(
+                familiarStackCap = ranking.familiarStackCap.takeIf { it.isFinite() }?.coerceAtLeast(0.0)
+                    ?: defaults.ranking.familiarStackCap,
+            ),
+            timeouts = timeouts.copy(
+                localBudgetMs = timeouts.localBudgetMs.coerceAtLeast(100L),
+                artistTopTracksMs = timeouts.artistTopTracksMs.coerceAtLeast(100L),
+                relatedArtistsMs = timeouts.relatedArtistsMs.coerceAtLeast(100L),
+                trackRadioMs = timeouts.trackRadioMs.coerceAtLeast(100L),
+                genreMixesMs = timeouts.genreMixesMs.coerceAtLeast(100L),
+                regionalChartsMs = timeouts.regionalChartsMs.coerceAtLeast(100L),
+                ytmHomeMs = timeouts.ytmHomeMs.coerceAtLeast(100L),
+                newReleaseMs = timeouts.newReleaseMs.coerceAtLeast(100L),
+                mixTracksMs = timeouts.mixTracksMs.coerceAtLeast(100L),
+            ),
+            remoteCandidateCacheTtlMs = remoteCandidateCacheTtlMs.coerceAtLeast(60_000L),
+            minCalibrationArtists = minCalibrationArtists.coerceIn(1, 50),
+            minCalibrationGenres = minCalibrationGenres.coerceIn(1, 50),
+            quickPicksShelf = quickPicksShelf.validated(defaults.quickPicksShelf),
+            artistCarouselShelf = artistCarouselShelf.validated(defaults.artistCarouselShelf),
+            newReleasesShelf = newReleasesShelf.validated(defaults.newReleasesShelf),
+            mixGridShelf = mixGridShelf.validated(defaults.mixGridShelf),
+            chartShelf = chartShelf.validated(defaults.chartShelf),
+            playlistShelf = playlistShelf.validated(defaults.playlistShelf),
+        )
+    }
+
+    companion object {
+        const val CURRENT_SCHEMA_VERSION: Int = 1
+    }
+}

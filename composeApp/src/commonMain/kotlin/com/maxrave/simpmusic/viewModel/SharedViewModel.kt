@@ -161,6 +161,9 @@ class SharedViewModel(
 
     private val appIdentity: AppIdentity by inject()
     private val amazonCatalog: AmazonCatalogApi by inject()
+    private val playbackBrainObserver: com.streamify.brain.adapter.PlaybackBrainObserver? by lazy {
+        getKoin().getOrNull()
+    }
     private val artUpgradeResolver by lazy { AmazonArtUpgradeResolver(amazonCatalog) }
     private val ytAtvSlyrPipeline by lazy { YtAtvSlyrLyricsPipeline(amazonCatalog) }
     private var artUpgradeJob: Job? = null
@@ -521,6 +524,12 @@ class SharedViewModel(
                             albumName = track.albumName ?: "",
                             durationSec = track.durationSeconds,
                         )
+                        playbackBrainObserver?.onTrackChanged(
+                            videoId = track.videoId,
+                            artistIds = track.artistId.orEmpty(),
+                            albumId = track.albumId,
+                            durationSeconds = track.durationSeconds,
+                        )
                         launch {
                             runCatching {
                                 com.streamify.supabase.SupabaseFriendSync.reportPlayback(
@@ -633,6 +642,7 @@ class SharedViewModel(
 
                             SimpleMediaState.Ended -> {
                                 com.streamify.sync.StreamifySyncEngine.flushActivePlaybackSession()
+                                playbackBrainObserver?.onPlaybackEnded()
                                 // Park at the end of the track rather than at -1. The only formatter
                                 // for these fields renders any negative as "NA:NA", and nothing here
                                 // is guaranteed to follow: at the end of the queue the player simply
@@ -660,6 +670,12 @@ class SharedViewModel(
                                                 albumId = activeTrack.albumId ?: "",
                                                 albumName = activeTrack.albumName ?: "",
                                                 durationSec = activeTrack.durationSeconds,
+                                            )
+                                            playbackBrainObserver?.onProgressTick(
+                                                videoId = activeTrack.videoId,
+                                                artistIds = activeTrack.artistId.orEmpty(),
+                                                albumId = activeTrack.albumId,
+                                                durationSeconds = activeTrack.durationSeconds,
                                             )
                                         }
                                     }
@@ -1284,6 +1300,11 @@ class SharedViewModel(
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.ToggleLike)
                     _nowPlayingState.value?.songEntity?.let { track ->
                         val newLiked = !track.liked
+                        playbackBrainObserver?.onTrackLiked(
+                            videoId = track.videoId,
+                            artistIds = track.artistId.orEmpty(),
+                            isLiked = newLiked,
+                        )
                         viewModelScope.launch {
                             com.streamify.supabase.SupabaseLibrarySync.syncLike(
                                 trackId = track.videoId,

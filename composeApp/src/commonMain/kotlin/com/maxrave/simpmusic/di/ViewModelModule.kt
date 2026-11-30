@@ -32,10 +32,13 @@ import com.maxrave.simpmusic.viewModel.AutoEqViewModel
 import com.maxrave.simpmusic.viewModel.SettingsViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.SongSelectionViewModel
+import com.streamify.brain.di.HOME_BRAIN_COMPUTE_DISPATCHER
+import com.streamify.brain.di.HOME_BRAIN_SCOPE
 import com.maxrave.domain.repository.UpdateRepository
 import com.maxrave.simpmusic.data.StreamifyUpdateRepositoryImpl
 import com.maxrave.simpmusic.data.scraper.ExternalPlaylistScraper
 import com.maxrave.simpmusic.data.scraper.PlaylistImportManager
+import com.maxrave.simpmusic.viewModel.TasteCalibrationViewModel
 import com.maxrave.simpmusic.viewModel.TasteViewModel
 import com.maxrave.simpmusic.viewModel.WrappedViewModel
 import org.koin.core.module.dsl.viewModel
@@ -148,8 +151,21 @@ val viewModelModule =
         }
         viewModel {
             HomeViewModel(
-                get(),
-                get(),
+                dataStoreManager = get(),
+                homeRepository = get(),
+                homeBrain = get(),
+                exposureStore = getOrNull(),
+                flushScope = getOrNull(HOME_BRAIN_SCOPE),
+                brainComputeDispatcher = getOrNull(HOME_BRAIN_COMPUTE_DISPATCHER) ?: kotlinx.coroutines.Dispatchers.Default,
+            )
+        }
+        viewModel {
+            TasteCalibrationViewModel(
+                homeBrain = get(),
+                catalogPort = get(),
+                libraryPort = get(),
+                configSource = get(),
+                refreshScope = getOrNull(HOME_BRAIN_SCOPE),
             )
         }
         viewModel {
