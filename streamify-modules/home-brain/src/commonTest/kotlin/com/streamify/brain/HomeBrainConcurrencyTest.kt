@@ -200,4 +200,44 @@ class HomeBrainConcurrencyTest {
         harness.exposureStore.flush()
         assertEquals(1, harness.exposureStore.flushCalls)
     }
+
+    @Test
+    fun refreshAndApplyStagedRefreshDoNotPublishAfterClose() = runTest {
+        val remoteGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val harness = BrainTestHarness(
+            scope = backgroundScope,
+            computeDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        harness.library.favoritesList = listOf(testCandidate("local_1", origin = OriginTag.FAVORITES))
+        harness.catalog.newReleasesProvider = { _, _, _ ->
+            remoteGate.await()
+            com.streamify.brain.api.ProviderOutcome.Ok(
+                listOf(testCandidate("remote_1", origin = OriginTag.NEW_RELEASE)),
+            )
+        }
+
+        val refreshJob = kotlinx.coroutines.launch {
+            harness.brain.refresh()
+        }
+        // Let Phase 0 publish LOCAL_READY and suspend inside remote harvest.
+        testScheduler.advanceUntilIdle()
+        val revisionAfterLocal = harness.brain.feed.value.revision
+        assertTrue(revisionAfterLocal > 0L)
+
+        // Close while refresh is still in-flight, then unblock the remote provider.
+        harness.brain.close()
+        remoteGate.complete(Unit)
+        refreshJob.join()
+
+        assertEquals(
+            revisionAfterLocal,
+            harness.brain.feed.value.revision,
+            "In-flight refresh must not publish HYDRATED snapshot after close()",
+        )
+
+        // Subsequent refresh() and applyStagedRefresh() after close() must be no-ops.
+        harness.brain.refresh(forceRemote = true)
+        harness.brain.applyStagedRefresh()
+        assertEquals(revisionAfterLocal, harness.brain.feed.value.revision)
+    }
 }

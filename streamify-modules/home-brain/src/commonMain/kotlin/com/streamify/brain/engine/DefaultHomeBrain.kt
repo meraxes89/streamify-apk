@@ -193,9 +193,11 @@ class DefaultHomeBrain(
 
     override suspend fun refresh(forceRemote: Boolean) = withContext(computeDispatcher) {
         ensureActive()
+        if (closed) return@withContext
         drainPendingEvents()
         refreshMutex.withLock {
             ensureActive()
+            if (closed) return@withLock
             if (!configLoaded) {
                 val loader = configLoader
                 if (loader != null) {
@@ -261,6 +263,7 @@ class DefaultHomeBrain(
                 coroutineContext = ctx,
             )
             ensureActive()
+            if (closed) return@withLock
             publishMergedSnapshot(localSnapshot, bypassLock = forceRemote)
 
             // Phase 1: HYDRATED (parallel remote providers + cache persistence)
@@ -272,6 +275,7 @@ class DefaultHomeBrain(
                 isYouTubeLoggedIn = isLoggedIn,
                 config = config,
             )
+            if (closed) return@withLock
             val newRemoteFeatures = remotePool.audioFeatures - localPool.audioFeatures.keys
             if (newRemoteFeatures.isNotEmpty() || remotePool.discoveredRelatedEdges.isNotEmpty()) {
                 defaultTasteCore.enrichAcousticsAndGraph(
@@ -299,12 +303,17 @@ class DefaultHomeBrain(
                 coroutineContext = ctx,
             )
             ensureActive()
+            if (closed) return@withLock
             publishMergedSnapshot(hydratedSnapshot, bypassLock = forceRemote)
         }
     }
 
     override suspend fun applyStagedRefresh() {
+        currentCoroutineContext().ensureActive()
+        if (closed) return
         refreshMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            if (closed) return
             val staged = viewportMerger.consumeStagedRefresh() ?: return
             _feed.update { applyPendingVetoes(staged) }
         }
@@ -314,8 +323,12 @@ class DefaultHomeBrain(
         artists: List<AnchorArtist>,
         genres: List<GenreId>,
     ) {
+        currentCoroutineContext().ensureActive()
+        if (closed) return
         drainPendingEvents()
         refreshMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            if (closed) return
             val now = clock.nowEpochMs()
             val hour = clock.localHourOfDay()
             calibrationCounter++
