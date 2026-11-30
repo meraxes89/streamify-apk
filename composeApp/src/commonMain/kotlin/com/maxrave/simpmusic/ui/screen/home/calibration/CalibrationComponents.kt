@@ -275,7 +275,7 @@ fun CalibrationTopHeader(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isEditMode && onDismiss != null) {
+                if (onDismiss != null) {
                     LiquidGlassIconButton(
                         backdrop = backdrop,
                         imageVector = SimpIcons.ArrowBackIosNew,

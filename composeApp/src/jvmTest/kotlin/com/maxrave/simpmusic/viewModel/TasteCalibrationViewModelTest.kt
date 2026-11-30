@@ -436,4 +436,32 @@ class TasteCalibrationViewModelTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun firstRunCalibrationGateCanBeDismissedForCurrentSession() {
+        assertTrue(
+            com.maxrave.simpmusic.shouldShowTasteCalibrationGate(
+                isAuthenticated = true,
+                isEntranceBlocking = false,
+                hasCompletedTasteCalibration = false,
+                hasDismissedThisSession = false,
+            ),
+        )
+        assertFalse(
+            com.maxrave.simpmusic.shouldShowTasteCalibrationGate(
+                isAuthenticated = true,
+                isEntranceBlocking = false,
+                hasCompletedTasteCalibration = false,
+                hasDismissedThisSession = true,
+            ),
+        )
+        assertFalse(
+            com.maxrave.simpmusic.shouldShowTasteCalibrationGate(
+                isAuthenticated = true,
+                isEntranceBlocking = false,
+                hasCompletedTasteCalibration = true,
+                hasDismissedThisSession = false,
+            ),
+        )
+    }
 }

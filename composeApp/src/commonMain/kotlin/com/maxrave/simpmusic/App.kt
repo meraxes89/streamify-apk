@@ -180,6 +180,17 @@ fun currentDestinationClass(entry: androidx.navigation.NavBackStackEntry?): kotl
     return DestinationClassIndex.classFor(route)
 }
 
+internal fun shouldShowTasteCalibrationGate(
+    isAuthenticated: Boolean,
+    isEntranceBlocking: Boolean,
+    hasCompletedTasteCalibration: Boolean?,
+    hasDismissedThisSession: Boolean,
+): Boolean =
+    isAuthenticated &&
+        !isEntranceBlocking &&
+        hasCompletedTasteCalibration == false &&
+        !hasDismissedThisSession
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class)
 @Composable
 fun App(
@@ -278,11 +289,16 @@ fun App(
     val streamifyAuthState by StreamifyAuthManager.authState.collectAsStateWithLifecycle()
     val brainConfigSource: DataStoreBrainConfigSource = koinInject()
     val hasCompletedTasteCalibration by brainConfigSource.hasCompletedCalibration.collectAsStateWithLifecycle(initialValue = null)
+    var hasDismissedTasteCalibration by rememberSaveable {
+        mutableStateOf(false)
+    }
     val isEntranceBlocking = isSplashVisible || streamifyAuthState is AuthState.Loading
-    val needsTasteCalibration =
-        streamifyAuthState is AuthState.Authenticated &&
-            !isEntranceBlocking &&
-            hasCompletedTasteCalibration == false
+    val needsTasteCalibration = shouldShowTasteCalibrationGate(
+        isAuthenticated = streamifyAuthState is AuthState.Authenticated,
+        isEntranceBlocking = isEntranceBlocking,
+        hasCompletedTasteCalibration = hasCompletedTasteCalibration,
+        hasDismissedThisSession = hasDismissedTasteCalibration,
+    )
 
     val startupPermissionRequester = rememberStartupPermissionRequester()
     var hasCheckedStartupPermissions by rememberSaveable {
@@ -1424,6 +1440,9 @@ fun App(
                     isEditMode = false,
                     onCompleted = {
                         // Completion updates DataStoreBrainConfigSource.hasCompletedCalibration reactively.
+                    },
+                    onDismiss = {
+                        hasDismissedTasteCalibration = true
                     },
                 )
             }
