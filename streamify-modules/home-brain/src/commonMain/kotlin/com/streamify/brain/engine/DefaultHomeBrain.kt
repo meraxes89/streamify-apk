@@ -468,15 +468,17 @@ class DefaultHomeBrain(
             }
 
             is HomeEvent.TrackVetoed -> {
-                exposureStore.append(
-                    ExposureRecord(
-                        trackKey = event.trackKey,
-                        artistIds = event.artistIds,
-                        shelfId = "veto",
-                        atEpochMs = now,
-                        kind = ExposureKind.DISMISSED,
-                    ),
-                )
+                runCatching {
+                    exposureStore.append(
+                        ExposureRecord(
+                            trackKey = event.trackKey,
+                            artistIds = event.artistIds,
+                            shelfId = "veto",
+                            atEpochMs = now,
+                            kind = ExposureKind.DISMISSED,
+                        ),
+                    )
+                }.onFailure { if (it is CancellationException) throw it }
                 defaultTasteCore.ingest(
                     Signal.Vetoed(
                         id = nextSignalId("veto_track", now),
@@ -490,23 +492,25 @@ class DefaultHomeBrain(
             }
 
             is HomeEvent.ArtistVetoed -> {
-                exposureStore.append(
-                    ExposureRecord(
-                        trackKey = TrackKey(""),
-                        // Carry the vetoed artist's normalized name as a pseudo id ("nm:<norm>")
-                        // alongside the real channel id, so "Hide Artist" issued on an official
-                        // channel also suppresses Topic-channel and bare-name items of the same
-                        // human artist. See DefaultIdentityResolver.NAME_KEY_PREFIX.
-                        artistIds = buildList {
-                            add(event.artistId)
-                            val norm = identityResolver.normalizeArtist(event.artistName.orEmpty())
-                            if (norm.isNotEmpty()) add(ArtistId(DefaultIdentityResolver.NAME_KEY_PREFIX + norm))
-                        },
-                        shelfId = "veto",
-                        atEpochMs = now,
-                        kind = ExposureKind.DISMISSED,
-                    ),
-                )
+                runCatching {
+                    exposureStore.append(
+                        ExposureRecord(
+                            trackKey = TrackKey(""),
+                            // Carry the vetoed artist's normalized name as a pseudo id ("nm:<norm>")
+                            // alongside the real channel id, so "Hide Artist" issued on an official
+                            // channel also suppresses Topic-channel and bare-name items of the same
+                            // human artist. See DefaultIdentityResolver.NAME_KEY_PREFIX.
+                            artistIds = buildList {
+                                add(event.artistId)
+                                val norm = identityResolver.normalizeArtist(event.artistName.orEmpty())
+                                if (norm.isNotEmpty()) add(ArtistId(DefaultIdentityResolver.NAME_KEY_PREFIX + norm))
+                            },
+                            shelfId = "veto",
+                            atEpochMs = now,
+                            kind = ExposureKind.DISMISSED,
+                        ),
+                    )
+                }.onFailure { if (it is CancellationException) throw it }
                 defaultTasteCore.ingest(
                     Signal.Vetoed(
                         id = nextSignalId("veto_artist", now),
@@ -520,7 +524,9 @@ class DefaultHomeBrain(
             }
 
             is HomeEvent.UnvetoTrack -> {
-                exposureStore.clearDismissed(trackKey = event.trackKey)
+                runCatching {
+                    exposureStore.clearDismissed(trackKey = event.trackKey)
+                }.onFailure { if (it is CancellationException) throw it }
                 defaultTasteCore.ingest(
                     Signal.Unvetoed(
                         id = nextSignalId("unveto_track", now),
@@ -539,7 +545,9 @@ class DefaultHomeBrain(
                     val norm = identityResolver.normalizeArtist(label.orEmpty())
                     if (norm.isNotEmpty()) add(ArtistId(DefaultIdentityResolver.NAME_KEY_PREFIX + norm))
                 }
-                exposureStore.clearDismissed(artistIds = restoredIds)
+                runCatching {
+                    exposureStore.clearDismissed(artistIds = restoredIds)
+                }.onFailure { if (it is CancellationException) throw it }
                 defaultTasteCore.ingest(
                     Signal.Unvetoed(
                         id = nextSignalId("unveto_artist", now),

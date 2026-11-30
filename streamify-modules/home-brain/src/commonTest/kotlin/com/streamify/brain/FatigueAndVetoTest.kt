@@ -250,4 +250,38 @@ class FatigueAndVetoTest {
         assertTrue((snap.artistScores[ArtistId("pl_art")] ?: 0.0) > 0.0)
         assertTrue((snap.genreScores[com.streamify.brain.api.GenreId("synthwave")] ?: 0.0) > 0.0)
     }
+
+    @Test
+    fun vetoPersistsTasteSignalEvenWhenExposureFlushThrows() = runTest {
+        val failingExposures = object : com.streamify.brain.spi.ExposureStorePort {
+            override suspend fun readRecent(sinceEpochMs: Long): List<com.streamify.brain.spi.ExposureRecord> =
+                emptyList()
+
+            override suspend fun append(record: com.streamify.brain.spi.ExposureRecord) {
+                throw IllegalStateException("inline exposure flush failed")
+            }
+
+            override suspend fun pruneBefore(cutoffEpochMs: Long) {}
+        }
+        val harness = BrainTestHarness(scope = backgroundScope, exposures = failingExposures)
+        val brain = harness.brain
+
+        brain.onEvent(
+            HomeEvent.TrackVetoed(
+                trackKey = TrackKey("veto_fail_trk"),
+                artistIds = listOf(ArtistId("veto_fail_art")),
+            ),
+        )
+        brain.onEvent(
+            HomeEvent.ArtistVetoed(
+                artistId = ArtistId("veto_fail_art2"),
+                artistName = "Artist Two",
+            ),
+        )
+        brain.refresh()
+
+        val snap = brain.tasteCore.snapshot.value
+        assertTrue(TrackKey("veto_fail_trk") in snap.vetoedTracks)
+        assertTrue(ArtistId("veto_fail_art2") in snap.vetoedArtists)
+    }
 }
