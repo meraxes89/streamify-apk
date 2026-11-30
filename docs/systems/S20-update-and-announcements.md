@@ -34,7 +34,7 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/update/, com
 
 ## Decisions and specs
 
-- None recorded.
+- [RFC-007](../rfc/RFC-007-sovereign-notifications.md) & [ADR-015](../adr/ADR-015-sovereign-notification-architecture.md) — Sovereign zero-Firebase OS notification architecture (`/docs/announcement/notification.json` + `:streamify-notifications`).
 
 ## Known limits / debt
 
@@ -45,4 +45,4 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/update/, com
 - Signed `version.json` policy (`scripts/sign_version_json.js` + `UpdateResolver.verifyAndCompare`), `UpdateStateHolder` `StateFlow`, non-blank SHA-256 enforcement, manual `force = true` checks, and the online-streaming capability gate (`SharedViewModel.loadMediaItemFromTrack`, preserving offline downloads) are implemented per [RFC-005](../rfc/RFC-005-signed-release-policy-and-gates.md) (#372).
 - Document the end-to-end release-to-update chain in one runbook.
 
-<!-- doc-verified-against: 78f89c795f628fd8e550a5a944d1606f4b2edbd0 -->
+<!-- doc-verified-against: 55a142a0f36167ac288884d5a6131ab658ec0e52 -->
