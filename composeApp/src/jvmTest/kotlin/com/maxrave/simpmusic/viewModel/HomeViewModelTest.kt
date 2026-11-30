@@ -233,4 +233,40 @@ class HomeViewModelTest {
             workScope.cancel()
         }
     }
+
+    @Test
+    fun finiteBrainQueueDoesNotUseRadioPlaylistId() = runBlocking {
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = fakeDataStore(),
+                homeRepository = fakeHomeRepository(),
+                homeBrain = FakeHomeBrain(),
+                workScope = workScope,
+                autoInit = false,
+            )
+            val items = listOf(
+                com.streamify.brain.api.RankedTrackItem(
+                    candidate = com.streamify.brain.api.CandidateItem(
+                        trackKey = TrackKey("vid_1"),
+                        videoId = "vid_1",
+                        title = "Track One",
+                        sourcePool = com.streamify.brain.api.SlotPool.FAMILIAR,
+                        originTag = com.streamify.brain.api.OriginTag.FAVORITES,
+                    ),
+                    score = 1.0,
+                ),
+            )
+
+            val (finiteQueue, _) = vm.buildBrainQueueData(items, startRadioFromSingle = false)
+            assertEquals(com.maxrave.media3.service.PlaylistType.PLAYLIST, finiteQueue.playlistType)
+            assertEquals(null, finiteQueue.playlistId)
+
+            val (radioQueue, _) = vm.buildBrainQueueData(items, startRadioFromSingle = true)
+            assertEquals(com.maxrave.media3.service.PlaylistType.RADIO, radioQueue.playlistType)
+            assertEquals("RDAMVMvid_1", radioQueue.playlistId)
+        } finally {
+            workScope.cancel()
+        }
+    }
 }

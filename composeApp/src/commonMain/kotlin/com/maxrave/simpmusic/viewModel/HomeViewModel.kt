@@ -522,34 +522,50 @@ class HomeViewModel(
     ) {
         if (items.isEmpty()) return
         playbackBrainObserver?.rememberTrackContexts(items)
+        val (queueData, clamped) = buildBrainQueueData(
+            items = items,
+            startIndex = startIndex,
+            playlistName = playlistName,
+            startRadioFromSingle = startRadioFromSingle,
+        )
+        setQueueData(queueData)
+        val chosen = queueData.firstPlayedTrack ?: return
+        if (startRadioFromSingle) {
+            loadMediaItem(chosen, type = Config.SONG_CLICK)
+        } else {
+            loadMediaItem(chosen, type = Config.PLAYLIST_CLICK, index = clamped)
+        }
+    }
+
+    internal fun buildBrainQueueData(
+        items: List<RankedTrackItem>,
+        startIndex: Int = 0,
+        playlistName: String = "Quick picks",
+        startRadioFromSingle: Boolean = false,
+    ): Pair<QueueData.Data, Int> {
         val clamped = startIndex.coerceIn(0, items.lastIndex)
         val tracks = items.map { it.toDomainTrack() }.toCollection(arrayListOf<Track>())
         val chosen = tracks[clamped]
-        if (startRadioFromSingle) {
-            setQueueData(
-                QueueData.Data(
-                    listTracks = arrayListOf(chosen),
-                    firstPlayedTrack = chosen,
-                    playlistId = "RDAMVM${chosen.videoId}",
-                    playlistName = "\"${chosen.title}\" Radio",
-                    playlistType = PlaylistType.RADIO,
-                    continuation = null,
-                ),
+        val queueData = if (startRadioFromSingle) {
+            QueueData.Data(
+                listTracks = arrayListOf(chosen),
+                firstPlayedTrack = chosen,
+                playlistId = "RDAMVM${chosen.videoId}",
+                playlistName = "\"${chosen.title}\" Radio",
+                playlistType = PlaylistType.RADIO,
+                continuation = null,
             )
-            loadMediaItem(chosen, type = Config.SONG_CLICK)
         } else {
-            setQueueData(
-                QueueData.Data(
-                    listTracks = tracks,
-                    firstPlayedTrack = chosen,
-                    playlistId = "RDAMVM${chosen.videoId}",
-                    playlistName = playlistName,
-                    playlistType = PlaylistType.PLAYLIST,
-                    continuation = null,
-                ),
+            QueueData.Data(
+                listTracks = tracks,
+                firstPlayedTrack = chosen,
+                playlistId = null,
+                playlistName = playlistName,
+                playlistType = PlaylistType.PLAYLIST,
+                continuation = null,
             )
-            loadMediaItem(chosen, type = Config.PLAYLIST_CLICK, index = clamped)
         }
+        return queueData to clamped
     }
 
     fun flushBrainExposures() {
