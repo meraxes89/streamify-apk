@@ -126,7 +126,23 @@ data class ShelfSpec(
     val mmrLambda: Double = 0.72,
     val slotRules: List<SlotRule> = emptyList(),
     val allowedOrigins: Set<OriginTag> = OriginTag.entries.toSet(),
-)
+) {
+    fun validated(defaults: ShelfSpec): ShelfSpec = copy(
+        targetCount = targetCount.coerceIn(1, 100),
+        maxPerArtist = maxPerArtist.coerceIn(1, 20),
+        maxConsecutiveSameGenre = maxConsecutiveSameGenre.coerceIn(1, 20),
+        sameAlbumPenalty = sameAlbumPenalty.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+            ?: defaults.sameAlbumPenalty,
+        mmrLambda = mmrLambda.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: defaults.mmrLambda,
+        slotRules = if (slotRules.isEmpty() && defaults.slotRules.isNotEmpty()) {
+            defaults.slotRules
+        } else {
+            slotRules.map { rule ->
+                rule.copy(ratio = rule.ratio.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0)
+            }
+        },
+    )
+}
 
 @Serializable
 data class ProviderTimeouts(
@@ -218,6 +234,59 @@ data class HomeBrainConfig(
         mmrLambda = 0.82,
     ),
 ) {
+    fun validated(): HomeBrainConfig {
+        val defaults = HomeBrainConfig()
+        return copy(
+            decay = decay.copy(
+                playHalfLifeDays = decay.playHalfLifeDays.takeIf { it.isFinite() && it > 0.0 }
+                    ?: defaults.decay.playHalfLifeDays,
+                earlySkipHalfLifeDays = decay.earlySkipHalfLifeDays.takeIf { it.isFinite() && it > 0.0 }
+                    ?: defaults.decay.earlySkipHalfLifeDays,
+                favoriteHalfLifeDays = decay.favoriteHalfLifeDays.takeIf { it.isFinite() && it > 0.0 }
+                    ?: defaults.decay.favoriteHalfLifeDays,
+                anchorPriorMass = decay.anchorPriorMass.takeIf { it.isFinite() }?.coerceAtLeast(1.0)
+                    ?: defaults.decay.anchorPriorMass,
+            ),
+            fatigue = fatigue.copy(
+                recentPlayCooldownHours = fatigue.recentPlayCooldownHours.takeIf { it.isFinite() }
+                    ?.coerceAtLeast(0.0) ?: defaults.fatigue.recentPlayCooldownHours,
+                recentPlayCooldownFloor = fatigue.recentPlayCooldownFloor.takeIf { it.isFinite() }
+                    ?.coerceIn(0.0, 1.0) ?: defaults.fatigue.recentPlayCooldownFloor,
+                recentArtistCooldownMinutes = fatigue.recentArtistCooldownMinutes.takeIf { it.isFinite() }
+                    ?.coerceAtLeast(0.0) ?: defaults.fatigue.recentArtistCooldownMinutes,
+                recentArtistCooldownFactor = fatigue.recentArtistCooldownFactor.takeIf { it.isFinite() }
+                    ?.coerceIn(0.0, 1.0) ?: defaults.fatigue.recentArtistCooldownFactor,
+                overplaySoftThreshold = fatigue.overplaySoftThreshold.coerceAtLeast(1),
+                maxIgnoredImpressionsBeforeMute = fatigue.maxIgnoredImpressionsBeforeMute.coerceAtLeast(1),
+                explicitDismissDays = fatigue.explicitDismissDays.coerceAtLeast(1),
+            ),
+            ranking = ranking.copy(
+                familiarStackCap = ranking.familiarStackCap.takeIf { it.isFinite() }?.coerceAtLeast(0.0)
+                    ?: defaults.ranking.familiarStackCap,
+            ),
+            timeouts = timeouts.copy(
+                localBudgetMs = timeouts.localBudgetMs.coerceAtLeast(100L),
+                artistTopTracksMs = timeouts.artistTopTracksMs.coerceAtLeast(100L),
+                relatedArtistsMs = timeouts.relatedArtistsMs.coerceAtLeast(100L),
+                trackRadioMs = timeouts.trackRadioMs.coerceAtLeast(100L),
+                genreMixesMs = timeouts.genreMixesMs.coerceAtLeast(100L),
+                regionalChartsMs = timeouts.regionalChartsMs.coerceAtLeast(100L),
+                ytmHomeMs = timeouts.ytmHomeMs.coerceAtLeast(100L),
+                newReleaseMs = timeouts.newReleaseMs.coerceAtLeast(100L),
+                mixTracksMs = timeouts.mixTracksMs.coerceAtLeast(100L),
+            ),
+            remoteCandidateCacheTtlMs = remoteCandidateCacheTtlMs.coerceAtLeast(60_000L),
+            minCalibrationArtists = minCalibrationArtists.coerceIn(1, 50),
+            minCalibrationGenres = minCalibrationGenres.coerceIn(1, 50),
+            quickPicksShelf = quickPicksShelf.validated(defaults.quickPicksShelf),
+            artistCarouselShelf = artistCarouselShelf.validated(defaults.artistCarouselShelf),
+            newReleasesShelf = newReleasesShelf.validated(defaults.newReleasesShelf),
+            mixGridShelf = mixGridShelf.validated(defaults.mixGridShelf),
+            chartShelf = chartShelf.validated(defaults.chartShelf),
+            playlistShelf = playlistShelf.validated(defaults.playlistShelf),
+        )
+    }
+
     companion object {
         const val CURRENT_SCHEMA_VERSION: Int = 1
     }

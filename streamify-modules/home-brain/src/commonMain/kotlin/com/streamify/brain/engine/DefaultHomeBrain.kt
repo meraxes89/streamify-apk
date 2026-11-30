@@ -75,8 +75,10 @@ class DefaultHomeBrain(
     private val configSaver: (suspend (HomeBrainConfig) -> Unit)? = null,
 ) : HomeBrain {
 
-    @Volatile
-    private var config: HomeBrainConfig = initialConfig
+    private val initialValidatedConfig = initialConfig.validated()
+    private val configState = MutableStateFlow(initialValidatedConfig)
+    private val config: HomeBrainConfig get() = configState.value
+    private val configSaveMutex = Mutex()
     @Volatile
     private var configLoaded: Boolean = configLoader == null
     @Volatile
@@ -209,7 +211,7 @@ class DefaultHomeBrain(
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
                     if (loaded != null && loaded.schemaVersion == HomeBrainConfig.CURRENT_SCHEMA_VERSION) {
-                        config = loaded
+                        configState.compareAndSet(initialValidatedConfig, loaded.validated())
                     }
                 }
                 configLoaded = true
@@ -358,14 +360,16 @@ class DefaultHomeBrain(
     }
 
     override fun updateConfig(transform: (HomeBrainConfig) -> HomeBrainConfig) {
-        val updated = transform(config)
-        config = updated
+        configState.updateAndGet { current -> transform(current).validated() }
         configLoaded = true
         val saver = configSaver ?: return
         if (!closed) {
             brainScope.launch(computeDispatcher) {
-                runCatching { saver.invoke(updated) }
-                    .onFailure { if (it is CancellationException) throw it }
+                configSaveMutex.withLock {
+                    val latest = configState.value
+                    runCatching { saver.invoke(latest) }
+                        .onFailure { if (it is CancellationException) throw it }
+                }
             }
         }
     }

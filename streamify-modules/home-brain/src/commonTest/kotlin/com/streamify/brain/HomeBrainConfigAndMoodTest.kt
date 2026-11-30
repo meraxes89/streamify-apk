@@ -169,4 +169,46 @@ class HomeBrainConfigAndMoodTest {
         staleBrain.refresh()
         assertEquals(5, staleBrain.currentConfig().minCalibrationArtists)
     }
+
+    @Test
+    fun configClampsOutOfRangeValuesAtLoadAndSerializesConcurrentUpdates() = runTest {
+        val harness = BrainTestHarness(
+            scope = backgroundScope,
+            computeDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        val savedConfigs = mutableListOf<HomeBrainConfig>()
+        val brain = DefaultHomeBrain(
+            signalLog = harness.signalLog,
+            library = harness.library,
+            catalog = harness.catalog,
+            exposureStore = harness.exposureStore,
+            candidateCache = harness.candidateCache,
+            tasteStore = harness.tasteStore,
+            clock = harness.clock,
+            scope = backgroundScope,
+            computeDispatcher = StandardTestDispatcher(testScheduler),
+            configLoader = {
+                HomeBrainConfig(
+                    schemaVersion = HomeBrainConfig.CURRENT_SCHEMA_VERSION,
+                    minCalibrationArtists = 0,
+                    quickPicksShelf = HomeBrainConfig().quickPicksShelf.copy(targetCount = 0),
+                )
+            },
+            configSaver = { savedConfigs.add(it) },
+        )
+
+        brain.refresh()
+        assertEquals(1, brain.currentConfig().minCalibrationArtists)
+        assertEquals(1, brain.currentConfig().quickPicksShelf.targetCount)
+
+        // Two consecutive updates both apply cleanly and persist the latest state.
+        brain.updateConfig { it.copy(minCalibrationArtists = 6) }
+        brain.updateConfig { it.copy(minCalibrationGenres = 9) }
+        advanceUntilIdle()
+
+        assertEquals(6, brain.currentConfig().minCalibrationArtists)
+        assertEquals(9, brain.currentConfig().minCalibrationGenres)
+        assertEquals(6, savedConfigs.last().minCalibrationArtists)
+        assertEquals(9, savedConfigs.last().minCalibrationGenres)
+    }
 }
