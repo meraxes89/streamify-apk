@@ -458,4 +458,47 @@ class SegmentedBrainStoreTest {
             }
         }
     }
+
+    @Test
+    fun flushPreservesBufferWhenWriteSnapshotThrowsAndSucceedsOnRetry() = runBlocking {
+        val delegate = InMemoryWriter()
+        var failWrite = true
+        val failingWriter = object : BrainSegmentWriter by delegate {
+            override suspend fun writeSnapshot(segment: String, json: String) {
+                if (failWrite) throw IllegalStateException("disk full")
+                delegate.writeSnapshot(segment, json)
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val adapter = BufferedExposureStoreAdapter(
+                writer = failingWriter,
+                flushScope = scope,
+                flushDelayMs = 60_000L,
+            )
+            val record = ExposureRecord(
+                atEpochMs = 1_000L,
+                trackKey = TrackKey("trk_flush_retry"),
+                artistIds = listOf(ArtistId("art_1")),
+                shelfId = "quick_picks",
+                slotIndex = 0,
+                kind = ExposureKind.IMPRESSION,
+            )
+            adapter.append(record)
+
+            val thrown = runCatching { adapter.flush() }.exceptionOrNull()
+            assertNotNull(thrown)
+            // Buffer must still hold the record in memory after the failed flush.
+            assertEquals(listOf(record), adapter.readRecent(0L))
+            assertNull(delegate.readSnapshot(BrainSegments.EXPOSURES))
+
+            // Retrying once disk recovers must persist the preserved buffer.
+            failWrite = false
+            adapter.flush()
+            assertNotNull(delegate.readSnapshot(BrainSegments.EXPOSURES))
+            assertEquals(listOf(record), adapter.readRecent(0L))
+        } finally {
+            scope.cancel()
+        }
+    }
 }

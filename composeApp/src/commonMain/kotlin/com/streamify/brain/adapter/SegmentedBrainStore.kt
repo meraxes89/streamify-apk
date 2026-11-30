@@ -359,12 +359,12 @@ class BufferedExposureStoreAdapter(
     private suspend fun flushLocked() {
         if (buffer.isEmpty()) return
         val batch = buffer.toList()
-        buffer.clear()
         val base = ensureLoadedLocked()
         val combined = (base + batch).takeLast(MAX_EXPOSURES)
-        persisted = combined
         writer.writeSnapshot(BrainSegments.EXPOSURES, homeBrainJson.encodeToString(combined))
         writer.truncateLog(BrainSegments.EXPOSURES)
+        persisted = combined
+        buffer.clear()
     }
 
     override suspend fun pruneBefore(cutoffEpochMs: Long) {
@@ -373,11 +373,11 @@ class BufferedExposureStoreAdapter(
             val prunedBase = base.filter { it.atEpochMs >= cutoffEpochMs }
             val prunedBuffer = buffer.filter { it.atEpochMs >= cutoffEpochMs }
             if (prunedBase.size != base.size || prunedBuffer.size != buffer.size) {
+                writer.writeSnapshot(BrainSegments.EXPOSURES, homeBrainJson.encodeToString(prunedBase))
+                writer.truncateLog(BrainSegments.EXPOSURES)
                 persisted = prunedBase
                 buffer.clear()
                 buffer.addAll(prunedBuffer)
-                writer.writeSnapshot(BrainSegments.EXPOSURES, homeBrainJson.encodeToString(prunedBase))
-                writer.truncateLog(BrainSegments.EXPOSURES)
             }
         }
     }
@@ -392,11 +392,11 @@ class BufferedExposureStoreAdapter(
             val filteredBase = base.filterNot { it.matchesDismissal(trackKey, artistIds) }
             val filteredBuffer = buffer.filterNot { it.matchesDismissal(trackKey, artistIds) }
             if (filteredBase.size != base.size || filteredBuffer.size != buffer.size) {
+                writer.writeSnapshot(BrainSegments.EXPOSURES, homeBrainJson.encodeToString(filteredBase))
+                writer.truncateLog(BrainSegments.EXPOSURES)
                 persisted = filteredBase
                 buffer.clear()
                 buffer.addAll(filteredBuffer)
-                writer.writeSnapshot(BrainSegments.EXPOSURES, homeBrainJson.encodeToString(filteredBase))
-                writer.truncateLog(BrainSegments.EXPOSURES)
             }
         }
     }
