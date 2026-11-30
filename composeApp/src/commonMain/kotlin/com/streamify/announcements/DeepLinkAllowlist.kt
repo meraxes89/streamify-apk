@@ -13,6 +13,7 @@ object DeepLinkAllowlist {
     )
     private const val SAFE_GITHUB_PREFIX = "github.com/meraxes89"
     private const val SAFE_X_PREFIX = "x.com/sireenyadav"
+    private const val SAFE_INSTAGRAM_PREFIX = "instagram.com/sireen_yadav"
 
     @Volatile
     private var dynamicExtraDomains: Set<String> = emptySet()
@@ -33,6 +34,7 @@ object DeepLinkAllowlist {
         if (SAFE_EXACT_HOSTS.contains(host)) return true
         if (afterScheme == SAFE_GITHUB_PREFIX || afterScheme.startsWith("$SAFE_GITHUB_PREFIX/")) return true
         if (afterScheme == SAFE_X_PREFIX || afterScheme.startsWith("$SAFE_X_PREFIX/")) return true
+        if (afterScheme == SAFE_INSTAGRAM_PREFIX || afterScheme.startsWith("$SAFE_INSTAGRAM_PREFIX/")) return true
 
         val allExtras = if (extraDomains.isNotEmpty()) {
             extraDomains.map { it.trim().lowercase().removePrefix("https://").trimEnd('/') } + dynamicExtraDomains

@@ -880,7 +880,7 @@ buildkonfig {
         buildConfigField(
             STRING,
             "announcementReleasePubkeyHex",
-            "04104d5f8918121cf3806f72dc6d63c90babde59a0f2294483a4080ea1d18f44"
+            "6e7e1c77f43e3694677340a27c3872d42932f5cdfd9e4520c00e9bbe72dc93cf"
         )
 
         if (isFullBuild) {
