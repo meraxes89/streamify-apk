@@ -264,4 +264,77 @@ class DataStoreAdaptersTest {
             },
         )
     }
+
+    @Test
+    fun roomLibraryAndBootstrapTreatTotalPlayTimeAsPlayCountNotSeconds() = runBlocking {
+        val heavySong = com.maxrave.domain.data.entities.SongEntity(
+            videoId = "heavy_v1",
+            title = "Heavy Favourite",
+            artistId = listOf("a_heavy"),
+            artistName = listOf("Heavy Artist"),
+            durationSeconds = 210,
+            totalPlayTime = 50L,
+        )
+        val oneOffSong = com.maxrave.domain.data.entities.SongEntity(
+            videoId = "oneoff_v2",
+            title = "One Off",
+            artistId = listOf("a_one"),
+            artistName = listOf("One Artist"),
+            durationSeconds = 180,
+            totalPlayTime = 1L,
+        )
+        val songRepo = java.lang.reflect.Proxy.newProxyInstance(
+            com.maxrave.domain.repository.SongRepository::class.java.classLoader,
+            arrayOf(com.maxrave.domain.repository.SongRepository::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getAllSongs" -> kotlinx.coroutines.flow.flowOf(listOf(heavySong, oneOffSong))
+                "getAllDownloadedSongs",
+                "getFavoriteSongs",
+                "getAllPlayedSongs",
+                "getAllFollowedArtists",
+                "getSongsByListVideoId",
+                -> kotlinx.coroutines.flow.flowOf(emptyList<Any>())
+                else -> kotlinx.coroutines.flow.flowOf(emptyList<Any>())
+            }
+        } as com.maxrave.domain.repository.SongRepository
+        val analyticsRepo = java.lang.reflect.Proxy.newProxyInstance(
+            com.maxrave.domain.repository.AnalyticsRepository::class.java.classLoader,
+            arrayOf(com.maxrave.domain.repository.AnalyticsRepository::class.java),
+        ) { _, _, _ -> kotlinx.coroutines.flow.flowOf(emptyList<Any>()) } as com.maxrave.domain.repository.AnalyticsRepository
+        val playlistRepo = java.lang.reflect.Proxy.newProxyInstance(
+            com.maxrave.domain.repository.LocalPlaylistRepository::class.java.classLoader,
+            arrayOf(com.maxrave.domain.repository.LocalPlaylistRepository::class.java),
+        ) { _, _, _ -> kotlinx.coroutines.flow.flowOf(emptyList<Any>()) } as com.maxrave.domain.repository.LocalPlaylistRepository
+        val artistRepo = java.lang.reflect.Proxy.newProxyInstance(
+            com.maxrave.domain.repository.ArtistRepository::class.java.classLoader,
+            arrayOf(com.maxrave.domain.repository.ArtistRepository::class.java),
+        ) { _, _, _ -> kotlinx.coroutines.flow.flowOf(emptyList<Any>()) } as com.maxrave.domain.repository.ArtistRepository
+        val streamRepo = java.lang.reflect.Proxy.newProxyInstance(
+            com.maxrave.domain.repository.StreamRepository::class.java.classLoader,
+            arrayOf(com.maxrave.domain.repository.StreamRepository::class.java),
+        ) { _, _, _ -> null } as com.maxrave.domain.repository.StreamRepository
+
+        val libraryAdapter = RoomLibraryAdapter(
+            songRepository = songRepo,
+            analyticsRepository = analyticsRepo,
+            localPlaylistRepository = playlistRepo,
+            artistRepository = artistRepo,
+            streamRepository = streamRepo,
+        )
+        val history = libraryAdapter.history(10).associateBy { it.videoId }
+        assertEquals(50, history["heavy_v1"]?.playCount)
+        assertEquals(1, history["oneoff_v2"]?.playCount)
+
+        val mined = RoomBrainBootstrapMiner.mineFromRepositories(
+            analyticsRepository = analyticsRepo,
+            songRepository = songRepo,
+            localPlaylistRepository = playlistRepo,
+            legacyPlayedSongs = listOf(heavySong, oneOffSong),
+        )
+        val heavyPlays = mined.filterIsInstance<Signal.Played>().filter { it.trackKey == TrackKey("heavy_v1") }
+        val oneOffPlays = mined.filterIsInstance<Signal.Played>().filter { it.trackKey == TrackKey("oneoff_v2") }
+        assertTrue(heavyPlays.size > oneOffPlays.size, "50-play legacy song must emit more bootstrap plays than 1-play song")
+        assertEquals(210_000L, heavyPlays.first().playedMs)
+    }
 }

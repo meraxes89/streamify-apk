@@ -78,7 +78,8 @@ class RoomLibraryAdapter(
                 thumbnailUrl = song.thumbnails,
                 durationSeconds = song.durationSeconds,
                 playedAtEpochMs = song.inLibrary.toEpochMs(),
-                playCount = (song.totalPlayTime / 60L).toInt().coerceAtLeast(1),
+                // SongEntity.totalPlayTime is incremented by 1 per play in DatabaseDao, not seconds.
+                playCount = song.totalPlayTime.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt(),
                 videoType = song.videoType.takeIf { it.isNotBlank() },
             )
         }

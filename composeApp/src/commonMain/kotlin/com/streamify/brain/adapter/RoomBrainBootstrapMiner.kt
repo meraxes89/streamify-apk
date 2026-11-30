@@ -36,6 +36,7 @@ internal object RoomBrainBootstrapMiner {
     const val MAX_BOOTSTRAP_PLAYLISTS = 40
     const val MAX_BOOTSTRAP_PLAYLIST_SIGNALS = 300
     const val MAX_BOOTSTRAP_PLAYS = 1_200
+    private const val MAX_LEGACY_PLAYS_PER_SONG = 10
     private const val ANALYTICS_PAGE_SIZE = 400
     private const val SONG_QUERY_CHUNK_SIZE = 400
     private val EPOCH_CUTOFF = LocalDateTime(2000, 1, 1, 0, 0, 0)
@@ -156,33 +157,44 @@ internal object RoomBrainBootstrapMiner {
             }
         }
 
-        // Backfill legacy SQLite song.totalPlayTime rows when playback_event history is absent or partial.
-        val remainingPlayBudget = (MAX_BOOTSTRAP_PLAYS - selectedEvents.size).coerceAtLeast(0)
-        if (remainingPlayBudget > 0 && legacyPlayedSongs.isNotEmpty()) {
-            legacyPlayedSongs
+        // Backfill legacy SQLite song.totalPlayTime rows (which store play count, not seconds)
+        // when playback_event history is absent or partial.
+        var remainingLegacyBudget = (MAX_BOOTSTRAP_PLAYS - selectedEvents.size).coerceAtLeast(0)
+        if (remainingLegacyBudget > 0 && legacyPlayedSongs.isNotEmpty()) {
+            val legacyCandidates = legacyPlayedSongs
                 .asSequence()
                 .filter { it.videoId.isNotBlank() && it.totalPlayTime > 0L && it.videoId !in representedVideos }
                 .distinctBy { it.videoId }
                 .sortedByDescending { it.totalPlayTime }
-                .take(remainingPlayBudget)
-                .forEach { song ->
+                .take(remainingLegacyBudget)
+                .toList()
+            for (song in legacyCandidates) {
+                if (remainingLegacyBudget <= 0) break
+                val ts = song.inLibrary
+                val baseEpochMs = ts.toEpochMsSafe(timeZone)
+                val durationMs = song.durationSeconds.coerceAtLeast(0).toLong() * 1000L
+                val repeats = minOf(
+                    song.totalPlayTime.coerceIn(1L, MAX_LEGACY_PLAYS_PER_SONG.toLong()).toInt(),
+                    remainingLegacyBudget,
+                )
+                repeat(repeats) { idx ->
                     seq++
-                    val ts = song.inLibrary
-                    val durationMs = song.durationSeconds.coerceAtLeast(0).toLong() * 1000L
+                    remainingLegacyBudget--
                     signals.add(
                         Signal.Played(
                             id = "boot_song_play_$seq",
-                            atEpochMs = ts.toEpochMsSafe(timeZone),
+                            atEpochMs = baseEpochMs + idx,
                             localHourOfDay = ts.hour,
                             trackKey = TrackKey(song.videoId),
                             artistIds = song.artistId.orEmpty().filter { it.isNotBlank() }.map { ArtistId(it) },
                             albumId = song.albumId,
-                            playedMs = (song.totalPlayTime * 1000L).coerceAtLeast(30_000L),
+                            playedMs = durationMs.coerceAtLeast(30_000L),
                             durationMs = durationMs,
                             sourceOrigin = OriginTag.LISTENING_HISTORY,
                         ),
                     )
                 }
+            }
         }
 
         for (song in likedSongs.asSequence().filter { it.videoId.isNotBlank() }.take(MAX_BOOTSTRAP_LIKES)) {
