@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="Song_and_artist_name">Canción • %1$s</string>
     <string name="playlist_and_author">Lista de reproducción • %1$s</string>
@@ -103,7 +103,7 @@
     <string name="about">Acerca de</string>
     <string name="let_s_start_with_a_radio">COMENCEMOS CON UNA RADIO</string>
     <string name="let_s_pick_a_playlist_for_you">VAMOS A ELEGIR UNA LISTA DE REPRODUCCIÓN PARA TI</string>
-    <string name="moods_amp_moment"><![CDATA[Estados de ánimo y momentos]]></string>
+    <string name="moods_amp_moment">Estados de ánimo y momentos</string>
     <string name="genre">Género</string>
     <string name="what_is_best_choice_today">CUÁL ES LA MEJOR OPCIÓN HOY</string>
     <string name="chart">Lista</string>
@@ -130,7 +130,7 @@
     <string name="maxrave_dev">meraxes_89</string>
     <string name="follow_me_on_x">Sigueme en X</string>
     <string name="buy_me_a_coffee">Cómprame un café</string>
-    <string name="developer_blog"></string>
+    <string name="developer_blog" />
     <string name="developer_blog_tagline">Leer notas de desarrollo, tutoriales &amp; detrás de la escena</string>
     <string name="blog_promo_title">Algo nuevo del desarrollador</string>
     <string name="visit_blog">Visita el blog</string>
@@ -481,8 +481,8 @@
     <string name="do_not_show_again">No mostrar de nuevo</string>
     <string name="auto_check_for_update">Comprobar actualizaciones automáticamente</string>
     <string name="auto_check_for_update_description">Comprobando actualizaciones al abrir la aplicación</string>
-    <string name="playback_speed_pitch"><![CDATA[Velocidad de reproducción y tono]]></string>
-    <string name="playback_speed_pitch_disabled"></string>
+    <string name="playback_speed_pitch">Velocidad de reproducción y tono</string>
+    <string name="playback_speed_pitch_disabled" />
     <string name="playback_speed">Velocidad de reproducción</string>
     <string name="pitch">Tono</string>
     <string name="merging_audio_and_video">Combinando audio y vídeo</string>
@@ -697,7 +697,6 @@
     <string name="max_selection_reached">Puedes seleccionar hasta %1$d canciones a la vez</string>
     <string name="exit_selection">Cerrar selección</string>
     <string name="remove_from_playlist">Eliminar de la lista</string>
-    <!-- Listen Together -->
     <string name="lt_not_connected">Desconectado</string>
     <string name="lt_connected">Conectado</string>
     <string name="lt_connecting">Conectando…</string>
@@ -726,4 +725,97 @@
     <string name="lt_block">Bloquear permanentemente</string>
     <string name="lt_block_desc">No pueden volver a unirse, incluso con el código</string>
     <string name="lt_waiting_approval">Esperando al host</string>
+    <string name="calibration_step_badge">Paso %1$d de 2</string>
+    <string name="calibration_count_ready">%1$d seleccionados · Listo</string>
+    <string name="calibration_count_minimum">%1$d / %2$d mínimo</string>
+    <string name="calibration_back">Atrás</string>
+    <string name="calibration_progress_cd">Progreso de calibración, paso %1$d de 2</string>
+    <string name="calibration_artists_title">Elige artistas que te encanten</string>
+    <string name="calibration_artists_subtitle">Selecciona al menos %1$d artistas. Toca un artista para descubrir voces similares.</string>
+    <string name="calibration_genres_title">Elige tus sonidos principales</string>
+    <string name="calibration_genres_subtitle">Selecciona %1$d o más géneros para calibrar tus selecciones rápidas diarias.</string>
+    <string name="calibration_search_label">Buscar artistas</string>
+    <string name="calibration_search_placeholder">Buscar cualquier artista…</string>
+    <string name="calibration_clear_search">Borrar búsqueda</string>
+    <string name="calibration_empty_search_title">Sin resultados para "%1$s"</string>
+    <string name="calibration_empty_search_hint">Revisa la ortografía o borra la búsqueda para explorar.</string>
+    <string name="calibration_empty_pool">No hay artistas disponibles en este momento.</string>
+    <string name="calibration_dismiss_error">Descartar error</string>
+    <string name="calibration_state_selected">Seleccionado</string>
+    <string name="calibration_state_not_selected">No seleccionado</string>
+    <string name="calibration_genre_suggested">Coincidencia sugerida</string>
+    <string name="calibration_artist_select">Seleccionar a %1$s</string>
+    <string name="calibration_artist_deselect">Quitar a %1$s</string>
+    <string name="calibration_remove_artist">Quitar a %1$s</string>
+    <string name="calibration_similar_to">Similar a %1$s</string>
+    <string name="calibration_genre_select">Seleccionar %1$s</string>
+    <string name="calibration_genre_deselect">Quitar %1$s</string>
+    <string name="calibration_suggested_genres_title">Sugeridos según tus artistas</string>
+    <string name="calibration_more_genres_title">Más géneros y estados de ánimo</string>
+    <plurals name="calibration_pick_more_artists">
+        <item quantity="one">Pick %1$d more artist</item>
+        <item quantity="other">Pick %1$d more artists</item>
+    </plurals>
+    <plurals name="calibration_artists_selected">
+        <item quantity="one">%1$d artist selected</item>
+        <item quantity="other">%1$d artists selected</item>
+    </plurals>
+    <plurals name="calibration_pick_more_genres">
+        <item quantity="one">Pick %1$d more genre</item>
+        <item quantity="other">Pick %1$d more genres</item>
+    </plurals>
+    <plurals name="calibration_genres_selected">
+        <item quantity="one">%1$d genre selected</item>
+        <item quantity="other">%1$d genres selected</item>
+    </plurals>
+    <string name="calibration_artists_hint">Sin límite: elige tantos como quieras</string>
+    <string name="calibration_genres_hint">Destacados según tus artistas seleccionados</string>
+    <string name="calibration_saving">Ajustando…</string>
+    <string name="calibration_continue">Continuar</string>
+    <string name="calibration_finish">Crear mi inicio</string>
+    <string name="calibration_live_mix_label">Tu mezcla hasta ahora</string>
+    <plurals name="calibration_live_mix_genres">
+        <item quantity="one">%1$d sound picked</item>
+        <item quantity="other">%1$d sounds picked</item>
+    </plurals>
+    <string name="calibration_filter_all">Todos los sonidos</string>
+    <string name="calibration_filter_suggested">Sugeridos</string>
+    <string name="calibration_review_mix">Revisar %1$d artistas elegidos</string>
+    <string name="calibration_review_mix_close">Ocultar artistas elegidos</string>
+    <string name="calibration_mix_dock_artists">%1$d artistas</string>
+    <string name="calibration_empty_genre_filter">Ningún género coincide con este filtro.</string>
+    <string name="calibration_save_failed">No se pudieron guardar tus preferencias.</string>
+    <string name="brain_shelf_top_related_artists">Artistas principales y relacionados</string>
+    <string name="brain_shelf_new_releases">Nuevos lanzamientos para ti</string>
+    <string name="brain_shelf_genre_mixes">Mezclas de género y estado de ánimo</string>
+    <string name="brain_shelf_regional_charts">Listas regionales</string>
+    <string name="brain_shelf_personal_playlists">De tus listas</string>
+    <string name="brain_apply_new_picks">Aplicar nuevas selecciones</string>
+    <string name="brain_new_picks_ready">Nuevas selecciones listas</string>
+    <string name="brain_close">Cerrar</string>
+    <string name="brain_debug_reason">Motivo: %1$s</string>
+    <string name="brain_debug_pool_origins">Grupo: %1$s · Orígenes: %2$s</string>
+    <string name="brain_debug_total_score">Puntuación total: %1$s  (Fatiga ×%2$s)</string>
+    <string name="brain_reason_recently_played">Reproducido recientemente</string>
+    <string name="brain_reason_top_song">Canción principal</string>
+    <string name="brain_reason_because_picked">Porque elegiste a %1$s</string>
+    <string name="brain_reason_from_favorites">De tus favoritos</string>
+    <string name="brain_reason_similar_to">Similar a %1$s</string>
+    <string name="brain_reason_from_playlist">De %1$s</string>
+    <string name="brain_reason_trending_in">Tendencia · %1$s</string>
+    <string name="brain_reason_genre_mix">Mezcla · %1$s</string>
+    <string name="brain_reason_for_you">Para ti</string>
+    <string name="brain_not_interested_song">No me interesa esta canción</string>
+    <string name="brain_hide_artist_from_home">Ocultar a %1$s de Inicio</string>
+    <string name="brain_refine_taste_title">Refinar perfil de gustos</string>
+    <string name="brain_refine_taste_subtitle">Elige artistas y géneros favoritos para ajustar tu inicio</string>
+    <string name="brain_hidden_items_title">Canciones y artistas ocultos</string>
+    <string name="brain_hidden_items_empty">No hay nada oculto en tu inicio</string>
+    <string name="brain_hidden_items_summary">%1$d canción(es) y %2$d artista(s) ocultos — toca para restaurar</string>
+    <string name="brain_hidden_items_dialog_empty">Aún no has ocultado canciones ni artistas de Inicio.</string>
+    <string name="brain_hidden_artists_header">Artistas</string>
+    <string name="brain_hidden_songs_header">Canciones</string>
+    <string name="brain_restore">Restaurar</string>
+    <string name="brain_score_inspector_title">Inspector de puntuación HomeBrain</string>
+    <string name="brain_score_inspector_subtitle">Mostrar insignias de puntuación y desglose en Selecciones rápidas</string>
 </resources>

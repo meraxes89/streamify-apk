@@ -28,7 +28,16 @@ fun initKoinIos(versionName: String = BuildKonfig.versionName) {
             ),
         )
         modules(viewModelModule)
-        modules(mediaHalModule, streamifyLyricsSlyrModule, supabaseModule, streamifyJamModule, streamifyGraphicsModule, amazonCatalogModule, com.streamify.sync.v5.di.syncV5Module)
+        modules(
+            mediaHalModule,
+            streamifyLyricsSlyrModule,
+            supabaseModule,
+            streamifyJamModule,
+            streamifyGraphicsModule,
+            amazonCatalogModule,
+            com.streamify.sync.v5.di.syncV5Module,
+            com.streamify.brain.di.homeBrainModule,
+        )
     }
 
     com.streamify.notifications.IosNotificationHealthCache.refreshAuthorizationStatus()

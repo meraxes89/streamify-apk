@@ -58,6 +58,8 @@ class SimpMusicApplication :
         super.onCreate()
         // First, so the rest of startup reaches the App log too (Settings → Developer option).
         Logger.enableFileLogging(File(filesDir, "logs").path)
+        // HomeBrain segmented store root (filesDir/home-brain) — before Koin resolves brain adapters.
+        com.streamify.brain.adapter.AndroidBrainSegmentWriter.install(this)
         configCrashlytics(this, BuildKonfig.sentryDsn)
         configLastfm(BuildKonfig.lastfmApiKey, BuildKonfig.lastfmSecret)
         // Before Koin: DiscordRepository is created at start and reads which login this build uses.
@@ -78,6 +80,7 @@ class SimpMusicApplication :
             loadKoinModules(com.streamify.graphics.di.streamifyGraphicsModule)
             loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
             loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
+            loadKoinModules(com.streamify.brain.di.homeBrainModule)
         }
         com.streamify.media.hal.StreamifyMedia3Module.init(this)
         applicationScope.launch {

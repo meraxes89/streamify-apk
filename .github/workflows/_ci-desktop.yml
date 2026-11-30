@@ -66,7 +66,7 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :composeApp:jvmTest \
+          ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Package installers
@@ -100,6 +100,28 @@ jobs:
             desktopApp/build/appimage/**
           if-no-files-found: warn
 
+      - name: Print failed test details
+        if: failure()
+        shell: bash
+        run: |
+          python3 - << 'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in sorted(glob.glob("**/build/test-results/**/*.xml", recursive=True)):
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              for tc in root.findall(".//testcase"):
+                  for tag in ("failure", "error"):
+                      el = tc.find(tag)
+                      if el is not None:
+                          cls = tc.attrib.get("classname", "")
+                          name = tc.attrib.get("name", "")
+                          msg = el.attrib.get("message", "")
+                          print(f"::error::{cls}.{name}: {msg}")
+                          print((el.text or "")[:1500])
+          PY
+
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7
@@ -107,6 +129,7 @@ jobs:
           name: desktop-test-reports-linux
           path: |
             composeApp/build/reports/tests/**
+            streamify-modules/*/build/reports/tests/**
           if-no-files-found: ignore
 
   # ── Windows Leg (Full Matrix / Packaging / Release) ────────────────────────
@@ -145,7 +168,7 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :composeApp:jvmTest \
+          ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Install WiX Toolset 3.14
@@ -210,6 +233,7 @@ jobs:
           name: desktop-test-reports-windows
           path: |
             composeApp/build/reports/tests/**
+            streamify-modules/*/build/reports/tests/**
           if-no-files-found: ignore
 
   # ── macOS Leg (Full Matrix / Packaging / Release) ──────────────────────────
@@ -248,7 +272,7 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :composeApp:jvmTest \
+          ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Package installers
@@ -289,4 +313,5 @@ jobs:
           name: desktop-test-reports-macos
           path: |
             composeApp/build/reports/tests/**
+            streamify-modules/*/build/reports/tests/**
           if-no-files-found: ignore

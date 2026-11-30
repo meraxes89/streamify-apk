@@ -6,6 +6,7 @@ import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.BottomNavScreen
 import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.TasteCalibrationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
@@ -108,5 +109,8 @@ class NavigationContractTest {
         assertEquals(HomeDestination, Json.decodeFromString<HomeDestination>(Json.encodeToString(HomeDestination)))
         assertEquals(LibraryDestination, Json.decodeFromString<LibraryDestination>(Json.encodeToString(LibraryDestination)))
         assertEquals(NotificationDestination, Json.decodeFromString<NotificationDestination>(Json.encodeToString(NotificationDestination)))
+
+        val calEdit = TasteCalibrationDestination(isEditMode = true)
+        assertEquals(calEdit, Json.decodeFromString<TasteCalibrationDestination>(Json.encodeToString(calEdit)))
     }
 }

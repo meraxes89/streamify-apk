@@ -106,6 +106,7 @@ if (streamifyDir.exists()) {
         ":streamify-ffmpeg-compat-shim",
         ":streamify-modules:streamify-graphics",
         ":streamify-amazon-catalog",
+        ":streamify-home-brain",
         ":streamify-navigation",
         ":streamify-notifications"
     )
@@ -118,6 +119,7 @@ if (streamifyDir.exists()) {
     // selectors in docs/gpu/CI_TESTING_SPEC.md resolve as documented.
     project(":streamify-modules:streamify-graphics").projectDir = File(streamifyDir, "streamify-graphics")
     project(":streamify-amazon-catalog").projectDir = File(streamifyDir, "amazon-catalog")
+    project(":streamify-home-brain").projectDir = File(streamifyDir, "home-brain")
     project(":streamify-navigation").projectDir = File(streamifyDir, "navigation")
     project(":streamify-notifications").projectDir = File(streamifyDir, "notifications")
 }

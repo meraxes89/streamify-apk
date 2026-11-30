@@ -46,7 +46,7 @@ Read order:
 | S13 | Search & catalog | feature | active | Search, charts, playlists, catalog mapping | `server/src/slices/catalog/`, `core/service/spotify/` | [09](architecture/engines/09_search_graph.md) | — |
 | S14 | Lyrics & alignment | feature | active | LRC fetch, bytecode timing, Bluetooth offset | `core/service/lyricsService/`, `streamify-modules/lyrics-slyr/` | [03](architecture/engines/03_lyrics_alignment.md) | — |
 | S15 | Jam & mesh | feature | active | Listen-together CRDT, PTP clock, LAN broadcast | `streamify-modules/jam/`, `server/src/slices/room/` | [06](architecture/engines/06_jam_distributed.md), [JAM](architecture/JAM_ENGINE_SPEC.md) | — |
-| S16 | Continuum radio | feature | planned | Recommendation/radio engine (spec only today) | `docs/architecture/engines/04_neural_continuum.md` | [04](architecture/engines/04_neural_continuum.md) | — |
+| S16 | Continuum radio | feature | active | On-device `TasteCore` & `HomeBrain` personalization engine (plus Continuum radio spec) | `streamify-modules/home-brain/`, `composeApp/.../brain/` | [04](architecture/engines/04_neural_continuum.md) | [ADR-014](adr/ADR-014-home-brain-and-taste-core.md) |
 | S17 | Ingestion & importers | feature | active | Spotify, Last.fm, Discord, Kizzy, listen-together import | `core/service/{spotify,lastfm,discord,kizzy,listenTogether}/` | [08](architecture/engines/08_ingestion_scraper.md) | — |
 | S18 | Identity & trust | feature | active | Supabase auth, PKCE, crypto vault, attestation | `core/service/loginSync/`, `streamify-modules/supabase/.../Auth*`, `server/src/slices/auth/` | [CRYPTO](architecture/CRYPTO_SPEC.md), [12](architecture/engines/12_server_security.md) | [ADR-005](adr/ADR-005-vivo-package-identity-and-oauth-resolution.md) |
 | S19 | Telemetry & Wrapped | feature | active | Fleet registration, listening stats, Wrapped cards | `streamify-modules/supabase/.../SupabaseWrappedSync.kt`, `composeApp/.../wrapped/` | [10](architecture/engines/10_telemetry_profiler.md) | — |
@@ -67,4 +67,4 @@ Read order:
 4. On removal, set `status: removed`, record the removal commit and successor,
    and keep the page. Never delete the page or renumber the ID.
 
-<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->
+<!-- doc-verified-against: 26d38d2faa59d125fa203d09d4c9fec060ba6b3a -->

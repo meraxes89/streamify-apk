@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="Song_and_artist_name">שיר • %1$s</string>
     <string name="playlist_and_author">רשימת השמעה • %1$s</string>
@@ -113,7 +113,7 @@
     <string name="about">אודות</string>
     <string name="let_s_start_with_a_radio">בואו נתחיל עם רדיו</string>
     <string name="let_s_pick_a_playlist_for_you">בואו נבחר פלייליסט בשבילך</string>
-    <string name="moods_amp_moment"><![CDATA[מצבי רוח ורגעים]]></string>
+    <string name="moods_amp_moment">מצבי רוח ורגעים</string>
     <string name="mood">מצבי רוח</string>
     <string name="genre">ז'אנר</string>
     <string name="what_is_best_choice_today">מהי הבחירה הטובה ביותר היום</string>
@@ -506,8 +506,8 @@ SimpMusic תמיד בחינם וללא פרסומות \n\nנבנה ב-love מא�
     <string name="do_not_show_again">אל תציג שוב</string>
     <string name="auto_check_for_update">בדיקת עדכונים אוטומטית</string>
     <string name="auto_check_for_update_description">בודק אחר עדכון כשפותחים את האפליקציה</string>
-    <string name="playback_speed_pitch"><![CDATA[מהירות וגובה צליל של הנגן]]></string>
-    <string name="playback_speed_pitch_disabled"><![CDATA[מהירות וגובה צליל של הנגן (מושבת כאשר קרוספייד פעיל)]]></string>
+    <string name="playback_speed_pitch">מהירות וגובה צליל של הנגן</string>
+    <string name="playback_speed_pitch_disabled">מהירות וגובה צליל של הנגן (מושבת כאשר קרוספייד פעיל)</string>
     <string name="playback_speed">מהירות הניגון</string>
     <string name="pitch">גובה צליל</string>
     <string name="merging_audio_and_video">משלב בין אודיו ווידאו</string>
@@ -759,7 +759,6 @@ SimpMusic תמיד בחינם וללא פרסומות \n\nנבנה ב-love מא�
     <string name="max_selection_reached">ניתן לבחור עד %1$d שירים בו זמנית</string>
     <string name="exit_selection">צא מהבחירה</string>
     <string name="remove_from_playlist">הסר מהפלייליסט</string>
-    <!-- Listen Together -->
     <string name="listen_together">האזן ביחד</string>
     <string name="lt_tagline">שיר אחד, זמן אחד, ביחד. צור חדר ושתף את הקוד עם חברים.</string>
     <string name="lt_not_connected">לא מחובר</string>
@@ -929,7 +928,7 @@ SimpMusic תמיד בחינם וללא פרסומות \n\nנבנה ב-love מא�
     <string name="taste_loading">בינה מלאכותית עוברת על מה שהאזנת לו ב-12 בחודשים האחרונים.</string>
     <string name="taste_not_enough_data">דרושים %1$s ימי האזנה ב-12 החודשים האחרונים, יש לך %2$s עד כה.</string>
     <string name="taste_not_configured_title">בינה מלאכותית לא מוגדרת עדיין</string>
-    <string name="taste_not_configured">הוסף מפתח API בהגדרות > בינה מלאכותית כדי שהבינה מלאכותית תוכל לקרוא את טעמי המוזיקה שלך.</string>
+    <string name="taste_not_configured">הוסף מפתח API בהגדרות &gt; בינה מלאכותית כדי שהבינה מלאכותית תוכל לקרוא את טעמי המוזיקה שלך.</string>
     <string name="taste_error_title">הבינה המלאכותית דיווחה על שגיאה</string>
     <string name="taste_error_generic">הבינה המלאכותית לא הביאה תשובה יציבה. אנא נסה שוב בעוד רגע.</string>
     <string name="taste_error_with_code">%1$s (שגיאה %2$s)</string>
@@ -997,4 +996,97 @@ SimpMusic תמיד בחינם וללא פרסומות \n\nנבנה ב-love מא�
     <string name="comments_load_error">לא ניתן היה לטעון תגובות</string>
     <string name="comment_post_error">לא ניתן היה לפרסם את התגובה שלך</string>
     <string name="comments_need_channel">צור ערוץ YouTube כדי להגיב</string>
+    <string name="calibration_step_badge">שלב %1$d מתוך 2</string>
+    <string name="calibration_count_ready">%1$d נבחרו · מוכן</string>
+    <string name="calibration_count_minimum">%1$d / %2$d מינימום</string>
+    <string name="calibration_back">חזרה</string>
+    <string name="calibration_progress_cd">Calibration progress, step %1$d of 2</string>
+    <string name="calibration_artists_title">בחרו אמנים שאתם אוהבים</string>
+    <string name="calibration_artists_subtitle">Select at least %1$d artists. Tap an artist to reveal similar voices.</string>
+    <string name="calibration_genres_title">בחרו את הסגנונות שלכם</string>
+    <string name="calibration_genres_subtitle">Select %1$d or more genres to calibrate your daily Quick Picks.</string>
+    <string name="calibration_search_label">חיפוש אמנים</string>
+    <string name="calibration_search_placeholder">חפשו כל אמן…</string>
+    <string name="calibration_clear_search">ניקוי חיפוש</string>
+    <string name="calibration_empty_search_title">No results for "%1$s"</string>
+    <string name="calibration_empty_search_hint">Check the spelling or clear search to browse picks.</string>
+    <string name="calibration_empty_pool">No artists available right now.</string>
+    <string name="calibration_dismiss_error">Dismiss error</string>
+    <string name="calibration_state_selected">נבחר</string>
+    <string name="calibration_state_not_selected">לא נבחר</string>
+    <string name="calibration_genre_suggested">התאמה מוצעת</string>
+    <string name="calibration_artist_select">Select %1$s</string>
+    <string name="calibration_artist_deselect">Remove %1$s</string>
+    <string name="calibration_remove_artist">Remove %1$s</string>
+    <string name="calibration_similar_to">Similar to %1$s</string>
+    <string name="calibration_genre_select">Select %1$s</string>
+    <string name="calibration_genre_deselect">Remove %1$s</string>
+    <string name="calibration_suggested_genres_title">Suggested from your artists</string>
+    <string name="calibration_more_genres_title">More genres &amp; moods</string>
+    <plurals name="calibration_pick_more_artists">
+        <item quantity="one">Pick %1$d more artist</item>
+        <item quantity="other">Pick %1$d more artists</item>
+    </plurals>
+    <plurals name="calibration_artists_selected">
+        <item quantity="one">%1$d artist selected</item>
+        <item quantity="other">%1$d artists selected</item>
+    </plurals>
+    <plurals name="calibration_pick_more_genres">
+        <item quantity="one">Pick %1$d more genre</item>
+        <item quantity="other">Pick %1$d more genres</item>
+    </plurals>
+    <plurals name="calibration_genres_selected">
+        <item quantity="one">%1$d genre selected</item>
+        <item quantity="other">%1$d genres selected</item>
+    </plurals>
+    <string name="calibration_artists_hint">No limit — pick as many as you like</string>
+    <string name="calibration_genres_hint">Highlighted from your selected artists</string>
+    <string name="calibration_saving">מכוונן…</string>
+    <string name="calibration_continue">המשך</string>
+    <string name="calibration_finish">בנו לי את הפיד</string>
+    <string name="calibration_live_mix_label">Your mix so far</string>
+    <plurals name="calibration_live_mix_genres">
+        <item quantity="one">%1$d sound picked</item>
+        <item quantity="other">%1$d sounds picked</item>
+    </plurals>
+    <string name="calibration_filter_all">הכל</string>
+    <string name="calibration_filter_suggested">מוצעים</string>
+    <string name="calibration_review_mix">Review %1$d picked artists</string>
+    <string name="calibration_review_mix_close">Hide picked artists</string>
+    <string name="calibration_mix_dock_artists">%1$d artists</string>
+    <string name="calibration_empty_genre_filter">No genres match this filter.</string>
+    <string name="calibration_save_failed">לא ניתן לשמור את ההעדפות.</string>
+    <string name="brain_shelf_top_related_artists">Top &amp; related artists</string>
+    <string name="brain_shelf_new_releases">New releases for you</string>
+    <string name="brain_shelf_genre_mixes">Genre &amp; mood mixes</string>
+    <string name="brain_shelf_regional_charts">Regional charts</string>
+    <string name="brain_shelf_personal_playlists">From your playlists</string>
+    <string name="brain_apply_new_picks">Apply new picks</string>
+    <string name="brain_new_picks_ready">New picks ready</string>
+    <string name="brain_close">סגור</string>
+    <string name="brain_debug_reason">Reason: %1$s</string>
+    <string name="brain_debug_pool_origins">Pool: %1$s · Origins: %2$s</string>
+    <string name="brain_debug_total_score">Total Score: %1$s  (Fatigue ×%2$s)</string>
+    <string name="brain_reason_recently_played">נוגן לאחרונה</string>
+    <string name="brain_reason_top_song">Top song</string>
+    <string name="brain_reason_because_picked">Because you picked %1$s</string>
+    <string name="brain_reason_from_favorites">מהמועדפים</string>
+    <string name="brain_reason_similar_to">Similar to %1$s</string>
+    <string name="brain_reason_from_playlist">From %1$s</string>
+    <string name="brain_reason_trending_in">Trending · %1$s</string>
+    <string name="brain_reason_genre_mix">Mix · %1$s</string>
+    <string name="brain_reason_for_you">בשבילך</string>
+    <string name="brain_not_interested_song">לא מעוניין בשיר הזה</string>
+    <string name="brain_hide_artist_from_home">הסתר את %1$s מדף הבית</string>
+    <string name="brain_refine_taste_title">דיוק פרופיל הטעם</string>
+    <string name="brain_refine_taste_subtitle">Choose favorite artists and genres to tune your Home feed</string>
+    <string name="brain_hidden_items_title">שירים ואמנים מוסתרים</string>
+    <string name="brain_hidden_items_empty">Nothing hidden from your Home feed</string>
+    <string name="brain_hidden_items_summary">%1$d song(s) and %2$d artist(s) hidden — tap to restore</string>
+    <string name="brain_hidden_items_dialog_empty">You haven\'t hidden any songs or artists from Home yet.</string>
+    <string name="brain_hidden_artists_header">אמנים</string>
+    <string name="brain_hidden_songs_header">שירים</string>
+    <string name="brain_restore">שחזור</string>
+    <string name="brain_score_inspector_title">HomeBrain Score Inspector</string>
+    <string name="brain_score_inspector_subtitle">Show ranking score badges and breakdown dialog on Home Quick Picks</string>
 </resources>

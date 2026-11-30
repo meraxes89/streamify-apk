@@ -1436,6 +1436,7 @@ class SettingsViewModel(
                     makeToast(getString(Res.string.backup_create_success))
                 }
             }.onFailure {
+                if (it is CancellationException) throw it
                 withContext(Dispatchers.Main) {
                     it.printStackTrace()
                     makeToast(getString(Res.string.backup_create_failed))

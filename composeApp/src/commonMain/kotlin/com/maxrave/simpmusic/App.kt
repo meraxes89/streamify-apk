@@ -81,6 +81,8 @@ import com.maxrave.simpmusic.expect.ui.BindNavigationBackHandler
 import com.maxrave.simpmusic.expect.ui.PlatformBackHandler
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
+import com.maxrave.simpmusic.expect.ui.rememberIsReducedMotionEnabled
+import com.maxrave.simpmusic.ui.theme.motionSpec
 import com.maxrave.simpmusic.expect.ui.rememberStartupPermissionRequester
 import com.maxrave.simpmusic.expect.ui.shouldPromptStartupPermissions
 import com.maxrave.simpmusic.expect.ui.shouldPromptUnknownSourcesPermission
@@ -100,6 +102,8 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
+import com.maxrave.simpmusic.ui.screen.home.TasteCalibrationScreen
+import com.streamify.brain.adapter.DataStoreBrainConfigSource
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.MixForYouDestination
@@ -167,6 +171,16 @@ import simpmusic.composeapp.generated.resources.update_message
 import simpmusic.composeapp.generated.resources.yes
 import kotlin.time.ExperimentalTime
 
+internal fun shouldShowTasteCalibrationGate(
+    isAuthenticated: Boolean,
+    isEntranceBlocking: Boolean,
+    hasCompletedTasteCalibration: Boolean?,
+    hasDismissedThisSession: Boolean,
+): Boolean =
+    isAuthenticated &&
+        !isEntranceBlocking &&
+        hasCompletedTasteCalibration == false &&
+        !hasDismissedThisSession
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class)
 @Composable
 fun App(
@@ -194,6 +208,7 @@ fun App(
         sovereignGraphicsBetaController.observeDataStore()
     }
     val isSovereignGraphicsBeta by sovereignGraphicsBetaController.sovereignGraphicsBeta.collectAsStateWithLifecycle(false)
+    val reduceMotion = rememberIsReducedMotionEnabled()
     // Analytics only makes sense with local tracking on, so its tab follows that setting (enabled by default).
     val isLocalTrackingEnabled by viewModel.getLocalTrackingEnabled().collectAsStateWithLifecycle(DataStoreManager.TRUE)
     val showAnalyticsTab = isLocalTrackingEnabled != DataStoreManager.FALSE
@@ -254,7 +269,18 @@ fun App(
     }
 
     val streamifyAuthState by StreamifyAuthManager.authState.collectAsStateWithLifecycle()
+    val brainConfigSource: DataStoreBrainConfigSource = koinInject()
+    val hasCompletedTasteCalibration by brainConfigSource.hasCompletedCalibration.collectAsStateWithLifecycle(initialValue = null)
+    var hasDismissedTasteCalibration by rememberSaveable {
+        mutableStateOf(false)
+    }
     val isEntranceBlocking = isSplashVisible || streamifyAuthState is AuthState.Loading
+    val needsTasteCalibration = shouldShowTasteCalibrationGate(
+        isAuthenticated = streamifyAuthState is AuthState.Authenticated,
+        isEntranceBlocking = isEntranceBlocking,
+        hasCompletedTasteCalibration = hasCompletedTasteCalibration,
+        hasDismissedThisSession = hasDismissedTasteCalibration,
+    )
 
     val startupPermissionRequester = rememberStartupPermissionRequester()
     var hasCheckedStartupPermissions by rememberSaveable {
@@ -311,6 +337,8 @@ fun App(
     // Child screens (HomeScreen) wait until none is up; see LocalAppDialogOpen.
     val appDialogOpen =
         isEntranceBlocking ||
+            needsTasteCalibration ||
+            (streamifyAuthState is AuthState.Authenticated && hasCompletedTasteCalibration == null) ||
             sleepTimerState.isDone ||
             autoInstallCountdownSeconds != null ||
             shouldShowUpdateDialog ||
@@ -1370,9 +1398,27 @@ fun App(
 }
 
         AnimatedVisibility(
+            visible = needsTasteCalibration,
+            enter = fadeIn(animationSpec = motionSpec(tween(280))),
+            exit = fadeOut(animationSpec = motionSpec(tween(280))),
+        ) {
+            ForceDarkContent {
+                TasteCalibrationScreen(
+                    isEditMode = false,
+                    onCompleted = {
+                        // Completion updates DataStoreBrainConfigSource.hasCompletedCalibration reactively.
+                    },
+                    onDismiss = {
+                        hasDismissedTasteCalibration = true
+                    },
+                )
+            }
+        }
+
+        AnimatedVisibility(
             visible = isEntranceBlocking,
             enter = EnterTransition.None,
-            exit = fadeOut(animationSpec = tween(500)),
+            exit = fadeOut(animationSpec = motionSpec(tween(500))),
         ) {
             StreamifySplashScreen(
                 onDismiss = {

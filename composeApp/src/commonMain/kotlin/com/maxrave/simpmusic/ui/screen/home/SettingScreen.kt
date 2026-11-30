@@ -86,6 +86,7 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -164,6 +165,9 @@ import com.maxrave.simpmusic.viewModel.SettingBasicAlertState
 import com.maxrave.simpmusic.viewModel.SettingsViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.YtAtvSlyrLyricsPipeline
+import com.streamify.brain.api.HomeBrain
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.TasteSnapshot
 import com.mikepenz.aboutlibraries.entity.Library
 import com.mikepenz.aboutlibraries.ui.compose.ChipColors
 import com.mikepenz.aboutlibraries.ui.compose.LibraryDefaults
@@ -188,6 +192,17 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.base_url
+import simpmusic.composeapp.generated.resources.brain_hidden_artists_header
+import simpmusic.composeapp.generated.resources.brain_hidden_items_dialog_empty
+import simpmusic.composeapp.generated.resources.brain_hidden_items_empty
+import simpmusic.composeapp.generated.resources.brain_hidden_items_summary
+import simpmusic.composeapp.generated.resources.brain_hidden_items_title
+import simpmusic.composeapp.generated.resources.brain_hidden_songs_header
+import simpmusic.composeapp.generated.resources.brain_refine_taste_subtitle
+import simpmusic.composeapp.generated.resources.brain_refine_taste_title
+import simpmusic.composeapp.generated.resources.brain_restore
+import simpmusic.composeapp.generated.resources.brain_score_inspector_subtitle
+import simpmusic.composeapp.generated.resources.brain_score_inspector_title
 import simpmusic.composeapp.generated.resources.configured
 import simpmusic.composeapp.generated.resources.custom_base_url
 import simpmusic.composeapp.generated.resources.custom_base_url_message
@@ -550,8 +565,8 @@ private fun isGroupMatch(key: String, query: String): Boolean {
     val q = query.trim().lowercase()
     val keywords = when (key) {
         "login_sync_section" -> "sync device pair account library local network login peer"
-        "user_interface" -> "interface theme dark light color dynamic accent liquid glass appearance font now playing lyrics style desktop window amoled sovereign gpu shader skia agsl beta"
-        "content" -> "content language location explicit country region stream video audio track filter search"
+        "user_interface" -> "interface theme dark light color dynamic accent liquid glass appearance font now playing lyrics style desktop window amoled sovereign gpu shader skia agsl beta spatial navigation transition motion hero shared element predictive back animation"
+        "content" -> "content language location explicit country region stream video audio track filter search taste profile calibration artists genres home recommendations"
         "audio" -> "audio quality high opus 256kbps dolby atmos equalizer graphic eq delay reverb 8d spatial sound bit depth"
         "playback" -> "playback volume normalize skip silent silence crossfade dj mode gapless fade kill service state cast"
         "listening_history" -> "history tracking clear listening stats recent"
@@ -724,6 +739,12 @@ fun SettingScreen(
     val romanizationStored by sharedViewModel.getRomanizationLanguages().collectAsStateWithLifecycle("")
     val japaneseDictionaryState by viewModel.japaneseDictionaryState.collectAsStateWithLifecycle()
     var showColorPickerDialog by rememberSaveable { mutableStateOf(false) }
+    var showHiddenBrainItemsDialog by rememberSaveable { mutableStateOf(false) }
+    val homeBrain = remember {
+        runCatching { org.koin.mp.KoinPlatform.getKoin().getOrNull<HomeBrain>() }.getOrNull()
+    }
+    val tasteSnapshotState = homeBrain?.tasteCore?.snapshot?.collectAsStateWithLifecycle()
+    val tasteSnapshot: TasteSnapshot? = tasteSnapshotState?.value
     val discordLoggedIn by viewModel.discordLoggedIn.collectAsStateWithLifecycle()
     val loggedIn by viewModel.loggedIn.collectAsStateWithLifecycle()
     val syncFollowToYouTube by viewModel.syncFollowToYouTube.collectAsStateWithLifecycle()
@@ -1216,6 +1237,33 @@ fun SettingScreen(
                     icon = SimpIcons.LibraryMusic,
                     iconTint = Color(0xFF3F51B5),
                 ) {
+                SettingItem(
+                    title = stringResource(Res.string.brain_refine_taste_title),
+                    subtitle = stringResource(Res.string.brain_refine_taste_subtitle),
+                    onClick = {
+                        navController.navigate(
+                            com.maxrave.simpmusic.ui.navigation.destination.home.TasteCalibrationDestination(
+                                isEditMode = true,
+                            ),
+                        )
+                    },
+                )
+                val hiddenTrackCount = tasteSnapshot?.vetoedTracks?.size ?: 0
+                val hiddenArtistCount = tasteSnapshot?.vetoedArtists?.size ?: 0
+                val hiddenTotalCount = hiddenTrackCount + hiddenArtistCount
+                SettingItem(
+                    title = stringResource(Res.string.brain_hidden_items_title),
+                    subtitle = if (hiddenTotalCount == 0) {
+                        stringResource(Res.string.brain_hidden_items_empty)
+                    } else {
+                        stringResource(
+                            Res.string.brain_hidden_items_summary,
+                            hiddenTrackCount,
+                            hiddenArtistCount,
+                        )
+                    },
+                    onClick = { showHiddenBrainItemsDialog = true },
+                )
                 SettingItem(
                     title = stringResource(Res.string.youtube_account),
                     subtitle = stringResource(Res.string.manage_your_youtube_accounts),
@@ -3220,6 +3268,22 @@ fun SettingScreen(
                             navController.navigate(AppLogDestination)
                         },
                     )
+                    val debugDataStore: com.maxrave.domain.manager.DataStoreManager = koinInject()
+                    val debugScoresEnabled by debugDataStore
+                        .getString(com.streamify.brain.adapter.HomeBrainPreferenceKeys.DEBUG_SCORE_INSPECTOR)
+                        .collectAsStateWithLifecycle(initialValue = null)
+                    SettingItem(
+                        title = stringResource(Res.string.brain_score_inspector_title),
+                        subtitle = stringResource(Res.string.brain_score_inspector_subtitle),
+                        switch = (debugScoresEnabled == DataStoreManager.TRUE) to { enabled ->
+                            coroutineScope.launch {
+                                debugDataStore.putString(
+                                    com.streamify.brain.adapter.HomeBrainPreferenceKeys.DEBUG_SCORE_INSPECTOR,
+                                    if (enabled) DataStoreManager.TRUE else DataStoreManager.FALSE,
+                                )
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -3468,6 +3532,84 @@ fun SettingScreen(
     }
     if (showLibrarySyncDialog) {
         LibrarySyncDialog(onDismiss = { showLibrarySyncDialog = false })
+    }
+    if (showHiddenBrainItemsDialog) {
+        LaunchedEffect(homeBrain) {
+            runCatching { homeBrain?.tasteCore?.syncFromLog() }
+        }
+        val hiddenTracks = tasteSnapshot?.vetoedTracks.orEmpty().toList()
+        val hiddenArtists = tasteSnapshot?.vetoedArtists.orEmpty().toList()
+        val trackLabels = tasteSnapshot?.vetoedTrackLabels.orEmpty()
+        val artistLabels = tasteSnapshot?.vetoedArtistLabels.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showHiddenBrainItemsDialog = false },
+            title = {
+                Text(
+                    text = stringResource(Res.string.brain_hidden_items_title),
+                    style = typo().titleMedium,
+                )
+            },
+            text = {
+                if (hiddenTracks.isEmpty() && hiddenArtists.isEmpty()) {
+                    Text(
+                        text = stringResource(Res.string.brain_hidden_items_dialog_empty),
+                        style = typo().bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.heightIn(max = 360.dp),
+                    ) {
+                        if (hiddenArtists.isNotEmpty()) {
+                            item {
+                                Text(
+                                    text = stringResource(Res.string.brain_hidden_artists_header),
+                                    style = typo().titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            items(hiddenArtists, key = { "hidden_art_${it.value}" }) { artistId ->
+                                HiddenBrainEntryRow(
+                                    label = artistLabels[artistId] ?: artistId.value,
+                                    onRestore = {
+                                        homeBrain?.onEvent(HomeEvent.UnvetoArtist(artistId, artistLabels[artistId]))
+                                        coroutineScope.launch {
+                                            runCatching { homeBrain?.refresh(forceRemote = false) }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        if (hiddenTracks.isNotEmpty()) {
+                            item {
+                                Text(
+                                    text = stringResource(Res.string.brain_hidden_songs_header),
+                                    style = typo().titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            items(hiddenTracks, key = { "hidden_trk_${it.value}" }) { trackKey ->
+                                HiddenBrainEntryRow(
+                                    label = trackLabels[trackKey] ?: trackKey.value,
+                                    onRestore = {
+                                        homeBrain?.onEvent(HomeEvent.UnvetoTrack(trackKey))
+                                        coroutineScope.launch {
+                                            runCatching { homeBrain?.refresh(forceRemote = false) }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showHiddenBrainItemsDialog = false }) {
+                    Text(text = stringResource(Res.string.ok))
+                }
+            },
+        )
     }
     if (showYouTubeAccountDialog) {
         BasicAlertDialog(
@@ -4149,4 +4291,30 @@ private fun ImportProgressDialog(
             }
         },
     )
+}
+
+@Composable
+private fun HiddenBrainEntryRow(
+    label: String,
+    onRestore: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = label,
+            style = typo().bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+        )
+        TextButton(
+            onClick = onRestore,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(text = stringResource(Res.string.brain_restore))
+        }
+    }
 }

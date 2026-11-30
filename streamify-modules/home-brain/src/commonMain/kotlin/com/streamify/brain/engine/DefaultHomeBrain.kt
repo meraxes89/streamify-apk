@@ -1,0 +1,742 @@
+package com.streamify.brain.engine
+
+import com.streamify.brain.api.AnchorArtist
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.FeedPhase
+import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.HomeBrain
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.HomeFeedSnapshot
+import com.streamify.brain.api.PlaylistId
+import com.streamify.brain.api.Signal
+import com.streamify.brain.api.SubjectRef
+import com.streamify.brain.api.TasteCore
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.candidate.CandidateHarvester
+import com.streamify.brain.candidate.DefaultIdentityResolver
+import com.streamify.brain.candidate.HarvestedPool
+import com.streamify.brain.candidate.ResolveAndVetoKernel
+import com.streamify.brain.composer.ShelfComposer
+import com.streamify.brain.composer.ViewportLockMerger
+import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.fatigue.FatigueEngine
+import com.streamify.brain.ranking.ArtistIdentityIndex
+import com.streamify.brain.ranking.ScoringContext
+import com.streamify.brain.ranking.ScoringKernel
+import com.streamify.brain.spi.BrainClock
+import com.streamify.brain.spi.CandidateCachePort
+import com.streamify.brain.spi.CatalogPort
+import com.streamify.brain.spi.ExposureKind
+import com.streamify.brain.spi.ExposureRecord
+import com.streamify.brain.spi.ExposureStorePort
+import com.streamify.brain.spi.IdentityResolver
+import com.streamify.brain.spi.LibraryPort
+import com.streamify.brain.spi.SignalLogPort
+import com.streamify.brain.spi.TasteStorePort
+import com.streamify.brain.taste.DefaultTasteCore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.math.max
+
+class DefaultHomeBrain(
+    private val signalLog: SignalLogPort,
+    private val library: LibraryPort,
+    private val catalog: CatalogPort,
+    private val exposureStore: ExposureStorePort,
+    private val candidateCache: CandidateCachePort,
+    private val tasteStore: TasteStorePort,
+    private val clock: BrainClock,
+    private val identityResolver: IdentityResolver = DefaultIdentityResolver(),
+    initialConfig: HomeBrainConfig = HomeBrainConfig(),
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val seedSalt: Long = 0L,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val configLoader: (suspend () -> HomeBrainConfig)? = null,
+    private val configSaver: (suspend (HomeBrainConfig) -> Unit)? = null,
+) : HomeBrain {
+
+    private val initialValidatedConfig = initialConfig.validated()
+    private val configState = MutableStateFlow(initialValidatedConfig)
+    private val config: HomeBrainConfig get() = configState.value
+    private val configSaveMutex = Mutex()
+    @Volatile
+    private var configLoaded: Boolean = configLoader == null
+    @Volatile
+    private var closed = false
+    private val brainJob = SupervisorJob(scope.coroutineContext[Job])
+    private val brainScope = CoroutineScope(scope.coroutineContext + brainJob)
+
+    private val defaultTasteCore = DefaultTasteCore(
+        signalLog = signalLog,
+        tasteStore = tasteStore,
+        clock = clock,
+        configProvider = { config },
+    )
+    override val tasteCore: TasteCore get() = defaultTasteCore
+
+    private val harvester = CandidateHarvester(
+        library = library,
+        catalog = catalog,
+        candidateCache = candidateCache,
+        clock = clock,
+    )
+    private val resolveAndVeto = ResolveAndVetoKernel(identityResolver)
+    private val fatigueEngine = FatigueEngine()
+    private val scoringKernel = ScoringKernel(fatigueEngine)
+    private val shelfComposer = ShelfComposer()
+    private val viewportMerger = ViewportLockMerger()
+
+    private val refreshMutex = Mutex()
+    private val eventMutex = Mutex()
+    private val pendingEventJobs = Channel<Job>(
+        capacity = PENDING_EVENT_CAPACITY,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        onUndeliveredElement = { dropped -> dropped.cancel() },
+    )
+    private val sessionImpressions = HashSet<String>()
+
+    private val sessionId = "hb_${clock.nowEpochMs()}"
+    private val revisionCounter = MutableStateFlow(0L)
+    private var calibrationCounter = 0
+    private val signalSeq = MutableStateFlow(0L)
+    private val inFlightVetoedTracks = MutableStateFlow<Set<TrackKey>>(emptySet())
+    private val inFlightVetoedArtists = MutableStateFlow<Map<ArtistId, String?>>(emptyMap())
+
+    @Volatile
+    private var activeMoodParams: String? = null
+    @Volatile
+    private var activeMoodLabel: String? = null
+    @Volatile
+    private var activeMoodKey: String? = null
+    @Volatile
+    private var activeRegionOverride: String? = null
+    @Volatile
+    private var loggedInOverride: Boolean? = null
+
+    private val _feed = MutableStateFlow(HomeFeedSnapshot.Empty.copy(sessionId = sessionId))
+    override val feed: StateFlow<HomeFeedSnapshot> = _feed.asStateFlow()
+
+    override fun currentConfig(): HomeBrainConfig = config
+
+    override fun onEvent(event: HomeEvent) {
+        if (closed) return
+        when (event) {
+            is HomeEvent.ViewportLocked -> {
+                viewportMerger.setLockedSlots(event.shelfId, event.lockedTrackKeys)
+                return
+            }
+            is HomeEvent.TrackVetoed -> {
+                inFlightVetoedTracks.update { it + event.trackKey }
+                _feed.update { cur ->
+                    val stripped = viewportMerger.stripVetoedTrack(cur, event.trackKey)
+                    if (stripped.shelves != cur.shelves) stripped.copy(revision = nextRevision()) else stripped
+                }
+            }
+            is HomeEvent.ArtistVetoed -> {
+                inFlightVetoedArtists.update { it + (event.artistId to event.artistName) }
+                _feed.update { cur ->
+                    val stripped = viewportMerger.stripVetoedArtist(
+                        current = cur,
+                        artistId = event.artistId,
+                        artistName = event.artistName,
+                        identityResolver = identityResolver,
+                    )
+                    if (stripped.shelves != cur.shelves) stripped.copy(revision = nextRevision()) else stripped
+                }
+            }
+            is HomeEvent.UnvetoTrack -> {
+                inFlightVetoedTracks.update { it - event.trackKey }
+            }
+            is HomeEvent.UnvetoArtist -> {
+                inFlightVetoedArtists.update { it - event.artistId }
+            }
+            is HomeEvent.MoodFilterChanged -> {
+                activeMoodParams = event.moodParams
+                activeMoodLabel = event.moodLabel
+                activeMoodKey = event.moodKey
+            }
+            is HomeEvent.RegionChanged -> {
+                activeRegionOverride = event.regionCode
+            }
+            is HomeEvent.YouTubeLoginChanged -> {
+                loggedInOverride = event.isLoggedIn
+            }
+            is HomeEvent.TrackImpression,
+            is HomeEvent.PlayFinished,
+            is HomeEvent.TrackSkipped,
+            is HomeEvent.TrackLiked,
+            is HomeEvent.PlaylistAdded,
+            -> Unit
+        }
+
+        if (closed) return
+        val job = brainScope.launch {
+            eventMutex.withLock {
+                handleEventAsync(event)
+            }
+        }
+        if (!pendingEventJobs.trySend(job).isSuccess) {
+            job.cancel()
+        }
+    }
+
+    override suspend fun refresh(forceRemote: Boolean) = withContext(computeDispatcher) {
+        ensureActive()
+        if (closed) return@withContext
+        drainPendingEvents()
+        refreshMutex.withLock {
+            ensureActive()
+            if (closed) return@withLock
+            if (!configLoaded) {
+                val loader = configLoader
+                if (loader != null) {
+                    val loaded = runCatching { loader.invoke() }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
+                    if (loaded != null && loaded.schemaVersion == HomeBrainConfig.CURRENT_SCHEMA_VERSION) {
+                        configState.compareAndSet(initialValidatedConfig, loaded.validated())
+                    }
+                }
+                configLoaded = true
+            }
+            val ctx = currentCoroutineContext()
+            val now = clock.nowEpochMs()
+            val hour = clock.localHourOfDay()
+            val region = activeRegionOverride ?: clock.regionCode()
+            val isLoggedIn = loggedInOverride ?: runCatching { catalog.isYouTubeLoggedIn() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(false)
+
+            runCatching { defaultTasteCore.syncFromLog() }
+                .onFailure { if (it is CancellationException) throw it }
+            var taste = defaultTasteCore.snapshot.value
+            inFlightVetoedTracks.update { it - taste.vetoedTracks }
+            inFlightVetoedArtists.update { it - taste.vetoedArtists }
+
+            val lookbackDays = max(
+                config.fatigue.explicitDismissDays.toLong(),
+                4L,
+            )
+            val cutoffMs = now - lookbackDays * MS_PER_DAY
+            val recentExposures = runCatching {
+                exposureStore.readRecent(cutoffMs)
+            }.onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(emptyList())
+
+            // Prune stale exposures opportunistically
+            runCatching {
+                exposureStore.pruneBefore(now - (lookbackDays + 1L) * MS_PER_DAY)
+            }.onFailure { if (it is CancellationException) throw it }
+
+            // Phase 0: LOCAL_READY (fast local library + warm remote CandidateCache)
+            val localPool = harvester.harvestLocal(
+                taste = taste,
+                config = config,
+                includeCachedRemote = !forceRemote,
+            )
+            if (localPool.audioFeatures.isNotEmpty()) {
+                defaultTasteCore.enrichAcousticsAndGraph(localPool.audioFeatures, emptyMap())
+                taste = defaultTasteCore.snapshot.value
+            }
+
+            ensureActive()
+            val localSnapshot = buildSnapshot(
+                phase = FeedPhase.LOCAL_READY,
+                pool = localPool,
+                taste = taste,
+                exposures = recentExposures,
+                now = now,
+                hour = hour,
+                region = region,
+                isLoggedIn = isLoggedIn,
+                coroutineContext = ctx,
+            )
+            ensureActive()
+            if (closed) return@withLock
+            publishMergedSnapshot(localSnapshot, bypassLock = forceRemote)
+
+            // Phase 1: HYDRATED (parallel remote providers + cache persistence)
+            val remotePool = harvester.harvestRemote(
+                localPool = localPool,
+                taste = taste,
+                moodParams = activeMoodParams,
+                regionCode = region,
+                isYouTubeLoggedIn = isLoggedIn,
+                config = config,
+            )
+            if (closed) return@withLock
+            val newRemoteFeatures = remotePool.audioFeatures - localPool.audioFeatures.keys
+            if (newRemoteFeatures.isNotEmpty() || remotePool.discoveredRelatedEdges.isNotEmpty()) {
+                defaultTasteCore.enrichAcousticsAndGraph(
+                    features = newRemoteFeatures,
+                    relatedByArtist = remotePool.discoveredRelatedEdges,
+                )
+                taste = defaultTasteCore.snapshot.value
+            }
+
+            val phase1Exposures = runCatching {
+                exposureStore.readRecent(cutoffMs)
+            }.onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(recentExposures)
+
+            ensureActive()
+            val hydratedSnapshot = buildSnapshot(
+                phase = FeedPhase.HYDRATED,
+                pool = remotePool,
+                taste = taste,
+                exposures = phase1Exposures,
+                now = clock.nowEpochMs(),
+                hour = clock.localHourOfDay(),
+                region = region,
+                isLoggedIn = isLoggedIn,
+                coroutineContext = ctx,
+            )
+            ensureActive()
+            if (closed) return@withLock
+            publishMergedSnapshot(hydratedSnapshot, bypassLock = forceRemote)
+        }
+    }
+
+    override suspend fun applyStagedRefresh() {
+        currentCoroutineContext().ensureActive()
+        if (closed) return
+        refreshMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            if (closed) return
+            val staged = viewportMerger.consumeStagedRefresh() ?: return
+            _feed.update { applyPendingVetoes(staged) }
+        }
+    }
+
+    override suspend fun saveCalibration(
+        artists: List<AnchorArtist>,
+        genres: List<GenreId>,
+    ) {
+        currentCoroutineContext().ensureActive()
+        if (closed) return
+        drainPendingEvents()
+        refreshMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            if (closed) return
+            val now = clock.nowEpochMs()
+            val hour = clock.localHourOfDay()
+            calibrationCounter++
+            defaultTasteCore.ingest(
+                Signal.Anchor(
+                    id = nextSignalId("anchor", now),
+                    atEpochMs = now,
+                    localHourOfDay = hour,
+                    artists = artists,
+                    genres = genres,
+                    calibrationRevision = calibrationCounter,
+                ),
+            )
+            viewportMerger.clearAllLocks()
+            _feed.update { cur ->
+                cur.copy(
+                    needsCalibration = false,
+                    hasStagedRefresh = false,
+                    revision = nextRevision(),
+                )
+            }
+        }
+    }
+
+    override fun updateConfig(transform: (HomeBrainConfig) -> HomeBrainConfig) {
+        configState.updateAndGet { current -> transform(current).validated() }
+        configLoaded = true
+        val saver = configSaver ?: return
+        if (!closed) {
+            brainScope.launch(computeDispatcher) {
+                configSaveMutex.withLock {
+                    val latest = configState.value
+                    runCatching { saver.invoke(latest) }
+                        .onFailure { if (it is CancellationException) throw it }
+                }
+            }
+        }
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        pendingEventJobs.close()
+        brainJob.cancel()
+    }
+
+    private suspend fun handleEventAsync(event: HomeEvent) {
+        val now = clock.nowEpochMs()
+        val hour = clock.localHourOfDay()
+
+        when (event) {
+            is HomeEvent.TrackImpression -> {
+                if (event.visibleFraction < 0.5f) return
+                val dedupKey = "${_feed.value.revision}|${event.shelfId}|${event.trackKey.value}"
+                if (!sessionImpressions.add(dedupKey)) return
+                exposureStore.append(
+                    ExposureRecord(
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        shelfId = event.shelfId,
+                        slotIndex = event.slotIndex,
+                        atEpochMs = now,
+                        kind = ExposureKind.IMPRESSED,
+                    ),
+                )
+            }
+
+            is HomeEvent.PlayFinished -> {
+                exposureStore.append(
+                    ExposureRecord(
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        shelfId = "playback",
+                        atEpochMs = now,
+                        kind = ExposureKind.PLAYED,
+                    ),
+                )
+                defaultTasteCore.ingest(
+                    Signal.Played(
+                        id = nextSignalId("play", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        albumId = event.albumId,
+                        playedMs = event.playedMs,
+                        durationMs = event.durationMs,
+                        sourceOrigin = event.sourceOrigin,
+                    ),
+                )
+            }
+
+            is HomeEvent.TrackSkipped -> {
+                val ratio = if (event.durationMs > 0L) {
+                    event.playedMs.toDouble() / event.durationMs.toDouble()
+                } else {
+                    0.0
+                }
+                if (ratio >= config.weights.outroSkipMinRatio) {
+                    exposureStore.append(
+                        ExposureRecord(
+                            trackKey = event.trackKey,
+                            artistIds = event.artistIds,
+                            shelfId = "playback",
+                            atEpochMs = now,
+                            kind = ExposureKind.PLAYED,
+                        ),
+                    )
+                }
+                defaultTasteCore.ingest(
+                    Signal.Skipped(
+                        id = nextSignalId("skip", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        playedMs = event.playedMs,
+                        durationMs = event.durationMs,
+                        sourceOrigin = event.sourceOrigin,
+                    ),
+                )
+            }
+
+            is HomeEvent.TrackLiked -> {
+                defaultTasteCore.ingest(
+                    Signal.Liked(
+                        id = nextSignalId("like", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        isLiked = event.isLiked,
+                    ),
+                )
+            }
+
+            is HomeEvent.PlaylistAdded -> {
+                defaultTasteCore.ingest(
+                    Signal.PlaylistAdded(
+                        id = nextSignalId("pl_add", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        playlistId = event.playlistId,
+                    ),
+                )
+            }
+
+            is HomeEvent.TrackVetoed -> {
+                runCatching {
+                    exposureStore.append(
+                        ExposureRecord(
+                            trackKey = event.trackKey,
+                            artistIds = event.artistIds,
+                            shelfId = "veto",
+                            atEpochMs = now,
+                            kind = ExposureKind.DISMISSED,
+                        ),
+                    )
+                }.onFailure { if (it is CancellationException) throw it }
+                defaultTasteCore.ingest(
+                    Signal.Vetoed(
+                        id = nextSignalId("veto_track", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        subject = SubjectRef.Track(event.trackKey),
+                        reason = event.reason,
+                        label = event.trackTitle,
+                    ),
+                )
+            }
+
+            is HomeEvent.ArtistVetoed -> {
+                runCatching {
+                    exposureStore.append(
+                        ExposureRecord(
+                            trackKey = TrackKey(""),
+                            // Carry the vetoed artist's normalized name as a pseudo id ("nm:<norm>")
+                            // alongside the real channel id, so "Hide Artist" issued on an official
+                            // channel also suppresses Topic-channel and bare-name items of the same
+                            // human artist. See DefaultIdentityResolver.NAME_KEY_PREFIX.
+                            artistIds = buildList {
+                                add(event.artistId)
+                                val norm = identityResolver.normalizeArtist(event.artistName.orEmpty())
+                                if (norm.isNotEmpty()) add(ArtistId(DefaultIdentityResolver.NAME_KEY_PREFIX + norm))
+                            },
+                            shelfId = "veto",
+                            atEpochMs = now,
+                            kind = ExposureKind.DISMISSED,
+                        ),
+                    )
+                }.onFailure { if (it is CancellationException) throw it }
+                defaultTasteCore.ingest(
+                    Signal.Vetoed(
+                        id = nextSignalId("veto_artist", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        subject = SubjectRef.Artist(event.artistId),
+                        reason = event.reason,
+                        label = event.artistName,
+                    ),
+                )
+            }
+
+            is HomeEvent.UnvetoTrack -> {
+                runCatching {
+                    exposureStore.clearDismissed(trackKey = event.trackKey)
+                }.onFailure { if (it is CancellationException) throw it }
+                defaultTasteCore.ingest(
+                    Signal.Unvetoed(
+                        id = nextSignalId("unveto_track", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        subject = SubjectRef.Track(event.trackKey),
+                    ),
+                )
+            }
+
+            is HomeEvent.UnvetoArtist -> {
+                val restoredIds = buildList {
+                    add(event.artistId)
+                    val label = event.artistName
+                        ?: defaultTasteCore.snapshot.value.vetoedArtistLabels[event.artistId]
+                    val norm = identityResolver.normalizeArtist(label.orEmpty())
+                    if (norm.isNotEmpty()) add(ArtistId(DefaultIdentityResolver.NAME_KEY_PREFIX + norm))
+                }
+                runCatching {
+                    exposureStore.clearDismissed(artistIds = restoredIds)
+                }.onFailure { if (it is CancellationException) throw it }
+                defaultTasteCore.ingest(
+                    Signal.Unvetoed(
+                        id = nextSignalId("unveto_artist", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        subject = SubjectRef.Artist(event.artistId),
+                    ),
+                )
+            }
+
+            is HomeEvent.ViewportLocked,
+            is HomeEvent.MoodFilterChanged,
+            is HomeEvent.RegionChanged,
+            is HomeEvent.YouTubeLoginChanged,
+            -> Unit
+        }
+    }
+
+    private fun buildSnapshot(
+        phase: FeedPhase,
+        pool: HarvestedPool,
+        taste: com.streamify.brain.api.TasteSnapshot,
+        exposures: List<ExposureRecord>,
+        now: Long,
+        hour: Int,
+        region: String,
+        isLoggedIn: Boolean,
+        coroutineContext: CoroutineContext = EmptyCoroutineContext,
+    ): HomeFeedSnapshot {
+        val mergedTracks = resolveAndVeto.resolveAndFilterTracks(
+            pool = pool,
+            taste = taste,
+            recentExposures = exposures,
+            nowEpochMs = now,
+            fatiguePolicy = config.fatigue,
+        )
+        val filteredArtists = resolveAndVeto.filterArtists(
+            artists = pool.artists,
+            taste = taste,
+            recentExposures = exposures,
+            nowEpochMs = now,
+            fatiguePolicy = config.fatigue,
+        )
+        val filteredYtm = resolveAndVeto.filterYtmSections(
+            sections = pool.ytmSections,
+            taste = taste,
+            recentExposures = exposures,
+            nowEpochMs = now,
+            fatiguePolicy = config.fatigue,
+        )
+
+        val dayBucket = now / MS_PER_DAY
+        val dailySeed = dayBucket * 6364136223846793005L + seedSalt
+        val artistIdentity = ArtistIdentityIndex(
+            resolver = identityResolver,
+            taste = taste,
+            knownPairs = buildList {
+                for (c in pool.candidates) {
+                    val nameCount = c.artistNames.size
+                    val idCount = c.artistIds.size
+                    // Pair positionally only when both parallel lists match in length; mismatched
+                    // lists (e.g. a collaborator omitted from artistIds) would mis-pair ids.
+                    if (idCount > 0 && idCount == nameCount) {
+                        for (i in 0 until idCount) {
+                            val id = c.artistIds[i]
+                            val name = c.artistNames[i]
+                            if (id.value.isNotBlank() && name.isNotBlank()) add(id to name)
+                        }
+                    }
+                }
+                for (a in pool.artists) {
+                    if (a.artistId.value.isNotBlank() && a.name.isNotBlank()) add(a.artistId to a.name)
+                }
+            },
+        )
+        val scoringCtx = ScoringContext(
+            taste = taste,
+            tasteCore = defaultTasteCore,
+            config = config,
+            exposures = exposures,
+            nowEpochMs = now,
+            localHourOfDay = hour,
+            regionCode = region,
+            isYouTubeLoggedIn = isLoggedIn,
+            dailySeed = dailySeed,
+            moodLabel = activeMoodLabel,
+            moodParams = activeMoodParams,
+            moodKey = activeMoodKey,
+            artistIdentity = artistIdentity,
+        )
+        val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
+
+        val shelves = shelfComposer.compose(
+            rankedTracks = rankedTracks,
+            artists = filteredArtists,
+            mixes = pool.mixes,
+            chart = pool.chart,
+            playlists = pool.playlists,
+            ytmSections = filteredYtm,
+            taste = taste,
+            tasteCore = defaultTasteCore,
+            localHourOfDay = hour,
+            regionCode = region,
+            isYouTubeLoggedIn = isLoggedIn,
+            config = config,
+            identityResolver = identityResolver,
+        )
+
+        return HomeFeedSnapshot(
+            sessionId = sessionId,
+            revision = nextRevision(),
+            phase = phase,
+            needsCalibration = !taste.hasCalibration,
+            shelves = shelves,
+            hasStagedRefresh = false,
+            degradedProviders = pool.degradedProviders,
+            generatedAtEpochMs = now,
+        )
+    }
+
+    private fun publishMergedSnapshot(incoming: HomeFeedSnapshot, bypassLock: Boolean) {
+        val sanitized = applyPendingVetoes(incoming)
+        _feed.update { current ->
+            val merged = viewportMerger.merge(
+                current = current,
+                incoming = sanitized,
+                quickPicksShelfId = config.quickPicksShelf.id,
+                bypassLock = bypassLock,
+            )
+            applyPendingVetoes(merged)
+        }
+    }
+
+    private fun applyPendingVetoes(snapshot: HomeFeedSnapshot): HomeFeedSnapshot {
+        var out = snapshot
+        for (trackKey in inFlightVetoedTracks.value) {
+            out = viewportMerger.stripTrackFromSnapshot(out, trackKey)
+        }
+        for ((artistId, artistName) in inFlightVetoedArtists.value) {
+            out = viewportMerger.stripVetoedArtist(
+                current = out,
+                artistId = artistId,
+                artistName = artistName,
+                identityResolver = identityResolver,
+            )
+        }
+        return out
+    }
+
+    private suspend fun drainPendingEvents() {
+        while (true) {
+            val job = pendingEventJobs.tryReceive().getOrNull() ?: break
+            job.join()
+        }
+    }
+
+    private fun nextRevision(): Long = revisionCounter.updateAndGet { it + 1L }
+
+    private fun nextSignalId(prefix: String, nowMs: Long): String {
+        val seq = signalSeq.updateAndGet { it + 1L }
+        return "${prefix}_${nowMs}_$seq"
+    }
+
+    companion object {
+        private const val MS_PER_DAY = 86_400_000L
+        private const val PENDING_EVENT_CAPACITY = 256
+    }
+}

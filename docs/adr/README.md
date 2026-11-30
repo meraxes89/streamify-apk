@@ -22,6 +22,7 @@ decision requires a new ADR that links back.
 | [ADR-012](ADR-012-sovereign-gpu-engine.md) | Sovereign GPU Engine capability matrix over Skia (Apple thermal/ProMotion/TBDR) | Accepted |
 | [ADR-012](ADR-012-streamify-navigation-module.md) | Reusable `:streamify-navigation` KMP module (RFC-006) | Accepted (supersedes ADR-010) |
 | [ADR-013](ADR-013-sovereign-gpu-beta-toggle.md) | Sovereign GPU Engine opt-in beta toggle and runtime diagnostics | Accepted |
+| [ADR-014](ADR-014-home-brain-and-taste-core.md) | On-device HomeBrain personalization and TasteCore engine | Accepted |
 | [ADR-015](ADR-015-sovereign-notification-architecture.md) | Sovereign zero-Firebase notification architecture (RFC-007) | Proposed |
 
 ## Format
@@ -60,4 +61,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->
+<!-- doc-verified-against: 26d38d2faa59d125fa203d09d4c9fec060ba6b3a -->
