@@ -71,4 +71,4 @@ module (plain Ktor REST; Realtime is configured server-side).
 
 ---
 Verified against commit 8b858b1c. Staleness protocol: docs/adr/README.md.
-<!-- doc-verified-against: 358012400edeb418f4cdcda0da281139abc10650 -->
+<!-- doc-verified-against: 55a142a0f36167ac288884d5a6131ab658ec0e52 -->
