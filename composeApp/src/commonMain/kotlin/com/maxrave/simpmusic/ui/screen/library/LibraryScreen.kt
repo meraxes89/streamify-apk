@@ -2,6 +2,8 @@ package com.maxrave.simpmusic.ui.screen.library
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -351,14 +353,22 @@ fun LibraryScreen(
                                             contentPadding = PaddingValues(horizontal = 10.dp),
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            items(localPlaylistsList) { playlist ->
-                                                HomeItemContentPlaylist(
-                                                    onClick = {
-                                                        navController.navigate(LocalPlaylistDestination(playlist.id))
-                                                    },
-                                                    data = playlist,
-                                                    thumbSize = 135.dp,
-                                                )
+                                            items(localPlaylistsList, key = { it.id }) { playlist ->
+                                                Box(
+                                                    modifier = Modifier.animateItem(
+                                                        fadeInSpec = tween(durationMillis = 180, delayMillis = 40),
+                                                        fadeOutSpec = tween(durationMillis = 100),
+                                                        placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+                                                    ),
+                                                ) {
+                                                    HomeItemContentPlaylist(
+                                                        onClick = {
+                                                            navController.navigate(LocalPlaylistDestination(playlist.id))
+                                                        },
+                                                        data = playlist,
+                                                        thumbSize = 135.dp,
+                                                    )
+                                                }
                                             }
                                         }
                                     } else {
