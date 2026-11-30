@@ -252,26 +252,6 @@ index 9befde3..daec2a2 100644
          }
      }
  
-+    override val enableSpatialNavigation: Flow<String>
-+        get() =
-+            settingsDataStore.data.map { preferences ->
-+                preferences[SPATIAL_NAVIGATION] ?: FALSE
-+            }
-+
-+    override suspend fun setEnableSpatialNavigation(enable: Boolean) {
-+        withContext(Dispatchers.IO) {
-+            if (enable) {
-+                settingsDataStore.edit { settings ->
-+                    settings[SPATIAL_NAVIGATION] = TRUE
-+                }
-+            } else {
-+                settingsDataStore.edit { settings ->
-+                    settings[SPATIAL_NAVIGATION] = FALSE
-+                }
-+            }
-+        }
-+    }
-+
      override val explicitContentEnabled: Flow<String> =
          settingsDataStore.data.map { preferences ->
              preferences[EXPLICIT_CONTENT_ENABLED] ?: TRUE
@@ -279,8 +259,6 @@ index 9befde3..daec2a2 100644
  
          val LIQUID_GLASS = stringPreferencesKey("liquid_glass")
  
-+        val SPATIAL_NAVIGATION = stringPreferencesKey("spatial_navigation")
-+
          val EXPLICIT_CONTENT_ENABLED = stringPreferencesKey("explicit_content_enabled")
  
          val DISCORD_TOKEN = stringPreferencesKey("discord_token")
@@ -1162,15 +1140,6 @@ index 571d943..20546d8 100644
  
      suspend fun setEnableLiquidGlass(enable: Boolean)
  
-+    /**
-+     * The beta toggle for the RFC-003 spatial navigation stack (shared-axis transitions,
-+     * shared element heroes, predictive back). Off by default: one flag gates the whole
-+     * rollout, and the NavHost tree is never swapped when it flips.
-+     */
-+    val enableSpatialNavigation: Flow<String>
-+
-+    suspend fun setEnableSpatialNavigation(enable: Boolean)
-+
      /** One of [THEME_MODE_SYSTEM], [THEME_MODE_DARK], [THEME_MODE_LIGHT]. */
      val themeMode: Flow<String>
  
