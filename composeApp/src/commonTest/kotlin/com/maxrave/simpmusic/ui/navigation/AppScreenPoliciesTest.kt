@@ -101,7 +101,7 @@ class AppScreenPoliciesTest {
     }
 
     @Test
-    fun takeoversHideChromeAndForceDarkContent() {
+    fun takeoversHideChrome() {
         for (
         takeover in listOf(
             AppScreenPolicies.routeKey<WrappedDestination>(),
@@ -112,8 +112,6 @@ class AppScreenPoliciesTest {
             assertEquals(MotionKind.SlideVertical, policy.motion)
             assertFalse(policy.chrome.showNavBar)
             assertFalse(policy.chrome.showMiniPlayer)
-            assertTrue(policy.chrome.forceDarkContent)
-            assertTrue(policy.chrome.immersive)
         }
     }
 

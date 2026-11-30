@@ -111,8 +111,6 @@ import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
 import com.maxrave.simpmusic.ui.navigation.AppScreenPolicies
 import com.maxrave.simpmusic.ui.navigation.graph.AppNavigationGraph
 import com.streamify.navigation.LocalFallbackBackHandler
-import com.streamify.navigation.NavigationCapability
-import com.streamify.navigation.StreamifySharedTransitionLayout
 import com.streamify.navigation.rememberChromePolicy
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
 import com.maxrave.simpmusic.expect.ui.rememberPlatformContext
@@ -645,6 +643,9 @@ fun App(
     ) {
         androidx.compose.runtime.CompositionLocalProvider(
             com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass provides appWindowSizeClass,
+            LocalFallbackBackHandler provides { enabled, onBack ->
+                PlatformBackHandler(enabled = enabled, onBack = onBack)
+            },
         ) {
         LaunchedEffect(platformContext) {
             StreamifyAuthManager.init(platformContext)
@@ -956,31 +957,21 @@ fun App(
                                                 },
                                             ).hazeSource(hazeState),
                                     ) {
-                                        val heroesAllowed =
-                                            NavigationCapability.heroesAllowed(
-                                                reduceMotion = false,
-                                                tier4SoftwareRasterizer = false,
-                                            )
-                                        StreamifySharedTransitionLayout(enabled = heroesAllowed) {
-                                            CompositionLocalProvider(
-                                                LocalAppDialogOpen provides appDialogOpen,
-                                                LocalNowPlayingOpen provides isShowNowPlaylistScreen,
-                                                LocalUserStarted provides userStarted,
-                                                LocalFallbackBackHandler provides { enabled, onBack ->
-                                                    PlatformBackHandler(enabled = enabled, onBack = onBack)
+                                        CompositionLocalProvider(
+                                            LocalAppDialogOpen provides appDialogOpen,
+                                            LocalNowPlayingOpen provides isShowNowPlaylistScreen,
+                                            LocalUserStarted provides userStarted,
+                                        ) {
+                                            AppNavigationGraph(
+                                                innerPadding = innerPadding,
+                                                navController = navController,
+                                                showNowPlayingSheet = {
+                                                    isShowNowPlaylistScreen = true
                                                 },
-                                            ) {
-                                                AppNavigationGraph(
-                                                    innerPadding = innerPadding,
-                                                    navController = navController,
-                                                    showNowPlayingSheet = {
-                                                        isShowNowPlaylistScreen = true
-                                                    },
-                                                    onScrolling = {
-                                                        isScrolledToTop = it
-                                                    },
-                                                )
-                                            }
+                                                onScrolling = {
+                                                    isScrolledToTop = it
+                                                },
+                                            )
                                         }
                                     }
                                     if (!isDesktopShell) {

@@ -61,8 +61,6 @@ object AppScreenPolicies {
         chrome = ChromePolicy(
             showNavBar = false,
             showMiniPlayer = false,
-            forceDarkContent = true,
-            immersive = true,
         ),
     )
 

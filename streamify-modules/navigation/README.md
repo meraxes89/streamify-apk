@@ -23,7 +23,7 @@ Registered in `settings.gradle.kts` as `:streamify-navigation` and exposed via `
 | Symbol | Purpose |
 |---|---|
 | `MotionKind` | Transition vocabulary (`SharedAxisX`, `SharedAxisZ`, `Fade`, `SlideVertical`, `None`) |
-| `ChromePolicy` | Declarative shell chrome flags (`showNavBar`, `showMiniPlayer`, `forceDarkContent`, `immersive`) |
+| `ChromePolicy` | Declarative shell chrome visibility flags (`showNavBar`, `showMiniPlayer`) |
 | `ScreenPolicy` | Per-route `motion` + `chrome` pair |
 | `PolicyResolver` / `policyResolverOf` | Route-normalized `NavDestination? -> ScreenPolicy` lookup |
 | `MotionResolver` / `MotionSpec` | Pair-based `resolve(initial, target, pop)` transition resolution (500 ms decelerated, mirrored pop, 25% SharedAxisX drift) |
@@ -41,4 +41,5 @@ Registered in `settings.gradle.kts` as `:streamify-navigation` and exposed via `
 ## Testing & Verification
 
 - Pure Kotlin unit tests in `streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigation/` (`MotionAndPolicyTest.kt`).
+- App policy & structural regression tests in `composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/navigation/AppScreenPoliciesTest.kt` and `composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/ui/navigation/NavigationRegressionTest.kt`.
 - Per `AGENTS.md`, Gradle builds and tests are not executed locally on Termux; CI verifies all five KMP targets.
