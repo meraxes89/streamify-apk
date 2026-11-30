@@ -108,5 +108,8 @@ class HomeBrainUiMappersTest {
 
         assertEquals("2.46", formatBrainScore(2.456))
         assertEquals("0.05", formatBrainScore(0.05))
+        assertEquals("-0.01", formatBrainScore(-0.006))
+        assertEquals("-1.25", formatBrainScore(-1.25))
+        assertEquals("0.00", formatBrainScore(-0.001))
     }
 }

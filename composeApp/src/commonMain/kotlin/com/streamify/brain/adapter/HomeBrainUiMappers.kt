@@ -148,7 +148,9 @@ fun localizedBrainShelfTitle(
 
 fun formatBrainScore(value: Double): String {
     val scaled = (value * 100.0).roundToInt()
-    val whole = scaled / 100
-    val frac = kotlin.math.abs(scaled % 100).toString().padStart(2, '0')
-    return "$whole.$frac"
+    val sign = if (scaled < 0) "-" else ""
+    val absScaled = kotlin.math.abs(scaled)
+    val whole = absScaled / 100
+    val frac = (absScaled % 100).toString().padStart(2, '0')
+    return "$sign$whole.$frac"
 }
