@@ -54,6 +54,14 @@ interface BrainSegmentWriter {
 
     /** Truncates the append log once its lines are folded into the snapshot. */
     suspend fun truncateLog(segment: String)
+
+    /**
+     * Preserves a corrupt snapshot under `<segment>_corrupt` so malformed data is not silently
+     * discarded or re-read as empty without trace.
+     */
+    suspend fun quarantineCorruptSnapshot(segment: String, raw: String) {
+        writeSnapshot("${segment}_corrupt", raw)
+    }
 }
 
 internal object BrainSegments {
@@ -206,7 +214,13 @@ class SegmentedSignalLogAdapter(
 
         val snapshotRaw = writer.readSnapshot(BrainSegments.SIGNALS)
         val snapshot = if (!snapshotRaw.isNullOrBlank()) {
-            runCatching { homeBrainJson.decodeFromString<PersistedSignalLogState>(snapshotRaw) }.getOrNull()
+            runCatching { homeBrainJson.decodeFromString<PersistedSignalLogState>(snapshotRaw) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    runCatching { writer.quarantineCorruptSnapshot(BrainSegments.SIGNALS, snapshotRaw) }
+                        .onFailure { qErr -> if (qErr is CancellationException) throw qErr }
+                }
+                .getOrNull()
         } else {
             null
         }
@@ -424,6 +438,10 @@ class BufferedExposureStoreAdapter(
         val snapshot = if (!snapshotRaw.isNullOrBlank()) {
             runCatching {
                 homeBrainJson.decodeFromString<List<ExposureRecord>>(snapshotRaw)
+            }.onFailure {
+                if (it is CancellationException) throw it
+                runCatching { writer.quarantineCorruptSnapshot(BrainSegments.EXPOSURES, snapshotRaw) }
+                    .onFailure { qErr -> if (qErr is CancellationException) throw qErr }
             }.getOrDefault(emptyList())
         } else {
             emptyList()

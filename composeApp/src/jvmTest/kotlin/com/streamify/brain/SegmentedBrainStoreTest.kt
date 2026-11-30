@@ -677,4 +677,48 @@ class SegmentedBrainStoreTest {
         assertFalse(writer.isStorageDegraded)
         assertEquals("""{"v":2}""", backing["hb_taste_snap"])
     }
+
+    @Test
+    fun jvmWriterOverwritesExistingSnapshotAtomically() = runBlocking {
+        val segment = "atomic_overwrite_${System.nanoTime()}"
+        val writer = JvmBrainSegmentWriter()
+        try {
+            writer.writeSnapshot(segment, """{"version":1}""")
+            assertEquals("""{"version":1}""", writer.readSnapshot(segment))
+
+            writer.writeSnapshot(segment, """{"version":2}""")
+            assertEquals("""{"version":2}""", writer.readSnapshot(segment))
+        } finally {
+            writer.clearSegment(segment)
+        }
+    }
+
+    @Test
+    fun corruptSignalAndExposureSnapshotsAreQuarantinedInsteadOfSilentlyIgnored() = runBlocking {
+        val writer = InMemoryWriter()
+        val corruptSignals = "{corrupt_signals_json"
+        val corruptExposures = "[corrupt_exposures_json"
+        writer.writeSnapshot(BrainSegments.SIGNALS, corruptSignals)
+        writer.writeSnapshot(BrainSegments.EXPOSURES, corruptExposures)
+
+        val signalAdapter = SegmentedSignalLogAdapter(
+            writer = writer,
+            onBootstrapRequired = { emptyList() },
+        )
+        signalAdapter.readAfter(0L)
+        assertEquals(corruptSignals, writer.readSnapshot("${BrainSegments.SIGNALS}_corrupt"))
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val exposureAdapter = BufferedExposureStoreAdapter(
+                writer = writer,
+                flushScope = scope,
+                flushDelayMs = 60_000L,
+            )
+            assertTrue(exposureAdapter.readRecent(0L).isEmpty())
+            assertEquals(corruptExposures, writer.readSnapshot("${BrainSegments.EXPOSURES}_corrupt"))
+        } finally {
+            scope.cancel()
+        }
+    }
 }

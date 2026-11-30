@@ -2,6 +2,9 @@ package com.streamify.brain.adapter
 
 import com.maxrave.data.io.getHomeFolderPath
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,10 +34,24 @@ class JvmBrainSegmentWriter : BrainSegmentWriter {
             mutex.withLock {
                 val snap = snapshotFileFor(segment)
                 val tmp = File(snap.parentFile, snap.name + ".tmp")
-                tmp.writeText(json)
-                if (!tmp.renameTo(snap)) {
-                    snap.writeText(json)
-                    tmp.delete()
+                try {
+                    tmp.writeText(json)
+                    try {
+                        Files.move(
+                            tmp.toPath(),
+                            snap.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE,
+                        )
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(
+                            tmp.toPath(),
+                            snap.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING,
+                        )
+                    }
+                } finally {
+                    if (tmp.exists()) tmp.delete()
                 }
             }
         }
