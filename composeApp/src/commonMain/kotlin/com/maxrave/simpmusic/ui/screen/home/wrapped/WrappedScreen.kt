@@ -123,19 +123,9 @@ import kotlin.random.Random
 @Composable
 fun WrappedScreen(
     navController: NavController,
-    hideNavBar: () -> Unit,
-    showNavBar: () -> Unit,
     wrappedViewModel: WrappedViewModel = koinViewModel(),
 ) {
     val state by wrappedViewModel.uiState.collectAsStateWithLifecycle()
-
-    // The reel is a takeover, the way the fullscreen player is: the bottom bar would sit across
-    // the footer's own hint and share pill, and the mini player rides in the same slot. Restoring
-    // it on dispose rather than on the close button covers leaving by the system back gesture too.
-    DisposableEffect(Unit) {
-        hideNavBar()
-        onDispose { showNavBar() }
-    }
 
     WrappedTheme(
         artworkUrl = (state as? WrappedUiState.Ready)?.wrapped?.topTracks?.firstOrNull()?.song?.thumbnails,

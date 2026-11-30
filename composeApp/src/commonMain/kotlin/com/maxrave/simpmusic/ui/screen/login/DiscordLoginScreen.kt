@@ -49,22 +49,9 @@ fun DiscordLoginScreen(
     innerPadding: PaddingValues,
     navController: NavController,
     viewModel: LogInViewModel = koinInject(),
-    hideBottomNavigation: () -> Unit,
-    showBottomNavigation: () -> Unit,
 ) {
     var devLoginSheet by rememberSaveable {
         mutableStateOf(false)
-    }
-    // Hide bottom navigation when entering this screen
-    LaunchedEffect(Unit) {
-        hideBottomNavigation()
-    }
-
-    // Show bottom navigation when leaving this screen
-    DisposableEffect(Unit) {
-        onDispose {
-            showBottomNavigation()
-        }
     }
 
     val state = rememberWebViewState()

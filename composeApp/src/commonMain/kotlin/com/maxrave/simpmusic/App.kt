@@ -78,6 +78,7 @@ import com.maxrave.simpmusic.expect.Orientation
 import com.maxrave.simpmusic.expect.currentOrientation
 import com.maxrave.simpmusic.expect.openUrl
 import com.maxrave.simpmusic.expect.ui.BindNavigationBackHandler
+import com.maxrave.simpmusic.expect.ui.PlatformBackHandler
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberStartupPermissionRequester
@@ -107,7 +108,10 @@ import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.player.FullscreenDestination
 import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
+import com.maxrave.simpmusic.ui.navigation.AppScreenPolicies
 import com.maxrave.simpmusic.ui.navigation.graph.AppNavigationGraph
+import com.streamify.navigation.LocalFallbackBackHandler
+import com.streamify.navigation.rememberChromePolicy
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
 import com.maxrave.simpmusic.expect.ui.rememberPlatformContext
 import com.maxrave.simpmusic.ui.screen.login.GoogleOnboardingAuthScreen
@@ -225,10 +229,6 @@ fun App(
     // Fullscreen
     var isInFullscreen by rememberSaveable {
         mutableStateOf(false)
-    }
-
-    var isNavBarVisible by rememberSaveable {
-        mutableStateOf(true)
     }
 
     var shouldShowUpdateDialog by rememberSaveable {
@@ -576,6 +576,8 @@ fun App(
     }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val chromePolicy by rememberChromePolicy(navController, AppScreenPolicies.resolver)
+    val isNavBarVisible = chromePolicy.showNavBar && !isShowNowPlaylistScreen
     LaunchedEffect(navBackStackEntry) {
         Logger.d("MainActivity", "Current destination: ${navBackStackEntry?.destination?.route}")
         if (navBackStackEntry?.destination?.hierarchy?.any {
@@ -641,6 +643,9 @@ fun App(
     ) {
         androidx.compose.runtime.CompositionLocalProvider(
             com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass provides appWindowSizeClass,
+            LocalFallbackBackHandler provides { enabled, onBack ->
+                PlatformBackHandler(enabled = enabled, onBack = onBack)
+            },
         ) {
         LaunchedEffect(platformContext) {
             StreamifyAuthManager.init(platformContext)
@@ -821,7 +826,7 @@ fun App(
                 ) {
                     val tabletMiniPlayer: @Composable (Modifier) -> Unit = { modifier ->
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = isShowMiniPlayer && isTablet && !isInFullscreen,
+                            visible = isShowMiniPlayer && isTablet && chromePolicy.showMiniPlayer,
                             modifier = modifier,
                             enter = fadeIn() + slideInHorizontally(),
                             exit = fadeOut(),
@@ -896,7 +901,7 @@ fun App(
                                         },
                                     ),
                             ) {
-                                if (isTablet && !isInFullscreen) {
+                                if (isTablet && chromePolicy.showNavBar) {
                                     if (isDesktopShell) {
                                         DesktopSidebar(
                                             navController = navController,
@@ -960,12 +965,6 @@ fun App(
                                             AppNavigationGraph(
                                                 innerPadding = innerPadding,
                                                 navController = navController,
-                                                hideNavBar = {
-                                                    isNavBarVisible = false
-                                                },
-                                                showNavBar = {
-                                                    isNavBarVisible = true
-                                                },
                                                 showNowPlayingSheet = {
                                                     isShowNowPlaylistScreen = true
                                                 },

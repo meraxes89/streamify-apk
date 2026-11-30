@@ -1,0 +1,95 @@
+package com.maxrave.simpmusic.ui.navigation
+
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Structural regression guards for PR #419 / Issue #421 so platform-parity and
+ * NavHost graph-identity invariants cannot silently regress.
+ */
+class NavigationRegressionTest {
+    private fun repoFile(relativePath: String): String {
+        val candidates = listOf(
+            File(relativePath),
+            File("..", relativePath),
+        )
+        val file = candidates.firstOrNull { it.isFile }
+            ?: error("Could not locate $relativePath from ${File(".").absolutePath}")
+        return file.readText()
+    }
+
+    @Test
+    fun localFallbackBackHandlerIsProvidedAtAppRootBeforeScaffoldAndNowPlaying() {
+        val appSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/App.kt")
+        val providerIndex = appSource.indexOf("LocalFallbackBackHandler provides")
+        val scaffoldIndex = appSource.indexOf("Scaffold(")
+        val nowPlayingIndex = appSource.indexOf("NowPlayingScreen(")
+
+        assertTrue(providerIndex >= 0, "App.kt must provide LocalFallbackBackHandler")
+        assertTrue(scaffoldIndex > providerIndex, "LocalFallbackBackHandler must wrap Scaffold")
+        assertTrue(nowPlayingIndex > providerIndex, "LocalFallbackBackHandler must wrap NowPlayingScreen")
+        assertFalse(
+            appSource.contains("StreamifySharedTransitionLayout"),
+            "App.kt must not wrap NavHost in an inert StreamifySharedTransitionLayout",
+        )
+    }
+
+    @Test
+    fun nowPlayingSheetDisablesMaterialBackPressAndMountsPredictiveHandlerInsideSheet() {
+        val source = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/NowPlayingScreen.kt")
+        val sheetIndex = source.indexOf("ModalBottomSheet(")
+        val handlerIndex = source.indexOf("PlatformPredictiveBackHandler(")
+
+        assertTrue(sheetIndex >= 0, "NowPlayingScreen must render ModalBottomSheet")
+        assertTrue(handlerIndex > sheetIndex, "PlatformPredictiveBackHandler must be inside ModalBottomSheet content")
+        assertTrue(
+            source.contains("shouldDismissOnBackPress = false"),
+            "ModalBottomSheet must disable Material3 internal back press so PlatformPredictiveBackHandler owns it",
+        )
+        assertFalse(
+            source.contains("settlePredictiveRelease(commit = true)"),
+            "NowPlayingScreen must not launch settlePredictiveRelease(commit = true) concurrently with hideSheet()",
+        )
+        assertTrue(
+            source.contains("predictiveProgressFlow.tryEmit"),
+            "NowPlayingScreen must avoid launching a new coroutine per predictive-back frame",
+        )
+    }
+
+    @Test
+    fun graphsUseStreamifyComposableAndLocalNavInnerPaddingWithoutBareComposable() {
+        val graphFiles = listOf(
+            "AppNavigationGraph.kt",
+            "HomeScreenGraph.kt",
+            "LibraryScreenGraph.kt",
+            "ListScreenGraph.kt",
+            "LoginScreenGraph.kt",
+        )
+        for (name in graphFiles) {
+            val source = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/navigation/graph/$name")
+            assertFalse(
+                source.contains("androidx.navigation.compose.composable"),
+                "$name must use streamifyComposable, not bare composable",
+            )
+            assertFalse(
+                source.contains("hideNavBar") || source.contains("showNavBar") || source.contains("hideBottomBar"),
+                "$name must not thread imperative chrome callbacks",
+            )
+        }
+
+        val appGraph = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/navigation/graph/AppNavigationGraph.kt")
+        assertTrue(appGraph.contains("StreamifyNavHost("))
+        assertTrue(appGraph.contains("LocalNavInnerPadding provides innerPadding"))
+    }
+
+    @Test
+    fun streamifyNavHostForwardsBuilderWithoutCapturingPolicies() {
+        val navHostSource = repoFile("streamify-modules/navigation/src/commonMain/kotlin/com/streamify/navigation/StreamifyNavHost.kt")
+        assertTrue(
+            navHostSource.contains("builder = builder,"),
+            "StreamifyNavHost must forward builder directly to NavHost without wrapping or capturing policies",
+        )
+    }
+}
