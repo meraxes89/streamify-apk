@@ -174,7 +174,6 @@ import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.albums
 import simpmusic.composeapp.generated.resources.artists
-import simpmusic.composeapp.generated.resources.brain_shelf_artists
 import simpmusic.composeapp.generated.resources.clear_search_history
 import simpmusic.composeapp.generated.resources.error_occurred
 import simpmusic.composeapp.generated.resources.everything_you_need
@@ -827,7 +826,7 @@ fun SearchScreen(
                             if (suggestedArtists.isNotEmpty()) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
                                     Text(
-                                        text = stringResource(Res.string.brain_shelf_artists),
+                                        text = stringResource(Res.string.artists),
                                         style = typo().titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onBackground,
