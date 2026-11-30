@@ -176,6 +176,9 @@ import simpmusic.composeapp.generated.resources.playlist
 import simpmusic.composeapp.generated.resources.radio
 import simpmusic.composeapp.generated.resources.search
 import simpmusic.composeapp.generated.resources.unlimited
+import com.streamify.motion.StaggeredEntranceHost
+import com.streamify.motion.staggeredEnter
+import com.streamify.navigation.LocalNavEntranceInfo
 
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -383,7 +386,12 @@ fun PlaylistScreen(
                 if (data == null) return@Crossfade
                 val hazeState =
                     rememberHazeState()
-                LazyColumn(
+                val entranceInfo = LocalNavEntranceInfo.current
+                StaggeredEntranceHost(
+                    entranceKey = entranceInfo?.entryId,
+                    shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
+                ) {
+                    LazyColumn(
                     modifier =
                         Modifier
                             .fillMaxWidth()
@@ -1091,7 +1099,21 @@ fun PlaylistScreen(
                     }) { index ->
                         val item = filteredTrack.getOrNull(index)
                         if (item != null) {
-                            Column(modifier = Modifier.animateItem()) {
+                            Column(
+                                modifier = Modifier
+                                    .animateItem()
+                                    .let { mod ->
+                                        if (index <= 6) {
+                                            mod.staggeredEnter(
+                                                index = index,
+                                                staggerMs = 22,
+                                                translationYDp = 12.dp,
+                                            )
+                                        } else {
+                                            mod
+                                        }
+                                    },
+                            ) {
                                 if (playingTrack?.videoId == item.videoId && isPlaying) {
                                     SongFullWidthItems(
                                         forceDark = isDark,
@@ -1335,15 +1357,16 @@ fun PlaylistScreen(
                     )
                 }
                 if (itemBottomSheetShow && currentItem != null) {
-                    val track = currentItem?.toSongEntity() ?: return@Crossfade
-                    NowPlayingBottomSheet(
-                        onDismiss = {
-                            itemBottomSheetShow = false
-                            currentItem = null
-                        },
-                        navController = navController,
-                        song = track,
-                    )
+                    currentItem?.toSongEntity()?.let { track ->
+                        NowPlayingBottomSheet(
+                            onDismiss = {
+                                itemBottomSheetShow = false
+                                currentItem = null
+                            },
+                            navController = navController,
+                            song = track,
+                        )
+                    }
                 }
                 if (playlistBottomSheetShow) {
                     Logger.w("PlaylistScreen", "PlaylistBottomSheet")
@@ -1450,6 +1473,7 @@ fun PlaylistScreen(
                         modifier =
                             Modifier.hazeBlur(HazeInput.Sources(hazeState), sovereignBarBlurStyle(mutedPaletteBg, 0.55f)),
                     )
+                }
                 }
             }
 

@@ -128,7 +128,8 @@ jobs:
               - 'docs/gpu/**'
               - '.github/workflows/_ci-graphics.yml'
             packaging:
-              - '**/*.gradle.kts'
+              - 'desktopApp/build.gradle.kts'
+              - 'composeApp/proguard-desktop-rules.pro'
               - 'gradle/**'
               - 'gradle.properties'
               - 'gradlew'

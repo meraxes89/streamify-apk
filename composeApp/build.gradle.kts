@@ -151,6 +151,7 @@ kotlin {
             api(projects.streamifyAmazonCatalog)
             api(projects.streamifyHomeBrain)
             api(projects.streamifyNavigation)
+            api(projects.streamifyMotion)
             api(projects.streamifyNotifications)
 
             // Last.fm (gated: real scrobbler for full builds, no-op stub for FOSS builds).
