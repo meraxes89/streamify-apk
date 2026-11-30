@@ -83,6 +83,8 @@ import com.maxrave.simpmusic.expect.ui.BindNavigationBackHandler
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberIsReducedMotionEnabled
+import com.maxrave.simpmusic.ui.navigation.isReducedMotionEnabled
+import com.maxrave.simpmusic.ui.theme.motionSpec
 import com.maxrave.simpmusic.expect.ui.rememberStartupPermissionRequester
 import com.maxrave.simpmusic.expect.ui.shouldPromptStartupPermissions
 import com.maxrave.simpmusic.expect.ui.shouldPromptUnknownSourcesPermission
@@ -219,6 +221,9 @@ fun App(
     // Hero morphing additionally needs the capability gate: Tier 4 software rasterizers
     // (RFC-001 §3) and reduced-motion settings get the flag's transitions but no morphs.
     val reduceMotion = rememberIsReducedMotionEnabled()
+    androidx.compose.runtime.SideEffect {
+        isReducedMotionEnabled = reduceMotion
+    }
     val heroesAllowed = SpatialCapability.heroesAllowed(
         betaEnabled = isSpatialNavigationEnabled == TRUE,
         reduceMotion = reduceMotion,
@@ -1432,8 +1437,8 @@ fun App(
 
         AnimatedVisibility(
             visible = needsTasteCalibration,
-            enter = fadeIn(animationSpec = tween(280)),
-            exit = fadeOut(animationSpec = tween(280)),
+            enter = fadeIn(animationSpec = motionSpec(tween(280))),
+            exit = fadeOut(animationSpec = motionSpec(tween(280))),
         ) {
             ForceDarkContent {
                 TasteCalibrationScreen(
@@ -1451,7 +1456,7 @@ fun App(
         AnimatedVisibility(
             visible = isEntranceBlocking,
             enter = EnterTransition.None,
-            exit = fadeOut(animationSpec = tween(500)),
+            exit = fadeOut(animationSpec = motionSpec(tween(500))),
         ) {
             StreamifySplashScreen(
                 onDismiss = {

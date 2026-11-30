@@ -132,6 +132,15 @@ object LegacyTransitions {
     fun popExit(): ExitTransition = fadeOut() + slideOutHorizontally { it }
 }
 
+/** Zero-motion transitions used when OS Reduce Motion is active. */
+object ReducedMotionTransitions {
+    fun enter(): EnterTransition = EnterTransition.None
+    fun exit(): ExitTransition = ExitTransition.None
+}
+
+@PublishedApi
+internal var isReducedMotionEnabled: Boolean = false
+
 /**
  * The single destination builder used by all four graphs.
  *
@@ -155,16 +164,32 @@ inline fun <reified T : Any> NavGraphBuilder.appComposable(
     val policy = ScreenPolicyRegistry.policyFor(T::class)
     composable<T>(
         enterTransition = {
-            if (spatialEnabled) SpatialTransitions.enter(policy.transition) else LegacyTransitions.enter()
+            when {
+                isReducedMotionEnabled -> ReducedMotionTransitions.enter()
+                spatialEnabled -> SpatialTransitions.enter(policy.transition)
+                else -> LegacyTransitions.enter()
+            }
         },
         exitTransition = {
-            if (spatialEnabled) SpatialTransitions.exit(policy.transition) else LegacyTransitions.exit()
+            when {
+                isReducedMotionEnabled -> ReducedMotionTransitions.exit()
+                spatialEnabled -> SpatialTransitions.exit(policy.transition)
+                else -> LegacyTransitions.exit()
+            }
         },
         popEnterTransition = {
-            if (spatialEnabled) SpatialTransitions.popEnter(policy.transition) else LegacyTransitions.popEnter()
+            when {
+                isReducedMotionEnabled -> ReducedMotionTransitions.enter()
+                spatialEnabled -> SpatialTransitions.popEnter(policy.transition)
+                else -> LegacyTransitions.popEnter()
+            }
         },
         popExitTransition = {
-            if (spatialEnabled) SpatialTransitions.popExit(policy.transition) else LegacyTransitions.popExit()
+            when {
+                isReducedMotionEnabled -> ReducedMotionTransitions.exit()
+                spatialEnabled -> SpatialTransitions.popExit(policy.transition)
+                else -> LegacyTransitions.popExit()
+            }
         },
     ) { entry ->
         CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
