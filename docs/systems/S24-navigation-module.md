@@ -48,4 +48,4 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Complete Phase C app adoption (`App.kt`, 5 navigation graphs, shell overlays) and add `RFC-006` / `ADR-012`.
 
-<!-- doc-verified-against: 358012400edeb418f4cdcda0da281139abc10650 -->
+<!-- doc-verified-against: 2e75ee94bfb2ce262666eca606befdcaa88c8c11 -->
