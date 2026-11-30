@@ -119,4 +119,27 @@ class MotionAndPolicyTest {
         assertTrue(NavigationCapability.motionAllowed(reduceMotion = false))
         assertFalse(NavigationCapability.motionAllowed(reduceMotion = true))
     }
+
+    @Test
+    fun policyResolverSwapDoesNotMutateDestinationAndUpdatesResolution() {
+        val destination = NavDestination("composable").apply {
+            route = "com.maxrave.SettingsDestination"
+        }
+        val resolverV1 = policyResolverOf(
+            mapOf("com.maxrave.SettingsDestination" to ScreenPolicy(motion = MotionKind.SharedAxisX)),
+        )
+        val resolverV2 = policyResolverOf(
+            mapOf(
+                "com.maxrave.SettingsDestination" to ScreenPolicy(
+                    motion = MotionKind.Fade,
+                    chrome = ChromePolicy(showNavBar = false),
+                ),
+            ),
+        )
+
+        assertEquals(MotionKind.SharedAxisX, resolverV1.policyFor(destination).motion)
+        assertEquals(MotionKind.Fade, resolverV2.policyFor(destination).motion)
+        assertFalse(resolverV2.policyFor(destination).chrome.showNavBar)
+        assertEquals("com.maxrave.SettingsDestination", destination.route)
+    }
 }

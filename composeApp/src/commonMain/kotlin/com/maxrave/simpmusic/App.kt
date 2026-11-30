@@ -111,6 +111,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
 import com.maxrave.simpmusic.ui.navigation.AppScreenPolicies
 import com.maxrave.simpmusic.ui.navigation.graph.AppNavigationGraph
 import com.streamify.navigation.LocalFallbackBackHandler
+import com.streamify.navigation.NavigationCapability
 import com.streamify.navigation.StreamifySharedTransitionLayout
 import com.streamify.navigation.rememberChromePolicy
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
@@ -955,7 +956,12 @@ fun App(
                                                 },
                                             ).hazeSource(hazeState),
                                     ) {
-                                        StreamifySharedTransitionLayout {
+                                        val heroesAllowed =
+                                            NavigationCapability.heroesAllowed(
+                                                reduceMotion = false,
+                                                tier4SoftwareRasterizer = false,
+                                            )
+                                        StreamifySharedTransitionLayout(enabled = heroesAllowed) {
                                             CompositionLocalProvider(
                                                 LocalAppDialogOpen provides appDialogOpen,
                                                 LocalNowPlayingOpen provides isShowNowPlaylistScreen,

@@ -11,13 +11,12 @@ import com.streamify.navigation.streamifyComposable
 
 @ExperimentalMaterial3Api
 fun NavGraphBuilder.libraryScreenGraph(
-    innerPadding: PaddingValues,
     navController: NavController,
 ) {
     streamifyComposable<LibraryDynamicPlaylistDestination> { entry ->
         val data = entry.toRoute<LibraryDynamicPlaylistDestination>()
         LibraryDynamicPlaylistScreen(
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
             navController = navController,
             type = data.type,
         )

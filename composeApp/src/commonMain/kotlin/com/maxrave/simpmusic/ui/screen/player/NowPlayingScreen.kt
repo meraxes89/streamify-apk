@@ -154,23 +154,6 @@ fun NowPlayingScreen(
     }
 
     val predictiveSheetScale = remember { androidx.compose.animation.core.Animatable(1f) }
-    PlatformPredictiveBackHandler(
-        enabled = true,
-        onProgress = { progress ->
-            coroutineScope.launch { predictiveSheetScale.snapTo(1f - 0.08f * progress) }
-        },
-        onCancel = {
-            coroutineScope.launch {
-                predictiveSheetScale.settlePredictiveRelease(commit = false)
-            }
-        },
-        onCommit = {
-            coroutineScope.launch {
-                predictiveSheetScale.settlePredictiveRelease(commit = true)
-            }
-            hideSheet()
-        },
-    )
 
     ModalBottomSheet(
         modifier =
@@ -183,6 +166,7 @@ fun NowPlayingScreen(
         onDismissRequest = {
             onDismiss()
         },
+        properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         containerColor = Color.Black,
         dragHandle = {},
         scrimColor = Color.Black.copy(alpha = .5f),
@@ -190,6 +174,23 @@ fun NowPlayingScreen(
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         shape = RectangleShape,
     ) {
+        PlatformPredictiveBackHandler(
+            enabled = true,
+            onProgress = { progress ->
+                coroutineScope.launch { predictiveSheetScale.snapTo(1f - 0.08f * progress) }
+            },
+            onCancel = {
+                coroutineScope.launch {
+                    predictiveSheetScale.settlePredictiveRelease(commit = false)
+                }
+            },
+            onCommit = {
+                coroutineScope.launch {
+                    predictiveSheetScale.settlePredictiveRelease(commit = true)
+                }
+                hideSheet()
+            },
+        )
         NowPlayingScreenContent(
             sharedViewModel = sharedViewModel,
             navController = navController,

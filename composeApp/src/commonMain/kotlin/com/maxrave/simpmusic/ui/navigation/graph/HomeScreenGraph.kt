@@ -24,18 +24,17 @@ import com.maxrave.simpmusic.ui.screen.other.AppLogScreen
 import com.maxrave.simpmusic.ui.screen.other.CreditScreen
 
 fun NavGraphBuilder.homeScreenGraph(
-    innerPadding: PaddingValues,
     navController: NavController,
 ) {
     streamifyComposable<AdminDashboardDestination> {
         AdminDashboardScreen(
-            paddingValues = innerPadding,
+            paddingValues = LocalNavInnerPadding.current,
             navController = navController,
         )
     }
     streamifyComposable<CreditDestination> {
         CreditScreen(
-            paddingValues = innerPadding,
+            paddingValues = LocalNavInnerPadding.current,
             navController = navController,
         )
     }
@@ -46,7 +45,7 @@ fun NavGraphBuilder.homeScreenGraph(
     }
     streamifyComposable<AppLogDestination> {
         AppLogScreen(
-            paddingValues = innerPadding,
+            paddingValues = LocalNavInnerPadding.current,
             navController = navController,
         )
     }
@@ -60,13 +59,13 @@ fun NavGraphBuilder.homeScreenGraph(
     streamifyComposable<ListenTogetherDestination> {
         ListenTogetherScreen(
             navController = navController,
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
         )
     }
     streamifyComposable<ListenTogetherSettingsDestination> {
         ListenTogetherSettingsScreen(
             navController = navController,
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
         )
     }
     streamifyComposable<NotificationDestination> {
@@ -77,7 +76,7 @@ fun NavGraphBuilder.homeScreenGraph(
     streamifyComposable<SettingsDestination> {
         SettingScreen(
             navController = navController,
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
         )
     }
 }

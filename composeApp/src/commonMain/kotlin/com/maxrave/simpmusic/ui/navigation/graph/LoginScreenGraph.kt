@@ -16,19 +16,18 @@ import com.maxrave.simpmusic.ui.screen.login.SpotifyLoginScreen
 import org.simpmusic.discord.isDiscordOAuthAvailable
 
 fun NavGraphBuilder.loginScreenGraph(
-    innerPadding: PaddingValues,
     navController: NavController,
 ) {
     streamifyComposable<LoginDestination> {
         LoginScreen(
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
             navController = navController,
         )
     }
 
     streamifyComposable<SpotifyLoginDestination> {
         SpotifyLoginScreen(
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
             navController = navController,
         )
     }
@@ -38,12 +37,12 @@ fun NavGraphBuilder.loginScreenGraph(
         // build keeps the WebView login whose token kizzy uses.
         if (isDiscordOAuthAvailable()) {
             DiscordOAuthLoginScreen(
-                innerPadding = innerPadding,
+                innerPadding = LocalNavInnerPadding.current,
                 navController = navController,
             )
         } else {
             DiscordLoginScreen(
-                innerPadding = innerPadding,
+                innerPadding = LocalNavInnerPadding.current,
                 navController = navController,
             )
         }
@@ -51,7 +50,7 @@ fun NavGraphBuilder.loginScreenGraph(
 
     streamifyComposable<LastfmLoginDestination> {
         LastfmLoginScreen(
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
             navController = navController,
         )
     }
