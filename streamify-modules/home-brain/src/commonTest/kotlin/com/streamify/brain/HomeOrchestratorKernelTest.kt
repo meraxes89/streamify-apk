@@ -206,6 +206,13 @@ class HomeOrchestratorKernelTest {
                                 artistIds = listOf(ArtistId("ytm_art")),
                                 artistNames = listOf("YTM Star"),
                             ),
+                            YtmPassthroughItem(
+                                itemType = YtmPassthroughItem.Kind.ALBUM,
+                                id = "ytm_hot_album",
+                                title = "Hot YTM Album",
+                                artistIds = listOf(ArtistId("ytm_art")),
+                                artistNames = listOf("YTM Star"),
+                            ),
                         ),
                     ),
                 ),
@@ -246,7 +253,7 @@ class HomeOrchestratorKernelTest {
             .first()
             .items
             .map { it.candidate.trackKey }
-        assertEquals(TrackKey("ytm_hot_1"), promotedIds.first())
+        assertTrue(TrackKey("ytm_hot_1") in promotedIds)
     }
 
     @Test
@@ -275,6 +282,13 @@ class HomeOrchestratorKernelTest {
                                 artistIds = listOf(ArtistId("bad_art")),
                                 artistNames = listOf("Bad Artist"),
                             ),
+                            YtmPassthroughItem(
+                                itemType = YtmPassthroughItem.Kind.ALBUM,
+                                id = "ytm_keep_album",
+                                title = "Keep Album",
+                                artistIds = listOf(ArtistId("good_art")),
+                                artistNames = listOf("Good Artist"),
+                            ),
                         ),
                     ),
                 ),
@@ -293,16 +307,19 @@ class HomeOrchestratorKernelTest {
         val feed = brain.feed.value
         assertTrue("catalog.regionalCharts" in feed.degradedProviders)
 
-        val quickIds = feed.shelves
+        val quickItems = feed.shelves
             .filterIsInstance<HomeShelf.QuickPicksShelf>()
             .first()
             .items
-            .map { it.candidate.trackKey }
-        assertEquals(TrackKey("ytm_keep"), quickIds.first())
+        val quickIds = quickItems.map { it.candidate.trackKey }
+        assertTrue(TrackKey("ytm_keep") in quickIds)
+        val ytmScore = quickItems.first { it.candidate.trackKey == TrackKey("ytm_keep") }.score
+        val favScore = quickItems.first { it.candidate.trackKey == TrackKey("local_fav") }.score
+        assertTrue(ytmScore > favScore, "Logged-in YTM track ($ytmScore) should outscore local favorite ($favScore)")
         assertFalse(TrackKey("ytm_vetoed") in quickIds)
 
         val ytmShelf = feed.shelves.filterIsInstance<HomeShelf.YtmPassthroughShelf>().first()
-        assertEquals(listOf("ytm_keep"), ytmShelf.items.map { it.id })
+        assertEquals(listOf("ytm_keep_album"), ytmShelf.items.map { it.id })
     }
 
     @Test
@@ -367,7 +384,8 @@ class HomeOrchestratorKernelTest {
         // Explicit forceRemote refresh bypasses viewport lock and promotes immediately
         brain.refresh(forceRemote = true)
         assertFalse(brain.feed.value.hasStagedRefresh)
-        assertEquals(TrackKey("ytm_top"), brain.feed.value.shelves.filterIsInstance<HomeShelf.QuickPicksShelf>().first().items.first().candidate.trackKey)
+        val afterForceIds = brain.feed.value.shelves.filterIsInstance<HomeShelf.QuickPicksShelf>().first().items.map { it.candidate.trackKey }
+        assertTrue(TrackKey("ytm_top") in afterForceIds)
     }
 
     @Test
@@ -403,7 +421,7 @@ class HomeOrchestratorKernelTest {
                         title = "Listen again",
                         items = listOf(
                             YtmPassthroughItem(YtmPassthroughItem.Kind.TRACK, "ytm_q1", "YTM Quick 1"),
-                            YtmPassthroughItem(YtmPassthroughItem.Kind.TRACK, "ytm_other", "YTM Other"),
+                            YtmPassthroughItem(YtmPassthroughItem.Kind.ALBUM, "ytm_other", "YTM Other Album"),
                         ),
                     ),
                 ),

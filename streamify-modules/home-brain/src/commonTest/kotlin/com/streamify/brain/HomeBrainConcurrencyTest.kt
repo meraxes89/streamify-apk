@@ -192,9 +192,10 @@ class HomeBrainConcurrencyTest {
 
     @Test
     fun impressionEventsFilterBelowHalfVisibilityAndRecordVisibleImpressions() = runTest {
+        val eagerDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
         val harness = BrainTestHarness(
-            scope = backgroundScope,
-            computeDispatcher = StandardTestDispatcher(testScheduler),
+            scope = kotlinx.coroutines.CoroutineScope(eagerDispatcher),
+            computeDispatcher = eagerDispatcher,
         )
         harness.brain.onEvent(
             HomeEvent.TrackImpression(

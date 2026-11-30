@@ -522,7 +522,8 @@ class HomeBrainRefinementsTest {
         val distinctNewRelDays = newReleasesPerDay.count { it.isNotEmpty() }
         assertTrue(distinctNewRelDays >= 10, "New releases shelf populated on $distinctNewRelDays/14 days")
 
-        // 4) Determinism guard: back-to-back refresh without events stays nearly identical.
+        // 4) Determinism guard: back-to-back refresh on the same day without events stays nearly identical.
+        brain.refresh()
         val stableQuick = brain.feed.value.shelves
             .filterIsInstance<HomeShelf.QuickPicksShelf>()
             .firstOrNull()

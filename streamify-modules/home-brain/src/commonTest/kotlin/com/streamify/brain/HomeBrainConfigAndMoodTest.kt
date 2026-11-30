@@ -122,9 +122,10 @@ class HomeBrainConfigAndMoodTest {
 
     @Test
     fun configLoaderAndSaverPersistConfigAndIgnoreMismatchedSchema() = runTest {
+        val eagerDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
         val harness = BrainTestHarness(
-            scope = backgroundScope,
-            computeDispatcher = StandardTestDispatcher(testScheduler),
+            scope = kotlinx.coroutines.CoroutineScope(eagerDispatcher),
+            computeDispatcher = eagerDispatcher,
         )
         val savedConfigs = ArrayList<HomeBrainConfig>()
         val loadedConfig = HomeBrainConfig(
@@ -139,8 +140,8 @@ class HomeBrainConfigAndMoodTest {
             candidateCache = harness.candidateCache,
             tasteStore = harness.tasteStore,
             clock = harness.clock,
-            scope = backgroundScope,
-            computeDispatcher = StandardTestDispatcher(testScheduler),
+            scope = kotlinx.coroutines.CoroutineScope(eagerDispatcher),
+            computeDispatcher = eagerDispatcher,
             configLoader = { loadedConfig },
             configSaver = { savedConfigs.add(it) },
         )
@@ -172,9 +173,10 @@ class HomeBrainConfigAndMoodTest {
 
     @Test
     fun configClampsOutOfRangeValuesAtLoadAndSerializesConcurrentUpdates() = runTest {
+        val eagerDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
         val harness = BrainTestHarness(
-            scope = backgroundScope,
-            computeDispatcher = StandardTestDispatcher(testScheduler),
+            scope = kotlinx.coroutines.CoroutineScope(eagerDispatcher),
+            computeDispatcher = eagerDispatcher,
         )
         val savedConfigs = mutableListOf<HomeBrainConfig>()
         val brain = DefaultHomeBrain(
@@ -185,8 +187,8 @@ class HomeBrainConfigAndMoodTest {
             candidateCache = harness.candidateCache,
             tasteStore = harness.tasteStore,
             clock = harness.clock,
-            scope = backgroundScope,
-            computeDispatcher = StandardTestDispatcher(testScheduler),
+            scope = kotlinx.coroutines.CoroutineScope(eagerDispatcher),
+            computeDispatcher = eagerDispatcher,
             configLoader = {
                 HomeBrainConfig(
                     schemaVersion = HomeBrainConfig.CURRENT_SCHEMA_VERSION,

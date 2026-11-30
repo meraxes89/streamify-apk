@@ -246,7 +246,8 @@ class TasteCoreGraphTest {
             assertTrue(abs(v - (rebuiltSnap.trackScores[k] ?: 0.0)) < 1e-9, "Mismatch for track $k")
         }
 
-        // Verify acoustic profile learning
+        // Verify acoustic profile learning in EVENING (clock wrapped to 0 during advanceHours(4))
+        clock.hourOfDay = 20
         core.enrichAcousticsAndGraph(
             features = mapOf(
                 TrackKey("t1") to AudioFeatures(TrackKey("t1"), bpm = 124, musicKey = "A", keyScale = "minor", loudnessDb = -7.0f),
