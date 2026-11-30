@@ -25,6 +25,7 @@ tests: []
 - wasmJs browser target is configured in `composeApp/build.gradle.kts`; it is a **browser/demo target** where `:data` is substituted with `:room-wasm-stub` (`WebKoin.kt` + `DemoCatalogLoader.kt`).
 - `room-wasm-stub`'s `UUID.randomUUID()` generates RFC 4122 v4 UUIDs, `isOnUnmeteredNetwork()` fails safe to `false`, and `WasmFakeSyncOutboxRepository` persists pending/rejected outbox state in `localStorage`.
 - `server/src/platform/bundle-gate.mjs` (`verifyMerkle`) fails closed when `.bundle.json` or `rootHash` is missing and verifies `manifest.rootHash` against the content-addressed directory name.
+- Shared Compose navigation, motion, and reactive chrome use `:streamify-navigation` (S24, [ADR-012](../adr/ADR-012-streamify-navigation-module.md)), with `LocalFallbackBackHandler` bridging `WebBackHandlerRegistry`.
 
 ## Interfaces
 
@@ -34,11 +35,6 @@ tests: []
 
 - None recorded.
 
-## Current truth additions (RFC-003, #355)
-
-- The shared Compose UI now derives navigation transitions per destination from the `ScreenPolicyRegistry` (`composeApp/.../ui/navigation/ScreenPolicy.kt`), and shell chrome (bottom bar / rail / mini player) reactively from `currentBackStackEntryAsState()` — the imperative `hideNavBar`/`showNavBar` callbacks are gone. All of it is behind the `enableSpatialNavigation` beta toggle (Settings → Appearance), off by default; the single `NavHost` tree is never swapped when the flag flips, so the back stack survives toggling.
-- Predictive back runs through `PlatformPredictiveBackHandler` (expect/actual in `composeApp`), with overlays settling linearly on release; hero morphing (`Modifier.sharedHero`) is gated for Tier 4 software rasterizers and reduced motion.
-
 ## Known limits / debt
 
 - Audio DSP is not implemented in the browser target.
@@ -47,4 +43,4 @@ tests: []
 
 - State explicitly which features are browser-only no-ops.
 
-<!-- doc-verified-against: 10f009ccdfbe820499ddeb50f2cf55426307747b -->
+<!-- doc-verified-against: 358012400edeb418f4cdcda0da281139abc10650 -->

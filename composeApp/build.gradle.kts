@@ -149,6 +149,7 @@ kotlin {
             api(projects.streamifyJam)
             api(projects.streamifyAmazonCatalog)
             api(projects.streamifyHomeBrain)
+            api(projects.streamifyNavigation)
 
             // Last.fm (gated: real scrobbler for full builds, no-op stub for FOSS builds).
             // `api` rather than `implementation` so :androidApp can hand it the credentials from
@@ -880,7 +881,7 @@ buildkonfig {
         buildConfigField(
             STRING,
             "announcementReleasePubkeyHex",
-            "04104d5f8918121cf3806f72dc6d63c90babde59a0f2294483a4080ea1d18f44"
+            "6e7e1c77f43e3694677340a27c3872d42932f5cdfd9e4520c00e9bbe72dc93cf"
         )
 
         if (isFullBuild) {

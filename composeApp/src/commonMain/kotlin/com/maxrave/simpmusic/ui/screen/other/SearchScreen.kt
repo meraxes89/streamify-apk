@@ -222,11 +222,7 @@ fun SearchScreen(
         focusManager.clearFocus()
         keyboardController?.hide()
     }
-    // The search panel is an overlay INSIDE a NavHost destination: a plain BackHandler here
-    // would also block NavHost predictive back while it is enabled. The predictive variant
-    // keeps the system gesture alive; the panel has nothing to scrub, so a completed
-    // gesture commits the dismiss directly (RFC-003 §3.3).
-    com.maxrave.simpmusic.expect.ui.PlatformPredictiveBackHandler(
+    com.streamify.navigation.PlatformPredictiveBackHandler(
         enabled = isSearchPanelVisible,
         onProgress = { },
         onCancel = { },

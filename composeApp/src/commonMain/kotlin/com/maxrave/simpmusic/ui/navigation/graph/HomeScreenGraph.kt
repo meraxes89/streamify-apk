@@ -1,11 +1,10 @@
 package com.maxrave.simpmusic.ui.navigation.graph
 
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.toRoute
-import com.maxrave.simpmusic.ui.navigation.appComposable
 import com.maxrave.simpmusic.ui.navigation.destination.home.AdminDashboardDestination
+import com.streamify.navigation.streamifyComposable
 import com.maxrave.simpmusic.ui.navigation.destination.home.AppLogDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.CreditDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherDestination
@@ -26,69 +25,69 @@ import com.maxrave.simpmusic.ui.screen.other.AppLogScreen
 import com.maxrave.simpmusic.ui.screen.other.CreditScreen
 
 fun NavGraphBuilder.homeScreenGraph(
-    innerPadding: PaddingValues,
     navController: NavController,
-    spatialEnabled: Boolean = false,
 ) {
-    appComposable<AdminDashboardDestination>(spatialEnabled) {
+    streamifyComposable<AdminDashboardDestination> {
         AdminDashboardScreen(
-            paddingValues = innerPadding,
+            paddingValues = LocalNavInnerPadding.current,
             navController = navController,
         )
     }
-    appComposable<CreditDestination>(spatialEnabled) {
+    streamifyComposable<CreditDestination> {
         CreditScreen(
-            paddingValues = innerPadding,
+            paddingValues = LocalNavInnerPadding.current,
             navController = navController,
         )
     }
-    appComposable<AnnouncementInboxDestination>(spatialEnabled) {
+    streamifyComposable<AnnouncementInboxDestination> {
         com.streamify.announcements.ui.AnnouncementInboxScreen(
             navController = navController
         )
     }
-    appComposable<AppLogDestination>(spatialEnabled) {
+    streamifyComposable<AppLogDestination> {
         AppLogScreen(
-            paddingValues = innerPadding,
+            paddingValues = LocalNavInnerPadding.current,
             navController = navController,
         )
     }
-    appComposable<MoodDestination>(spatialEnabled) { entry ->
+    streamifyComposable<MoodDestination> { entry ->
         val params = entry.toRoute<MoodDestination>().params
         MoodScreen(
             navController = navController,
             params = params,
         )
     }
-    appComposable<ListenTogetherDestination>(spatialEnabled) {
+    streamifyComposable<ListenTogetherDestination> {
         ListenTogetherScreen(
             navController = navController,
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
         )
     }
-    appComposable<ListenTogetherSettingsDestination>(spatialEnabled) {
+    streamifyComposable<ListenTogetherSettingsDestination> {
         ListenTogetherSettingsScreen(
             navController = navController,
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
         )
     }
-    appComposable<NotificationDestination>(spatialEnabled) {
+    streamifyComposable<NotificationDestination> {
         NotificationScreen(
             navController = navController,
         )
     }
-    appComposable<SettingsDestination>(spatialEnabled) {
+    streamifyComposable<SettingsDestination> {
         SettingScreen(
             navController = navController,
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
         )
     }
-    appComposable<TasteCalibrationDestination>(spatialEnabled) { entry ->
+    streamifyComposable<TasteCalibrationDestination> { entry ->
         val isEditMode = entry.toRoute<TasteCalibrationDestination>().isEditMode
-        TasteCalibrationScreen(
-            isEditMode = isEditMode,
-            onCompleted = { navController.navigateUp() },
-            onDismiss = { navController.navigateUp() },
-        )
+        com.maxrave.simpmusic.ui.theme.ForceDarkContent {
+            TasteCalibrationScreen(
+                isEditMode = isEditMode,
+                onCompleted = { navController.navigateUp() },
+                onDismiss = { navController.navigateUp() },
+            )
+        }
     }
 }

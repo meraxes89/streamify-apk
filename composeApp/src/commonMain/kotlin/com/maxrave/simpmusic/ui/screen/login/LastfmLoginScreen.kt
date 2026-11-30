@@ -89,8 +89,6 @@ fun LastfmLoginScreen(
     val uriHandler = LocalUriHandler.current
     var callbackInput by rememberSaveable { mutableStateOf("") }
 
-    // Bottom navigation is hidden while a login destination is current — derived by
-    // App.kt from this destination's ChromePolicy, never set from here (RFC-003 §3.2).
     DisposableEffect(Unit) {
         onDispose {
             viewModel.resetLastfmState()

@@ -10,9 +10,11 @@ import com.maxrave.domain.repository.HomeRepository
 import com.maxrave.domain.repository.PlaylistRepository
 import com.maxrave.domain.repository.SearchRepository
 import com.maxrave.domain.repository.SongRepository
-import com.maxrave.simpmusic.ui.navigation.ReducedMotionTransitions
 import com.maxrave.simpmusic.ui.theme.resolveMotionSpec
 import com.streamify.brain.adapter.HybridCatalogAdapter
+import com.streamify.navigation.MotionKind
+import com.streamify.navigation.MotionResolver
+import com.streamify.navigation.ScreenPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
@@ -101,8 +103,14 @@ class HomeBrainRegressionGuardsTest {
 
     @Test
     fun reducedMotionCollapsesTransitionsAndMotionSpecs() {
-        assertEquals(EnterTransition.None, ReducedMotionTransitions.enter())
-        assertEquals(ExitTransition.None, ReducedMotionTransitions.exit())
+        val navSpec = MotionResolver.resolve(
+            initial = ScreenPolicy(motion = MotionKind.Fade),
+            target = ScreenPolicy(motion = MotionKind.SlideVertical),
+            pop = false,
+            reduceMotion = true,
+        )
+        assertEquals(EnterTransition.None, MotionResolver.enterTransition(navSpec))
+        assertEquals(ExitTransition.None, MotionResolver.exitTransition(navSpec))
         val collapsed = resolveMotionSpec(reduceMotion = true, spec = tween<Float>(durationMillis = 280))
         assertTrue(collapsed is SnapSpec<Float>, "Reduced motion must collapse tween specs to SnapSpec")
     }

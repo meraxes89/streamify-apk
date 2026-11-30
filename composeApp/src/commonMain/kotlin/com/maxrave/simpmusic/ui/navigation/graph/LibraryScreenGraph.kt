@@ -1,24 +1,21 @@
 package com.maxrave.simpmusic.ui.navigation.graph
 
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.toRoute
-import com.maxrave.simpmusic.ui.navigation.appComposable
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
 import com.maxrave.simpmusic.ui.screen.library.LibraryDynamicPlaylistScreen
+import com.streamify.navigation.streamifyComposable
 
 @ExperimentalMaterial3Api
 fun NavGraphBuilder.libraryScreenGraph(
-    innerPadding: PaddingValues,
     navController: NavController,
-    spatialEnabled: Boolean = false,
 ) {
-    appComposable<LibraryDynamicPlaylistDestination>(spatialEnabled) { entry ->
+    streamifyComposable<LibraryDynamicPlaylistDestination> { entry ->
         val data = entry.toRoute<LibraryDynamicPlaylistDestination>()
         LibraryDynamicPlaylistScreen(
-            innerPadding = innerPadding,
+            innerPadding = LocalNavInnerPadding.current,
             navController = navController,
             type = data.type,
         )

@@ -291,8 +291,6 @@ import simpmusic.composeapp.generated.resources.enable_animated_artwork
 import simpmusic.composeapp.generated.resources.enable_canvas
 import simpmusic.composeapp.generated.resources.enable_liquid_glass_effect
 import simpmusic.composeapp.generated.resources.enable_liquid_glass_effect_description
-import simpmusic.composeapp.generated.resources.enable_spatial_navigation
-import simpmusic.composeapp.generated.resources.enable_spatial_navigation_description
 import simpmusic.composeapp.generated.resources.enable_rich_presence
 import simpmusic.composeapp.generated.resources.enable_scrobbling
 import simpmusic.composeapp.generated.resources.enable_sponsor_block
@@ -712,7 +710,6 @@ fun SettingScreen(
     val nightlyUpdatesEnabled by viewModel.nightlyUpdatesEnabled.collectAsStateWithLifecycle()
     val autoInstallUpdates by viewModel.autoInstallUpdates.collectAsStateWithLifecycle()
     val enableLiquidGlass by viewModel.enableLiquidGlass.collectAsStateWithLifecycle()
-    val enableSpatialNavigation by viewModel.enableSpatialNavigation.collectAsStateWithLifecycle()
     val themeMode by sharedViewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_SYSTEM)
     val themeColorSource by sharedViewModel.getThemeColorSource().collectAsStateWithLifecycle(
         if (isWallpaperDynamicColorSupported()) {
@@ -1194,16 +1191,6 @@ fun SettingScreen(
                         subtitle = stringResource(Res.string.enable_liquid_glass_effect_description),
                         smallSubtitle = true,
                         switch = (enableLiquidGlass to { viewModel.setEnableLiquidGlass(it) }),
-                    )
-                    // The RFC-003 spatial navigation beta sits directly under its sibling glass
-                    // beta: both are experimental look-and-feel toggles for the same user. The
-                    // toggle only changes how navigation animates — the NavHost tree, its back
-                    // stack and the chrome derivation never change shape when it flips.
-                    SettingItem(
-                        title = stringResource(Res.string.enable_spatial_navigation),
-                        subtitle = stringResource(Res.string.enable_spatial_navigation_description),
-                        smallSubtitle = true,
-                        switch = (enableSpatialNavigation to { viewModel.setEnableSpatialNavigation(it) }),
                     )
                 }
                 }
