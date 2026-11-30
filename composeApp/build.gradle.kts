@@ -150,6 +150,7 @@ kotlin {
             api(projects.streamifyAmazonCatalog)
             api(projects.streamifyHomeBrain)
             api(projects.streamifyNavigation)
+            api(projects.streamifyNotifications)
 
             // Last.fm (gated: real scrobbler for full builds, no-op stub for FOSS builds).
             // `api` rather than `implementation` so :androidApp can hand it the credentials from
@@ -206,6 +207,7 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.coroutines.android.get()}")
         }
         jvmMain.dependencies {
             // Desktop app entry (main.kt), jpackage/Conveyor

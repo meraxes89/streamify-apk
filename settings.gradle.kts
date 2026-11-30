@@ -106,7 +106,8 @@ if (streamifyDir.exists()) {
         ":streamify-ffmpeg-compat-shim",
         ":streamify-amazon-catalog",
         ":streamify-home-brain",
-        ":streamify-navigation"
+        ":streamify-navigation",
+        ":streamify-notifications"
     )
     project(":streamify-media-hal").projectDir = File(streamifyDir, "media-hal")
     project(":streamify-lyrics-slyr").projectDir = File(streamifyDir, "lyrics-slyr")
@@ -116,6 +117,7 @@ if (streamifyDir.exists()) {
     project(":streamify-amazon-catalog").projectDir = File(streamifyDir, "amazon-catalog")
     project(":streamify-home-brain").projectDir = File(streamifyDir, "home-brain")
     project(":streamify-navigation").projectDir = File(streamifyDir, "navigation")
+    project(":streamify-notifications").projectDir = File(streamifyDir, "notifications")
 }
 
 // Legacy modules preservation (archived for git history and reference; not built in CMP)

@@ -46,6 +46,7 @@ import org.koin.dsl.module
 
 val viewModelModule =
     module {
+        includes(com.streamify.notifications.notificationModule)
         single<com.streamify.sync.SyncOutboxRepository> {
             com.streamify.sync.createPlatformSyncOutboxRepository()
         }

@@ -13,6 +13,7 @@ immutable. Keep rejected RFCs — the "why not" is the valuable part.
 | [RFC-004](RFC-004-adaptive-auto-dsp.md) | Adaptive auto-DSP reference chain | Draft | — | Core engineering / audio |
 | [RFC-005](RFC-005-signed-release-policy-and-gates.md) | Signed release policy & capability-gated updates | Accepted | [#372](https://github.com/meraxes89/streamify-apk/issues/372) | Core engineering |
 | [RFC-006](RFC-006-kmp-navigation-module.md) | `:streamify-navigation` KMP module boundary | Accepted | [ADR-012](../adr/ADR-012-streamify-navigation-module.md) | Core engineering |
+| [RFC-007](RFC-007-sovereign-notifications.md) | Sovereign zero-Firebase notification architecture | Proposed | [ADR-015](../adr/ADR-015-sovereign-notification-architecture.md) | Core engineering |
 
 ## Rules
 
@@ -29,4 +30,4 @@ Former paths `docs/BACKEND_ARCHITECTURE_RFC.md` and
 `docs/architecture/GPU_DIRECT_DRIVER_OFFLOAD_RFC.md` are retired; both RFCs now
 live only in this directory.
 
-<!-- doc-verified-against: 358012400edeb418f4cdcda0da281139abc10650 -->
+<!-- doc-verified-against: 55a142a0f36167ac288884d5a6131ab658ec0e52 -->

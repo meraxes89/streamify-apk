@@ -21,6 +21,7 @@ decision requires a new ADR that links back.
 | [ADR-011](ADR-011-sync-v5-six-plane-architecture.md) | Sync v5 six-plane architecture (S11 / S22 / S23) | Proposed (supersedes ADR-008) |
 | [ADR-012](ADR-012-streamify-navigation-module.md) | Reusable `:streamify-navigation` KMP module (RFC-006) | Accepted (supersedes ADR-010) |
 | [ADR-014](ADR-014-home-brain-and-taste-core.md) | On-device HomeBrain personalization and TasteCore engine | Accepted |
+| [ADR-015](ADR-015-sovereign-notification-architecture.md) | Sovereign zero-Firebase notification architecture (RFC-007) | Proposed |
 
 ## Format
 
