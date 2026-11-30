@@ -1,0 +1,118 @@
+name: Sovereign Notifications GitOps (RFC-007)
+
+on:
+  pull_request:
+    paths:
+      - 'docs/announcement/notification.json'
+      - 'scripts/sign_notification.js'
+      - 'scripts/verify_notification_manifest.js'
+      - '.github/workflows/notifications-gitops.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'docs/announcement/notification.json'
+      - 'scripts/sign_notification.js'
+      - 'scripts/verify_notification_manifest.js'
+      - '.github/workflows/notifications-gitops.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify-notification-manifest:
+    name: Verify TUF-Lite Signature & Monotonicity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Verify docs/announcement/notification.json (if present)
+        env:
+          STREAMIFY_NOTIFICATION_PUBKEY: ${{ vars.STREAMIFY_NOTIFICATION_PUBKEY }}
+          STREAMIFY_NOTIFICATION_PUBKEYS_JSON: ${{ vars.STREAMIFY_NOTIFICATION_PUBKEYS_JSON }}
+        run: |
+          if [ ! -f docs/announcement/notification.json ]; then
+            echo "docs/announcement/notification.json not published yet; skipping manifest verification."
+            exit 0
+          fi
+
+          BASE_REF="${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}"
+          PREV_ARG=""
+          if git cat-file -e "${BASE_REF}:docs/announcement/notification.json" 2>/dev/null; then
+            git show "${BASE_REF}:docs/announcement/notification.json" > /tmp/prev_notification.json
+            PREV_ARG="--prev /tmp/prev_notification.json"
+          fi
+
+          node scripts/verify_notification_manifest.js --file docs/announcement/notification.json ${PREV_ARG}
+
+      - name: Self-test signing & verification CLI
+        run: |
+          node -e '
+            const { execSync } = require("child_process");
+            const fs = require("fs");
+            const out = execSync("node scripts/sign_notification.js --keygen", { encoding: "utf8" });
+            const priv = out.match(/STREAMIFY_NOTIFICATION_KEY=([0-9a-f]+)/)[1];
+            const pub = out.match(/STREAMIFY_NOTIFICATION_PUBKEY=([0-9a-f]+)/)[1];
+            const now = Date.now();
+            fs.writeFileSync("/tmp/p1.json", JSON.stringify({ seq: 1, issuedAtEpochMs: now - 1000, manifestExpiresAtEpochMs: now + 86400000, notificationsEnabled: true, pollIntervalHours: 12, notifications: [] }));
+            execSync(`STREAMIFY_NOTIFICATION_KEY=${priv} node scripts/sign_notification.js --sign /tmp/p1.json --out /tmp/e1.json`);
+            execSync(`STREAMIFY_NOTIFICATION_PUBKEY=${pub} node scripts/verify_notification_manifest.js --file /tmp/e1.json`, { stdio: "inherit" });
+          '
+
+  deploy-edge-cdn:
+    name: Stage & Deploy Edge CDN Artifact
+    needs: verify-notification-manifest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Stage static Edge CDN bundle
+        if: hashFiles('docs/announcement/notification.json') != ''
+        run: |
+          mkdir -p dist/notifications
+          cp docs/announcement/notification.json dist/notifications/v1.json
+          cat <<'EOF' > dist/_headers
+          /notifications/v1.json
+            Content-Type: application/json; charset=utf-8
+            Cache-Control: public, max-age=60, stale-while-revalidate=300
+            X-Content-Type-Options: nosniff
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('docs/announcement/notification.json') != ''
+        with:
+          name: notifications-edge-bundle
+          path: dist/
+          retention-days: 14
+
+      - name: Check Cloudflare Pages secrets
+        id: cf
+        if: hashFiles('docs/announcement/notification.json') != ''
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Cloudflare secrets not configured; skipping Pages deploy."
+          fi
+
+      - name: Deploy to Cloudflare Pages
+        if: steps.cf.outputs.enabled == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=${{ vars.CF_NOTIFICATIONS_PAGES_PROJECT || 'streamify-notifications' }}
