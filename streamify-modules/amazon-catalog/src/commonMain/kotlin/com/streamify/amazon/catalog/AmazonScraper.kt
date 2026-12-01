@@ -9,8 +9,6 @@ import io.ktor.http.isSuccess
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 sealed class AmazonScrapedEntity {
     data class Track(val value: AmazonTrack) : AmazonScrapedEntity()
@@ -71,43 +69,43 @@ class AmazonScraper(
     }
 
     private fun mapJsonLd(data: JsonObject, sourceUrl: String): AmazonScrapedEntity? {
-        val type = data["@type"]?.jsonPrimitive?.contentOrNull
+        val type = data["@type"].asTextOrNull()
         return when (type) {
             "MusicRecording" -> {
                 val track = AmazonMappers.mapAmazonTrack(
                     RawAmazonItem(
                         id = extractAsin(sourceUrl),
-                        title = data["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        title = data["name"].asTextOrNull().orEmpty(),
                         artistName = artistNameFrom(data["byArtist"]),
-                        albumName = (data["inAlbum"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull,
-                        durationRaw = data["duration"]?.jsonPrimitive?.contentOrNull,
-                        artOriginal = data["image"]?.jsonPrimitive?.contentOrNull
+                        albumName = (data["inAlbum"] as? JsonObject)?.get("name").asTextOrNull(),
+                        durationRaw = data["duration"].asTextOrNull(),
+                        artOriginal = data["image"].asTextOrNull()
                     )
                 )
                 track?.let { AmazonScrapedEntity.Track(it) }
             }
             "MusicAlbum" -> {
                 val albumArtist = artistNameFrom(data["byArtist"])
-                val albumImg = data["image"]?.jsonPrimitive?.contentOrNull
+                val albumImg = data["image"].asTextOrNull()
                 val list = ((data["track"] as? JsonObject)?.get("itemListElement") as? JsonArray)
                     ?: (data["tracks"] as? JsonArray)
                 val tracks = list.orEmpty().mapNotNull { el ->
                     val entry = el as? JsonObject ?: return@mapNotNull null
                     val item = (entry["item"] as? JsonObject) ?: entry
                     RawAmazonItem(
-                        title = item["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        title = item["name"].asTextOrNull().orEmpty(),
                         artistName = artistNameFrom(item["byArtist"]) ?: albumArtist,
-                        durationRaw = item["duration"]?.jsonPrimitive?.contentOrNull,
+                        durationRaw = item["duration"].asTextOrNull(),
                         artOriginal = albumImg
                     )
                 }
                 val album = AmazonMappers.mapAmazonAlbum(
                     RawAmazonItem(
                         asin = extractAsin(sourceUrl),
-                        title = data["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        title = data["name"].asTextOrNull().orEmpty(),
                         artistName = albumArtist,
                         artOriginal = albumImg,
-                        releaseDate = data["datePublished"]?.jsonPrimitive?.contentOrNull,
+                        releaseDate = data["datePublished"].asTextOrNull(),
                         tracks = tracks
                     )
                 )
@@ -119,17 +117,17 @@ class AmazonScraper(
                     val entry = el as? JsonObject ?: return@mapNotNull null
                     val item = (entry["item"] as? JsonObject) ?: entry
                     RawAmazonItem(
-                        title = item["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        title = item["name"].asTextOrNull().orEmpty(),
                         artistName = artistNameFrom(item["byArtist"]),
-                        durationRaw = item["duration"]?.jsonPrimitive?.contentOrNull
+                        durationRaw = item["duration"].asTextOrNull()
                     )
                 }
                 val playlist = AmazonMappers.mapAmazonPlaylist(
                     RawAmazonItem(
                         asin = extractAsin(sourceUrl),
-                        title = data["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        description = data["description"]?.jsonPrimitive?.contentOrNull,
-                        artOriginal = data["image"]?.jsonPrimitive?.contentOrNull,
+                        title = data["name"].asTextOrNull().orEmpty(),
+                        description = data["description"].asTextOrNull(),
+                        artOriginal = data["image"].asTextOrNull(),
                         tracks = tracks
                     )
                 )
@@ -139,11 +137,7 @@ class AmazonScraper(
         }
     }
 
-    private fun artistNameFrom(el: kotlinx.serialization.json.JsonElement?): String? = when (el) {
-        is JsonObject -> el["name"]?.jsonPrimitive?.contentOrNull
-        is kotlinx.serialization.json.JsonPrimitive -> el.contentOrNull
-        else -> null
-    }
+    private fun artistNameFrom(el: kotlinx.serialization.json.JsonElement?): String? = el.asTextOrNull()
 
     private fun extractHydrationState(html: String): JsonObject? {
         val match = NEXT_DATA_REGEX.find(html) ?: INITIAL_STATE_REGEX.find(html) ?: return null

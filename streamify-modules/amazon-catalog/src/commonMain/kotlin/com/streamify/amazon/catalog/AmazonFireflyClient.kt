@@ -14,12 +14,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -93,19 +89,19 @@ class AmazonFireflyClient(
             ?.firstOrNull()?.let { it as? JsonObject }
             ?.get("node") as? JsonObject
 
-        val artistName = primaryArtist?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
-        val artistId = primaryArtist?.get("id")?.jsonPrimitive?.contentOrNull.orEmpty()
+        val artistName = primaryArtist?.get("name").asTextOrNull().orEmpty()
+        val artistId = primaryArtist?.get("id").asTextOrNull().orEmpty()
         val artUrl = pickBestImage(alb["images"] as? JsonArray)
-        val albumTitle = alb["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val albumId = alb["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val albumTitle = alb["title"].asTextOrNull().orEmpty()
+        val albumId = alb["id"].asTextOrNull().orEmpty()
 
         val rawTracks = (alb["tracks"] as? JsonArray).orEmpty().mapNotNull { el ->
             val t = el as? JsonObject ?: return@mapNotNull null
             RawAmazonItem(
-                asin = t["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                title = t["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                durationNumber = t["duration"]?.jsonPrimitive?.doubleOrNull,
-                durationRaw = t["duration"]?.jsonPrimitive?.contentOrNull,
+                asin = t["id"].asTextOrNull().orEmpty(),
+                title = t["title"].asTextOrNull().orEmpty(),
+                durationNumber = t["duration"].asDoubleOrNull(),
+                durationRaw = t["duration"].asTextOrNull(),
                 artistName = artistName,
                 artistAsin = artistId,
                 albumName = albumTitle,
@@ -121,8 +117,8 @@ class AmazonFireflyClient(
                 artistName = artistName,
                 artistAsin = artistId,
                 artOriginal = artUrl,
-                releaseDate = alb["releaseDate"]?.jsonPrimitive?.contentOrNull,
-                trackCount = alb["trackCount"]?.jsonPrimitive?.intOrNull,
+                releaseDate = alb["releaseDate"].asTextOrNull(),
+                trackCount = alb["trackCount"].asIntOrNull(),
                 tracks = rawTracks
             )
         )
@@ -144,23 +140,23 @@ class AmazonFireflyClient(
         val rawTracks = edges.orEmpty().mapNotNull { edgeEl ->
             val node = (edgeEl as? JsonObject)?.get("node") as? JsonObject ?: return@mapNotNull null
             RawAmazonItem(
-                asin = node["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                title = node["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                durationNumber = node["duration"]?.jsonPrimitive?.doubleOrNull,
-                durationRaw = node["duration"]?.jsonPrimitive?.contentOrNull,
+                asin = node["id"].asTextOrNull().orEmpty(),
+                title = node["title"].asTextOrNull().orEmpty(),
+                durationNumber = node["duration"].asDoubleOrNull(),
+                durationRaw = node["duration"].asTextOrNull(),
                 artOriginal = artUrl
             )
         }
 
-        val curatorName = (pl["curator"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull
+        val curatorName = (pl["curator"] as? JsonObject)?.get("name").asTextOrNull()
         return AmazonMappers.mapAmazonPlaylist(
             RawAmazonItem(
-                asin = pl["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                title = pl["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                asin = pl["id"].asTextOrNull().orEmpty(),
+                title = pl["title"].asTextOrNull().orEmpty(),
                 author = curatorName ?: "Amazon Music",
-                description = pl["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                description = pl["description"].asTextOrNull().orEmpty(),
                 artOriginal = artUrl,
-                trackCount = pl["trackCount"]?.jsonPrimitive?.intOrNull,
+                trackCount = pl["trackCount"].asIntOrNull(),
                 tracks = rawTracks
             )
         )
@@ -175,8 +171,8 @@ class AmazonFireflyClient(
 
         return AmazonMappers.mapAmazonArtist(
             RawAmazonItem(
-                asin = art["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                name = art["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                asin = art["id"].asTextOrNull().orEmpty(),
+                name = art["name"].asTextOrNull().orEmpty(),
                 artOriginal = pickBestImage(art["images"] as? JsonArray)
             )
         )
@@ -210,15 +206,15 @@ class AmazonFireflyClient(
             return images.mapNotNull { it as? JsonObject }
                 .sortedWith(
                     compareByDescending<JsonObject> { obj ->
-                        val w = obj["width"]?.jsonPrimitive?.intOrNull ?: 0
-                        val h = obj["height"]?.jsonPrimitive?.intOrNull ?: 0
+                        val w = obj["width"].asIntOrNull() ?: 0
+                        val h = obj["height"].asIntOrNull() ?: 0
                         if (w > 0 && w == h) 1 else 0
                     }.thenByDescending { obj ->
-                        obj["width"]?.jsonPrimitive?.intOrNull ?: 0
+                        obj["width"].asIntOrNull() ?: 0
                     }
                 )
                 .firstOrNull()
-                ?.get("url")?.jsonPrimitive?.contentOrNull
+                ?.get("url").asTextOrNull()
                 .orEmpty()
         }
 

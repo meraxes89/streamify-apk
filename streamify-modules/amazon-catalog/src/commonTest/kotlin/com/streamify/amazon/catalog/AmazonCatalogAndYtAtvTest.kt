@@ -7,8 +7,11 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -167,5 +170,93 @@ class AmazonCatalogAndYtAtvTest {
         assertNull(client.scraper.parseHtml("<html></html>", "https://music.amazon.com/tracks/B012345678")?.let {
             (it as? AmazonScrapedEntity.Album)?.value
         })
+    }
+
+    @Test
+    fun formatSearchResultsHandlesObjectShapedArtOriginalReleaseDateAndLabel() {
+        val client = AmazonCatalogClient(HttpClient(MockEngine { respond("{}", HttpStatusCode.OK) }))
+        val payload = Json.parseToJsonElement(
+            """
+            {
+              "results": [
+                {
+                  "label": { "text": "Tracks" },
+                  "hits": [
+                    {
+                      "document": {
+                        "asin": "B0OBJ001",
+                        "title": "Object Art Track",
+                        "artistName": { "name": "Artist Obj" },
+                        "artOriginal": { "URL": "https://m.media-amazon.com/images/I/obj._SX500_.jpg" },
+                        "originalReleaseDate": { "text": "2024-05-01" },
+                        "duration": 180
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+            """.trimIndent()
+        ).jsonObject
+
+        val result = client.formatSearchResults(payload, "Object Art Track")
+        assertEquals(1, result.tracks.size)
+        val track = result.tracks.first()
+        assertEquals("amzn:track:B0OBJ001", track.id)
+        assertEquals("Object Art Track", track.title)
+        assertEquals("Artist Obj", track.artists.firstOrNull()?.name)
+        assertEquals("2024-05-01", track.releaseDate)
+        assertTrue(track.thumbnails.isNotEmpty())
+    }
+
+    @Test
+    fun searchThrowsHttpStatusExceptionOnForbiddenAndServerErrors() = runTest {
+        val engine = MockEngine { req ->
+            val url = req.url.toString()
+            when {
+                url.contains("/config.json") -> respond(
+                    content = """{"sessionId":"s1","deviceId":"d1","deviceType":"t1","musicTerritory":"US","csrf":{"token":"c1"}}""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json")
+                )
+                url.contains("/api/textsearch/search/v1_1/") -> respond(
+                    content = """{"message":"Forbidden"}""",
+                    status = HttpStatusCode.Forbidden,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json")
+                )
+                else -> respond("{}", HttpStatusCode.NotFound)
+            }
+        }
+
+        val client = AmazonCatalogClient(HttpClient(engine))
+        val ex = assertFailsWith<HttpStatusException> {
+            client.search("Blinding Lights")
+        }
+        assertEquals(403, ex.statusCode)
+    }
+
+    @Test
+    fun getAlbumStripsAmznAlbumPrefixInScraperFallback() = runTest {
+        val requestedUrls = mutableListOf<String>()
+        val engine = MockEngine { req ->
+            val url = req.url.toString()
+            requestedUrls += url
+            when {
+                url.contains("gql.music.amazon.com") -> respond("{}", HttpStatusCode.InternalServerError)
+                url.endsWith("/albums/B01MALBUM") -> respond(
+                    content = """<script type="application/ld+json">{"@type":"MusicAlbum","name":"Starboy","datePublished":"2016-11-25"}</script>""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "text/html")
+                )
+                else -> respond("{}", HttpStatusCode.NotFound)
+            }
+        }
+
+        val client = AmazonCatalogClient(HttpClient(engine))
+        val album = client.getAlbum("amzn:album:B01MALBUM")
+        assertNotNull(album)
+        assertEquals("Starboy", album.title)
+        assertTrue(requestedUrls.any { it.endsWith("/albums/B01MALBUM") })
+        assertTrue(requestedUrls.none { it.contains("amzn:album:") })
     }
 }
