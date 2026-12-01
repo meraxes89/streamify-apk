@@ -18,6 +18,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestinatio
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.MixForYouDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
+import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistAllSongsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.BrowseDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.LocalPlaylistDestination
@@ -58,6 +59,7 @@ class AppScreenPoliciesTest {
         AppScreenPolicies.routeKey<LibraryDynamicPlaylistDestination>(),
         AppScreenPolicies.routeKey<AlbumDestination>(),
         AppScreenPolicies.routeKey<ArtistDestination>(),
+        AppScreenPolicies.routeKey<ArtistAllSongsDestination>(),
         AppScreenPolicies.routeKey<LocalPlaylistDestination>(),
         AppScreenPolicies.routeKey<MoreAlbumsDestination>(),
         AppScreenPolicies.routeKey<BrowseDestination>(),
@@ -77,9 +79,9 @@ class AppScreenPoliciesTest {
         )
 
     @Test
-    fun all29DestinationsHaveExplicitPolicies() {
-        assertEquals(29, allRouteKeys.size)
-        assertEquals(29, AppScreenPolicies.routes.size)
+    fun all30DestinationsHaveExplicitPolicies() {
+        assertEquals(30, allRouteKeys.size)
+        assertEquals(30, AppScreenPolicies.routes.size)
         for (key in allRouteKeys) {
             assertTrue(AppScreenPolicies.routes.containsKey(key), "Missing policy for $key")
         }

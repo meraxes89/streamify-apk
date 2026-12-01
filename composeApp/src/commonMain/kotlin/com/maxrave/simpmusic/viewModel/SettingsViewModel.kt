@@ -108,6 +108,10 @@ class SettingsViewModel(
     val loggedIn: StateFlow<String?> = _loggedIn
     private var _normalizeVolume: MutableStateFlow<String?> = MutableStateFlow(null)
     val normalizeVolume: StateFlow<String?> = _normalizeVolume
+    private var _volumeBoostEnabled: MutableStateFlow<String?> = MutableStateFlow(null)
+    val volumeBoostEnabled: StateFlow<String?> = _volumeBoostEnabled
+    private var _volumeBoostPercent: MutableStateFlow<Int?> = MutableStateFlow(null)
+    val volumeBoostPercent: StateFlow<Int?> = _volumeBoostPercent
     private var _skipSilent: MutableStateFlow<String?> = MutableStateFlow(null)
     val skipSilent: StateFlow<String?> = _skipSilent
     private var _savedPlaybackState: MutableStateFlow<String?> = MutableStateFlow(null)
@@ -1493,6 +1497,16 @@ class SettingsViewModel(
                 _normalizeVolume.emit(normalizeVolume)
             }
         }
+        viewModelScope.launch {
+            dataStoreManager.volumeBoostEnabled.collect { enabled ->
+                _volumeBoostEnabled.emit(enabled)
+            }
+        }
+        viewModelScope.launch {
+            dataStoreManager.volumeBoostPercent.collect { percent ->
+                _volumeBoostPercent.emit(percent)
+            }
+        }
     }
 
     fun setNormalizeVolume(normalizeVolume: Boolean) {
@@ -1500,6 +1514,18 @@ class SettingsViewModel(
             dataStoreManager.setNormalizeVolume(normalizeVolume)
             com.streamify.sync.StreamifySyncEngine.recordSettingChange("normalize_volume", normalizeVolume.toString())
             getNormalizeVolume()
+        }
+    }
+
+    fun setVolumeBoostEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setVolumeBoostEnabled(enabled)
+        }
+    }
+
+    fun setVolumeBoostPercent(percent: Int) {
+        viewModelScope.launch {
+            dataStoreManager.setVolumeBoostPercent(percent)
         }
     }
 

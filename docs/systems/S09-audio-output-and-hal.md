@@ -34,10 +34,11 @@ tests: []
 
 ## Known limits / debt
 
+- Opt-in software volume boost (`100%–300%`, OFF by default, `#443`) uses `VolumeBoostAudioProcessor` (`tanh` soft-limiter) on Android Media3 and `lavfi=[volume=...,alimiter=limit=0.98]` on Desktop mpv.
 - Bluetooth latency model is only partially wired; capability detection conflates AOSP Spatializer with Dolby Atmos.
 
 ## Refinement backlog
 
 - Rewrite module docstrings to match reality and wire the latency model or delete it.
 
-<!-- doc-verified-against: dd58e0b3b60e16bed71200d58c9b204431562349 -->
+<!-- doc-verified-against: cb026119899de4bdc2bbdbce94c846080d936f7c -->

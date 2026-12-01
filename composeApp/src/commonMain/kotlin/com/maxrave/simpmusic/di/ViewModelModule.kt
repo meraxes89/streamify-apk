@@ -5,6 +5,7 @@ import com.maxrave.simpmusic.utils.VersionManager
 import com.maxrave.simpmusic.viewModel.AnalyticsViewModel
 import com.maxrave.simpmusic.viewModel.ListenTogetherSettingsViewModel
 import com.maxrave.simpmusic.viewModel.ListenTogetherViewModel
+import com.maxrave.simpmusic.viewModel.ArtistAllSongsViewModel
 import com.maxrave.simpmusic.viewModel.ArtistViewModel
 import com.maxrave.simpmusic.viewModel.BrowseViewModel
 import com.maxrave.simpmusic.viewModel.BrowserLoginViewModel
@@ -196,6 +197,12 @@ val viewModelModule =
         viewModel {
             ArtistViewModel(
                 get(),
+                get(),
+                get(),
+            )
+        }
+        viewModel {
+            ArtistAllSongsViewModel(
                 get(),
                 get(),
             )

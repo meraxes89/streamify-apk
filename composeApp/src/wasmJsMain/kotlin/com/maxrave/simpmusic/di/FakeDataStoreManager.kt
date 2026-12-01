@@ -158,6 +158,12 @@ class FakeDataStoreManager : DataStoreManager {
 
     override val normalizeVolume: Flow<String> get() = getOrInitBool("normalizeVolume", true)
     override suspend fun setNormalizeVolume(normalize: Boolean) { setStoredBool("normalizeVolume", normalize) }
+    override val volumeBoostEnabled: Flow<String> get() = getOrInitBool("volumeBoostEnabled", false)
+    override suspend fun setVolumeBoostEnabled(enabled: Boolean) { setStoredBool("volumeBoostEnabled", enabled) }
+    override val volumeBoostPercent: Flow<Int> get() = getOrInitInt("volumeBoostPercent", DataStoreManager.DEFAULT_VOLUME_BOOST_PERCENT)
+    override suspend fun setVolumeBoostPercent(percent: Int) {
+        setStoredInt("volumeBoostPercent", percent.coerceIn(DataStoreManager.DEFAULT_VOLUME_BOOST_PERCENT, DataStoreManager.MAX_VOLUME_BOOST_PERCENT))
+    }
 
     override val skipSilent: Flow<String> get() = getOrInitBool("skipSilent", false)
     override suspend fun setSkipSilent(skip: Boolean) { setStoredBool("skipSilent", skip) }

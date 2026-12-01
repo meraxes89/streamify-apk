@@ -396,6 +396,9 @@ import simpmusic.composeapp.generated.resources.monthly
 import simpmusic.composeapp.generated.resources.never
 import simpmusic.composeapp.generated.resources.no_account
 import simpmusic.composeapp.generated.resources.normalize_volume
+import simpmusic.composeapp.generated.resources.volume_boost
+import simpmusic.composeapp.generated.resources.volume_boost_level
+import simpmusic.composeapp.generated.resources.volume_boost_subtitle
 import simpmusic.composeapp.generated.resources.not_available_while_casting
 import simpmusic.composeapp.generated.resources.now_playing_style
 import simpmusic.composeapp.generated.resources.now_playing_style_apple_music
@@ -668,6 +671,8 @@ fun SettingScreen(
     val videoQuality by viewModel.videoQuality.collectAsStateWithLifecycle()
     val sendData by remember { viewModel.sendBackToGoogle.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = false)
     val normalizeVolume by remember { viewModel.normalizeVolume.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = true)
+    val volumeBoostEnabled by remember { viewModel.volumeBoostEnabled.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = false)
+    val volumeBoostPercent by viewModel.volumeBoostPercent.collectAsStateWithLifecycle()
     val skipSilent by remember { viewModel.skipSilent.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = false)
     val savePlaybackState by remember { viewModel.savedPlaybackState.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = false)
     val killServiceOnExit by remember { viewModel.killServiceOnExit.map { it == TRUE } }.collectAsStateWithLifecycle(initialValue = true)
@@ -1745,6 +1750,39 @@ fun SettingScreen(
                         subtitle = stringResource(Res.string.balance_media_loudness),
                         switch = (normalizeVolume to { viewModel.setNormalizeVolume(it) }),
                     )
+                    SettingItem(
+                        title = stringResource(Res.string.volume_boost),
+                        subtitle = stringResource(Res.string.volume_boost_subtitle),
+                        switch = (volumeBoostEnabled to { viewModel.setVolumeBoostEnabled(it) }),
+                    )
+                    if (volumeBoostEnabled) {
+                        val currentBoost = volumeBoostPercent ?: DataStoreManager.DEFAULT_VOLUME_BOOST_PERCENT
+                        val boostOptions = listOf(100, 125, 150, 200, 250, 300)
+                        SettingItem(
+                            title = stringResource(Res.string.volume_boost_level),
+                            subtitle = "$currentBoost%",
+                            onClick = {
+                                viewModel.setAlertData(
+                                    SettingAlertState(
+                                        title = runBlocking { getString(Res.string.volume_boost_level) },
+                                        selectOne =
+                                            SettingAlertState.SelectData(
+                                                listSelect = boostOptions.map { (it == currentBoost) to "$it%" },
+                                            ),
+                                        confirm =
+                                            runBlocking { getString(Res.string.save) } to { state ->
+                                                val selected = state.selectOne?.getSelected()
+                                                val parsed = selected?.removeSuffix("%")?.toIntOrNull()
+                                                if (parsed != null) {
+                                                    viewModel.setVolumeBoostPercent(parsed)
+                                                }
+                                            },
+                                        dismiss = runBlocking { getString(Res.string.cancel) },
+                                    ),
+                                )
+                            },
+                        )
+                    }
                     SettingItem(
                         title = stringResource(Res.string.skip_silent),
                         subtitle = stringResource(Res.string.skip_no_music_part),

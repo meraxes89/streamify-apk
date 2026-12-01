@@ -82,7 +82,7 @@ index 0000000..09e84b4
 @@ -0,0 +1 @@
 +package com.maxrave.common
 diff --git a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
-index 6a30090..bde01f1 100644
+index 6a30090..ee02237 100644
 --- a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
 +++ b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
 @@ -110,6 +110,7 @@ import kotlinx.coroutines.runBlocking
@@ -93,7 +93,43 @@ index 6a30090..bde01f1 100644
  import kotlinx.serialization.json.Json
  import org.koin.mp.KoinPlatform.getKoin
  import java.util.concurrent.atomic.AtomicBoolean
-@@ -1093,7 +1094,13 @@ internal class MediaServiceHandlerImpl(
+@@ -436,8 +437,24 @@ internal class MediaServiceHandlerImpl(
+                 }
+             }.distinctUntilChanged().collect { player.setEightD(it) }
+         }
++        backgroundScope.launch {
++            combine(
++                dataStoreManager.volumeBoostEnabled,
++                dataStoreManager.volumeBoostPercent,
++            ) { enabled, percent ->
++                if (enabled == TRUE) {
++                    (percent.coerceIn(
++                        DataStoreManager.DEFAULT_VOLUME_BOOST_PERCENT,
++                        DataStoreManager.MAX_VOLUME_BOOST_PERCENT,
++                    ) / 100f)
++                } else {
++                    1.0f
++                }
++            }.distinctUntilChanged().collect { player.setVolumeBoost(it) }
++        }
+         normalizeVolume =
+             runBlocking { dataStoreManager.normalizeVolume.first() == TRUE }
++        player.volume = runBlocking { dataStoreManager.playerVolume.first().coerceIn(0f, 1f) }
+         _nowPlaying.value = player.currentMediaItem
+         if (runBlocking { dataStoreManager.saveStateOfPlayback.first() } == TRUE) {
+             Logger.d(TAG, "SaveStateOfPlayback TRUE")
+@@ -1051,7 +1068,9 @@ internal class MediaServiceHandlerImpl(
+ 
+     override suspend fun onPlayerEvent(playerEvent: PlayerEvent) {
+         when (playerEvent) {
+-            is PlayerEvent.UpdateVolume -> {}
++            is PlayerEvent.UpdateVolume -> {
++                player.volume = playerEvent.newVolume.coerceIn(0f, 1f)
++            }
+ 
+             PlayerEvent.Backward -> {
+                 player.seekBack()
+@@ -1093,7 +1112,13 @@ internal class MediaServiceHandlerImpl(
              }
  
              is PlayerEvent.UpdateProgress -> {
@@ -108,7 +144,7 @@ index 6a30090..bde01f1 100644
              }
  
              PlayerEvent.Shuffle -> {
-@@ -1647,7 +1654,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1647,7 +1672,7 @@ internal class MediaServiceHandlerImpl(
                                              ),
                                      )
                                  }
@@ -117,7 +153,7 @@ index 6a30090..bde01f1 100644
                                      Logger.w(TAG, "loadMore: Endless Queue")
                                      val lastTrack =
                                          queueData.value.data.listTracks
-@@ -1677,28 +1684,28 @@ internal class MediaServiceHandlerImpl(
+@@ -1677,28 +1702,28 @@ internal class MediaServiceHandlerImpl(
                          }
                  }
              }
@@ -167,7 +203,7 @@ index 6a30090..bde01f1 100644
          }
      }
  
-@@ -2496,8 +2503,8 @@ internal class MediaServiceHandlerImpl(
+@@ -2496,8 +2521,8 @@ internal class MediaServiceHandlerImpl(
      }
  
      override fun mayBeSavePlaybackState() {
@@ -178,7 +214,7 @@ index 6a30090..bde01f1 100644
                  dataStoreManager.recoverShuffleAndRepeatKey(
                      player.shuffleModeEnabled,
                      player.repeatMode,
-@@ -2652,9 +2659,13 @@ internal class MediaServiceHandlerImpl(
+@@ -2652,9 +2677,13 @@ internal class MediaServiceHandlerImpl(
          }
  
      override fun shouldReleaseOnTaskRemoved() =
@@ -218,7 +254,7 @@ index db029df..1e1929c 100644
              a.addAll(
                  fetched,
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
-index 9befde3..daec2a2 100644
+index 9befde3..6638db5 100644
 --- a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
 @@ -140,7 +140,7 @@ internal class DataStoreManagerImpl(
@@ -239,7 +275,42 @@ index 9befde3..daec2a2 100644
          }
  
      override suspend fun setDownloadQuality(quality: String) {
-@@ -965,7 +965,7 @@ internal class DataStoreManagerImpl(
+@@ -270,6 +270,34 @@ internal class DataStoreManagerImpl(
+         }
+     }
+ 
++    override val volumeBoostEnabled: Flow<String> =
++        settingsDataStore.data.map { preferences ->
++            preferences[VOLUME_BOOST_ENABLED] ?: FALSE
++        }
++
++    override suspend fun setVolumeBoostEnabled(enabled: Boolean) {
++        withContext(Dispatchers.IO) {
++            settingsDataStore.edit { settings ->
++                settings[VOLUME_BOOST_ENABLED] = if (enabled) TRUE else FALSE
++            }
++        }
++    }
++
++    override val volumeBoostPercent: Flow<Int> =
++        settingsDataStore.data.map { preferences ->
++            (preferences[VOLUME_BOOST_PERCENT] ?: DataStoreManager.DEFAULT_VOLUME_BOOST_PERCENT)
++                .coerceIn(DataStoreManager.DEFAULT_VOLUME_BOOST_PERCENT, DataStoreManager.MAX_VOLUME_BOOST_PERCENT)
++        }
++
++    override suspend fun setVolumeBoostPercent(percent: Int) {
++        withContext(Dispatchers.IO) {
++            settingsDataStore.edit { settings ->
++                settings[VOLUME_BOOST_PERCENT] =
++                    percent.coerceIn(DataStoreManager.DEFAULT_VOLUME_BOOST_PERCENT, DataStoreManager.MAX_VOLUME_BOOST_PERCENT)
++            }
++        }
++    }
++
+     override val skipSilent: Flow<String> =
+         settingsDataStore.data.map { preferences ->
+             preferences[SKIP_SILENT] ?: FALSE
+@@ -965,7 +993,7 @@ internal class DataStoreManagerImpl(
  
      override val themeMode =
          settingsDataStore.data.map { preferences ->
@@ -248,6 +319,15 @@ index 9befde3..daec2a2 100644
          }
  
      override suspend fun setThemeMode(mode: String) {
+@@ -1895,6 +1923,8 @@ internal class DataStoreManagerImpl(
+         val DOWNLOAD_QUALITY = stringPreferencesKey("download_quality")
+         val VIDEO_DOWNLOAD_QUALITY = stringPreferencesKey("video_download_quality")
+         val NORMALIZE_VOLUME = stringPreferencesKey("normalize_volume")
++        val VOLUME_BOOST_ENABLED = stringPreferencesKey("volume_boost_enabled")
++        val VOLUME_BOOST_PERCENT = intPreferencesKey("volume_boost_percent")
+         val SKIP_SILENT = stringPreferencesKey("skip_silent")
+         val SAVE_STATE_OF_PLAYBACK = stringPreferencesKey("save_state_of_playback")
+         val SAVE_RECENT_SONG = stringPreferencesKey("save_recent_song")
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/db/SyncDao.kt b/data/src/commonMain/kotlin/com/maxrave/data/db/SyncDao.kt
 index 2c3a3a2..47aa7ee 100644
 --- a/data/src/commonMain/kotlin/com/maxrave/data/db/SyncDao.kt
@@ -662,6 +742,23 @@ index c113385..233c296 100644
          prefs.update {
              it.copy(pendingSettings = null, pendingSettingsFrom = null, settingsHash = hash, settingsChangedAt = pending.changedAt)
          }
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/parser/ArtistParser.kt b/data/src/commonMain/kotlin/com/maxrave/data/parser/ArtistParser.kt
+index 960cf7b..a10bbfe 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/parser/ArtistParser.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/parser/ArtistParser.kt
+@@ -156,7 +156,11 @@ internal fun parseArtistData(data: ArtistPage): ArtistBrowse {
+         related = Related(browseId = "", results = listRelated),
+         shuffleId = data.artist.shuffleEndpoint?.toYouTubeWatchEndpoint(),
+         singles = Singles(browseId = "", params = "", results = listSingle),
+-        songs = Songs(browseId = songSection?.moreEndpoint?.browseId, results = listSong),
++        songs = Songs(
++            browseId = songSection?.moreEndpoint?.browseId,
++            results = listSong,
++            continuation = songSection?.continuation,
++        ),
+         subscribed = false,
+         subscribers = data.subscribers,
+         thumbnails = listOf(Thumbnail(617, data.artist.thumbnail.replace("w1483", "w617"), 617)),
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/AnalyticsRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/AnalyticsRepositoryImpl.kt
 index 18fac82..3e58472 100644
 --- a/data/src/commonMain/kotlin/com/maxrave/data/repository/AnalyticsRepositoryImpl.kt
@@ -684,6 +781,48 @@ index 18fac82..3e58472 100644
                  ),
              )
          }.flowOn(Dispatchers.IO)
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/ArtistRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/ArtistRepositoryImpl.kt
+index 31c7889..d965afd 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/ArtistRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/ArtistRepositoryImpl.kt
+@@ -2,11 +2,13 @@ package com.maxrave.data.repository
+ 
+ import com.maxrave.data.db.datasource.LocalDataSource
+ import com.maxrave.data.extension.getFullDataFromDB
++import com.maxrave.data.mapping.toTrack
+ import com.maxrave.data.parser.parseArtistData
+ import com.maxrave.domain.data.entities.ArtistEntity
+ import com.maxrave.domain.data.entities.ArtistMotionEntity
+ import com.maxrave.domain.data.model.browse.artist.ArtistBrowse
+ import com.maxrave.domain.repository.ArtistRepository
++import com.maxrave.domain.repository.ArtistSongsPage
+ import com.maxrave.domain.utils.Resource
+ import com.maxrave.kotlinytmusicscraper.YouTube
+ import com.maxrave.logger.Logger
+@@ -162,4 +164,22 @@ internal class ArtistRepositoryImpl(
+                     }
+             }
+         }.flowOn(Dispatchers.IO)
++
++    override suspend fun getArtistSongsContinuation(continuation: String): Resource<ArtistSongsPage> =
++        withContext(Dispatchers.IO) {
++            youTube.artistSongsContinuation(continuation).fold(
++                onSuccess = { (items, next) ->
++                    Resource.Success(
++                        ArtistSongsPage(
++                            tracks = items.map { it.toTrack() },
++                            continuation = next,
++                        ),
++                    )
++                },
++                onFailure = { e ->
++                    Logger.d("Artist", "Continuation error: ${e.message}")
++                    Resource.Error(e.message ?: "Failed to load more songs")
++                },
++            )
++        }
+ }
+\ No newline at end of file
 diff --git a/data/src/iosArm64Main/kotlin/com/maxrave/data/mediaservice/ExpectMediaHandler.iosArm64.kt b/data/src/iosArm64Main/kotlin/com/maxrave/data/mediaservice/ExpectMediaHandler.iosArm64.kt
 index bc3bcfb..4dedd05 100644
 --- a/data/src/iosArm64Main/kotlin/com/maxrave/data/mediaservice/ExpectMediaHandler.iosArm64.kt
@@ -1013,10 +1152,32 @@ index bc3bcfb..4dedd05 100644
 +    coroutineScope: CoroutineScope,
 +): MediaPlayerHandler = NoOpMediaPlayerHandler()
 diff --git a/data/src/jvmMain/kotlin/com/maxrave/data/mediaservice/JvmMediaPlayerHandlerImpl.kt b/data/src/jvmMain/kotlin/com/maxrave/data/mediaservice/JvmMediaPlayerHandlerImpl.kt
-index 4e3866d..50117f7 100644
+index 4e3866d..6f4ce12 100644
 --- a/data/src/jvmMain/kotlin/com/maxrave/data/mediaservice/JvmMediaPlayerHandlerImpl.kt
 +++ b/data/src/jvmMain/kotlin/com/maxrave/data/mediaservice/JvmMediaPlayerHandlerImpl.kt
-@@ -1774,7 +1774,7 @@ class JvmMediaPlayerHandlerImpl(
+@@ -500,6 +500,21 @@ class JvmMediaPlayerHandlerImpl(
+                 }
+             }.distinctUntilChanged().collect { player.setEightD(it) }
+         }
++        backgroundScope.launch {
++            combine(
++                dataStoreManager.volumeBoostEnabled,
++                dataStoreManager.volumeBoostPercent,
++            ) { enabled, percent ->
++                if (enabled == TRUE) {
++                    (percent.coerceIn(
++                        DataStoreManager.DEFAULT_VOLUME_BOOST_PERCENT,
++                        DataStoreManager.MAX_VOLUME_BOOST_PERCENT,
++                    ) / 100f)
++                } else {
++                    1.0f
++                }
++            }.distinctUntilChanged().collect { player.setVolumeBoost(it) }
++        }
+         normalizeVolume =
+             runBlocking { dataStoreManager.normalizeVolume.first() == TRUE }
+         _nowPlaying.value = player.currentMediaItem
+@@ -1774,7 +1789,7 @@ class JvmMediaPlayerHandlerImpl(
                                              ),
                                      )
                                  }
@@ -1025,7 +1186,7 @@ index 4e3866d..50117f7 100644
                                      Logger.w(TAG, "loadMore: Endless Queue")
                                      val lastTrack =
                                          queueData.value.data.listTracks
-@@ -1804,28 +1804,28 @@ class JvmMediaPlayerHandlerImpl(
+@@ -1804,28 +1819,28 @@ class JvmMediaPlayerHandlerImpl(
                          }
                  }
              }
@@ -1075,7 +1236,7 @@ index 4e3866d..50117f7 100644
          }
      }
  
-@@ -2716,6 +2716,7 @@ class JvmMediaPlayerHandlerImpl(
+@@ -2716,6 +2731,7 @@ class JvmMediaPlayerHandlerImpl(
  
              // Stop and release player
              player.removeListener(this)
@@ -1118,6 +1279,60 @@ index 9d59c49..1ca8f91 100644
 +    }
  }
 \ No newline at end of file
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/data/model/browse/artist/Songs.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/data/model/browse/artist/Songs.kt
+index 3f65573..be0e8a4 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/data/model/browse/artist/Songs.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/data/model/browse/artist/Songs.kt
+@@ -3,4 +3,5 @@ package com.maxrave.domain.data.model.browse.artist
+ data class Songs(
+     val browseId: String?,
+     val results: List<ResultSong>?,
++    val continuation: String? = null,
+ )
+\ No newline at end of file
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt
+index 571d943..3b9b0a9 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt
+@@ -87,6 +87,14 @@ interface DataStoreManager {
+ 
+     suspend fun setNormalizeVolume(normalize: Boolean)
+ 
++    val volumeBoostEnabled: Flow<String>
++
++    suspend fun setVolumeBoostEnabled(enabled: Boolean)
++
++    val volumeBoostPercent: Flow<Int>
++
++    suspend fun setVolumeBoostPercent(percent: Int)
++
+     val skipSilent: Flow<String>
+ 
+     suspend fun setSkipSilent(skip: Boolean)
+@@ -690,6 +698,9 @@ interface DataStoreManager {
+         const val EQUALIZER_TYPE_BUILT_IN = "BUILT_IN"
+         const val EQUALIZER_TYPE_SYSTEM = "SYSTEM"
+ 
++        const val DEFAULT_VOLUME_BOOST_PERCENT = 100
++        const val MAX_VOLUME_BOOST_PERCENT = 300
++
+         const val CROSSFADE_DURATION_AUTO = 0
+ 
+         const val PROXY_TYPE_HTTP = "http"
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/player/MediaPlayerInterface.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/player/MediaPlayerInterface.kt
+index 4684882..b40f38d 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/player/MediaPlayerInterface.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/player/MediaPlayerInterface.kt
+@@ -211,6 +211,9 @@ interface MediaPlayerInterface {
+     /** Independent of EQ/echo/reverb. Null bypasses 8D without changing its saved controls. */
+     fun setEightD(effect: EightDEffect?) = Unit
+ 
++    /** Opt-in software amplification multiplier (`1.0f` = unity/off, up to `3.0f`). */
++    fun setVolumeBoost(gainMultiplier: Float) = Unit
++
+     /** A rejected native filter disables only the 8D controls, never the rest of playback. */
+     val eightDAvailable: StateFlow<Boolean>
+         get() = NO_EIGHT_D
 diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/AnalyticsRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/AnalyticsRepository.kt
 index 416a581..6f44e1c 100644
 --- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/AnalyticsRepository.kt
@@ -1131,6 +1346,36 @@ index 416a581..6f44e1c 100644
      ): Flow<Long>
  
      suspend fun getPlaybackEventsByOffset(
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/ArtistRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/ArtistRepository.kt
+index 1818fb1..4091c23 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/ArtistRepository.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/ArtistRepository.kt
+@@ -2,11 +2,17 @@ package com.maxrave.domain.repository
+ 
+ import com.maxrave.domain.data.entities.ArtistEntity
+ import com.maxrave.domain.data.entities.ArtistMotionEntity
++import com.maxrave.domain.data.model.browse.album.Track
+ import com.maxrave.domain.data.model.browse.artist.ArtistBrowse
+ import com.maxrave.domain.utils.Resource
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.datetime.LocalDateTime
+ 
++data class ArtistSongsPage(
++    val tracks: List<Track>,
++    val continuation: String?,
++)
++
+ interface ArtistRepository {
+     fun getAllArtists(limit: Int): Flow<List<ArtistEntity>>
+ 
+@@ -63,4 +69,6 @@ interface ArtistRepository {
+     )
+ 
+     fun getArtistData(channelId: String): Flow<Resource<ArtistBrowse>>
++
++    suspend fun getArtistSongsContinuation(continuation: String): Resource<ArtistSongsPage>
+ }
+\ No newline at end of file
 diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/utils/Resource.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/utils/Resource.kt
 index 54db97f..cafc1c3 100644
 --- a/domain/src/commonMain/kotlin/com/maxrave/domain/utils/Resource.kt
@@ -1240,7 +1485,7 @@ index 0000000..3e0ac06
 +    }
 +}
 diff --git a/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/MpvPlayer.kt b/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/MpvPlayer.kt
-index 5566589..74f32ca 100644
+index 5566589..8d052df 100644
 --- a/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/MpvPlayer.kt
 +++ b/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/MpvPlayer.kt
 @@ -463,6 +463,11 @@ class MpvPlayer private constructor(
@@ -1255,8 +1500,46 @@ index 5566589..74f32ca 100644
                      return
                  } ?: continue
  
+@@ -881,6 +886,7 @@ class MpvPlayer private constructor(
+      */
+     @Volatile
+     private var eqEntry: String? = null
++    private var volumeBoostEntry: String? = null
+ 
+     /**
+      * The echo and reverb entries currently installed, in chain order.
+@@ -984,7 +990,7 @@ class MpvPlayer private constructor(
+      * speed change.
+      */
+     private fun applyAudioFilters(): Boolean {
+-        val others = listOfNotNull(eqEntry) + fxEntries + crossfadeEntries
++        val others = listOfNotNull(eqEntry, volumeBoostEntry) + fxEntries + crossfadeEntries
+         val eightD = eightDEntries()
+         if (writeAf((others + eightD).joinToString(","))) {
+             eightDInstalled = eightD.isNotEmpty()
+@@ -1017,6 +1023,20 @@ class MpvPlayer private constructor(
+      */
+     private fun writeAf(chain: String): Boolean = command("af", "set", chain)
+ 
++    fun setVolumeBoost(gainMultiplier: Float): Boolean {
++        if (isReleased) return true
++        val clamped = gainMultiplier.coerceIn(1.0f, 3.0f)
++        val next = if (clamped <= 1.001f) {
++            null
++        } else {
++            val gainStr = ((clamped * 100.0).toInt() / 100.0).toString()
++            "@volume_boost:lavfi=[volume=$gainStr,alimiter=limit=0.98]"
++        }
++        if (next == volumeBoostEntry) return true
++        volumeBoostEntry = next
++        return applyAudioFilters()
++    }
++
+     /**
+      * Install a ten-band equalizer, or remove it when every band and the preamp are at zero.
+      *
 diff --git a/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/MpvPlayerAdapter.kt b/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/MpvPlayerAdapter.kt
-index bbffab7..4780da5 100644
+index bbffab7..06a65b2 100644
 --- a/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/MpvPlayerAdapter.kt
 +++ b/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/MpvPlayerAdapter.kt
 @@ -16,6 +16,7 @@ import com.maxrave.domain.mediaservice.automix.TransitionPlanner
@@ -1276,7 +1559,20 @@ index bbffab7..4780da5 100644
  
      @Volatile
      private var currentPlayer: MpvPlayer? = null
-@@ -1787,13 +1788,15 @@ class MpvPlayerAdapter(
+@@ -1305,6 +1306,12 @@ class MpvPlayerAdapter(
+         }
+     }
+ 
++    override fun setVolumeBoost(gainMultiplier: Float) {
++        coroutineScope.launch {
++            forEachLiveHandle { it.setVolumeBoost(gainMultiplier) }
++        }
++    }
++
+     override fun setEightD(effect: EightDEffect?) {
+         val normalized = effect?.normalized()
+         coroutineScope.launch {
+@@ -1787,13 +1794,15 @@ class MpvPlayerAdapter(
                                  retryCount++
                                  Logger.w(TAG, "Retrying playback (attempt $retryCount/$maxRetryCount) for $currentVideoId")
                                  try {
@@ -1294,7 +1590,7 @@ index bbffab7..4780da5 100644
                                      return@launch
                                  } catch (e: Exception) {
                                      if (e is CancellationException) throw e
-@@ -3155,7 +3158,13 @@ class MpvPlayerAdapter(
+@@ -3155,7 +3164,13 @@ class MpvPlayerAdapter(
       */
      private fun notifyListeners(block: MediaPlayerListener.() -> Unit) {
          coroutineScope.launch {
@@ -1309,7 +1605,7 @@ index bbffab7..4780da5 100644
          }
      }
  
-@@ -3360,8 +3369,11 @@ class MpvPlayerAdapter(
+@@ -3360,8 +3375,11 @@ class MpvPlayerAdapter(
          streamRepository.getNewFormat(videoId).lastOrNull()?.let { format ->
              val audioUrl = format.audioUrl
              val videoUrl = format.videoUrl
@@ -1397,6 +1693,81 @@ index 0000000..aea0a2d
 +
 +        inputBuffer.position(inputBuffer.limit())
 +        outputBuffer.flip()
++    }
++}
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/VolumeBoostAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/VolumeBoostAudioProcessor.kt
+new file mode 100644
+index 0000000..d9e89ba
+--- /dev/null
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/VolumeBoostAudioProcessor.kt
+@@ -0,0 +1,69 @@
++package com.maxrave.media3.audio
++
++import androidx.media3.common.C
++import androidx.media3.common.audio.AudioProcessor
++import androidx.media3.common.audio.BaseAudioProcessor
++import androidx.media3.common.util.UnstableApi
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++import kotlin.math.roundToInt
++import kotlin.math.tanh
++
++/**
++ * Media3 [AudioProcessor] applying opt-in software volume boost (`1.0f` to `3.0f` gain) with a
++ * smooth `tanh` soft-clipping limiter so boosted peaks never overflow 16-bit PCM.
++ *
++ * Bypassed with zero allocation/copy when `gainMultiplier <= 1.001f`.
++ */
++@UnstableApi
++class VolumeBoostAudioProcessor(
++    private val gainSupplier: () -> Float,
++) : BaseAudioProcessor() {
++    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
++        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
++            return AudioProcessor.AudioFormat.NOT_SET
++        }
++        return inputAudioFormat
++    }
++
++    override fun queueInput(inputBuffer: ByteBuffer) {
++        val gain = gainSupplier().coerceIn(1.0f, 3.0f)
++        val remaining = inputBuffer.remaining()
++        if (remaining == 0) return
++
++        val output = replaceOutputBuffer(remaining)
++        if (gain <= 1.001f) {
++            output.put(inputBuffer)
++            output.flip()
++            return
++        }
++
++        val inOrder = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
++        output.order(ByteOrder.LITTLE_ENDIAN)
++        val sampleCount = remaining / 2
++        for (i in 0 until sampleCount) {
++            val sample = inOrder.getShort()
++            output.putShort(applySoftClippedGain(sample, gain))
++        }
++        inputBuffer.position(inputBuffer.position() + sampleCount * 2)
++        output.flip()
++    }
++
++    companion object {
++        private const val PCM16_MAX = 32_767.0
++
++        /**
++         * Scales a 16-bit PCM sample by [gain] and soft-limits via `tanh` so output stays within
++         * `Short.MIN_VALUE..Short.MAX_VALUE` without hard digital clipping.
++         */
++        fun applySoftClippedGain(
++            sample: Short,
++            gain: Float,
++        ): Short {
++            if (gain <= 1.001f) return sample
++            val normalized = (sample.toDouble() * gain.toDouble()) / PCM16_MAX
++            val limited = tanh(normalized) * PCM16_MAX
++            return limited.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
++        }
 +    }
 +}
 diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
@@ -1578,18 +1949,21 @@ index 62c93a5..91c65a1 100644
  }
  
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-index e88affc..a6753e1 100644
+index e88affc..ece61a0 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-@@ -48,6 +48,7 @@ import com.maxrave.media3.audio.CrossfadeFilterAudioProcessor
+@@ -48,8 +48,10 @@ import com.maxrave.media3.audio.CrossfadeFilterAudioProcessor
  import com.maxrave.media3.audio.EchoAudioProcessor
  import com.maxrave.media3.audio.EightDAudioProcessor
  import com.maxrave.media3.audio.EqualizerAudioProcessor
 +import com.maxrave.media3.audio.LimiterAudioProcessor
  import com.maxrave.media3.audio.EqualizerCurve
  import com.maxrave.media3.audio.SleepFadeAudioProcessor
++import com.maxrave.media3.audio.VolumeBoostAudioProcessor
  import com.maxrave.media3.service.mediasourcefactory.isLiveStreamDetected
-@@ -153,7 +154,7 @@ internal class CrossfadeExoPlayerAdapter(
+ import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter.Companion.SPEED_PITCH_STEP
+ import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
+@@ -153,7 +155,7 @@ internal class CrossfadeExoPlayerAdapter(
  
      // ========== State Management ==========
  
@@ -1598,7 +1972,7 @@ index e88affc..a6753e1 100644
  
      @Volatile
      private var currentPlayer: ExoPlayer? = null
-@@ -167,6 +168,9 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -167,6 +169,9 @@ internal class CrossfadeExoPlayerAdapter(
      @Volatile
      private var internalVolume = 1.0f
  
@@ -1608,7 +1982,17 @@ index e88affc..a6753e1 100644
      /**
       * Sleep-timer fade attenuation. Applied on a separate volume line — every player's
       * [SleepFadeAudioProcessor] reads this value straight out of here, so writing it once covers
-@@ -254,8 +258,8 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -192,6 +197,9 @@ internal class CrossfadeExoPlayerAdapter(
+     @Volatile
+     private var internalAudioEffects: AudioEffects = AudioEffects.NONE
+ 
++    @Volatile
++    private var internalVolumeBoostGain: Float = 1.0f
++
+     private val eightDOrbit = EightDOrbit()
+     override val eightDAvailable: StateFlow<Boolean> = MutableStateFlow(true)
+ 
+@@ -254,8 +262,8 @@ internal class CrossfadeExoPlayerAdapter(
          AudioManager.OnAudioFocusChangeListener { focusChange ->
              when (focusChange) {
                  AudioManager.AUDIOFOCUS_GAIN -> {
@@ -1619,7 +2003,7 @@ index e88affc..a6753e1 100644
                      if (resumeOnFocusGain) {
                          resumeOnFocusGain = false
                          play()
-@@ -271,14 +275,15 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -271,14 +279,15 @@ internal class CrossfadeExoPlayerAdapter(
  
                  AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                      // Temporary loss (e.g. an incoming call): pause and remember to resume.
@@ -1639,7 +2023,11 @@ index e88affc..a6753e1 100644
                  }
              }
          }
-@@ -601,6 +606,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -598,9 +607,11 @@ internal class CrossfadeExoPlayerAdapter(
+         val crossfadeFilter = CrossfadeFilterAudioProcessor()
+         val sleepFade = SleepFadeAudioProcessor { internalSleepFadeFactor }
+         val equalizer = EqualizerAudioProcessor { internalEqualizerCurve }
++        val volumeBoost = VolumeBoostAudioProcessor { internalVolumeBoostGain }
          val echo = EchoAudioProcessor { internalAudioEffects }
          val reverb = ConvolutionReverbAudioProcessor { internalAudioEffects }
          val eightD = EightDAudioProcessor(eightDOrbit)
@@ -1647,7 +2035,16 @@ index e88affc..a6753e1 100644
  
          val perPlayerRenderers =
              object : DefaultRenderersFactory(context) {
-@@ -640,7 +646,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -625,7 +636,7 @@ internal class CrossfadeExoPlayerAdapter(
+                                 // than the other way round. The sleep fade is the master
+                                 // attenuation; only the 8D pan, a gain matrix it commutes with,
+                                 // comes after it (see below).
+-                                arrayOf(equalizer, echo, reverb, crossfadeFilter, sleepFade),
++                                arrayOf(equalizer, volumeBoost, echo, reverb, crossfadeFilter, sleepFade),
+                                 SilenceSkippingAudioProcessor(
+                                     2_000_000,
+                                     (20_000 / 2_000_000).toFloat(),
+@@ -640,7 +651,7 @@ internal class CrossfadeExoPlayerAdapter(
                                  // duration even when playback speed or DJ tempo changes.
                                  // DefaultAudioSink builds its pipeline from getAudioProcessors()
                                  // (media3 1.11.1 DefaultAudioSink.java:759).
@@ -1656,7 +2053,7 @@ index e88affc..a6753e1 100644
  
                                  override fun getAudioProcessors(): Array<AudioProcessor> = processorsWithEightD
                              },
-@@ -657,8 +663,8 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -657,8 +668,8 @@ internal class CrossfadeExoPlayerAdapter(
                          .setBufferDurationsMs(
                              DefaultLoadControl.DEFAULT_MIN_BUFFER_MS * 4,
                              DefaultLoadControl.DEFAULT_MAX_BUFFER_MS * 4,
@@ -1667,7 +2064,7 @@ index e88affc..a6753e1 100644
                          ).build(),
                  ).setWakeMode(C.WAKE_MODE_NETWORK)
                  .setHandleAudioBecomingNoisy(true)
-@@ -734,6 +740,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -734,6 +745,7 @@ internal class CrossfadeExoPlayerAdapter(
  
      override fun pause() {
          Logger.d(TAG, "pause() called (state: $internalState, playWhenReady: $internalPlayWhenReady)")
@@ -1675,7 +2072,7 @@ index e88affc..a6753e1 100644
          castRemotePlayer?.let { remote ->
              internalPlayWhenReady = false
              remote.pause()
-@@ -1293,7 +1300,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1293,7 +1305,7 @@ internal class CrossfadeExoPlayerAdapter(
              castRemotePlayer?.let { remote ->
                  return remote.duration.takeIf { it > 0 } ?: 0L
              }
@@ -1684,7 +2081,7 @@ index e88affc..a6753e1 100644
          }
  
      override val bufferedPosition: Long
-@@ -1493,7 +1500,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1493,7 +1505,7 @@ internal class CrossfadeExoPlayerAdapter(
              Logger.w(TAG, "Setting volume to $value")
              internalVolume = value.coerceIn(0f, 1f)
              castRemotePlayer?.volume = internalVolume
@@ -1693,7 +2090,18 @@ index e88affc..a6753e1 100644
              listeners.forEach { it.onVolumeChanged(internalVolume) }
          }
  
-@@ -2520,11 +2527,11 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1556,6 +1568,10 @@ internal class CrossfadeExoPlayerAdapter(
+         eightDOrbit.setEffect(effect)
+     }
+ 
++    override fun setVolumeBoost(gainMultiplier: Float) {
++        internalVolumeBoostGain = gainMultiplier.coerceIn(1.0f, 3.0f)
++    }
++
+     override var skipSilenceEnabled: Boolean
+         get() = internalSkipSilence
+         set(value) {
+@@ -2520,11 +2536,11 @@ internal class CrossfadeExoPlayerAdapter(
                          val fadeAngle = (progress * PI / 2).toFloat()
  
                          // Fade out current player (old track): cos curve, slow at start, fast at end
@@ -2305,6 +2713,38 @@ index 4858d5d..66b400c 100644
                  throw ExecutionException(e)
              }
          }
+diff --git a/media/media3/src/test/java/com/maxrave/media3/audio/VolumeBoostAudioProcessorTest.kt b/media/media3/src/test/java/com/maxrave/media3/audio/VolumeBoostAudioProcessorTest.kt
+new file mode 100644
+index 0000000..d051551
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/audio/VolumeBoostAudioProcessorTest.kt
+@@ -0,0 +1,26 @@
++package com.maxrave.media3.audio
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++class VolumeBoostAudioProcessorTest {
++    @Test
++    fun unityGainPassesSamplesThroughUnchanged() {
++        val samples = shortArrayOf(-16_384, -1_000, 0, 1_000, 16_384, Short.MAX_VALUE)
++        for (sample in samples) {
++            assertEquals(sample, VolumeBoostAudioProcessor.applySoftClippedGain(sample, 1.0f))
++        }
++    }
++
++    @Test
++    fun boostedGainAmplifiesQuietSamplesAndNeverClipsLoudMasters() {
++        val quiet = VolumeBoostAudioProcessor.applySoftClippedGain(2_000, 2.0f)
++        assertTrue(quiet > 2_000, "Quiet sample should be amplified at 200%, got $quiet")
++
++        val loudPositive = VolumeBoostAudioProcessor.applySoftClippedGain(Short.MAX_VALUE, 3.0f)
++        val loudNegative = VolumeBoostAudioProcessor.applySoftClippedGain(Short.MIN_VALUE, 3.0f)
++        assertTrue(loudPositive in 1..Short.MAX_VALUE.toInt(), "Positive peak clipped: $loudPositive")
++        assertTrue(loudNegative in Short.MIN_VALUE.toInt()..-1, "Negative peak clipped: $loudNegative")
++    }
++}
 diff --git a/service/discord/build.gradle.kts b/service/discord/build.gradle.kts
 index 4a92fcc..7321237 100644
 --- a/service/discord/build.gradle.kts
@@ -2499,6 +2939,32 @@ index d7eddb8..41ce8a7 100644
                  return null
              }
              val label = if (tier == LOCAL_TIER) faradayDecoder.lastOutcomeLabel else REMOTE_TIER
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
+index b462286..940ec5f 100644
+--- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
+@@ -356,6 +356,21 @@ class YouTube {
+             )
+         }
+ 
++    /**
++     * Load the next page of an artist's Songs shelf using its continuation token.
++     */
++    suspend fun artistSongsContinuation(continuation: String): Result<Pair<List<SongItem>, String?>> =
++        runCatching {
++            val response = ytMusic.browse(WEB_REMIX, continuation = continuation).body<BrowseResponse>()
++            val shelf = response.continuationContents?.musicShelfContinuation
++            val items =
++                shelf?.contents?.mapNotNull {
++                    SearchPage.toYTItem(it.musicResponsiveListItemRenderer) as? SongItem
++                }.orEmpty()
++            val next = shelf?.continuations?.getContinuation()
++            items to next
++        }
++
+     /**
+      * Get the album page data from YouTube Music
+      * @param browseId the album browseId
 diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/Ytmusic.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/Ytmusic.kt
 index 07965f8..71852c7 100644
 --- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/Ytmusic.kt
@@ -2675,6 +3141,34 @@ index 891a3c0..ba4311b 100644
                  playerCode.replace(PLAYER_IIFE_TRAILER, "$exports $PLAYER_IIFE_TRAILER")
              } else {
                  "$playerCode\n$exports"
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/pages/ArtistPage.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/pages/ArtistPage.kt
+index 23e6d82..81cb68b 100644
+--- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/pages/ArtistPage.kt
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/pages/ArtistPage.kt
+@@ -14,6 +14,7 @@ import com.maxrave.kotlinytmusicscraper.models.SectionListRenderer
+ import com.maxrave.kotlinytmusicscraper.models.SongItem
+ import com.maxrave.kotlinytmusicscraper.models.VideoItem
+ import com.maxrave.kotlinytmusicscraper.models.YTItem
++import com.maxrave.kotlinytmusicscraper.models.getContinuation
+ import com.maxrave.kotlinytmusicscraper.models.oddElements
+ import com.maxrave.kotlinytmusicscraper.models.splitBySeparator
+ 
+@@ -21,6 +22,7 @@ data class ArtistSection(
+     val title: String,
+     val items: List<YTItem>,
+     val moreEndpoint: BrowseEndpoint?,
++    val continuation: String? = null,
+ )
+ 
+ data class ArtistPage(
+@@ -54,6 +56,7 @@ data class ArtistPage(
+                         .firstOrNull()
+                         ?.navigationEndpoint
+                         ?.browseEndpoint,
++                continuation = renderer.continuations?.getContinuation(),
+             )
+         }
+ 
 diff --git a/service/kotlinYtmusicScraper/src/jvmMain/kotlin/com/maxrave/kotlinytmusicscraper/extractor/BraveNewPipeUtils.kt b/service/kotlinYtmusicScraper/src/jvmMain/kotlin/com/maxrave/kotlinytmusicscraper/extractor/BraveNewPipeUtils.kt
 index 7694410..b26160c 100644
 --- a/service/kotlinYtmusicScraper/src/jvmMain/kotlin/com/maxrave/kotlinytmusicscraper/extractor/BraveNewPipeUtils.kt

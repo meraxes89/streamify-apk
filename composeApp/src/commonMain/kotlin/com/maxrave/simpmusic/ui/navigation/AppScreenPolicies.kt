@@ -17,6 +17,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestinatio
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.MixForYouDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
+import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistAllSongsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.BrowseDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.LocalPlaylistDestination
@@ -80,6 +81,7 @@ object AppScreenPolicies {
         // Detail / drill-down screens
         routeKey<AlbumDestination>() to detailScreen,
         routeKey<ArtistDestination>() to detailScreen,
+        routeKey<ArtistAllSongsDestination>() to detailScreen,
         routeKey<PlaylistDestination>() to detailScreen,
         routeKey<PodcastDestination>() to detailScreen,
         routeKey<LocalPlaylistDestination>() to detailScreen,
