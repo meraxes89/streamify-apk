@@ -351,9 +351,9 @@ private class AgslRuntimeShaderEngine(
         try {
             // tintFill = false: the tint is already mixed inside the shader
             // (mix(half4(c, a), tintColor, tintColor.a)) — drawing it again
-            // would double-apply. Same for the adaptive scrim: the
-            // darkenAmount uniform already folds the "đục đen" ramp in.
-            drawGlassComposite(scope, request, tintFill = false, adaptiveScrim = false)
+            // would double-apply. Same for the adaptive scrim and specular rim:
+            // LiquidGlassCore.sksl already computes both per-pixel.
+            drawGlassComposite(scope, request, tintFill = false, adaptiveScrim = false, rimStroke = false)
         } finally {
             // Dedicated widget-owned layers keep renderEffect attached through HWUI
             // RenderThread sync; clearing to null immediately wipes the effect before
@@ -539,6 +539,7 @@ private fun drawGlassComposite(
     request: GlassRenderRequest,
     tintFill: Boolean,
     adaptiveScrim: Boolean,
+    rimStroke: Boolean = true,
 ) {
     val outline = request.shape.createOutline(
         size = scope.size,
@@ -575,11 +576,13 @@ private fun drawGlassComposite(
             }
         }
 
-        // 1px optical highlight stroke along the glass rim.
-        drawOutline(
-            outline,
-            SolidColor(SemanticTokens.specularBorderHighlight),
-            style = Stroke(width = PrimitiveTokens.specularStrokeWidth.toPx()),
-        )
+        if (rimStroke) {
+            // 1px optical highlight stroke along the glass rim.
+            drawOutline(
+                outline,
+                SolidColor(SemanticTokens.specularBorderHighlight),
+                style = Stroke(width = PrimitiveTokens.specularStrokeWidth.toPx()),
+            )
+        }
     }
 }
