@@ -43,7 +43,7 @@ class UniversalAndroidMatrixTest {
         assertTrue("float3 n  = float3(0.0, 0.0, 1.0);" in source)
         // Mediump color path: single-tap baseSample + gated 3-tap chromatic dispersion.
         assertTrue("half4 baseSample = backdrop.eval(coord + off);" in source)
-        assertTrue("if (chromaticSpread > 0.0)" in source)
+        assertTrue("half3 c = half3(" in source)
         assertTrue("half a = baseSample.a;" in source)
         // The single highp -> mediump boundary: the Fresnel declaration.
         assertTrue("half fr = half(" in source)

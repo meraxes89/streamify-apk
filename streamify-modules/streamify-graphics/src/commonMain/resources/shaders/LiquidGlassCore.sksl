@@ -77,14 +77,11 @@ half4 main(float2 coord) {
     // Tier 1: 3-tap chromatic dispersion
     // Tier 2: Single-tap refraction (chromaticSpread set to 0.0)
     half4 baseSample = backdrop.eval(coord + off);
-    half3 c = baseSample.rgb;
-    if (chromaticSpread > 0.0) {
-        c = half3(
-            backdrop.eval(coord + off * (1.0 + chromaticSpread)).r,
-            baseSample.g,
-            backdrop.eval(coord + off * (1.0 - chromaticSpread)).b
-        );
-    }
+    half3 c = half3(
+        chromaticSpread > 0.0 ? backdrop.eval(coord + off * (1.0 + chromaticSpread)).r : baseSample.r,
+        baseSample.g,
+        chromaticSpread > 0.0 ? backdrop.eval(coord + off * (1.0 - chromaticSpread)).b : baseSample.b
+    );
     half a = baseSample.a;
 
     // Schlick Fresnel approximation — the highp -> mediump boundary.
