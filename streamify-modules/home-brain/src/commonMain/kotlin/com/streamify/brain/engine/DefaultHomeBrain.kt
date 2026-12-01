@@ -138,6 +138,14 @@ class DefaultHomeBrain(
     private var loggedInOverride: Boolean? = null
     @Volatile
     private var activeOutputRoute: OutputRoute? = null
+    @Volatile
+    private var lastHarvestedPool: HarvestedPool? = null
+    @Volatile
+    private var lastSessionContext: SessionContext? = null
+    @Volatile
+    private var lastRegionCode: String = "US"
+    @Volatile
+    private var lastLoggedIn: Boolean = false
 
     private val _feed = MutableStateFlow(HomeFeedSnapshot.Empty.copy(sessionId = sessionId))
     override val feed: StateFlow<HomeFeedSnapshot> = _feed.asStateFlow()
@@ -276,13 +284,19 @@ class DefaultHomeBrain(
             }
             val tailSignals = readRecentSignalsTail()
             val shelfAffinityScores = computeShelfAffinityScores(recentExposures, now)
+            val familiarTracks = taste.trackScores.filterValues { it > 0.5 }.keys
             val sessionContext = SessionContextAnalyzer.analyze(
                 tailSignals = tailSignals,
                 trackFeatures = localPool.audioFeatures,
                 nowEpochMs = now,
                 config = config,
+                familiarTracks = familiarTracks,
             )
             val dayOfWeek = clock.localDayOfWeek()
+            lastHarvestedPool = localPool
+            lastSessionContext = sessionContext
+            lastRegionCode = region
+            lastLoggedIn = isLoggedIn
 
             ensureActive()
             val localSnapshot = buildSnapshot(
@@ -328,6 +342,16 @@ class DefaultHomeBrain(
             }.onFailure { if (it is CancellationException) throw it }
                 .getOrDefault(recentExposures)
 
+            val hydratedSessionContext = SessionContextAnalyzer.analyze(
+                tailSignals = tailSignals,
+                trackFeatures = remotePool.audioFeatures,
+                nowEpochMs = clock.nowEpochMs(),
+                config = config,
+                familiarTracks = taste.trackScores.filterValues { it > 0.5 }.keys,
+            )
+            lastHarvestedPool = remotePool
+            lastSessionContext = hydratedSessionContext
+
             ensureActive()
             val hydratedSnapshot = buildSnapshot(
                 phase = FeedPhase.HYDRATED,
@@ -339,12 +363,7 @@ class DefaultHomeBrain(
                 region = region,
                 isLoggedIn = isLoggedIn,
                 dayOfWeek = clock.localDayOfWeek(),
-                sessionContext = SessionContextAnalyzer.analyze(
-                    tailSignals = tailSignals,
-                    trackFeatures = remotePool.audioFeatures,
-                    nowEpochMs = clock.nowEpochMs(),
-                    config = config,
-                ),
+                sessionContext = hydratedSessionContext,
                 shelfAffinityScores = computeShelfAffinityScores(phase1Exposures, clock.nowEpochMs()),
                 coroutineContext = ctx,
             )
@@ -739,9 +758,73 @@ class DefaultHomeBrain(
             is HomeEvent.MoodFilterChanged,
             is HomeEvent.RegionChanged,
             is HomeEvent.YouTubeLoginChanged,
+            is HomeEvent.OutputRouteChanged,
             -> Unit
         }
+
+        maybeRescoreOnInflection(event)
     }
+
+    private suspend fun maybeRescoreOnInflection(event: HomeEvent) {
+        val pool = lastHarvestedPool ?: return
+        val shouldCheck = event is HomeEvent.PlayFinished ||
+            event is HomeEvent.TrackSkipped ||
+            event is HomeEvent.QueuePromoted ||
+            event is HomeEvent.QueueEvicted ||
+            event is HomeEvent.OutputRouteChanged
+        if (!shouldCheck) return
+
+        val now = clock.nowEpochMs()
+        val taste = defaultTasteCore.snapshot.value
+        val tailSignals = readRecentSignalsTail()
+        val nextSession = SessionContextAnalyzer.analyze(
+            tailSignals = tailSignals,
+            trackFeatures = pool.audioFeatures,
+            nowEpochMs = now,
+            config = config,
+            familiarTracks = taste.trackScores.filterValues { it > 0.5 }.keys,
+        )
+        val prevSession = lastSessionContext
+        val isInflection = event is HomeEvent.OutputRouteChanged ||
+            (nextSession.skipStreakCount >= 3 && (prevSession?.skipStreakCount ?: 0) < 3) ||
+            nextSession.obsessionProtectedTracks != prevSession?.obsessionProtectedTracks ||
+            (nextSession.activeAnchorTracks.firstOrNull() != prevSession?.activeAnchorTracks?.firstOrNull() &&
+                nextSession.activeAnchorTracks.isNotEmpty()) ||
+            (event is HomeEvent.QueueEvicted && feedContainsTrack(event.trackKey))
+        if (!isInflection) return
+
+        lastSessionContext = nextSession
+        val cutoffMs = now - max(config.fatigue.explicitDismissDays.toLong(), 4L) * MS_PER_DAY
+        val exposures = runCatching { exposureStore.readRecent(cutoffMs) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
+
+        val snapshot = buildSnapshot(
+            phase = _feed.value.phase,
+            pool = pool,
+            taste = taste,
+            exposures = exposures,
+            now = now,
+            hour = clock.localHourOfDay(),
+            region = activeRegionOverride ?: lastRegionCode,
+            isLoggedIn = loggedInOverride ?: lastLoggedIn,
+            dayOfWeek = clock.localDayOfWeek(),
+            sessionContext = nextSession,
+            shelfAffinityScores = computeShelfAffinityScores(exposures, now),
+        )
+        publishMergedSnapshot(snapshot, bypassLock = false)
+    }
+
+    private fun feedContainsTrack(trackKey: TrackKey): Boolean =
+        _feed.value.shelves.any { shelf ->
+            when (shelf) {
+                is com.streamify.brain.api.HomeShelf.QuickPicksShelf ->
+                    shelf.items.any { it.candidate.trackKey == trackKey }
+                is com.streamify.brain.api.HomeShelf.NewReleasesShelf ->
+                    shelf.items.any { it.candidate.trackKey == trackKey }
+                else -> false
+            }
+        }
 
     private suspend fun readRecentSignalsTail(limit: Int = 120): List<Signal> = runCatching {
         val latest = signalLog.latestCursor()

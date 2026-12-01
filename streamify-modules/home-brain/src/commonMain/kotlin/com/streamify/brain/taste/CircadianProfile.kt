@@ -132,14 +132,15 @@ internal object CircadianProfile {
 
     /**
      * Maintains up to [maxClusters] (K=3) deterministic online acoustic centroids per
-     * `(DayType, CircadianBucket)` so bimodal tastes (e.g. 70 BPM ambient vs. 145 BPM electronic)
-     * never collapse into an unwanted midpoint.
+     * `(DayType, CircadianBucket)` in `[0, 1]`-normalized `(bpm, loudnessDb)` space so
+     * bimodal tastes (e.g. 70 BPM ambient vs. 145 BPM electronic) never collapse into an
+     * unwanted midpoint and BPM never dominates loudness.
      */
     fun accumulateAcousticCluster(
         clusters: List<PersistedAcousticAccumulator>,
         features: AudioFeatures,
         maxClusters: Int = 3,
-        mergeBpmThreshold: Double = 18.0,
+        mergeNormalizedThreshold: Double = 0.12,
     ): List<PersistedAcousticAccumulator> {
         val bpm = features.bpm?.takeIf { it in 35..240 }?.toDouble()
         val loud = features.loudnessDb?.toDouble()?.takeIf { it in -60.0..12.0 }
@@ -148,24 +149,33 @@ internal object CircadianProfile {
             return listOf(accumulateAudioFeatures(PersistedAcousticAccumulator(), features))
         }
 
+        val normBpm = bpm?.let { (it - 35.0) / 205.0 }
+        val normLoud = loud?.let { (it + 60.0) / 72.0 }
+
         var bestIdx = -1
         var bestDist = Double.MAX_VALUE
         for (i in clusters.indices) {
             val c = clusters[i]
-            val cBpm = if (c.bpmCount > 0) c.bpmSum / c.bpmCount else null
-            val cLoud = if (c.loudnessCount > 0) c.loudnessSum / c.loudnessCount else null
-            val dist = when {
-                bpm != null && cBpm != null -> abs(bpm - cBpm)
-                loud != null && cLoud != null -> abs(loud - cLoud) * 3.0
-                else -> 0.0
+            val cNormBpm = if (c.bpmCount > 0) ((c.bpmSum / c.bpmCount) - 35.0) / 205.0 else null
+            val cNormLoud = if (c.loudnessCount > 0) ((c.loudnessSum / c.loudnessCount) + 60.0) / 72.0 else null
+            var distSum = 0.0
+            var dims = 0
+            if (normBpm != null && cNormBpm != null) {
+                distSum += abs(normBpm - cNormBpm)
+                dims++
             }
+            if (normLoud != null && cNormLoud != null) {
+                distSum += abs(normLoud - cNormLoud)
+                dims++
+            }
+            val dist = if (dims > 0) distSum / dims else 0.0
             if (dist < bestDist) {
                 bestDist = dist
                 bestIdx = i
             }
         }
 
-        val shouldMerge = bestIdx >= 0 && (bestDist <= mergeBpmThreshold || clusters.size >= maxClusters)
+        val shouldMerge = bestIdx >= 0 && (bestDist <= mergeNormalizedThreshold || clusters.size >= maxClusters)
         return if (shouldMerge) {
             clusters.mapIndexed { idx, acc ->
                 if (idx == bestIdx) accumulateAudioFeatures(acc, features) else acc

@@ -164,11 +164,21 @@ internal class ScoringKernel(
             (boost / maxBoost).coerceIn(0.0, 1.0)
         },
         WeightedFeature("acousticFit", { it.ranking.acousticFit }) { ctx, item ->
-            val feat = item.primary.audioFeatures ?: return@WeightedFeature 0.0
+            val feat = item.primary.audioFeatures
             val bpmSigma = ctx.config.ranking.acousticBpmSigma.takeIf { it > 0.0 } ?: 24.0
             val loudSigma = ctx.config.ranking.acousticLoudnessSigma.takeIf { it > 0.0 } ?: 5.0
-
             val sessionCentroid = ctx.sessionContext?.activeAcousticCentroid?.takeIf { it.sampleCount > 0 }
+
+            if (feat == null) {
+                // Discounted 0.5x acoustic prior for unanalyzed remote discovery candidates
+                // harvested from an active session's radio/related-artist seed so they are not
+                // starved by local tracks that already carry NewFormatEntity metadata.
+                val isRemoteSeeded = OriginTag.TRACK_RADIO in item.originTags ||
+                    OriginTag.RELATED_ARTIST_TOP in item.originTags ||
+                    OriginTag.NEW_RELEASE in item.originTags
+                return@WeightedFeature if (isRemoteSeeded && sessionCentroid != null) 0.25 * 0.5 else 0.0
+            }
+
             if (sessionCentroid != null) {
                 return@WeightedFeature scoreAgainstProfile(feat, sessionCentroid, bpmSigma, loudSigma)
             }
@@ -273,13 +283,17 @@ internal class ScoringKernel(
                 } else {
                     wf.weightSelector(ctx.config)
                 }
-                val streakTemp = ctx.sessionContext?.skipStreakTemperature ?: 0.0
+                val discTemp = ctx.sessionContext?.discoverySkipTemperature ?: 0.0
+                val famTemp = ctx.sessionContext?.familiarSkipTemperature ?: 0.0
                 val weight = when {
-                    streakTemp <= 0.0 -> baseWeight
-                    wf.name == "freshArtistDiscovery" || wf.name == "relatedArtistBridge" ->
-                        baseWeight * (1.0 - 0.65 * streakTemp)
-                    wf.name == "affinity" ->
-                        baseWeight * (1.0 + 0.45 * streakTemp)
+                    famTemp > 0.0 && (wf.name == "affinity" || wf.name == "favoriteBoost") ->
+                        baseWeight * (1.0 - 0.45 * famTemp)
+                    famTemp > 0.0 && (wf.name == "freshArtistDiscovery" || wf.name == "restedRevival") ->
+                        baseWeight * (1.0 + 0.65 * famTemp)
+                    discTemp > 0.0 && (wf.name == "freshArtistDiscovery" || wf.name == "relatedArtistBridge") ->
+                        baseWeight * (1.0 - 0.65 * discTemp)
+                    discTemp > 0.0 && wf.name == "affinity" ->
+                        baseWeight * (1.0 + 0.45 * discTemp)
                     else -> baseWeight
                 }
                 if (weight == 0.0) continue

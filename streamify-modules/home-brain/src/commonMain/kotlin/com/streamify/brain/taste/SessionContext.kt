@@ -22,6 +22,10 @@ internal data class SessionContext(
     val activeAcousticCentroid: AcousticProfile? = null,
     val skipStreakCount: Int = 0,
     val skipStreakTemperature: Double = 0.0,
+    val familiarSkipStreakCount: Int = 0,
+    val familiarSkipTemperature: Double = 0.0,
+    val discoverySkipStreakCount: Int = 0,
+    val discoverySkipTemperature: Double = 0.0,
     val obsessionProtectedTracks: Set<TrackKey> = emptySet(),
     val utilityQuarantinedArtists: Set<ArtistId> = emptySet(),
 ) {
@@ -40,6 +44,7 @@ internal object SessionContextAnalyzer {
         trackFeatures: Map<TrackKey, AudioFeatures>,
         nowEpochMs: Long,
         config: HomeBrainConfig,
+        familiarTracks: Set<TrackKey> = emptySet(),
     ): SessionContext {
         if (tailSignals.isEmpty()) return SessionContext()
 
@@ -51,6 +56,8 @@ internal object SessionContextAnalyzer {
         val artistAutoplayPlays = HashMap<ArtistId, Int>()
         val deliberateCounts72h = HashMap<TrackKey, Int>()
         var skipStreak = 0
+        var familiarSkipStreak = 0
+        var discoverySkipStreak = 0
 
         for (sig in tailSignals) {
             if (sig.atEpochMs > nowEpochMs) continue
@@ -74,6 +81,8 @@ internal object SessionContextAnalyzer {
             when (sig) {
                 is Signal.Played -> {
                     skipStreak = 0
+                    familiarSkipStreak = 0
+                    discoverySkipStreak = 0
                     if (sig.initiationSource != InitiationSource.AUTOPLAY) {
                         deliberateSessionPlays.add(sig)
                     }
@@ -89,18 +98,30 @@ internal object SessionContextAnalyzer {
                     val ratio = if (sig.durationMs > 0L) sig.playedMs.toDouble() / sig.durationMs.toDouble() else 0.0
                     if (sig.playedMs <= FAST_SKIP_MS && ratio < config.weights.earlySkipMaxRatio) {
                         skipStreak++
+                        if (sig.trackKey in familiarTracks) {
+                            familiarSkipStreak++
+                            discoverySkipStreak = 0
+                        } else {
+                            discoverySkipStreak++
+                            familiarSkipStreak = 0
+                        }
                     } else if (ratio >= config.weights.satisfiedOutroMinRatio) {
                         skipStreak = 0
+                        familiarSkipStreak = 0
+                        discoverySkipStreak = 0
                     }
                 }
                 is Signal.QueueEvicted -> {
                     skipStreak++
+                    if (sig.trackKey in familiarTracks) familiarSkipStreak++ else discoverySkipStreak++
                 }
                 is Signal.QueuePromoted,
                 is Signal.Liked,
                 -> {
                     if (sig !is Signal.Liked || sig.isLiked) {
                         skipStreak = 0
+                        familiarSkipStreak = 0
+                        discoverySkipStreak = 0
                     }
                 }
                 else -> Unit
@@ -149,6 +170,8 @@ internal object SessionContextAnalyzer {
             .mapTo(HashSet()) { it.key }
 
         val temperature = (skipStreak.toDouble() / 3.0).coerceIn(0.0, 1.0)
+        val familiarTemp = (familiarSkipStreak.toDouble() / 3.0).coerceIn(0.0, 1.0)
+        val discoveryTemp = (discoverySkipStreak.toDouble() / 3.0).coerceIn(0.0, 1.0)
 
         return SessionContext(
             activeAnchorTracks = anchorTracks,
@@ -157,6 +180,10 @@ internal object SessionContextAnalyzer {
             activeAcousticCentroid = centroid,
             skipStreakCount = skipStreak,
             skipStreakTemperature = temperature,
+            familiarSkipStreakCount = familiarSkipStreak,
+            familiarSkipTemperature = familiarTemp,
+            discoverySkipStreakCount = discoverySkipStreak,
+            discoverySkipTemperature = discoveryTemp,
             obsessionProtectedTracks = obsessionProtected,
             utilityQuarantinedArtists = quarantined,
         )

@@ -6,6 +6,7 @@ import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.CircadianBucket
 import com.streamify.brain.api.DayType
 import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.InitiationSource
 import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.Signal
@@ -24,6 +25,7 @@ import com.streamify.brain.spi.PersistedAcousticAccumulator
 import com.streamify.brain.taste.CircadianProfile
 import com.streamify.brain.taste.DefaultTasteCore
 import com.streamify.brain.taste.SessionContextAnalyzer
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -207,5 +209,95 @@ class Phase2StateAndFatigueTest {
             policy = policy,
         )
         assertTrue(bonus > 0.4, "Expected rested favorite revival bonus > 0.4, got $bonus")
+    }
+
+    @Test
+    fun familiarSkipStreakPivotsToDiscoveryAndRemoteTrackRadioGetsAcousticPrior() {
+        val now = 20_000_000L
+        val familiar = setOf(TrackKey("fav_1"), TrackKey("fav_2"), TrackKey("fav_3"))
+        val skips = listOf("fav_1", "fav_2", "fav_3").mapIndexed { idx, id ->
+            Signal.Skipped(
+                id = "f_sk_$idx",
+                atEpochMs = now - (60_000L - idx * 10_000L),
+                localHourOfDay = 19,
+                trackKey = TrackKey(id),
+                playedMs = 3_000L,
+                durationMs = 200_000L,
+            )
+        }
+        val session = SessionContextAnalyzer.analyze(
+            tailSignals = skips,
+            trackFeatures = emptyMap(),
+            nowEpochMs = now,
+            config = config,
+            familiarTracks = familiar,
+        )
+        assertEquals(3, session.familiarSkipStreakCount)
+        assertEquals(1.0, session.familiarSkipTemperature, 1e-6)
+        assertEquals(0.0, session.discoverySkipTemperature, 1e-6)
+
+        val remoteRadio = MergedCandidate(
+            primary = CandidateItem(
+                trackKey = TrackKey("rad_1"),
+                videoId = "rad_1",
+                title = "Radio Discovery",
+                audioFeatures = null,
+                sourcePool = SlotPool.DISCOVERY,
+                originTag = OriginTag.TRACK_RADIO,
+            ),
+            originTags = setOf(OriginTag.TRACK_RADIO),
+            originLabels = emptyMap(),
+            bestAnalyticsPlayCount = 0,
+            bestYtmRank = null,
+            latestRecencyEpochMs = null,
+        )
+        val ctx = ScoringContext(
+            taste = TasteSnapshot(),
+            tasteCore = DefaultTasteCore(
+                signalLog = InMemorySignalLog(),
+                tasteStore = InMemoryTasteStore(),
+                clock = FakeBrainClock(),
+            ),
+            config = config,
+            exposures = emptyList(),
+            nowEpochMs = now,
+            localHourOfDay = 19,
+            regionCode = "US",
+            isYouTubeLoggedIn = false,
+            dailySeed = 1L,
+            sessionContext = session.copy(
+                activeAcousticCentroid = com.streamify.brain.api.AcousticProfile(
+                    preferredBpmCenter = 120.0,
+                    sampleCount = 2,
+                ),
+            ),
+        )
+        val scored = ScoringKernel().score(ctx, listOf(remoteRadio)).single()
+        assertTrue((scored.breakdown.components["acousticFit"] ?: 0.0) > 0.0)
+    }
+
+    @Test
+    fun inMemoryInflectionRescoresFeedWithoutFullRefresh() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        harness.clock.nowMs = 10_000_000L
+        harness.library.favoritesList = listOf(
+            CandidateItem(
+                trackKey = TrackKey("t1"),
+                videoId = "t1",
+                title = "Song 1",
+                artistIds = listOf(ArtistId("a1")),
+                sourcePool = SlotPool.FAMILIAR,
+                originTag = OriginTag.FAVORITES,
+            ),
+        )
+        harness.brain.refresh(forceRemote = false)
+        val revBefore = harness.brain.feed.value.revision
+
+        harness.clock.nowMs += 5_000L
+        harness.brain.onEvent(HomeEvent.OutputRouteChanged(com.streamify.brain.api.OutputRoute.CAR_BT))
+        kotlinx.coroutines.yield()
+        kotlinx.coroutines.delay(50)
+
+        assertTrue(harness.brain.feed.value.revision > revBefore)
     }
 }

@@ -279,8 +279,10 @@ internal class CandidateHarvester(
                 .forEach { if (it !in this) add(it) }
         }.take(8)
 
-        // Launch remote providers concurrently
-        val artistTopDefs = seedArtists.map { seed ->
+        // Launch remote providers concurrently (quota-aware by auth state: signed-in users already
+        // receive YTM's personalized home shelves, so trim redundant artist/related fan-out).
+        val effectiveArtistSeeds = if (isYouTubeLoggedIn) seedArtists.take(2) else seedArtists
+        val artistTopDefs = effectiveArtistSeeds.map { seed ->
             seed to async {
                 runWithTimeout("catalog.artistTopTracks(${seed.name})", config.timeouts.artistTopTracksMs) {
                     catalog.fetchArtistTopTracks(
@@ -293,15 +295,20 @@ internal class CandidateHarvester(
             }
         }
 
-        val relatedDefs = seedArtists.take(3).map { seed ->
-            seed to async {
-                runWithTimeout("catalog.relatedArtists(${seed.name})", config.timeouts.relatedArtistsMs) {
-                    catalog.fetchRelatedArtists(seed.artistId, seed.name, limit = 8)
+        val relatedDefs = if (isYouTubeLoggedIn) {
+            emptyList()
+        } else {
+            seedArtists.take(3).map { seed ->
+                seed to async {
+                    runWithTimeout("catalog.relatedArtists(${seed.name})", config.timeouts.relatedArtistsMs) {
+                        catalog.fetchRelatedArtists(seed.artistId, seed.name, limit = 8)
+                    }
                 }
             }
         }
 
-        val radioDef = if (seedTracks.isNotEmpty()) {
+        val shouldFetchRadio = seedTracks.isNotEmpty() && (!isYouTubeLoggedIn || sessionContext?.isActive == true)
+        val radioDef = if (shouldFetchRadio) {
             async {
                 runWithTimeout("catalog.trackRadio", config.timeouts.trackRadioMs) {
                     catalog.fetchTrackRadio(seedTracks.map { it.first }, perSeed = 8)
