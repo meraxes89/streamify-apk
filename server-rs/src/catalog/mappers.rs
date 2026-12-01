@@ -838,22 +838,62 @@ mod tests {
     #[test]
     fn maps_search_results_shape() {
         let data = json!({
-            "contents": { "tabbedSearchResultsRenderer": { "tabs": [ { "tabRenderer": {
-                "content": { "sectionListRenderer": { "contents": [ { "musicShelfRenderer": {
-                    "contents": [ { "musicResponsiveListItemRenderer": {
-                        "playlistItemData": { "videoId": "H3Kzh6RrnMc" },
-                        "flexColumns": [
-                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Yellow" } ] } } },
-                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
-                                { "text": "Coldplay" }, { "text": " • " }, { "text": "Parachutes" }, { "text": " • " }, { "text": "4:29" }
-                            ] } } }
-                        ],
-                        "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [
-                            { "url": "https://i.ytimg.com/vi/H3Kzh6RrnMc/sdefault.jpg", "width": 120, "height": 90 }
-                        ] } } }
-                    } } ]
-                } } ]
-            } } } } ] }
+            "contents": {
+                "tabbedSearchResultsRenderer": {
+                    "tabs": [
+                        {
+                            "tabRenderer": {
+                                "content": {
+                                    "sectionListRenderer": {
+                                        "contents": [
+                                            {
+                                                "musicShelfRenderer": {
+                                                    "contents": [
+                                                        {
+                                                            "musicResponsiveListItemRenderer": {
+                                                                "playlistItemData": { "videoId": "H3Kzh6RrnMc" },
+                                                                "flexColumns": [
+                                                                    {
+                                                                        "musicResponsiveListItemFlexColumnRenderer": {
+                                                                            "text": { "runs": [ { "text": "Yellow" } ] }
+                                                                        }
+                                                                    },
+                                                                    {
+                                                                        "musicResponsiveListItemFlexColumnRenderer": {
+                                                                            "text": {
+                                                                                "runs": [
+                                                                                    { "text": "Coldplay" },
+                                                                                    { "text": " • " },
+                                                                                    { "text": "Parachutes" },
+                                                                                    { "text": " • " },
+                                                                                    { "text": "4:29" }
+                                                                                ]
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                ],
+                                                                "thumbnail": {
+                                                                    "musicThumbnailRenderer": {
+                                                                        "thumbnail": {
+                                                                            "thumbnails": [
+                                                                                { "url": "https://i.ytimg.com/vi/H3Kzh6RrnMc/sdefault.jpg", "width": 120, "height": 90 }
+                                                                            ]
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
         });
         let out = map_search_results(&data, "");
         let arr = out.as_array().unwrap();
@@ -873,24 +913,74 @@ mod tests {
     #[test]
     fn maps_next_queue_shape() {
         let data = json!({
-            "contents": { "singleColumnMusicWatchNextResultsRenderer": { "tabbedRenderer": { "watchNextTabbedResultsRenderer": { "tabs": [ { "tabRenderer": {
-                "content": { "musicQueueRenderer": { "content": { "playlistPanelRenderer": {
-                    "contents": [ { "playlistPanelVideoRenderer": {
-                        "videoId": "dQw4w9WgXcQ",
-                        "title": { "runs": [ { "text": "Never Gonna Give You Up" } ] },
-                        "longBylineText": { "runs": [
-                            { "text": "Rick Astley", "navigationEndpoint": { "browseEndpoint": { "browseId": "UCuAXFkgcl1yUgX2", "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" } } } } },
-                            { "text": " • " },
-                            { "text": "Whenever You Need Somebody", "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_XYZ", "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ALBUM" } } } } },
-                            { "text": " • " },
-                            { "text": "1987" }
-                        ] },
-                        "lengthText": { "runs": [ { "text": "3:33" } ] },
-                        "thumbnail": { "thumbnails": [ { "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/sdefault.jpg", "width": 120, "height": 90 } ] }
-                    } } ],
-                    "continuations": [ { "nextRadioContinuationData": { "continuation": "cont-token-1" } } ]
-                } } }
-            } } } } ] }
+            "contents": {
+                "singleColumnMusicWatchNextResultsRenderer": {
+                    "tabbedRenderer": {
+                        "watchNextTabbedResultsRenderer": {
+                            "tabs": [
+                                {
+                                    "tabRenderer": {
+                                        "content": {
+                                            "musicQueueRenderer": {
+                                                "content": {
+                                                    "playlistPanelRenderer": {
+                                                        "contents": [
+                                                            {
+                                                                "playlistPanelVideoRenderer": {
+                                                                    "videoId": "dQw4w9WgXcQ",
+                                                                    "title": { "runs": [ { "text": "Never Gonna Give You Up" } ] },
+                                                                    "longBylineText": {
+                                                                        "runs": [
+                                                                            {
+                                                                                "text": "Rick Astley",
+                                                                                "navigationEndpoint": {
+                                                                                    "browseEndpoint": {
+                                                                                        "browseId": "UCuAXFkgcl1yUgX2",
+                                                                                        "browseEndpointContextSupportedConfigs": {
+                                                                                            "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            },
+                                                                            { "text": " • " },
+                                                                            {
+                                                                                "text": "Whenever You Need Somebody",
+                                                                                "navigationEndpoint": {
+                                                                                    "browseEndpoint": {
+                                                                                        "browseId": "MPREb_XYZ",
+                                                                                        "browseEndpointContextSupportedConfigs": {
+                                                                                            "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ALBUM" }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            },
+                                                                            { "text": " • " },
+                                                                            { "text": "1987" }
+                                                                        ]
+                                                                    },
+                                                                    "lengthText": { "runs": [ { "text": "3:33" } ] },
+                                                                    "thumbnail": {
+                                                                        "thumbnails": [
+                                                                            { "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/sdefault.jpg", "width": 120, "height": 90 }
+                                                                        ]
+                                                                    }
+                                                                }
+                                                            }
+                                                        ],
+                                                        "continuations": [
+                                                            { "nextRadioContinuationData": { "continuation": "cont-token-1" } }
+                                                        ]
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
         });
         let out = map_next_queue(&data, false, "");
         assert_eq!(out["continuation"], "cont-token-1");
@@ -907,23 +997,89 @@ mod tests {
     #[test]
     fn maps_album_browse_shape() {
         let data = json!({
-            "contents": { "twoColumnBrowseResultsRenderer": {
-                "tabs": [ { "tabRenderer": { "content": { "sectionListRenderer": { "contents": [ { "musicResponsiveHeaderRenderer": {
-                    "title": { "runs": [ { "text": "Parachutes" } ] },
-                    "subtitle": { "runs": [ { "text": "Coldplay" }, { "text": " • " }, { "text": "2000" } ] },
-                    "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [ { "url": "https://lh3.googleusercontent.com/cover=s544", "width": 544, "height": 544 } ] } } }
-                } } ] } } } ],
-                "secondaryContents": { "sectionListRenderer": { "contents": [ { "musicShelfRenderer": { "contents": [ { "musicResponsiveListItemRenderer": {
-                    "playlistItemData": { "videoId": "yKNxeF4KMsY" },
-                    "flexColumns": [
-                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Yellow" } ] } } },
-                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
-                            { "text": "Coldplay" }, { "text": " • " }, { "text": "Parachutes" }, { "text": " • " }, { "text": "4:29" }
-                        ] } } }
+            "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                    "tabs": [
+                        {
+                            "tabRenderer": {
+                                "content": {
+                                    "sectionListRenderer": {
+                                        "contents": [
+                                            {
+                                                "musicResponsiveHeaderRenderer": {
+                                                    "title": { "runs": [ { "text": "Parachutes" } ] },
+                                                    "subtitle": {
+                                                        "runs": [
+                                                            { "text": "Coldplay" },
+                                                            { "text": " • " },
+                                                            { "text": "2000" }
+                                                        ]
+                                                    },
+                                                    "thumbnail": {
+                                                        "musicThumbnailRenderer": {
+                                                            "thumbnail": {
+                                                                "thumbnails": [
+                                                                    { "url": "https://lh3.googleusercontent.com/cover=s544", "width": 544, "height": 544 }
+                                                                ]
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            }
+                        }
                     ],
-                    "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [ { "url": "https://i.ytimg.com/vi/yKNxeF4KMsY/sdefault.jpg", "width": 120, "height": 90 } ] } } }
-                } } ] } } ] }
-            } }
+                    "secondaryContents": {
+                        "sectionListRenderer": {
+                            "contents": [
+                                {
+                                    "musicShelfRenderer": {
+                                        "contents": [
+                                            {
+                                                "musicResponsiveListItemRenderer": {
+                                                    "playlistItemData": { "videoId": "yKNxeF4KMsY" },
+                                                    "flexColumns": [
+                                                        {
+                                                            "musicResponsiveListItemFlexColumnRenderer": {
+                                                                "text": { "runs": [ { "text": "Yellow" } ] }
+                                                            }
+                                                        },
+                                                        {
+                                                            "musicResponsiveListItemFlexColumnRenderer": {
+                                                                "text": {
+                                                                    "runs": [
+                                                                        { "text": "Coldplay" },
+                                                                        { "text": " • " },
+                                                                        { "text": "Parachutes" },
+                                                                        { "text": " • " },
+                                                                        { "text": "4:29" }
+                                                                    ]
+                                                                }
+                                                            }
+                                                        }
+                                                    ],
+                                                    "thumbnail": {
+                                                        "musicThumbnailRenderer": {
+                                                            "thumbnail": {
+                                                                "thumbnails": [
+                                                                    { "url": "https://i.ytimg.com/vi/yKNxeF4KMsY/sdefault.jpg", "width": 120, "height": 90 }
+                                                                ]
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
         });
         let out = map_browse_result(&data, "MPREb_PvMNqFUp1oW", "");
         assert_eq!(out["type"], "album");
@@ -937,23 +1093,81 @@ mod tests {
     #[test]
     fn maps_artist_browse_shape() {
         let data = json!({
-            "header": { "musicImmersiveHeaderRenderer": {
-                "title": { "runs": [ { "text": "Coldplay" } ] },
-                "subscriptionButton": { "subscribeButtonRenderer": { "subscriberCountText": { "runs": [ { "text": "45.5M subscribers" } ] } } },
-                "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [ { "url": "https://lh3.googleusercontent.com/a/coldplay", "width": 232, "height": 232 } ] } } }
-            } },
-            "contents": { "singleColumnBrowseResultsRenderer": { "tabs": [ { "tabRenderer": { "content": { "sectionListRenderer": { "contents": [ { "musicShelfRenderer": {
-                "contents": [ { "musicResponsiveListItemRenderer": {
-                    "playlistItemData": { "videoId": "yKNxeF4KMsY" },
-                    "flexColumns": [
-                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Yellow" } ] } } },
-                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
-                            { "text": "Coldplay" }, { "text": " • " }, { "text": "Parachutes" }, { "text": " • " }, { "text": "4:29" }
-                        ] } } }
-                    ],
-                    "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [ { "url": "https://i.ytimg.com/vi/yKNxeF4KMsY/sdefault.jpg", "width": 120, "height": 90 } ] } } }
-                } } ]
-            } } ] } } } ] }
+            "header": {
+                "musicImmersiveHeaderRenderer": {
+                    "title": { "runs": [ { "text": "Coldplay" } ] },
+                    "subscriptionButton": {
+                        "subscribeButtonRenderer": {
+                            "subscriberCountText": { "runs": [ { "text": "45.5M subscribers" } ] }
+                        }
+                    },
+                    "thumbnail": {
+                        "musicThumbnailRenderer": {
+                            "thumbnail": {
+                                "thumbnails": [
+                                    { "url": "https://lh3.googleusercontent.com/a/coldplay", "width": 232, "height": 232 }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "contents": {
+                "singleColumnBrowseResultsRenderer": {
+                    "tabs": [
+                        {
+                            "tabRenderer": {
+                                "content": {
+                                    "sectionListRenderer": {
+                                        "contents": [
+                                            {
+                                                "musicShelfRenderer": {
+                                                    "contents": [
+                                                        {
+                                                            "musicResponsiveListItemRenderer": {
+                                                                "playlistItemData": { "videoId": "yKNxeF4KMsY" },
+                                                                "flexColumns": [
+                                                                    {
+                                                                        "musicResponsiveListItemFlexColumnRenderer": {
+                                                                            "text": { "runs": [ { "text": "Yellow" } ] }
+                                                                        }
+                                                                    },
+                                                                    {
+                                                                        "musicResponsiveListItemFlexColumnRenderer": {
+                                                                            "text": {
+                                                                                "runs": [
+                                                                                    { "text": "Coldplay" },
+                                                                                    { "text": " • " },
+                                                                                    { "text": "Parachutes" },
+                                                                                    { "text": " • " },
+                                                                                    { "text": "4:29" }
+                                                                                ]
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                ],
+                                                                "thumbnail": {
+                                                                    "musicThumbnailRenderer": {
+                                                                        "thumbnail": {
+                                                                            "thumbnails": [
+                                                                                { "url": "https://i.ytimg.com/vi/yKNxeF4KMsY/sdefault.jpg", "width": 120, "height": 90 }
+                                                                            ]
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
         });
         let out = map_browse_result(&data, "UCPMqWv", "");
         assert_eq!(out["type"], "artist");
@@ -966,31 +1180,95 @@ mod tests {
     #[test]
     fn maps_home_sections_and_pins_quick_picks() {
         let data = json!({
-            "contents": { "singleColumnBrowseResultsRenderer": { "tabs": [ { "tabRenderer": { "content": { "sectionListRenderer": { "contents": [
-                { "musicCarouselShelfRenderer": {
-                    "header": { "musicCarouselShelfBasicHeaderRenderer": { "title": { "runs": [ { "text": "Forgotten favourites" } ] } } },
-                    "contents": [ { "musicTwoRowItemRenderer": {
-                        "title": { "runs": [ { "text": "Some album" } ] },
-                        "subtitle": { "runs": [ { "text": "Some artist" } ] },
-                        "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_abc" } },
-                        "thumbnailRenderer": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [ { "url": "https://lh3.googleusercontent.com/x=s60", "width": 60, "height": 60 } ] } } }
-                    } } ]
-                } },
-                { "musicCarouselShelfRenderer": {
-                    "header": { "musicCarouselShelfBasicHeaderRenderer": { "title": { "runs": [ { "text": "Quick picks" } ] } } },
-                    "numItemsPerColumn": "4",
-                    "contents": [ { "musicResponsiveListItemRenderer": {
-                        "playlistItemData": { "videoId": "vid0" },
-                        "flexColumns": [
-                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "First song" } ] } } },
-                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
-                                { "text": "Artist A" }, { "text": " • " }, { "text": "3:20" }
-                            ] } } }
-                        ],
-                        "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [ { "url": "https://i.ytimg.com/vi/vid0/sdefault.jpg", "width": 120, "height": 90 } ] } } }
-                    } } ]
-                } }
-            ] } } } ] }
+            "contents": {
+                "singleColumnBrowseResultsRenderer": {
+                    "tabs": [
+                        {
+                            "tabRenderer": {
+                                "content": {
+                                    "sectionListRenderer": {
+                                        "contents": [
+                                            {
+                                                "musicCarouselShelfRenderer": {
+                                                    "header": {
+                                                        "musicCarouselShelfBasicHeaderRenderer": {
+                                                            "title": { "runs": [ { "text": "Forgotten favourites" } ] }
+                                                        }
+                                                    },
+                                                    "contents": [
+                                                        {
+                                                            "musicTwoRowItemRenderer": {
+                                                                "title": { "runs": [ { "text": "Some album" } ] },
+                                                                "subtitle": { "runs": [ { "text": "Some artist" } ] },
+                                                                "navigationEndpoint": {
+                                                                    "browseEndpoint": { "browseId": "MPREb_abc" }
+                                                                },
+                                                                "thumbnailRenderer": {
+                                                                    "musicThumbnailRenderer": {
+                                                                        "thumbnail": {
+                                                                            "thumbnails": [
+                                                                                { "url": "https://lh3.googleusercontent.com/x=s60", "width": 60, "height": 60 }
+                                                                            ]
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            {
+                                                "musicCarouselShelfRenderer": {
+                                                    "header": {
+                                                        "musicCarouselShelfBasicHeaderRenderer": {
+                                                            "title": { "runs": [ { "text": "Quick picks" } ] }
+                                                        }
+                                                    },
+                                                    "numItemsPerColumn": "4",
+                                                    "contents": [
+                                                        {
+                                                            "musicResponsiveListItemRenderer": {
+                                                                "playlistItemData": { "videoId": "vid0" },
+                                                                "flexColumns": [
+                                                                    {
+                                                                        "musicResponsiveListItemFlexColumnRenderer": {
+                                                                            "text": { "runs": [ { "text": "First song" } ] }
+                                                                        }
+                                                                    },
+                                                                    {
+                                                                        "musicResponsiveListItemFlexColumnRenderer": {
+                                                                            "text": {
+                                                                                "runs": [
+                                                                                    { "text": "Artist A" },
+                                                                                    { "text": " • " },
+                                                                                    { "text": "3:20" }
+                                                                                ]
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                ],
+                                                                "thumbnail": {
+                                                                    "musicThumbnailRenderer": {
+                                                                        "thumbnail": {
+                                                                            "thumbnails": [
+                                                                                { "url": "https://i.ytimg.com/vi/vid0/sdefault.jpg", "width": 120, "height": 90 }
+                                                                            ]
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
         });
         let out = map_home_sections(&data, "");
         let items = out["items"].as_array().unwrap();
