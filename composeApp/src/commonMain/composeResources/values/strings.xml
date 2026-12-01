@@ -54,6 +54,7 @@
     <string name="library">Library</string>
     <string name="home">Home</string>
     <string name="popular">Popular</string>
+    <string name="all_songs">All songs</string>
     <string name="error">Error</string>
     <string name="follow">Follow</string>
     <string name="retry">Retry</string>
@@ -183,6 +184,9 @@
     <string name="restart_app">Restart app to apply the change</string>
     <string name="balance_media_loudness">Balance media loudness</string>
     <string name="normalize_volume">Normalize Volume</string>
+    <string name="volume_boost">Volume Boost</string>
+    <string name="volume_boost_subtitle">Opt-in software amplification (100%–300%) with soft limiter</string>
+    <string name="volume_boost_level">Boost Level</string>
     <string name="audio">Audio</string>
     <string name="no_equalizer">Your device doesn't have equalizer</string>
     <string name="open_system_equalizer">Open system equalizer</string>
