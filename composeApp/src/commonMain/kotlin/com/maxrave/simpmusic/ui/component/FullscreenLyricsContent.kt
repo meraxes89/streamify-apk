@@ -92,6 +92,7 @@ import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.extension.KeepScreenOn
 import com.maxrave.simpmusic.extension.LeftToRight
+import com.maxrave.simpmusic.extension.ensureLyricsBackdropContrast
 import com.maxrave.simpmusic.extension.formatDuration
 import com.maxrave.simpmusic.extension.lengthLabel
 import com.maxrave.simpmusic.extension.getScreenSizeInfo
@@ -1164,10 +1165,11 @@ internal fun AnimatedLyricsGradientBackground(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
+    val safeColor = remember(color) { color.ensureLyricsBackdropContrast() }
     // Animated gradient colors - SMOOTH ANIMATION
-    val startColor = remember { Animatable(color) }
-    val midColor1 = remember { Animatable(color.copy(alpha = 0.95f)) }
-    val midColor2 = remember { Animatable(color.copy(alpha = 0.85f)) }
+    val startColor = remember { Animatable(safeColor) }
+    val midColor1 = remember { Animatable(safeColor.copy(alpha = 0.95f)) }
+    val midColor2 = remember { Animatable(safeColor.copy(alpha = 0.85f)) }
     val endColor = remember { Animatable(Color.Black) }
 
     // Dynamic gradient animation - MULTIPLE DIRECTIONS
@@ -1209,22 +1211,22 @@ internal fun AnimatedLyricsGradientBackground(
     val gradientOffsetY = animatedOffsetY
 
     // Smooth color animation based on lyrics color
-    LaunchedEffect(color) {
+    LaunchedEffect(safeColor) {
         launch {
             startColor.animateTo(
-                targetValue = color,
+                targetValue = safeColor,
                 animationSpec = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
             )
         }
         launch {
             midColor1.animateTo(
-                targetValue = color.copy(alpha = 0.95f),
+                targetValue = safeColor.copy(alpha = 0.95f),
                 animationSpec = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
             )
         }
         launch {
             midColor2.animateTo(
-                targetValue = color.copy(alpha = 0.85f),
+                targetValue = safeColor.copy(alpha = 0.85f),
                 animationSpec = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
             )
         }
