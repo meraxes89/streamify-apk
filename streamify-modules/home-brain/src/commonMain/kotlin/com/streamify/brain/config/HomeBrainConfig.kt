@@ -40,10 +40,8 @@ data class WeightPolicy(
     val maxSeekBackBonus: Double = 1.95,
     val queuePromotedWeight: Double = 1.15,
     val queueEvictedPenalty: Double = -0.85,
-    val volumeBoostedWeight: Double = 0.80,
-    val lyricsEngagedWeight: Double = 0.55,
-    val lyricsScrubbedWeight: Double = 0.90,
-    val pauseAbandonedPenalty: Double = -0.45,
+    val engagedLyricsWeight: Double = 0.65,
+    val replacedFromPausePenalty: Double = -0.45,
     val likedWeight: Double = 2.2,
     val unlikedPenalty: Double = -0.4,
     val playlistAddedWeight: Double = 2.2,
@@ -89,6 +87,7 @@ data class FatiguePolicy(
     val restedMaxDaysSincePlay: Int = 180,
     val restedRevivalBoost: Double = 0.75,
     val restedMinLifetimeAffinity: Double = 1.5,
+    val shelfSkipDecayDays: Double = 10.0,
 )
 
 @Serializable

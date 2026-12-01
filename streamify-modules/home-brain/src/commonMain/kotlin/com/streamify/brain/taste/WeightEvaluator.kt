@@ -1,5 +1,6 @@
 package com.streamify.brain.taste
 
+import com.streamify.brain.api.ExitReason
 import com.streamify.brain.api.InitiationSource
 import com.streamify.brain.api.Signal
 import com.streamify.brain.config.DecayPolicy
@@ -37,42 +38,56 @@ internal object WeightEvaluator {
             val agency = agencyMultiplier(signal.initiationSource, weights)
             val seekBonus = (signal.seekBackCount.coerceAtLeast(0) * weights.seekBackBonusPerSeek)
                 .coerceAtMost(weights.maxSeekBackBonus)
+            val lyricsBonus = if (signal.engagedLyrics) weights.engagedLyricsWeight else 0.0
 
             when {
                 ratio >= weights.fullPlayThresholdRatio -> EvaluatedSignalWeight(
                     channel = WeightChannel.PLAY_POSITIVE,
-                    delta = (if (isRepeat) weights.repeatPlayWeight else weights.fullPlayWeight) * agency + seekBonus,
+                    delta = (if (isRepeat) weights.repeatPlayWeight else weights.fullPlayWeight) * agency + seekBonus + lyricsBonus,
                     effectivePlayMassDelta = (ratio.coerceIn(0.75, 1.5) * agency).coerceAtLeast(0.0),
                 )
                 ratio >= weights.partialPlayMinRatio -> EvaluatedSignalWeight(
                     channel = WeightChannel.PLAY_POSITIVE,
-                    delta = weights.partialPlayWeight * agency + seekBonus,
+                    delta = weights.partialPlayWeight * agency + seekBonus + lyricsBonus,
                     effectivePlayMassDelta = (ratio * agency).coerceAtLeast(0.0),
                 )
                 else -> EvaluatedSignalWeight(
                     channel = WeightChannel.PLAY_POSITIVE,
-                    delta = weights.minPlaybackWeight * agency + seekBonus,
+                    delta = weights.minPlaybackWeight * agency + seekBonus + lyricsBonus,
                     effectivePlayMassDelta = 0.0,
                 )
             }
         }
 
         is Signal.Skipped -> {
+            if (signal.exitReason == ExitReason.PLAYBACK_ERROR) {
+                return EvaluatedSignalWeight(
+                    channel = WeightChannel.NONE,
+                    delta = 0.0,
+                    effectivePlayMassDelta = 0.0,
+                )
+            }
             val ratio = if (signal.durationMs <= 0L) {
                 0.0
             } else {
                 completionRatio(signal.playedMs, signal.durationMs)
             }
             val agency = agencyMultiplier(signal.initiationSource, weights)
+            val lyricsBonus = if (signal.engagedLyrics) weights.engagedLyricsWeight * 0.5 else 0.0
             when {
+                signal.exitReason == ExitReason.REPLACED_FROM_PAUSE -> EvaluatedSignalWeight(
+                    channel = WeightChannel.SKIP_PENALTY,
+                    delta = weights.replacedFromPausePenalty * agency,
+                    effectivePlayMassDelta = 0.0,
+                )
                 ratio >= weights.outroSkipMinRatio -> EvaluatedSignalWeight(
                     channel = WeightChannel.PLAY_POSITIVE,
-                    delta = weights.outroSkipWeight * agency,
+                    delta = weights.outroSkipWeight * agency + lyricsBonus,
                     effectivePlayMassDelta = (ratio.coerceIn(0.85, 1.0) * agency).coerceAtLeast(0.0),
                 )
                 ratio >= weights.satisfiedOutroMinRatio -> EvaluatedSignalWeight(
                     channel = WeightChannel.PLAY_POSITIVE,
-                    delta = weights.satisfiedOutroWeight * agency,
+                    delta = weights.satisfiedOutroWeight * agency + lyricsBonus,
                     effectivePlayMassDelta = (ratio * 0.6 * agency).coerceAtLeast(0.0),
                 )
                 signal.playedMs in 0L..weights.hardSkipMaxPlayedMs && ratio < weights.earlySkipMaxRatio -> EvaluatedSignalWeight(
@@ -139,24 +154,6 @@ internal object WeightEvaluator {
             effectivePlayMassDelta = 0.0,
         )
 
-        is Signal.VolumeBoosted -> EvaluatedSignalWeight(
-            channel = WeightChannel.PLAY_POSITIVE,
-            delta = weights.volumeBoostedWeight,
-            effectivePlayMassDelta = 0.0,
-        )
-
-        is Signal.LyricsEngaged -> EvaluatedSignalWeight(
-            channel = WeightChannel.PLAY_POSITIVE,
-            delta = if (signal.scrubbed) weights.lyricsScrubbedWeight else weights.lyricsEngagedWeight,
-            effectivePlayMassDelta = 0.0,
-        )
-
-        is Signal.PauseAbandoned -> EvaluatedSignalWeight(
-            channel = WeightChannel.SKIP_PENALTY,
-            delta = weights.pauseAbandonedPenalty,
-            effectivePlayMassDelta = 0.0,
-        )
-
         is Signal.Impressed -> {
             if (signal.dwellMs >= weights.impressionDwellMinMs && signal.visibleFraction >= 0.5f) {
                 EvaluatedSignalWeight(
@@ -176,7 +173,6 @@ internal object WeightEvaluator {
         is Signal.Anchor,
         is Signal.Vetoed,
         is Signal.Unvetoed,
-        is Signal.ShelfSkipped,
         -> EvaluatedSignalWeight(
             channel = WeightChannel.NONE,
             delta = 0.0,

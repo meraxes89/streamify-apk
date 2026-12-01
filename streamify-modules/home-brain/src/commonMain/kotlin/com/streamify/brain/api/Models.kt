@@ -409,6 +409,15 @@ enum class OutputRoute {
     CAST,
 }
 
+@Serializable
+enum class ExitReason {
+    UNKNOWN,
+    FINISHED,
+    USER_SKIP,
+    REPLACED_FROM_PAUSE,
+    PLAYBACK_ERROR,
+}
+
 sealed interface HomeEvent {
     data class TrackImpression(
         val trackKey: TrackKey,
@@ -437,6 +446,8 @@ sealed interface HomeEvent {
         val initiationSource: InitiationSource = InitiationSource.UNKNOWN,
         val outputRoute: OutputRoute = OutputRoute.UNKNOWN,
         val seekBackCount: Int = 0,
+        val exitReason: ExitReason = ExitReason.FINISHED,
+        val engagedLyrics: Boolean = false,
     ) : HomeEvent
 
     data class TrackSkipped(
@@ -449,6 +460,8 @@ sealed interface HomeEvent {
         val initiationSource: InitiationSource = InitiationSource.UNKNOWN,
         val outputRoute: OutputRoute = OutputRoute.UNKNOWN,
         val seekBackCount: Int = 0,
+        val exitReason: ExitReason = ExitReason.USER_SKIP,
+        val engagedLyrics: Boolean = false,
     ) : HomeEvent
 
     data class QueuePromoted(
@@ -462,28 +475,6 @@ sealed interface HomeEvent {
         val trackKey: TrackKey,
         val artistIds: List<ArtistId> = emptyList(),
         val genres: List<GenreId> = emptyList(),
-    ) : HomeEvent
-
-    data class VolumeBoosted(
-        val trackKey: TrackKey,
-        val artistIds: List<ArtistId> = emptyList(),
-        val genres: List<GenreId> = emptyList(),
-        val deltaRatio: Float = 0.15f,
-    ) : HomeEvent
-
-    data class LyricsEngaged(
-        val trackKey: TrackKey,
-        val artistIds: List<ArtistId> = emptyList(),
-        val genres: List<GenreId> = emptyList(),
-        val scrubbed: Boolean = false,
-    ) : HomeEvent
-
-    data class PauseAbandoned(
-        val trackKey: TrackKey,
-        val artistIds: List<ArtistId> = emptyList(),
-        val genres: List<GenreId> = emptyList(),
-        val playedMs: Long = 0L,
-        val durationMs: Long = 0L,
     ) : HomeEvent
 
     data class OutputRouteChanged(

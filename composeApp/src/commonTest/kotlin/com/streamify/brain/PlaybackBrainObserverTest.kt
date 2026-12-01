@@ -4,6 +4,7 @@ import com.streamify.brain.adapter.PlaybackBrainObserver
 import com.streamify.brain.api.AnchorArtist
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.CandidateItem
+import com.streamify.brain.api.ExitReason
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
@@ -197,21 +198,18 @@ class PlaybackBrainObserverTest {
     }
 
     @Test
-    fun capturesSeekBacksImmediateRepeatVolumeBoostQueueAndPauseAbandonment() {
+    fun capturesSeekBacksLyricsGateImmediateRepeatQueueAndErrorSuppression() {
         val clock = FakeClock()
         val brain = RecordingHomeBrain()
         val observer = PlaybackBrainObserver(brain, clock)
 
-        // Baseline volume
-        observer.onVolumeChanged("vid_1", listOf("a1"), 0.40f)
         observer.rememberTrackInitiation("vid_1", InitiationSource.SEARCH)
         observer.onTrackChanged("vid_1", listOf("a1"), null, durationSeconds = 100)
 
-        // Volume boost >= 15% within 10s + backward seek
-        clock.nowMs += 2_000L
-        observer.onVolumeChanged("vid_1", listOf("a1"), 0.65f)
+        // Sub-8s lyrics dwell without scrub is ignored; >= 8s sets engagedLyrics
+        observer.onLyricsInteracted("vid_1", dwellMs = 3_000L, scrubbed = false)
+        observer.onLyricsInteracted("vid_1", dwellMs = 9_000L, scrubbed = false)
         observer.onSeekBackward("vid_1")
-        observer.onLyricsEngaged("vid_1", listOf("a1"), scrubbed = true)
 
         repeat(80) {
             clock.nowMs += 1_000L
@@ -232,28 +230,33 @@ class PlaybackBrainObserverTest {
         observer.onQueuePromoted("vid_q", listOf("a2"), isPlayNext = true)
         observer.onQueueEvicted("vid_drop", listOf("a3"))
 
-        // Pause abandonment (>= 15 minutes paused before ending)
+        // Paused track replaced by a different track -> REPLACED_FROM_PAUSE
         observer.onTrackChanged("vid_pause", listOf("a4"), null, durationSeconds = 200)
         repeat(10) {
             clock.nowMs += 1_000L
             observer.onProgressTick("vid_pause", listOf("a4"), null, durationSeconds = 200)
         }
         observer.onPlaybackPaused()
-        clock.nowMs += 16L * 60_000L
-        observer.onPlaybackEnded()
+        observer.onTrackChanged("vid_err", listOf("a5"), null, durationSeconds = 200)
 
-        val vol = brain.events.filterIsInstance<HomeEvent.VolumeBoosted>().single()
-        assertEquals(TrackKey("vid_1"), vol.trackKey)
-        assertTrue(brain.events.any { it is HomeEvent.LyricsEngaged && it.scrubbed })
+        // Playback error on vid_err -> must NOT emit TrackSkipped
+        clock.nowMs += 2_000L
+        observer.onProgressTick("vid_err", listOf("a5"), null, durationSeconds = 200)
+        observer.onPlaybackError("vid_err")
 
         val plays = brain.events.filterIsInstance<HomeEvent.PlayFinished>()
         assertEquals(2, plays.size)
         assertEquals(InitiationSource.SEARCH, plays[0].initiationSource)
         assertEquals(1, plays[0].seekBackCount)
+        assertTrue(plays[0].engagedLyrics)
         assertEquals(InitiationSource.REPEAT, plays[1].initiationSource)
 
         assertTrue(brain.events.any { it is HomeEvent.QueuePromoted && it.isPlayNext })
         assertTrue(brain.events.any { it is HomeEvent.QueueEvicted && it.trackKey == TrackKey("vid_drop") })
-        assertTrue(brain.events.any { it is HomeEvent.PauseAbandoned && it.trackKey == TrackKey("vid_pause") })
+
+        val skipped = brain.events.filterIsInstance<HomeEvent.TrackSkipped>()
+        assertEquals(1, skipped.size)
+        assertEquals(TrackKey("vid_pause"), skipped[0].trackKey)
+        assertEquals(ExitReason.REPLACED_FROM_PAUSE, skipped[0].exitReason)
     }
 }

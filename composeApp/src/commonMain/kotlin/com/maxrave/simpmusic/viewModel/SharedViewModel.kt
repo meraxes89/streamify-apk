@@ -1336,13 +1336,6 @@ class SharedViewModel(
 
                 is UIEvent.UpdateVolume -> {
                     val newVolume = uiEvent.newVolume
-                    _nowPlayingState.value?.songEntity?.let { track ->
-                        playbackBrainObserver?.onVolumeChanged(
-                            videoId = track.videoId,
-                            artistIds = track.artistId.orEmpty(),
-                            newVolumeRatio = newVolume,
-                        )
-                    }
                     // Apply to the player first: persisting to DataStore is a suspending disk write
                     // and must not sit between the user's gesture and the audible change.
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.UpdateVolume(newVolume))

@@ -85,6 +85,7 @@ internal object SessionContextAnalyzer {
                     }
                 }
                 is Signal.Skipped -> {
+                    if (sig.exitReason == com.streamify.brain.api.ExitReason.PLAYBACK_ERROR) continue
                     val ratio = if (sig.durationMs > 0L) sig.playedMs.toDouble() / sig.durationMs.toDouble() else 0.0
                     if (sig.playedMs <= FAST_SKIP_MS && ratio < config.weights.earlySkipMaxRatio) {
                         skipStreak++
@@ -92,13 +93,9 @@ internal object SessionContextAnalyzer {
                         skipStreak = 0
                     }
                 }
-                is Signal.QueueEvicted,
-                is Signal.PauseAbandoned,
-                -> {
+                is Signal.QueueEvicted -> {
                     skipStreak++
                 }
-                is Signal.VolumeBoosted,
-                is Signal.LyricsEngaged,
                 is Signal.QueuePromoted,
                 is Signal.Liked,
                 -> {

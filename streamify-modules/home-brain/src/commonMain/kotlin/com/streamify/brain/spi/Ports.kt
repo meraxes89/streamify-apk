@@ -158,6 +158,7 @@ enum class ExposureKind {
     IMPRESSED,
     PLAYED,
     DISMISSED,
+    SHELF_SKIPPED,
 }
 
 @Serializable

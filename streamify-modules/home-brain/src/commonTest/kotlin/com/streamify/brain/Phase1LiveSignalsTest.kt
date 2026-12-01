@@ -1,6 +1,7 @@
 package com.streamify.brain
 
 import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.ExitReason
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.InitiationSource
@@ -35,16 +36,20 @@ class Phase1LiveSignalsTest {
         )
         val intro = hard.copy(id = "s_intro", playedMs = 12_000L)
         val satisfiedOutro = hard.copy(id = "s_outro", playedMs = 140_000L) // 70%
+        val playbackErr = hard.copy(id = "s_err", exitReason = ExitReason.PLAYBACK_ERROR)
 
         val hardEval = WeightEvaluator.evaluate(hard, weights, null)
         val introEval = WeightEvaluator.evaluate(intro, weights, null)
         val outroEval = WeightEvaluator.evaluate(satisfiedOutro, weights, null)
+        val errEval = WeightEvaluator.evaluate(playbackErr, weights, null)
 
         assertEquals(WeightChannel.SKIP_PENALTY, hardEval.channel)
         assertEquals(WeightChannel.SKIP_PENALTY, introEval.channel)
         assertTrue(hardEval.delta < introEval.delta, "0-4s hard skip should penalize more than 5-18s intro skip")
         assertEquals(WeightChannel.PLAY_POSITIVE, outroEval.channel)
         assertTrue(outroEval.delta > 0.0, "60-74% outro skip should be a weak positive")
+        assertEquals(WeightChannel.NONE, errEval.channel)
+        assertEquals(0.0, errEval.delta, 1e-6)
     }
 
     @Test
@@ -68,18 +73,22 @@ class Phase1LiveSignalsTest {
             null,
         )
         val seekBackEval = WeightEvaluator.evaluate(
-            base.copy(seekBackCount = 10),
+            base.copy(seekBackCount = 10, engagedLyrics = true),
             weights,
             null,
         )
 
         assertTrue(searchEval.delta > autoplayEval.delta * 3.0)
         assertTrue(searchEval.effectivePlayMassDelta > autoplayEval.effectivePlayMassDelta)
-        assertEquals(weights.fullPlayWeight + weights.maxSeekBackBonus, seekBackEval.delta, 1e-6)
+        assertEquals(
+            weights.fullPlayWeight + weights.maxSeekBackBonus + weights.engagedLyricsWeight,
+            seekBackEval.delta,
+            1e-6,
+        )
     }
 
     @Test
-    fun queueVolumeLyricsAndPauseAbandonmentSignalsFoldIntoTasteReducer() {
+    fun queueSurgeryAndPlaybackOutcomesFoldWithoutAutoplayCoPlayPollution() {
         val config = HomeBrainConfig()
         val envelopes = listOf(
             SignalEnvelope(
@@ -97,35 +106,35 @@ class Phase1LiveSignalsTest {
             ),
             SignalEnvelope(
                 2L,
-                Signal.VolumeBoosted(
-                    id = "vb",
-                    atEpochMs = 11_000L,
+                Signal.Played(
+                    id = "p_auto1",
+                    atEpochMs = 20_000L,
                     localHourOfDay = 21,
-                    trackKey = TrackKey("t_love"),
-                    artistIds = listOf(ArtistId("a1")),
-                    genres = listOf(GenreId("indie")),
-                    deltaRatio = 0.25f,
-                    dayOfWeek = 5,
+                    trackKey = TrackKey("t_auto1"),
+                    artistIds = listOf(ArtistId("a_auto")),
+                    playedMs = 120_000L,
+                    durationMs = 120_000L,
+                    initiationSource = InitiationSource.AUTOPLAY,
                 ),
             ),
             SignalEnvelope(
                 3L,
-                Signal.LyricsEngaged(
-                    id = "ly",
-                    atEpochMs = 12_000L,
+                Signal.Played(
+                    id = "p_auto2",
+                    atEpochMs = 30_000L,
                     localHourOfDay = 21,
-                    trackKey = TrackKey("t_love"),
-                    artistIds = listOf(ArtistId("a1")),
-                    genres = listOf(GenreId("indie")),
-                    scrubbed = true,
-                    dayOfWeek = 5,
+                    trackKey = TrackKey("t_auto2"),
+                    artistIds = listOf(ArtistId("a_auto")),
+                    playedMs = 120_000L,
+                    durationMs = 120_000L,
+                    initiationSource = InitiationSource.AUTOPLAY,
                 ),
             ),
             SignalEnvelope(
                 4L,
                 Signal.QueueEvicted(
                     id = "qe",
-                    atEpochMs = 13_000L,
+                    atEpochMs = 40_000L,
                     localHourOfDay = 21,
                     trackKey = TrackKey("t_nope"),
                     artistIds = listOf(ArtistId("a2")),
@@ -134,23 +143,24 @@ class Phase1LiveSignalsTest {
             ),
             SignalEnvelope(
                 5L,
-                Signal.PauseAbandoned(
-                    id = "pa",
-                    atEpochMs = 14_000L,
+                Signal.Skipped(
+                    id = "sk_pause",
+                    atEpochMs = 50_000L,
                     localHourOfDay = 21,
                     trackKey = TrackKey("t_nope"),
                     artistIds = listOf(ArtistId("a2")),
                     playedMs = 20_000L,
                     durationMs = 180_000L,
+                    exitReason = ExitReason.REPLACED_FROM_PAUSE,
                     dayOfWeek = 5,
                 ),
             ),
         )
 
         val state = TasteReducer.foldAll(PersistedTasteState(), envelopes, config)
-        assertTrue((state.trackPlayWeights[TrackKey("t_love")] ?: 0.0) > 2.5)
+        assertTrue((state.trackPlayWeights[TrackKey("t_love")] ?: 0.0) > 1.0)
         assertTrue((state.trackSkipWeights[TrackKey("t_nope")] ?: 0.0) < -1.0)
-        assertEquals(0.0, state.totalEffectivePlayMass, 1e-6)
+        assertTrue(state.coPlayEdges[TrackKey("t_auto1")].isNullOrEmpty(), "Autoplay should not pollute coPlayEdges")
     }
 
     @Test
@@ -162,10 +172,12 @@ class Phase1LiveSignalsTest {
         assertEquals(OutputRoute.UNKNOWN, decoded.outputRoute)
         assertEquals(1, decoded.dayOfWeek)
         assertEquals(0, decoded.seekBackCount)
+        assertEquals(ExitReason.FINISHED, decoded.exitReason)
+        assertEquals(false, decoded.engagedLyrics)
     }
 
     @Test
-    fun defaultHomeBrainRoutesOutputRouteAndQueueLyricsEventsToSignalLog() = runTest {
+    fun defaultHomeBrainRoutesOutputRouteAndEngagedLyricsIntoSignalLog() = runTest {
         val harness = BrainTestHarness(scope = backgroundScope)
         harness.clock.nowMs = 5_000_000L
         harness.brain.onEvent(HomeEvent.OutputRouteChanged(OutputRoute.HEADPHONES))
@@ -177,13 +189,7 @@ class Phase1LiveSignalsTest {
                 durationMs = 120_000L,
                 initiationSource = InitiationSource.SEARCH,
                 seekBackCount = 2,
-            ),
-        )
-        harness.brain.onEvent(
-            HomeEvent.LyricsEngaged(
-                trackKey = TrackKey("trk_route"),
-                artistIds = listOf(ArtistId("art_route")),
-                scrubbed = true,
+                engagedLyrics = true,
             ),
         )
         harness.brain.refresh(forceRemote = false)
@@ -193,6 +199,6 @@ class Phase1LiveSignalsTest {
         assertEquals(OutputRoute.HEADPHONES, played.outputRoute)
         assertEquals(InitiationSource.SEARCH, played.initiationSource)
         assertEquals(2, played.seekBackCount)
-        assertTrue(logged.any { it is Signal.LyricsEngaged && it.scrubbed })
+        assertTrue(played.engagedLyrics)
     }
 }

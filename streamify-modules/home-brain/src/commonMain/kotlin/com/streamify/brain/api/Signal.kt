@@ -30,6 +30,8 @@ sealed interface Signal {
         val outputRoute: OutputRoute = OutputRoute.UNKNOWN,
         val dayOfWeek: Int = 1,
         val seekBackCount: Int = 0,
+        val exitReason: ExitReason = ExitReason.FINISHED,
+        val engagedLyrics: Boolean = false,
     ) : Signal
 
     @Serializable
@@ -49,6 +51,8 @@ sealed interface Signal {
         val outputRoute: OutputRoute = OutputRoute.UNKNOWN,
         val dayOfWeek: Int = 1,
         val seekBackCount: Int = 0,
+        val exitReason: ExitReason = ExitReason.USER_SKIP,
+        val engagedLyrics: Boolean = false,
     ) : Signal
 
     @Serializable
@@ -157,56 +161,15 @@ sealed interface Signal {
         val genres: List<GenreId> = emptyList(),
         val dayOfWeek: Int = 1,
     ) : Signal
-
-    @Serializable
-    data class VolumeBoosted(
-        override val id: String,
-        override val atEpochMs: Long,
-        override val localHourOfDay: Int,
-        val trackKey: TrackKey,
-        val artistIds: List<ArtistId> = emptyList(),
-        val genres: List<GenreId> = emptyList(),
-        val deltaRatio: Float = 0.15f,
-        val dayOfWeek: Int = 1,
-    ) : Signal
-
-    @Serializable
-    data class LyricsEngaged(
-        override val id: String,
-        override val atEpochMs: Long,
-        override val localHourOfDay: Int,
-        val trackKey: TrackKey,
-        val artistIds: List<ArtistId> = emptyList(),
-        val genres: List<GenreId> = emptyList(),
-        val scrubbed: Boolean = false,
-        val dayOfWeek: Int = 1,
-    ) : Signal
-
-    @Serializable
-    data class PauseAbandoned(
-        override val id: String,
-        override val atEpochMs: Long,
-        override val localHourOfDay: Int,
-        val trackKey: TrackKey,
-        val artistIds: List<ArtistId> = emptyList(),
-        val genres: List<GenreId> = emptyList(),
-        val playedMs: Long = 0L,
-        val durationMs: Long = 0L,
-        val dayOfWeek: Int = 1,
-    ) : Signal
-
-    @Serializable
-    data class ShelfSkipped(
-        override val id: String,
-        override val atEpochMs: Long,
-        override val localHourOfDay: Int,
-        val shelfId: String,
-        val dayOfWeek: Int = 1,
-    ) : Signal
 }
 
 @Serializable
 data class SignalEnvelope(
     val cursor: Long,
     val signal: Signal,
-)
+    val schemaVersion: Int = SIGNAL_SCHEMA_VERSION,
+) {
+    companion object {
+        const val SIGNAL_SCHEMA_VERSION: Int = 2
+    }
+}

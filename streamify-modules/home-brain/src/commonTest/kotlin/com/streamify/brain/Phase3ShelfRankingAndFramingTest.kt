@@ -146,13 +146,19 @@ class Phase3ShelfRankingAndFramingTest {
     }
 
     @Test
-    fun shelfSkippedEventLogsSignalIntoDefaultHomeBrain() = runTest {
+    fun shelfSkippedEventLogsExposureRecordWithoutPollutingSignalLog() = runTest {
         val harness = BrainTestHarness(scope = backgroundScope)
         harness.clock.nowMs = 6_000_000L
         harness.brain.onEvent(HomeEvent.ShelfSkipped("new_releases_for_you"))
         harness.brain.refresh(forceRemote = false)
 
-        val logged = harness.signalLog.readAfter(0L, 20).map { it.signal }
-        assertTrue(logged.any { it is com.streamify.brain.api.Signal.ShelfSkipped && it.shelfId == "new_releases_for_you" })
+        val exposures = harness.exposureStore.readRecent(0L)
+        assertTrue(
+            exposures.any {
+                it.kind == com.streamify.brain.spi.ExposureKind.SHELF_SKIPPED &&
+                    it.shelfId == "new_releases_for_you"
+            },
+        )
+        assertTrue(harness.signalLog.readAfter(0L, 20).isEmpty())
     }
 }

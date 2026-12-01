@@ -72,6 +72,11 @@ internal object BrainSegments {
     const val RESTORE_PENDING = "restore_pending"
 
     val EXPORTABLE_SEGMENTS: Set<String> = setOf(SIGNALS, EXPOSURES, TASTE)
+
+    fun scoped(baseSegment: String, profileScopeKey: String?): String {
+        val clean = profileScopeKey?.trim()?.lowercase()?.replace(Regex("[^a-z0-9_-]"), "_")
+        return if (clean.isNullOrEmpty() || clean == "default") baseSegment else "${baseSegment}__$clean"
+    }
 }
 
 internal const val HOME_BRAIN_BACKUP_FOLDER = "home-brain"
@@ -142,6 +147,7 @@ class SegmentedSignalLogAdapter(
         val nextCursor: Long = 1L,
         val entries: List<SignalEnvelope> = emptyList(),
         val bootstrapped: Boolean = false,
+        val schemaVersion: Int = SignalEnvelope.SIGNAL_SCHEMA_VERSION,
     )
 
     private var loaded: PersistedSignalLogState? = null

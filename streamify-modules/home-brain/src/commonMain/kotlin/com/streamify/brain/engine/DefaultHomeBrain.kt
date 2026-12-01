@@ -196,9 +196,6 @@ class DefaultHomeBrain(
             is HomeEvent.TrackSkipped,
             is HomeEvent.QueuePromoted,
             is HomeEvent.QueueEvicted,
-            is HomeEvent.VolumeBoosted,
-            is HomeEvent.LyricsEngaged,
-            is HomeEvent.PauseAbandoned,
             is HomeEvent.ShelfSkipped,
             is HomeEvent.TrackLiked,
             is HomeEvent.PlaylistAdded,
@@ -278,7 +275,7 @@ class DefaultHomeBrain(
                 taste = defaultTasteCore.snapshot.value
             }
             val tailSignals = readRecentSignalsTail()
-            val shelfAffinityScores = computeShelfAffinityScores(tailSignals)
+            val shelfAffinityScores = computeShelfAffinityScores(recentExposures, now)
             val sessionContext = SessionContextAnalyzer.analyze(
                 tailSignals = tailSignals,
                 trackFeatures = localPool.audioFeatures,
@@ -299,7 +296,7 @@ class DefaultHomeBrain(
                 isLoggedIn = isLoggedIn,
                 dayOfWeek = dayOfWeek,
                 sessionContext = sessionContext,
-                shelfAffinityScores = shelfAffinityScores,
+                shelfAffinityScores = computeShelfAffinityScores(phase1Exposures, clock.nowEpochMs()),
                 coroutineContext = ctx,
             )
             ensureActive()
@@ -348,7 +345,7 @@ class DefaultHomeBrain(
                     nowEpochMs = clock.nowEpochMs(),
                     config = config,
                 ),
-                shelfAffinityScores = shelfAffinityScores,
+                shelfAffinityScores = computeShelfAffinityScores(phase1Exposures, clock.nowEpochMs()),
                 coroutineContext = ctx,
             )
             ensureActive()
@@ -493,6 +490,8 @@ class DefaultHomeBrain(
                         outputRoute = event.outputRoute.takeIf { it != OutputRoute.UNKNOWN } ?: currentRoute,
                         dayOfWeek = dayOfWeek,
                         seekBackCount = event.seekBackCount,
+                        exitReason = event.exitReason,
+                        engagedLyrics = event.engagedLyrics,
                     ),
                 )
             }
@@ -529,6 +528,8 @@ class DefaultHomeBrain(
                         outputRoute = event.outputRoute.takeIf { it != OutputRoute.UNKNOWN } ?: currentRoute,
                         dayOfWeek = dayOfWeek,
                         seekBackCount = event.seekBackCount,
+                        exitReason = event.exitReason,
+                        engagedLyrics = event.engagedLyrics,
                     ),
                 )
             }
@@ -562,60 +563,13 @@ class DefaultHomeBrain(
                 )
             }
 
-            is HomeEvent.VolumeBoosted -> {
-                defaultTasteCore.ingest(
-                    Signal.VolumeBoosted(
-                        id = nextSignalId("vol", now),
-                        atEpochMs = now,
-                        localHourOfDay = hour,
-                        trackKey = event.trackKey,
-                        artistIds = event.artistIds,
-                        genres = event.genres,
-                        deltaRatio = event.deltaRatio,
-                        dayOfWeek = dayOfWeek,
-                    ),
-                )
-            }
-
-            is HomeEvent.LyricsEngaged -> {
-                defaultTasteCore.ingest(
-                    Signal.LyricsEngaged(
-                        id = nextSignalId("lyrics", now),
-                        atEpochMs = now,
-                        localHourOfDay = hour,
-                        trackKey = event.trackKey,
-                        artistIds = event.artistIds,
-                        genres = event.genres,
-                        scrubbed = event.scrubbed,
-                        dayOfWeek = dayOfWeek,
-                    ),
-                )
-            }
-
-            is HomeEvent.PauseAbandoned -> {
-                defaultTasteCore.ingest(
-                    Signal.PauseAbandoned(
-                        id = nextSignalId("p_aband", now),
-                        atEpochMs = now,
-                        localHourOfDay = hour,
-                        trackKey = event.trackKey,
-                        artistIds = event.artistIds,
-                        genres = event.genres,
-                        playedMs = event.playedMs,
-                        durationMs = event.durationMs,
-                        dayOfWeek = dayOfWeek,
-                    ),
-                )
-            }
-
             is HomeEvent.ShelfSkipped -> {
-                defaultTasteCore.ingest(
-                    Signal.ShelfSkipped(
-                        id = nextSignalId("sh_skip", now),
-                        atEpochMs = now,
-                        localHourOfDay = hour,
+                exposureStore.append(
+                    ExposureRecord(
+                        trackKey = TrackKey(""),
                         shelfId = event.shelfId,
-                        dayOfWeek = dayOfWeek,
+                        atEpochMs = now,
+                        kind = ExposureKind.SHELF_SKIPPED,
                     ),
                 )
             }
@@ -797,13 +751,23 @@ class DefaultHomeBrain(
     }.onFailure { if (it is CancellationException) throw it }
         .getOrDefault(emptyList())
 
-    private fun computeShelfAffinityScores(tailSignals: List<Signal>): Map<String, Double> {
-        if (tailSignals.isEmpty()) return emptyMap()
+    private fun computeShelfAffinityScores(
+        exposures: List<ExposureRecord>,
+        nowEpochMs: Long,
+    ): Map<String, Double> {
+        if (exposures.isEmpty()) return emptyMap()
+        val halfLifeMs = (config.fatigue.shelfSkipDecayDays.coerceAtLeast(1.0) * MS_PER_DAY)
         val scores = HashMap<String, Double>()
-        for (sig in tailSignals) {
-            when (sig) {
-                is Signal.Played -> sig.shelfId?.let { id -> scores[id] = (scores[id] ?: 0.0) + 1.0 }
-                is Signal.ShelfSkipped -> scores[sig.shelfId] = (scores[sig.shelfId] ?: 0.0) - 0.6
+        for (rec in exposures) {
+            val ageMs = max(0L, nowEpochMs - rec.atEpochMs).toDouble()
+            val decay = 1.0 / (1.0 + ageMs / halfLifeMs)
+            when (rec.kind) {
+                ExposureKind.PLAYED -> if (rec.shelfId.isNotBlank() && rec.shelfId != "playback") {
+                    scores[rec.shelfId] = (scores[rec.shelfId] ?: 0.0) + 1.0 * decay
+                }
+                ExposureKind.SHELF_SKIPPED -> if (rec.shelfId.isNotBlank()) {
+                    scores[rec.shelfId] = (scores[rec.shelfId] ?: 0.0) - 0.6 * decay
+                }
                 else -> Unit
             }
         }

@@ -5,6 +5,7 @@ import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.CircadianBucket
 import com.streamify.brain.api.DayType
 import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.InitiationSource
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SignalEnvelope
 import com.streamify.brain.api.SubjectRef
@@ -200,6 +201,7 @@ internal object TasteReducer {
                     val prev = lastTrack
                     val windowMs = config.graph.coPlayWindowMinutes * 60_000L
                     if (prev != null && prev != signal.trackKey &&
+                        signal.initiationSource != InitiationSource.AUTOPLAY &&
                         signal.atEpochMs >= lastTrackAt &&
                         (signal.atEpochMs - lastTrackAt) <= windowMs
                     ) {

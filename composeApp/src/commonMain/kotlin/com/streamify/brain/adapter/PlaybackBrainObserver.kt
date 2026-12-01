@@ -1,6 +1,7 @@
 package com.streamify.brain.adapter
 
 import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.ExitReason
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
@@ -43,8 +44,9 @@ class PlaybackBrainObserver(
         val accumulatedMs: Long = 0L,
         val seekBackCount: Int = 0,
         val pausedAtMs: Long? = null,
-        val volumeBoostLogged: Boolean = false,
-        val lyricsEngagedLogged: Boolean = false,
+        val engagedLyrics: Boolean = false,
+        val hasRenderedProgress: Boolean = false,
+        val endedWithError: Boolean = false,
     ) {
         fun isReplayCompleted(): Boolean {
             if (accumulatedMs < MIN_SIGNIFICANT_PLAY_MS) return false
@@ -61,7 +63,6 @@ class PlaybackBrainObserver(
     private val pendingInitiations = MutableStateFlow<Map<String, InitiationSource>>(emptyMap())
     private var lastCompletedVideoId: String? = null
     private var lastCompletedAtMs: Long = 0L
-    private var lastVolumeRatio: Float? = null
 
     /**
      * Caches genres and shelf origin for tracks launched from a Home shelf so subsequent
@@ -139,7 +140,7 @@ class PlaybackBrainObserver(
             }
             return
         }
-        flushActiveSession()
+        flushActiveSession(replacedByNewTrack = true)
         openSession(
             videoId = videoId,
             artistIds = artistIds,
@@ -182,6 +183,7 @@ class PlaybackBrainObserver(
                     lastTickMs = now,
                     accumulatedMs = s.accumulatedMs + delta,
                     pausedAtMs = null,
+                    hasRenderedProgress = true,
                 )
             }
         }
@@ -198,36 +200,6 @@ class PlaybackBrainObserver(
             if (s == null || s.videoId != videoId) s
             else s.copy(seekBackCount = s.seekBackCount + 1)
         }
-    }
-
-    fun onVolumeChanged(
-        videoId: String,
-        artistIds: List<String>,
-        newVolumeRatio: Float,
-        genres: List<String> = emptyList(),
-    ) {
-        val prev = lastVolumeRatio
-        lastVolumeRatio = newVolumeRatio
-        if (prev == null || videoId.isBlank() || videoId.startsWith("trk_")) return
-        val delta = newVolumeRatio - prev
-        if (delta < VOLUME_BOOST_MIN_DELTA) return
-        val now = clock.nowEpochMs()
-        val session = active.value ?: return
-        if (session.videoId != videoId || session.volumeBoostLogged) return
-        if ((now - session.startedAtMs) > VOLUME_BOOST_WINDOW_MS) return
-
-        active.update { s ->
-            if (s != null && s.videoId == videoId) s.copy(volumeBoostLogged = true) else s
-        }
-        val parsedArtists = parseArtistIds(artistIds)
-        homeBrain.onEvent(
-            HomeEvent.VolumeBoosted(
-                trackKey = TrackKey(videoId),
-                artistIds = parsedArtists,
-                genres = resolveGenres(videoId, parsedArtists, genres),
-                deltaRatio = delta,
-            ),
-        )
     }
 
     fun onQueuePromoted(
@@ -265,29 +237,24 @@ class PlaybackBrainObserver(
         )
     }
 
-    fun onLyricsEngaged(
+    fun onLyricsInteracted(
         videoId: String,
-        artistIds: List<String>,
+        dwellMs: Long = 0L,
         scrubbed: Boolean = false,
-        genres: List<String> = emptyList(),
     ) {
         if (videoId.isBlank() || videoId.startsWith("trk_")) return
-        val session = active.value
-        if (session != null && session.videoId == videoId && session.lyricsEngagedLogged && !scrubbed) {
-            return
-        }
+        if (!scrubbed && dwellMs < LYRICS_MIN_DWELL_MS) return
         active.update { s ->
-            if (s != null && s.videoId == videoId) s.copy(lyricsEngagedLogged = true) else s
+            if (s != null && s.videoId == videoId) s.copy(engagedLyrics = true) else s
         }
-        val parsedArtists = parseArtistIds(artistIds)
-        homeBrain.onEvent(
-            HomeEvent.LyricsEngaged(
-                trackKey = TrackKey(videoId),
-                artistIds = parsedArtists,
-                genres = resolveGenres(videoId, parsedArtists, genres),
-                scrubbed = scrubbed,
-            ),
-        )
+    }
+
+    fun onPlaybackError(videoId: String) {
+        if (videoId.isBlank()) return
+        active.update { s ->
+            if (s != null && s.videoId == videoId) s.copy(endedWithError = true) else s
+        }
+        flushActiveSession(replacedByNewTrack = false)
     }
 
     fun onPlaybackEnded() {
@@ -387,26 +354,12 @@ class PlaybackBrainObserver(
         return found
     }
 
-    private fun flushActiveSession() {
+    private fun flushActiveSession(replacedByNewTrack: Boolean = false) {
         val session = active.getAndUpdate { null } ?: return
         val now = clock.nowEpochMs()
-        val pausedAt = session.pausedAtMs
-        val isPauseAbandoned = pausedAt != null && (now - pausedAt) >= PAUSE_ABANDONMENT_MS
+        if (session.endedWithError || !session.hasRenderedProgress) return
         val playedMs = session.accumulatedMs
-        if (playedMs < MIN_SIGNIFICANT_PLAY_MS) {
-            if (isPauseAbandoned) {
-                homeBrain.onEvent(
-                    HomeEvent.PauseAbandoned(
-                        trackKey = TrackKey(session.videoId),
-                        artistIds = session.artistIds,
-                        genres = session.genres,
-                        playedMs = playedMs,
-                        durationMs = session.durationMs,
-                    ),
-                )
-            }
-            return
-        }
+        if (playedMs < MIN_SIGNIFICANT_PLAY_MS) return
 
         val durationMs = session.durationMs
         val isFinished = session.isReplayCompleted()
@@ -426,19 +379,15 @@ class PlaybackBrainObserver(
                     initiationSource = session.initiationSource,
                     outputRoute = session.outputRoute,
                     seekBackCount = session.seekBackCount,
+                    exitReason = ExitReason.FINISHED,
+                    engagedLyrics = session.engagedLyrics,
                 ),
             )
         } else {
-            if (isPauseAbandoned) {
-                homeBrain.onEvent(
-                    HomeEvent.PauseAbandoned(
-                        trackKey = TrackKey(session.videoId),
-                        artistIds = session.artistIds,
-                        genres = session.genres,
-                        playedMs = playedMs,
-                        durationMs = durationMs,
-                    ),
-                )
+            val exitReason = if (replacedByNewTrack && session.pausedAtMs != null) {
+                ExitReason.REPLACED_FROM_PAUSE
+            } else {
+                ExitReason.USER_SKIP
             }
             homeBrain.onEvent(
                 HomeEvent.TrackSkipped(
@@ -451,6 +400,8 @@ class PlaybackBrainObserver(
                     initiationSource = session.initiationSource,
                     outputRoute = session.outputRoute,
                     seekBackCount = session.seekBackCount,
+                    exitReason = exitReason,
+                    engagedLyrics = session.engagedLyrics,
                 ),
             )
         }
@@ -495,8 +446,6 @@ class PlaybackBrainObserver(
         private const val PLAY_FINISHED_RATIO = 0.75
         private const val MAX_CONTEXT_ENTRIES = 128
         private const val IMMEDIATE_REPEAT_WINDOW_MS = 5_000L
-        private const val VOLUME_BOOST_MIN_DELTA = 0.15f
-        private const val VOLUME_BOOST_WINDOW_MS = 10_000L
-        private const val PAUSE_ABANDONMENT_MS = 15L * 60_000L
+        private const val LYRICS_MIN_DWELL_MS = 8_000L
     }
 }
