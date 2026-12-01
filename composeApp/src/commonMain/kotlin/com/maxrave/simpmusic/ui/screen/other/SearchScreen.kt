@@ -750,8 +750,13 @@ fun SearchScreen(
                         // Capped and centred: on a wide desktop window the grid would otherwise
                         // span the whole width, stretching four tiles into long bars. 1100.dp
                         // keeps a tile near 250.dp, which is its natural size.
+                        val entranceInfo = com.streamify.navigation.LocalNavEntranceInfo.current
+                        com.streamify.motion.StaggeredEntranceHost(
+                            entranceKey = entranceInfo?.entryId,
+                            shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
+                        ) {
                         Box(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().staggeredEnter(index = 0),
                             contentAlignment = Alignment.TopCenter,
                         ) {
                         LazyVerticalGrid(
@@ -932,6 +937,7 @@ fun SearchScreen(
                             scrollState = moodGridState,
                             modifier = Modifier.padding(top = searchBarHeight, bottom = DesktopMiniPlayerClearance),
                         )
+                        }
                         }
                     }
                 }

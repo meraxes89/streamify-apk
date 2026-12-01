@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -121,6 +122,24 @@ inline fun <reified T : Any> NavGraphBuilder.streamifyComposable(
             LocalNavEntranceInfo provides entranceInfo,
         ) {
             content(entry)
+        }
+    }
+}
+
+/**
+ * Navigates to a top-level tab symmetrically: if [destination] is already on the back stack,
+ * pops back to it so `popEnter`/`popExit` transitions run; otherwise navigates with
+ * `saveState`/`restoreState` and `launchSingleTop`.
+ */
+fun <T : Any> NavController.navigateTopLevelTab(destination: T) {
+    val popped = popBackStack(route = destination, inclusive = false)
+    if (!popped) {
+        navigate(destination) {
+            popUpTo(graph.startDestinationId) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
         }
     }
 }

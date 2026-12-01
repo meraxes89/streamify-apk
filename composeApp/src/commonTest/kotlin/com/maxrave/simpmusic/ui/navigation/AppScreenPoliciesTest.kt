@@ -86,7 +86,7 @@ class AppScreenPoliciesTest {
     }
 
     @Test
-    fun topLevelTabsUseFadeAndShowChrome() {
+    fun topLevelTabsUseSharedAxisXAndShowChrome() {
         val tabs = listOf(
             AppScreenPolicies.routeKey<HomeDestination>(),
             AppScreenPolicies.routeKey<SearchDestination>(),
@@ -96,7 +96,7 @@ class AppScreenPoliciesTest {
         )
         for (tab in tabs) {
             val policy = policyFor(tab)
-            assertEquals(MotionKind.Fade, policy.motion)
+            assertEquals(MotionKind.SharedAxisX, policy.motion)
             assertTrue(policy.chrome.showNavBar)
             assertTrue(policy.chrome.showMiniPlayer)
         }
