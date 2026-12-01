@@ -1767,7 +1767,7 @@ fun SettingScreen(
                                         title = runBlocking { getString(Res.string.volume_boost_level) },
                                         selectOne =
                                             SettingAlertState.SelectData(
-                                                listChoice = boostOptions.map { (it == currentBoost) to "$it%" },
+                                                listSelect = boostOptions.map { (it == currentBoost) to "$it%" },
                                             ),
                                         confirm =
                                             runBlocking { getString(Res.string.save) } to { state ->

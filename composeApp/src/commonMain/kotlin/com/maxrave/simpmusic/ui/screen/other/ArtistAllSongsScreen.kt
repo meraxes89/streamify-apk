@@ -36,7 +36,8 @@ import com.maxrave.simpmusic.ui.component.CenterLoadingBox
 import com.maxrave.simpmusic.ui.component.EndOfPage
 import com.maxrave.simpmusic.ui.component.NowPlayingBottomSheet
 import com.maxrave.simpmusic.ui.component.SongFullWidthItems
-import com.maxrave.simpmusic.ui.theme.SimpIcons
+import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
+import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.ArtistAllSongsViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
@@ -45,7 +46,6 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.all_songs
-import simpmusic.composeapp.generated.resources.back
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,7 +113,7 @@ fun ArtistAllSongsScreen(
                 IconButton(onClick = { navController.navigateUp() }) {
                     androidx.compose.material3.Icon(
                         imageVector = SimpIcons.ArrowBackIosNew,
-                        contentDescription = stringResource(Res.string.back),
+                        contentDescription = null,
                     )
                 }
             },

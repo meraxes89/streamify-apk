@@ -254,7 +254,7 @@ index db029df..1e1929c 100644
              a.addAll(
                  fetched,
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
-index 9befde3..c709250 100644
+index 9befde3..6638db5 100644
 --- a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
 @@ -140,7 +140,7 @@ internal class DataStoreManagerImpl(
@@ -294,15 +294,15 @@ index 9befde3..c709250 100644
 +
 +    override val volumeBoostPercent: Flow<Int> =
 +        settingsDataStore.data.map { preferences ->
-+            (preferences[VOLUME_BOOST_PERCENT] ?: DEFAULT_VOLUME_BOOST_PERCENT)
-+                .coerceIn(DEFAULT_VOLUME_BOOST_PERCENT, MAX_VOLUME_BOOST_PERCENT)
++            (preferences[VOLUME_BOOST_PERCENT] ?: DataStoreManager.DEFAULT_VOLUME_BOOST_PERCENT)
++                .coerceIn(DataStoreManager.DEFAULT_VOLUME_BOOST_PERCENT, DataStoreManager.MAX_VOLUME_BOOST_PERCENT)
 +        }
 +
 +    override suspend fun setVolumeBoostPercent(percent: Int) {
 +        withContext(Dispatchers.IO) {
 +            settingsDataStore.edit { settings ->
 +                settings[VOLUME_BOOST_PERCENT] =
-+                    percent.coerceIn(DEFAULT_VOLUME_BOOST_PERCENT, MAX_VOLUME_BOOST_PERCENT)
++                    percent.coerceIn(DataStoreManager.DEFAULT_VOLUME_BOOST_PERCENT, DataStoreManager.MAX_VOLUME_BOOST_PERCENT)
 +            }
 +        }
 +    }
