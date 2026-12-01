@@ -1075,7 +1075,7 @@ mod tests {
     #[test]
     fn parses_expire_from_url() {
         let url = "https://rr3---sn-x.googlevideo.com/videoplayback?expire=1735689600&ip=1.2.3.4";
-        assert_eq!(parse_expire_unix_ms(url), Some(1735689600_000));
+        assert_eq!(parse_expire_unix_ms(url), Some(1_735_689_600_000));
         assert_eq!(parse_expire_unix_ms("https://example.com/nope"), None);
     }
 

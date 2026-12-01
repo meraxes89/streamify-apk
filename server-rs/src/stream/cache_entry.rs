@@ -448,7 +448,7 @@ impl TrackEntry {
         };
 
         {
-            let mut fetches = self.active_fetches.lock().unwrap_or_else(|e| e.into_inner());
+            let fetches = self.active_fetches.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(existing) = fetches.get(&start_block) {
                 return existing.clone();
             }

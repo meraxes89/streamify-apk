@@ -430,7 +430,7 @@ mod tests {
     #[tokio::test]
     async fn abort_frees_queue_slot() {
         let adm = admission(1, 4, 8, Duration::from_secs(8));
-        let cancel = crate::util::CancelToken::new();
+        let _cancel = crate::util::CancelToken::new();
         let _held = adm
             .acquire("a", Priority::Playback, crate::util::CancelToken::new())
             .await

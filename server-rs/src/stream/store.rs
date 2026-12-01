@@ -377,7 +377,7 @@ mod tests {
             video_id: "abc".into(),
             itag: 251,
             target_url: "https://rr3---sn-x.googlevideo.com/videoplayback".into(),
-            expires_at: now + 3600_000,
+            expires_at: now + 3_600_000,
             client: "ANDROID".into(),
             mime_type: Some("audio/webm".into()),
             duration_ms: Some(210_000),

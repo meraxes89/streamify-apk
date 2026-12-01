@@ -35,7 +35,7 @@ where
     /// All concurrent callers receive the same `Arc<T>` result.
     pub async fn do_call<F, Fut>(&self, key: impl Into<String>, f: F) -> Arc<T>
     where
-        F: FnOnce() -> Fut + Send,
+        F: FnOnce() -> Fut + Send + 'static,
         Fut: Future<Output = T> + Send + 'static,
     {
         let key = key.into();

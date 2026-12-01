@@ -97,7 +97,7 @@ fn parse_cookie_pin(cookie_header: &str) -> String {
 /// auth/join (and the room WS sync path, which the Node server upgrades
 /// outside the Fastify hook pipeline).
 pub async fn auth_middleware(
-    State(state): State<axum::extract::State<crate::state::SharedAppState>>,
+    State(state): State<crate::state::SharedAppState>,
     req: Request,
     next: Next,
 ) -> Response {

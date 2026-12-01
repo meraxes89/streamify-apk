@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn open_ended_range() {
-        let r = sat("bytes=1000-", 1000);
+        let _r = sat("bytes=1000-", 1000);
         // start >= total -> unsatisfiable
         assert_eq!(parse_range(Some("bytes=1000-"), 1000), RangeParseResult::Unsatisfiable);
         let r2 = sat("bytes=999-", 1000);

@@ -138,10 +138,10 @@ impl CloudflareTunnel {
             cmd.arg("--url").arg(format!("http://127.0.0.1:{}", self.port));
         }
 
-        let mut child = cmd
+        let child = cmd
             .spawn()
             .map_err(|e| format!("failed to spawn cloudflared: {}", e))?;
-        let pid = child.id();
+        let _pid = child.id();
 
         {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
