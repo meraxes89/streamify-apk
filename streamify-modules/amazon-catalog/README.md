@@ -126,10 +126,10 @@ The following `AmazonCatalogApi` endpoints are implemented, tested in `commonTes
 - **Unit Tests (`:streamify-amazon-catalog` `commonTest`)** in `src/commonTest/kotlin/com/streamify/amazon/catalog/`:
   - `AmazonMappersAndBadgesTest.kt`
   - `AmazonSessionAndGovernanceTest.kt`
-  - `AmazonCatalogAndYtAtvTest.kt`
+  - `AmazonCatalogAndYtAtvTest.kt` (including object-shaped `artOriginal`/`releaseDate`/`label` search parsing, HTTP status checks, and `amzn:album:` prefix stripping)
   - `AmazonVideoIdSolverTest.kt` (7 tests)
 - **Unit Tests (`:composeApp` `jvmTest`)** in `composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/`:
-  - `viewModel/AmazonTrackCreditsResolverTest.kt` (6 tests)
+  - `viewModel/AmazonTrackCreditsResolverTest.kt` (7 tests)
   - `data/scraper/ExternalPlaylistScraperTest.kt` (5 tests)
   - `viewModel/AmazonArtUpgradeResolverTest.kt` (5 tests)
   - `viewModel/YtAtvSlyrLyricsPipelineTest.kt` (4 tests)

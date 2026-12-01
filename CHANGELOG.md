@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Amazon Catalog Search & Track Credits (`streamify-amazon-catalog`, #433)**: Added tolerant JSON accessors (`asTextOrNull`, `asDoubleOrNull`, `asIntOrNull` in `AmazonJsonExt.kt`) across `AmazonCatalogClient`, `AmazonSessionManager`, `AmazonFireflyClient`, and `AmazonScraper` so object-shaped `artOriginal`, `releaseDate`, or structured `label` fields no longer throw `is not a JsonPrimitive` during Track Credits lookup; added HTTP status checks in `AmazonCatalogClient.search()`, stripped `amzn:album:` prefixes before `getAlbum()`, and prevented raw serialization/transport exception messages from leaking into `TrackCreditsBottomSheet`.
+
 ## [1.0.7] — 2026-12-01: HomeBrain Discovery, Sovereign GPU Engine, Sync v5, Spatial Navigation & Notifications
 
 Streamify `v1.0.7` follows `v1.0.6` with on-device `HomeBrain` personalization and Taste Calibration (`S16`), the `Sovereign GPU Engine` (`S24`), `Sync v5` Planes A–F (`S11`), the standalone `:streamify-navigation` and `:streamify-motion` KMP modules, `:streamify-notifications` (`S20`), the KMP `streamify-amazon-catalog` module, `SLYR` staged IR word-timing synthesis (`S14`), and PR-driven GitHub Release notes generation.
