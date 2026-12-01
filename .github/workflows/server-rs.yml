@@ -89,8 +89,7 @@ jobs:
           echo
           echo "--- retry after resolver cache warm:"
           sleep 2
-          curl -s -o /dev/null -w "%{http_code}
-" -H "Range: bytes=0-1" "http://127.0.0.1:3000/api/stream?id=H3Kzh6RrnMc"
+          curl -s -o /dev/null -w '%{http_code}\n' -H "Range: bytes=0-1" "http://127.0.0.1:3000/api/stream?id=H3Kzh6RrnMc"
 
       - name: Run the Node contract suite as a black-box replacement
         run: |
