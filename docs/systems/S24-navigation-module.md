@@ -30,7 +30,7 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Scaffolded as a standalone KMP library (`android`, `jvm`, `wasmJs`, `iosArm64`, `iosSimulatorArm64`) with `compose.compiler` and `navigation-compose 2.9.2`.
 - `StreamifyNavHost` keeps `NavGraphBuilder` identity stable across policy/config updates: `policies` is evaluated inside NavHost-level transition lambdas and `rememberChromePolicy`, never captured in `builder`.
-- `composeApp` adopts `:streamify-navigation` across `App.kt`, all 5 navigation graphs (`StreamifyNavHost`, `streamifyComposable`), `AppScreenPolicies` (28 destinations), `NowPlayingScreen`, `NowPlayingContentSoundCloud`, and `SearchScreen` (`PlatformPredictiveBackHandler`).
+- `composeApp` adopts `:streamify-navigation` across `App.kt`, all 5 navigation graphs (`StreamifyNavHost`, `streamifyComposable`, `StreamifySharedTransitionLayout(enabled = !reduceMotion)` with `reduceMotion = LocalReduceMotion.current`), `AppScreenPolicies` (29 destinations, `topLevelTab` using `MotionKind.SharedAxisX`), symmetric `NavController.navigateTopLevelTab` across `App.kt`/`AppBottomNavigationBar`/`DesktopSidebar`, `LocalNavEntranceInfo`-keyed `StaggeredEntranceHost` across `HomeScreen`/`SearchScreen`/`SettingScreen`/`LibraryScreen`/`AlbumScreen`/`PlaylistScreen`, `NowPlayingScreen`, `NowPlayingContentSoundCloud`, and `SearchScreen` (`PlatformPredictiveBackHandler`).
 
 ## Interfaces
 
@@ -50,4 +50,4 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Evaluate Felicity-style item-level spring overscroll (`I-003`) as a separate follow-up.
 
-<!-- doc-verified-against: 70a54357c3d4ab02ef8a995d889b150b8814e46b -->
+<!-- doc-verified-against: d95bab55b -->
