@@ -11,6 +11,7 @@ data class DecayPolicy(
     val favoriteHalfLifeDays: Double = 90.0,
     val anchorPriorMass: Double = 45.0,
     val circadianBoostMax: Double = 0.18,
+    val sessionWindowMinutes: Int = 45,
 )
 
 @Serializable
@@ -82,6 +83,12 @@ data class FatiguePolicy(
     val maxIgnoredImpressionsBeforeMute: Int = 4,
     val ignoredImpressionMuteHours: Double = 72.0,
     val explicitDismissDays: Int = 30,
+    val obsessionGraceWindowHours: Double = 72.0,
+    val obsessionMinDeliberatePlays: Int = 2,
+    val restedMinDaysSincePlay: Int = 30,
+    val restedMaxDaysSincePlay: Int = 180,
+    val restedRevivalBoost: Double = 0.75,
+    val restedMinLifetimeAffinity: Double = 1.5,
 )
 
 @Serializable
@@ -122,6 +129,8 @@ data class RankingWeights(
     val acousticLoudnessSigma: Double = 5.0,
     val albumAffinity: Double = 0.35,
     val studioVersionFit: Double = 0.12,
+    val restedRevival: Double = 0.75,
+    val sessionStateBoost: Double = 0.85,
 )
 
 @Serializable

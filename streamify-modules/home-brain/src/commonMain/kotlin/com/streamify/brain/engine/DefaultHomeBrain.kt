@@ -35,6 +35,8 @@ import com.streamify.brain.spi.LibraryPort
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.TasteStorePort
 import com.streamify.brain.taste.DefaultTasteCore
+import com.streamify.brain.taste.SessionContext
+import com.streamify.brain.taste.SessionContextAnalyzer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -273,6 +275,14 @@ class DefaultHomeBrain(
                 defaultTasteCore.enrichAcousticsAndGraph(localPool.audioFeatures, emptyMap())
                 taste = defaultTasteCore.snapshot.value
             }
+            val tailSignals = readRecentSignalsTail()
+            val sessionContext = SessionContextAnalyzer.analyze(
+                tailSignals = tailSignals,
+                trackFeatures = localPool.audioFeatures,
+                nowEpochMs = now,
+                config = config,
+            )
+            val dayOfWeek = clock.localDayOfWeek()
 
             ensureActive()
             val localSnapshot = buildSnapshot(
@@ -284,6 +294,8 @@ class DefaultHomeBrain(
                 hour = hour,
                 region = region,
                 isLoggedIn = isLoggedIn,
+                dayOfWeek = dayOfWeek,
+                sessionContext = sessionContext,
                 coroutineContext = ctx,
             )
             ensureActive()
@@ -298,6 +310,7 @@ class DefaultHomeBrain(
                 regionCode = region,
                 isYouTubeLoggedIn = isLoggedIn,
                 config = config,
+                sessionContext = sessionContext,
             )
             if (closed) return@withLock
             val newRemoteFeatures = remotePool.audioFeatures - localPool.audioFeatures.keys
@@ -324,6 +337,13 @@ class DefaultHomeBrain(
                 hour = clock.localHourOfDay(),
                 region = region,
                 isLoggedIn = isLoggedIn,
+                dayOfWeek = clock.localDayOfWeek(),
+                sessionContext = SessionContextAnalyzer.analyze(
+                    tailSignals = tailSignals,
+                    trackFeatures = remotePool.audioFeatures,
+                    nowEpochMs = clock.nowEpochMs(),
+                    config = config,
+                ),
                 coroutineContext = ctx,
             )
             ensureActive()
@@ -752,6 +772,14 @@ class DefaultHomeBrain(
         }
     }
 
+    private suspend fun readRecentSignalsTail(limit: Int = 120): List<Signal> = runCatching {
+        val latest = signalLog.latestCursor()
+        if (latest <= 0L) return emptyList()
+        val after = (latest - limit.toLong()).coerceAtLeast(0L)
+        signalLog.readAfter(after, limit).map { it.signal }
+    }.onFailure { if (it is CancellationException) throw it }
+        .getOrDefault(emptyList())
+
     private fun buildSnapshot(
         phase: FeedPhase,
         pool: HarvestedPool,
@@ -761,6 +789,8 @@ class DefaultHomeBrain(
         hour: Int,
         region: String,
         isLoggedIn: Boolean,
+        dayOfWeek: Int = 1,
+        sessionContext: SessionContext? = null,
         coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): HomeFeedSnapshot {
         val mergedTracks = resolveAndVeto.resolveAndFilterTracks(
@@ -823,6 +853,8 @@ class DefaultHomeBrain(
             moodParams = activeMoodParams,
             moodKey = activeMoodKey,
             artistIdentity = artistIdentity,
+            dayOfWeek = dayOfWeek,
+            sessionContext = sessionContext,
         )
         val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
 

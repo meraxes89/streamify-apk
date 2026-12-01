@@ -372,6 +372,18 @@ enum class InitiationSource {
 }
 
 @Serializable
+enum class DayType {
+    WEEKDAY,
+    WEEKEND,
+    ;
+
+    companion object {
+        fun fromDayOfWeek(dayOfWeek: Int): DayType =
+            if (dayOfWeek == 6 || dayOfWeek == 7) WEEKEND else WEEKDAY
+    }
+}
+
+@Serializable
 enum class OutputRoute {
     UNKNOWN,
     PHONE_SPEAKER,
@@ -590,6 +602,7 @@ data class TasteSnapshot(
     val circadianArtistScores: Map<CircadianBucket, Map<ArtistId, Double>> = emptyMap(),
     val circadianGenreScores: Map<CircadianBucket, Map<GenreId, Double>> = emptyMap(),
     val circadianAcousticProfiles: Map<CircadianBucket, AcousticProfile> = emptyMap(),
+    val circadianAcousticClusters: Map<String, List<AcousticProfile>> = emptyMap(),
     val globalAcousticProfile: AcousticProfile = AcousticProfile(),
     val coPlayNeighbors: Map<TrackKey, Map<TrackKey, Double>> = emptyMap(),
     val relatedArtistGraph: Map<ArtistId, Set<ArtistId>> = emptyMap(),

@@ -262,6 +262,7 @@ data class PersistedTasteState(
     val circadianArtists: Map<CircadianBucket, Map<ArtistId, Double>> = emptyMap(),
     val circadianGenres: Map<CircadianBucket, Map<GenreId, Double>> = emptyMap(),
     val circadianAcoustics: Map<CircadianBucket, PersistedAcousticAccumulator> = emptyMap(),
+    val circadianAcousticClusters: Map<String, List<PersistedAcousticAccumulator>> = emptyMap(),
     val globalAcoustics: PersistedAcousticAccumulator = PersistedAcousticAccumulator(),
     val acousticEnrichedTracks: Set<TrackKey> = emptySet(),
 )

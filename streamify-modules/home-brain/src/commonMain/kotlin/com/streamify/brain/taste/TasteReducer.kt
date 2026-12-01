@@ -3,6 +3,7 @@ package com.streamify.brain.taste
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.CircadianBucket
+import com.streamify.brain.api.DayType
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SignalEnvelope
@@ -433,10 +434,13 @@ internal object TasteReducer {
         state: PersistedTasteState,
         features: Map<TrackKey, AudioFeatures>,
         bucket: CircadianBucket,
+        dayType: DayType = DayType.WEEKDAY,
     ): PersistedTasteState {
         if (features.isEmpty()) return state
         var globalAcc = state.globalAcoustics
         var bucketAcc = state.circadianAcoustics[bucket] ?: PersistedAcousticAccumulator()
+        val cKey = CircadianProfile.clusterKey(dayType, bucket)
+        var clusters = state.circadianAcousticClusters[cKey].orEmpty()
         val enrichedTracks = state.acousticEnrichedTracks.toMutableSet()
         var changed = false
         for ((trackKey, f) in features) {
@@ -447,6 +451,7 @@ internal object TasteReducer {
             if (f.bpm == null && f.loudnessDb == null && f.musicKey == null) continue
             globalAcc = CircadianProfile.accumulateAudioFeatures(globalAcc, f)
             bucketAcc = CircadianProfile.accumulateAudioFeatures(bucketAcc, f)
+            clusters = CircadianProfile.accumulateAcousticCluster(clusters, f)
             enrichedTracks.add(trackKey)
             changed = true
         }
@@ -454,6 +459,11 @@ internal object TasteReducer {
         return state.copy(
             globalAcoustics = globalAcc,
             circadianAcoustics = state.circadianAcoustics + (bucket to bucketAcc),
+            circadianAcousticClusters = if (clusters.isNotEmpty()) {
+                state.circadianAcousticClusters + (cKey to clusters)
+            } else {
+                state.circadianAcousticClusters
+            },
             acousticEnrichedTracks = enrichedTracks,
         )
     }
@@ -578,6 +588,9 @@ internal object TasteReducer {
             circadianGenreScores = decayedCircGenres,
             circadianAcousticProfiles = state.circadianAcoustics.mapValues { (_, acc) ->
                 CircadianProfile.toProfile(acc)
+            },
+            circadianAcousticClusters = state.circadianAcousticClusters.mapValues { (_, list) ->
+                list.map { CircadianProfile.toProfile(it) }
             },
             globalAcousticProfile = CircadianProfile.toProfile(state.globalAcoustics),
             coPlayNeighbors = state.coPlayEdges,

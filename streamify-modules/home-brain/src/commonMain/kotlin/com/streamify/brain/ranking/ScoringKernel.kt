@@ -1,6 +1,8 @@
 package com.streamify.brain.ranking
 
+import com.streamify.brain.api.AcousticProfile
 import com.streamify.brain.api.CircadianBucket
+import com.streamify.brain.api.DayType
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.RankedTrackItem
@@ -8,11 +10,14 @@ import com.streamify.brain.api.Reason
 import com.streamify.brain.api.ScoreBreakdown
 import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TasteSnapshot
+import com.streamify.brain.api.TrackKey
 import com.streamify.brain.candidate.DefaultIdentityResolver
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
 import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.MergedCandidate
+import com.streamify.brain.taste.CircadianProfile
+import com.streamify.brain.taste.SessionContext
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -35,6 +40,8 @@ internal data class ScoringContext(
     val moodParams: String? = null,
     val moodKey: String? = null,
     val artistIdentity: ArtistIdentityIndex? = null,
+    val dayOfWeek: Int = 1,
+    val sessionContext: SessionContext? = null,
 )
 
 internal fun interface ScoringFeature {
@@ -158,32 +165,28 @@ internal class ScoringKernel(
         },
         WeightedFeature("acousticFit", { it.ranking.acousticFit }) { ctx, item ->
             val feat = item.primary.audioFeatures ?: return@WeightedFeature 0.0
+            val bpmSigma = ctx.config.ranking.acousticBpmSigma.takeIf { it > 0.0 } ?: 24.0
+            val loudSigma = ctx.config.ranking.acousticLoudnessSigma.takeIf { it > 0.0 } ?: 5.0
+
+            val sessionCentroid = ctx.sessionContext?.activeAcousticCentroid?.takeIf { it.sampleCount > 0 }
+            if (sessionCentroid != null) {
+                return@WeightedFeature scoreAgainstProfile(feat, sessionCentroid, bpmSigma, loudSigma)
+            }
+
             val bucket = CircadianBucket.fromHour(ctx.localHourOfDay)
+            val dayType = DayType.fromDayOfWeek(ctx.dayOfWeek)
+            val clusters = ctx.taste.circadianAcousticClusters[CircadianProfile.clusterKey(dayType, bucket)].orEmpty()
+                .filter { it.sampleCount > 0 }
+            if (clusters.isNotEmpty()) {
+                return@WeightedFeature clusters.maxOf { cluster ->
+                    scoreAgainstProfile(feat, cluster, bpmSigma, loudSigma)
+                }
+            }
+
             val profile = ctx.taste.circadianAcousticProfiles[bucket]?.takeIf { it.sampleCount >= 2 }
                 ?: ctx.taste.globalAcousticProfile
             if (profile.sampleCount == 0) return@WeightedFeature 0.0
-
-            var sum = 0.0
-            var count = 0
-            val bpmSigma = ctx.config.ranking.acousticBpmSigma.takeIf { it > 0.0 } ?: 24.0
-            val loudSigma = ctx.config.ranking.acousticLoudnessSigma.takeIf { it > 0.0 } ?: 5.0
-            val bpm = feat.bpm
-            val centerBpm = profile.preferredBpmCenter
-            if (bpm != null && centerBpm != null) {
-                val diff = abs(bpm - centerBpm)
-                sum += exp(-(diff * diff) / (2.0 * bpmSigma * bpmSigma))
-                count++
-            }
-            val loud = feat.loudnessDb?.toDouble()
-            val prefLoud = profile.preferredLoudnessDb
-            if (loud != null && prefLoud != null) {
-                val diff = abs(loud - prefLoud)
-                sum += exp(-(diff * diff) / (2.0 * loudSigma * loudSigma))
-                count++
-            }
-            // Neutral-centered in [-0.5, +0.5] so unplayed candidates without acoustic tags (0.0)
-            // are never penalized relative to previously played tracks.
-            if (count == 0) 0.0 else ((sum / count).coerceIn(0.0, 1.0) - 0.5)
+            scoreAgainstProfile(feat, profile, bpmSigma, loudSigma)
         },
         WeightedFeature("audioQualityFit", { it.ranking.audioQualityFit }) { _, item ->
             when (item.primary.videoType) {
@@ -226,6 +229,32 @@ internal class ScoringKernel(
         WeightedFeature("studioVersionFit", { it.ranking.studioVersionFit }) { _, item ->
             if (item.primary.audioFeatures?.isLive == true) -0.5 else 0.0
         },
+        WeightedFeature("sessionStateMatch", { it.ranking.sessionStateBoost }) { ctx, item ->
+            val session = ctx.sessionContext ?: return@WeightedFeature 0.0
+            if (!session.isActive) return@WeightedFeature 0.0
+            val t = item.primary
+            val artistMatch = t.artistIds.any { it in session.activeAnchorArtists } &&
+                t.artistIds.none { it in session.utilityQuarantinedArtists }
+            val genreMatch = t.genres.any { GenreId(it.value.trim().lowercase()) in session.activeAnchorGenres }
+            val obsessionMatch = t.trackKey in session.obsessionProtectedTracks
+            when {
+                obsessionMatch -> 1.0
+                artistMatch -> 0.85
+                genreMatch -> 0.45
+                else -> 0.0
+            }
+        },
+        WeightedFeature("restedRevival", { it.ranking.restedRevival }) { ctx, item ->
+            val t = item.primary
+            val lifetime = (ctx.taste.trackScores[t.trackKey] ?: 0.0) + artistAffinity(ctx, t) * 0.5
+            fatigueEngine.restedRevivalBonus(
+                trackKey = t.trackKey,
+                lifetimeAffinity = lifetime,
+                exposures = ctx.exposures,
+                nowEpochMs = ctx.nowEpochMs,
+                policy = ctx.config.fatigue,
+            )
+        },
     )
 
     fun score(
@@ -239,10 +268,19 @@ internal class ScoringKernel(
             var rawTotal = 0.0
 
             for (wf in features) {
-                val weight = if (wf.name == "ytmPersonalized") {
+                val baseWeight = if (wf.name == "ytmPersonalized") {
                     if (ctx.isYouTubeLoggedIn) ctx.config.ranking.ytmLoggedInBoost else ctx.config.ranking.ytmLoggedOutFallbackBoost
                 } else {
                     wf.weightSelector(ctx.config)
+                }
+                val streakTemp = ctx.sessionContext?.skipStreakTemperature ?: 0.0
+                val weight = when {
+                    streakTemp <= 0.0 -> baseWeight
+                    wf.name == "freshArtistDiscovery" || wf.name == "relatedArtistBridge" ->
+                        baseWeight * (1.0 - 0.65 * streakTemp)
+                    wf.name == "affinity" ->
+                        baseWeight * (1.0 + 0.45 * streakTemp)
+                    else -> baseWeight
                 }
                 if (weight == 0.0) continue
                 val value = wf.feature.evaluate(ctx, merged)
@@ -278,6 +316,7 @@ internal class ScoringKernel(
                 artistKeysResolver = ctx.artistIdentity?.let { identity ->
                     { identity.resolver.canonicalArtistKeys(merged.primary.artistIds, merged.primary.artistNames) }
                 },
+                obsessionProtectedTracks = ctx.sessionContext?.obsessionProtectedTracks ?: emptySet(),
             )
 
             val finalScore = total * fatigue
@@ -297,6 +336,33 @@ internal class ScoringKernel(
                 originTags = merged.originTags,
             )
         }.sortedByDescending { it.score }
+    }
+
+    private fun scoreAgainstProfile(
+        feat: com.streamify.brain.api.AudioFeatures,
+        profile: AcousticProfile,
+        bpmSigma: Double,
+        loudSigma: Double,
+    ): Double {
+        var sum = 0.0
+        var count = 0
+        val bpm = feat.bpm
+        val centerBpm = profile.preferredBpmCenter
+        if (bpm != null && centerBpm != null) {
+            val diff = abs(bpm - centerBpm)
+            sum += exp(-(diff * diff) / (2.0 * bpmSigma * bpmSigma))
+            count++
+        }
+        val loud = feat.loudnessDb?.toDouble()
+        val prefLoud = profile.preferredLoudnessDb
+        if (loud != null && prefLoud != null) {
+            val diff = abs(loud - prefLoud)
+            sum += exp(-(diff * diff) / (2.0 * loudSigma * loudSigma))
+            count++
+        }
+        // Neutral-centered in [-0.5, +0.5] so unplayed candidates without acoustic tags (0.0)
+        // are never penalized relative to previously played tracks.
+        return if (count == 0) 0.0 else ((sum / count).coerceIn(0.0, 1.0) - 0.5)
     }
 
     /** Best artist affinity for a candidate, resolving canonical IDs + normalized names. */
