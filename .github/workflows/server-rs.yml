@@ -80,6 +80,18 @@ jobs:
           echo "::error::server-rs failed to become healthy"
           exit 1
 
+      - name: Diagnose stream resolution (CI-runner visibility)
+        run: |
+          echo "--- /api/health clientHealth + admission:"
+          curl -s http://127.0.0.1:3000/api/health | jq '{clientHealth, searchTelemetry, watchdogThrottles}'
+          echo "--- /api/stream?id=H3Kzh6RrnMc (Range 0-1) body:"
+          curl -s -H "Range: bytes=0-1" "http://127.0.0.1:3000/api/stream?id=H3Kzh6RrnMc" | head -c 600
+          echo
+          echo "--- retry after resolver cache warm:"
+          sleep 2
+          curl -s -o /dev/null -w "%{http_code}
+" -H "Range: bytes=0-1" "http://127.0.0.1:3000/api/stream?id=H3Kzh6RrnMc"
+
       - name: Run the Node contract suite as a black-box replacement
         run: |
           cd server
