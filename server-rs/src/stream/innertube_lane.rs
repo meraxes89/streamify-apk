@@ -23,6 +23,7 @@ impl InnertubeLane {
         // Background initializer with retry.
         let lane2 = lane.clone();
         tokio::spawn(async move {
+            let mut backoff = Duration::from_secs(2);
             loop {
                 match innertube_rs::Innertube::new().await {
                     Ok(yt) => {
@@ -32,7 +33,8 @@ impl InnertubeLane {
                     }
                     Err(err) => {
                         tracing::warn!("[innertube-lane] init retry: {}", err);
-                        tokio::time::sleep(Duration::from_secs(60)).await;
+                        tokio::time::sleep(backoff).await;
+                        backoff = (backoff * 2).min(Duration::from_secs(30));
                     }
                 }
             }
@@ -43,8 +45,9 @@ impl InnertubeLane {
     /// Get the initialized client (blocks until the background init has
     /// produced one).
     pub async fn get(&self) -> Result<Arc<innertube_rs::Innertube>, String> {
-        // Wait up to 30 s for the background initialization.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        // Wait up to 5 s for the background initialization so failed init
+        // does not stall the resolver ladder for 30 s.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         loop {
             {
                 let guard = self.inner.read().await;

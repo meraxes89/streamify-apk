@@ -456,7 +456,6 @@ impl StreamResolver {
     }
 
     async fn resolve_cold(self: &Arc<Self>, video_id: &str) -> Result<Descriptor, String> {
-        let visitor_data = self.get_visitor_data();
         let (fast, _resilient) = {
             let guard = self.personas.read().unwrap();
             guard.clone()
@@ -470,8 +469,9 @@ impl StreamResolver {
             fast.into_iter().map(|p| (p.name.clone(), p)).collect(),
         );
         for spec in ranked {
+            let current_visitor = self.get_visitor_data();
             match self
-                .try_fast_persona(&spec, video_id, visitor_data.as_deref(), &mut sabr_fallback)
+                .try_fast_persona(&spec, video_id, current_visitor.as_deref(), &mut sabr_fallback)
                 .await
             {
                 Ok(desc) => return Ok(desc),
@@ -483,7 +483,11 @@ impl StreamResolver {
         }
 
         // Plane 2: Resilient Plane (innertube-rs elite audio lane).
-        match self.try_innertube_lane(video_id, visitor_data.as_deref()).await {
+        let current_visitor = self.get_visitor_data();
+        match self
+            .try_innertube_lane(video_id, current_visitor.as_deref())
+            .await
+        {
             Ok(desc) => return Ok(desc),
             Err(err) => {
                 last_error = Some(err);
@@ -491,6 +495,8 @@ impl StreamResolver {
         }
 
         if let Some(sabr) = sabr_fallback {
+            let mut lru = self.cache.inner.lock().unwrap_or_else(|e| e.into_inner());
+            lru.set(video_id, sabr.clone(), Duration::from_secs(60));
             return Ok(sabr);
         }
 
@@ -667,9 +673,6 @@ impl StreamResolver {
                     expires_at: now_millis() + 5 * 3600 * 1000,
                     ..Default::default()
                 };
-                self.store.set_resolved_url(&descriptor_to_stored(&desc));
-                let mut lru = self.cache.inner.lock().unwrap_or_else(|e| e.into_inner());
-                lru.set(video_id, desc.clone(), Duration::from_millis(5 * 3600 * 1000));
                 *sabr_fallback = Some(desc);
             }
         }
