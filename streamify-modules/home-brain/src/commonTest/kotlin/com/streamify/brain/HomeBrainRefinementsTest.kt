@@ -644,23 +644,23 @@ class HomeBrainRefinementsTest {
 
     @Test
     fun albumAffinityGenreVetoAndStudioVersionFitAffectFeedScoring() = runTest {
-        val harness = HomeBrainHarness()
+        val harness = BrainTestHarness(scope = backgroundScope)
         val brain = harness.brain
 
-        val studioTrack = candidate(
-            key = "t_studio",
+        val studioTrack = testCandidate(
+            id = "t_studio",
             artistId = "a_1",
             albumId = "alb_fav",
             genres = listOf("indie"),
         )
-        val liveTrack = candidate(
-            key = "t_live",
+        val liveTrack = testCandidate(
+            id = "t_live",
             artistId = "a_1",
             albumId = "alb_other",
             genres = listOf("indie"),
         )
-        val dislikedGenreTrack = candidate(
-            key = "t_genre_veto",
+        val dislikedGenreTrack = testCandidate(
+            id = "t_genre_veto",
             artistId = "a_2",
             genres = listOf("metal"),
         )
