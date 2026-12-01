@@ -2,6 +2,7 @@ package com.streamify.brain.engine
 
 import com.streamify.brain.api.AnchorArtist
 import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.DayType
 import com.streamify.brain.api.FeedPhase
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
@@ -198,6 +199,7 @@ class DefaultHomeBrain(
             is HomeEvent.VolumeBoosted,
             is HomeEvent.LyricsEngaged,
             is HomeEvent.PauseAbandoned,
+            is HomeEvent.ShelfSkipped,
             is HomeEvent.TrackLiked,
             is HomeEvent.PlaylistAdded,
             is HomeEvent.PlaylistRemoved,
@@ -276,6 +278,7 @@ class DefaultHomeBrain(
                 taste = defaultTasteCore.snapshot.value
             }
             val tailSignals = readRecentSignalsTail()
+            val shelfAffinityScores = computeShelfAffinityScores(tailSignals)
             val sessionContext = SessionContextAnalyzer.analyze(
                 tailSignals = tailSignals,
                 trackFeatures = localPool.audioFeatures,
@@ -296,6 +299,7 @@ class DefaultHomeBrain(
                 isLoggedIn = isLoggedIn,
                 dayOfWeek = dayOfWeek,
                 sessionContext = sessionContext,
+                shelfAffinityScores = shelfAffinityScores,
                 coroutineContext = ctx,
             )
             ensureActive()
@@ -344,6 +348,7 @@ class DefaultHomeBrain(
                     nowEpochMs = clock.nowEpochMs(),
                     config = config,
                 ),
+                shelfAffinityScores = shelfAffinityScores,
                 coroutineContext = ctx,
             )
             ensureActive()
@@ -603,6 +608,18 @@ class DefaultHomeBrain(
                 )
             }
 
+            is HomeEvent.ShelfSkipped -> {
+                defaultTasteCore.ingest(
+                    Signal.ShelfSkipped(
+                        id = nextSignalId("sh_skip", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        shelfId = event.shelfId,
+                        dayOfWeek = dayOfWeek,
+                    ),
+                )
+            }
+
             is HomeEvent.TrackLiked -> {
                 defaultTasteCore.ingest(
                     Signal.Liked(
@@ -780,6 +797,19 @@ class DefaultHomeBrain(
     }.onFailure { if (it is CancellationException) throw it }
         .getOrDefault(emptyList())
 
+    private fun computeShelfAffinityScores(tailSignals: List<Signal>): Map<String, Double> {
+        if (tailSignals.isEmpty()) return emptyMap()
+        val scores = HashMap<String, Double>()
+        for (sig in tailSignals) {
+            when (sig) {
+                is Signal.Played -> sig.shelfId?.let { id -> scores[id] = (scores[id] ?: 0.0) + 1.0 }
+                is Signal.ShelfSkipped -> scores[sig.shelfId] = (scores[sig.shelfId] ?: 0.0) - 0.6
+                else -> Unit
+            }
+        }
+        return scores
+    }
+
     private fun buildSnapshot(
         phase: FeedPhase,
         pool: HarvestedPool,
@@ -791,6 +821,7 @@ class DefaultHomeBrain(
         isLoggedIn: Boolean,
         dayOfWeek: Int = 1,
         sessionContext: SessionContext? = null,
+        shelfAffinityScores: Map<String, Double> = emptyMap(),
         coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): HomeFeedSnapshot {
         val mergedTracks = resolveAndVeto.resolveAndFilterTracks(
@@ -872,6 +903,10 @@ class DefaultHomeBrain(
             isYouTubeLoggedIn = isLoggedIn,
             config = config,
             identityResolver = identityResolver,
+            sessionContext = sessionContext,
+            outputRoute = activeOutputRoute ?: clock.outputRoute(),
+            dayType = DayType.fromDayOfWeek(dayOfWeek),
+            shelfAffinityScores = shelfAffinityScores,
         )
 
         return HomeFeedSnapshot(

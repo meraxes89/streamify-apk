@@ -176,6 +176,7 @@ internal object WeightEvaluator {
         is Signal.Anchor,
         is Signal.Vetoed,
         is Signal.Unvetoed,
+        is Signal.ShelfSkipped,
         -> EvaluatedSignalWeight(
             channel = WeightChannel.NONE,
             delta = 0.0,

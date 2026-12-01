@@ -117,6 +117,10 @@ fun Reason.localizedDisplayLabel(): String = when (this) {
     is Reason.FromYourPlaylist -> stringResource(Res.string.brain_reason_from_playlist, playlistName)
     is Reason.TrendingIn -> stringResource(Res.string.brain_reason_trending_in, region)
     is Reason.GenrePick -> stringResource(Res.string.brain_reason_genre_mix, genre)
+    Reason.BecauseYouLooped -> stringResource(Res.string.brain_reason_on_repeat)
+    Reason.RestedFavorite -> stringResource(Res.string.brain_reason_rested_favorite)
+    Reason.CurrentVibeMatch -> stringResource(Res.string.brain_reason_current_vibe)
+    Reason.LateNightCluster -> stringResource(Res.string.brain_reason_late_night)
     Reason.RecommendedForYou -> stringResource(Res.string.brain_reason_for_you)
 }
 

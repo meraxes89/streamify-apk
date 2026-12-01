@@ -506,6 +506,10 @@ class HomeViewModel(
         )
     }
 
+    fun onShelfSkipped(shelfId: String) {
+        homeBrain.onEvent(HomeEvent.ShelfSkipped(shelfId = shelfId))
+    }
+
     fun onApplyStagedRefresh() {
         viewModelScope.launch {
             homeBrain.applyStagedRefresh()

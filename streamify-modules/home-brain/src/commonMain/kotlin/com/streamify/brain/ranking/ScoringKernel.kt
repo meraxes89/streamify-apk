@@ -463,6 +463,26 @@ internal class ScoringKernel(
             )
         }
 
+        val sessionScore = components["sessionStateMatch"] ?: 0.0
+        if (sessionScore > 0.0) {
+            val reason = if (t.trackKey in (ctx.sessionContext?.obsessionProtectedTracks ?: emptySet())) {
+                Reason.BecauseYouLooped
+            } else {
+                Reason.CurrentVibeMatch
+            }
+            candidates.add(sessionScore to reason)
+        }
+
+        val restedScore = components["restedRevival"] ?: 0.0
+        if (restedScore > 0.0) {
+            candidates.add(restedScore to Reason.RestedFavorite)
+        }
+
+        val acousticScore = components["acousticFit"] ?: 0.0
+        if (acousticScore > 0.12 && (ctx.localHourOfDay >= 22 || ctx.localHourOfDay <= 4)) {
+            candidates.add(acousticScore to Reason.LateNightCluster)
+        }
+
         return candidates.maxByOrNull { it.first }?.second ?: fallbackReasonForOrigin(ctx, item)
     }
 

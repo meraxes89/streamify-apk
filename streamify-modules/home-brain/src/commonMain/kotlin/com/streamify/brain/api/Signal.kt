@@ -194,6 +194,15 @@ sealed interface Signal {
         val durationMs: Long = 0L,
         val dayOfWeek: Int = 1,
     ) : Signal
+
+    @Serializable
+    data class ShelfSkipped(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val shelfId: String,
+        val dayOfWeek: Int = 1,
+    ) : Signal
 }
 
 @Serializable

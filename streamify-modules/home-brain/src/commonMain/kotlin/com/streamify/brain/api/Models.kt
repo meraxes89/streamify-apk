@@ -191,6 +191,18 @@ sealed interface Reason {
     data class GenrePick(val genre: String) : Reason
 
     @Serializable
+    data object BecauseYouLooped : Reason
+
+    @Serializable
+    data object RestedFavorite : Reason
+
+    @Serializable
+    data object CurrentVibeMatch : Reason
+
+    @Serializable
+    data object LateNightCluster : Reason
+
+    @Serializable
     data object RecommendedForYou : Reason
 }
 
@@ -278,6 +290,7 @@ sealed interface HomeShelf {
         override val id: String,
         override val title: String,
         val items: List<RankedTrackItem>,
+        val subtitleReason: Reason? = null,
     ) : HomeShelf
 
     @Serializable
@@ -285,6 +298,7 @@ sealed interface HomeShelf {
         override val id: String,
         override val title: String,
         val artists: List<RankedArtistItem>,
+        val subtitleReason: Reason? = null,
     ) : HomeShelf
 
     @Serializable
@@ -292,6 +306,7 @@ sealed interface HomeShelf {
         override val id: String,
         override val title: String,
         val mixes: List<RankedMixItem>,
+        val subtitleReason: Reason? = null,
     ) : HomeShelf
 
     @Serializable
@@ -328,6 +343,7 @@ sealed interface HomeShelf {
         override val id: String,
         override val title: String,
         val items: List<RankedTrackItem>,
+        val subtitleReason: Reason? = null,
     ) : HomeShelf
 }
 
@@ -472,6 +488,10 @@ sealed interface HomeEvent {
 
     data class OutputRouteChanged(
         val outputRoute: OutputRoute,
+    ) : HomeEvent
+
+    data class ShelfSkipped(
+        val shelfId: String,
     ) : HomeEvent
 
     data class TrackLiked(

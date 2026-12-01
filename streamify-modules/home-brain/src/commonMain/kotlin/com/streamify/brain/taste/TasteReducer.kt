@@ -382,6 +382,8 @@ internal object TasteReducer {
                 genres = signal.genres,
                 circadianScale = 0.0,
             )
+
+            is Signal.ShelfSkipped -> Unit
         }
 
         val maxNodes = config.graph.maxNodesRetained.coerceAtLeast(100)
