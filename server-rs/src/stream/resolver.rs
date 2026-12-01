@@ -20,8 +20,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use innertube_rs::{
-    FormatFilter, FormatType, Innertube, PlayerResponse, QualityPreference, SessionOptions,
-    StreamingFormat,
+    FormatFilter, FormatType, GetVideoInfoOptions, Innertube, PlayerResponse, QualityPreference,
+    SessionOptions, StreamingFormat,
 };
 use tokio::sync::Mutex;
 
@@ -158,7 +158,19 @@ impl StreamResolver {
     }
 }
 
-/// Cold resolution: YTMUSIC Opus fast plane → WEB AAC fallback plane.
+/// The persona escalation ladder (port of the Node `DEFAULT_CLIENTS`
+/// ordering: mobile personas are tokenless and resist datacenter
+/// bot-checks far better than WEB).
+const PERSONA_LADDER: [&str; 5] = ["ANDROID", "IOS", "VISIONOS", "ANDROID_VR", "WEB"];
+
+/// Cold resolution: YTMUSIC Opus fast plane → persona ladder fallback.
+///
+/// * Plane 1 (mandated): YTMUSIC `get_music_streaming_data` with
+///   `container: "webm"` → Opus itag 251.
+/// * Plane 2: the Node ladder personas ANDROID → IOS → VISIONOS →
+///   ANDROID_VR → WEB via per-client player fetches (`get_basic_info`
+///   with a client override), selecting itag 251 → 140 → any audio and
+///   deciphering the progressive URL with the QuickJS engine.
 async fn resolve_cold(
     provider: Arc<InnertubeProvider>,
     store: Arc<StreamStore>,
@@ -181,66 +193,98 @@ async fn resolve_cold(
     );
 
     // Plane 1: Fast plane (YTMUSIC, Opus 251).
-    match music_fmt_res {
-        Ok(fmt) => {
-            let timing_ms = t0.elapsed().as_millis() as u64;
-            let meta = info_res.ok();
-            let desc = build_descriptor(&fmt, meta.as_ref(), "YTMUSIC", "fast", timing_ms, video_id);
-            health.record_success("YTMUSIC", timing_ms as f64);
-            store.set_resolved_url(&desc);
-            remember(&cache, &desc);
-            Ok(desc)
-        }
-        Err(music_err) => {
-            health.record_error("YTMUSIC", 500);
-            let last_reason = music_err.to_string();
+    if let Ok(fmt) = music_fmt_res {
+        let timing_ms = t0.elapsed().as_millis() as u64;
+        let meta = info_res.ok();
+        let desc = build_descriptor(&fmt, meta.as_ref(), "YTMUSIC", "fast", timing_ms, video_id);
+        health.record_success("YTMUSIC", timing_ms as f64);
+        store.set_resolved_url(&desc);
+        remember(&cache, &desc);
+        return Ok(desc);
+    }
+    health.record_error("YTMUSIC", 500);
 
-            // Plane 2: Resilient plane (WEB player, itag 140 AAC).
-            let info = match info_res {
-                Ok(info) => Some(info),
-                Err(_) => innertube.get_video_info(video_id).await.ok(),
-            };
-
-            if let Some(info) = &info {
-                if info.playability_status.status != "OK" {
-                    let reason = info
-                        .playability_status
-                        .reason
-                        .clone()
-                        .unwrap_or_else(|| {
-                            format!("Playability {}", info.playability_status.status)
-                        });
-                    health.record_error("WEB", 403);
-                    return Err(reason);
-                }
+    // Plane 2: persona ladder (mobile personas first — they resist the
+    // datacenter "Sign in to confirm you're not a bot" wall that WEB
+    // clients hit).
+    let mut last_reason = String::new();
+    for persona in PERSONA_LADDER {
+        let options = GetVideoInfoOptions {
+            client: Some(persona.to_string()),
+            ..Default::default()
+        };
+        let info = match innertube.get_basic_info(video_id, Some(&options)).await {
+            Ok(info) => info,
+            Err(err) => {
+                health.record_error(persona, 500);
+                last_reason = format!("{persona}: {err}");
+                continue;
             }
+        };
+        let response = &info.player_response;
+        if response.playability_status.status != "OK" {
+            let reason = response
+                .playability_status
+                .reason
+                .clone()
+                .unwrap_or_else(|| format!("Playability {}", response.playability_status.status));
+            health.record_error(persona, 403);
+            last_reason = format!("{persona}: {reason}");
+            continue;
+        }
 
-            // Resolve the itag-140 (AAC) progressive URL via the WEB player.
-            let mp4_filter = FormatFilter {
-                format_type: FormatType::AudioOnly,
-                quality: QualityPreference::Highest,
-                container: Some("mp4".to_string()),
-            };
-            match innertube.get_streaming_data(video_id, &mp4_filter).await {
-                Ok(fmt) => {
-                    let timing_ms = t0.elapsed().as_millis() as u64;
-                    let desc =
-                        build_descriptor(&fmt, info.as_ref(), "WEB", "resilient", timing_ms, video_id);
-                    health.record_success("WEB", timing_ms as f64);
-                    store.set_resolved_url(&desc);
-                    remember(&cache, &desc);
-                    Ok(desc)
-                }
-                Err(err) => {
-                    health.record_error("WEB", 500);
-                    Err(format!(
-                        "No playable stream found across ladder planes for {video_id} \
-                         (music: {last_reason}; web: {err})"
-                    ))
-                }
+        // Select elite audio: itag 251 (Opus) → itag 140 (AAC) → any audio.
+        let audio_filter = FormatFilter {
+            format_type: FormatType::AudioOnly,
+            quality: QualityPreference::Highest,
+            container: None,
+        };
+        let selected = innertube_rs::endpoints::player::select_format(response, &audio_filter)
+            .ok()
+            .map(|f| f.clone());
+
+        let Some(mut format) = selected else {
+            health.record_error(persona, 500);
+            last_reason = format!("{persona}: no audio formats");
+            continue;
+        };
+
+        // Decipher the progressive URL with the QuickJS engine.
+        match innertube_rs::endpoints::player::resolve_stream_url_full(
+            &format,
+            &innertube.player.decipherer,
+            None,
+            None,
+        ) {
+            Ok(url) => {
+                let timing_ms = t0.elapsed().as_millis() as u64;
+                format.url = Some(url);
+                format.signature_cipher = None;
+                format.cipher = None;
+                let desc = build_descriptor(
+                    &format,
+                    Some(response),
+                    persona,
+                    "resilient",
+                    timing_ms,
+                    video_id,
+                );
+                health.record_success(persona, timing_ms as f64);
+                store.set_resolved_url(&desc);
+                remember(&cache, &desc);
+                return Ok(desc);
+            }
+            Err(err) => {
+                health.record_error(persona, 500);
+                last_reason = format!("{persona}: {err}");
+                continue;
             }
         }
     }
+
+    Err(format!(
+        "No playable stream found across ladder planes for {video_id} ({last_reason})"
+    ))
 }
 
 fn remember(cache: &Arc<LruCache<StreamDescriptor>>, desc: &StreamDescriptor) {
