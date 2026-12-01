@@ -140,11 +140,12 @@ impl StreamGateway {
 
         // L4 SABR stream handling (UMP byte streaming).
         if desc.is_sabr {
+            use futures::StreamExt;
             let abr_url = desc
                 .server_abr_streaming_url
                 .clone()
                 .unwrap_or_else(|| desc.target_url.clone());
-            let handle = self.sabr_engine.create_stream(SabrStreamOptions {
+            let mut handle = self.sabr_engine.create_stream(SabrStreamOptions {
                 video_id: desc.video_id.clone(),
                 server_abr_streaming_url: abr_url,
                 video_playback_ustreamer_config: desc
@@ -154,19 +155,37 @@ impl StreamGateway {
                 formats: desc.formats.clone(),
                 po_token: desc.po_token.clone(),
             });
-            return Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, handle.mime_type)
-                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-                .header(
-                    header::ACCESS_CONTROL_EXPOSE_HEADERS,
-                    "Content-Range, Content-Length, Accept-Ranges",
-                )
-                .header("access-control-allow-private-network", "true")
-                .body(Body::from_stream(handle.stream))
-                .unwrap_or_else(|_| {
-                    text_response(StatusCode::INTERNAL_SERVER_ERROR, "SABR response error")
-                });
+            match handle.stream.next().await {
+                Some(Ok(first_chunk)) => {
+                    let chained = futures::stream::once(async move { Ok(first_chunk) })
+                        .chain(handle.stream);
+                    return Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, handle.mime_type)
+                        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                        .header(
+                            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                            "Content-Range, Content-Length, Accept-Ranges",
+                        )
+                        .header("access-control-allow-private-network", "true")
+                        .body(Body::from_stream(chained))
+                        .unwrap_or_else(|_| {
+                            text_response(StatusCode::INTERNAL_SERVER_ERROR, "SABR response error")
+                        });
+                }
+                Some(Err(err)) => {
+                    return text_response(
+                        StatusCode::BAD_GATEWAY,
+                        &format!("SABR stream error: {err}"),
+                    );
+                }
+                None => {
+                    return text_response(
+                        StatusCode::BAD_GATEWAY,
+                        "SABR stream ended without media segments",
+                    );
+                }
+            }
         }
 
         // Upstream host must end with .googlevideo.com.

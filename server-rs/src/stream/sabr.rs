@@ -213,6 +213,7 @@ impl SabrEngine {
 
                 if !resp.status().is_success() {
                     let st = resp.status();
+                    eprintln!("[sabr] upstream HTTP {} for {}", st, opts.video_id);
                     if retries < 2 && (st.as_u16() == 403 || st.as_u16() >= 500) {
                         retries += 1;
                         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -343,11 +344,16 @@ impl SabrEngine {
                             }
                             ump_part::SABR_ERROR => {
                                 let (err_type, code) = decode_sabr_error(&payload);
+                                eprintln!(
+                                    "[sabr] SABR_ERROR ({}, code={}) for {}",
+                                    err_type, code, opts.video_id
+                                );
                                 Err(std::io::Error::other(format!(
                                     "SABR error ({err_type}, code={code})"
                                 )))?;
                             }
                             ump_part::RELOAD_PLAYER_RESPONSE => {
+                                eprintln!("[sabr] RELOAD_PLAYER_RESPONSE for {}", opts.video_id);
                                 should_stop = true;
                             }
                             _ => {}

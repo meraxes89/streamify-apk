@@ -495,8 +495,6 @@ impl StreamResolver {
         }
 
         if let Some(sabr) = sabr_fallback {
-            let mut lru = self.cache.inner.lock().unwrap_or_else(|e| e.into_inner());
-            lru.set(video_id, sabr.clone(), Duration::from_secs(60));
             return Ok(sabr);
         }
 
