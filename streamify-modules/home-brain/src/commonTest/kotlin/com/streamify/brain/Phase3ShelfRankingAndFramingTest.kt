@@ -107,7 +107,7 @@ class Phase3ShelfRankingAndFramingTest {
             ArtistNode(artistId = ArtistId("a1"), name = "Artist 1", originTag = OriginTag.RELATED_ARTIST_TOP),
         )
         val mixes = listOf(
-            GenreMixItem(mixId = "m1", title = "Chill Mix"),
+            GenreMixItem(id = "m1", title = "Chill Mix"),
         )
         val playlists = listOf(
             PlaylistSummary(playlistId = PlaylistId("p1"), title = "Drive"),
