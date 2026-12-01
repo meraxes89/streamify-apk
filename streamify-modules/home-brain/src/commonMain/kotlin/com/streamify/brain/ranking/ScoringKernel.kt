@@ -174,9 +174,9 @@ internal class ScoringKernel(
                 // Discounted 0.5x acoustic prior for unanalyzed remote discovery candidates
                 // harvested from an active session's radio/related-artist seed so they are not
                 // starved by local tracks that already carry NewFormatEntity metadata.
-                val isRemoteSeeded = OriginTag.TRACK_RADIO in item.originTags ||
-                    OriginTag.RELATED_ARTIST_TOP in item.originTags ||
-                    OriginTag.NEW_RELEASE in item.originTags
+                val isRemoteSeeded = OriginTag.RELATED_ARTIST_TOP in item.originTags ||
+                    OriginTag.NEW_RELEASE in item.originTags ||
+                    OriginTag.GENRE_MIX in item.originTags
                 return@WeightedFeature if (isRemoteSeeded && sessionCentroid != null) 0.25 * 0.5 else 0.0
             }
 

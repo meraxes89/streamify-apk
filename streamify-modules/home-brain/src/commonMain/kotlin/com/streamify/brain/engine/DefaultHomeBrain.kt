@@ -315,7 +315,7 @@ class DefaultHomeBrain(
                 isLoggedIn = isLoggedIn,
                 dayOfWeek = dayOfWeek,
                 sessionContext = sessionContext,
-                shelfAffinityScores = computeShelfAffinityScores(phase1Exposures, clock.nowEpochMs()),
+                shelfAffinityScores = shelfAffinityScores,
                 coroutineContext = ctx,
             )
             ensureActive()

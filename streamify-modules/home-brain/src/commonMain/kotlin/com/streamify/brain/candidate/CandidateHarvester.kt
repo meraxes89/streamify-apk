@@ -250,7 +250,7 @@ internal class CandidateHarvester(
             }
         }.take(6)
 
-        val seedTracks = buildList {
+        val seedTracks = buildList<Pair<TrackKey, String>> {
             for (t in sessionContext?.activeAnchorTracks.orEmpty()) {
                 if (t !in taste.vetoedTracks && none { it.first == t }) add(t to t.value)
             }

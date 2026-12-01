@@ -360,32 +360,6 @@ internal object TasteReducer {
                 genres = signal.genres,
                 circadianScale = 0.0,
             )
-
-            is Signal.VolumeBoosted -> applyEngagementSignal(
-                signal = signal,
-                trackKey = signal.trackKey,
-                artistIds = signal.artistIds,
-                genres = signal.genres,
-                circadianScale = 0.3,
-            )
-
-            is Signal.LyricsEngaged -> applyEngagementSignal(
-                signal = signal,
-                trackKey = signal.trackKey,
-                artistIds = signal.artistIds,
-                genres = signal.genres,
-                circadianScale = 0.3,
-            )
-
-            is Signal.PauseAbandoned -> applyEngagementSignal(
-                signal = signal,
-                trackKey = signal.trackKey,
-                artistIds = signal.artistIds,
-                genres = signal.genres,
-                circadianScale = 0.0,
-            )
-
-            is Signal.ShelfSkipped -> Unit
         }
 
         val maxNodes = config.graph.maxNodesRetained.coerceAtLeast(100)
