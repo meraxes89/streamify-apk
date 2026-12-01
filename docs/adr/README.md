@@ -24,6 +24,7 @@ decision requires a new ADR that links back.
 | [ADR-013](ADR-013-sovereign-gpu-beta-toggle.md) | Sovereign GPU Engine opt-in beta toggle and runtime diagnostics | Accepted |
 | [ADR-014](ADR-014-home-brain-and-taste-core.md) | On-device HomeBrain personalization and TasteCore engine | Accepted |
 | [ADR-015](ADR-015-sovereign-notification-architecture.md) | Sovereign zero-Firebase notification architecture (RFC-007) | Proposed |
+| [ADR-016](ADR-016-server-rust-port.md) | 1:1 Rust port of the relay server (`server-rs/`) | Accepted |
 
 ## Format
 

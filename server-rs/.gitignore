@@ -1,0 +1,10 @@
+target/
+Cargo.lock
+public
+bundles/
+.cache/
+.state/
+*.dat
+*.idx
+store.sqlite*
+node_modules/

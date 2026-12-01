@@ -1,0 +1,88 @@
+[package]
+name = "streamify-server-rs"
+version = "3.0.0"
+edition = "2021"
+rust-version = "1.83"
+description = "1:1 Rust port of the Streamify relay server (server/) — axum/tokio/reqwest data plane"
+license = "MIT"
+publish = false
+default-run = "streamify-server-rs"
+
+[lib]
+name = "streamify_server_rs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "streamify-server-rs"
+path = "src/main.rs"
+
+[features]
+default = []
+# rustypipe-botguard depends on deno_core (V8). V8 has no prebuilt
+# aarch64-linux-android (Termux) binaries, so PO-token minting via botguard is
+# feature-gated to x86_64 Linux builds. Enable with `--features botguard`.
+botguard = ["dep:rustypipe-botguard"]
+# rquickjs-sys `bindgen` regenerates the QuickJS bindings at build time
+# (requires libclang). innertube-rs already vendors rquickjs 0.14; enabling
+# this feature unifies rquickjs-sys to the bindgen path. Off by default so
+# base builds need no clang.
+quickjs-bindgen = ["dep:rquickjs-sys"]
+
+[dependencies]
+# --- Runtime & HTTP ---
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["ws"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors"] }
+futures = "0.3"
+async-stream = "0.3"
+bytes = "1"
+
+# rustls only — no openssl-sys anywhere, so aarch64-linux-android
+# (Termux) cross-compiles cleanly.
+reqwest = { version = "0.12", default-features = false, features = [
+    "json",
+    "gzip",
+    "brotli",
+    "stream",
+    "http2",
+    "rustls-tls-webpki-roots",
+] }
+
+# --- YouTube extractor (elite audio lane) ---
+innertube-rs = "0.12.0"
+rustypipe-botguard = { version = "0.1.2", optional = true }
+rquickjs-sys = { version = "0.14", features = ["bindgen"], optional = true }
+
+# --- Serde ---
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# --- Storage ---
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+# --- Crypto / integrity ---
+sha2 = "0.10"
+ed25519-dalek = "2"
+base64 = "0.22"
+hex = "0.4"
+
+# --- Zip / misc ---
+flate2 = "1"
+regex = "1"
+rand = "0.8"
+url = "2"
+libc = "0.2"
+
+# --- Logging ---
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"

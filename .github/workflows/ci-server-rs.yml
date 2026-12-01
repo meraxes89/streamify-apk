@@ -1,0 +1,236 @@
+# CI for server-rs (1:1 Rust port of server/)
+
+# Runs on PRs that touch the Rust port (and its CI), plus pushes to main.
+# Jobs:
+#   1. quality          — clippy (report) + cargo test (offline suites)
+#   2. build-gnu        — release build, x86_64-unknown-linux-gnu
+#   3. build-android    — release build, aarch64-linux-android (Termux) via cross
+#   4. botguard-x86_64  — feature-gated build with rustypipe-botguard (V8)
+#   5. contract-blackbox— THE 1:1 parity gate: starts the Rust server and
+#                         runs server/test/contract/api-contract.test.js
+#                         against it as a black box.
+
+name: server-rs CI
+
+on:
+  pull_request:
+    paths:
+      - 'server-rs/**'
+      - '.github/workflows/ci-server-rs.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'server-rs/**'
+      - '.github/workflows/ci-server-rs.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-server-rs-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  quality:
+    name: "fmt + clippy + test"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: server-rs
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: clippy (report)
+        run: cargo clippy --all-targets
+
+      - name: unit + integration tests
+        run: cargo test --all-targets
+
+  build-gnu:
+    name: "build x86_64-unknown-linux-gnu"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: server-rs
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: Release build
+        run: cargo build --release
+
+      - name: Smoke-test the binary
+        run: |
+          STREAMIFY_DISABLE_AUTO_UPDATE=1 STREAMIFY_PORT=3947 timeout 20s ./target/release/streamify-server-rs &
+          SERVER_PID=$!
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:3947/api/health > /tmp/health.json 2>/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          cat /tmp/health.json | head -c 400; echo
+          curl -fsS http://127.0.0.1:3947/api/capabilities | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['status']=='ok' and len(d['capabilities'])==26"
+          curl -fsS http://127.0.0.1:3947/api/room/list | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['status']=='ok' and d['rooms']==[]"
+          kill $SERVER_PID 2>/dev/null || true
+
+  build-android:
+    name: "build aarch64-linux-android (Termux)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: server-rs
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android
+
+      - name: Install cross
+        run: cargo install --locked cross
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      # rustls (ring) + rusqlite (bundled) + QuickJS all build under the NDK
+      # clang that cross provides; no openssl-sys anywhere by design.
+      - name: Cross-compile release build
+        run: cross build --release --target aarch64-linux-android
+
+  botguard-x86_64:
+    name: "build x86_64 + botguard (V8 PO-token lane)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: server-rs
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      # rustypipe-botguard depends on deno_core (V8): x86_64 Linux only.
+      - name: Feature-gated build
+        run: cargo build --features botguard
+
+  contract-blackbox:
+    name: "contract: api-contract.test.js (black-box 1:1 gate)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: server-rs
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: Build release server
+        run: cargo build --release
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+
+      # The contract test imports src/app.js for its fallback path, so the
+      # Node dependencies must be installed even though the Rust server is
+      # the system under test.
+      - name: Install Node test dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Start the Rust relay
+        run: |
+          STREAMIFY_DISABLE_AUTO_UPDATE=1 STREAMIFY_PORT=3199 nohup ./target/release/streamify-server-rs > /tmp/server-rs.log 2>&1 &
+          echo $! > /tmp/server-rs.pid
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3199/api/health > /dev/null 2>&1; then
+              echo "server is up"
+              break
+            fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:3199/api/health | head -c 300; echo
+
+      - name: Run the Node contract suite against the Rust server
+        working-directory: server
+        run: |
+          set -o pipefail
+          TEST_BASE_URL=http://127.0.0.1:3199 node --test test/contract/api-contract.test.js 2>&1 | tee /tmp/contract.log
+
+      - name: Retry once on transient upstream flakes
+        if: failure()
+        working-directory: server
+        run: |
+          echo "::warning::contract attempt 1 failed — restarting server and retrying once"
+          kill $(cat /tmp/server-rs.pid) 2>/dev/null || true
+          sleep 2
+          cd ../server-rs
+          STREAMIFY_DISABLE_AUTO_UPDATE=1 STREAMIFY_PORT=3199 nohup ./target/release/streamify-server-rs > /tmp/server-rs.log 2>&1 &
+          echo $! > /tmp/server-rs.pid
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3199/api/health > /dev/null 2>&1; then break; fi
+            sleep 0.5
+          done
+          cd ../server
+          TEST_BASE_URL=http://127.0.0.1:3199 node --test test/contract/api-contract.test.js
+
+      - name: Server log on failure
+        if: failure()
+        run: |
+          echo "--- server-rs.log (tail) ---"
+          tail -n 100 /tmp/server-rs.log || true
+          echo "--- contract.log (tail) ---"
+          tail -n 200 /tmp/contract.log || true
+
+      - name: Stop the relay
+        if: always()
+        run: |
+          kill $(cat /tmp/server-rs.pid) 2>/dev/null || true
