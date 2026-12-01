@@ -1201,6 +1201,7 @@ fn innertube_fmt_to_raw(f: &innertube_rs::StreamingFormat) -> RawFormat {
             .as_deref()
             .and_then(|s| s.parse::<i64>().ok()),
         audio_sample_rate: f.audio_sample_rate.clone(),
+        last_modified: None,
     }
 }
 
