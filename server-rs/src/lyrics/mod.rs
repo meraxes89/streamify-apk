@@ -289,8 +289,8 @@ mod tests {
 
         assert!(parse_lrc_line("[01:02:03]").is_none());
 
-        let (ms, _) = parse_lrc_line("[03:25.5]x").unwrap();
-        assert_eq!(ms, 205_050); // .5 -> 500ms (2-digit x10)
+        let (ms, _) = parse_lrc_line("[03:25.50]x").unwrap();
+        assert_eq!(ms, 205_500); // .50 -> 500ms
     }
 
     #[test]

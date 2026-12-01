@@ -718,6 +718,97 @@ impl StreamResolver {
 
         let t0 = std::time::Instant::now();
 
+        // PO-token player path (the only lane that works from datacenter
+        // IPs): attach serviceIntegrityDimensions.poToken to the player
+        // request for the WEB_REMIX/YTMUSIC client (Node resilient-plane
+        // parity), then ANDROID, then fall through to the tokenless paths.
+        if let Some(ref pot) = po_token {
+            for client_name in ["YTMUSIC", "ANDROID"] {
+                let opts = innertube_rs::GetVideoInfoOptions {
+                    client: Some(client_name.to_string()),
+                    po_token: Some(pot.clone()),
+                    ..Default::default()
+                };
+                let info = tokio::time::timeout(
+                    std::time::Duration::from_secs(15),
+                    yt.get_basic_info(video_id, Some(&opts)),
+                )
+                .await
+                .ok()
+                .and_then(Result::ok);
+                if let Some(info) = info {
+                    let pr = &info.player_response;
+                    if pr.playability_status.status.as_str() == "OK" {
+                        if let Some(sd) = &pr.streaming_data {
+                            let mut formats: Vec<RawFormat> = Vec::new();
+                            for f in sd.adaptive_formats.as_slice() {
+                                formats.push(innertube_fmt_to_raw(f));
+                            }
+                            for f in sd.formats.as_slice() {
+                                formats.push(innertube_fmt_to_raw(f));
+                            }
+                            let pick = formats
+                                .iter()
+                                .find(|f| f.itag == 251)
+                                .or_else(|| formats.iter().find(|f| f.itag == 140))
+                                .or_else(|| {
+                                    formats
+                                        .iter()
+                                        .find(|f| f.mime_type.starts_with("audio/"))
+                                });
+                            if let Some(sel) = pick {
+                                let stream_fmt = raw_to_innertube_fmt(sel);
+                                if let Ok(url) =
+                                    innertube_rs::endpoints::player::resolve_stream_url_full(
+                                        &stream_fmt,
+                                        &yt.player.decipherer,
+                                        Some(pot.as_str()),
+                                        None,
+                                    )
+                                {
+                                    let video_details = pr.video_details.as_ref();
+                                    let duration_ms = video_details
+                                        .and_then(|d| d.length_seconds.parse::<i64>().ok())
+                                        .map(|s| s * 1000);
+                                    let desc = self.build_and_store_descriptor_fields(
+                                        video_id,
+                                        sel.itag as i64,
+                                        &url,
+                                        &sel.mime_type,
+                                        sel.content_length,
+                                        duration_ms,
+                                        video_details.map(|d| d.title.as_str()).unwrap_or(""),
+                                        video_details.map(|d| d.author.as_str()).unwrap_or(""),
+                                        "WEB_REMIX",
+                                        "resilient",
+                                        t0.elapsed().as_millis() as u64,
+                                        sel.bitrate,
+                                        sel.audio_sample_rate.clone(),
+                                        parse_expire_unix_ms(&url)
+                                            .unwrap_or_else(|| now_millis() + 5 * 3600 * 1000),
+                                        Some(pot.clone()),
+                                        Vec::new(),
+                                        None,
+                                        None,
+                                    );
+                                    self.health_manager
+                                        .record_success("WEB_REMIX", t0.elapsed().as_millis() as f64);
+                                    return Ok(desc);
+                                }
+                            }
+                        }
+                    } else {
+                        eprintln!(
+                            "[resolver] po-token player ({}): playability {} ({})",
+                            client_name,
+                            pr.playability_status.status,
+                            pr.playability_status.reason.as_deref().unwrap_or("-")
+                        );
+                    }
+                }
+            }
+        }
+
         // Preferred path (task spec): YTMUSIC streaming data with webm
         // container -> Opus itag 251.
         let filter = innertube_rs::FormatFilter {

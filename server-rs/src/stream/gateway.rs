@@ -508,8 +508,8 @@ pub fn gateway_request_from_parts(
 mod tests {
     use super::*;
 
-    #[test]
-    fn classify_intent() {
+    #[tokio::test]
+    async fn classify_intent() {
         let store = crate::stream::store::StreamStore::open(None, true).unwrap();
         let attest = crate::stream::attest::AttestClient::new(std::path::Path::new("/tmp"));
         let health = crate::stream::health_mgr::ClientHealthManager::new();
