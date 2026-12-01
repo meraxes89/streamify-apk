@@ -99,6 +99,13 @@ jobs:
           curl -fsS http://127.0.0.1:3947/api/room/list | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['status']=='ok' and d['rooms']==[]"
           kill $SERVER_PID 2>/dev/null || true
 
+      - name: Upload x86_64 release binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamify-server-rs-linux-x86_64
+          path: server-rs/target/release/streamify-server-rs
+          if-no-files-found: error
+
   build-android:
     name: "build aarch64-linux-android (Termux)"
     runs-on: ubuntu-latest
@@ -140,6 +147,13 @@ jobs:
       # bindgen generates them at build time (libclang is on the hosted runner).
       - name: Release build (bindgen QuickJS bindings)
         run: cargo build --release --target aarch64-linux-android --features quickjs-bindgen
+
+      - name: Upload aarch64-linux-android release binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamify-server-rs-android-arm64
+          path: server-rs/target/aarch64-linux-android/release/streamify-server-rs
+          if-no-files-found: error
 
   botguard-x86_64:
     name: "build x86_64 + botguard (V8 PO-token lane)"
@@ -187,6 +201,13 @@ jobs:
 
       - name: Build release server (botguard PO-token lane)
         run: cargo build --release --features botguard
+
+      - name: Upload x86_64 + botguard release binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamify-server-rs-linux-x86_64-botguard
+          path: server-rs/target/release/streamify-server-rs
+          if-no-files-found: error
 
       - uses: actions/setup-node@v6
         with:
