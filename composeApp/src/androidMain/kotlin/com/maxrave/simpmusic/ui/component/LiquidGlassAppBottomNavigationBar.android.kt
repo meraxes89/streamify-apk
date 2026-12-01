@@ -56,6 +56,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.streamify.navigation.navigateTopLevelTab
 import kotlin.reflect.KClass
 
 private const val TAG = "LiquidGlassAppBottomNavigationBar"
@@ -193,13 +194,7 @@ actual fun LiquidGlassAppBottomNavigationBar(
             }
         } else {
             selectedIndex = index
-            navController.navigate(screen.destination) {
-                popUpTo(navController.graph.startDestinationId) {
-                    saveState = true
-                }
-                launchSingleTop = true
-                restoreState = true
-            }
+            navController.navigateTopLevelTab(screen.destination)
         }
     }
 
