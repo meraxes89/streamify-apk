@@ -1,0 +1,17 @@
+[package]
+name = "yt-js"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[features]
+default = []
+quickjs-bindgen = ["rquickjs/bindgen"]
+
+[dependencies]
+arc-swap = "1"
+async-trait = "0.1"
+rquickjs = { version = "0.14", default-features = false, features = ["macro"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["sync", "time"] }

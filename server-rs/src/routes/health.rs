@@ -63,6 +63,7 @@ pub async fn health(State(state): State<SharedAppState>) -> Response {
         "sabr": state.sabr.get_status(),
         "tier": state.tier.get_status(),
         "pal": crate::pal_capabilities(),
+        "resolverCapabilities": state.resolver.capabilities().snapshot(),
         "tunnel": state
             .tunnel
             .as_ref()

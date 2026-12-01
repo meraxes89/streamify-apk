@@ -6,6 +6,8 @@ members = [
     "crates/yt-innertube",
     "crates/yt-store",
     "crates/yt-resolve",
+    "crates/yt-js",
+    "crates/yt-media",
     "tools/parity",
 ]
 resolver = "2"
@@ -30,15 +32,9 @@ path = "src/main.rs"
 
 [features]
 default = []
-# rustypipe-botguard depends on deno_core (V8). V8 has no prebuilt
-# aarch64-linux-android (Termux) binaries, so PO-token minting via botguard is
-# feature-gated to x86_64 Linux builds. Enable with `--features botguard`.
-botguard = ["dep:rustypipe-botguard"]
 # rquickjs-sys `bindgen` regenerates the QuickJS bindings at build time
-# (requires libclang). innertube-rs already vendors rquickjs 0.14; enabling
-# this feature unifies rquickjs-sys to the bindgen path. Off by default so
-# base builds need no clang.
-quickjs-bindgen = ["dep:rquickjs-sys"]
+# (requires libclang, used on aarch64-linux-android in CI).
+quickjs-bindgen = ["yt-js/quickjs-bindgen"]
 
 [dependencies]
 # --- Runtime & HTTP ---
@@ -61,10 +57,14 @@ reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls-webpki-roots",
 ] }
 
-# --- YouTube extractor (elite audio lane) ---
-innertube-rs = "0.12.0"
-rustypipe-botguard = { version = "0.1.2", optional = true }
-rquickjs-sys = { version = "0.14", features = ["bindgen"], optional = true }
+# --- Internal Phase 1 & 2 crates ---
+yt-transport = { path = "crates/yt-transport" }
+yt-identity = { path = "crates/yt-identity" }
+yt-innertube = { path = "crates/yt-innertube" }
+yt-store = { path = "crates/yt-store" }
+yt-resolve = { path = "crates/yt-resolve" }
+yt-js = { path = "crates/yt-js" }
+yt-media = { path = "crates/yt-media" }
 
 # --- Serde ---
 serde = { version = "1", features = ["derive"] }
@@ -85,13 +85,6 @@ regex = "1"
 rand = "0.8"
 url = "2"
 libc = "0.2"
-
-# --- Internal Phase 1 crates ---
-yt-transport = { path = "crates/yt-transport" }
-yt-identity = { path = "crates/yt-identity" }
-yt-innertube = { path = "crates/yt-innertube" }
-yt-store = { path = "crates/yt-store" }
-yt-resolve = { path = "crates/yt-resolve" }
 
 # --- Logging ---
 tracing = "0.1"

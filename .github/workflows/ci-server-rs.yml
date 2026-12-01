@@ -155,30 +155,6 @@ jobs:
           path: server-rs/target/aarch64-linux-android/release/streamify-server-rs
           if-no-files-found: error
 
-  botguard-x86_64:
-    name: "build x86_64 + botguard (V8 PO-token lane)"
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: server-rs
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Rust toolchain
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: server-rs
-
-      # rustypipe-botguard depends on deno_core (V8): x86_64 Linux only.
-      - name: Feature-gated build
-        run: cargo build --features botguard
-
   contract-blackbox:
     name: "contract: api-contract.test.js (differential parity vs Node reference)"
     runs-on: ubuntu-latest
@@ -199,8 +175,8 @@ jobs:
         with:
           workspaces: server-rs
 
-      - name: Build release server (botguard PO-token lane)
-        run: cargo build --release --features botguard
+      - name: Build release server (QuickJS PO-token + cipher lane)
+        run: cargo build --release
 
       - name: Upload x86_64 + botguard release binary
         uses: actions/upload-artifact@v4

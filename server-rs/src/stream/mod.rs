@@ -14,7 +14,6 @@ pub mod cache_entry;
 pub mod coalescer;
 pub mod gateway;
 pub mod health_mgr;
-pub mod innertube_lane;
 pub mod pacer;
 pub mod prefetch;
 pub mod range;

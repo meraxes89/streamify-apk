@@ -240,6 +240,9 @@ pub struct StreamResolver {
     personas: RwLock<(Vec<Persona>, Vec<Persona>)>,
     ladder_path: std::path::PathBuf,
     fast_lane: Arc<yt_resolve::FastLaneResolver>,
+    capabilities: Arc<yt_js::CapabilityRegistry>,
+    cipher_solver: Arc<yt_media::CipherSolver>,
+    artifacts: Arc<yt_media::PlayerArtifactCache>,
     traces: Mutex<LruCache<yt_resolve::ResolveTrace>>,
     /// Total throttles detected (mirrored from the watchdog hook).
     pub resolved_count: AtomicU64,
@@ -272,6 +275,13 @@ impl StreamResolver {
             yt_resolve::FastLaneResolver::new(yt_resolve::ResolvePolicy::default())
                 .expect("fast lane transport init"),
         );
+        let capabilities = yt_js::CapabilityRegistry::new(yt_js::Capabilities::default());
+        let sandbox = Arc::new(yt_js::QuickJsSandbox::default());
+        let cipher_solver = Arc::new(yt_media::CipherSolver::new(sandbox));
+        let data_root = crate::config::resolve_data_dir().root;
+        let artifacts = Arc::new(
+            yt_media::PlayerArtifactCache::new(&data_root).expect("player artifact cache"),
+        );
         let resolver = Arc::new(Self {
             cache: Arc::new(ResolverLru {
                 inner: Mutex::new(LruCache::new(500, Duration::from_secs(300))),
@@ -283,6 +293,9 @@ impl StreamResolver {
             personas: RwLock::new((default_fast_personas(), default_resilient_personas())),
             ladder_path,
             fast_lane,
+            capabilities,
+            cipher_solver,
+            artifacts,
             traces: Mutex::new(LruCache::new(200, Duration::from_secs(3600))),
             resolved_count: AtomicU64::new(0),
         });
@@ -335,6 +348,10 @@ impl StreamResolver {
 
     pub fn health_manager(&self) -> Arc<ClientHealthManager> {
         self.health_manager.clone()
+    }
+
+    pub fn capabilities(&self) -> Arc<yt_js::CapabilityRegistry> {
+        self.capabilities.clone()
     }
 
     pub fn get_visitor_data(&self) -> Option<String> {
@@ -562,10 +579,10 @@ impl StreamResolver {
                 self.sync_health_from_trace(&trace);
                 self.record_trace(trace);
 
-                // Only try innertube-rs if it is already initialized (zero 5s stall).
-                if crate::stream::innertube_lane::global_lane().is_ready().await {
+                // Resilient escalation if JS/attest capabilities are ready.
+                if self.capabilities.snapshot().js.is_ready() {
                     if let Ok(desc) = self
-                        .try_innertube_lane(video_id, current_visitor.as_deref())
+                        .try_resilient_plane(video_id, current_visitor.as_deref())
                         .await
                     {
                         return Ok(desc);
@@ -618,9 +635,9 @@ impl StreamResolver {
                 self.sync_health_from_trace(&trace);
                 self.record_trace(trace);
 
-                if crate::stream::innertube_lane::global_lane().is_ready().await {
+                if self.capabilities.snapshot().cipher.is_ready() {
                     if let Ok(desc) = self
-                        .try_innertube_lane(video_id, current_visitor.as_deref())
+                        .try_resilient_plane(video_id, current_visitor.as_deref())
                         .await
                     {
                         return Ok(desc);
@@ -673,9 +690,9 @@ impl StreamResolver {
                     return Err(err.message());
                 }
 
-                if crate::stream::innertube_lane::global_lane().is_ready().await {
+                if self.capabilities.snapshot().cipher.is_ready() {
                     if let Ok(desc) = self
-                        .try_innertube_lane(video_id, current_visitor.as_deref())
+                        .try_resilient_plane(video_id, current_visitor.as_deref())
                         .await
                     {
                         return Ok(desc);
@@ -864,317 +881,185 @@ impl StreamResolver {
         Err(format!("no direct format via {} (playability OK)", spec.name))
     }
 
-    /// Resilient plane via innertube-rs:
-    /// 1. `get_music_streaming_data` (YTMUSIC, container webm) -> Opus 251.
-    /// 2. Fallback: full `get_video_info` + elite selection + deciphered URL.
-    async fn try_innertube_lane(
+    /// Resilient plane: `WEB_REMIX` (`67`) over HTTP/1.1 `undici_parity` with
+    /// QuickJS-minted PO token (`yt-media::AttestService`) and QuickJS cipher /
+    /// n-param solving (`yt-media::CipherSolver`).
+    async fn try_resilient_plane(
         &self,
         video_id: &str,
         visitor_data: Option<&str>,
     ) -> Result<Descriptor, String> {
-        let lane = crate::stream::innertube_lane::global_lane();
-        let yt = lane.get().await?;
+        let (_, resilient) = {
+            let guard = self.personas.read().unwrap();
+            guard.clone()
+        };
+        let spec = resilient
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| default_resilient_personas().into_iter().next().unwrap());
 
-        // Get or mint a content-bound PO token (best-effort).
         let po_token = match self.store.get_po_token(video_id) {
-            Some(t) => {
-                eprintln!("[resolver] using stored po-token for {}", video_id);
-                Some(t)
-            }
+            Some(t) => Some(t),
             None => {
-                // WEB-client po-tokens are visitor-bound (GVS); prefer the
-                // resolver's visitor data, then the innertube session's
-                // (`yt.session.context.client.visitor_data`), then the videoId.
-                let session_visitor: Option<String> = yt
-                    .session
-                    .context
-                    .client
-                    .visitor_data
-                    .clone();
-                let ident = visitor_data
-                    .map(String::from)
-                    .or(session_visitor)
-                    .unwrap_or_else(|| video_id.to_string());
+                let ident = visitor_data.unwrap_or(video_id);
                 match tokio::time::timeout(
-                    std::time::Duration::from_secs(20),
-                    self.attest.mint_po_token(&ident),
+                    Duration::from_secs(6),
+                    self.attest.mint_po_token(ident),
                 )
                 .await
                 {
-                    Ok(inner) => match inner {
-                        Ok(minted) => {
-                            let ttl = if minted.ttl_secs > 0 {
-                                minted.ttl_secs
-                            } else {
-                                21_600
-                            };
-                            self.store.set_po_token(video_id, &minted.token, ttl);
-                            Some(minted.token)
-                        }
-                        Err(err) => {
-                            eprintln!(
-                                "[resolver] po-token mint failed for {}: {}",
-                                video_id, err
-                            );
-                            None
-                        }
-                    },
-                    Err(_) => {
-                        eprintln!("[resolver] po-token mint timed out for {}", video_id);
-                        None
+                    Ok(Ok(minted)) => {
+                        self.store
+                            .set_po_token(video_id, &minted.token, minted.ttl_secs.max(60));
+                        Some(minted.token)
                     }
+                    _ => None,
                 }
             }
         };
+
+        let persona_spec = yt_identity::PersonaSpec {
+            name: spec.name.clone(),
+            number: spec.number.clone(),
+            version: spec.version.clone(),
+            ua: spec.ua.clone(),
+            extra: spec.extra.clone(),
+            plane: "resilient".into(),
+        };
+        let transport = yt_transport::TransportClient::new(
+            yt_transport::TransportProfile::undici_parity(),
+        )?;
+        let session = yt_identity::Session::new(
+            persona_spec,
+            visitor_data.map(|v| yt_identity::VisitorData(v.to_string())),
+            transport.profile().clone(),
+        );
+        let built = yt_innertube::PlayerRequest::build(&session, video_id, po_token.as_deref())?;
 
         let t0 = std::time::Instant::now();
+        let (status, text) = transport
+            .post_json(built.url, &built.header_pairs(), built.body_bytes)
+            .await?;
+        let timing_ms = t0.elapsed().as_millis() as u64;
 
-        // PO-token player path (the only lane that works from datacenter
-        // IPs): attach serviceIntegrityDimensions.poToken to the player
-        // request for the WEB_REMIX/YTMUSIC client (Node resilient-plane
-        // parity), then ANDROID, then fall through to the tokenless paths.
-        if let Some(ref pot) = po_token {
-            eprintln!("[resolver] trying po-token player lane for {}", video_id);
-            for client_name in ["YTMUSIC", "ANDROID"] {
-                let opts = innertube_rs::GetVideoInfoOptions {
-                    client: Some(client_name.to_string()),
-                    po_token: Some(pot.clone()),
-                    ..Default::default()
-                };
-                let info = match tokio::time::timeout(
-                    std::time::Duration::from_secs(15),
-                    yt.get_basic_info(video_id, Some(&opts)),
-                )
-                .await
-                {
-                    Ok(Ok(info)) => Some(info),
-                    Ok(Err(err)) => {
-                        eprintln!(
-                            "[resolver] po-token player ({}): request error: {}",
-                            client_name, err
-                        );
-                        None
-                    }
-                    Err(_) => {
-                        eprintln!(
-                            "[resolver] po-token player ({}): timed out",
-                            client_name
-                        );
-                        None
-                    }
-                };
-                if let Some(info) = info {
-                    let pr = &info.player_response;
-                    if pr.playability_status.status.as_str() == "OK" {
-                        if let Some(sd) = &pr.streaming_data {
-                            let mut formats: Vec<RawFormat> = Vec::new();
-                            for f in sd.adaptive_formats.as_slice() {
-                                formats.push(innertube_fmt_to_raw(f));
-                            }
-                            for f in sd.formats.as_slice() {
-                                formats.push(innertube_fmt_to_raw(f));
-                            }
-                            let pick = formats
-                                .iter()
-                                .find(|f| f.itag == 251)
-                                .or_else(|| formats.iter().find(|f| f.itag == 140))
-                                .or_else(|| {
-                                    formats
-                                        .iter()
-                                        .find(|f| f.mime_type.starts_with("audio/"))
-                                });
-                            if let Some(sel) = pick {
-                                let stream_fmt = raw_to_innertube_fmt(sel);
-                                if let Ok(url) =
-                                    innertube_rs::endpoints::player::resolve_stream_url_full(
-                                        &stream_fmt,
-                                        &yt.player.decipherer,
-                                        Some(pot.as_str()),
-                                        None,
-                                    )
-                                {
-                                    let video_details = pr.video_details.as_ref();
-                                    let duration_ms = video_details
-                                        .and_then(|d| d.length_seconds.parse::<i64>().ok())
-                                        .map(|s| s * 1000);
-                                    let desc = self.build_and_store_descriptor_fields(
-                                        video_id,
-                                        sel.itag as i64,
-                                        &url,
-                                        &sel.mime_type,
-                                        sel.content_length,
-                                        duration_ms,
-                                        video_details.map(|d| d.title.as_str()).unwrap_or(""),
-                                        video_details.map(|d| d.author.as_str()).unwrap_or(""),
-                                        "WEB_REMIX",
-                                        "resilient",
-                                        t0.elapsed().as_millis() as u64,
-                                        sel.bitrate,
-                                        sel.audio_sample_rate.clone(),
-                                        parse_expire_unix_ms(&url)
-                                            .unwrap_or_else(|| now_millis() + 5 * 3600 * 1000),
-                                        Some(pot.clone()),
-                                        Vec::new(),
-                                        None,
-                                        None,
-                                    );
-                                    self.health_manager
-                                        .record_success("WEB_REMIX", t0.elapsed().as_millis() as f64);
-                                    return Ok(desc);
-                                }
-                            }
-                        }
-                    } else {
-                        eprintln!(
-                            "[resolver] po-token player ({}): playability {} ({})",
-                            client_name,
-                            pr.playability_status.status,
-                            pr.playability_status.reason.as_deref().unwrap_or("-")
-                        );
-                    }
-                }
-            }
+        if !(200..300).contains(&status) {
+            self.health_manager.record_error(&spec.name, status);
+            return Err(format!("resilient WEB_REMIX HTTP {status}"));
         }
 
-        // Preferred path (task spec): YTMUSIC streaming data with webm
-        // container -> Opus itag 251.
-        let filter = innertube_rs::FormatFilter {
-            format_type: innertube_rs::FormatType::AudioOnly,
-            quality: innertube_rs::QualityPreference::Highest,
-            container: Some("webm".to_string()),
-        };
-        let music_fmt = tokio::time::timeout(
-            std::time::Duration::from_secs(15),
-            yt.get_music_streaming_data(video_id, &filter),
-        )
-        .await
-        .ok()
-        .and_then(Result::ok);
+        let raw: Value =
+            serde_json::from_str(&text).map_err(|e| format!("resilient JSON parse: {e}"))?;
+        if let Some(vd) = raw["responseContext"]["visitorData"].as_str() {
+            self.store.set_visitor("default", vd, 24 * 3600 * 1000);
+        }
 
-        // Full player response for descriptor details (title/author/duration).
-        let info = tokio::time::timeout(
-            std::time::Duration::from_secs(15),
-            yt.get_video_info(video_id),
-        )
-        .await
-        .ok()
-        .and_then(Result::ok);
-        let timing_ms = std::time::Instant::now().duration_since(t0).as_millis() as u64;
-
-        let video_details = info.as_ref().and_then(|i| i.video_details.as_ref());
-
-        if let Some(fmt) = &music_fmt {
-            if let Some(url) = &fmt.url {
-                let content_length = fmt
-                    .content_length
-                    .as_deref()
-                    .and_then(|s| s.parse::<u64>().ok());
-                let duration_ms = fmt
-                    .approx_duration_ms
-                    .as_deref()
-                    .and_then(|s| s.parse::<i64>().ok())
-                    .or_else(|| video_details.map(|d| d.length_seconds.parse::<i64>().ok()).flatten());
+        match yt_innertube::classify_player_response(&raw, &spec.name) {
+            yt_innertube::PlayerOutcome::Direct(data) => {
+                let url = data.selected.url.clone().unwrap_or_default();
+                let exp = yt_innertube::extract_expire_ms(
+                    &url,
+                    crate::stream::cache_entry::now_millis(),
+                );
                 let desc = self.build_and_store_descriptor_fields(
                     video_id,
-                    fmt.itag as i64,
-                    url,
-                    &fmt.mime_type,
-                    content_length,
-                    duration_ms,
-                    video_details.map(|d| d.title.as_str()).unwrap_or(""),
-                    video_details.map(|d| d.author.as_str()).unwrap_or(""),
-                    "WEB_REMIX",
+                    data.selected.itag as i64,
+                    &url,
+                    &data.selected.mime_type,
+                    data.selected.content_length,
+                    data.meta.duration_ms.or(data.selected.approx_duration_ms),
+                    &data.meta.title,
+                    &data.meta.artist,
+                    &spec.name,
                     "resilient",
                     timing_ms,
-                    Some(fmt.bitrate),
-                    Some(fmt.audio_sample_rate.clone().unwrap_or_else(|| "48000".into())),
-                    parse_expire_unix_ms(url).unwrap_or_else(|| now_millis() + 5 * 3600 * 1000),
-                    po_token.clone(),
+                    data.selected.bitrate,
+                    data.selected.audio_sample_rate,
+                    exp,
+                    po_token,
                     Vec::new(),
                     None,
                     None,
                 );
-                self.health_manager
-                    .record_success("WEB_REMIX", timing_ms as f64);
-                return Ok(desc);
+                Ok(desc)
             }
-        }
-
-        // Fallback: elite selection over the full player response with the
-        // innertube decipherer resolving the final URL (sig + n-token +
-        // PO-token append).
-        if let Some(info) = &info {
-            let pr = info;
-            let playability = pr.playability_status.status.as_str();
-            if playability == "OK" {
-                if let Some(sd) = &pr.streaming_data {
-                    let mut formats: Vec<RawFormat> = Vec::new();
-                    for f in sd.adaptive_formats.as_slice() {
-                        formats.push(innertube_fmt_to_raw(f));
-                    }
-                    for f in sd.formats.as_slice() {
-                        formats.push(innertube_fmt_to_raw(f));
-                    }
-                    let extracted = ExtractedPlayer {
-                        visitor_data: None,
-                        playability_status: Some("OK".into()),
-                        playability_reason: None,
-                        video_id: video_details.map(|d| d.video_id.clone()),
-                        title: video_details.map(|d| d.title.clone()),
-                        author: video_details.map(|d| d.author.clone()),
-                        length_seconds: video_details
-                            .and_then(|d| d.length_seconds.parse::<u64>().ok()),
-                        formats,
-                        server_abr_streaming_url: None,
-                        video_playback_ustreamer_config: None,
-                    };
-
-                    // 251 -> 140 -> audio/* (Node resilient-plane order).
-                    let pick = extracted
-                        .formats
-                        .iter()
-                        .find(|f| f.itag == 251)
-                        .or_else(|| extracted.formats.iter().find(|f| f.itag == 140))
-                        .or_else(|| {
-                            extracted
-                                .formats
-                                .iter()
-                                .find(|f| f.mime_type.starts_with("audio/"))
-                        });
-
-                    if let Some(sel) = pick {
-                        let stream_fmt = raw_to_innertube_fmt(sel);
-                        if let Ok(url) = innertube_rs::endpoints::player::resolve_stream_url(
-                            &stream_fmt,
-                            &yt.player.decipherer,
-                        ) {
-                            let desc = self.build_and_store_descriptor(
-                                &extracted,
-                                sel.itag as i64,
-                                &url,
-                                &sel.mime_type,
-                                sel.content_length,
-                                sel.approx_duration_ms,
-                                "WEB_REMIX",
-                                "resilient",
-                                timing_ms,
-                                sel.bitrate,
-                                sel.audio_sample_rate.clone(),
-                            );
-                            self.health_manager
-                                .record_success("WEB_REMIX", timing_ms as f64);
-                            return Ok(desc);
-                        }
-                    }
-                }
-            } else {
-                self.health_manager.record_error("WEB_REMIX", 403);
-                return Err(extracted_playability_reason(pr));
+            yt_innertube::PlayerOutcome::Cipher(data) => {
+                let cipher_str = data
+                    .selected
+                    .signature_cipher
+                    .as_deref()
+                    .ok_or_else(|| "missing signatureCipher".to_string())?;
+                let art = self
+                    .artifacts
+                    .get_or_fetch(Some(video_id), false)
+                    .await?;
+                let solved_url = self
+                    .cipher_solver
+                    .decipher_signature_cipher(cipher_str, &art.script)
+                    .await?;
+                let exp = yt_innertube::extract_expire_ms(
+                    &solved_url,
+                    crate::stream::cache_entry::now_millis(),
+                );
+                let desc = self.build_and_store_descriptor_fields(
+                    video_id,
+                    data.selected.itag as i64,
+                    &solved_url,
+                    &data.selected.mime_type,
+                    data.selected.content_length,
+                    data.meta.duration_ms.or(data.selected.approx_duration_ms),
+                    &data.meta.title,
+                    &data.meta.artist,
+                    &spec.name,
+                    "resilient",
+                    timing_ms,
+                    data.selected.bitrate,
+                    data.selected.audio_sample_rate,
+                    exp,
+                    po_token,
+                    Vec::new(),
+                    None,
+                    None,
+                );
+                Ok(desc)
             }
+            yt_innertube::PlayerOutcome::SabrOnly(data) => {
+                let formats: Vec<FormatInfo> = data
+                    .audio_formats
+                    .into_iter()
+                    .map(|f| FormatInfo {
+                        itag: f.itag,
+                        mime_type: f.mime_type,
+                        bitrate: f.bitrate.unwrap_or(160_000),
+                        audio_sample_rate: f.audio_sample_rate,
+                        last_modified: f.last_modified,
+                    })
+                    .collect();
+                Ok(Descriptor {
+                    video_id: video_id.to_string(),
+                    target_url: data.server_abr_streaming_url.clone(),
+                    server_abr_streaming_url: Some(data.server_abr_streaming_url),
+                    video_playback_ustreamer_config: Some(data.video_playback_ustreamer_config),
+                    formats,
+                    itag: 251,
+                    mime_type: "audio/webm; codecs=\"opus\"".into(),
+                    duration_ms: data.meta.duration_ms,
+                    title: data.meta.title,
+                    artist: data.meta.artist,
+                    client: spec.name,
+                    plane: "sabr".into(),
+                    is_sabr: true,
+                    po_token,
+                    timing_ms,
+                    expires_at: now_millis() + 5 * 3600 * 1000,
+                    ..Default::default()
+                })
+            }
+            yt_innertube::PlayerOutcome::BotCheck { reason, .. } => {
+                self.health_manager.record_error(&spec.name, 403);
+                Err(reason)
+            }
+            yt_innertube::PlayerOutcome::Terminal { message, .. } => Err(message),
         }
-
-        eprintln!("[resolver] innertube lane failed for {}", video_id);
-        Err("innertube lane could not resolve a stream".to_string())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1307,13 +1192,6 @@ impl StreamResolver {
     }
 }
 
-fn extracted_playability_reason(pr: &innertube_rs::PlayerResponse) -> String {
-    pr.playability_status
-        .reason
-        .clone()
-        .unwrap_or_else(|| "Playability not OK".into())
-}
-
 fn stored_to_descriptor(stored: StoredDescriptor) -> Descriptor {
     let target_clone = stored.target_url.clone();
     let is_sabr = stored.is_sabr;
@@ -1361,60 +1239,6 @@ fn parse_expire_unix_ms(url: &str) -> Option<u64> {
     let parsed = url::Url::parse(url).ok()?;
     let exp = parsed.query_pairs().find(|(k, _)| k == "expire")?;
     exp.1.parse::<u64>().ok().map(|s| s * 1000)
-}
-
-fn innertube_fmt_to_raw(f: &innertube_rs::StreamingFormat) -> RawFormat {
-    RawFormat {
-        itag: f.itag as u64,
-        url: f.url.clone(),
-        signature_cipher: f.signature_cipher.clone(),
-        cipher: f.cipher.clone(),
-        mime_type: f.mime_type.clone(),
-        bitrate: Some(f.bitrate),
-        content_length: f
-            .content_length
-            .as_deref()
-            .and_then(|s| s.parse::<u64>().ok()),
-        approx_duration_ms: f
-            .approx_duration_ms
-            .as_deref()
-            .and_then(|s| s.parse::<i64>().ok()),
-        audio_sample_rate: f.audio_sample_rate.clone(),
-        last_modified: None,
-    }
-}
-
-fn raw_to_innertube_fmt(r: &RawFormat) -> innertube_rs::StreamingFormat {
-    innertube_rs::StreamingFormat {
-        itag: r.itag as u32,
-        url: r.url.clone(),
-        signature_cipher: r.signature_cipher.clone(),
-        cipher: r.cipher.clone(),
-        mime_type: r.mime_type.clone(),
-        bitrate: r.bitrate.unwrap_or(0),
-        width: None,
-        height: None,
-        quality_label: None,
-        audio_quality: None,
-        approx_duration_ms: r.approx_duration_ms.map(|v| v.to_string()),
-        audio_sample_rate: r.audio_sample_rate.clone(),
-        audio_channels: None,
-        content_length: r.content_length.map(|v| v.to_string()),
-        average_bitrate: None,
-        audio_bitrate: None,
-        audio_track: None,
-        xtags: None,
-        is_drc: None,
-        is_vb: None,
-        index_range: None,
-        init_range: None,
-        target_duration_sec: None,
-        is_type_otf: None,
-        color_info: None,
-        fps: None,
-        drm_families: None,
-        drm_track_type: None,
-    }
 }
 
 #[cfg(test)]
