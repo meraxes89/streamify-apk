@@ -399,39 +399,28 @@ fun QuickPicksBrainShelf(
                         data = content,
                         widthDp = itemWidth,
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(start = 64.dp, end = 10.dp),
-                    ) {
-                        Text(
-                            text = ranked.reason.localizedDisplayLabel(),
-                            style = typo().bodySmall,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (showDebugScores) {
-                            Box(
-                                contentAlignment = Alignment.CenterStart,
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .semantics(mergeDescendants = true) { role = Role.Button }
-                                    .clickable { debugInspectItem = ranked },
+                    if (showDebugScores) {
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier
+                                .padding(start = 64.dp, end = 10.dp)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .semantics(mergeDescendants = true) { role = Role.Button }
+                                .clickable { debugInspectItem = ranked },
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                ) {
-                                    Text(
-                                        text = formatBrainScore(ranked.score),
-                                        style = typo().bodySmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                    )
-                                }
+                                Text(
+                                    text = "${ranked.reason.localizedDisplayLabel()} · ${formatBrainScore(ranked.score)}",
+                                    style = typo().bodySmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
                             }
                         }
                     }

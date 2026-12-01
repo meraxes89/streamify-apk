@@ -45,6 +45,7 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
   - Host reduced-motion preferences (`rememberIsReducedMotionEnabled` across Android/Desktop/iOS/WasmJS → `LocalReduceMotion` in `AppTheme` and `App.kt`) gate S16 animations and `HeartCheckBox` bursts; calibration step transitions mirror in RTL; shelf headings (`heading()`), live regions (`LiveRegionMode.Polite`), 48dp minimum touch targets, and merged `Role.Checkbox` / `Role.Button` semantics cover `HomeBrainShelves`, `CalibrationComponents`, and `ModalBottomSheet`; and shelf accent palettes live in `AppColors.brainAccentPalette` (`Color.kt`/`Theme.kt`).
 
 - **Search Intent & Zero-Query Discovery**: `Signal.SearchIntent` (`HomeEvent.SearchResultSelected`, weighted `searchIntentWeight = 0.65` on `PLAY_POSITIVE` without inflating `effectivePlayMassDelta`) captures explicit track, artist, and mood/genre selections from `SearchViewModel` / `SearchScreen`; `SearchViewModel` reorders zero-query `MoodSection` browse tiles via `TasteCore.scoreGenre` (`rankMoodSectionsByTaste`) and surfaces non-vetoed `suggestedArtists` from `HomeBrain.feed`'s `ArtistCarouselShelf` on the empty Search screen.
+- **Quick Picks Inspector Gate & Extended Signals (`#436`, `#440`)**: `HomeBrainShelves.QuickPicksBrainShelf` gates both the reason label and score badge behind `showDebugScores` (`DEBUG_SCORE_INSPECTOR`, default `false`). `Signal.Impressed` / `ExposureRecord` carry `visibleFraction` and `dwellMs` (mild positive evidence above `impressionDwellMinMs = 2_000L`), `Signal.Played` records optional `shelfId`/`slotIndex` attribution and accumulates `albumWeights` → `TasteSnapshot.albumScores`, `HomeEvent.PlaylistRemoved` / `Signal.PlaylistRemoved` applies symmetric `-2.2` weight, `HomeEvent.GenreVetoed` emits `SubjectRef.Genre` vetoes, and `ScoringKernel` scores `albumAffinity` (`0.35`) and `studioVersionFit` (`0.12`).
 
 ## Interfaces
 
@@ -68,4 +69,4 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 
 - Consider hydrating artist albums (beyond `fetchNewReleases`) into the logged-out funnel once `AlbumRepository` paging is exposed through `CatalogPort`.
 
-<!-- doc-verified-against: 3c45208f0b283b1f23899476b110f5eddcc0e00d -->
+<!-- doc-verified-against: cb026119899de4bdc2bbdbce94c846080d936f7c -->

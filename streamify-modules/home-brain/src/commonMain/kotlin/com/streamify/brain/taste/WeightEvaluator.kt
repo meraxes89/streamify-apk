@@ -94,16 +94,37 @@ internal object WeightEvaluator {
             effectivePlayMassDelta = 0.0,
         )
 
+        is Signal.PlaylistRemoved -> EvaluatedSignalWeight(
+            channel = WeightChannel.FAVORITE,
+            delta = weights.playlistRemovedPenalty,
+            effectivePlayMassDelta = 0.0,
+        )
+
         is Signal.SearchIntent -> EvaluatedSignalWeight(
             channel = WeightChannel.PLAY_POSITIVE,
             delta = weights.searchIntentWeight,
             effectivePlayMassDelta = 0.0,
         )
 
+        is Signal.Impressed -> {
+            if (signal.dwellMs >= weights.impressionDwellMinMs && signal.visibleFraction >= 0.5f) {
+                EvaluatedSignalWeight(
+                    channel = WeightChannel.PLAY_POSITIVE,
+                    delta = weights.impressionDwellWeight * signal.visibleFraction.coerceIn(0.5f, 1.0f),
+                    effectivePlayMassDelta = 0.0,
+                )
+            } else {
+                EvaluatedSignalWeight(
+                    channel = WeightChannel.NONE,
+                    delta = 0.0,
+                    effectivePlayMassDelta = 0.0,
+                )
+            }
+        }
+
         is Signal.Anchor,
         is Signal.Vetoed,
         is Signal.Unvetoed,
-        is Signal.Impressed,
         -> EvaluatedSignalWeight(
             channel = WeightChannel.NONE,
             delta = 0.0,

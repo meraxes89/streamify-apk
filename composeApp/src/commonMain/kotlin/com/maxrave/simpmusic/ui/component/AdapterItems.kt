@@ -961,8 +961,8 @@ fun QuickPicksItem(
                 verticalArrangement = Arrangement.SpaceEvenly,
             ) {
                 // One line + marquee, NOT maxLines = 2: the parent LazyHorizontalGrid uses
-                // GridCells.Fixed(4) over a fixed 256.dp (224.dp on Android), so every cell is exactly 64.dp (56.dp) and a
-                // second title line pushes the artist row out of the cell, where the grid clips it.
+                // GridCells.Adaptive(64.dp / 68.dp) over a fixed 268.dp (296.dp) height, so each row
+                // fits a single 56.dp (64.dp) card and a second title line pushes the artist row out of the cell.
                 Text(
                     text = data.title,
                     style = typo().titleSmall,

@@ -53,7 +53,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.maxrave.simpmusic.expect.ui.rememberPlatformContext
+import com.maxrave.simpmusic.ui.component.ExpressiveCornerBackdrop
 import com.maxrave.simpmusic.ui.component.SireenBrandingBadge
+import com.maxrave.simpmusic.ui.component.rememberCornerBackdropProgress
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.fontFamily
 import com.streamify.supabase.StreamifyAuthManager
@@ -101,6 +103,11 @@ fun GoogleOnboardingAuthScreen(
     val emblemSurface = colorScheme.surfaceContainerLow
     val emblemOutline = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f)
     val accentColor = colorScheme.primary
+    val backdropProgress =
+        rememberCornerBackdropProgress(
+            keepAliveWhileBusy = isLoading,
+            runEntranceFirst = false,
+        )
 
     // Ambient glow pulse
     val transition = rememberInfiniteTransition(label = "auth_ambient")
@@ -140,9 +147,7 @@ fun GoogleOnboardingAuthScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(bgColor)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .background(bgColor),
         contentAlignment = Alignment.Center,
     ) {
         // Subtle Theme-Derived Ambient Halo
@@ -163,9 +168,19 @@ fun GoogleOnboardingAuthScreen(
             )
         }
 
+        // Morphing Expressive Corner Flower & Sweeping Oval (edge-to-edge behind system bars)
+        ExpressiveCornerBackdrop(
+            progress = backdropProgress,
+            maskColor = bgColor,
+            accentColor = accentColor,
+            outlineColor = colorScheme.outlineVariant,
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 36.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,

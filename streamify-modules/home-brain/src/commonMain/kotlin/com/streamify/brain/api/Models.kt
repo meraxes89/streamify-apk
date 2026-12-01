@@ -367,6 +367,7 @@ sealed interface HomeEvent {
         val shelfId: String,
         val slotIndex: Int,
         val visibleFraction: Float = 1.0f,
+        val dwellMs: Long = 0L,
     ) : HomeEvent
 
     data class ViewportLocked(
@@ -382,6 +383,8 @@ sealed interface HomeEvent {
         val playedMs: Long,
         val durationMs: Long,
         val sourceOrigin: OriginTag? = null,
+        val shelfId: String? = null,
+        val slotIndex: Int? = null,
     ) : HomeEvent
 
     data class TrackSkipped(
@@ -407,6 +410,13 @@ sealed interface HomeEvent {
         val playlistId: PlaylistId,
     ) : HomeEvent
 
+    data class PlaylistRemoved(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val playlistId: PlaylistId,
+    ) : HomeEvent
+
     data class SearchResultSelected(
         val trackKey: TrackKey? = null,
         val artistIds: List<ArtistId> = emptyList(),
@@ -424,6 +434,11 @@ sealed interface HomeEvent {
         val artistId: ArtistId,
         val artistName: String? = null,
         val reason: VetoReason = VetoReason.BLOCKED_ARTIST,
+    ) : HomeEvent
+
+    data class GenreVetoed(
+        val genreId: GenreId,
+        val reason: VetoReason = VetoReason.DISLIKED,
     ) : HomeEvent
 
     data class UnvetoTrack(
@@ -513,4 +528,5 @@ data class TasteSnapshot(
     val coPlayNeighbors: Map<TrackKey, Map<TrackKey, Double>> = emptyMap(),
     val relatedArtistGraph: Map<ArtistId, Set<ArtistId>> = emptyMap(),
     val artistGenres: Map<ArtistId, Set<GenreId>> = emptyMap(),
+    val albumScores: Map<String, Double> = emptyMap(),
 )

@@ -167,6 +167,8 @@ data class ExposureRecord(
     val slotIndex: Int = 0,
     val atEpochMs: Long,
     val kind: ExposureKind,
+    val visibleFraction: Float = 1.0f,
+    val dwellMs: Long = 0L,
 ) {
     /** True when this record is a dismissal matching the un-vetoed track or artist IDs. */
     fun matchesDismissal(
@@ -242,6 +244,7 @@ data class PersistedTasteState(
     val trackFavWeights: Map<TrackKey, Double> = emptyMap(),
     val artistWeights: Map<ArtistId, Double> = emptyMap(),
     val genreWeights: Map<GenreId, Double> = emptyMap(),
+    val albumWeights: Map<String, Double> = emptyMap(),
     val trackArtists: Map<TrackKey, List<ArtistId>> = emptyMap(),
     val trackGenres: Map<TrackKey, List<GenreId>> = emptyMap(),
     val artistGenres: Map<ArtistId, Set<GenreId>> = emptyMap(),

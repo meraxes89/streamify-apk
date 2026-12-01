@@ -9,10 +9,13 @@ import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.PlaylistId
 import com.streamify.brain.api.PlaylistSummary
 import com.streamify.brain.api.ProviderOutcome
+import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SlotPool
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.candidate.DefaultIdentityResolver
 import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.taste.WeightChannel
+import com.streamify.brain.taste.WeightEvaluator
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -595,5 +598,146 @@ class HomeBrainRefinementsTest {
         assertTrue(matchScore > 0.0, "Matching BPM/loudness must score positively, was $matchScore")
         assertEquals(0.0, untaggedScore, "Untagged discovery track must stay neutral (0.0)")
         assertTrue(mismatchScore < 0.0, "Mismatched BPM/loudness must score negatively, was $mismatchScore")
+    }
+
+    @Test
+    fun dwellWeightedImpressionAndPlaylistRemovalEvaluateCorrectly() {
+        val weights = HomeBrainConfig().weights
+        val longDwell = Signal.Impressed(
+            id = "imp-1",
+            atEpochMs = 1_000L,
+            localHourOfDay = 12,
+            trackKey = TrackKey("t_imp"),
+            shelfId = "quick_picks",
+            slotIndex = 0,
+            visibleFraction = 0.8f,
+            dwellMs = 3_000L,
+        )
+        val shortDwell = longDwell.copy(id = "imp-2", dwellMs = 500L)
+
+        val longEval = WeightEvaluator.evaluate(longDwell, weights, null)
+        val shortEval = WeightEvaluator.evaluate(shortDwell, weights, null)
+        assertEquals(WeightChannel.PLAY_POSITIVE, longEval.channel)
+        assertTrue(longEval.delta > 0.0)
+        assertEquals(WeightChannel.NONE, shortEval.channel)
+        assertEquals(0.0, shortEval.delta)
+
+        val added = Signal.PlaylistAdded(
+            id = "pl-1",
+            atEpochMs = 1_000L,
+            localHourOfDay = 12,
+            trackKey = TrackKey("t_pl"),
+            playlistId = PlaylistId("pl_1"),
+        )
+        val removed = Signal.PlaylistRemoved(
+            id = "pl-2",
+            atEpochMs = 2_000L,
+            localHourOfDay = 12,
+            trackKey = TrackKey("t_pl"),
+            playlistId = PlaylistId("pl_1"),
+        )
+        val addEval = WeightEvaluator.evaluate(added, weights, null)
+        val remEval = WeightEvaluator.evaluate(removed, weights, null)
+        assertEquals(WeightChannel.FAVORITE, remEval.channel)
+        assertEquals(0.0, addEval.delta + remEval.delta, 1e-6)
+    }
+
+    @Test
+    fun albumAffinityGenreVetoAndStudioVersionFitAffectFeedScoring() = runTest {
+        val harness = BrainTestHarness(scope = backgroundScope)
+        val brain = harness.brain
+
+        val studioTrack = testCandidate(
+            id = "t_studio",
+            artistId = "a_1",
+            genres = listOf("indie"),
+        ).copy(albumId = "alb_fav")
+        val liveTrack = testCandidate(
+            id = "t_live",
+            artistId = "a_3",
+            genres = listOf("indie"),
+        ).copy(albumId = "alb_other")
+        val dislikedGenreTrack = testCandidate(
+            id = "t_genre_veto",
+            artistId = "a_2",
+            genres = listOf("metal"),
+        )
+
+        harness.library.favoritesList = listOf(studioTrack, liveTrack, dislikedGenreTrack)
+        harness.library.featuresMap = mapOf(
+            TrackKey("t_live") to com.streamify.brain.api.AudioFeatures(
+                trackKey = TrackKey("t_live"),
+                isLive = true,
+            ),
+        )
+
+        brain.onEvent(
+            HomeEvent.PlayFinished(
+                trackKey = TrackKey("t_studio"),
+                artistIds = listOf(ArtistId("a_1")),
+                genres = listOf(GenreId("indie")),
+                albumId = "alb_fav",
+                playedMs = 200_000L,
+                durationMs = 210_000L,
+                shelfId = "quick_picks",
+                slotIndex = 0,
+            ),
+        )
+        brain.onEvent(HomeEvent.GenreVetoed(GenreId("metal")))
+        brain.refresh()
+
+        val persisted = harness.tasteStore.read()
+        assertTrue((persisted?.state?.albumWeights?.get("alb_fav") ?: 0.0) > 0.0, "Album weight should accumulate on play")
+        assertTrue((persisted?.state?.genreWeights?.get(GenreId("metal")) ?: 0.0) < 0.0, "Genre veto should apply negative weight")
+
+        val quick = brain.feed.value.shelves
+            .filterIsInstance<HomeShelf.QuickPicksShelf>()
+            .first()
+            .items
+            .associateBy { it.candidate.trackKey }
+
+        val studioAlbumBonus = quick[TrackKey("t_studio")]?.breakdown?.components?.get("albumAffinity") ?: 0.0
+        assertTrue(studioAlbumBonus > 0.0, "Album affinity bonus should be positive, was $studioAlbumBonus")
+
+        val kernel = com.streamify.brain.ranking.ScoringKernel()
+        val liveMerged = com.streamify.brain.spi.MergedCandidate(
+            primary = liveTrack.copy(
+                audioFeatures = com.streamify.brain.api.AudioFeatures(
+                    trackKey = TrackKey("t_live"),
+                    isLive = true,
+                ),
+            ),
+            originTags = setOf(OriginTag.FAVORITES),
+            originLabels = emptyMap(),
+            bestAnalyticsPlayCount = 0,
+            bestYtmRank = null,
+            latestRecencyEpochMs = null,
+        )
+        val studioMerged = com.streamify.brain.spi.MergedCandidate(
+            primary = studioTrack,
+            originTags = setOf(OriginTag.FAVORITES),
+            originLabels = emptyMap(),
+            bestAnalyticsPlayCount = 0,
+            bestYtmRank = null,
+            latestRecencyEpochMs = null,
+        )
+        val ctx = com.streamify.brain.ranking.ScoringContext(
+            taste = com.streamify.brain.api.TasteSnapshot(),
+            tasteCore = com.streamify.brain.taste.DefaultTasteCore(
+                signalLog = harness.signalLog,
+                tasteStore = harness.tasteStore,
+                clock = harness.clock,
+            ),
+            config = HomeBrainConfig(),
+            exposures = emptyList(),
+            nowEpochMs = 1_000L,
+            localHourOfDay = 12,
+            regionCode = "US",
+            isYouTubeLoggedIn = false,
+            dailySeed = 42L,
+        )
+        val scored = kernel.score(ctx, listOf(studioMerged, liveMerged)).associateBy { it.candidate.trackKey }
+        val livePenalty = scored[TrackKey("t_live")]?.breakdown?.components?.get("studioVersionFit") ?: 0.0
+        assertTrue(livePenalty < 0.0, "Live version should get negative studioVersionFit, was $livePenalty")
     }
 }

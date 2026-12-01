@@ -1443,6 +1443,7 @@ fun App(
                 onDismiss = {
                     isSplashVisible = false
                 },
+                isAuthLoading = streamifyAuthState is AuthState.Loading,
             )
         }
     }

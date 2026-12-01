@@ -218,6 +218,14 @@ internal class ScoringKernel(
         WeightedFeature("freshArtistDiscovery", { it.ranking.freshArtistDiscovery }) { ctx, item ->
             evaluateFreshArtistDiscovery(ctx, item)
         },
+        WeightedFeature("albumAffinity", { it.ranking.albumAffinity }) { ctx, item ->
+            val albumId = item.primary.albumId?.takeIf { it.isNotBlank() } ?: return@WeightedFeature 0.0
+            val raw = ctx.taste.albumScores[albumId] ?: return@WeightedFeature 0.0
+            saturate(raw, scale = 2.0)
+        },
+        WeightedFeature("studioVersionFit", { it.ranking.studioVersionFit }) { _, item ->
+            if (item.primary.audioFeatures?.isLive == true) -0.5 else 0.0
+        },
     )
 
     fun score(
