@@ -650,15 +650,13 @@ class HomeBrainRefinementsTest {
         val studioTrack = testCandidate(
             id = "t_studio",
             artistId = "a_1",
-            albumId = "alb_fav",
             genres = listOf("indie"),
-        )
+        ).copy(albumId = "alb_fav")
         val liveTrack = testCandidate(
             id = "t_live",
             artistId = "a_1",
-            albumId = "alb_other",
             genres = listOf("indie"),
-        )
+        ).copy(albumId = "alb_other")
         val dislikedGenreTrack = testCandidate(
             id = "t_genre_veto",
             artistId = "a_2",
@@ -688,9 +686,9 @@ class HomeBrainRefinementsTest {
         brain.onEvent(HomeEvent.GenreVetoed(GenreId("metal")))
         brain.refresh()
 
-        val snapshot = harness.tasteCore.snapshot.value
-        assertTrue((snapshot.albumScores["alb_fav"] ?: 0.0) > 0.0, "Album weight should accumulate on play")
-        assertTrue((snapshot.genreScores[GenreId("metal")] ?: 0.0) < 0.0, "Genre veto should apply negative weight")
+        val persisted = harness.tasteStore.read()
+        assertTrue((persisted?.albumWeights?.get("alb_fav") ?: 0.0) > 0.0, "Album weight should accumulate on play")
+        assertTrue((persisted?.genreWeights?.get(GenreId("metal")) ?: 0.0) < 0.0, "Genre veto should apply negative weight")
 
         val quick = brain.feed.value.shelves
             .filterIsInstance<HomeShelf.QuickPicksShelf>()
