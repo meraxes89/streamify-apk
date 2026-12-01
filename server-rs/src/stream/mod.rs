@@ -20,6 +20,7 @@ pub mod prefetch;
 pub mod range;
 pub mod resolver;
 pub mod sabr;
+pub mod sabr_ump;
 pub mod store;
 pub mod watchdog;
 

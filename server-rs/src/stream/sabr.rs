@@ -1,29 +1,61 @@
-//! SabrEngine: DASH MPD manifest generation + telemetry. 1:1 port of the
-//! manifest + status surface of `server/src/slices/stream/sabr-engine.js`.
-//!
-//! The Node engine's byte-streaming half (googlevideo `SabrStream`, the
-//! UMP/SABR binary protocol) is **not** ported in this PR: the Rust
-//! resolver's fast + innertube planes resolve progressive audio URLs for
-//! every observable path of the API contract, and descriptors with
-//! `is_sabr` (no progressive formats anywhere) are served a 502 with a
-//! clear message instead of a raw UMP byte stream. See ADR-016
-//! (Consequences) for the follow-up plan.
+//! SabrEngine: YouTube Universal Media Pipe (UMP) / SABR streaming engine +
+//! dynamic DASH MPD manifest generation. 1:1 port of
+//! `server/src/slices/stream/sabr-engine.js`.
 
+use std::collections::{HashMap, HashSet};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::stream::resolver::Descriptor;
+use base64::Engine as _;
+use bytes::Bytes;
+use futures::stream::Stream;
+use futures::StreamExt;
+
+use crate::stream::resolver::{Descriptor, FormatInfo};
+use crate::stream::sabr_ump::{
+    decode_sabr_context_update, decode_sabr_error, decode_sabr_redirect,
+    decode_sabr_sending_policy, ump_part, DecodedFormatInit, DecodedMediaHeader,
+    DecodedNextRequestPolicy, SabrAbrRequest, SabrBufferedRange, SabrContextEntry, SabrFormatId,
+    UmpFrameParser,
+};
+
+pub type SabrByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, std::io::Error>> + Send>>;
+
+pub struct SabrStreamOptions {
+    pub video_id: String,
+    pub server_abr_streaming_url: String,
+    pub video_playback_ustreamer_config: String,
+    pub formats: Vec<FormatInfo>,
+    pub po_token: Option<String>,
+}
+
+pub struct SabrStreamHandle {
+    pub stream: SabrByteStream,
+    pub itag: u32,
+    pub mime_type: String,
+}
+
+struct ActiveStreamGuard(Arc<AtomicU64>);
+
+impl Drop for ActiveStreamGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 pub struct SabrEngine {
+    active_streams: Arc<AtomicU64>,
     total_sabr_streams: AtomicU64,
-    total_segments_remuxed: AtomicU64,
+    total_segments_remuxed: Arc<AtomicU64>,
 }
 
 impl SabrEngine {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
+            active_streams: Arc::new(AtomicU64::new(0)),
             total_sabr_streams: AtomicU64::new(0),
-            total_segments_remuxed: AtomicU64::new(0),
+            total_segments_remuxed: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -36,10 +68,317 @@ impl SabrEngine {
         self.total_segments_remuxed.fetch_add(n, Ordering::SeqCst);
     }
 
-    /// Determine whether a player response requires SABR streaming
-    /// (kept for descriptor-level parity checks).
+    /// Determine whether a player response requires SABR streaming.
     pub fn is_sabr_required(desc: &Descriptor) -> bool {
         desc.is_sabr
+    }
+
+    /// Create a continuous async byte stream from a SABR UMP upstream session.
+    pub fn create_stream(&self, opts: SabrStreamOptions) -> SabrStreamHandle {
+        // Select best audio format: Opus (251) preferred over AAC (140).
+        let selected = opts
+            .formats
+            .iter()
+            .find(|f| f.itag == 251)
+            .or_else(|| opts.formats.iter().find(|f| f.itag == 140))
+            .or_else(|| {
+                opts.formats
+                    .iter()
+                    .find(|f| f.mime_type.starts_with("audio/"))
+            })
+            .or_else(|| opts.formats.first())
+            .cloned()
+            .unwrap_or_else(|| FormatInfo {
+                itag: 251,
+                mime_type: "audio/webm; codecs=\"opus\"".to_string(),
+                bitrate: 160_000,
+                audio_sample_rate: Some("48000".to_string()),
+            });
+
+        let itag = if selected.itag == 0 { 251 } else { selected.itag };
+        let is_opus = selected.mime_type.contains("opus") || itag == 251;
+        let mime_type = if is_opus {
+            "audio/webm; codecs=\"opus\"".to_string()
+        } else {
+            "audio/mp4; codecs=\"mp4a.40.2\"".to_string()
+        };
+
+        self.total_sabr_streams.fetch_add(1, Ordering::SeqCst);
+        self.active_streams.fetch_add(1, Ordering::SeqCst);
+
+        let active_guard = ActiveStreamGuard(self.active_streams.clone());
+        let segments_counter = self.total_segments_remuxed.clone();
+
+        let stream = Box::pin(async_stream::try_stream! {
+            let _guard = active_guard;
+            let client = crate::platform::upstream_client();
+            let mut streaming_url = url::Url::parse(&opts.server_abr_streaming_url)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()))?;
+
+            let ustreamer_cfg = base64::engine::general_purpose::STANDARD
+                .decode(opts.video_playback_ustreamer_config.trim())
+                .ok()
+                .or_else(|| {
+                    base64::engine::general_purpose::URL_SAFE_NO_PAD
+                        .decode(opts.video_playback_ustreamer_config.trim())
+                        .ok()
+                });
+            let po_token_bytes = opts.po_token.as_deref().map(|s| s.as_bytes().to_vec());
+
+            let format_id = SabrFormatId {
+                itag: itag as i32,
+                last_modified: 0,
+                xtags: None,
+            };
+
+            let mut playback_cookie: Option<Vec<u8>> = None;
+            let mut sabr_contexts: HashMap<i32, Vec<u8>> = HashMap::new();
+            let mut active_context_types: HashSet<i32> = HashSet::new();
+            let mut initialized = false;
+            let mut end_segment_num: Option<i64> = None;
+            let mut buffered_range: Option<SabrBufferedRange> = None;
+            let mut player_time_ms: i64 = 0;
+            let mut request_num: u64 = 0;
+            let mut retries: u32 = 0;
+
+            loop {
+                streaming_url
+                    .query_pairs_mut()
+                    .clear()
+                    .extend_pairs(
+                        url::Url::parse(&opts.server_abr_streaming_url)
+                            .ok()
+                            .map(|u| {
+                                u.query_pairs()
+                                    .filter(|(k, _)| k != "rn")
+                                    .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default(),
+                    )
+                    .append_pair("rn", &request_num.to_string());
+                request_num += 1;
+
+                let mut active_entries = Vec::new();
+                let mut unsent_types = Vec::new();
+                for (&ctx_type, val) in &sabr_contexts {
+                    if active_context_types.contains(&ctx_type) {
+                        active_entries.push(SabrContextEntry {
+                            ctx_type,
+                            value: val.clone(),
+                        });
+                    } else {
+                        unsent_types.push(ctx_type);
+                    }
+                }
+
+                let init_formats = if initialized {
+                    Vec::new()
+                } else {
+                    vec![format_id.clone()]
+                };
+                let selected_audio = vec![format_id.clone()];
+                let buffered_slice = buffered_range
+                    .as_ref()
+                    .map(std::slice::from_ref)
+                    .unwrap_or(&[]);
+
+                let body = SabrAbrRequest {
+                    player_time_ms,
+                    bandwidth_estimate: 5_000_000,
+                    init_formats: &init_formats,
+                    selected_audio_formats: &selected_audio,
+                    buffered_ranges: buffered_slice,
+                    ustreamer_config: ustreamer_cfg.as_deref(),
+                    po_token: po_token_bytes.as_deref(),
+                    playback_cookie: playback_cookie.as_deref(),
+                    sabr_contexts: &active_entries,
+                    unsent_sabr_contexts: &unsent_types,
+                }
+                .encode();
+
+                let resp = client
+                    .post(streaming_url.clone())
+                    .header("content-type", "application/x-protobuf")
+                    .header("accept-encoding", "identity")
+                    .header("accept", "application/vnd.yt-ump")
+                    .body(body)
+                    .send()
+                    .await
+                    .map_err(|e| std::io::Error::other(format!("SABR request failed: {e}")))?;
+
+                if !resp.status().is_success() {
+                    let st = resp.status();
+                    if retries < 2 && (st.as_u16() == 403 || st.as_u16() >= 500) {
+                        retries += 1;
+                        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                        continue;
+                    }
+                    Err(std::io::Error::other(format!(
+                        "SABR upstream returned HTTP {st}"
+                    )))?;
+                }
+
+                let mut parser = UmpFrameParser::default();
+                let mut headers_by_id: HashMap<u32, DecodedMediaHeader> = HashMap::new();
+                let mut chunks_by_id: HashMap<u32, Vec<u8>> = HashMap::new();
+                let mut emitted_segments_this_turn = 0u64;
+                let mut backoff_ms: i32 = 0;
+                let mut redirected = false;
+                let mut should_stop = false;
+
+                let mut byte_stream = resp.bytes_stream();
+                while let Some(chunk_res) = byte_stream.next().await {
+                    let chunk = chunk_res
+                        .map_err(|e| std::io::Error::other(format!("SABR read error: {e}")))?;
+                    parser.push(&chunk);
+
+                    while let Some((part_type, payload)) = parser.next_part() {
+                        match part_type {
+                            ump_part::FORMAT_INITIALIZATION_METADATA => {
+                                let meta = DecodedFormatInit::decode(&payload);
+                                if meta.end_segment_num.is_some() {
+                                    end_segment_num = meta.end_segment_num;
+                                }
+                                initialized = true;
+                            }
+                            ump_part::MEDIA_HEADER => {
+                                let hdr = DecodedMediaHeader::decode(&payload);
+                                if hdr.video_id.is_empty() || hdr.video_id == opts.video_id {
+                                    let hid = hdr.header_id;
+                                    headers_by_id.insert(hid, hdr);
+                                    chunks_by_id.entry(hid).or_default();
+                                }
+                            }
+                            ump_part::MEDIA => {
+                                if let Some((&hid, rest)) = payload.split_first() {
+                                    if let Some(buf) = chunks_by_id.get_mut(&u32::from(hid)) {
+                                        buf.extend_from_slice(rest);
+                                    }
+                                }
+                            }
+                            ump_part::MEDIA_END => {
+                                if let Some(&hid) = payload.first() {
+                                    let hid_u32 = u32::from(hid);
+                                    if let (Some(hdr), Some(seg_bytes)) = (
+                                        headers_by_id.remove(&hid_u32),
+                                        chunks_by_id.remove(&hid_u32),
+                                    ) {
+                                        if !seg_bytes.is_empty() {
+                                            emitted_segments_this_turn += 1;
+                                            segments_counter.fetch_add(1, Ordering::SeqCst);
+                                            if !hdr.is_init_seg {
+                                                player_time_ms = hdr.start_ms + hdr.duration_ms;
+                                                let br = buffered_range.get_or_insert_with(|| {
+                                                    SabrBufferedRange {
+                                                        format_id: hdr
+                                                            .format_id
+                                                            .clone()
+                                                            .unwrap_or_else(|| format_id.clone()),
+                                                        start_time_ms: hdr.start_ms,
+                                                        duration_ms: 0,
+                                                        start_segment_index: hdr.segment_num,
+                                                        end_segment_index: hdr.segment_num,
+                                                        timescale: 1000,
+                                                        start_ticks: hdr.start_ms,
+                                                        duration_ticks: 0,
+                                                    }
+                                                });
+                                                br.end_segment_index = hdr.segment_num;
+                                                br.duration_ms =
+                                                    (hdr.start_ms + hdr.duration_ms) - br.start_time_ms;
+                                                br.duration_ticks = br.duration_ms;
+                                                if let Some(end_seg) = end_segment_num {
+                                                    if i64::from(hdr.segment_num) >= end_seg {
+                                                        should_stop = true;
+                                                    }
+                                                }
+                                            }
+                                            yield Bytes::from(seg_bytes);
+                                        }
+                                    }
+                                }
+                            }
+                            ump_part::NEXT_REQUEST_POLICY => {
+                                let policy = DecodedNextRequestPolicy::decode(&payload);
+                                if policy.playback_cookie.is_some() {
+                                    playback_cookie = policy.playback_cookie;
+                                }
+                                backoff_ms = policy.backoff_time_ms;
+                            }
+                            ump_part::SABR_REDIRECT => {
+                                if let Some(new_url) = decode_sabr_redirect(&payload) {
+                                    if let Ok(parsed) = url::Url::parse(&new_url) {
+                                        streaming_url = parsed;
+                                        redirected = true;
+                                    }
+                                }
+                            }
+                            ump_part::SABR_CONTEXT_UPDATE => {
+                                if let Some((ctx_type, val, send_default)) =
+                                    decode_sabr_context_update(&payload)
+                                {
+                                    sabr_contexts.insert(ctx_type, val);
+                                    if send_default {
+                                        active_context_types.insert(ctx_type);
+                                    }
+                                }
+                            }
+                            ump_part::SABR_CONTEXT_SENDING_POLICY => {
+                                let (start, stop, discard) = decode_sabr_sending_policy(&payload);
+                                for t in start {
+                                    active_context_types.insert(t);
+                                }
+                                for t in stop {
+                                    active_context_types.remove(&t);
+                                }
+                                for t in discard {
+                                    active_context_types.remove(&t);
+                                    sabr_contexts.remove(&t);
+                                }
+                            }
+                            ump_part::SABR_ERROR => {
+                                let (err_type, code) = decode_sabr_error(&payload);
+                                Err(std::io::Error::other(format!(
+                                    "SABR error ({err_type}, code={code})"
+                                )))?;
+                            }
+                            ump_part::RELOAD_PLAYER_RESPONSE => {
+                                should_stop = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+
+                if should_stop {
+                    break;
+                }
+                if !redirected && emitted_segments_this_turn == 0 {
+                    if retries < 2 && backoff_ms > 0 {
+                        retries += 1;
+                        tokio::time::sleep(std::time::Duration::from_millis(
+                            (backoff_ms as u64).min(2000),
+                        ))
+                        .await;
+                        continue;
+                    }
+                    break;
+                }
+                if backoff_ms > 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(
+                        (backoff_ms as u64).min(1500),
+                    ))
+                    .await;
+                }
+            }
+        });
+
+        SabrStreamHandle {
+            stream,
+            itag,
+            mime_type,
+        }
     }
 
     /// Generate the dynamic DASH MPD XML manifest for Media3 / Shaka /
@@ -48,10 +387,10 @@ impl SabrEngine {
         &self,
         video_id: &str,
         duration_sec: f64,
-        formats: &[crate::stream::resolver::FormatInfo],
+        formats: &[FormatInfo],
         base_url: &str,
     ) -> String {
-        let audio_formats: Vec<&crate::stream::resolver::FormatInfo> = formats
+        let audio_formats: Vec<&FormatInfo> = formats
             .iter()
             .filter(|f| f.mime_type.starts_with("audio/"))
             .collect();
@@ -90,7 +429,7 @@ impl SabrEngine {
 
     pub fn get_status(&self) -> serde_json::Value {
         serde_json::json!({
-            "activeStreams": 0,
+            "activeStreams": self.active_streams.load(Ordering::SeqCst),
             "totalSabrStreams": self.total_sabr_streams.load(Ordering::SeqCst),
             "totalSegmentsRemuxed": self.total_segments_remuxed.load(Ordering::SeqCst),
         })
@@ -100,7 +439,6 @@ impl SabrEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stream::resolver::FormatInfo;
 
     #[test]
     fn generates_mpd_with_opus_representation() {

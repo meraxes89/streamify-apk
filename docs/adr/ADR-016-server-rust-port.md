@@ -111,11 +111,6 @@ openssl-sys)**, with `server/` untouched and still canonical.
 
 **Negative / accepted costs**
 
-- The SABR/UMP byte-streaming lane (Node `googlevideo` `SabrStream`) is
-  **not** ported: descriptors with `is_sabr` (no progressive URLs
-  anywhere) return 502 with a clear message. Every contract-observable
-  path resolves progressive URLs on the fast or innertube planes;
-  porting the UMP protocol over HTTP/2 is the main follow-up work item.
 - Telemetry parity is honest-but-subset in places: `eventLoopLagMs` is
   tokio task-dispatch lag (10 ms ticker), memory reports real RSS with
   V8 heap fields zeroed, and `dnsCacheActive` is reported `false` (Node's
@@ -134,8 +129,7 @@ openssl-sys)**, with `server/` untouched and still canonical.
 
 **Follow-up work**
 
-1. SABR/UMP streaming lane for full `is_sabr` parity.
-2. Wire `verifyManifestSignature` into the live bundle-update path when
+1. Wire `verifyManifestSignature` into the live bundle-update path when
    releases ship signed manifests (same follow-up the Node server has).
 
 ## Compliance

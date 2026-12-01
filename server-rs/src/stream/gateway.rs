@@ -26,7 +26,7 @@ use crate::stream::coalescer::StreamCoalescer;
 use crate::stream::pacer::StreamPacer;
 use crate::stream::range::{parse_range, RangeParseResult};
 use crate::stream::resolver::{Descriptor, StreamResolver};
-use crate::stream::sabr::SabrEngine;
+use crate::stream::sabr::{SabrEngine, SabrStreamOptions};
 use crate::stream::watchdog::StreamWatchdog;
 use crate::util::{parse_query, CancelToken};
 
@@ -138,14 +138,33 @@ impl StreamGateway {
             }
         };
 
-        // L4 SABR stream handling: descriptor parity only in this port.
+        // L4 SABR stream handling (UMP byte streaming).
         if desc.is_sabr {
-            eprintln!("[gateway] sabr-only descriptor for {} (UMP lane not ported)", video_id);
-            self.sabr_engine.record_stream();
-            return text_response(
-                StatusCode::BAD_GATEWAY,
-                "SABR (UMP) byte streaming is not available in this server build; the resolver ladder exhausted progressive URLs",
-            );
+            let abr_url = desc
+                .server_abr_streaming_url
+                .clone()
+                .unwrap_or_else(|| desc.target_url.clone());
+            let handle = self.sabr_engine.create_stream(SabrStreamOptions {
+                video_id: desc.video_id.clone(),
+                server_abr_streaming_url: abr_url,
+                video_playback_ustreamer_config: desc
+                    .video_playback_ustreamer_config
+                    .clone()
+                    .unwrap_or_default(),
+                formats: desc.formats.clone(),
+                po_token: desc.po_token.clone(),
+            });
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, handle.mime_type)
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header(
+                    header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                    "Content-Range, Content-Length, Accept-Ranges",
+                )
+                .header("access-control-allow-private-network", "true")
+                .body(Body::from_stream(handle.stream))
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
         }
 
         // Upstream host must end with .googlevideo.com.
