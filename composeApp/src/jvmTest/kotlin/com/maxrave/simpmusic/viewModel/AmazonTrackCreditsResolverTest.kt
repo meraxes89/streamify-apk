@@ -159,14 +159,51 @@ class AmazonTrackCreditsResolverTest {
     }
 
     @Test
-    fun returnsExceptionMessageWhenSearchFails() = runBlocking {
-        val fake = FakeAmazonCatalogApi(searchError = IllegalStateException("Amazon WAF 403"))
+    fun doesNotLeakRawExceptionMessageWhenSearchFails() = runBlocking {
+        val fake = FakeAmazonCatalogApi(searchError = IllegalStateException("element class og7 is not a json primitive"))
         val resolver = AmazonTrackCreditsResolver(fake)
 
         val res = resolver.resolve("vid-5", "Song", "Artist")
 
         assertNull(res.credits)
-        assertEquals("Amazon WAF 403", res.error)
+        assertEquals("No catalog credits found for this track.", res.error)
+    }
+
+    @Test
+    fun stripsAmznAlbumPrefixWhenEnrichingReleaseDate() = runBlocking {
+        val fake =
+            FakeAmazonCatalogApi(
+                searchResult =
+                    AmazonSearchResult(
+                        query = "Starboy The Weeknd",
+                        tracks =
+                            listOf(
+                                AmazonTrack(
+                                    id = "amzn:track:B01MSTAR",
+                                    videoId = "",
+                                    title = "Starboy",
+                                    artists = listOf(AmazonArtistRef("The Weeknd")),
+                                    album = AmazonAlbumRef("Starboy", "amzn:album:B01MALBUM"),
+                                    releaseDate = null,
+                                    rawAsin = "B01MSTAR",
+                                ),
+                            ),
+                    ),
+                albumResult =
+                    AmazonAlbum(
+                        id = "amzn:album:B01MALBUM",
+                        title = "Starboy",
+                        releaseDate = "2016-11-25",
+                        releaseYear = 2016,
+                    ),
+            )
+        val resolver = AmazonTrackCreditsResolver(fake)
+
+        val res = resolver.resolve("vid-6", "Starboy", "The Weeknd")
+
+        assertNull(res.error)
+        assertNotNull(res.credits)
+        assertEquals("B01MALBUM", fake.lastAlbumArg)
     }
 
     @Test
@@ -187,6 +224,7 @@ class AmazonTrackCreditsResolverTest {
     ) : AmazonCatalogApi {
         var searchCalls = 0
         var albumCalls = 0
+        var lastAlbumArg: String? = null
 
         override suspend fun search(query: String, territory: String, limit: Int): AmazonSearchResult {
             searchCalls++
@@ -196,6 +234,7 @@ class AmazonTrackCreditsResolverTest {
 
         override suspend fun getAlbum(urlOrAsin: String, territory: String): AmazonAlbum? {
             albumCalls++
+            lastAlbumArg = urlOrAsin
             return albumResult
         }
 
