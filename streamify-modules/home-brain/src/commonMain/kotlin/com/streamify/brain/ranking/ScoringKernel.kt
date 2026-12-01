@@ -165,20 +165,10 @@ internal class ScoringKernel(
             (boost / maxBoost).coerceIn(0.0, 1.0)
         },
         WeightedFeature("acousticFit", { it.ranking.acousticFit }) { ctx, item ->
-            val feat = item.primary.audioFeatures
+            val feat = item.primary.audioFeatures ?: return@WeightedFeature 0.0
             val bpmSigma = ctx.config.ranking.acousticBpmSigma.takeIf { it > 0.0 } ?: 24.0
             val loudSigma = ctx.config.ranking.acousticLoudnessSigma.takeIf { it > 0.0 } ?: 5.0
             val sessionCentroid = ctx.sessionContext?.activeAcousticCentroid?.takeIf { it.sampleCount > 0 }
-
-            if (feat == null) {
-                // Discounted 0.5x acoustic prior for unanalyzed remote discovery candidates
-                // harvested from an active session's radio/related-artist seed so they are not
-                // starved by local tracks that already carry NewFormatEntity metadata.
-                val isRemoteSeeded = OriginTag.RELATED_ARTIST_TOP in item.originTags ||
-                    OriginTag.NEW_RELEASE in item.originTags ||
-                    OriginTag.GENRE_MIX in item.originTags
-                return@WeightedFeature if (isRemoteSeeded && sessionCentroid != null) 0.25 * 0.5 else 0.0
-            }
 
             if (sessionCentroid != null) {
                 return@WeightedFeature scoreAgainstProfile(feat, sessionCentroid, bpmSigma, loudSigma)

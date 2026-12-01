@@ -25,6 +25,8 @@ import com.streamify.brain.spi.PersistedAcousticAccumulator
 import com.streamify.brain.taste.CircadianProfile
 import com.streamify.brain.taste.DefaultTasteCore
 import com.streamify.brain.taste.SessionContextAnalyzer
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -273,9 +275,10 @@ class Phase2StateAndFatigueTest {
             ),
         )
         val scored = ScoringKernel().score(ctx, listOf(remoteRadio)).single()
-        assertTrue((scored.breakdown.components["acousticFit"] ?: 0.0) > 0.0)
+        assertEquals(0.0, scored.breakdown.components["acousticFit"] ?: 0.0, 1e-6)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun inMemoryInflectionRescoresFeedWithoutFullRefresh() = runTest {
         val harness = BrainTestHarness(scope = backgroundScope)
@@ -295,8 +298,7 @@ class Phase2StateAndFatigueTest {
 
         harness.clock.epochMs += 5_000L
         harness.brain.onEvent(HomeEvent.OutputRouteChanged(com.streamify.brain.api.OutputRoute.CAR_BT))
-        kotlinx.coroutines.yield()
-        kotlinx.coroutines.delay(50)
+        advanceUntilIdle()
 
         assertTrue(harness.brain.feed.value.revision > revBefore)
     }

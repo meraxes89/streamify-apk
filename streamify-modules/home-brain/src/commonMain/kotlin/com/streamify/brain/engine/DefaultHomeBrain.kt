@@ -199,7 +199,6 @@ class DefaultHomeBrain(
             }
             is HomeEvent.OutputRouteChanged -> {
                 activeOutputRoute = event.outputRoute
-                return
             }
             is HomeEvent.ConnectivityChanged -> {
                 isOfflineOverride = event.isOffline

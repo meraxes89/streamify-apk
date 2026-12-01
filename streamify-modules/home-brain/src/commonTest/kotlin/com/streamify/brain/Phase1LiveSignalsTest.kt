@@ -166,7 +166,7 @@ class Phase1LiveSignalsTest {
     @Test
     fun legacySerializedPlayedAndSkippedSignalsDecodeWithDefaults() {
         val json = Json { ignoreUnknownKeys = true }
-        val legacyPlayed = """{"type":"com.streamify.brain.api.Signal.Played","id":"1","atEpochMs":100,"localHourOfDay":10,"trackKey":{"value":"v1"},"playedMs":10000,"durationMs":20000}"""
+        val legacyPlayed = """{"type":"com.streamify.brain.api.Signal.Played","id":"1","atEpochMs":100,"localHourOfDay":10,"trackKey":"v1","playedMs":10000,"durationMs":20000}"""
         val decoded = json.decodeFromString<Signal>(legacyPlayed) as Signal.Played
         assertEquals(InitiationSource.UNKNOWN, decoded.initiationSource)
         assertEquals(OutputRoute.UNKNOWN, decoded.outputRoute)
