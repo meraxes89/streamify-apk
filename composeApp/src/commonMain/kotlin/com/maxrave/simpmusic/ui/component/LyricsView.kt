@@ -100,12 +100,6 @@ import kotlin.math.max
 
 private const val TAG = "LyricsView"
 
-// The interval the player publishes its position on, on BOTH platforms (MediaServiceHandlerImpl
-// and JvmMediaPlayerHandlerImpl both tick on `tickIntervalMs`). It is the ceiling on how far the interpolated
-// playhead below is allowed to run ahead of the last real tick, so a stalled tick — paused
-// playback, a wedged player — can never drift further than the granularity we already live with.
-private const val PLAYHEAD_TICK_MS = 50L
-
 // A rich-synced line followed by a silence at least this long gets a row of dots standing in for
 // the instrumental, the way Apple Music marks one. Rich sync only: it is the one format that knows
 // where a line actually STOPS, so it is the one format that can tell a real pause from a line whose
@@ -915,49 +909,6 @@ fun LyricsLineItem(
     }
 }
 
-/**
- * The playback position, carried forward between the player's 100 ms position ticks so that it
- * advances once per FRAME instead of ten times a second.
- *
- * Rich sync needs this and a line-level sheet does not. Word timings routinely sit tens of
- * milliseconds apart — the parser's own doc example is `<00:16.62> Và <00:16.64> em`, a gap of 20 ms
- * — so several words can begin inside one tick. Picking the sung word straight off the tick jumps
- * over every one of them but the last, and a word that is jumped over goes from "not yet" to "past"
- * without ever being active: no wipe, and the travelling flare never touches it, because the flare
- * is off whenever a word is not active. That is the stutter this exists to remove.
- *
- * Returned as [State] rather than as a value on purpose. Reading it during composition would
- * recompose the caller, and every word in the line with it, sixty times a second; feeding a
- * `derivedStateOf` instead means the caller only recomposes when the sung word actually changes.
- *
- * Drift is bounded by [PLAYHEAD_TICK_MS]: while the ticks keep coming this never runs more than one
- * tick ahead, and when they stop — paused playback — it settles one tick ahead and stays there.
- */
-@Composable
-private fun rememberSmoothPlayhead(
-    rawMs: Long,
-    enabled: Boolean,
-): State<Long> {
-    val playhead = remember { mutableLongStateOf(rawMs) }
-    LaunchedEffect(rawMs, enabled) {
-        if (!enabled) {
-            playhead.longValue = rawMs
-            return@LaunchedEffect
-        }
-        // Keyed on rawMs, so the next real tick cancels this loop and restarts it from the truth —
-        // the interpolation can accumulate error for at most one tick before being corrected.
-        var baseNanos = -1L
-        while (true) {
-            withInfiniteAnimationFrameNanos { frameNanos ->
-                if (baseNanos < 0L) baseNanos = frameNanos
-                val elapsedMs = (frameNanos - baseNanos) / 1_000_000L
-                playhead.longValue = rawMs + elapsedMs.coerceIn(0L, PLAYHEAD_TICK_MS)
-            }
-        }
-    }
-    return playhead
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RichSyncLyricsLineItem(
@@ -990,7 +941,7 @@ fun RichSyncLyricsLineItem(
     isSynthesizedTiming: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val playhead = rememberSmoothPlayhead(currentTimeMs, enabled = isCurrent)
+    val playhead = rememberSweepPlayhead(currentTimeMs, running = isCurrent)
     val originalWords = remember(parsedLine.words) { parsedLine.words.joinToString(" ") { it.text } }
     val lineDirection = rememberLyricLayoutDirection(originalWords)
 
