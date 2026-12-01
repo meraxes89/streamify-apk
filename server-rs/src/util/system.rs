@@ -32,6 +32,42 @@ pub fn total_memory_bytes() -> u64 {
     0
 }
 
+/// Available physical memory in bytes (`MemAvailable:` or `MemFree:` from
+/// `/proc/meminfo`). Falls back to half of `total_memory_bytes()` when
+/// `/proc/meminfo` is unavailable.
+pub fn free_memory_bytes() -> u64 {
+    if let Ok(raw) = std::fs::read_to_string("/proc/meminfo") {
+        let mut mem_free_kb = None;
+        for line in raw.lines() {
+            if let Some(rest) = line.strip_prefix("MemAvailable:") {
+                let kb: u64 = rest
+                    .trim()
+                    .trim_end_matches("kB")
+                    .trim()
+                    .parse()
+                    .unwrap_or(0);
+                if kb > 0 {
+                    return kb * 1024;
+                }
+            } else if let Some(rest) = line.strip_prefix("MemFree:") {
+                let kb: u64 = rest
+                    .trim()
+                    .trim_end_matches("kB")
+                    .trim()
+                    .parse()
+                    .unwrap_or(0);
+                if kb > 0 {
+                    mem_free_kb = Some(kb);
+                }
+            }
+        }
+        if let Some(kb) = mem_free_kb {
+            return kb * 1024;
+        }
+    }
+    total_memory_bytes() / 2
+}
+
 /// Process RSS in bytes (VmRSS from /proc/self/status).
 pub fn rss_bytes() -> u64 {
     if let Ok(raw) = std::fs::read_to_string("/proc/self/status") {

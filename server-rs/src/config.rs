@@ -30,7 +30,7 @@ pub struct Profile {
     pub cpu_count: usize,
 }
 
-fn is_termux() -> bool {
+pub fn is_termux() -> bool {
     if std::env::var("TERMUX_VERSION").map(|v| !v.is_empty()).unwrap_or(false) {
         return true;
     }

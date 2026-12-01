@@ -118,10 +118,10 @@ openssl-sys)**, with `server/` untouched and still canonical.
   porting the UMP protocol over HTTP/2 is the main follow-up work item.
 - Telemetry parity is honest-but-subset in places: `eventLoopLagMs` is
   tokio task-dispatch lag (10 ms ticker), memory reports real RSS with
-  V8 heap fields zeroed, the tier governor is a monitored subset, and
-  `dnsCacheActive` is reported `false` (Node's DNS cache exists to avoid
-  libuv threadpool contention; tokio resolves on the blocking pool, so
-  the workaround is unnecessary rather than missing).
+  V8 heap fields zeroed, and `dnsCacheActive` is reported `false` (Node's
+  DNS cache exists to avoid libuv threadpool contention; tokio resolves
+  on the blocking pool, so the workaround is unnecessary rather than
+  missing).
 - Two implementations must now be changed together for any API surface
   change; the cost is bounded by the contract suite and the shared disk
   formats, but it is real. Until the Rust port is declared canonical,
@@ -137,8 +137,6 @@ openssl-sys)**, with `server/` untouched and still canonical.
 1. SABR/UMP streaming lane for full `is_sabr` parity.
 2. Wire `verifyManifestSignature` into the live bundle-update path when
    releases ship signed manifests (same follow-up the Node server has).
-3. Promote the tier governor from telemetry subset to the full elastic
-   state machine if the Rust port becomes canonical.
 
 ## Compliance
 

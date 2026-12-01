@@ -5,6 +5,7 @@
 pub mod bundle_gate;
 pub mod cloudflare_tunnel;
 pub mod page_cache;
+pub mod tier;
 pub mod update_bundle;
 pub mod zip_extractor;
 

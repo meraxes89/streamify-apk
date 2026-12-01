@@ -9,6 +9,7 @@ use crate::catalog::CatalogService;
 use crate::config::{DataDirs, Profile};
 use crate::lyrics::LyricsService;
 use crate::platform::cloudflare_tunnel::CloudflareTunnel;
+use crate::platform::tier::{get_tier_config, TierGovernor};
 use crate::stream::admission::AsyncAdmission;
 use crate::stream::cache::SparseBlockCache;
 use crate::stream::coalescer::StreamCoalescer;
@@ -47,6 +48,7 @@ pub struct AppState {
     pub prefetch: Arc<PrefetchCoordinator>,
 
     pub lag_monitor: Arc<TaskLagMonitor>,
+    pub tier: Arc<TierGovernor>,
     pub tunnel: Option<Arc<CloudflareTunnel>>,
 
     /// Server root directory for bundle delivery (default: cwd).
@@ -75,6 +77,8 @@ pub fn build_state(
     crate::platform_survival_init(&profile);
 
     let lag_monitor = TaskLagMonitor::new();
+    let tier = TierGovernor::new(get_tier_config());
+    tier.start_task();
 
     let store = Arc::new(StreamStore::open(None, false).expect("sqlite store"));
     let attest = crate::stream::attest::AttestClient::new(&data_dirs.root);
@@ -125,6 +129,7 @@ pub fn build_state(
         gateway,
         prefetch,
         lag_monitor,
+        tier,
         tunnel,
         server_dir,
         bundle_dir: Mutex::new(None),

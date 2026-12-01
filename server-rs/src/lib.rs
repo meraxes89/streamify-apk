@@ -92,33 +92,6 @@ pub fn allocation_pool_status() -> serde_json::Value {
     })
 }
 
-/// Elastic tier governor status (monitor subset; see ADR-016).
-pub fn tier_status(profile: &crate::config::Profile, active_streams: u64) -> serde_json::Value {
-    let tier = match profile.name {
-        crate::config::ProfileName::Low => "Low",
-        crate::config::ProfileName::Balanced => "Balanced",
-        crate::config::ProfileName::High => "High",
-    };
-    serde_json::json!({
-        "tier": tier,
-        "state": "Normal",
-        "activeStreams": active_streams,
-        "currentBufferSlots": 0,
-        "prefetchPaused": false,
-        "diskCacheScale": 1.0,
-        "effectiveDiskCacheBytes": profile.disk_cache_mb * 1024 * 1024,
-        "pacingLevel": "standard",
-        "inHysteresis": false,
-        "hysteresisRemainingMs": 0,
-        "metrics": {
-            "warnTransitions": 0,
-            "criticalTransitions": 0,
-            "recoveries": 0,
-            "ticks": 0,
-        },
-    })
-}
-
 /// Platform abstraction layer capabilities (Linux adapter parity).
 pub fn pal_capabilities() -> serde_json::Value {
     let is_termux = std::env::var("TERMUX_VERSION")
@@ -254,6 +227,7 @@ fn cors_layer() -> tower_http::cors::CorsLayer {
 /// Release process-level resources on shutdown.
 pub async fn shutdown(state: &SharedAppState) {
     release_wake_lock();
+    state.tier.stop();
     if let Some(tunnel) = &state.tunnel {
         tunnel.stop();
     }
@@ -265,19 +239,6 @@ pub async fn shutdown(state: &SharedAppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tier_status_shape() {
-        let profile = crate::config::resolve_profile();
-        let t = tier_status(&profile, 3);
-        assert_eq!(t["activeStreams"], serde_json::json!(3));
-        assert_eq!(t["state"], "Normal");
-        assert_eq!(t["diskCacheScale"], serde_json::json!(1.0));
-        assert_eq!(
-            t["effectiveDiskCacheBytes"],
-            serde_json::json!(profile.disk_cache_mb * 1024 * 1024)
-        );
-    }
 
     #[test]
     fn pal_capabilities_shape() {

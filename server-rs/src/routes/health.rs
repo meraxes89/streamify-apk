@@ -58,7 +58,11 @@ pub async fn health(State(state): State<SharedAppState>) -> Response {
         "upstreamPool": crate::platform::upstream_pool_status(),
         "pageCache": crate::platform::page_cache::page_cache_status(),
         "sabr": state.sabr.get_status(),
-        "tier": crate::tier_status(&state.profile, state.admission.global_active()),
+        "tier": {
+            state.tier
+                .set_active_streams(state.admission.global_active() as usize);
+            state.tier.get_status()
+        },
         "pal": crate::pal_capabilities(),
         "tunnel": state
             .tunnel
