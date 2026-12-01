@@ -94,9 +94,6 @@ pub async fn tunnel(State(state): State<SharedAppState>) -> Response {
         .map(|v| !v.is_empty())
         .unwrap_or(false);
     let mode = if has_token { "named" } else { "quick" };
-    state.tier
-        .set_active_streams(state.admission.global_active() as usize);
-
     let body = json!({
         "enabled": is_enabled,
         "status": "disabled",
@@ -138,9 +135,6 @@ pub const CAPABILITIES: [&str; 26] = [
 
 /// GET /api/capabilities
 pub async fn capabilities() -> Response {
-    state.tier
-        .set_active_streams(state.admission.global_active() as usize);
-
     let body = json!({
         "name": "streamify-relay",
         "status": "ok",
