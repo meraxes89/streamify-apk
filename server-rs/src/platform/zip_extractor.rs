@@ -21,6 +21,10 @@ fn u32le(buf: &[u8], off: usize) -> u32 {
 }
 
 fn sanitized_target(dest_dir: &Path, file_name: &str) -> Option<PathBuf> {
+    // Absolute paths escape the destination (Node path.resolve behavior).
+    if file_name.starts_with('/') {
+        return None;
+    }
     // ZIP-SLIP GUARD: normalize and reject escapes.
     let mut target = dest_dir.to_path_buf();
     let mut clean = true;

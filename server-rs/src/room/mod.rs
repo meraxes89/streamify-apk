@@ -488,8 +488,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn room_manager_lifecycle() {
+    #[tokio::test]
+    async fn room_manager_lifecycle() {
         let cache = SparseBlockCache::new(tempfile::tempdir().unwrap(), 512);
         let manager = RoomManager::new(cache);
         let r1 = manager.get_or_create_room("alpha");

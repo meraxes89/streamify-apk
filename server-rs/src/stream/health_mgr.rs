@@ -188,9 +188,14 @@ impl ClientHealthManager {
 
     /// Telemetry map shaped like the Node `getTelemetry()`.
     pub fn get_telemetry(&self) -> serde_json::Value {
+        let now = now_ms();
         let scores = self.scores.lock().unwrap_or_else(|e| e.into_inner());
         let mut out = serde_json::Map::new();
         for (name, stat) in scores.iter() {
+            let quarantined = now < stat.quarantined_until_ms
+                || (stat.last_throttled_at_ms > 0
+                    && now - stat.last_throttled_at_ms < THROTTLE_COOLDOWN_MS)
+                || stat.score < CIRCUIT_BREAKER_THRESHOLD;
             out.insert(
                 name.clone(),
                 serde_json::json!({
@@ -198,7 +203,7 @@ impl ClientHealthManager {
                     "successes": stat.successes,
                     "errors": stat.errors,
                     "throttles": stat.throttles,
-                    "quarantined": self.is_quarantined(name),
+                    "quarantined": quarantined,
                     "avgLatencyMs": stat.avg_latency_ms,
                 }),
             );

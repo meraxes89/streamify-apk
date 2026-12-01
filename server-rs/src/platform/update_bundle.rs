@@ -597,15 +597,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bundles = dir.path().join("bundles");
         fs::create_dir_all(&bundles).unwrap();
-        for name in ["a", "b", "c", "d", "e"] {
-            fs::create_dir_all(bundles.join(name)).unwrap();
-            // Stagger mtimes.
-            let t = std::time::SystemTime::now() - std::time::Duration::from_secs(100 - name.bytes().next().unwrap() as u64);
-            let _ = std::fs::File::options().write(true).create(true).open(bundles.join(name).join("f")).and_then(|mut f| {
-                use std::io::Write;
-                f.write_all(b"x")
-            });
-            let _ = set_mtime(bundles.join(name), t);
+        // e is newest; a is oldest.
+        for (name, age_secs) in [("a", 40), ("b", 30), ("c", 20), ("d", 10), ("e", 1)] {
+            let p = bundles.join(name);
+            fs::create_dir_all(&p).unwrap();
+            set_dir_mtime(&p, age_secs);
         }
         let manifest = dir.path().join("manifest.json");
         write_json_file(
@@ -616,16 +612,29 @@ mod tests {
         let remaining: Vec<String> = fs::read_dir(&bundles)
             .unwrap()
             .flatten()
-            .map(|e| e.file_name().to_string_lossy().to_string())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
             .collect();
-        // Keep 3 by recency (a,b,c,d,e newest first -> e,d,c) plus pinned
-        // protections.
-        assert!(remaining.len() <= 3, "{:?}", remaining);
+        // keep 3 of 5 by recency (e, d, c); a and b are removed.
+        assert_eq!(remaining.len(), 3, "{:?}", remaining);
         assert!(remaining.contains(&"e".to_string())); // current pinned
+        assert!(remaining.contains(&"d".to_string())); // previous pinned
+        assert!(!remaining.contains(&"a".to_string()));
     }
 
-    fn set_mtime(path: std::path::PathBuf, t: std::time::SystemTime) -> std::io::Result<()> {
-        let f = fs::File::open(&path)?;
-        f.set_modified(t)
+    fn set_dir_mtime(path: &std::path::Path, age_secs: i64) {
+        use std::ffi::CString;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        let target = now.as_secs() as i64 - age_secs;
+        let ts = libc::timespec {
+            tv_sec: target,
+            tv_nsec: 0,
+        };
+        let times = [ts, ts];
+        let c = CString::new(path.to_string_lossy().as_bytes().to_vec()).unwrap();
+        unsafe {
+            libc::utimensat(libc::AT_FDCWD, c.as_ptr(), times.as_ptr(), 0);
+        }
     }
 }

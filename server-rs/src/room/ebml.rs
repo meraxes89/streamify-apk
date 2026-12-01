@@ -215,9 +215,9 @@ mod tests {
     use super::*;
 
     fn vint(v: u64) -> Vec<u8> {
-        // Minimal VINT encoding for sizes < 128.
-        assert!(v < 128);
-        vec![v as u8]
+        // Minimal VINT encoding for sizes < 128 (marker bit set).
+        assert!(v < 0x80);
+        vec![0x80 | v as u8]
     }
 
     fn element(id: u64, payload: &[u8]) -> Vec<u8> {

@@ -130,6 +130,7 @@ impl StreamGateway {
         let desc = match self.resolver.resolve(&video_id).await {
             Ok(d) => d,
             Err(err) => {
+                eprintln!("[gateway] resolve failed for {}: {}", video_id, err);
                 return text_response(
                     StatusCode::BAD_GATEWAY,
                     &format!("Resolve error: {}", err),
@@ -139,6 +140,7 @@ impl StreamGateway {
 
         // L4 SABR stream handling: descriptor parity only in this port.
         if desc.is_sabr {
+            eprintln!("[gateway] sabr-only descriptor for {} (UMP lane not ported)", video_id);
             self.sabr_engine.record_stream();
             return text_response(
                 StatusCode::BAD_GATEWAY,

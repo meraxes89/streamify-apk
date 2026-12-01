@@ -466,13 +466,18 @@ impl StreamResolver {
         let mut last_error: Option<String> = None;
 
         // Plane 1: Fast Plane (mobile personas, tokenless progressive URLs).
+        let mut sabr_fallback: Option<Descriptor> = None;
         let ranked = self.health_manager.rank_by_name(
             fast.into_iter().map(|p| (p.name.clone(), p)).collect(),
         );
         for spec in ranked {
-            match self.try_fast_persona(&spec, video_id, visitor_data.as_deref()).await {
+            match self
+                .try_fast_persona(&spec, video_id, visitor_data.as_deref(), &mut sabr_fallback)
+                .await
+            {
                 Ok(desc) => return Ok(desc),
                 Err(err) => {
+                    eprintln!("[resolver] fast plane {} failed: {}", spec.name, err);
                     last_error = Some(err);
                 }
             }
@@ -486,6 +491,10 @@ impl StreamResolver {
             }
         }
 
+        if let Some(sabr) = sabr_fallback {
+            return Ok(sabr);
+        }
+
         Err(last_error.unwrap_or_else(|| {
             format!("No playable stream found across ladder planes for {}", video_id)
         }))
@@ -496,6 +505,7 @@ impl StreamResolver {
         spec: &Persona,
         video_id: &str,
         visitor_data: Option<&str>,
+        sabr_fallback: &mut Option<Descriptor>,
     ) -> Result<Descriptor, String> {
         let t0 = std::time::Instant::now();
 
@@ -617,12 +627,11 @@ impl StreamResolver {
             }
         }
 
-        // SABR fallback: no direct progressive URLs anywhere, but the
-        // player response carries a serverAbrStreamingUrl. (The Node server
-        // checks this on the resilient plane; producing the descriptor one
-        // rung earlier is behaviorally identical for the gateway.)
-        if let Some(abr_url) = extracted.server_abr_streaming_url.clone() {
-            if extracted.formats.iter().all(|f| f.url.is_none()) {
+        // SABR-only response: remember it as the last-resort descriptor
+        // (the Node resolver builds this only after all direct-URL attempts
+        // fail, in the resilient plane) and keep walking the ladder.
+        if extracted.formats.iter().all(|f| f.url.is_none()) {
+            if let Some(abr_url) = extracted.server_abr_streaming_url.clone() {
                 let audio_formats: Vec<FormatInfo> = extracted
                     .formats
                     .iter()
@@ -662,11 +671,11 @@ impl StreamResolver {
                 self.store.set_resolved_url(&descriptor_to_stored(&desc));
                 let mut lru = self.cache.inner.lock().unwrap_or_else(|e| e.into_inner());
                 lru.set(video_id, desc.clone(), Duration::from_millis(5 * 3600 * 1000));
-                return Ok(desc);
+                *sabr_fallback = Some(desc);
             }
         }
 
-        Err("no playable fast-plane format".to_string())
+        Err(format!("no direct format via {} (playability OK)", spec.name))
     }
 
     /// Resilient plane via innertube-rs:
@@ -685,17 +694,25 @@ impl StreamResolver {
             Some(t) => Some(t),
             None => {
                 let ident = visitor_data.unwrap_or(video_id);
-                match self.attest.mint_po_token(ident).await {
-                    Ok(minted) => {
-                        let ttl = if minted.ttl_secs > 0 {
-                            minted.ttl_secs
-                        } else {
-                            21_600
-                        };
-                        self.store.set_po_token(video_id, &minted.token, ttl);
-                        Some(minted.token)
-                    }
-                    Err(_err) => None,
+                match tokio::time::timeout(
+                    std::time::Duration::from_secs(20),
+                    self.attest.mint_po_token(ident),
+                )
+                .await
+                {
+                    Ok(inner) => match inner {
+                        Ok(minted) => {
+                            let ttl = if minted.ttl_secs > 0 {
+                                minted.ttl_secs
+                            } else {
+                                21_600
+                            };
+                            self.store.set_po_token(video_id, &minted.token, ttl);
+                            Some(minted.token)
+                        }
+                        Err(_err) => None,
+                    },
+                    Err(_) => None,
                 }
             }
         };
@@ -709,10 +726,22 @@ impl StreamResolver {
             quality: innertube_rs::QualityPreference::Highest,
             container: Some("webm".to_string()),
         };
-        let music_fmt = yt.get_music_streaming_data(video_id, &filter).await.ok();
+        let music_fmt = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            yt.get_music_streaming_data(video_id, &filter),
+        )
+        .await
+        .ok()
+        .flatten();
 
         // Full player response for descriptor details (title/author/duration).
-        let info = yt.get_video_info(video_id).await.ok();
+        let info = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            yt.get_video_info(video_id),
+        )
+        .await
+        .ok()
+        .flatten();
         let timing_ms = std::time::Instant::now().duration_since(t0).as_millis() as u64;
 
         let video_details = info.as_ref().and_then(|i| i.video_details.as_ref());
@@ -827,6 +856,7 @@ impl StreamResolver {
             }
         }
 
+        eprintln!("[resolver] innertube lane failed for {}", video_id);
         Err("innertube lane could not resolve a stream".to_string())
     }
 
