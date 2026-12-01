@@ -26,6 +26,7 @@ import com.streamify.brain.taste.CircadianProfile
 import com.streamify.brain.taste.DefaultTasteCore
 import com.streamify.brain.taste.SessionContextAnalyzer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -281,7 +282,11 @@ class Phase2StateAndFatigueTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun inMemoryInflectionRescoresFeedWithoutFullRefresh() = runTest {
-        val harness = BrainTestHarness(scope = backgroundScope)
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val harness = BrainTestHarness(
+            scope = backgroundScope,
+            computeDispatcher = dispatcher,
+        )
         harness.clock.epochMs = 10_000_000L
         harness.library.favoritesList = listOf(
             CandidateItem(
@@ -294,12 +299,17 @@ class Phase2StateAndFatigueTest {
             ),
         )
         harness.brain.refresh(forceRemote = false)
+        advanceUntilIdle()
         val revBefore = harness.brain.feed.value.revision
 
         harness.clock.epochMs += 5_000L
         harness.brain.onEvent(HomeEvent.OutputRouteChanged(com.streamify.brain.api.OutputRoute.CAR_BT))
         advanceUntilIdle()
 
-        assertTrue(harness.brain.feed.value.revision > revBefore)
+        val revAfter = harness.brain.feed.value.revision
+        assertTrue(
+            revAfter > revBefore,
+            "Expected revision > $revBefore after OutputRouteChanged inflection, got $revAfter (phase=${harness.brain.feed.value.phase})",
+        )
     }
 }
