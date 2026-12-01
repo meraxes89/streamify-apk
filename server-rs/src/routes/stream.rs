@@ -183,5 +183,21 @@ pub async fn prefetch_status(State(state): State<SharedAppState>) -> Response {
         .into_response()
 }
 
+/// GET /debug/resolve/:videoId — structured `ResolveTrace` for the last
+/// resolution attempt of `videoId`.
+pub async fn debug_resolve(
+    State(state): State<SharedAppState>,
+    Path(video_id): Path<String>,
+) -> Response {
+    match state.resolver.last_trace(&video_id) {
+        Some(trace) => (StatusCode::OK, axum::Json(trace)).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            axum::Json(json!({ "error": "no trace recorded", "videoId": video_id })),
+        )
+            .into_response(),
+    }
+}
+
 /// Re-export the GatewayRequest type for tests.
 pub type GatewayRequestAlias = GatewayRequest;

@@ -76,59 +76,17 @@ pub struct Persona {
 }
 
 fn default_fast_personas() -> Vec<Persona> {
-    vec![
-        Persona {
-            name: "ANDROID".into(),
-            number: "3".into(),
-            version: "21.26.364".into(),
-            ua: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip".into(),
-            extra: json!({
-                "androidSdkVersion": 30,
-                "osName": "Android",
-                "osVersion": "11"
-            }),
-            plane: "fast".into(),
-        },
-        Persona {
-            name: "IOS".into(),
-            number: "5".into(),
-            version: "21.26.4".into(),
-            ua: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)".into(),
-            extra: json!({
-                "deviceMake": "Apple",
-                "deviceModel": "iPhone16,2",
-                "osName": "iPhone",
-                "osVersion": "18.3.2.22D82"
-            }),
-            plane: "fast".into(),
-        },
-        Persona {
-            name: "VISIONOS".into(),
-            number: "101".into(),
-            version: "1.02".into(),
-            ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15".into(),
-            extra: json!({
-                "deviceMake": "Apple",
-                "deviceModel": "RealityDevice17,1",
-                "osName": "visionOS",
-                "osVersion": "26.5.23O471"
-            }),
-            plane: "fast".into(),
-        },
-        Persona {
-            name: "ANDROID_VR".into(),
-            number: "28".into(),
-            version: "1.65.10".into(),
-            ua: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip".into(),
-            extra: json!({
-                "deviceMake": "Oculus",
-                "deviceModel": "Quest 2",
-                "osName": "Android",
-                "osVersion": "12L"
-            }),
-            plane: "fast".into(),
-        },
-    ]
+    yt_identity::default_fast_ladder()
+        .into_iter()
+        .map(|p| Persona {
+            name: p.name,
+            number: p.number,
+            version: p.version,
+            ua: p.ua,
+            extra: p.extra,
+            plane: p.plane,
+        })
+        .collect()
 }
 
 fn default_resilient_personas() -> Vec<Persona> {
@@ -281,6 +239,8 @@ pub struct StreamResolver {
     single_flight: SingleFlight<Descriptor>,
     personas: RwLock<(Vec<Persona>, Vec<Persona>)>,
     ladder_path: std::path::PathBuf,
+    fast_lane: Arc<yt_resolve::FastLaneResolver>,
+    traces: Mutex<LruCache<yt_resolve::ResolveTrace>>,
     /// Total throttles detected (mirrored from the watchdog hook).
     pub resolved_count: AtomicU64,
 }
@@ -308,6 +268,10 @@ impl StreamResolver {
                 .unwrap_or_else(|_| std::path::PathBuf::from("."))
                 .join("ladder.json")
         });
+        let fast_lane = Arc::new(
+            yt_resolve::FastLaneResolver::new(yt_resolve::ResolvePolicy::default())
+                .expect("fast lane transport init"),
+        );
         let resolver = Arc::new(Self {
             cache: Arc::new(ResolverLru {
                 inner: Mutex::new(LruCache::new(500, Duration::from_secs(300))),
@@ -318,6 +282,8 @@ impl StreamResolver {
             single_flight: SingleFlight::default(),
             personas: RwLock::new((default_fast_personas(), default_resilient_personas())),
             ladder_path,
+            fast_lane,
+            traces: Mutex::new(LruCache::new(200, Duration::from_secs(3600))),
             resolved_count: AtomicU64::new(0),
         });
         resolver.load_ladder();
@@ -461,54 +427,267 @@ impl StreamResolver {
         Ok((*desc).clone())
     }
 
+    pub fn last_trace(&self, video_id: &str) -> Option<yt_resolve::ResolveTrace> {
+        let mut guard = self.traces.lock().unwrap_or_else(|e| e.into_inner());
+        guard.get(video_id).cloned()
+    }
+
+    fn record_trace(&self, trace: yt_resolve::ResolveTrace) {
+        let vid = trace.video_id.clone();
+        let mut guard = self.traces.lock().unwrap_or_else(|e| e.into_inner());
+        guard.set(vid, trace, Duration::from_secs(3600));
+    }
+
+    fn sync_health_from_trace(&self, trace: &yt_resolve::ResolveTrace) {
+        for att in &trace.attempts {
+            match att.outcome_class.as_str() {
+                "direct" => {
+                    self.health_manager
+                        .record_success(&att.persona, att.elapsed_ms as f64);
+                }
+                "bot_check" | "probe_failed" => {
+                    self.health_manager.record_error(&att.persona, 403);
+                }
+                "http_error" => {
+                    let code = att.http_status.unwrap_or(500);
+                    self.health_manager.record_error(&att.persona, code);
+                }
+                "network_error" | "json_error" => {
+                    self.health_manager.record_error(&att.persona, 500);
+                }
+                _ => {}
+            }
+        }
+    }
+
     async fn resolve_cold(self: &Arc<Self>, video_id: &str) -> Result<Descriptor, String> {
         let (fast, _resilient) = {
             let guard = self.personas.read().unwrap();
             guard.clone()
         };
 
-        let mut last_error: Option<String> = None;
-
-        // Plane 1: Fast Plane (mobile personas, tokenless progressive URLs).
-        let mut sabr_fallback: Option<Descriptor> = None;
         let ranked = self.health_manager.rank_by_name(
             fast.into_iter().map(|p| (p.name.clone(), p)).collect(),
         );
-        for spec in ranked {
-            let current_visitor = self.get_visitor_data();
-            match self
-                .try_fast_persona(&spec, video_id, current_visitor.as_deref(), &mut sabr_fallback)
-                .await
-            {
-                Ok(desc) => return Ok(desc),
-                Err(err) => {
-                    eprintln!("[resolver] fast plane {} failed: {}", spec.name, err);
-                    last_error = Some(err);
-                }
-            }
-        }
+        let specs: Vec<yt_identity::PersonaSpec> = ranked
+            .into_iter()
+            .map(|p| yt_identity::PersonaSpec {
+                name: p.name,
+                number: p.number,
+                version: p.version,
+                ua: p.ua,
+                extra: p.extra,
+                plane: p.plane,
+            })
+            .collect();
 
-        // Plane 2: Resilient Plane (innertube-rs elite audio lane).
         let current_visitor = self.get_visitor_data();
-        match self
-            .try_innertube_lane(video_id, current_visitor.as_deref())
-            .await
-        {
-            Ok(desc) => return Ok(desc),
+        let store = self.store.clone();
+        let lane_res = self
+            .fast_lane
+            .resolve_fast_lane(video_id, specs, current_visitor.clone(), move |vd| {
+                store.set_visitor("default", vd, 24 * 3600 * 1000);
+            })
+            .await;
+
+        match lane_res {
+            Ok(yt_resolve::ResolvedLaneOutput::Direct {
+                data,
+                expires_at_ms,
+                timing_ms,
+                trace,
+                ..
+            }) => {
+                self.sync_health_from_trace(&trace);
+                self.record_trace(trace);
+
+                let target_url = data.selected.url.clone().unwrap_or_default();
+                let is_opus = data.selected.mime_type.contains("opus");
+                let mime = if data.selected.mime_type.starts_with("audio/") {
+                    data.selected.mime_type.clone()
+                } else if is_opus {
+                    "audio/webm; codecs=\"opus\"".to_string()
+                } else {
+                    "audio/mp4; codecs=\"mp4a.40.2\"".to_string()
+                };
+
+                let desc = Descriptor {
+                    video_id: data
+                        .meta
+                        .video_id
+                        .clone()
+                        .unwrap_or_else(|| video_id.to_string()),
+                    target_url: target_url.clone(),
+                    itag: data.selected.itag as i64,
+                    mime_type: mime.clone(),
+                    content_length: data.selected.content_length,
+                    duration_ms: data.meta.duration_ms.or(data.selected.approx_duration_ms),
+                    title: data.meta.title,
+                    artist: data.meta.artist,
+                    client: data.persona,
+                    plane: "fast".to_string(),
+                    timing_ms,
+                    expires_at: expires_at_ms,
+                    bitrate_bps: data.selected.bitrate,
+                    ..Default::default()
+                };
+
+                let stored = StoredDescriptor {
+                    video_id: desc.video_id.clone(),
+                    itag: desc.itag,
+                    target_url,
+                    expires_at: desc.expires_at as i64,
+                    client: desc.client.clone(),
+                    mime_type: Some(mime),
+                    duration_ms: desc.duration_ms,
+                    content_length: desc.content_length.map(|n| n as i64),
+                    title: Some(desc.title.clone()),
+                    artist: Some(desc.artist.clone()),
+                    plane: "fast".to_string(),
+                    is_sabr: false,
+                };
+                self.store.set_resolved_url(&stored);
+                let ttl_ms = (desc.expires_at as i64 - now_millis() as i64).max(60_000) as u64;
+                {
+                    let mut lru = self.cache.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    lru.set(&desc.video_id, desc.clone(), Duration::from_millis(ttl_ms));
+                }
+                Ok(desc)
+            }
+            Ok(yt_resolve::ResolvedLaneOutput::SabrOnly {
+                data,
+                timing_ms,
+                trace,
+            }) => {
+                self.sync_health_from_trace(&trace);
+                self.record_trace(trace);
+
+                // Only try innertube-rs if it is already initialized (zero 5s stall).
+                if crate::stream::innertube_lane::global_lane().is_ready().await {
+                    if let Ok(desc) = self
+                        .try_innertube_lane(video_id, current_visitor.as_deref())
+                        .await
+                    {
+                        return Ok(desc);
+                    }
+                }
+
+                let audio_formats: Vec<FormatInfo> = data
+                    .audio_formats
+                    .into_iter()
+                    .map(|f| FormatInfo {
+                        itag: f.itag,
+                        mime_type: f.mime_type,
+                        bitrate: f.bitrate.unwrap_or(160_000),
+                        audio_sample_rate: f.audio_sample_rate,
+                        last_modified: f.last_modified,
+                    })
+                    .collect();
+
+                Ok(Descriptor {
+                    video_id: video_id.to_string(),
+                    target_url: data.server_abr_streaming_url.clone(),
+                    server_abr_streaming_url: Some(data.server_abr_streaming_url),
+                    video_playback_ustreamer_config: Some(data.video_playback_ustreamer_config),
+                    formats: audio_formats,
+                    itag: 251,
+                    mime_type: "audio/webm; codecs=\"opus\"".into(),
+                    duration_ms: data.meta.duration_ms,
+                    title: data.meta.title,
+                    artist: data.meta.artist,
+                    client: data.persona,
+                    plane: "sabr".into(),
+                    is_sabr: true,
+                    po_token: None,
+                    timing_ms,
+                    expires_at: now_millis() + 5 * 3600 * 1000,
+                    ..Default::default()
+                })
+            }
+            Ok(yt_resolve::ResolvedLaneOutput::Cipher {
+                persona,
+                server_abr_streaming_url,
+                video_playback_ustreamer_config,
+                formats,
+                title,
+                artist,
+                duration_ms,
+                timing_ms,
+                trace,
+            }) => {
+                self.sync_health_from_trace(&trace);
+                self.record_trace(trace);
+
+                if crate::stream::innertube_lane::global_lane().is_ready().await {
+                    if let Ok(desc) = self
+                        .try_innertube_lane(video_id, current_visitor.as_deref())
+                        .await
+                    {
+                        return Ok(desc);
+                    }
+                }
+
+                if let Some(abr_url) = server_abr_streaming_url {
+                    let audio_formats: Vec<FormatInfo> = formats
+                        .into_iter()
+                        .map(|f| FormatInfo {
+                            itag: f.itag,
+                            mime_type: f.mime_type,
+                            bitrate: f.bitrate.unwrap_or(160_000),
+                            audio_sample_rate: f.audio_sample_rate,
+                            last_modified: f.last_modified,
+                        })
+                        .collect();
+                    return Ok(Descriptor {
+                        video_id: video_id.to_string(),
+                        target_url: abr_url.clone(),
+                        server_abr_streaming_url: Some(abr_url),
+                        video_playback_ustreamer_config,
+                        formats: audio_formats,
+                        itag: 251,
+                        mime_type: "audio/webm; codecs=\"opus\"".into(),
+                        duration_ms,
+                        title,
+                        artist,
+                        client: persona,
+                        plane: "sabr".into(),
+                        is_sabr: true,
+                        po_token: None,
+                        timing_ms,
+                        expires_at: now_millis() + 5 * 3600 * 1000,
+                        ..Default::default()
+                    });
+                }
+
+                Err(format!(
+                    "Ciphered formats require JS sandbox (Phase 2) for {video_id}"
+                ))
+            }
             Err(err) => {
-                last_error = Some(err);
+                let trace = err.trace().clone();
+                self.sync_health_from_trace(&trace);
+                self.record_trace(trace);
+
+                // Terminal errors short-circuit immediately without touching innertube-rs.
+                if err.is_terminal() {
+                    return Err(err.message());
+                }
+
+                if crate::stream::innertube_lane::global_lane().is_ready().await {
+                    if let Ok(desc) = self
+                        .try_innertube_lane(video_id, current_visitor.as_deref())
+                        .await
+                    {
+                        return Ok(desc);
+                    }
+                }
+
+                Err(err.message())
             }
         }
-
-        if let Some(sabr) = sabr_fallback {
-            return Ok(sabr);
-        }
-
-        Err(last_error.unwrap_or_else(|| {
-            format!("No playable stream found across ladder planes for {}", video_id)
-        }))
     }
 
+    #[allow(dead_code)]
     async fn try_fast_persona(
         &self,
         spec: &Persona,

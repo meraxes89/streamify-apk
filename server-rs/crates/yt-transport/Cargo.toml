@@ -1,0 +1,17 @@
+[package]
+name = "yt-transport"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+bytes = "1"
+reqwest = { version = "0.12", default-features = false, features = [
+    "json",
+    "gzip",
+    "brotli",
+    "stream",
+    "http2",
+    "rustls-tls-webpki-roots",
+] }

@@ -173,6 +173,7 @@ pub fn create_app_with_state(state: SharedAppState) -> Router {
         .route("/api/health", get(routes::health::health))
         .route("/api/capabilities", get(routes::health::capabilities))
         .route("/api/tunnel", get(routes::health::tunnel))
+        .route("/debug/resolve/{videoId}", get(routes::stream::debug_resolve))
         // Auth.
         .route("/api/auth/join", post(routes::auth::join))
         // Room broadcast slice.

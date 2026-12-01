@@ -1,0 +1,13 @@
+# Default parity corpus: direct, SABR/protected, and known-terminal cases.
+
+[[case]]
+video_id = "dQw4w9WgXcQ"
+label = "direct_progressive"
+
+[[case]]
+video_id = "7nVctvQVz0U"
+label = "visionos_or_sabr"
+
+[[case]]
+video_id = "H3Kzh6RrnMc"
+label = "terminal_unavailable"

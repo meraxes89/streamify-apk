@@ -1,0 +1,630 @@
+//! Orchestrator: hedged fast-lane, `PlayerOutcome` routing, `Range` probe
+//! validation, `Terminal` fast-fail, and structured `ResolveTrace`.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use futures::stream::{FuturesUnordered, StreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use yt_identity::{PersonaSpec, Session, VisitorData};
+use yt_innertube::{
+    classify_player_response, extract_expire_ms, AudioFormat, DirectPlayerData, PlayerOutcome,
+    PlayerRequest, SabrPlayerData, TerminalReason,
+};
+use yt_transport::{ProbeOutcome, TransportClient, TransportProfile};
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone)]
+pub struct ResolvePolicy {
+    pub hedge_delay_ms: u64,
+    pub budget_ms: u64,
+    pub probe_range: bool,
+}
+
+impl Default for ResolvePolicy {
+    fn default() -> Self {
+        Self {
+            hedge_delay_ms: 150,
+            budget_ms: 8_000,
+            probe_range: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AttemptTrace {
+    pub persona: String,
+    pub transport: String,
+    pub http_status: Option<u16>,
+    pub outcome_class: String,
+    pub probe_ok: Option<bool>,
+    pub probe_status: Option<u16>,
+    pub detail: Option<String>,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ResolveTrace {
+    pub video_id: String,
+    pub cache_hit: bool,
+    pub transport_profile: String,
+    pub final_outcome: String,
+    pub selected_persona: Option<String>,
+    pub selected_itag: Option<u64>,
+    pub total_ms: u64,
+    pub attempts: Vec<AttemptTrace>,
+}
+
+#[derive(Debug, Clone)]
+pub enum ResolvedLaneOutput {
+    Direct {
+        data: DirectPlayerData,
+        probe: Option<ProbeOutcome>,
+        expires_at_ms: u64,
+        timing_ms: u64,
+        trace: ResolveTrace,
+    },
+    SabrOnly {
+        data: SabrPlayerData,
+        timing_ms: u64,
+        trace: ResolveTrace,
+    },
+    Cipher {
+        formats: Vec<AudioFormat>,
+        persona: String,
+        title: String,
+        artist: String,
+        duration_ms: Option<i64>,
+        server_abr_streaming_url: Option<String>,
+        video_playback_ustreamer_config: Option<String>,
+        timing_ms: u64,
+        trace: ResolveTrace,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub enum TypedResolveError {
+    Terminal {
+        reason: TerminalReason,
+        message: String,
+        trace: ResolveTrace,
+    },
+    BotBlocked {
+        message: String,
+        trace: ResolveTrace,
+    },
+    BudgetExceeded {
+        trace: ResolveTrace,
+    },
+    NoPlayableStream {
+        message: String,
+        trace: ResolveTrace,
+    },
+}
+
+impl TypedResolveError {
+    pub fn message(&self) -> String {
+        match self {
+            TypedResolveError::Terminal { message, .. } => message.clone(),
+            TypedResolveError::BotBlocked { message, .. } => message.clone(),
+            TypedResolveError::BudgetExceeded { .. } => "Resolve budget exceeded".to_string(),
+            TypedResolveError::NoPlayableStream { message, .. } => message.clone(),
+        }
+    }
+
+    pub fn trace(&self) -> &ResolveTrace {
+        match self {
+            TypedResolveError::Terminal { trace, .. }
+            | TypedResolveError::BotBlocked { trace, .. }
+            | TypedResolveError::BudgetExceeded { trace }
+            | TypedResolveError::NoPlayableStream { trace, .. } => trace,
+        }
+    }
+
+    pub fn is_terminal(&self) -> bool {
+        matches!(self, TypedResolveError::Terminal { .. })
+    }
+}
+
+enum SingleAttemptResult {
+    Direct {
+        data: DirectPlayerData,
+        probe: Option<ProbeOutcome>,
+        expires_at_ms: u64,
+        visitor_data: Option<String>,
+        attempt: AttemptTrace,
+    },
+    SabrOnly {
+        data: SabrPlayerData,
+        visitor_data: Option<String>,
+        attempt: AttemptTrace,
+    },
+    Cipher {
+        data: yt_innertube::CipherPlayerData,
+        visitor_data: Option<String>,
+        attempt: AttemptTrace,
+    },
+    BotCheck {
+        visitor_data: Option<String>,
+        attempt: AttemptTrace,
+    },
+    Terminal {
+        reason: TerminalReason,
+        message: String,
+        attempt: AttemptTrace,
+    },
+    HttpError {
+        status: u16,
+        message: String,
+        attempt: AttemptTrace,
+    },
+}
+
+/// Hedged fast-lane resolver using `undici_parity` (HTTP/1.1) for player calls
+/// and `media_fast` for `Range: bytes=0-65535` probe validation.
+pub struct FastLaneResolver {
+    player_transport: Arc<TransportClient>,
+    media_transport: Arc<TransportClient>,
+    policy: ResolvePolicy,
+}
+
+impl FastLaneResolver {
+    pub fn new(policy: ResolvePolicy) -> Result<Self, String> {
+        let player_transport =
+            Arc::new(TransportClient::new(TransportProfile::undici_parity())?);
+        let media_transport = Arc::new(TransportClient::new(TransportProfile::media_fast())?);
+        Ok(Self {
+            player_transport,
+            media_transport,
+            policy,
+        })
+    }
+
+    pub async fn resolve_fast_lane<F>(
+        &self,
+        video_id: &str,
+        personas: Vec<PersonaSpec>,
+        visitor_data: Option<String>,
+        on_visitor: F,
+    ) -> Result<ResolvedLaneOutput, TypedResolveError>
+    where
+        F: Fn(&str) + Send + Sync,
+    {
+        let start = Instant::now();
+        let budget = Duration::from_millis(self.policy.budget_ms);
+        let hedge_delay = Duration::from_millis(self.policy.hedge_delay_ms);
+
+        let mut trace = ResolveTrace {
+            video_id: video_id.to_string(),
+            cache_hit: false,
+            transport_profile: self.player_transport.profile().name.to_string(),
+            ..Default::default()
+        };
+
+        if personas.is_empty() {
+            trace.final_outcome = "no_personas".to_string();
+            return Err(TypedResolveError::NoPlayableStream {
+                message: "No personas configured".to_string(),
+                trace,
+            });
+        }
+
+        let mut sabr_candidate: Option<(SabrPlayerData, u64)> = None;
+        let mut cipher_candidate: Option<(yt_innertube::CipherPlayerData, u64)> = None;
+        let mut last_bot_msg: Option<String> = None;
+
+        // Hedged launch: start persona[0], wait `hedge_delay` (150ms) for an
+        // early Direct/Terminal result before launching the next persona.
+        let mut idx = 0usize;
+        let mut in_flight = FuturesUnordered::new();
+
+        let launch = |spec: PersonaSpec, vd: Option<String>| {
+            let pt = self.player_transport.clone();
+            let mt = self.media_transport.clone();
+            let vid = video_id.to_string();
+            let probe = self.policy.probe_range;
+            async move { run_single_attempt(pt, mt, spec, vid, vd, probe).await }
+        };
+
+        in_flight.push(launch(personas[0].clone(), visitor_data.clone()));
+        idx = 1;
+
+        loop {
+            let elapsed = start.elapsed();
+            if elapsed >= budget {
+                trace.total_ms = elapsed.as_millis() as u64;
+                trace.final_outcome = "budget_exceeded".to_string();
+                return Err(TypedResolveError::BudgetExceeded { trace });
+            }
+            let remaining = budget - elapsed;
+
+            let next_res = if idx < personas.len() {
+                let wait_dur = hedge_delay.min(remaining);
+                match tokio::time::timeout(wait_dur, in_flight.next()).await {
+                    Ok(Some(res)) => Some(res),
+                    Ok(None) => None,
+                    Err(_) => {
+                        // Hedge timeout elapsed: launch next persona in ladder.
+                        in_flight.push(launch(personas[idx].clone(), visitor_data.clone()));
+                        idx += 1;
+                        continue;
+                    }
+                }
+            } else {
+                match tokio::time::timeout(remaining, in_flight.next()).await {
+                    Ok(res) => res,
+                    Err(_) => {
+                        trace.total_ms = start.elapsed().as_millis() as u64;
+                        trace.final_outcome = "budget_exceeded".to_string();
+                        return Err(TypedResolveError::BudgetExceeded { trace });
+                    }
+                }
+            };
+
+            let Some(res) = next_res else {
+                if idx < personas.len() {
+                    in_flight.push(launch(personas[idx].clone(), visitor_data.clone()));
+                    idx += 1;
+                    continue;
+                }
+                break;
+            };
+
+            match res {
+                SingleAttemptResult::Direct {
+                    data,
+                    probe,
+                    expires_at_ms,
+                    visitor_data: new_vd,
+                    attempt,
+                } => {
+                    if let Some(vd) = new_vd {
+                        on_visitor(&vd);
+                    }
+                    let timing_ms = start.elapsed().as_millis() as u64;
+                    trace.selected_persona = Some(data.persona.clone());
+                    trace.selected_itag = Some(data.selected.itag);
+                    trace.final_outcome = "direct".to_string();
+                    trace.total_ms = timing_ms;
+                    trace.attempts.push(attempt);
+                    return Ok(ResolvedLaneOutput::Direct {
+                        data,
+                        probe,
+                        expires_at_ms,
+                        timing_ms,
+                        trace,
+                    });
+                }
+                SingleAttemptResult::Terminal {
+                    reason,
+                    message,
+                    attempt,
+                } => {
+                    let timing_ms = start.elapsed().as_millis() as u64;
+                    trace.final_outcome = format!("terminal:{}", reason.as_str());
+                    trace.total_ms = timing_ms;
+                    trace.attempts.push(attempt);
+                    return Err(TypedResolveError::Terminal {
+                        reason,
+                        message,
+                        trace,
+                    });
+                }
+                SingleAttemptResult::SabrOnly {
+                    data,
+                    visitor_data: new_vd,
+                    attempt,
+                } => {
+                    if let Some(vd) = new_vd {
+                        on_visitor(&vd);
+                    }
+                    let t = attempt.elapsed_ms;
+                    trace.attempts.push(attempt);
+                    if sabr_candidate.is_none() {
+                        sabr_candidate = Some((data, t));
+                    }
+                }
+                SingleAttemptResult::Cipher {
+                    data,
+                    visitor_data: new_vd,
+                    attempt,
+                } => {
+                    if let Some(vd) = new_vd {
+                        on_visitor(&vd);
+                    }
+                    let t = attempt.elapsed_ms;
+                    trace.attempts.push(attempt);
+                    if cipher_candidate.is_none() {
+                        cipher_candidate = Some((data, t));
+                    }
+                }
+                SingleAttemptResult::BotCheck {
+                    visitor_data: new_vd,
+                    attempt,
+                } => {
+                    if let Some(vd) = new_vd {
+                        on_visitor(&vd);
+                    }
+                    last_bot_msg = attempt.detail.clone();
+                    trace.attempts.push(attempt);
+                }
+                SingleAttemptResult::HttpError {
+                    message, attempt, ..
+                } => {
+                    last_bot_msg = Some(message);
+                    trace.attempts.push(attempt);
+                }
+            }
+        }
+
+        let timing_ms = start.elapsed().as_millis() as u64;
+        if let Some((data, _)) = cipher_candidate {
+            trace.selected_persona = Some(data.persona.clone());
+            trace.selected_itag = Some(data.selected.itag);
+            trace.final_outcome = "cipher".to_string();
+            trace.total_ms = timing_ms;
+            return Ok(ResolvedLaneOutput::Cipher {
+                formats: data.all_audio,
+                persona: data.persona,
+                title: data.meta.title,
+                artist: data.meta.artist,
+                duration_ms: data.meta.duration_ms,
+                server_abr_streaming_url: data.server_abr_streaming_url,
+                video_playback_ustreamer_config: data.video_playback_ustreamer_config,
+                timing_ms,
+                trace,
+            });
+        }
+
+        if let Some((data, _)) = sabr_candidate {
+            trace.selected_persona = Some(data.persona.clone());
+            trace.final_outcome = "sabr_only".to_string();
+            trace.total_ms = timing_ms;
+            return Ok(ResolvedLaneOutput::SabrOnly {
+                data,
+                timing_ms,
+                trace,
+            });
+        }
+
+        trace.total_ms = timing_ms;
+        trace.final_outcome = "bot_blocked".to_string();
+        Err(TypedResolveError::BotBlocked {
+            message: last_bot_msg
+                .unwrap_or_else(|| format!("No playable stream found for {video_id}")),
+            trace,
+        })
+    }
+}
+
+async fn run_single_attempt(
+    player_transport: Arc<TransportClient>,
+    media_transport: Arc<TransportClient>,
+    spec: PersonaSpec,
+    video_id: String,
+    visitor_data: Option<String>,
+    probe_range: bool,
+) -> SingleAttemptResult {
+    let t0 = Instant::now();
+    let persona_name = spec.name.clone();
+    let transport_name = player_transport.profile().name.to_string();
+    let session = Session::new(
+        spec,
+        visitor_data.map(VisitorData),
+        player_transport.profile().clone(),
+    );
+
+    let built = match PlayerRequest::build(&session, &video_id, None) {
+        Ok(b) => b,
+        Err(e) => {
+            return SingleAttemptResult::HttpError {
+                status: 0,
+                message: e.clone(),
+                attempt: AttemptTrace {
+                    persona: persona_name,
+                    transport: transport_name,
+                    http_status: None,
+                    outcome_class: "build_error".into(),
+                    probe_ok: None,
+                    probe_status: None,
+                    detail: Some(e),
+                    elapsed_ms: t0.elapsed().as_millis() as u64,
+                },
+            };
+        }
+    };
+
+    let (status, text) = match player_transport
+        .post_json(built.url, &built.header_pairs(), built.body_bytes)
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            return SingleAttemptResult::HttpError {
+                status: 500,
+                message: e.clone(),
+                attempt: AttemptTrace {
+                    persona: persona_name,
+                    transport: transport_name,
+                    http_status: None,
+                    outcome_class: "network_error".into(),
+                    probe_ok: None,
+                    probe_status: None,
+                    detail: Some(e),
+                    elapsed_ms: t0.elapsed().as_millis() as u64,
+                },
+            };
+        }
+    };
+
+    if !(200..300).contains(&status) {
+        let msg = format!("upstream player HTTP {status}");
+        return SingleAttemptResult::HttpError {
+            status,
+            message: msg.clone(),
+            attempt: AttemptTrace {
+                persona: persona_name,
+                transport: transport_name,
+                http_status: Some(status),
+                outcome_class: "http_error".into(),
+                probe_ok: None,
+                probe_status: None,
+                detail: Some(msg),
+                elapsed_ms: t0.elapsed().as_millis() as u64,
+            },
+        };
+    }
+
+    let raw: Value = match serde_json::from_str(&text) {
+        Ok(v) => v,
+        Err(e) => {
+            let msg = format!("player JSON parse error: {e}");
+            return SingleAttemptResult::HttpError {
+                status: 502,
+                message: msg.clone(),
+                attempt: AttemptTrace {
+                    persona: persona_name,
+                    transport: transport_name,
+                    http_status: Some(status),
+                    outcome_class: "json_error".into(),
+                    probe_ok: None,
+                    probe_status: None,
+                    detail: Some(msg),
+                    elapsed_ms: t0.elapsed().as_millis() as u64,
+                },
+            };
+        }
+    };
+
+    match classify_player_response(&raw, &persona_name) {
+        PlayerOutcome::Direct(mut data) => {
+            let vd = data.meta.visitor_data.clone();
+            let target_url = data.selected.url.clone().unwrap_or_default();
+            let probe = if probe_range {
+                let p = media_transport
+                    .probe_range(&target_url, Some(&session.persona.ua))
+                    .await;
+                if !p.ok {
+                    return SingleAttemptResult::BotCheck {
+                        visitor_data: vd,
+                        attempt: AttemptTrace {
+                            persona: persona_name,
+                            transport: transport_name,
+                            http_status: Some(status),
+                            outcome_class: "probe_failed".into(),
+                            probe_ok: Some(false),
+                            probe_status: Some(p.status),
+                            detail: p.reason,
+                            elapsed_ms: t0.elapsed().as_millis() as u64,
+                        },
+                    };
+                }
+                if data.selected.content_length.is_none() {
+                    data.selected.content_length = p.content_length;
+                }
+                Some(p)
+            } else {
+                None
+            };
+
+            let expires_at_ms = extract_expire_ms(&target_url, now_epoch_ms());
+            SingleAttemptResult::Direct {
+                data,
+                probe: probe.clone(),
+                expires_at_ms,
+                visitor_data: vd,
+                attempt: AttemptTrace {
+                    persona: persona_name,
+                    transport: transport_name,
+                    http_status: Some(status),
+                    outcome_class: "direct".into(),
+                    probe_ok: probe.as_ref().map(|p| p.ok),
+                    probe_status: probe.as_ref().map(|p| p.status),
+                    detail: None,
+                    elapsed_ms: t0.elapsed().as_millis() as u64,
+                },
+            }
+        }
+        PlayerOutcome::SabrOnly(data) => {
+            let vd = data.meta.visitor_data.clone();
+            SingleAttemptResult::SabrOnly {
+                data,
+                visitor_data: vd,
+                attempt: AttemptTrace {
+                    persona: persona_name,
+                    transport: transport_name,
+                    http_status: Some(status),
+                    outcome_class: "sabr_only".into(),
+                    probe_ok: None,
+                    probe_status: None,
+                    detail: None,
+                    elapsed_ms: t0.elapsed().as_millis() as u64,
+                },
+            }
+        }
+        PlayerOutcome::Cipher(data) => {
+            let vd = data.meta.visitor_data.clone();
+            SingleAttemptResult::Cipher {
+                data,
+                visitor_data: vd,
+                attempt: AttemptTrace {
+                    persona: persona_name,
+                    transport: transport_name,
+                    http_status: Some(status),
+                    outcome_class: "cipher".into(),
+                    probe_ok: None,
+                    probe_status: None,
+                    detail: None,
+                    elapsed_ms: t0.elapsed().as_millis() as u64,
+                },
+            }
+        }
+        PlayerOutcome::BotCheck { reason, .. } => SingleAttemptResult::BotCheck {
+            visitor_data: None,
+            attempt: AttemptTrace {
+                persona: persona_name,
+                transport: transport_name,
+                http_status: Some(status),
+                outcome_class: "bot_check".into(),
+                probe_ok: None,
+                probe_status: None,
+                detail: Some(reason),
+                elapsed_ms: t0.elapsed().as_millis() as u64,
+            },
+        },
+        PlayerOutcome::Terminal { reason, message } => SingleAttemptResult::Terminal {
+            reason: reason.clone(),
+            message: message.clone(),
+            attempt: AttemptTrace {
+                persona: persona_name,
+                transport: transport_name,
+                http_status: Some(status),
+                outcome_class: format!("terminal:{}", reason.as_str()),
+                probe_ok: None,
+                probe_status: None,
+                detail: Some(message),
+                elapsed_ms: t0.elapsed().as_millis() as u64,
+            },
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_policy_matches_phase1_contract() {
+        let p = ResolvePolicy::default();
+        assert_eq!(p.hedge_delay_ms, 150);
+        assert_eq!(p.budget_ms, 8_000);
+        assert!(p.probe_range);
+    }
+}
