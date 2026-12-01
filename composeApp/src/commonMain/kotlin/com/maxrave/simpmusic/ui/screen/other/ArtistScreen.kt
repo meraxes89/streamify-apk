@@ -944,6 +944,7 @@ private fun ArtistSections(
             Column {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                 ) {
                     Text(
@@ -958,12 +959,11 @@ private fun ArtistSections(
                             navController.navigate(
                                 ArtistAllSongsDestination(
                                     channelId = channelId,
-                                    artistName = state.data.name,
+                                    artistName = state.data.title.orEmpty(),
                                 ),
                             )
                         },
                     )
-                    Spacer(Modifier.width(8.dp))
                     SectionHeaderButton(
                         text = stringResource(Res.string.more),
                         onClick = {

@@ -1322,6 +1322,9 @@ class FakeArtistRepository : ArtistRepository {
     override fun syncFollowedArtistsToYouTube(): Flow<Pair<Int, Int>> = flowOf(Pair(0, 0))
     override fun getFollowedArtists(): Flow<List<ArtistEntity>> = flowOf(emptyList())
     override suspend fun updateArtistInLibrary(inLibrary: LocalDateTime, channelId: String) {}
+    override suspend fun getArtistSongsContinuation(
+        continuation: String,
+    ): Resource<com.maxrave.domain.repository.ArtistSongsPage> = Resource.Error("Not supported")
     override fun getArtistData(channelId: String): Flow<Resource<com.maxrave.domain.data.model.browse.artist.ArtistBrowse>> = flow {
         val root = runCatching {
             val resText = webKtorClient.get("/api/yt/browse?id=" + channelId).bodyAsText()
