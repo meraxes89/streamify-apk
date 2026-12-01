@@ -136,8 +136,14 @@ upgrade path is exempt, matching the Node upgrade pipeline).
   JSONP parsing, lyrics LRC parsing, room clock-sync, plus offline
   integration tests over the full router.
 - `cargo clippy` and `cargo fmt --check` run in CI.
-- The **contract black-box job** starts this server and runs the Node
-  `api-contract.test.js` suite against it.
+- The **contract differential gate** runs the Node `api-contract.test.js`
+  suite against BOTH this server and the Node reference (`server/`) in the
+  same CI environment and fails only when the Rust relay fails a test the
+  Node reference passes. Upstream conditions that affect both servers
+  identically — notably YouTube's bot gate on datacenter egress IPs, which
+  makes both implementations 502 `/api/stream` resolves with
+  "Sign in to confirm you're not a bot" (verified side by side) — pass the
+  gate; on a residential/self-hosted runner both servers must pass 21/21.
 
 ## Known deviations (documented in ADR-016)
 
