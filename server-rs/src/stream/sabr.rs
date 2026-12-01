@@ -303,7 +303,13 @@ impl SabrEngine {
                                                         format_id: hdr
                                                             .format_id
                                                             .clone()
-                                                            .unwrap_or_else(|| format_id.clone()),
+                                                            .unwrap_or_else(|| {
+                                                                crate::stream::sabr_ump::SabrFormatId {
+                                                                    itag: format_id.itag.unwrap_or(itag as i32),
+                                                                    last_modified: format_id.last_modified.unwrap_or(0),
+                                                                    xtags: None,
+                                                                }
+                                                            }),
                                                         start_time_ms: hdr.start_ms,
                                                         duration_ms: 0,
                                                         start_segment_index: hdr.segment_num,
