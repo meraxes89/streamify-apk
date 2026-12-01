@@ -13,9 +13,7 @@ import kotlin.time.Clock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 @Serializable
 data class AmazonCsrfTokens(
@@ -134,9 +132,9 @@ class AmazonSessionManager(
         val csrfObj = data["csrf"] as? JsonObject
         val csrf = csrfObj?.let {
             AmazonCsrfTokens(
-                token = it["token"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                rnd = it["rnd"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                ts = it["ts"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                token = it["token"].asTextOrNull().orEmpty(),
+                rnd = it["rnd"].asTextOrNull().orEmpty(),
+                ts = it["ts"].asTextOrNull().orEmpty()
             )
         }
 
@@ -144,11 +142,11 @@ class AmazonSessionManager(
             territory = territory,
             host = host,
             region = protocol.regionFor(territory),
-            sessionId = data["sessionId"]?.jsonPrimitive?.contentOrNull ?: "111-1111111-1111111",
-            deviceId = data["deviceId"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            deviceType = data["deviceType"]?.jsonPrimitive?.contentOrNull ?: "A16ZV8BU3SN1N3",
-            marketplaceId = data["marketplaceId"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            musicTerritory = data["musicTerritory"]?.jsonPrimitive?.contentOrNull ?: territory,
+            sessionId = data["sessionId"].asTextOrNull() ?: "111-1111111-1111111",
+            deviceId = data["deviceId"].asTextOrNull().orEmpty(),
+            deviceType = data["deviceType"].asTextOrNull() ?: "A16ZV8BU3SN1N3",
+            marketplaceId = data["marketplaceId"].asTextOrNull().orEmpty(),
+            musicTerritory = data["musicTerritory"].asTextOrNull() ?: territory,
             csrf = csrf,
             cookies = cookieHeader,
             createdAtMs = nowMs()

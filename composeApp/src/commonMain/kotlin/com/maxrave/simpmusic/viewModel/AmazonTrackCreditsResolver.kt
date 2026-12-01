@@ -38,7 +38,10 @@ internal class AmazonTrackCreditsResolver(
                         it.title.equals(title, ignoreCase = true)
                     } ?: searchRes.tracks.firstOrNull()
 
-                val albumId = matchedTrack?.album?.id?.takeIf { it.isNotBlank() }
+                val albumId =
+                    matchedTrack?.album?.id
+                        ?.removePrefix("amzn:album:")
+                        ?.takeIf { it.isNotBlank() }
                 val albumDetails =
                     if (matchedTrack != null && albumId != null && matchedTrack.releaseDate == null) {
                         runCatching { amazonCatalog.getAlbum(albumId) }.getOrNull()
@@ -69,10 +72,7 @@ internal class AmazonTrackCreditsResolver(
             cache[videoId] = credits
             Resolution(credits = credits, error = null)
         } else {
-            val errorMsg =
-                attempt.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
-                    ?: "No catalog credits found for this track."
-            Resolution(credits = null, error = errorMsg)
+            Resolution(credits = null, error = DEFAULT_UNAVAILABLE_MESSAGE)
         }
     }
 
@@ -80,4 +80,8 @@ internal class AmazonTrackCreditsResolver(
         val credits: AmazonTrackCredits?,
         val error: String?,
     )
+
+    private companion object {
+        const val DEFAULT_UNAVAILABLE_MESSAGE = "No catalog credits found for this track."
+    }
 }

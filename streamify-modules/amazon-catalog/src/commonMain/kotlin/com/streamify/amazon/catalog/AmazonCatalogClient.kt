@@ -14,10 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.random.Random
 
@@ -179,9 +176,19 @@ class AmazonCatalogClient(
 
             if (response.status.value == 401 || response.status.value == 403) {
                 sessionManager.invalidateSession(terr)
+                throw HttpStatusException(
+                    response.status.value,
+                    "Amazon catalog search rejected with HTTP ${response.status.value}"
+                )
             }
             if (response.status.value == 429) {
                 throw RateLimitedException("HTTP 429 Too Many Requests from Amazon")
+            }
+            if (response.status.value !in 200..299) {
+                throw HttpStatusException(
+                    response.status.value,
+                    "Search failed with HTTP ${response.status.value}"
+                )
             }
 
             val text = response.bodyAsText()
@@ -236,12 +243,12 @@ class AmazonCatalogClient(
 
             val data = json.parseToJsonElement(response.bodyAsText()).jsonObject
             val suggestions = (data["results"] as? JsonArray).orEmpty().mapNotNull { el ->
-                (el as? JsonObject)?.get("term")?.jsonPrimitive?.contentOrNull
+                (el as? JsonObject)?.get("term").asTextOrNull()
             }
             AmazonInstantSearchResult(
                 query = query,
                 suggestions = suggestions,
-                queryId = data["queryId"]?.jsonPrimitive?.contentOrNull
+                queryId = data["queryId"].asTextOrNull()
             )
         }
     }
@@ -335,7 +342,8 @@ class AmazonCatalogClient(
             firefly.getAlbum(urlOrAsin, territory)?.let { return it }
         } catch (_: Throwable) {
         }
-        val url = if (urlOrAsin.startsWith("http")) urlOrAsin else "${sessionManager.protocol.hostFor(territory)}/albums/$urlOrAsin"
+        val cleanAsin = urlOrAsin.removePrefix("amzn:album:")
+        val url = if (urlOrAsin.startsWith("http")) urlOrAsin else "${sessionManager.protocol.hostFor(territory)}/albums/$cleanAsin"
         return (scraper.scrapeUrl(url) as? AmazonScrapedEntity.Album)?.value
     }
 
@@ -344,7 +352,8 @@ class AmazonCatalogClient(
             firefly.getPlaylist(urlOrAsin, territory)?.let { return it }
         } catch (_: Throwable) {
         }
-        val url = if (urlOrAsin.startsWith("http")) urlOrAsin else "${sessionManager.protocol.hostFor(territory)}/playlists/$urlOrAsin"
+        val cleanAsin = urlOrAsin.removePrefix("amzn:playlist:")
+        val url = if (urlOrAsin.startsWith("http")) urlOrAsin else "${sessionManager.protocol.hostFor(territory)}/playlists/$cleanAsin"
         return (scraper.scrapeUrl(url) as? AmazonScrapedEntity.Playlist)?.value
     }
 
@@ -389,7 +398,7 @@ class AmazonCatalogClient(
         val sections = data["results"] as? JsonArray ?: return AmazonSearchResult(query = query)
         for (secEl in sections) {
             val section = secEl as? JsonObject ?: continue
-            val label = section["label"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val label = section["label"].asTextOrNull().orEmpty()
             val items = (section["hits"] as? JsonArray) ?: (section["items"] as? JsonArray) ?: continue
             val docs = items.mapNotNull { h ->
                 val obj = h as? JsonObject ?: return@mapNotNull null
@@ -414,18 +423,17 @@ class AmazonCatalogClient(
     }
 
     private fun docToRawItem(doc: JsonObject): RawAmazonItem = RawAmazonItem(
-        asin = doc["asin"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-        id = doc["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-        title = doc["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-        name = doc["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-        artistName = doc["artistName"]?.jsonPrimitive?.contentOrNull,
-        artistAsin = doc["artistAsin"]?.jsonPrimitive?.contentOrNull,
-        artOriginal = doc["artOriginal"]?.jsonPrimitive?.contentOrNull
-            ?: (doc["artOriginal"] as? JsonObject)?.get("URL")?.jsonPrimitive?.contentOrNull,
-        durationNumber = doc["duration"]?.jsonPrimitive?.doubleOrNull,
-        durationRaw = doc["duration"]?.jsonPrimitive?.contentOrNull,
-        releaseDate = doc["originalReleaseDate"]?.jsonPrimitive?.contentOrNull
-            ?: doc["releaseDate"]?.jsonPrimitive?.contentOrNull
+        asin = doc["asin"].asTextOrNull().orEmpty(),
+        id = doc["id"].asTextOrNull().orEmpty(),
+        title = doc["title"].asTextOrNull().orEmpty(),
+        name = doc["name"].asTextOrNull().orEmpty(),
+        artistName = doc["artistName"].asTextOrNull(),
+        artistAsin = doc["artistAsin"].asTextOrNull(),
+        artOriginal = doc["artOriginal"].asTextOrNull(),
+        durationNumber = doc["duration"].asDoubleOrNull(),
+        durationRaw = doc["duration"].asTextOrNull(),
+        releaseDate = doc["originalReleaseDate"].asTextOrNull()
+            ?: doc["releaseDate"].asTextOrNull()
     )
 
     companion object {

@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -25,15 +24,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,11 +45,9 @@ import com.maxrave.domain.data.model.metadata.Line
 import com.maxrave.simpmusic.extension.ParsedRichSyncLine
 import com.maxrave.simpmusic.extension.parseRichSyncWords
 import com.maxrave.simpmusic.ui.component.rememberLyricLayoutDirection
+import com.maxrave.simpmusic.ui.component.rememberSweepPlayhead
 import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingContentState
 import com.maxrave.simpmusic.ui.screen.player.content.stripRichSyncTimestamps
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.roundToLong
 
 /**
  * The line being sung, directly over the progress bar. Tapping it opens the Lyrics tab.
@@ -259,57 +252,6 @@ private fun sweepX(
     return left + (right - left) * progress
 }
 
-/**
- * The playhead the sweep is drawn from. Positions arrive every 50 ms, a frame or two late and never
- * on a frame. Restarting from each one — rememberSmoothPlayhead, which a word-at-a-time wipe can
- * afford — makes a continuous sweep stall and then jump by that much several times a second. This
- * one keeps its own time on the frame clock and only leans toward the reports, so it moves at a
- * steady speed and never steps back. A report further off than [SWEEP_SNAP_MS] is a seek, and it
- * goes straight there. While [running] is false it simply follows the reports.
- */
-@Composable
-internal fun rememberSweepPlayhead(
-    rawMs: Long,
-    running: Boolean,
-): State<Long> {
-    val playhead = remember { mutableLongStateOf(rawMs) }
-    val latestRaw by rememberUpdatedState(rawMs)
-    LaunchedEffect(running) {
-        if (!running) {
-            snapshotFlow { latestRaw }.collect { playhead.longValue = it }
-            return@LaunchedEffect
-        }
-        var reported = latestRaw
-        var reportedAt = -1L
-        var lastFrame = -1L
-        var position = playhead.longValue.toDouble()
-        while (true) {
-            withInfiniteAnimationFrameNanos { now ->
-                if (reportedAt < 0L || latestRaw != reported) {
-                    reported = latestRaw
-                    reportedAt = now
-                }
-                // Where the last report puts the song by now. Capped, so a player that has stalled
-                // (no new report while it buffers) cannot drag the light on without it.
-                val target = reported + ((now - reportedAt) / 1_000_000.0).coerceAtMost(SWEEP_MAX_EXTRAPOLATION_MS)
-                val step = if (lastFrame < 0L) 0.0 else (now - lastFrame) / 1_000_000.0
-                lastFrame = now
-                position =
-                    if (abs(target - position) > SWEEP_SNAP_MS) {
-                        target
-                    } else {
-                        // Close a share of the gap each frame, in proportion to the frame's length so
-                        // 60 Hz and 120 Hz settle alike; max() keeps it from ever running backwards.
-                        val advanced = position + step
-                        max(position, advanced + (target - advanced) * (step / SWEEP_CATCH_UP_MS).coerceAtMost(1.0))
-                    }
-                playhead.longValue = position.roundToLong()
-            }
-        }
-    }
-    return playhead
-}
-
 private fun Line.displayText(): String = words.stripRichSyncTimestamps()
 
 // The unsung part of a word-synced line: present enough to read ahead, clearly not lit yet.
@@ -323,10 +265,3 @@ private const val LINE_CHANGE_MS = 340
 
 // A line's end time is often absent; the last word is then given this long to light.
 private const val LAST_WORD_FALLBACK_MS = 600L
-
-// How the sweep's own clock tracks the reported position: the time it takes to close most of a
-// gap, the largest gap it closes gradually rather than jumping, and how far past the last report
-// it will run on its own.
-private const val SWEEP_CATCH_UP_MS = 150.0
-private const val SWEEP_SNAP_MS = 500.0
-private const val SWEEP_MAX_EXTRAPOLATION_MS = 250.0
