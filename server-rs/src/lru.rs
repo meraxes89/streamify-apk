@@ -128,31 +128,29 @@ where
     where
         F: Future<Output = T> + Send + 'static,
     {
-        // The guard must never live across an await (the returned future
-        // has to be `Send`), so all map access happens inside this block.
-        let shared = {
+        // The guard must never share a scope with an await point (the
+        // async fn's future has to be `Send`), so the shared future is
+        // selected inside this block and the ONLY await is outside it.
+        let shared: Shared<BoxFuture<'static, T>> = {
             let mut guard = self.inflight.lock().unwrap();
             if let Some(existing) = guard.get(key) {
-                let existing = existing.clone();
-                drop(guard);
-                return existing.await;
-            }
-
-            let map = self.inflight.clone();
-            let key_owned = key.to_string();
-            let wrapped = async move {
-                let out = f.await;
-                // finally: remove the in-flight entry.
-                if let Ok(mut m) = map.try_lock() {
-                    m.remove(&key_owned);
+                existing.clone()
+            } else {
+                let map = self.inflight.clone();
+                let key_owned = key.to_string();
+                let wrapped = async move {
+                    let out = f.await;
+                    // finally: remove the in-flight entry.
+                    if let Ok(mut m) = map.try_lock() {
+                        m.remove(&key_owned);
+                    }
+                    out
                 }
-                out
+                .boxed()
+                .shared();
+                guard.insert(key.to_string(), wrapped.clone());
+                wrapped
             }
-            .boxed()
-            .shared();
-
-            guard.insert(key.to_string(), wrapped.clone());
-            wrapped
         };
         shared.await
     }
