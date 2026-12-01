@@ -179,7 +179,7 @@ class Phase1LiveSignalsTest {
     @Test
     fun defaultHomeBrainRoutesOutputRouteAndEngagedLyricsIntoSignalLog() = runTest {
         val harness = BrainTestHarness(scope = backgroundScope)
-        harness.clock.nowMs = 5_000_000L
+        harness.clock.epochMs = 5_000_000L
         harness.brain.onEvent(HomeEvent.OutputRouteChanged(OutputRoute.HEADPHONES))
         harness.brain.onEvent(
             HomeEvent.PlayFinished(

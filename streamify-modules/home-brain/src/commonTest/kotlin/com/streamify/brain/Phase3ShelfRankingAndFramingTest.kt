@@ -59,9 +59,9 @@ class Phase3ShelfRankingAndFramingTest {
     fun quickPicksSurfacesPsychologicalSubtitleReasonFromSessionAndItems() {
         val composer = ShelfComposer()
         val tasteCore = DefaultTasteCore(
-            signalLog = InMemorySignalLog(),
-            tasteStore = InMemoryTasteStore(),
-            clock = FakeBrainClock(),
+            signalLog = FakeSignalLogPort(),
+            tasteStore = FakeTasteStorePort(),
+            clock = TestClock(),
         )
         val shelves = composer.compose(
             rankedTracks = listOf(
@@ -93,9 +93,9 @@ class Phase3ShelfRankingAndFramingTest {
     fun dynamicShelfRankerDemotesSkippedShelvesAndPromotesContextMatches() {
         val composer = ShelfComposer()
         val tasteCore = DefaultTasteCore(
-            signalLog = InMemorySignalLog(),
-            tasteStore = InMemoryTasteStore(),
-            clock = FakeBrainClock(),
+            signalLog = FakeSignalLogPort(),
+            tasteStore = FakeTasteStorePort(),
+            clock = TestClock(),
         )
 
         val tracks = listOf(
@@ -148,7 +148,7 @@ class Phase3ShelfRankingAndFramingTest {
     @Test
     fun shelfSkippedEventLogsExposureRecordWithoutPollutingSignalLog() = runTest {
         val harness = BrainTestHarness(scope = backgroundScope)
-        harness.clock.nowMs = 6_000_000L
+        harness.clock.epochMs = 6_000_000L
         harness.brain.onEvent(HomeEvent.ShelfSkipped("new_releases_for_you"))
         harness.brain.refresh(forceRemote = false)
 
@@ -166,16 +166,16 @@ class Phase3ShelfRankingAndFramingTest {
     fun reasonTraceBlocksLateNightOutsideNightAndOfflineDemotesRemoteOnlyTracks() {
         val now = 20_000_000L
         val tasteCore = DefaultTasteCore(
-            signalLog = InMemorySignalLog(),
-            tasteStore = InMemoryTasteStore(),
-            clock = FakeBrainClock(),
+            signalLog = FakeSignalLogPort(),
+            tasteStore = FakeTasteStorePort(),
+            clock = TestClock(),
         )
         val localTrack = com.streamify.brain.spi.MergedCandidate(
             primary = CandidateItem(
                 trackKey = TrackKey("loc_1"),
                 videoId = "loc_1",
                 title = "Local Track",
-                audioFeatures = com.streamify.brain.api.AudioFeatures(bpm = 75, loudnessDb = -14f),
+                audioFeatures = com.streamify.brain.api.AudioFeatures(TrackKey("loc_1"), bpm = 75, loudnessDb = -14f),
                 sourcePool = SlotPool.FAMILIAR,
                 originTag = OriginTag.FAVORITES,
             ),

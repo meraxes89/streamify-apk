@@ -16,11 +16,15 @@ import com.streamify.brain.api.YtmPassthroughItem
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.brain_reason_because_picked
+import simpmusic.composeapp.generated.resources.brain_reason_current_vibe
 import simpmusic.composeapp.generated.resources.brain_reason_for_you
 import simpmusic.composeapp.generated.resources.brain_reason_from_favorites
 import simpmusic.composeapp.generated.resources.brain_reason_from_playlist
 import simpmusic.composeapp.generated.resources.brain_reason_genre_mix
+import simpmusic.composeapp.generated.resources.brain_reason_late_night
+import simpmusic.composeapp.generated.resources.brain_reason_on_repeat
 import simpmusic.composeapp.generated.resources.brain_reason_recently_played
+import simpmusic.composeapp.generated.resources.brain_reason_rested_favorite
 import simpmusic.composeapp.generated.resources.brain_reason_similar_to
 import simpmusic.composeapp.generated.resources.brain_reason_top_song
 import simpmusic.composeapp.generated.resources.brain_reason_trending_in

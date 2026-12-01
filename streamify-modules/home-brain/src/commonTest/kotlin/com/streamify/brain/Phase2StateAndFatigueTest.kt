@@ -37,11 +37,11 @@ class Phase2StateAndFatigueTest {
     fun bimodalLateNightClustersDoNotCollapseIntoMidpointMean() {
         var clusters = emptyList<PersistedAcousticAccumulator>()
         // Mode A: 70 BPM ambient
-        clusters = CircadianProfile.accumulateAcousticCluster(clusters, AudioFeatures(bpm = 70, loudnessDb = -16f))
-        clusters = CircadianProfile.accumulateAcousticCluster(clusters, AudioFeatures(bpm = 74, loudnessDb = -15f))
+        clusters = CircadianProfile.accumulateAcousticCluster(clusters, AudioFeatures(TrackKey("a1"), bpm = 70, loudnessDb = -16f))
+        clusters = CircadianProfile.accumulateAcousticCluster(clusters, AudioFeatures(TrackKey("a2"), bpm = 74, loudnessDb = -15f))
         // Mode B: 145 BPM electronic
-        clusters = CircadianProfile.accumulateAcousticCluster(clusters, AudioFeatures(bpm = 145, loudnessDb = -6f))
-        clusters = CircadianProfile.accumulateAcousticCluster(clusters, AudioFeatures(bpm = 148, loudnessDb = -5f))
+        clusters = CircadianProfile.accumulateAcousticCluster(clusters, AudioFeatures(TrackKey("e1"), bpm = 145, loudnessDb = -6f))
+        clusters = CircadianProfile.accumulateAcousticCluster(clusters, AudioFeatures(TrackKey("e2"), bpm = 148, loudnessDb = -5f))
 
         assertEquals(2, clusters.size)
         val profiles = clusters.map { CircadianProfile.toProfile(it) }
@@ -53,9 +53,9 @@ class Phase2StateAndFatigueTest {
         val ctx = ScoringContext(
             taste = taste,
             tasteCore = DefaultTasteCore(
-                signalLog = InMemorySignalLog(),
-                tasteStore = InMemoryTasteStore(),
-                clock = FakeBrainClock(),
+                signalLog = FakeSignalLogPort(),
+                tasteStore = FakeTasteStorePort(),
+                clock = TestClock(),
             ),
             config = config,
             exposures = emptyList(),
@@ -72,7 +72,7 @@ class Phase2StateAndFatigueTest {
                 trackKey = TrackKey("amb"),
                 videoId = "amb",
                 title = "Ambient",
-                audioFeatures = AudioFeatures(bpm = 72, loudnessDb = -15f),
+                audioFeatures = AudioFeatures(TrackKey("amb"), bpm = 72, loudnessDb = -15f),
                 sourcePool = SlotPool.DISCOVERY,
                 originTag = OriginTag.GENRE_MIX,
             ),
@@ -87,7 +87,7 @@ class Phase2StateAndFatigueTest {
                 trackKey = TrackKey("mid"),
                 videoId = "mid",
                 title = "Midpoint",
-                audioFeatures = AudioFeatures(bpm = 109, loudnessDb = -10f),
+                audioFeatures = AudioFeatures(TrackKey("mid"), bpm = 109, loudnessDb = -10f),
             ),
         )
 
@@ -254,9 +254,9 @@ class Phase2StateAndFatigueTest {
         val ctx = ScoringContext(
             taste = TasteSnapshot(),
             tasteCore = DefaultTasteCore(
-                signalLog = InMemorySignalLog(),
-                tasteStore = InMemoryTasteStore(),
-                clock = FakeBrainClock(),
+                signalLog = FakeSignalLogPort(),
+                tasteStore = FakeTasteStorePort(),
+                clock = TestClock(),
             ),
             config = config,
             exposures = emptyList(),
@@ -279,7 +279,7 @@ class Phase2StateAndFatigueTest {
     @Test
     fun inMemoryInflectionRescoresFeedWithoutFullRefresh() = runTest {
         val harness = BrainTestHarness(scope = backgroundScope)
-        harness.clock.nowMs = 10_000_000L
+        harness.clock.epochMs = 10_000_000L
         harness.library.favoritesList = listOf(
             CandidateItem(
                 trackKey = TrackKey("t1"),
@@ -293,7 +293,7 @@ class Phase2StateAndFatigueTest {
         harness.brain.refresh(forceRemote = false)
         val revBefore = harness.brain.feed.value.revision
 
-        harness.clock.nowMs += 5_000L
+        harness.clock.epochMs += 5_000L
         harness.brain.onEvent(HomeEvent.OutputRouteChanged(com.streamify.brain.api.OutputRoute.CAR_BT))
         kotlinx.coroutines.yield()
         kotlinx.coroutines.delay(50)
