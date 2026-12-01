@@ -145,6 +145,13 @@ impl StreamGateway {
                 .server_abr_streaming_url
                 .clone()
                 .unwrap_or_else(|| desc.target_url.clone());
+            let (client_name, client_version) = match desc.client.as_str() {
+                "ANDROID" => (3, "21.26.364".to_string()),
+                "IOS" => (5, "21.26.4".to_string()),
+                "VISIONOS" => (101, "1.02".to_string()),
+                "ANDROID_VR" => (28, "1.65.10".to_string()),
+                _ => (67, "1.20240101.01.00".to_string()),
+            };
             let mut handle = self.sabr_engine.create_stream(SabrStreamOptions {
                 video_id: desc.video_id.clone(),
                 server_abr_streaming_url: abr_url,
@@ -154,6 +161,8 @@ impl StreamGateway {
                     .unwrap_or_default(),
                 formats: desc.formats.clone(),
                 po_token: desc.po_token.clone(),
+                client_name,
+                client_version,
             });
             match handle.stream.next().await {
                 Some(Ok(first_chunk)) => {
@@ -461,6 +470,7 @@ impl StreamGateway {
                 mime_type: desc.mime_type.clone(),
                 bitrate: desc.bitrate_bps.unwrap_or(160_000),
                 audio_sample_rate: None,
+                last_modified: None,
             }]
         } else {
             desc.formats.clone()

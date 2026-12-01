@@ -36,6 +36,7 @@ pub struct FormatInfo {
     pub mime_type: String,
     pub bitrate: u64,
     pub audio_sample_rate: Option<String>,
+    pub last_modified: Option<u64>,
 }
 
 /// Resolved stream descriptor — 1:1 with the Node descriptor shape.
@@ -173,6 +174,7 @@ pub struct RawFormat {
     pub content_length: Option<u64>,
     pub approx_duration_ms: Option<i64>,
     pub audio_sample_rate: Option<String>,
+    pub last_modified: Option<u64>,
 }
 
 impl ExtractedPlayer {
@@ -235,6 +237,10 @@ impl ExtractedPlayer {
                                 .get("audioSampleRate")
                                 .and_then(|x| x.as_str())
                                 .map(String::from),
+                            last_modified: f
+                                .get("lastModified")
+                                .and_then(|x| x.as_str())
+                                .and_then(|x| x.parse::<u64>().ok()),
                         });
                     }
                 }
@@ -644,6 +650,7 @@ impl StreamResolver {
                         mime_type: f.mime_type.clone(),
                         bitrate: f.bitrate.unwrap_or(160_000),
                         audio_sample_rate: f.audio_sample_rate.clone(),
+                        last_modified: f.last_modified,
                     })
                     .collect();
                 let duration_ms = extracted
@@ -1078,6 +1085,7 @@ impl StreamResolver {
                 bitrate: bitrate.unwrap_or(160_000),
                 audio_sample_rate: audio_sample_rate
                     .or_else(|| Some("48000".to_string())),
+                last_modified: None,
             });
         }
 

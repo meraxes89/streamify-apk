@@ -306,6 +306,8 @@ pub struct SabrContextEntry {
 }
 
 pub struct SabrAbrRequest<'a> {
+    pub client_name: i32,
+    pub client_version: &'a str,
     pub player_time_ms: i64,
     pub bandwidth_estimate: i64,
     pub init_formats: &'a [SabrFormatId],
@@ -328,9 +330,8 @@ impl<'a> SabrAbrRequest<'a> {
         abr_state.write_int32(40, 1);
 
         let mut client_info = PbWriter::default();
-        // 67 = WEB_REMIX
-        client_info.write_int32(16, 67);
-        client_info.write_string(17, "1.20240101.01.00");
+        client_info.write_int32(16, self.client_name);
+        client_info.write_string(17, self.client_version);
 
         let mut streamer_ctx = PbWriter::default();
         streamer_ctx.write_msg(1, client_info);
@@ -585,6 +586,8 @@ mod tests {
             xtags: None,
         };
         let bytes = SabrAbrRequest {
+            client_name: 67,
+            client_version: "1.20240101.01.00",
             player_time_ms: 0,
             bandwidth_estimate: 5_000_000,
             init_formats: std::slice::from_ref(&fmt),

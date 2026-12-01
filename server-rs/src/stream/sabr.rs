@@ -28,6 +28,8 @@ pub struct SabrStreamOptions {
     pub video_playback_ustreamer_config: String,
     pub formats: Vec<FormatInfo>,
     pub po_token: Option<String>,
+    pub client_name: i32,
+    pub client_version: String,
 }
 
 pub struct SabrStreamHandle {
@@ -93,6 +95,7 @@ impl SabrEngine {
                 mime_type: "audio/webm; codecs=\"opus\"".to_string(),
                 bitrate: 160_000,
                 audio_sample_rate: Some("48000".to_string()),
+                last_modified: None,
             });
 
         let itag: u32 = if selected.itag == 0 {
@@ -131,7 +134,7 @@ impl SabrEngine {
 
             let format_id = SabrFormatId {
                 itag: itag as i32,
-                last_modified: 0,
+                last_modified: selected.last_modified.unwrap_or(0),
                 xtags: None,
             };
 
@@ -188,6 +191,8 @@ impl SabrEngine {
                     .unwrap_or(&[]);
 
                 let body = SabrAbrRequest {
+                    client_name: opts.client_name,
+                    client_version: &opts.client_version,
                     player_time_ms,
                     bandwidth_estimate: 5_000_000,
                     init_formats: &init_formats,
@@ -458,6 +463,7 @@ mod tests {
             mime_type: "audio/webm; codecs=\"opus\"".into(),
             bitrate: 142_000,
             audio_sample_rate: Some("48000".into()),
+            last_modified: None,
         }];
         let mpd = engine.generate_dash_mpd("H3Kzh6RrnMc", 212.4, &formats, "http://localhost:3000");
         assert!(mpd.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
@@ -477,6 +483,7 @@ mod tests {
             mime_type: "audio/mp4; codecs=\"mp4a.40.2\"".into(),
             bitrate: 0,
             audio_sample_rate: None,
+            last_modified: None,
         }];
         let mpd = engine.generate_dash_mpd("vid", 180.0, &formats, "");
         assert!(mpd.contains("mimeType=\"audio/mp4\" codecs=\"mp4a.40.2\""));
