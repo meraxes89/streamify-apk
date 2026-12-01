@@ -146,6 +146,8 @@ class DefaultHomeBrain(
     private var lastRegionCode: String = "US"
     @Volatile
     private var lastLoggedIn: Boolean = false
+    @Volatile
+    private var isOfflineOverride: Boolean = false
 
     private val _feed = MutableStateFlow(HomeFeedSnapshot.Empty.copy(sessionId = sessionId))
     override val feed: StateFlow<HomeFeedSnapshot> = _feed.asStateFlow()
@@ -198,6 +200,9 @@ class DefaultHomeBrain(
             is HomeEvent.OutputRouteChanged -> {
                 activeOutputRoute = event.outputRoute
                 return
+            }
+            is HomeEvent.ConnectivityChanged -> {
+                isOfflineOverride = event.isOffline
             }
             is HomeEvent.TrackImpression,
             is HomeEvent.PlayFinished,
@@ -759,6 +764,7 @@ class DefaultHomeBrain(
             is HomeEvent.RegionChanged,
             is HomeEvent.YouTubeLoginChanged,
             is HomeEvent.OutputRouteChanged,
+            is HomeEvent.ConnectivityChanged,
             -> Unit
         }
 
@@ -771,7 +777,8 @@ class DefaultHomeBrain(
             event is HomeEvent.TrackSkipped ||
             event is HomeEvent.QueuePromoted ||
             event is HomeEvent.QueueEvicted ||
-            event is HomeEvent.OutputRouteChanged
+            event is HomeEvent.OutputRouteChanged ||
+            event is HomeEvent.ConnectivityChanged
         if (!shouldCheck) return
 
         val now = clock.nowEpochMs()
@@ -786,6 +793,7 @@ class DefaultHomeBrain(
         )
         val prevSession = lastSessionContext
         val isInflection = event is HomeEvent.OutputRouteChanged ||
+            event is HomeEvent.ConnectivityChanged ||
             (nextSession.skipStreakCount >= 3 && (prevSession?.skipStreakCount ?: 0) < 3) ||
             nextSession.obsessionProtectedTracks != prevSession?.obsessionProtectedTracks ||
             (nextSession.activeAnchorTracks.firstOrNull() != prevSession?.activeAnchorTracks?.firstOrNull() &&
@@ -933,6 +941,7 @@ class DefaultHomeBrain(
             artistIdentity = artistIdentity,
             dayOfWeek = dayOfWeek,
             sessionContext = sessionContext,
+            isOffline = isOfflineOverride,
         )
         val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
 

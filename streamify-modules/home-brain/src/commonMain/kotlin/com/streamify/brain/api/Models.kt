@@ -485,6 +485,10 @@ sealed interface HomeEvent {
         val shelfId: String,
     ) : HomeEvent
 
+    data class ConnectivityChanged(
+        val isOffline: Boolean,
+    ) : HomeEvent
+
     data class TrackLiked(
         val trackKey: TrackKey,
         val artistIds: List<ArtistId> = emptyList(),

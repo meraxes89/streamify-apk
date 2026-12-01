@@ -64,6 +64,18 @@ class PlaybackBrainObserver(
     private var lastCompletedVideoId: String? = null
     private var lastCompletedAtMs: Long = 0L
 
+    @kotlin.concurrent.Volatile
+    var pauseTasteLearning: Boolean = false
+        private set
+
+    /** Enables or disables Private Session (pauses all taste-learning signal emission). */
+    fun setPrivateSession(enabled: Boolean) {
+        pauseTasteLearning = enabled
+        if (enabled) {
+            active.value = null
+        }
+    }
+
     /**
      * Caches genres and shelf origin for tracks launched from a Home shelf so subsequent
      * playback ticks, completions, skips, likes, and playlist additions carry full context.
@@ -127,6 +139,7 @@ class PlaybackBrainObserver(
         initiationSource: InitiationSource = InitiationSource.UNKNOWN,
         outputRoute: OutputRoute = OutputRoute.UNKNOWN,
     ) {
+        if (pauseTasteLearning) return
         val current = active.value
         if (current?.videoId == videoId && !current.isReplayCompleted()) {
             if (durationSeconds > 0 && current.durationMs <= 0L) {
@@ -161,6 +174,7 @@ class PlaybackBrainObserver(
         genres: List<String> = emptyList(),
         sourceOrigin: OriginTag? = null,
     ) {
+        if (pauseTasteLearning) return
         val now = clock.nowEpochMs()
         val current = active.value
         if (current == null || current.videoId != videoId) {
@@ -208,6 +222,7 @@ class PlaybackBrainObserver(
         isPlayNext: Boolean,
         genres: List<String> = emptyList(),
     ) {
+        if (pauseTasteLearning) return
         if (videoId.isBlank() || videoId.startsWith("trk_")) return
         rememberTrackInitiation(videoId, InitiationSource.QUEUE_MANUAL)
         val parsedArtists = parseArtistIds(artistIds)
@@ -226,6 +241,7 @@ class PlaybackBrainObserver(
         artistIds: List<String>,
         genres: List<String> = emptyList(),
     ) {
+        if (pauseTasteLearning) return
         if (videoId.isBlank() || videoId.startsWith("trk_")) return
         val parsedArtists = parseArtistIds(artistIds)
         homeBrain.onEvent(
@@ -267,7 +283,7 @@ class PlaybackBrainObserver(
         isLiked: Boolean,
         genres: List<String> = emptyList(),
     ) {
-        if (videoId.isBlank() || videoId.startsWith("trk_")) return
+        if (pauseTasteLearning || videoId.isBlank() || videoId.startsWith("trk_")) return
         val parsedArtists = parseArtistIds(artistIds)
         val resolvedGenres = resolveGenres(videoId, parsedArtists, genres)
         homeBrain.onEvent(

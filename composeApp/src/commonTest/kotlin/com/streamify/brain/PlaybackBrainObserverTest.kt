@@ -259,4 +259,23 @@ class PlaybackBrainObserverTest {
         assertEquals(TrackKey("vid_pause"), skipped[0].trackKey)
         assertEquals(ExitReason.REPLACED_FROM_PAUSE, skipped[0].exitReason)
     }
+
+    @Test
+    fun privateSessionSuppressesAllTasteLearningSignals() {
+        val clock = FakeClock()
+        val brain = RecordingHomeBrain()
+        val observer = PlaybackBrainObserver(brain, clock)
+
+        observer.setPrivateSession(true)
+        observer.onTrackChanged("vid_priv", listOf("a1"), null, durationSeconds = 100)
+        repeat(80) {
+            clock.nowMs += 1_000L
+            observer.onProgressTick("vid_priv", listOf("a1"), null, durationSeconds = 100)
+        }
+        observer.onPlaybackEnded()
+        observer.onTrackLiked("vid_priv", listOf("a1"), isLiked = true)
+        observer.onQueuePromoted("vid_priv", listOf("a1"), isPlayNext = true)
+
+        assertTrue(brain.events.isEmpty(), "Private session must not emit taste-learning events")
+    }
 }

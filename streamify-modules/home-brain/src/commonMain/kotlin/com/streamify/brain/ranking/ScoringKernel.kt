@@ -42,6 +42,7 @@ internal data class ScoringContext(
     val artistIdentity: ArtistIdentityIndex? = null,
     val dayOfWeek: Int = 1,
     val sessionContext: SessionContext? = null,
+    val isOffline: Boolean = false,
 )
 
 internal fun interface ScoringFeature {
@@ -333,7 +334,12 @@ internal class ScoringKernel(
                 obsessionProtectedTracks = ctx.sessionContext?.obsessionProtectedTracks ?: emptySet(),
             )
 
-            val finalScore = total * fatigue
+            val offlineAdjusted = if (ctx.isOffline && isRemoteOnlyCandidate(merged.originTags)) {
+                total * 0.05 - 5.0
+            } else {
+                total
+            }
+            val finalScore = offlineAdjusted * fatigue
             val reason = resolveDominantReason(ctx, merged, components)
             val breakdown = ScoreBreakdown(
                 total = finalScore,
@@ -477,9 +483,14 @@ internal class ScoringKernel(
             )
         }
 
+        val netPositive = components.values.filter { it > 0.0 }.sum().coerceAtLeast(1e-6)
+        val dominanceThreshold = netPositive * 0.35
+
         val sessionScore = components["sessionStateMatch"] ?: 0.0
-        if (sessionScore > 0.0) {
-            val reason = if (t.trackKey in (ctx.sessionContext?.obsessionProtectedTracks ?: emptySet())) {
+        if (sessionScore >= dominanceThreshold && sessionScore > 0.0) {
+            val isLooped = t.trackKey in (ctx.sessionContext?.obsessionProtectedTracks ?: emptySet()) &&
+                t.trackKey !in ctx.taste.vetoedTracks
+            val reason = if (isLooped) {
                 Reason.BecauseYouLooped
             } else {
                 Reason.CurrentVibeMatch
@@ -488,17 +499,24 @@ internal class ScoringKernel(
         }
 
         val restedScore = components["restedRevival"] ?: 0.0
-        if (restedScore > 0.0) {
+        if (restedScore >= dominanceThreshold && restedScore > 0.0) {
             candidates.add(restedScore to Reason.RestedFavorite)
         }
 
         val acousticScore = components["acousticFit"] ?: 0.0
-        if (acousticScore > 0.12 && (ctx.localHourOfDay >= 22 || ctx.localHourOfDay <= 4)) {
+        val isNightWindow = ctx.localHourOfDay >= 22 || ctx.localHourOfDay <= 4
+        if (isNightWindow && acousticScore >= dominanceThreshold && acousticScore > 0.12) {
             candidates.add(acousticScore to Reason.LateNightCluster)
         }
 
         return candidates.maxByOrNull { it.first }?.second ?: fallbackReasonForOrigin(ctx, item)
     }
+
+    private fun isRemoteOnlyCandidate(origins: Set<OriginTag>): Boolean =
+        OriginTag.FAVORITES !in origins &&
+            OriginTag.LISTENING_HISTORY !in origins &&
+            OriginTag.PERSONAL_PLAYLIST !in origins &&
+            OriginTag.ANALYTICS_TOP !in origins
 
     private fun fallbackReasonForOrigin(ctx: ScoringContext, item: MergedCandidate): Reason {
         val origin = item.primary.originTag

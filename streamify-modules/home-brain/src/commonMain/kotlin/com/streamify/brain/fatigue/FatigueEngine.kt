@@ -65,7 +65,7 @@ internal class FatigueEngine {
             }
         }
         if (latestPlayMs == Long.MIN_VALUE) return 0.0
-        val daysSince = (nowEpochMs - latestPlayMs).toDouble() / MS_PER_DAY
+        val daysSince = (nowEpochMs - latestPlayMs).coerceAtLeast(0L).toDouble() / MS_PER_DAY
         if (daysSince < policy.restedMinDaysSincePlay || daysSince > policy.restedMaxDaysSincePlay) {
             return 0.0
         }
@@ -121,7 +121,7 @@ internal class FatigueEngine {
         }
 
         val trackFactor = if (latestTrackPlayMs != null && trackCooldownMs > 0L) {
-            val dt = nowEpochMs - latestTrackPlayMs
+            val dt = (nowEpochMs - latestTrackPlayMs).coerceAtLeast(0L)
             if (dt < trackCooldownMs) {
                 val progress = dt.toDouble() / trackCooldownMs.toDouble()
                 policy.recentPlayCooldownFloor + (1.0 - policy.recentPlayCooldownFloor) * progress
@@ -133,7 +133,7 @@ internal class FatigueEngine {
         }
 
         val artistFactor = if (latestArtistPlayMs != null && artistCooldownMs > 0L) {
-            val dt = nowEpochMs - latestArtistPlayMs
+            val dt = (nowEpochMs - latestArtistPlayMs).coerceAtLeast(0L)
             if (dt < artistCooldownMs) {
                 val progress = dt.toDouble() / artistCooldownMs.toDouble()
                 policy.recentArtistCooldownFactor + (1.0 - policy.recentArtistCooldownFactor) * progress

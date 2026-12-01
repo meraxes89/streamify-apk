@@ -161,4 +161,84 @@ class Phase3ShelfRankingAndFramingTest {
         )
         assertTrue(harness.signalLog.readAfter(0L, 20).isEmpty())
     }
+
+    @Test
+    fun reasonTraceBlocksLateNightOutsideNightAndOfflineDemotesRemoteOnlyTracks() {
+        val now = 20_000_000L
+        val tasteCore = DefaultTasteCore(
+            signalLog = InMemorySignalLog(),
+            tasteStore = InMemoryTasteStore(),
+            clock = FakeBrainClock(),
+        )
+        val localTrack = com.streamify.brain.spi.MergedCandidate(
+            primary = CandidateItem(
+                trackKey = TrackKey("loc_1"),
+                videoId = "loc_1",
+                title = "Local Track",
+                audioFeatures = com.streamify.brain.api.AudioFeatures(bpm = 75, loudnessDb = -14f),
+                sourcePool = SlotPool.FAMILIAR,
+                originTag = OriginTag.FAVORITES,
+            ),
+            originTags = setOf(OriginTag.FAVORITES),
+            originLabels = emptyMap(),
+            bestAnalyticsPlayCount = 0,
+            bestYtmRank = null,
+            latestRecencyEpochMs = null,
+        )
+        val remoteTrack = localTrack.copy(
+            primary = localTrack.primary.copy(
+                trackKey = TrackKey("rem_1"),
+                videoId = "rem_1",
+                title = "Remote Cached",
+                sourcePool = SlotPool.DISCOVERY,
+                originTag = OriginTag.NEW_RELEASE,
+            ),
+            originTags = setOf(OriginTag.NEW_RELEASE),
+        )
+
+        val ctx = com.streamify.brain.ranking.ScoringContext(
+            taste = TasteSnapshot(
+                globalAcousticProfile = com.streamify.brain.api.AcousticProfile(
+                    preferredBpmCenter = 75.0,
+                    preferredLoudnessDb = -14.0,
+                    sampleCount = 3,
+                ),
+            ),
+            tasteCore = tasteCore,
+            config = config,
+            exposures = emptyList(),
+            nowEpochMs = now,
+            localHourOfDay = 11, // 11 AM -> LateNightCluster must be blocked
+            regionCode = "US",
+            isYouTubeLoggedIn = false,
+            dailySeed = 1L,
+            isOffline = true,
+        )
+        val scored = com.streamify.brain.ranking.ScoringKernel().score(ctx, listOf(remoteTrack, localTrack))
+        assertEquals(TrackKey("loc_1"), scored.first().candidate.trackKey)
+        assertTrue(scored.none { it.reason == Reason.LateNightCluster })
+    }
+
+    @Test
+    fun negativeClockSkewDoesNotExplodeFatigueOrRestedBonus() {
+        val now = 10_000_000L
+        val futureExposure = listOf(
+            com.streamify.brain.spi.ExposureRecord(
+                trackKey = TrackKey("t_future"),
+                artistIds = listOf(ArtistId("a1")),
+                shelfId = "quick_picks",
+                atEpochMs = now + 500_000L, // Clock stepped backward
+                kind = com.streamify.brain.spi.ExposureKind.PLAYED,
+            ),
+        )
+        val engine = com.streamify.brain.fatigue.FatigueEngine()
+        val mult = engine.multiplier(
+            trackKey = TrackKey("t_future"),
+            artistIds = listOf(ArtistId("a1")),
+            exposures = futureExposure,
+            nowEpochMs = now,
+            policy = config.fatigue,
+        )
+        assertTrue(mult in 0.0..1.0)
+    }
 }
