@@ -357,10 +357,13 @@ mod tests {
         assert_eq!(v["source"], json!("ytm-atv"));
         assert_eq!(v["status"], json!("TIMED_LYRICS"));
         assert_eq!(v["lines"][0]["startTimeMs"], json!("5100"));
-        // Node's delivery-card variant skips empty-word lines.
+        // Node's delivery-card variant skips empty-word lines (the
+        // empty-plain check only applies to plainLyrics; a synced card
+        // with all-empty words yields an empty, non-error response).
         let card = json!({ "status": "TIMED_LYRICS", "syncedLyrics": "[00:05.10]  " });
         let v = map_delivery_card(card);
-        assert_eq!(v["error"], json!(true));
+        assert_eq!(v["error"], json!(false));
+        assert_eq!(v["lines"].as_array().map(Vec::len), Some(0));
     }
 }
 
