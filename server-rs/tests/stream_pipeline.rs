@@ -15,52 +15,59 @@ use tokio_util::sync::CancellationToken;
 
 /// Mock upstream serving a fixed payload with Range support.
 async fn start_mock_upstream(data: Bytes) -> std::net::SocketAddr {
-    use axum::response::IntoResponse;
-    let app = axum::Router::new().route(
-        "/videoplayback",
-        axum::routing::get(move |headers: axum::http::HeaderMap| {
-            let data = data.clone();
-            let len = data.len() as u64;
-            let range = headers
-                .get(header::RANGE)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|r| r.strip_prefix("bytes="))
-                .and_then(|r| r.split_once('-'));
-            let (start, end) = match range {
-                Some((s, e)) => (
-                    s.parse::<u64>().unwrap_or(0),
-                    e.parse::<u64>()
-                        .unwrap_or(len.saturating_sub(1))
-                        .min(len.saturating_sub(1)),
-                ),
-                None => (0, len.saturating_sub(1)),
-            };
-            let slice = data.slice(start as usize..(end + 1) as usize);
-            let content_range = format!("bytes {start}-{end}/{len}");
-            let content_length = format!("{}", slice.len());
-            let mut response = (
-                StatusCode::PARTIAL_CONTENT,
-                [
-                    (
-                        header::CONTENT_TYPE,
-                        header::HeaderValue::from_static("audio/webm; codecs=\"opus\""),
-                    ),
-                    (
-                        header::CONTENT_RANGE,
-                        header::HeaderValue::from_str(&content_range).unwrap(),
-                    ),
-                    (
-                        header::CONTENT_LENGTH,
-                        header::HeaderValue::from_str(&content_length).unwrap(),
-                    ),
-                ],
-                slice,
-            )
-                .into_response();
-            let _ = &mut response;
-            response
-        }),
-    );
+    use axum::response::{IntoResponse, Response};
+    use std::sync::Arc;
+
+    #[derive(Clone)]
+    struct MockState {
+        data: Arc<Bytes>,
+    }
+
+    async fn videoplayback(
+        axum::extract::State(state): axum::extract::State<MockState>,
+        headers: axum::http::HeaderMap,
+    ) -> Response {
+        let data = state.data;
+        let len = data.len() as u64;
+        let range = headers
+            .get(header::RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|r| r.strip_prefix("bytes="))
+            .and_then(|r| r.split_once('-'));
+        let (start, end) = match range {
+            Some((s, e)) => (
+                s.parse::<u64>().unwrap_or(0),
+                e.parse::<u64>()
+                    .unwrap_or(len.saturating_sub(1))
+                    .min(len.saturating_sub(1)),
+            ),
+            None => (0, len.saturating_sub(1)),
+        };
+        let slice = data.slice(start as usize..(end + 1) as usize);
+        let content_range = format!("bytes {start}-{end}/{len}");
+        let content_length = format!("{}", slice.len());
+        let mut response = (StatusCode::PARTIAL_CONTENT, slice).into_response();
+        let headers_mut = response.headers_mut();
+        let _ = headers_mut.insert(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static("audio/webm; codecs=\"opus\""),
+        );
+        let _ = headers_mut.insert(
+            header::CONTENT_RANGE,
+            header::HeaderValue::from_str(&content_range).unwrap(),
+        );
+        let _ = headers_mut.insert(
+            header::CONTENT_LENGTH,
+            header::HeaderValue::from_str(&content_length).unwrap(),
+        );
+        response
+    }
+
+    let app = axum::Router::new()
+        .route("/videoplayback", axum::routing::get(videoplayback))
+        .with_state(MockState {
+            data: Arc::new(data),
+        });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
