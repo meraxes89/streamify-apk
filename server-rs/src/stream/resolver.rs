@@ -1341,8 +1341,8 @@ mod tests {
         let (fast, resilient) = (default_fast_personas(), default_resilient_personas());
         assert_eq!(fast.len(), 4);
         assert_eq!(resilient.len(), 1);
-        assert_eq!(fast[0].name, "ANDROID");
-        assert_eq!(fast[0].number, "3");
+        assert_eq!(fast[0].name, "VISIONOS");
+        assert_eq!(fast[0].number, "101");
         assert_eq!(resilient[0].name, "WEB_REMIX");
     }
 }
