@@ -72,6 +72,6 @@ mod tests {
             .sum();
         assert_eq!(total, 6);
         // Dropped: unwatched.
-        assert!(watchdog.inner.streams.lock().unwrap().get("sw1").is_none());
+        assert_eq!(watchdog.watched_count_for_test(), 0);
     }
 }

@@ -532,7 +532,8 @@ mod tests {
 
     fn make_cache() -> (tempfile::TempDir, Arc<SparseBlockCache>) {
         let tmp = tempfile::tempdir().unwrap();
-        (tmp, SparseBlockCache::new(tmp.path().to_path_buf(), 512))
+        let cache = SparseBlockCache::new(tmp.path().to_path_buf(), 512);
+        (tmp, cache)
     }
 
     #[tokio::test]

@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::admission::{AdmissionError, AsyncAdmission, Priority};
 use super::cache::SparseBlockCache;
-use super::{BLOCK_PRESENT, BLOCK_SIZE};
+use super::{BLOCK_EMPTY, BLOCK_PRESENT, BLOCK_SIZE};
 use super::StreamDescriptor;
 
 type ReadyFuture = Shared<Pin<Box<dyn Future<Output = Result<(), CoalesceError>> + Send>>>;
@@ -295,7 +295,8 @@ mod tests {
 
     fn make_cache() -> (tempfile::TempDir, Arc<SparseBlockCache>) {
         let tmp = tempfile::tempdir().unwrap();
-        (tmp, SparseBlockCache::new(tmp.path().to_path_buf(), 512))
+        let cache = SparseBlockCache::new(tmp.path().to_path_buf(), 512);
+        (tmp, cache)
     }
 
     fn desc_for(video_id: &str) -> StreamDescriptor {
@@ -353,7 +354,7 @@ mod tests {
     async fn different_blocks_are_separate_flights() {
         let (_tmp, cache) = make_cache();
         let admission = Arc::new(AsyncAdmission::new(8, 4));
-        let coalescer = StreamCoalescer::new(cache, admission);
+        let coalescer = StreamCoalescer::new(cache.clone(), admission);
         let desc = desc_for("coal2");
         let tok = CancellationToken::new();
 

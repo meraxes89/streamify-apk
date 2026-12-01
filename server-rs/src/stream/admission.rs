@@ -132,11 +132,10 @@ impl AsyncAdmission {
     }
 
     /// Test seam: Node default is 8 s.
-    pub fn with_queue_timeout(self, timeout: Duration) -> Self {
+    pub fn with_queue_timeout(&self, timeout: Duration) {
         self.inner
             .queue_timeout_ms
             .store(timeout.as_millis() as u64, Ordering::SeqCst);
-        self
     }
 
     fn queue_timeout(&self) -> Duration {
@@ -374,10 +373,15 @@ async fn settle_waiter(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+
+    fn admission(global: usize, per_ip: usize) -> Arc<AsyncAdmission> {
+        Arc::new(AsyncAdmission::new(global, per_ip))
+    }
 
     #[tokio::test]
     async fn fast_path_admits_under_caps() {
-        let adm = AsyncAdmission::new(2, 4);
+        let adm = admission(2, 4);
         let tok = CancellationToken::new();
         let p1 = adm.acquire("1.1.1.1", Priority::Playback, &tok).await.unwrap();
         let p2 = adm.acquire("1.1.1.1", Priority::Playback, &tok).await.unwrap();
@@ -393,10 +397,10 @@ mod tests {
 
     #[tokio::test]
     async fn global_cap_queues_then_admits_on_release() {
-        let adm = AsyncAdmission::new(1, 4);
+        let adm = admission(1, 4);
         let tok = CancellationToken::new();
         let holder = adm.acquire("a", Priority::Playback, &tok).await.unwrap();
-        let adm2 = adm;
+        let adm2 = adm.clone();
         let tok2 = tok.clone();
         let h = tokio::spawn(async move {
             adm2.acquire("b", Priority::Playback, &tok2).await.unwrap()
@@ -415,10 +419,10 @@ mod tests {
 
     #[tokio::test]
     async fn per_ip_cap_blocks_until_release() {
-        let adm = AsyncAdmission::new(10, 1);
+        let adm = admission(10, 1);
         let tok = CancellationToken::new();
         let a = adm.acquire("ipA", Priority::Playback, &tok).await.unwrap();
-        let adm2 = adm;
+        let adm2 = adm.clone();
         let tok2 = tok.clone();
         let h = tokio::spawn(async move {
             adm2.acquire("ipA", Priority::Playback, &tok2).await.unwrap()
@@ -439,12 +443,13 @@ mod tests {
 
     #[tokio::test]
     async fn saturation_returns_saturated_error() {
-        let adm = AsyncAdmission::new(0, 4).with_queue_timeout(Duration::from_secs(10));
+        let adm = admission(0, 4);
+        adm.with_queue_timeout(Duration::from_secs(10));
         let tok = CancellationToken::new();
         // Fill the queue with live waiters.
         let mut handles = Vec::new();
         for _ in 0..64 {
-            let adm2 = adm;
+            let adm2 = adm.clone();
             let tok2 = tok.clone();
             handles.push(tokio::spawn(async move {
                 adm2.acquire("x", Priority::Playback, &tok2).await
@@ -464,7 +469,8 @@ mod tests {
 
     #[tokio::test]
     async fn queue_timeout_returns_timeout_error() {
-        let adm = AsyncAdmission::new(0, 4).with_queue_timeout(Duration::from_millis(80));
+        let adm = admission(0, 4);
+        adm.with_queue_timeout(Duration::from_millis(80));
         let tok = CancellationToken::new();
         let r = adm.acquire("x", Priority::Playback, &tok).await;
         assert!(matches!(r, Err(AdmissionError::Timeout)));
@@ -474,11 +480,13 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_frees_queue_slot() {
-        let adm = AsyncAdmission::new(0, 4).with_queue_timeout(Duration::from_secs(10));
+        let adm = admission(0, 4);
+        adm.with_queue_timeout(Duration::from_secs(10));
         let tok = CancellationToken::new();
-        let adm2 = adm;
+        let adm2 = adm.clone();
+        let tok2 = tok.clone();
         let h = tokio::spawn(async move {
-            adm2.acquire("x", Priority::Playback, &tok).await
+            adm2.acquire("x", Priority::Playback, &tok2).await
         });
         tokio::time::sleep(Duration::from_millis(30)).await;
         tok.cancel();
@@ -490,18 +498,18 @@ mod tests {
 
     #[tokio::test]
     async fn priority_ordering_playback_beats_prefetch() {
-        let adm = AsyncAdmission::new(1, 4);
+        let adm = admission(1, 4);
         let tok = CancellationToken::new();
         let holder = adm.acquire("h", Priority::Playback, &tok).await.unwrap();
 
         // Queue a prefetch first, then a playback request.
-        let adm_pref = adm;
+        let adm_pref = adm.clone();
         let tok_pref = tok.clone();
         let pref = tokio::spawn(async move {
             adm_pref.acquire("p", Priority::Prefetch, &tok_pref).await.unwrap()
         });
         tokio::time::sleep(Duration::from_millis(20)).await;
-        let adm_play = adm;
+        let adm_play = adm.clone();
         let tok_play = tok.clone();
         let play = tokio::spawn(async move {
             adm_play.acquire("q", Priority::Playback, &tok_play).await.unwrap()

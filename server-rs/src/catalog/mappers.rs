@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(items[0]["title"], json!("Quick picks"));
         assert_eq!(items[0]["itemsPerColumn"], json!(4));
         // Track contents shape:
-        let c = items[0]["contents"][0];
+        let c = &items[0]["contents"][0];
         assert_eq!(c["videoId"], json!("H3Kzh6RrnMc"));
         assert_eq!(c["description"], json!("Coldplay"));
     }

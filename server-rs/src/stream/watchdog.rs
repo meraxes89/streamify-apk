@@ -177,6 +177,12 @@ impl StreamWatchdog {
     pub fn sample_once(&self) {
         self.inner.sample_pass(&self.inner.total_throttles);
     }
+
+    /// Test seam: number of currently watched streams.
+    #[cfg(test)]
+    pub fn watched_count_for_test(&self) -> usize {
+        self.inner.streams.lock().unwrap().len()
+    }
 }
 
 #[cfg(test)]

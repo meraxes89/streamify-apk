@@ -233,6 +233,7 @@ pub fn check_auth(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn headers_with(cookie: Option<&str>, bearer: Option<&str>, pin: Option<&str>) -> axum::http::HeaderMap {
         let mut h = axum::http::HeaderMap::new();

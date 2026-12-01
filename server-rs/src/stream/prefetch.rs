@@ -284,7 +284,7 @@ mod tests {
             Arc::new(StreamStore::new(None, true)),
             Arc::new(ClientHealthManager::new()),
         ));
-        let lag = Arc::new(EventLoopLag::start(10));
+        let lag = EventLoopLag::start(10);
         (resolver, cache, admission, lag, tmp)
     }
 
