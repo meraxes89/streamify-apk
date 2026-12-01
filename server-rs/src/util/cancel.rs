@@ -85,8 +85,11 @@ mod tests {
     async fn pre_cancelled_resolves_immediately() {
         let tok = CancelToken::new();
         tok.cancel();
-        tok.cancelled().await;
         assert!(tok.is_cancelled());
+        // Bounded guard: must resolve within 5 s even if the fast path
+        // regresses (fails instead of hanging the whole test binary).
+        let resolved = tok.cancelled_or_timeout(Duration::from_secs(5)).await;
+        assert!(resolved, "pre-cancelled token must resolve immediately");
     }
 
     #[tokio::test]

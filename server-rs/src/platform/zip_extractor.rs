@@ -207,8 +207,8 @@ mod tests {
         out.extend_from_slice(&0u16.to_le_bytes()); // mtime
         out.extend_from_slice(&0u16.to_le_bytes()); // mdate
         out.extend_from_slice(&crc.to_le_bytes());
-        out.extend_from_slice(&(data.len() as u16).to_le_bytes()); // compressed
-        out.extend_from_slice(&(data.len() as u16).to_le_bytes()); // uncompressed
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes()); // compressed size (u32)
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes()); // uncompressed size (u32)
         out.extend_from_slice(&(name.len() as u16).to_le_bytes());
         out.extend_from_slice(&0u16.to_le_bytes()); // extra len
         out.extend_from_slice(name.as_bytes());

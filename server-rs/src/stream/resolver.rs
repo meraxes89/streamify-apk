@@ -690,7 +690,10 @@ impl StreamResolver {
 
         // Get or mint a content-bound PO token (best-effort).
         let po_token = match self.store.get_po_token(video_id) {
-            Some(t) => Some(t),
+            Some(t) => {
+                eprintln!("[resolver] using stored po-token for {}", video_id);
+                Some(t)
+            }
             None => {
                 let ident = visitor_data.unwrap_or(video_id);
                 match tokio::time::timeout(
@@ -709,9 +712,18 @@ impl StreamResolver {
                             self.store.set_po_token(video_id, &minted.token, ttl);
                             Some(minted.token)
                         }
-                        Err(_err) => None,
+                        Err(err) => {
+                            eprintln!(
+                                "[resolver] po-token mint failed for {}: {}",
+                                video_id, err
+                            );
+                            None
+                        }
                     },
-                    Err(_) => None,
+                    Err(_) => {
+                        eprintln!("[resolver] po-token mint timed out for {}", video_id);
+                        None
+                    }
                 }
             }
         };
@@ -723,6 +735,7 @@ impl StreamResolver {
         // request for the WEB_REMIX/YTMUSIC client (Node resilient-plane
         // parity), then ANDROID, then fall through to the tokenless paths.
         if let Some(ref pot) = po_token {
+            eprintln!("[resolver] trying po-token player lane for {}", video_id);
             for client_name in ["YTMUSIC", "ANDROID"] {
                 let opts = innertube_rs::GetVideoInfoOptions {
                     client: Some(client_name.to_string()),

@@ -12,6 +12,18 @@ use streamify_server_rs::config::{DataDirs, Profile};
 use streamify_server_rs::create_app;
 use streamify_server_rs::config::ProfileName;
 
+fn test_request(method: &str, uri: &str) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+            [127, 0, 0, 1],
+            3000,
+        ))))
+        .body(Body::empty())
+        .unwrap()
+}
+
 fn test_app() -> axum::Router {
     let tmp = tempfile::tempdir().expect("tempdir");
     // Leak the tempdir so paths stay valid for the router lifetime.
@@ -44,7 +56,7 @@ fn test_app() -> axum::Router {
 async fn get_json(app: &axum::Router, uri: &str) -> (StatusCode, serde_json::Value) {
     let response = app
         .clone()
-        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .oneshot(test_request("GET", uri))
         .await
         .unwrap();
     let status = response.status();
@@ -58,7 +70,7 @@ async fn health_contract() {
     let app = test_app();
     let response = app
         .clone()
-        .oneshot(Request::builder().uri("/api/health").body(Body::empty()).unwrap())
+        .oneshot(test_request("GET", "/api/health"))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -138,12 +150,7 @@ async fn stream_requires_video_id() {
     let app = test_app();
     let response = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/api/stream")
-                .body(Body::empty())
-                .unwrap(),
-        )
+        .oneshot(test_request("GET", "/api/stream"))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
@@ -176,12 +183,7 @@ async fn spa_fallback_serves_placeholder_index() {
     // public/ and its index.html is served for unknown non-API routes.
     let response = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/some/spa/route")
-                .body(Body::empty())
-                .unwrap(),
-        )
+        .oneshot(test_request("GET", "/some/spa/route"))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -199,17 +201,12 @@ async fn spa_fallback_serves_placeholder_index() {
 #[tokio::test]
 async fn cors_headers_present() {
     let app = test_app();
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/api/health")
-                .header("origin", "https://example.com")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let mut req = test_request("GET", "/api/health");
+    req.headers_mut().insert(
+        "origin",
+        axum::http::HeaderValue::from_static("https://example.com"),
+    );
+    let response = app.clone().oneshot(req).await.unwrap();
     assert_eq!(
         response
             .headers()
@@ -231,18 +228,13 @@ async fn auth_join_404_without_pin() {
     // No ROOM_PIN / STREAMIFY_PIN in the environment (test env): the Node
     // server would not register the route.
     let app = test_app();
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/auth/join")
-                .header("content-type", "application/json")
-                .body(Body::from("{}"))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let mut req = test_request("POST", "/api/auth/join");
+    req.headers_mut().insert(
+        "content-type",
+        axum::http::HeaderValue::from_static("application/json"),
+    );
+    *req.body_mut() = Body::from("{}");
+    let response = app.clone().oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
@@ -256,12 +248,7 @@ async fn suggest_and_search_error_shapes_offline() {
 
     let response = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/api/yt/search?q=coldplay")
-                .body(Body::empty())
-                .unwrap(),
-        )
+        .oneshot(test_request("GET", "/api/yt/search?q=coldplay"))
         .await
         .unwrap();
     // Either 500 (upstream error) or, if the fixture cache has data, 200.

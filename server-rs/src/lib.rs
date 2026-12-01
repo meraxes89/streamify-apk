@@ -311,9 +311,14 @@ mod tests {
             create_app(profile, data_dirs, None, server_dir.path().to_path_buf());
         use tower::ServiceExt;
         let response = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .uri("/api/health")
+                    .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                        [127, 0, 0, 1],
+                        3000,
+                    ))))
                     .body(axum::body::Body::empty())
                     .unwrap(),
             )
@@ -356,6 +361,10 @@ mod tests {
                 .oneshot(
                     Request::builder()
                         .uri(uri)
+                        .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                            [127, 0, 0, 1],
+                            3000,
+                        ))))
                         .body(axum::body::Body::empty())
                         .unwrap(),
                 )
