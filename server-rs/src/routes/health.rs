@@ -17,6 +17,9 @@ pub async fn health(State(state): State<SharedAppState>) -> Response {
     let m = state.profile.clone();
     let lag_min = if lag.min < 1e9 { crate::util::round2(lag.min) } else { 0.0 };
 
+    state.tier
+        .set_active_streams(state.admission.global_active() as usize);
+
     let body = json!({
         "status": "ok",
         "version": SERVER_VERSION,
@@ -58,11 +61,7 @@ pub async fn health(State(state): State<SharedAppState>) -> Response {
         "upstreamPool": crate::platform::upstream_pool_status(),
         "pageCache": crate::platform::page_cache::page_cache_status(),
         "sabr": state.sabr.get_status(),
-        "tier": {
-            state.tier
-                .set_active_streams(state.admission.global_active() as usize);
-            state.tier.get_status()
-        },
+        "tier": state.tier.get_status(),
         "pal": crate::pal_capabilities(),
         "tunnel": state
             .tunnel
@@ -95,6 +94,9 @@ pub async fn tunnel(State(state): State<SharedAppState>) -> Response {
         .map(|v| !v.is_empty())
         .unwrap_or(false);
     let mode = if has_token { "named" } else { "quick" };
+    state.tier
+        .set_active_streams(state.admission.global_active() as usize);
+
     let body = json!({
         "enabled": is_enabled,
         "status": "disabled",
@@ -136,6 +138,9 @@ pub const CAPABILITIES: [&str; 26] = [
 
 /// GET /api/capabilities
 pub async fn capabilities() -> Response {
+    state.tier
+        .set_active_streams(state.admission.global_active() as usize);
+
     let body = json!({
         "name": "streamify-relay",
         "status": "ok",
