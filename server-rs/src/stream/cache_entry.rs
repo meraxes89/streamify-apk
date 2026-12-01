@@ -485,16 +485,17 @@ impl TrackEntry {
             let cancel = fetch_task.cancel.clone();
             let target_url = desc.target_url.clone();
 
+            let ua = desc
+                .user_agent
+                .as_deref()
+                .unwrap_or_else(|| yt_identity::ua_for_client(&desc.client));
             let client = crate::platform::upstream_client();
             let req = client
                 .get(&target_url)
                 .timeout(Duration::from_secs(60))
                 .header("Accept", "*/*")
                 .header("Range", format!("bytes={}-{}", start_offset, end_offset))
-                .header(
-                    "User-Agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-                );
+                .header("User-Agent", ua);
             let res = match req.send().await {
                 Ok(r) => r,
                 Err(err) => {

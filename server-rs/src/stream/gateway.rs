@@ -214,8 +214,13 @@ impl StreamGateway {
         let mut total_length = desc.content_length.unwrap_or(0);
         if total_length == 0 {
             // HEAD the upstream for the length (3 s timeout, best-effort).
+            let ua = desc
+                .user_agent
+                .as_deref()
+                .unwrap_or_else(|| yt_identity::ua_for_client(&desc.client));
             if let Ok(head) = crate::platform::upstream_client()
                 .head(&target_url)
+                .header(header::USER_AGENT, ua)
                 .timeout(Duration::from_secs(3))
                 .send()
                 .await

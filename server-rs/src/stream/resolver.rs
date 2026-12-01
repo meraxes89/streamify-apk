@@ -61,6 +61,7 @@ pub struct Descriptor {
     pub is_sabr: bool,
     pub po_token: Option<String>,
     pub bitrate_bps: Option<u64>,
+    pub user_agent: Option<String>,
     /// Telemetry: resolved-from cache.
     pub cached: bool,
 }
@@ -541,11 +542,12 @@ impl StreamResolver {
                     duration_ms: data.meta.duration_ms.or(data.selected.approx_duration_ms),
                     title: data.meta.title,
                     artist: data.meta.artist,
-                    client: data.persona,
+                    client: data.persona.clone(),
                     plane: "fast".to_string(),
                     timing_ms,
                     expires_at: expires_at_ms,
                     bitrate_bps: data.selected.bitrate,
+                    user_agent: Some(yt_identity::ua_for_client(&data.persona).to_string()),
                     ..Default::default()
                 };
 
