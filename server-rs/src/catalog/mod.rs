@@ -82,18 +82,23 @@ impl CatalogService {
                 let sf = self.single_flight.clone();
                 let gl = gl.to_string();
                 let base_url = base_url.to_string();
-                let key = format!("swr:{cache_key}");
                 let entry_key = cache_key.clone();
-                let task = sf.call(&key, async move {
-                    if let Ok(entry) = fetch_home(provider, &gl, &base_url).await {
-                        cache.set(&entry_key, entry, Duration::from_millis(1_800_000));
-                    }
-                    Ok::<Arc<CachedJson>, String>(Arc::new(CachedJson {
-                        body: String::new(),
-                        created_at: Instant::now(),
-                    }))
+                let key = format!("swr:{cache_key}");
+                // Own everything inside the spawned future (no borrows
+                // escaping into the 'static task).
+                tokio::spawn(async move {
+                    let _ = sf
+                        .call(&key, async move {
+                            if let Ok(entry) = fetch_home(provider, &gl, &base_url).await {
+                                cache.set(&entry_key, entry, Duration::from_millis(1_800_000));
+                            }
+                            Ok::<Arc<CachedJson>, String>(Arc::new(CachedJson {
+                                body: String::new(),
+                                created_at: Instant::now(),
+                            }))
+                        })
+                        .await;
                 });
-                tokio::spawn(task);
             }
             return Ok(cached);
         }
