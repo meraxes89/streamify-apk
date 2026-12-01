@@ -117,6 +117,7 @@ import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.crossfading
 import simpmusic.composeapp.generated.resources.live_badge
+import com.maxrave.simpmusic.extension.ensureLyricsBackdropContrast
 import kotlin.math.roundToLong
 import org.koin.compose.koinInject
 
@@ -132,12 +133,13 @@ internal fun appleMusicGradientColorAt(
     seedColor: Color,
     fraction: Float,
 ): Color {
+    val safeSeed = seedColor.ensureLyricsBackdropContrast()
     // Every stop is the SEED darkened, never a fixed near-black: the old bottom stop was a
     // hardcoded warm black, so on the artwork view — where only the lower half of the gradient
     // is visible under the artwork — the page read as plain black instead of tinted.
-    val top = lerp(seedColor, Color.Black, 0.05f)
-    val mid = lerp(seedColor, Color.Black, 0.32f)
-    val bottom = lerp(seedColor, Color.Black, 0.78f)
+    val top = lerp(safeSeed, Color.Black, 0.05f)
+    val mid = lerp(safeSeed, Color.Black, 0.32f)
+    val bottom = lerp(safeSeed, Color.Black, 0.78f)
     return if (fraction <= 0.48f) {
         lerp(top, mid, (fraction / 0.48f).coerceIn(0f, 1f))
     } else {

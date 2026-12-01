@@ -95,6 +95,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 
 fun Modifier.shimmer(): Modifier =
@@ -679,6 +680,54 @@ fun Palette?.toImmersiveBackground(isDark: Boolean = true): Color {
         val lightenFactor = (0.86f - 0.08f * luminance).coerceIn(0.80f, 0.94f)
         androidx.compose.ui.graphics.lerp(base, Color(0xFFFAFAFA), lightenFactor)
     }
+}
+
+private fun srgbChannelToLinear(channel: Float): Float =
+    if (channel <= 0.04045f) {
+        channel / 12.92f
+    } else {
+        ((channel + 0.055f) / 1.055f).toDouble().pow(2.4).toFloat()
+    }
+
+internal fun Color.wcagRelativeLuminance(): Float =
+    0.2126f * srgbChannelToLinear(red) +
+        0.7152f * srgbChannelToLinear(green) +
+        0.0722f * srgbChannelToLinear(blue)
+
+internal fun wcagContrastRatio(
+    foreground: Color,
+    background: Color,
+): Float {
+    val l1 = foreground.wcagRelativeLuminance()
+    val l2 = background.wcagRelativeLuminance()
+    val lighter = maxOf(l1, l2)
+    val darker = minOf(l1, l2)
+    return (lighter + 0.05f) / (darker + 0.05f)
+}
+
+/**
+ * Darkens [this] color toward [Color.Black] only as much as needed so white lyric text meets
+ * [minContrastRatio] (default 5.5:1, exceeding WCAG AA 4.5:1) while preserving the artwork hue.
+ * Already-dark colors are returned unchanged.
+ */
+internal fun Color.ensureLyricsBackdropContrast(minContrastRatio: Float = 5.5f): Color {
+    val opaque = if (alpha < 1f) copy(alpha = 1f) else this
+    if (wcagContrastRatio(Color.White, opaque) >= minContrastRatio) {
+        return this
+    }
+    var low = 0f
+    var high = 1f
+    repeat(16) {
+        val mid = (low + high) * 0.5f
+        val candidate = androidx.compose.ui.graphics.lerp(opaque, Color.Black, mid)
+        if (wcagContrastRatio(Color.White, candidate) >= minContrastRatio) {
+            high = mid
+        } else {
+            low = mid
+        }
+    }
+    val clamped = androidx.compose.ui.graphics.lerp(opaque, Color.Black, high)
+    return if (alpha < 1f) clamped.copy(alpha = alpha) else clamped
 }
 
 /**
