@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use axum::extract::State;
-use axum::http::{header, HeaderValue, Request, StatusCode};
+use axum::extract::{Request, State};
+use axum::http::{header, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
@@ -98,7 +98,7 @@ fn parse_cookie_pin(cookie_header: &str) -> String {
 /// outside the Fastify hook pipeline).
 pub async fn auth_middleware(
     State(state): State<axum::extract::State<crate::state::SharedAppState>>,
-    req: Request<axum::body::Body>,
+    req: Request,
     next: Next,
 ) -> Response {
     let Some(pin) = state.auth.pin() else {

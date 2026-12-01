@@ -187,6 +187,7 @@ impl CloudflareTunnel {
                 readers.push(Box::new(e));
             }
             for stream in readers {
+                let re = re.clone();
                 let found = found.clone();
                 let this = this.clone();
                 handles.push(tokio::task::spawn_blocking(move || {

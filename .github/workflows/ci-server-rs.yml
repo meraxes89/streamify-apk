@@ -134,7 +134,8 @@ jobs:
           echo "CXX_aarch64_linux_android=$TC/aarch64-linux-android24-clang++" >> "$GITHUB_ENV"
           echo "AR_aarch64_linux_android=$TC/llvm-ar" >> "$GITHUB_ENV"
           echo "RANLIB_aarch64_linux_android=$TC/llvm-ranlib" >> "$GITHUB_ENV"
-          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--sysroot=$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TC/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android24 --sysroot=$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot" >> "$GITHUB_ENV"
 
       # rquickjs-sys ships no prebuilt bindings for aarch64-linux-android, so
       # bindgen generates them at build time (libclang is on the hosted runner).
@@ -186,6 +187,7 @@ jobs:
           workspaces: server-rs
 
       - name: Build release server
+        id: build_server
         run: cargo build --release
 
       - uses: actions/setup-node@v6
@@ -219,7 +221,7 @@ jobs:
           TEST_BASE_URL=http://127.0.0.1:3199 node --test test/contract/api-contract.test.js 2>&1 | tee /tmp/contract.log
 
       - name: Retry once on transient upstream flakes
-        if: failure()
+        if: failure() && steps.build_server.outcome == 'success'
         working-directory: server
         run: |
           echo "::warning::contract attempt 1 failed — restarting server and retrying once"

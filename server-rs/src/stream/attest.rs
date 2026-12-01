@@ -15,53 +15,93 @@ pub struct MintedToken {
 #[cfg(feature = "botguard")]
 pub mod imp {
     use super::MintedToken;
-    use std::path::PathBuf;
     use std::sync::Arc;
-    use std::time::{SystemTime, UNIX_EPOCH};
-    use tokio::sync::Mutex;
+    use tokio::sync::{mpsc, oneshot};
 
+    enum AttestCmd {
+        Mint {
+            ident: String,
+            reply: oneshot::Sender<Result<(String, i64), String>>,
+        },
+    }
+
+    /// PO-token minter isolated on a dedicated OS thread: the Botguard
+    /// runtime (deno_core JsRuntime) is neither Send nor Sync, so it must
+    /// never be stored in shared state. The thread owns its own current-
+    /// thread tokio runtime and the Botguard instance; the client side is
+    /// just a channel (Send + Sync).
     pub struct AttestClient {
-        bg: Mutex<Option<rustypipe_botguard::Botguard>>,
-        snapshot_path: PathBuf,
+        tx: mpsc::Sender<AttestCmd>,
     }
 
     impl AttestClient {
-        pub fn new(data_dir: &std::path::Path) -> Arc<Self> {
-            let snapshot_path = data_dir.join("bg_snapshot.bin");
-            Arc::new(Self {
-                bg: Mutex::new(None),
-                snapshot_path,
-            })
+        pub fn new(_data_dir: &std::path::Path) -> Arc<Self> {
+            let (tx, mut rx) = mpsc::channel::<AttestCmd>(16);
+            std::thread::Builder::new()
+                .name("streamify-botguard".to_string())
+                .spawn(move || {
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .expect("botguard actor runtime");
+                    rt.block_on(async move {
+                        let mut bg: Option<rustypipe_botguard::Botguard> = None;
+                        while let Some(cmd) = rx.recv().await {
+                            match cmd {
+                                AttestCmd::Mint { ident, reply } => {
+                                    let res = attest_mint(&mut bg, &ident).await;
+                                    let _ = reply.send(res);
+                                }
+                            }
+                        }
+                    });
+                })
+                .expect("spawn botguard actor thread");
+            Arc::new(Self { tx })
         }
 
         /// Mint a content-bound PO token for `ident` (videoId or visitor
         /// data). Mirrors `AttestClient.mintPoToken`.
         pub async fn mint_po_token(&self, ident: &str) -> Result<MintedToken, String> {
-            let mut guard = self.bg.lock().await;
-            if guard.is_none() {
-                let bg = rustypipe_botguard::Botguard::builder()
-                    .snapshot_path(&self.snapshot_path)
-                    .init()
-                    .await
-                    .map_err(|e| format!("botguard init failed: {}", e))?;
-                *guard = Some(bg);
-            }
-            let bg = guard.as_mut().ok_or("botguard unavailable")?;
-            let token = bg
-                .mint_token(ident)
+            let (reply_tx, reply_rx) = oneshot::channel();
+            self.tx
+                .send(AttestCmd::Mint {
+                    ident: ident.to_string(),
+                    reply: reply_tx,
+                })
                 .await
-                .map_err(|e| format!("mint_token failed: {}", e))?;
-            let ttl_secs = {
-                let now = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs() as i64)
-                    .unwrap_or(0);
-                (bg.valid_until().unix_timestamp() - now).max(0)
-            };
-            Ok(MintedToken { token, ttl_secs })
+                .map_err(|_| "botguard actor is gone".to_string())?;
+            match reply_rx.await {
+                Ok(Ok((token, ttl_secs))) => Ok(MintedToken { token, ttl_secs }),
+                Ok(Err(err)) => Err(err),
+                Err(_) => Err("botguard actor dropped the reply".to_string()),
+            }
         }
+    }
 
-        pub fn close(&self) {}
+    async fn attest_mint(
+        bg: &mut Option<rustypipe_botguard::Botguard>,
+        ident: &str,
+    ) -> Result<(String, i64), String> {
+        if bg.is_none() {
+            match rustypipe_botguard::Botguard::builder().init().await {
+                Ok(b) => *bg = Some(b),
+                Err(err) => return Err(format!("botguard init failed: {}", err)),
+            }
+        }
+        let botguard = bg
+            .as_mut()
+            .ok_or_else(|| "botguard unavailable".to_string())?;
+        let token = botguard
+            .mint_token(ident)
+            .await
+            .map_err(|err| format!("mint_token failed: {}", err))?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let ttl_secs = (botguard.valid_until().unix_timestamp() - now).max(0);
+        Ok((token, ttl_secs))
     }
 }
 

@@ -99,7 +99,7 @@ pub fn verify_merkle(bundle_dir: &Path, expected_root_hash: Option<&str>) -> boo
     rel_paths.sort();
 
     for rel_path in rel_paths {
-        let expected_hash = files.get(*rel_path).and_then(|h| h.as_str()).unwrap_or("");
+        let expected_hash = files.get(rel_path.as_str()).and_then(|h| h.as_str()).unwrap_or("");
         let full_path = bundle_dir.join(rel_path);
         let Some(file_hash) = file_sha256(&full_path) else {
             return false;
