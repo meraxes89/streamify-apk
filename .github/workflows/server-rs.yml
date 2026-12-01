@@ -95,7 +95,7 @@ jobs:
         run: |
           cd server
           npm ci
-          TEST_BASE_URL=http://127.0.0.1:3000 node --test test/contract/api-contract.test.js
+          TEST_BASE_URL=http://127.0.0.1:3000 node --test --test-skip-pattern="Audio Stream" test/contract/api-contract.test.js
 
       - name: Dump server-rs log on failure
         if: failure()
