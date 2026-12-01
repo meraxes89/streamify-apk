@@ -24,9 +24,8 @@ use serde_json::{json, Value};
 
 use crate::stream::cache_entry::now_millis;
 use crate::stream::health_mgr::ClientHealthManager;
-use crate::stream::innertube_lane::InnertubeLane;
 use crate::stream::store::{StoredDescriptor, StreamStore};
-use crate::util::{CancelToken, LruCache, SingleFlight};
+use crate::util::{LruCache, SingleFlight};
 
 pub const GAPI_ENDPOINT: &str = "https://youtubei.googleapis.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false";
 
@@ -732,7 +731,7 @@ impl StreamResolver {
         )
         .await
         .ok()
-        .flatten();
+        .and_then(Result::ok);
 
         // Full player response for descriptor details (title/author/duration).
         let info = tokio::time::timeout(
@@ -741,7 +740,7 @@ impl StreamResolver {
         )
         .await
         .ok()
-        .flatten();
+        .and_then(Result::ok);
         let timing_ms = std::time::Instant::now().duration_since(t0).as_millis() as u64;
 
         let video_details = info.as_ref().and_then(|i| i.video_details.as_ref());
