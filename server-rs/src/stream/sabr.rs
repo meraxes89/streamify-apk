@@ -7,7 +7,6 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use base64::Engine as _;
 use bytes::Bytes;
 use futures::stream::Stream;
 use futures::StreamExt;
@@ -16,8 +15,7 @@ use crate::stream::resolver::{Descriptor, FormatInfo};
 use crate::stream::sabr_ump::{
     decode_sabr_context_update, decode_sabr_error, decode_sabr_redirect,
     decode_sabr_sending_policy, ump_part, DecodedFormatInit, DecodedMediaHeader,
-    DecodedNextRequestPolicy, SabrAbrRequest, SabrBufferedRange, SabrContextEntry, SabrFormatId,
-    UmpFrameParser,
+    DecodedNextRequestPolicy, SabrBufferedRange, UmpFrameParser,
 };
 
 pub type SabrByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, std::io::Error>> + Send>>;
@@ -123,17 +121,15 @@ impl SabrEngine {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()))?;
 
             let trimmed_cfg = opts.video_playback_ustreamer_config.trim();
-            let ustreamer_cfg = base64::engine::general_purpose::URL_SAFE
-                .decode(trimmed_cfg)
-                .or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(trimmed_cfg))
-                .or_else(|_| base64::engine::general_purpose::STANDARD.decode(trimmed_cfg))
-                .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(trimmed_cfg))
-                .ok();
+            let ustreamer_cfg = {
+                let decoded = yt_sabr::decode_ustreamer_config(trimmed_cfg);
+                if decoded.is_empty() { None } else { Some(decoded) }
+            };
             let po_token_bytes = opts.po_token.as_deref().map(|s| s.as_bytes().to_vec());
 
-            let format_id = SabrFormatId {
-                itag: itag as i32,
-                last_modified: selected.last_modified.unwrap_or(0),
+            let format_id = yt_sabr::proto::FormatId {
+                itag: Some(itag as i32),
+                last_modified: selected.last_modified,
                 xtags: None,
             };
 
@@ -169,9 +165,9 @@ impl SabrEngine {
                 let mut unsent_types = Vec::new();
                 for (&ctx_type, val) in &sabr_contexts {
                     if active_context_types.contains(&ctx_type) {
-                        active_entries.push(SabrContextEntry {
-                            ctx_type,
-                            value: val.clone(),
+                        active_entries.push(yt_sabr::proto::SabrContextEntry {
+                            type: Some(ctx_type),
+                            value: Some(val.clone()),
                         });
                     } else {
                         unsent_types.push(ctx_type);
@@ -184,26 +180,50 @@ impl SabrEngine {
                     vec![format_id.clone()]
                 };
                 let selected_audio = vec![format_id.clone()];
-                let buffered_slice = buffered_range
+                let buffered_ranges: Vec<yt_sabr::proto::BufferedRange> = buffered_range
                     .as_ref()
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[]);
+                    .map(|br| {
+                        vec![yt_sabr::proto::BufferedRange {
+                            format_id: Some(yt_sabr::proto::FormatId {
+                                itag: Some(br.format_id.itag),
+                                last_modified: Some(br.format_id.last_modified),
+                                xtags: br.format_id.xtags.clone(),
+                            }),
+                            start_time_ms: Some(br.start_time_ms),
+                            duration_ms: Some(br.duration_ms),
+                            start_segment_index: Some(br.start_segment_index),
+                            end_segment_index: Some(br.end_segment_index),
+                            time_range: None,
+                        }]
+                    })
+                    .unwrap_or_default();
 
-                let body = SabrAbrRequest {
-                    client_name: opts.client_name,
-                    client_version: &opts.client_version,
-                    player_time_ms,
-                    bandwidth_estimate: 5_000_000,
-                    init_formats: &init_formats,
-                    selected_audio_formats: &selected_audio,
-                    buffered_ranges: buffered_slice,
-                    ustreamer_config: ustreamer_cfg.as_deref(),
-                    po_token: po_token_bytes.as_deref(),
-                    playback_cookie: playback_cookie.as_deref(),
-                    sabr_contexts: &active_entries,
-                    unsent_sabr_contexts: &unsent_types,
-                }
-                .encode();
+                let body = yt_sabr::encode_abr_request(&yt_sabr::proto::VideoPlaybackAbrRequest {
+                    client_abr_state: Some(yt_sabr::proto::ClientAbrState {
+                        bandwidth_estimate: Some(5_000_000),
+                        player_time_ms: Some(player_time_ms),
+                        playback_rate: Some(1.0),
+                        enabled_track_types_bitfield: Some(1),
+                        ..Default::default()
+                    }),
+                    initialization_format_ids: init_formats,
+                    buffered_ranges,
+                    video_playback_ustreamer_config: ustreamer_cfg.clone(),
+                    selected_audio_format_ids: selected_audio,
+                    streamer_context: Some(yt_sabr::proto::StreamerContext {
+                        client_info: Some(yt_sabr::proto::ClientInfo {
+                            client_name: Some(opts.client_name),
+                            client_version: Some(opts.client_version.clone()),
+                            ..Default::default()
+                        }),
+                        po_token: po_token_bytes.clone(),
+                        playback_cookie: playback_cookie.clone(),
+                        sabr_contexts: active_entries,
+                        unsent_sabr_contexts: unsent_types,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                });
 
                 let resp = client
                     .post(streaming_url.clone())

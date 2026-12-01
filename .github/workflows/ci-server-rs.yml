@@ -45,6 +45,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Install protobuf-compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+
       - name: Install Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
@@ -70,6 +73,9 @@ jobs:
         working-directory: server-rs
     steps:
       - uses: actions/checkout@v7
+
+      - name: Install protobuf-compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
 
       - name: Install Rust toolchain
         run: |
@@ -115,6 +121,9 @@ jobs:
         working-directory: server-rs
     steps:
       - uses: actions/checkout@v7
+
+      - name: Install protobuf-compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
 
       - name: Install Rust toolchain
         run: |
@@ -165,6 +174,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Install protobuf-compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+
       - name: Install Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal
@@ -177,6 +189,12 @@ jobs:
 
       - name: Build release server (QuickJS PO-token + cipher lane)
         run: cargo build --release
+
+      - name: Verify SABR wirecap parity against googlevideo
+        working-directory: .
+        run: |
+          npm --prefix server ci --ignore-scripts
+          cargo run --manifest-path server-rs/Cargo.toml -p yt-wirecap
 
       - name: Upload x86_64 + botguard release binary
         uses: actions/upload-artifact@v4

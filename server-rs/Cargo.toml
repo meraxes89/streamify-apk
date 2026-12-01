@@ -8,7 +8,9 @@ members = [
     "crates/yt-resolve",
     "crates/yt-js",
     "crates/yt-media",
+    "crates/yt-sabr",
     "tools/parity",
+    "tools/wirecap",
 ]
 resolver = "2"
 
@@ -65,6 +67,7 @@ yt-store = { path = "crates/yt-store" }
 yt-resolve = { path = "crates/yt-resolve" }
 yt-js = { path = "crates/yt-js" }
 yt-media = { path = "crates/yt-media" }
+yt-sabr = { path = "crates/yt-sabr" }
 
 # --- Serde ---
 serde = { version = "1", features = ["derive"] }
