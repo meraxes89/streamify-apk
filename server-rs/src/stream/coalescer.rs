@@ -324,7 +324,7 @@ mod tests {
     async fn join_is_single_flight_for_same_block() {
         let (_tmp, cache) = make_cache();
         let admission = Arc::new(AsyncAdmission::new(8, 4));
-        let coalescer = StreamCoalescer::new(cache, admission);
+        let coalescer = StreamCoalescer::new(cache.clone(), admission);
         let desc = desc_for("coal1");
         let tok = CancellationToken::new();
 
