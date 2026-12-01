@@ -166,7 +166,7 @@ impl SabrEngine {
                 for (&ctx_type, val) in &sabr_contexts {
                     if active_context_types.contains(&ctx_type) {
                         active_entries.push(yt_sabr::proto::SabrContextEntry {
-                            type: Some(ctx_type),
+                            r#type: Some(ctx_type),
                             value: Some(val.clone()),
                         });
                     } else {
