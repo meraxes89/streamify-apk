@@ -92,7 +92,7 @@ class ArtistAllSongsViewModelTest {
     fun fallsBackToAlbumsAndSinglesWhenNoContinuationExists() = runTest(testDispatcher) {
         val initialArtist = artistBrowse(
             songs = Songs(browseId = "VL_POP", results = listOf(resultSong("v1")), continuation = null),
-            albums = listOf(ResultAlbum(browseId = "ALB_1", isExplicit = false, playlistId = "", thumbnails = emptyList(), title = "Alb 1", year = "2024")),
+            albums = listOf(ResultAlbum(browseId = "ALB_1", isExplicit = false, thumbnails = emptyList(), title = "Alb 1", year = "2024")),
             singles = listOf(),
         )
         val albumTracks = mapOf(
@@ -121,7 +121,7 @@ class ArtistAllSongsViewModelTest {
         override suspend fun updateArtistNameLogo(channelId: String, nameLogoUrl: String?, nameLogoColor: String?) = Unit
         override suspend fun getArtistMotion(channelId: String): ArtistMotionEntity? = null
         override suspend fun upsertArtistMotion(entity: ArtistMotionEntity) = Unit
-        override suspend fun setFollowed(followed: Boolean, channelId: String) = Unit
+        override suspend fun updateFollowedStatus(channelId: String, followedStatus: Int): Boolean? = null
         override fun syncFollowedArtistsToYouTube(): Flow<Pair<Int, Int>> = flowOf(0 to 0)
         override fun getFollowedArtists(): Flow<List<ArtistEntity>> = flowOf(emptyList())
         override suspend fun updateArtistInLibrary(inLibrary: LocalDateTime, channelId: String) = Unit
@@ -181,6 +181,7 @@ class ArtistAllSongsViewModelTest {
         thumbnails = emptyList(),
         views = null,
         video = emptyList(),
+        featuredOn = emptyList(),
         videoList = null,
     )
 
