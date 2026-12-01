@@ -687,8 +687,8 @@ class HomeBrainRefinementsTest {
         brain.refresh()
 
         val persisted = harness.tasteStore.read()
-        assertTrue((persisted?.albumWeights?.get("alb_fav") ?: 0.0) > 0.0, "Album weight should accumulate on play")
-        assertTrue((persisted?.genreWeights?.get(GenreId("metal")) ?: 0.0) < 0.0, "Genre veto should apply negative weight")
+        assertTrue((persisted?.state?.albumWeights?.get("alb_fav") ?: 0.0) > 0.0, "Album weight should accumulate on play")
+        assertTrue((persisted?.state?.genreWeights?.get(GenreId("metal")) ?: 0.0) < 0.0, "Genre veto should apply negative weight")
 
         val quick = brain.feed.value.shelves
             .filterIsInstance<HomeShelf.QuickPicksShelf>()
