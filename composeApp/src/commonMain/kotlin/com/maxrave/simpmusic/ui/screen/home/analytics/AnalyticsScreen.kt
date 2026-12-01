@@ -236,10 +236,10 @@ fun AnalyticsScreen(
             paletteGeneratedFor = topTrackArtwork
         }
     }
-    // The last colour that actually resolved, faded on change (see UIExt.rememberPaletteColor).
-    // Reading paletteState.palette straight would paint the page black for the whole duration of
-    // every generate(), because null is what it reads until the result is Success.
-    val pageBackground = rememberPaletteColor(
+    // Page ground respects the saved theme color (default, custom, or wallpaper-derived).
+    // Receipt accent stays artwork-derived for the shareable receipt image.
+    val pageBackground = MaterialTheme.colorScheme.background
+    val receiptSeed = rememberPaletteColor(
         palette = paletteState.palette,
         fallback = MaterialTheme.colorScheme.background,
     )
@@ -520,7 +520,7 @@ fun AnalyticsScreen(
             ShareReceiptSheet(
                 uiState = uiState,
                 accountName = accountName,
-                seedColor = pageBackground,
+                seedColor = receiptSeed,
                 onDismiss = { showReceipt = false },
             )
         }
