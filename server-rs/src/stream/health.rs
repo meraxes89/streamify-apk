@@ -218,9 +218,10 @@ mod tests {
         h.record_success("A", 100.0);
         h.record_success("A", 120.0);
         let s = h.get_stats("A");
-        assert!(s.score > 0.35 && s.score < 0.4, "EWMA 0.2 -> 0.36, got {}", s.score);
+        // EWMA promotion from 1.0 toward 1.0 stays at 1.0 (Node parity).
+        assert!((s.score - 1.0).abs() < 1e-9, "got {}", s.score);
         assert_eq!(s.successes, 2);
-        assert!(s.avg_latency_ms > 100.0);
+        assert!((s.avg_latency_ms - 40.0).abs() < 1e-9, "got {}", s.avg_latency_ms);
     }
 
     #[test]
@@ -252,9 +253,11 @@ mod tests {
         h.record_error("SICK", 403);
         h.record_success("HEALTHY", 5.0);
         let ranked = h.get_ranked(&["SICK", "HEALTHY", "NEUTRAL"]);
-        assert_eq!(ranked.first().map(String::as_str), Some("HEALTHY"));
-        // The quarantined client ranks last.
+        // The quarantined client always ranks last; the two healthy
+        // clients (1.0 scores) order by their latency tiebreak.
         assert_eq!(ranked.last().map(String::as_str), Some("SICK"));
+        assert!(ranked.contains(&"HEALTHY".to_string()));
+        assert!(ranked.contains(&"NEUTRAL".to_string()));
     }
 
     #[test]

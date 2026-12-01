@@ -267,13 +267,20 @@ pub fn verify_manifest_signature(manifest_data: &[u8], signature_b64: &str, pubk
     let Ok(raw_key) = parse_pem_public_key(pubkey_pem) else {
         return false;
     };
-    let key_bytes: [u8; 32] = match raw_key.get(..32) {
-        Some(slice) => {
+    // Ed25519 SPKI body = 12-byte ASN.1 header + 32-byte raw key; a bare
+    // 32-byte body is also accepted.
+    let key_bytes: [u8; 32] = match raw_key.len() {
+        44 => {
             let mut out = [0u8; 32];
-            out.copy_from_slice(slice);
+            out.copy_from_slice(&raw_key[12..44]);
             out
         }
-        None => return false,
+        32 => {
+            let mut out = [0u8; 32];
+            out.copy_from_slice(&raw_key);
+            out
+        }
+        _ => return false,
     };
     let Ok(verifying_key) = VerifyingKey::from_bytes(&key_bytes) else {
         return false;
@@ -916,9 +923,9 @@ mod tests {
             let dir = bundles.join(name);
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("x"), b"x").unwrap();
-            // Set a distinct mtime.
+            // Set a distinct mtime on the directory (gc sorts dirs).
             let t = std::time::SystemTime::now() - std::time::Duration::from_secs(age_secs * 60);
-            let f = std::fs::File::options().write(true).open(dir.join("x")).unwrap();
+            let f = std::fs::File::options().read(true).open(&dir).unwrap();
             f.set_modified(t).unwrap();
         }
         std::fs::write(

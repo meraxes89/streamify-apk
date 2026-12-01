@@ -475,6 +475,9 @@ impl TierGovernor {
 
     /// Port of `getStatus()`.
     pub fn get_status(&self) -> serde_json::Value {
+        // Compute before taking the state lock — effective_disk_cache_bytes
+        // locks it too, and std::sync::Mutex is not reentrant (deadlock).
+        let effective_disk_cache_bytes = self.effective_disk_cache_bytes();
         let st = self.state.lock().unwrap();
         let elapsed = st.last_pressure_event.elapsed().as_millis() as u64;
         let in_hysteresis =
@@ -486,7 +489,7 @@ impl TierGovernor {
             "currentBufferSlots": st.current_buffer_slots,
             "prefetchPaused": st.prefetch_paused,
             "diskCacheScale": st.disk_cache_scale,
-            "effectiveDiskCacheBytes": self.effective_disk_cache_bytes(),
+            "effectiveDiskCacheBytes": effective_disk_cache_bytes,
             "pacingLevel": st.pacing_level,
             "inHysteresis": in_hysteresis,
             "hysteresisRemainingMs": if in_hysteresis { self.hysteresis_ms - elapsed } else { 0 },

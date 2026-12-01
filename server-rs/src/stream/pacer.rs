@@ -454,7 +454,7 @@ mod tests {
         assert_eq!(shared.tokens.load(Ordering::Relaxed), BURST_TOKENS);
 
         let shared2 = PacerShared::new(8_000); // tiny bitrate → floor
-        assert_eq!(shared2.tokens_per_tick, 3276); // 32768 * 100/1000
+        assert_eq!(shared2.tokens_per_tick, 3277); // ceil(32768 * 100 / 1000)
     }
 
     #[tokio::test]

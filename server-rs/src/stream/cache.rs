@@ -377,7 +377,7 @@ impl TrackEntry {
             inner: Mutex::new(TrackInner {
                 total_length,
                 num_blocks: blocks_for(total_length),
-                block_state: Vec::new(),
+                block_state: vec![BLOCK_EMPTY; blocks_for(total_length)],
                 active_fetches: HashMap::new(),
             }),
             file: OnceCell::new(),
@@ -1356,8 +1356,9 @@ mod tests {
             inner.block_state = vec![BLOCK_PRESENT, BLOCK_PRESENT];
         }
         assert!(cache.has_range("vid_present", 251, 0, Some(BLOCK_SIZE * 2 - 1)));
-        assert!(!cache.has_range("vid_present", 251, 0, None)); // beyond end
-        // Missing entry:
+        // A None end reads to the (known) end: fully present here.
+        assert!(cache.has_range("vid_present", 251, 0, None));
+        // Partial presence: block 1 alone.
         assert!(!cache.has_range("nope", 251, 0, Some(10)));
     }
 

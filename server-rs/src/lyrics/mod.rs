@@ -124,7 +124,8 @@ pub fn map_delivery_card(card: Value) -> Value {
     }
 
     if let Some(synced) = card.get("syncedLyrics").and_then(Value::as_str) {
-        let parsed = parse_lrc_lines(synced);
+        let parsed: Vec<&crate::lyrics::LrcLine> =
+            parse_lrc_lines(synced).iter().filter(|l| !l.words.is_empty()).collect();
         let lines: Vec<Value> = parsed
             .iter()
             .enumerate()
@@ -290,12 +291,18 @@ mod tests {
 
     #[test]
     fn lrc_line_parsing() {
-        let lines = parse_lrc_lines("[00:12.34]First line\n[01:02.00]Second\nno timestamp\n[00:12.5]frac2");
-        assert_eq!(lines.len(), 3);
+        // Node's regex (\d{2,3} fraction) does not match 1-digit
+        // fractions — the line is skipped entirely.
+        let lines = parse_lrc_lines(
+            "[00:12.34]First line\n[01:02.00]Second\nno timestamp\n[00:12.5]skipped",
+        );
+        assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].time_ms, 12_340);
         assert_eq!(lines[0].words, "First line");
         assert_eq!(lines[1].time_ms, 62_000);
-        assert_eq!(lines[2].time_ms, 12_500); // 2-digit fraction * 10
+        // 3-digit fractions are used verbatim as milliseconds.
+        let lines = parse_lrc_lines("[00:12.345]x");
+        assert_eq!(lines[0].time_ms, 12_345);
     }
 
     #[test]
