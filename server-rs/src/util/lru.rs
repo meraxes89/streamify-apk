@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+#[derive(Debug)]
 struct Entry<V> {
     value: V,
     expires_at: Instant,

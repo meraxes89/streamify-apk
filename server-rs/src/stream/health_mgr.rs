@@ -2,6 +2,7 @@
 //! Option 2). 1:1 port of `server/src/slices/stream/health.js`.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

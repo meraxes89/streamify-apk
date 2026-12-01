@@ -453,7 +453,7 @@ impl StreamResolver {
             // Remove the poisoned entry from any accidental cache write.
             return Err(msg);
         }
-        Ok(desc)
+        Ok((*desc).clone())
     }
 
     async fn resolve_cold(self: &Arc<Self>, video_id: &str) -> Result<Descriptor, String> {
@@ -715,7 +715,7 @@ impl StreamResolver {
         let info = yt.get_video_info(video_id).await.ok();
         let timing_ms = std::time::Instant::now().duration_since(t0).as_millis() as u64;
 
-        let video_details = info.as_ref().and_then(|i| i.player_response.video_details.as_ref());
+        let video_details = info.as_ref().and_then(|i| i.video_details.as_ref());
 
         if let Some(fmt) = &music_fmt {
             if let Some(url) = &fmt.url {
@@ -742,7 +742,7 @@ impl StreamResolver {
                     timing_ms,
                     Some(fmt.bitrate),
                     Some(fmt.audio_sample_rate.clone().unwrap_or_else(|| "48000".into())),
-                    parse_expire_unix_ms(url),
+                    parse_expire_unix_ms(url).unwrap_or_else(|| now_millis() + 5 * 3600 * 1000),
                     po_token.clone(),
                     Vec::new(),
                     None,
@@ -758,7 +758,7 @@ impl StreamResolver {
         // innertube decipherer resolving the final URL (sig + n-token +
         // PO-token append).
         if let Some(info) = &info {
-            let pr = &info.player_response;
+            let pr = info;
             let playability = pr.playability_status.status.as_str();
             if playability == "OK" {
                 if let Some(sd) = &pr.streaming_data {
@@ -967,6 +967,8 @@ fn extracted_playability_reason(pr: &innertube_rs::PlayerResponse) -> String {
 }
 
 fn stored_to_descriptor(stored: StoredDescriptor) -> Descriptor {
+    let target_clone = stored.target_url.clone();
+    let is_sabr = stored.is_sabr;
     Descriptor {
         video_id: stored.video_id,
         target_url: stored.target_url,
@@ -981,11 +983,7 @@ fn stored_to_descriptor(stored: StoredDescriptor) -> Descriptor {
         timing_ms: 0,
         expires_at: stored.expires_at as u64,
         formats: Vec::new(),
-        server_abr_streaming_url: if stored.is_sabr {
-            Some(stored.target_url.clone())
-        } else {
-            None
-        },
+        server_abr_streaming_url: if is_sabr { Some(target_clone) } else { None },
         video_playback_ustreamer_config: None,
         is_sabr: stored.is_sabr,
         po_token: None,
@@ -1019,7 +1017,7 @@ fn parse_expire_unix_ms(url: &str) -> Option<u64> {
 
 fn innertube_fmt_to_raw(f: &innertube_rs::StreamingFormat) -> RawFormat {
     RawFormat {
-        itag: f.itag,
+        itag: f.itag as u64,
         url: f.url.clone(),
         signature_cipher: f.signature_cipher.clone(),
         cipher: f.cipher.clone(),
@@ -1039,7 +1037,7 @@ fn innertube_fmt_to_raw(f: &innertube_rs::StreamingFormat) -> RawFormat {
 
 fn raw_to_innertube_fmt(r: &RawFormat) -> innertube_rs::StreamingFormat {
     innertube_rs::StreamingFormat {
-        itag: r.itag,
+        itag: r.itag as u32,
         url: r.url.clone(),
         signature_cipher: r.signature_cipher.clone(),
         cipher: r.cipher.clone(),
@@ -1064,6 +1062,9 @@ fn raw_to_innertube_fmt(r: &RawFormat) -> innertube_rs::StreamingFormat {
         target_duration_sec: None,
         is_type_otf: None,
         color_info: None,
+        fps: None,
+        drm_families: None,
+        drm_track_type: None,
     }
 }
 

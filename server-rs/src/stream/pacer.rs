@@ -48,7 +48,7 @@ impl PacingWheel {
         });
         let wheel = Self { tick_ms: TICK_MS, inner: inner.clone() };
         tokio::spawn(async move {
-            let mut next = Instant::now();
+            let mut next = tokio::time::Instant::now();
             loop {
                 next += Duration::from_millis(TICK_MS);
                 tokio::time::sleep_until(next).await;
@@ -208,7 +208,7 @@ where
         let mut remaining = size as usize;
         let mut parts: Vec<bytes::Bytes> = Vec::new();
         while remaining > 0 && !self.buffer.is_empty() {
-            let head = self.buffer.remove(0);
+            let mut head = self.buffer.remove(0);
             if head.len() <= remaining {
                 remaining -= head.len();
                 parts.push(head);

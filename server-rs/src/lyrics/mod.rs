@@ -120,7 +120,7 @@ impl LyricsService {
                 }
             })
             .await;
-        Ok(result)
+        Ok((*result).clone())
     }
 }
 

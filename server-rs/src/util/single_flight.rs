@@ -9,6 +9,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use futures::future::Shared;
+use futures::FutureExt;
 
 type BoxedFuture<T> = Pin<Box<dyn Future<Output = Arc<T>> + Send>>;
 type SharedBoxed<T> = Shared<BoxedFuture<T>>;

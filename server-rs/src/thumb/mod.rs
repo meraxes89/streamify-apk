@@ -98,6 +98,19 @@ impl ThumbError {
     }
 }
 
+static THUMB_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+
+fn thumb_client() -> &'static reqwest::Client {
+    THUMB_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(USER_AGENT)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_millis(6000))
+            .build()
+            .expect("thumb client construction")
+    })
+}
+
 pub struct ThumbService {
     timeout_ms: u64,
 }
@@ -118,12 +131,11 @@ impl ThumbService {
             return Err(ThumbError::NotAllowed);
         }
 
-        let res = crate::platform::upstream_client()
+        // Harden against SSRF redirects: the module-level no-redirect
+        // client turns any redirect into an upstream error.
+        let res = thumb_client()
             .get(raw_url)
             .header(reqwest::header::USER_AGENT, USER_AGENT)
-            // Harden against SSRF redirects (redirect=error).
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_millis(self.timeout_ms))
             .send()
             .await
             .map_err(|e| ThumbError::Network(e.to_string()))?;

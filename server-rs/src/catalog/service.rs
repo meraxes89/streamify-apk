@@ -16,7 +16,7 @@ use crate::util::{CancelToken, LruCache, SingleFlight};
 
 /// Cached entry: mapped data + pre-serialized UTF-8 buffer (P2 zero-copy
 /// serving parity with the Node rawBuf path).
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct CachedResponse {
     pub data: Value,
     pub raw_buf: Vec<u8>,
@@ -117,7 +117,7 @@ impl CatalogService {
                         let _ = fresh;
                     });
                 }
-                return cached;
+                return cached.clone();
             }
         }
 
@@ -151,7 +151,7 @@ impl CatalogService {
                 }
             })
             .await;
-        entry
+        (*entry).clone()
     }
 
     pub async fn search_songs(&self, query: &str, gl: &str, signal: Option<CancelToken>) -> CachedResponse {
@@ -164,7 +164,7 @@ impl CatalogService {
         {
             let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(cached) = cache.get(&cache_key) {
-                return cached;
+                return cached.clone();
             }
         }
 
@@ -204,7 +204,7 @@ impl CatalogService {
                 }
             })
             .await;
-        entry
+        (*entry).clone()
     }
 
     pub async fn get_next(
@@ -232,7 +232,7 @@ impl CatalogService {
         {
             let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(cached) = cache.get(&cache_key) {
-                return cached;
+                return cached.clone();
             }
         }
 
@@ -244,43 +244,45 @@ impl CatalogService {
         let cont = continuation.map(String::from);
         let gl2 = gl.to_string();
         let key = cache_key.clone();
-        sf.do_call(key, move || {
-            let client = client.clone();
-            let cache = cache.clone();
-            let vid = vid.clone();
-            let pid = pid.clone();
-            let cont = cont.clone();
-            let gl = gl2.clone();
-            async move {
-                let raw = match client
-                    .get_next(vid.as_deref(), pid.as_deref(), cont.as_deref(), &gl)
-                    .await
-                {
-                    Ok(v) => v,
-                    Err(err) => {
-                        return CachedResponse::from_value(json!({ "__error__": err }));
-                    }
-                };
-                let is_cont = cont.is_some();
-                let mapped = mappers::map_next_queue(&raw, is_cont, "");
-                let entry = CachedResponse::from_value(mapped);
-                let ttl = if is_cont { 600_000 } else { 300_000 };
-                let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
-                let k = if let Some(c) = cont.as_deref() {
-                    format!("next:cont:{}:", c)
-                } else {
-                    format!(
-                        "next:root:{}:{}:{}:",
-                        vid.as_deref().unwrap_or(""),
-                        pid.as_deref().unwrap_or(""),
-                        gl
-                    )
-                };
-                cache.set(k, entry.clone(), Duration::from_millis(ttl));
-                entry
-            }
-        })
-        .await
+        let entry = sf
+            .do_call(key, move || {
+                let client = client.clone();
+                let cache = cache.clone();
+                let vid = vid.clone();
+                let pid = pid.clone();
+                let cont = cont.clone();
+                let gl = gl2.clone();
+                async move {
+                    let raw = match client
+                        .get_next(vid.as_deref(), pid.as_deref(), cont.as_deref(), &gl)
+                        .await
+                    {
+                        Ok(v) => v,
+                        Err(err) => {
+                            return CachedResponse::from_value(json!({ "__error__": err }));
+                        }
+                    };
+                    let is_cont = cont.is_some();
+                    let mapped = mappers::map_next_queue(&raw, is_cont, "");
+                    let entry = CachedResponse::from_value(mapped);
+                    let ttl = if is_cont { 600_000 } else { 300_000 };
+                    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+                    let k = if let Some(c) = cont.as_deref() {
+                        format!("next:cont:{}:", c)
+                    } else {
+                        format!(
+                            "next:root:{}:{}:{}:",
+                            vid.as_deref().unwrap_or(""),
+                            pid.as_deref().unwrap_or(""),
+                            gl
+                        )
+                    };
+                    cache.set(k, entry.clone(), Duration::from_millis(ttl));
+                    entry
+                }
+            })
+            .await;
+        (*entry).clone()
     }
 
     pub async fn browse(&self, browse_id: &str, gl: &str) -> Result<CachedResponse, String> {
@@ -291,7 +293,7 @@ impl CatalogService {
         {
             let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(cached) = cache.get(&cache_key) {
-                return Ok(cached);
+                return Ok(cached.clone());
             }
         }
 
@@ -326,7 +328,7 @@ impl CatalogService {
                 }
             })
             .await;
-        Ok(entry)
+        Ok((*entry).clone())
     }
 
     pub async fn get_suggestions(&self, query: &str) -> Vec<String> {
@@ -338,7 +340,10 @@ impl CatalogService {
             let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(cached) = cache.get(&cache_key) {
                 if let Some(list) = cached.data.as_array() {
-                    return list.clone();
+                    return list
+                        .iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect();
                 }
             }
         }
@@ -355,7 +360,11 @@ impl CatalogService {
                 let q = q.clone();
                 async move {
                     let list = client.get_suggestions(&q).await;
-                    let value = Value::Array(list.clone());
+                    let value = serde_json::Value::Array(
+                        list.iter()
+                            .map(|s| serde_json::Value::String(s.clone()))
+                            .collect(),
+                    );
                     let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
                     cache.set(
                         format!("suggest:{}", q.trim().to_lowercase()),

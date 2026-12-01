@@ -10,6 +10,7 @@
 //! (Consequences) for the follow-up plan.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use crate::stream::resolver::Descriptor;
 

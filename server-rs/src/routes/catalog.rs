@@ -150,7 +150,16 @@ pub async fn suggest(
             .prewarm_top_suggestion(&suggestions[0], &client_ip, &gl);
     }
 
-    (StatusCode::OK, Json(Value::Array(suggestions))).into_response()
+    (
+        StatusCode::OK,
+        Json(serde_json::Value::Array(
+            suggestions
+                .into_iter()
+                .map(serde_json::Value::String)
+                .collect::<Vec<_>>(),
+        )),
+    )
+        .into_response()
 }
 
 /// GET /api/yt/browse
@@ -208,12 +217,30 @@ pub async fn scrape_get(
 /// POST /api/playlist/scrape
 pub async fn scrape_post(
     State(state): State<SharedAppState>,
-    body: Option<Json<Value>>,
     req: Request<axum::body::Body>,
 ) -> Response {
+    // Query must be parsed (and headers read) before `req.into_body()`.
     let query = parse_query(req.uri().query());
+    let content_type_is_json = req
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.contains("application/json"))
+        .unwrap_or(false);
+    let body: Value = if content_type_is_json {
+        let bytes = axum::body::to_bytes(req.into_body(), 1 << 20)
+            .await
+            .unwrap_or_default();
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    } else {
+        // Consume the empty body so `req` is fully owned afterwards.
+        let _ = axum::body::to_bytes(req.into_body(), 0).await;
+        Value::Null
+    };
     let url = body
-        .and_then(|Json(v)| v.get("url").and_then(|u| u.as_str()).map(String::from))
+        .get("url")
+        .and_then(|u| u.as_str())
+        .map(String::from)
         .or_else(|| query.get("url").cloned())
         .unwrap_or_default();
     if url.is_empty() {

@@ -4,7 +4,8 @@
 # Jobs:
 #   1. quality          — clippy (report) + cargo test (offline suites)
 #   2. build-gnu        — release build, x86_64-unknown-linux-gnu
-#   3. build-android    — release build, aarch64-linux-android (Termux) via cross
+#   3. build-android    — release build, aarch64-linux-android (Termux) via
+#                         the hosted Android NDK + bindgen QuickJS bindings
 #   4. botguard-x86_64  — feature-gated build with rustypipe-botguard (V8)
 #   5. contract-blackbox— THE 1:1 parity gate: starts the Rust server and
 #                         runs server/test/contract/api-contract.test.js
@@ -115,18 +116,30 @@ jobs:
           rustup default stable
           rustup target add aarch64-linux-android
 
-      - name: Install cross
-        run: cargo install --locked cross
-
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: server-rs
 
-      # rustls (ring) + rusqlite (bundled) + QuickJS all build under the NDK
-      # clang that cross provides; no openssl-sys anywhere by design.
-      - name: Cross-compile release build
-        run: cross build --release --target aarch64-linux-android
+      - name: Locate Android NDK
+        run: |
+          NDK_DIR=$(ls -d /usr/local/lib/android/sdk/ndk/* | sort | tail -n 1)
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Found NDK: $NDK_DIR"
+
+      - name: Configure aarch64-linux-android toolchain
+        run: |
+          TC="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CC_aarch64_linux_android=$TC/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$TC/aarch64-linux-android24-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$TC/llvm-ar" >> "$GITHUB_ENV"
+          echo "RANLIB_aarch64_linux_android=$TC/llvm-ranlib" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--sysroot=$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot" >> "$GITHUB_ENV"
+
+      # rquickjs-sys ships no prebuilt bindings for aarch64-linux-android, so
+      # bindgen generates them at build time (libclang is on the hosted runner).
+      - name: Release build (bindgen QuickJS bindings)
+        run: cargo build --release --target aarch64-linux-android --features quickjs-bindgen
 
   botguard-x86_64:
     name: "build x86_64 + botguard (V8 PO-token lane)"

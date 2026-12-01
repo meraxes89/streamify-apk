@@ -41,6 +41,7 @@ pub struct StreamGateway {
 }
 
 /// All inputs the gateway needs from an HTTP request.
+#[derive(Clone)]
 pub struct GatewayRequest {
     pub video_id: Option<String>,
     pub method: String,
@@ -514,7 +515,7 @@ mod tests {
         let cache = SparseBlockCache::new(tempfile::tempdir().unwrap(), 512);
         let admission = crate::stream::admission::AsyncAdmission::new(6, 4, 64, Duration::from_secs(8), 2);
         let coalescer = StreamCoalescer::new(cache.clone(), admission.clone());
-        let pacer = StreamPacer::new();
+        let pacer = Arc::new(StreamPacer::new());
         let watchdog = StreamWatchdog::new();
         let sabr = SabrEngine::new();
         let gateway = StreamGateway::new(

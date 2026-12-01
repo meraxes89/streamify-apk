@@ -110,7 +110,7 @@ impl PlaylistScraperService {
                 )
             }
         } else {
-            Ok(result)
+            Ok((*result).clone())
         }
     }
 }

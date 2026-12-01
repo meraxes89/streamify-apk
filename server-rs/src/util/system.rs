@@ -74,12 +74,12 @@ pub fn psi_memory() -> Option<serde_json::Value> {
         let mut obj = serde_json::Map::new();
         for part in parts {
             if let Some((k, v)) = part.split_once('=') {
-                let num: serde_json::Value = v
-                    .parse::<f64>()
-                    .map(serde_json::Number::from_f64)
-                    .flatten()
-                    .map(serde_json::Value::Number)
-                    .unwrap_or_else(|| serde_json::Value::String(v.to_string()));
+                let num: serde_json::Value = match v.parse::<f64>() {
+                    Ok(parsed) => serde_json::Number::from_f64(parsed)
+                        .map(serde_json::Value::Number)
+                        .unwrap_or_else(|| serde_json::Value::String(v.to_string())),
+                    Err(_) => serde_json::Value::String(v.to_string()),
+                };
                 obj.insert(k.to_string(), num);
             }
         }
@@ -119,7 +119,7 @@ impl TaskLagMonitor {
         });
         let samples = monitor.samples.clone();
         tokio::spawn(async move {
-            let mut next = Instant::now();
+            let mut next = tokio::time::Instant::now();
             loop {
                 next += Duration::from_millis(10);
                 tokio::time::sleep_until(next).await;

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tokio::sync::RwLock;
 
-static GLOBAL: tokio::sync::OnceCell<Arc<InnertubeLane>> = tokio::sync::OnceCell::const_new();
+static GLOBAL: std::sync::OnceLock<Arc<InnertubeLane>> = std::sync::OnceLock::new();
 
 pub struct InnertubeLane {
     inner: RwLock<Option<Arc<innertube_rs::Innertube>>>,

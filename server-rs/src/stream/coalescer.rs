@@ -246,6 +246,7 @@ impl StreamCoalescer {
         priority: Priority,
         client_ip: &str,
     ) -> Arc<CoalEntry> {
+        let client_ip = client_ip.to_string();
         let (phase_tx, _phase_rx) = watch::channel(Arc::new(CoalPhaseHolder {
             phase: CoalPhase::Pending,
         }));
@@ -280,7 +281,7 @@ impl StreamCoalescer {
         tokio::spawn(async move {
             // L3: only the unique cold leader acquires an admission slot.
             let release = match admission
-                .acquire(client_ip, priority, leader_cancel.clone())
+                .acquire(&client_ip, priority, leader_cancel.clone())
                 .await
             {
                 Ok(r) => r,

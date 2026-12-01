@@ -179,7 +179,14 @@ impl CloudflareTunnel {
             let found: Arc<std::sync::Mutex<Option<String>>> =
                 Arc::new(std::sync::Mutex::new(None));
             let mut handles = Vec::new();
-            for stream in [stdout, stderr].into_iter().flatten() {
+            let mut readers: Vec<Box<dyn std::io::Read + Send>> = Vec::new();
+            if let Some(o) = stdout {
+                readers.push(Box::new(o));
+            }
+            if let Some(e) = stderr {
+                readers.push(Box::new(e));
+            }
+            for stream in readers {
                 let found = found.clone();
                 let this = this.clone();
                 handles.push(tokio::task::spawn_blocking(move || {

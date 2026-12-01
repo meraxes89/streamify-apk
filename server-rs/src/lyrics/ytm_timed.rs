@@ -312,7 +312,10 @@ pub fn clean_artist(raw_artist: &str) -> String {
     }
 }
 
-fn runs_text_v(node: &Value) -> String {
+fn runs_text_v(node: Option<&Value>) -> String {
+    let Some(node) = node else {
+        return String::new();
+    };
     if let Some(runs) = node.get("runs").and_then(|r| r.as_array()) {
         return runs
             .iter()

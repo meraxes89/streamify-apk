@@ -77,14 +77,14 @@ pub fn build_state(
     let lag_monitor = TaskLagMonitor::new();
 
     let store = Arc::new(StreamStore::open(None, false).expect("sqlite store"));
-    let attest = Arc::new(crate::stream::attest::AttestClient::new(&data_dirs.root));
+    let attest = crate::stream::attest::AttestClient::new(&data_dirs.root);
     let health_manager = ClientHealthManager::new();
     let resolver = StreamResolver::new(store, attest, health_manager, None);
 
     let cache = SparseBlockCache::new(&data_dirs.streams, profile.disk_cache_mb);
     let admission = AsyncAdmission::new(profile.max_streams, 4, 64, std::time::Duration::from_secs(8), 2);
     let coalescer = StreamCoalescer::new(cache.clone(), admission.clone());
-    let pacer = StreamPacer::new();
+    let pacer = Arc::new(StreamPacer::new());
     let watchdog = StreamWatchdog::new();
     let sabr = SabrEngine::new();
 

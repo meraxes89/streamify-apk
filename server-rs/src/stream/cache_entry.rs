@@ -79,7 +79,7 @@ impl ActiveFetch {
     }
 
     pub fn is_done(&self) -> bool {
-        !matches!(*self.state_tx.borrow().phase, FetchPhase::Running)
+        !matches!(self.state_tx.borrow().phase, FetchPhase::Running)
     }
 
     pub fn phase(&self) -> FetchPhase {
@@ -150,7 +150,7 @@ impl ActiveFetch {
     pub async fn settled(&self) {
         let mut rx = self.state_tx.subscribe();
         loop {
-            if !matches!(*rx.borrow().phase, FetchPhase::Running) {
+            if !matches!(rx.borrow().phase, FetchPhase::Running) {
                 return;
             }
             if rx.changed().await.is_err() {
@@ -296,9 +296,11 @@ impl TrackEntry {
     /// Open (or reuse) the sparse data file, then advise sequential access.
     async fn handle(&self) -> io::Result<Arc<File>> {
         self.last_accessed.store(now_millis(), Ordering::SeqCst);
-        let mut guard = self.file.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(f) = guard.as_ref() {
-            return Ok(f.clone());
+        {
+            let guard = self.file.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(f) = guard.as_ref() {
+                return Ok(f.clone());
+            }
         }
         let path = self.dat_path.clone();
         let f = tokio::task::spawn_blocking(move || {
@@ -317,8 +319,11 @@ impl TrackEntry {
             let _ = page_cache::advise_sequential(f.as_raw_fd());
         }
         let f = Arc::new(f);
-        *guard = Some(f.clone());
-        Ok(f)
+        let out = {
+            let mut guard = self.file.lock().unwrap_or_else(|e| e.into_inner());
+            guard.get_or_insert(f.clone()).clone()
+        };
+        Ok(out)
     }
 
     /// Positional pread from the (dirty) page cache / flash.
@@ -327,7 +332,7 @@ impl TrackEntry {
         let mut buf = vec![0u8; len];
         let res = tokio::task::spawn_blocking(move || {
             let n = f.read_at(&mut buf, pos)?;
-            Ok::<usize, io::Error>((n, buf))
+            Ok::<(usize, Vec<u8>), io::Error>((n, buf))
         })
         .await
         .map_err(|e| io::Error::new(io::ErrorKind::Other, e))??;
@@ -395,7 +400,7 @@ impl TrackEntry {
         let end = (start_block + num_blocks_to_fetch).min(limit);
         let mut blocks = self.block_state.lock().unwrap_or_else(|e| e.into_inner());
         for b in start_block..end {
-            if b as usize < blocks.len() && blocks[b as usize] == BLOCK_FETCHING {
+            if (b as usize) < blocks.len() && blocks[b as usize] == BLOCK_FETCHING {
                 blocks[b as usize] = BLOCK_EMPTY;
             }
         }

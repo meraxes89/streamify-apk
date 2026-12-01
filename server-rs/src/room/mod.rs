@@ -24,6 +24,8 @@ use crate::room::ebml::EbmlStreamExtractor;
 use crate::stream::cache::SparseBlockCache;
 use crate::stream::resolver::Descriptor;
 
+pub mod ebml;
+
 /// 500 ms playout horizon (comm9.md Section 1).
 pub const PLAYOUT_HORIZON_NS: u64 = 500_000_000;
 /// 5 x 20 ms frames = 100 ms per broadcast packet.
@@ -50,6 +52,7 @@ pub fn handle_sync_ping(ping_msg: &Value) -> Value {
     })
 }
 
+#[derive(Clone)]
 struct MemberHandle {
     tx: mpsc::UnboundedSender<Message>,
     queued_bytes: Arc<AtomicU64>,
@@ -186,17 +189,18 @@ impl RoomBroadcaster {
         // Reader: control messages.
         while let Some(msg) = ws_rx.next().await {
             match msg {
-                Message::Text(text) => {
+                Ok(Message::Text(text)) => {
                     let Ok(parsed) = serde_json::from_str::<Value>(text.as_str()) else {
                         continue;
                     };
                     self.handle_client_message(member_id, &parsed);
                 }
-                Message::Binary(_) => {}
-                Message::Ping(_) | Message::Pong(_) => {
+                Ok(Message::Binary(_)) => {}
+                Ok(Message::Ping(_)) | Ok(Message::Pong(_)) => {
                     // axum auto-responds to pings.
                 }
-                Message::Close(_) => break,
+                Ok(Message::Close(_)) => break,
+                Err(_) => break,
             }
         }
 
@@ -241,7 +245,7 @@ impl RoomBroadcaster {
 
     /// `startTrack`: sequential reader from the sparse block cache feeds the
     /// Opus frame queue; broadcast `track_started`.
-    pub fn start_track(self: &Arc<Self>, desc: Descriptor) {
+    pub fn start_track(&self, desc: Descriptor) {
         {
             let mut current = self.state.current_track.lock().unwrap_or_else(|e| e.into_inner());
             *current = Some(desc.clone());

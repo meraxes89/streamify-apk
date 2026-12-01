@@ -189,11 +189,8 @@ impl SparseBlockCache {
         }
 
         let active_fetch = {
-            let mut fetches = entry.active_fetches.lock().unwrap_or_else(|e| e.into_inner());
-            match fetches.get(&block_idx) {
-                Some(f) => f.clone(),
-                None => None,
-            }
+            let fetches = entry.active_fetches.lock().unwrap_or_else(|e| e.into_inner());
+            fetches.get(&block_idx).cloned()
         };
         let fetch = match active_fetch {
             Some(f) => f,

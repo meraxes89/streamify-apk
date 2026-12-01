@@ -13,7 +13,9 @@ pub mod system;
 
 pub use cancel::CancelToken;
 pub use lru::LruCache;
+pub use query::{encode_uri_component, parse_query, percent_decode};
 pub use single_flight::SingleFlight;
+pub use system::TaskLagMonitor;
 
 /// Rounds to two decimal places the way JS `+(x).toFixed(2)` does
 /// (finite numbers only; NaN/Infinity collapse to 0 like the Node server's

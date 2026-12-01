@@ -83,13 +83,25 @@ fn request_base_url(req: &Request<Body>) -> String {
 }
 
 /// POST /api/stream/prefetch
-pub async fn prefetch(
-    State(state): State<SharedAppState>,
-    body: Option<axum::Json<Value>>,
-    req: Request<Body>,
-) -> Response {
+pub async fn prefetch(State(state): State<SharedAppState>, req: Request<Body>) -> Response {
+    // Query must be parsed (and headers read) before `req.into_body()`.
     let query = parse_query(req.uri().query());
-    let body = body.map(|axum::Json(v)| v).unwrap_or(Value::Null);
+    let content_type_is_json = req
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.contains("application/json"))
+        .unwrap_or(false);
+    let body: Value = if content_type_is_json {
+        let bytes = axum::body::to_bytes(req.into_body(), 1 << 20)
+            .await
+            .unwrap_or_default();
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    } else {
+        // Consume the empty body so `req` is fully owned afterwards.
+        let _ = axum::body::to_bytes(req.into_body(), 0).await;
+        Value::Null
+    };
     let video_id = body
         .get("videoId")
         .and_then(|v| v.as_str())
@@ -98,9 +110,12 @@ pub async fn prefetch(
         .unwrap_or_default();
     let stage = body
         .get("stage")
-        .and_then(|v| v.as_str())
-        .or_else(|| query.get("stage").map(|s| s.as_str()))
-        .and_then(|s| s.parse::<u32>().ok())
+        .and_then(|v| {
+            v.as_str()
+                .and_then(|s| s.parse::<u32>().ok())
+                .or_else(|| v.as_u64().map(|n| n as u32))
+        })
+        .or_else(|| query.get("stage").and_then(|s| s.parse::<u32>().ok()))
         .unwrap_or(1);
 
     if video_id.is_empty() {
@@ -122,13 +137,25 @@ pub async fn prefetch(
 }
 
 /// POST /api/stream/prefetch/cancel
-pub async fn prefetch_cancel(
-    State(state): State<SharedAppState>,
-    body: Option<axum::Json<Value>>,
-    req: Request<Body>,
-) -> Response {
+pub async fn prefetch_cancel(State(state): State<SharedAppState>, req: Request<Body>) -> Response {
+    // Query must be parsed (and headers read) before `req.into_body()`.
     let query = parse_query(req.uri().query());
-    let body = body.map(|axum::Json(v)| v).unwrap_or(Value::Null);
+    let content_type_is_json = req
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.contains("application/json"))
+        .unwrap_or(false);
+    let body: Value = if content_type_is_json {
+        let bytes = axum::body::to_bytes(req.into_body(), 1 << 20)
+            .await
+            .unwrap_or_default();
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    } else {
+        // Consume the empty body so `req` is fully owned afterwards.
+        let _ = axum::body::to_bytes(req.into_body(), 0).await;
+        Value::Null
+    };
     let video_id = body
         .get("videoId")
         .and_then(|v| v.as_str())

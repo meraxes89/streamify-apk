@@ -15,7 +15,6 @@ use crate::util::parse_query;
 pub async fn join(
     State(state): State<SharedAppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
-    body: Option<Json<Value>>,
     req: axum::http::Request<axum::body::Body>,
 ) -> Response {
     let Some(pin) = state.auth.pin().map(String::from) else {
@@ -28,7 +27,27 @@ pub async fn join(
             .into_response();
     };
 
+    // Extract everything needed from `req` (headers, uri) before consuming
+    // its body.
     let ip = client_ip(&state, &addr, &req);
+    let query = parse_query(req.uri().query());
+    let content_type_is_json = req
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.contains("application/json"))
+        .unwrap_or(false);
+    let body: Value = if content_type_is_json {
+        let bytes = axum::body::to_bytes(req.into_body(), 1 << 20)
+            .await
+            .unwrap_or_default();
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    } else {
+        // Consume the empty body so `req` is fully owned afterwards.
+        let _ = axum::body::to_bytes(req.into_body(), 0).await;
+        Value::Null
+    };
+
     let now = std::time::Instant::now();
     let allowed = {
         let mut limiter = state
@@ -50,9 +69,10 @@ pub async fn join(
             .into_response();
     }
 
-    let query = parse_query(req.uri().query());
     let body_pin = body
-        .and_then(|Json(v)| v.get("pin").and_then(|p| p.as_str()).map(String::from))
+        .get("pin")
+        .and_then(|p| p.as_str())
+        .map(String::from)
         .unwrap_or_default();
     let query_pin = query.get("pin").cloned().unwrap_or_default();
     let input_pin = if !body_pin.is_empty() {

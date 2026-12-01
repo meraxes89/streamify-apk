@@ -7,8 +7,9 @@
 use std::path::{Path, PathBuf};
 
 use axum::body::Body;
+use axum::extract::State;
 use axum::http::{header, Request, StatusCode};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 
 use crate::state::SharedAppState;
