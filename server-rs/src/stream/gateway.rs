@@ -164,7 +164,9 @@ impl StreamGateway {
                 )
                 .header("access-control-allow-private-network", "true")
                 .body(Body::from_stream(handle.stream))
-                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+                .unwrap_or_else(|_| {
+                    text_response(StatusCode::INTERNAL_SERVER_ERROR, "SABR response error")
+                });
         }
 
         // Upstream host must end with .googlevideo.com.

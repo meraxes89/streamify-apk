@@ -95,7 +95,11 @@ impl SabrEngine {
                 audio_sample_rate: Some("48000".to_string()),
             });
 
-        let itag = if selected.itag == 0 { 251 } else { selected.itag };
+        let itag: u32 = if selected.itag == 0 {
+            251
+        } else {
+            selected.itag as u32
+        };
         let is_opus = selected.mime_type.contains("opus") || itag == 251;
         let mime_type = if is_opus {
             "audio/webm; codecs=\"opus\"".to_string()
