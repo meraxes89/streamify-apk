@@ -192,7 +192,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: "22.19.0"
 
       # The contract test imports src/app.js for its fallback path, so the
       # Node dependencies must be installed even though the Rust server is

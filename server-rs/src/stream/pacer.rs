@@ -228,7 +228,7 @@ where
 
     fn try_flush(&mut self) -> Option<bytes::Bytes> {
         let is_ending = self.inner_done;
-        while self.buffered_bytes > 0 {
+        if self.buffered_bytes > 0 {
             let to_send = self.state.release(self.buffered_bytes, is_ending);
             if to_send == 0 {
                 return None;
