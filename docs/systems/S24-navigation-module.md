@@ -30,7 +30,7 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Scaffolded as a standalone KMP library (`android`, `jvm`, `wasmJs`, `iosArm64`, `iosSimulatorArm64`) with `compose.compiler` and `navigation-compose 2.9.2`.
 - `StreamifyNavHost` keeps `NavGraphBuilder` identity stable across policy/config updates: `policies` is evaluated inside NavHost-level transition lambdas and `rememberChromePolicy`, never captured in `builder`.
-- `composeApp` adopts `:streamify-navigation` across `App.kt`, all 5 navigation graphs (`StreamifyNavHost`, `streamifyComposable`, `StreamifySharedTransitionLayout(enabled = !reduceMotion)` with `reduceMotion = LocalReduceMotion.current`), `AppScreenPolicies` (29 destinations, `topLevelTab` using `MotionKind.SharedAxisX`), symmetric `NavController.navigateTopLevelTab` across `App.kt`/`AppBottomNavigationBar`/`DesktopSidebar`, `LocalNavEntranceInfo`-keyed `StaggeredEntranceHost` across `HomeScreen`/`SearchScreen`/`SettingScreen`/`LibraryScreen`/`AlbumScreen`/`PlaylistScreen`, `NowPlayingScreen`, `NowPlayingContentSoundCloud`, and `SearchScreen` (`PlatformPredictiveBackHandler`).
+- `composeApp` adopts `:streamify-navigation` across `App.kt`, all 5 navigation graphs (`StreamifyNavHost`, `streamifyComposable`, `StreamifySharedTransitionLayout(enabled = !reduceMotion)` with `reduceMotion = LocalReduceMotion.current`), `AppScreenPolicies` (29 destinations, `topLevelTab` using `MotionKind.SharedAxisX`), symmetric `NavController.navigateTopLevelTab` across `App.kt`/`AppBottomNavigationBar`/`LiquidGlassAppBottomNavigationBar`/`DesktopSidebar`, `LocalNavEntranceInfo`-keyed `StaggeredEntranceHost` across `HomeScreen`/`SearchScreen`/`SettingScreen`/`LibraryScreen`/`AlbumScreen`/`PlaylistScreen`, `NowPlayingScreen`, `NowPlayingContentSoundCloud`, and `SearchScreen` (`PlatformPredictiveBackHandler`).
 
 ## Interfaces
 
@@ -50,4 +50,4 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Evaluate Felicity-style item-level spring overscroll (`I-003`) as a separate follow-up.
 
-<!-- doc-verified-against: cb026119899de4bdc2bbdbce94c846080d936f7c -->
+<!-- doc-verified-against: 7479a20a1c6e39a7d277e8537ac470a512c77fe0 -->

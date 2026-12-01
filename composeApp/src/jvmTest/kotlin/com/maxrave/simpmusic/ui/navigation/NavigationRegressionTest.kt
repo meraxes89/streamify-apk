@@ -92,4 +92,29 @@ class NavigationRegressionTest {
             "StreamifyNavHost must forward builder directly to NavHost without wrapping or capturing policies",
         )
     }
+
+    @Test
+    fun allTopLevelTabSurfacesUseNavigateTopLevelTabWithoutRawStartPopUpTo() {
+        val tabSurfaces = listOf(
+            "composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/AppBottomNavigationBar.kt",
+            "composeApp/src/androidMain/kotlin/com/maxrave/simpmusic/ui/component/LiquidGlassAppBottomNavigationBar.android.kt",
+            "composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/DesktopSidebar.kt",
+        )
+        for (path in tabSurfaces) {
+            val source = repoFile(path)
+            assertTrue(
+                source.contains("navController.navigateTopLevelTab("),
+                "$path must use navController.navigateTopLevelTab for symmetric tab transitions",
+            )
+            assertFalse(
+                source.contains("popUpTo(navController.graph.startDestinationId)") ||
+                    source.contains("popUpTo(graph.startDestinationId)"),
+                "$path must not bypass navigateTopLevelTab with raw popUpTo(startDestinationId)",
+            )
+            assertTrue(
+                source.contains("reloadDestinationIfNeeded("),
+                "$path must preserve same-tab reloadDestinationIfNeeded handling",
+            )
+        }
+    }
 }
