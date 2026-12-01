@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +59,7 @@ import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
 import com.streamify.graphics.api.GlassRenderRequest
+import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.api.streamifyGlass
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -297,13 +299,21 @@ private fun Modifier.drawSovereignInteractiveGlass(
     maxScrim: Float,
 ): Modifier {
     val isAndroid = getPlatform() == Platform.Android
+    val currentTier by SovereignGraphicsRuntime.tierFlow.collectAsState()
+    val needsShaderLayer = SovereignGraphicsRuntime.allowsBlurFor(currentTier)
     val dedicatedSurfaceLayer = rememberGraphicsLayer()
     val offsetHolder = remember { SovereignOffsetHolder() }
     val backdropState = SovereignBackdropRegistry.get(backdrop)
-    // Android AGSL / RenderEffect engines attach RenderEffect directly to request.backdrop,
-    // so each widget uses its own dedicated surface layer (even when caller also supplies
-    // a shared luminance-sampling `layer`).
-    val requestLayer = if (isAndroid) dedicatedSurfaceLayer else (backdropState?.layer ?: layer ?: dedicatedSurfaceLayer)
+    // Android AGSL / RenderEffect engines (Tier 1 & 2) attach RenderEffect directly to
+    // request.backdrop, so each widget uses its own dedicated surface layer only while a
+    // shader/blur pass is active. Once demoted to Tier 3/4, draw directly from the shared
+    // backdrop layer with sourceOffset to eliminate per-surface offscreen capture overhead.
+    val useDedicatedAndroidLayer = isAndroid && needsShaderLayer
+    val requestLayer = if (useDedicatedAndroidLayer) {
+        dedicatedSurfaceLayer
+    } else {
+        backdropState?.layer ?: layer ?: dedicatedSurfaceLayer
+    }
     val scrimColor = if (isDark) Color.Black else Color.White
     val snapshot = backdropState?.snapshot
 
@@ -316,7 +326,7 @@ private fun Modifier.drawSovereignInteractiveGlass(
         minScrim,
         maxScrim,
         blurScale,
-        isAndroid,
+        useDedicatedAndroidLayer,
     ) {
         GlassRenderRequest(
             backdrop = requestLayer,
@@ -328,12 +338,12 @@ private fun Modifier.drawSovereignInteractiveGlass(
             minScrim = minScrim,
             maxScrim = maxScrim,
             blurScale = blurScale,
-            sourceOffset = if (isAndroid || requestLayer !== backdropState?.layer) {
+            sourceOffset = if (useDedicatedAndroidLayer || requestLayer !== backdropState?.layer) {
                 { Offset.Zero }
             } else {
                 { offsetHolder.offset }
             },
-            ownsBackdropLayer = isAndroid,
+            ownsBackdropLayer = useDedicatedAndroidLayer,
         )
     }
 
@@ -359,7 +369,8 @@ private fun Modifier.drawSovereignInteractiveGlass(
         positioned
     }
 
-    val prepared = if (isAndroid || layer != null) {
+    val needsSharedLayerRecord = !useDedicatedAndroidLayer && layer != null && layer !== backdropState?.layer && layer !== dedicatedSurfaceLayer
+    val prepared = if (useDedicatedAndroidLayer || needsSharedLayerRecord) {
         scaled.drawBehind {
             val state = SovereignBackdropRegistry.get(backdrop)
             if (state != null &&
@@ -368,19 +379,9 @@ private fun Modifier.drawSovereignInteractiveGlass(
                 state.layer.size.height > 0
             ) {
                 val offset = offsetHolder.offset
-                if (layer != null && layer !== state.layer && layer !== dedicatedSurfaceLayer) {
-                    layer.record {
-                        if (offset == Offset.Zero) {
-                            drawLayer(state.layer)
-                        } else {
-                            translate(-offset.x, -offset.y) {
-                                drawLayer(state.layer)
-                            }
-                        }
-                    }
-                }
-                if (isAndroid) {
-                    dedicatedSurfaceLayer.record {
+                val targetLayer = if (useDedicatedAndroidLayer) dedicatedSurfaceLayer else layer
+                if (targetLayer != null && targetLayer !== state.layer) {
+                    targetLayer.record {
                         if (offset == Offset.Zero) {
                             drawLayer(state.layer)
                         } else {

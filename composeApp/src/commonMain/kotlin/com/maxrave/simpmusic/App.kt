@@ -121,6 +121,7 @@ import com.streamify.motion.rememberPlatformMotionConfig
 import com.streamify.motion.swipeUpToExpand
 import com.streamify.navigation.LocalFallbackBackHandler
 import com.streamify.navigation.rememberChromePolicy
+import com.streamify.navigation.navigateTopLevelTab
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
 import com.maxrave.simpmusic.expect.ui.rememberPlatformContext
 import com.maxrave.simpmusic.ui.screen.login.GoogleOnboardingAuthScreen
@@ -642,13 +643,7 @@ fun App(
                 it.hasRoute(AnalyticsDestination::class)
             } == true
         ) {
-            navController.navigate(HomeDestination) {
-                popUpTo(navController.graph.startDestinationId) {
-                    saveState = true
-                }
-                launchSingleTop = true
-                restoreState = true
-            }
+            navController.navigateTopLevelTab(HomeDestination)
         }
     }
     LaunchedEffect(showMixForYouTab) {
@@ -659,13 +654,7 @@ fun App(
                 it.hasRoute(MixForYouDestination::class)
             } == true
         ) {
-            navController.navigate(HomeDestination) {
-                popUpTo(navController.graph.startDestinationId) {
-                    saveState = true
-                }
-                launchSingleTop = true
-                restoreState = true
-            }
+            navController.navigateTopLevelTab(HomeDestination)
         }
     }
     var isScrolledToTop by rememberSaveable {

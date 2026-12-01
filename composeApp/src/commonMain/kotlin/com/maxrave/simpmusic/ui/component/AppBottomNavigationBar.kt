@@ -55,6 +55,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestinatio
 import com.maxrave.simpmusic.ui.navigation.destination.library.MixForYouDestination
 import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
 import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.navigation.navigateTopLevelTab
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.*
@@ -127,13 +128,7 @@ fun AppBottomNavigationBar(
             }
         } else {
             selectedIndex = screen.ordinal
-            navController.navigate(screen.destination) {
-                popUpTo(navController.graph.startDestinationId) {
-                    saveState = true
-                }
-                launchSingleTop = true
-                restoreState = true
-            }
+            navController.navigateTopLevelTab(screen.destination)
         }
     }
 
@@ -541,13 +536,7 @@ fun AppNavigationRail(
                         }
                     } else {
                         selectedIndex = screen.ordinal
-                        navController.navigate(screen.destination) {
-                            popUpTo(navController.graph.startDestinationId) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                        navController.navigateTopLevelTab(screen.destination)
                     }
                 },
             )

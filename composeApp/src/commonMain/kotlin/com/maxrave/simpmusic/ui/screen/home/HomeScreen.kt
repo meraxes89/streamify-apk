@@ -248,8 +248,6 @@ import simpmusic.composeapp.generated.resources.workout
 import com.streamify.motion.StaggeredEntranceHost
 import com.streamify.motion.staggeredEnter
 
-private var hasAnimatedHomeColdStart: Boolean = false
-
 // Launch banner timing: how long Home's own launch dialogs get to settle, and how long the screen must
 // stay free of other dialogs before the banner draws.
 private const val PROMO_SETTLE_MS = 1_000L
@@ -760,15 +758,10 @@ fun HomeScreen(
                         )
                         return@Crossfade
                     }
-                    val shouldAnimateHome =
-                        remember {
-                            val allow = !hasAnimatedHomeColdStart
-                            hasAnimatedHomeColdStart = true
-                            allow
-                        }
+                    val entranceInfo = com.streamify.navigation.LocalNavEntranceInfo.current
                     StaggeredEntranceHost(
-                        entranceKey = "home_cold_start",
-                        shouldAnimate = shouldAnimateHome,
+                        entranceKey = entranceInfo?.entryId,
+                        shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
                     ) {
                         LazyColumn(
                             state = scrollState,

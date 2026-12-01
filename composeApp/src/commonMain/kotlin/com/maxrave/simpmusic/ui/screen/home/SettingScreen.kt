@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.ui.screen.home
 
 import androidx.compose.animation.AnimatedVisibility
+import com.streamify.motion.staggeredEnter
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -840,13 +841,19 @@ fun SettingScreen(
                     }
             },
     )
+    val entranceInfo = com.streamify.navigation.LocalNavEntranceInfo.current
+    com.streamify.motion.StaggeredEntranceHost(
+        entranceKey = entranceInfo?.entryId,
+        shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
+    ) {
     LazyColumn(
         state = settingListState,
         contentPadding = innerPadding,
         modifier =
             Modifier
                 .padding(horizontal = listSidePadding)
-                .hazeSource(hazeState),
+                .hazeSource(hazeState)
+                .staggeredEnter(index = 0),
     ) {
         item(key = "user_interface") {
             Column {
@@ -3375,6 +3382,7 @@ fun SettingScreen(
         item(key = "end") {
             EndOfPage()
         }
+    }
     }
     VerticalScrollBar(
         scrollState = settingListState,

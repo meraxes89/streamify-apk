@@ -41,9 +41,10 @@ class UniversalAndroidMatrixTest {
         // Highp geometry: the normal chain stays float-typed end to end.
         assertTrue("float2 uv = coord / resolution;" in source)
         assertTrue("float3 n  = float3(0.0, 0.0, 1.0);" in source)
-        // Mediump color path: the backdrop taps build half types.
+        // Mediump color path: single-tap baseSample + gated 3-tap chromatic dispersion.
+        assertTrue("half4 baseSample = backdrop.eval(coord + off);" in source)
         assertTrue("half3 c = half3(" in source)
-        assertTrue("half a = backdrop.eval(coord + off).a;" in source)
+        assertTrue("half a = baseSample.a;" in source)
         // The single highp -> mediump boundary: the Fresnel declaration.
         assertTrue("half fr = half(" in source)
     }

@@ -13,7 +13,9 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
 import com.maxrave.simpmusic.ui.theme.ForceDarkContent
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.streamify.navigation.StreamifyNavHost
+import com.streamify.navigation.StreamifySharedTransitionLayout
 import com.streamify.navigation.streamifyComposable
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.MixForYouDestination
@@ -39,12 +41,15 @@ fun AppNavigationGraph(
     showNowPlayingSheet: () -> Unit = {},
     onScrolling: (onTop: Boolean) -> Unit = {},
 ) {
+    val reduceMotion = LocalReduceMotion.current
     CompositionLocalProvider(LocalNavInnerPadding provides innerPadding) {
-        StreamifyNavHost(
-            navController = navController,
-            startDestination = startDestination,
-            policies = AppScreenPolicies.resolver,
-        ) {
+        StreamifySharedTransitionLayout(enabled = !reduceMotion) {
+            StreamifyNavHost(
+                navController = navController,
+                startDestination = startDestination,
+                policies = AppScreenPolicies.resolver,
+                reduceMotion = reduceMotion,
+            ) {
             // Bottom bar destinations
             streamifyComposable<HomeDestination> {
                 HomeScreen(
@@ -107,6 +112,7 @@ fun AppNavigationGraph(
             listScreenGraph(navController = navController)
             // Login screen graph
             loginScreenGraph(navController = navController)
+        }
         }
     }
 }
