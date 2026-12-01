@@ -149,6 +149,7 @@ import com.maxrave.simpmusic.ui.icon.Shuffle
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
+import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistAllSongsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.MoreAlbumsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
@@ -173,6 +174,7 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.albums
+import simpmusic.composeapp.generated.resources.all_songs
 import simpmusic.composeapp.generated.resources.baseline_favorite_24
 import simpmusic.composeapp.generated.resources.description
 import simpmusic.composeapp.generated.resources.error
@@ -950,6 +952,18 @@ private fun ArtistSections(
                         color = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
+                    SectionHeaderButton(
+                        text = stringResource(Res.string.all_songs),
+                        onClick = {
+                            navController.navigate(
+                                ArtistAllSongsDestination(
+                                    channelId = channelId,
+                                    artistName = state.data.name,
+                                ),
+                            )
+                        },
+                    )
+                    Spacer(Modifier.width(8.dp))
                     SectionHeaderButton(
                         text = stringResource(Res.string.more),
                         onClick = {
