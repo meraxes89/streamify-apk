@@ -149,6 +149,26 @@ internal object TasteReducer {
             }
         }
 
+        fun applyEngagementSignal(
+            signal: Signal,
+            trackKey: TrackKey,
+            artistIds: List<ArtistId>,
+            genres: List<GenreId>,
+            circadianScale: Double,
+        ) {
+            val inferredGenres = registerMetadata(trackKey, artistIds, genres)
+            val eval = WeightEvaluator.evaluate(signal, config.weights, null)
+            applyTrackDelta(trackKey, eval.channel, eval.delta)
+            if (circadianScale > 0.0 && eval.delta > 0.0 && eval.channel == WeightChannel.PLAY_POSITIVE) {
+                recordCircadian(
+                    bucket = CircadianBucket.fromHour(signal.localHourOfDay),
+                    artists = artistIds,
+                    rawGenres = inferredGenres,
+                    positiveDelta = eval.delta * circadianScale,
+                )
+            }
+        }
+
         var totalPlayMass = next.totalEffectivePlayMass
         var lastTrack = next.lastSessionTrack
         var lastTrackAt = next.lastSessionTrackAtMs
@@ -321,6 +341,46 @@ internal object TasteReducer {
                     applyTrackDelta(signal.trackKey, eval.channel, eval.delta)
                 }
             }
+
+            is Signal.QueuePromoted -> applyEngagementSignal(
+                signal = signal,
+                trackKey = signal.trackKey,
+                artistIds = signal.artistIds,
+                genres = signal.genres,
+                circadianScale = 0.4,
+            )
+
+            is Signal.QueueEvicted -> applyEngagementSignal(
+                signal = signal,
+                trackKey = signal.trackKey,
+                artistIds = signal.artistIds,
+                genres = signal.genres,
+                circadianScale = 0.0,
+            )
+
+            is Signal.VolumeBoosted -> applyEngagementSignal(
+                signal = signal,
+                trackKey = signal.trackKey,
+                artistIds = signal.artistIds,
+                genres = signal.genres,
+                circadianScale = 0.3,
+            )
+
+            is Signal.LyricsEngaged -> applyEngagementSignal(
+                signal = signal,
+                trackKey = signal.trackKey,
+                artistIds = signal.artistIds,
+                genres = signal.genres,
+                circadianScale = 0.3,
+            )
+
+            is Signal.PauseAbandoned -> applyEngagementSignal(
+                signal = signal,
+                trackKey = signal.trackKey,
+                artistIds = signal.artistIds,
+                genres = signal.genres,
+                circadianScale = 0.0,
+            )
         }
 
         val maxNodes = config.graph.maxNodesRetained.coerceAtLeast(100)

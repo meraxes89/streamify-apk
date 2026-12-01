@@ -27,6 +27,7 @@ import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.HomeFeedSnapshot
+import com.streamify.brain.api.InitiationSource
 import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.spi.ExposureStorePort
@@ -531,6 +532,7 @@ class HomeViewModel(
         )
         setQueueData(queueData)
         val chosen = queueData.firstPlayedTrack ?: return
+        playbackBrainObserver?.rememberTrackInitiation(chosen.videoId, InitiationSource.USER_TAP_SHELF)
         if (startRadioFromSingle) {
             loadMediaItem(chosen, type = Config.SONG_CLICK)
         } else {

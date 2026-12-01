@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.toLocalDateTime
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
@@ -48,6 +49,9 @@ class PlatformBrainClock(
 
     override fun localHourOfDay(): Int =
         Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).hour
+
+    override fun localDayOfWeek(): Int =
+        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).dayOfWeek.isoDayNumber
 
     override fun regionCode(): String = cachedRegion
 }

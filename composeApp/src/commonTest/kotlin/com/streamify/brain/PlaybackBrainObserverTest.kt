@@ -8,6 +8,7 @@ import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.HomeFeedSnapshot
+import com.streamify.brain.api.InitiationSource
 import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.PlaylistId
 import com.streamify.brain.api.RankedTrackItem
@@ -193,5 +194,66 @@ class PlaybackBrainObserverTest {
         assertEquals(TrackKey("vid_ctx"), added.trackKey)
         assertEquals(PlaylistId("99"), added.playlistId)
         assertEquals(listOf(GenreId("synthwave"), GenreId("electronic")), added.genres)
+    }
+
+    @Test
+    fun capturesSeekBacksImmediateRepeatVolumeBoostQueueAndPauseAbandonment() {
+        val clock = FakeClock()
+        val brain = RecordingHomeBrain()
+        val observer = PlaybackBrainObserver(brain, clock)
+
+        // Baseline volume
+        observer.onVolumeChanged("vid_1", listOf("a1"), 0.40f)
+        observer.rememberTrackInitiation("vid_1", InitiationSource.SEARCH)
+        observer.onTrackChanged("vid_1", listOf("a1"), null, durationSeconds = 100)
+
+        // Volume boost >= 15% within 10s + backward seek
+        clock.nowMs += 2_000L
+        observer.onVolumeChanged("vid_1", listOf("a1"), 0.65f)
+        observer.onSeekBackward("vid_1")
+        observer.onLyricsEngaged("vid_1", listOf("a1"), scrubbed = true)
+
+        repeat(80) {
+            clock.nowMs += 1_000L
+            observer.onProgressTick("vid_1", listOf("a1"), null, durationSeconds = 100)
+        }
+        observer.onPlaybackEnded()
+
+        // Immediate repeat within 5s
+        clock.nowMs += 2_000L
+        observer.onTrackChanged("vid_1", listOf("a1"), null, durationSeconds = 100)
+        repeat(80) {
+            clock.nowMs += 1_000L
+            observer.onProgressTick("vid_1", listOf("a1"), null, durationSeconds = 100)
+        }
+        observer.onPlaybackEnded()
+
+        // Queue promotion & eviction
+        observer.onQueuePromoted("vid_q", listOf("a2"), isPlayNext = true)
+        observer.onQueueEvicted("vid_drop", listOf("a3"))
+
+        // Pause abandonment (>= 15 minutes paused before ending)
+        observer.onTrackChanged("vid_pause", listOf("a4"), null, durationSeconds = 200)
+        repeat(10) {
+            clock.nowMs += 1_000L
+            observer.onProgressTick("vid_pause", listOf("a4"), null, durationSeconds = 200)
+        }
+        observer.onPlaybackPaused()
+        clock.nowMs += 16L * 60_000L
+        observer.onPlaybackEnded()
+
+        val vol = brain.events.filterIsInstance<HomeEvent.VolumeBoosted>().single()
+        assertEquals(TrackKey("vid_1"), vol.trackKey)
+        assertTrue(brain.events.any { it is HomeEvent.LyricsEngaged && it.scrubbed })
+
+        val plays = brain.events.filterIsInstance<HomeEvent.PlayFinished>()
+        assertEquals(2, plays.size)
+        assertEquals(InitiationSource.SEARCH, plays[0].initiationSource)
+        assertEquals(1, plays[0].seekBackCount)
+        assertEquals(InitiationSource.REPEAT, plays[1].initiationSource)
+
+        assertTrue(brain.events.any { it is HomeEvent.QueuePromoted && it.isPlayNext })
+        assertTrue(brain.events.any { it is HomeEvent.QueueEvicted && it.trackKey == TrackKey("vid_drop") })
+        assertTrue(brain.events.any { it is HomeEvent.PauseAbandoned && it.trackKey == TrackKey("vid_pause") })
     }
 }

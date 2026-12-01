@@ -360,6 +360,27 @@ data class HomeFeedSnapshot(
     }
 }
 
+@Serializable
+enum class InitiationSource {
+    UNKNOWN,
+    SEARCH,
+    USER_TAP_SHELF,
+    LIBRARY,
+    QUEUE_MANUAL,
+    AUTOPLAY,
+    REPEAT,
+}
+
+@Serializable
+enum class OutputRoute {
+    UNKNOWN,
+    PHONE_SPEAKER,
+    HEADPHONES,
+    CAR_BT,
+    DESKTOP,
+    CAST,
+}
+
 sealed interface HomeEvent {
     data class TrackImpression(
         val trackKey: TrackKey,
@@ -385,6 +406,9 @@ sealed interface HomeEvent {
         val sourceOrigin: OriginTag? = null,
         val shelfId: String? = null,
         val slotIndex: Int? = null,
+        val initiationSource: InitiationSource = InitiationSource.UNKNOWN,
+        val outputRoute: OutputRoute = OutputRoute.UNKNOWN,
+        val seekBackCount: Int = 0,
     ) : HomeEvent
 
     data class TrackSkipped(
@@ -394,6 +418,48 @@ sealed interface HomeEvent {
         val playedMs: Long,
         val durationMs: Long,
         val sourceOrigin: OriginTag? = null,
+        val initiationSource: InitiationSource = InitiationSource.UNKNOWN,
+        val outputRoute: OutputRoute = OutputRoute.UNKNOWN,
+        val seekBackCount: Int = 0,
+    ) : HomeEvent
+
+    data class QueuePromoted(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val isPlayNext: Boolean = false,
+    ) : HomeEvent
+
+    data class QueueEvicted(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+    ) : HomeEvent
+
+    data class VolumeBoosted(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val deltaRatio: Float = 0.15f,
+    ) : HomeEvent
+
+    data class LyricsEngaged(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val scrubbed: Boolean = false,
+    ) : HomeEvent
+
+    data class PauseAbandoned(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val playedMs: Long = 0L,
+        val durationMs: Long = 0L,
+    ) : HomeEvent
+
+    data class OutputRouteChanged(
+        val outputRoute: OutputRoute,
     ) : HomeEvent
 
     data class TrackLiked(

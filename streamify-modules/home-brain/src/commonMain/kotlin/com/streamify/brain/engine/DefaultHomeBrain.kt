@@ -7,6 +7,7 @@ import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.HomeFeedSnapshot
+import com.streamify.brain.api.OutputRoute
 import com.streamify.brain.api.PlaylistId
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SubjectRef
@@ -132,6 +133,8 @@ class DefaultHomeBrain(
     private var activeRegionOverride: String? = null
     @Volatile
     private var loggedInOverride: Boolean? = null
+    @Volatile
+    private var activeOutputRoute: OutputRoute? = null
 
     private val _feed = MutableStateFlow(HomeFeedSnapshot.Empty.copy(sessionId = sessionId))
     override val feed: StateFlow<HomeFeedSnapshot> = _feed.asStateFlow()
@@ -181,9 +184,18 @@ class DefaultHomeBrain(
             is HomeEvent.YouTubeLoginChanged -> {
                 loggedInOverride = event.isLoggedIn
             }
+            is HomeEvent.OutputRouteChanged -> {
+                activeOutputRoute = event.outputRoute
+                return
+            }
             is HomeEvent.TrackImpression,
             is HomeEvent.PlayFinished,
             is HomeEvent.TrackSkipped,
+            is HomeEvent.QueuePromoted,
+            is HomeEvent.QueueEvicted,
+            is HomeEvent.VolumeBoosted,
+            is HomeEvent.LyricsEngaged,
+            is HomeEvent.PauseAbandoned,
             is HomeEvent.TrackLiked,
             is HomeEvent.PlaylistAdded,
             is HomeEvent.PlaylistRemoved,
@@ -390,6 +402,8 @@ class DefaultHomeBrain(
     private suspend fun handleEventAsync(event: HomeEvent) {
         val now = clock.nowEpochMs()
         val hour = clock.localHourOfDay()
+        val dayOfWeek = clock.localDayOfWeek()
+        val currentRoute = activeOutputRoute ?: clock.outputRoute()
 
         when (event) {
             is HomeEvent.TrackImpression -> {
@@ -450,6 +464,10 @@ class DefaultHomeBrain(
                         sourceOrigin = event.sourceOrigin,
                         shelfId = event.shelfId,
                         slotIndex = event.slotIndex,
+                        initiationSource = event.initiationSource,
+                        outputRoute = event.outputRoute.takeIf { it != OutputRoute.UNKNOWN } ?: currentRoute,
+                        dayOfWeek = dayOfWeek,
+                        seekBackCount = event.seekBackCount,
                     ),
                 )
             }
@@ -482,6 +500,85 @@ class DefaultHomeBrain(
                         playedMs = event.playedMs,
                         durationMs = event.durationMs,
                         sourceOrigin = event.sourceOrigin,
+                        initiationSource = event.initiationSource,
+                        outputRoute = event.outputRoute.takeIf { it != OutputRoute.UNKNOWN } ?: currentRoute,
+                        dayOfWeek = dayOfWeek,
+                        seekBackCount = event.seekBackCount,
+                    ),
+                )
+            }
+
+            is HomeEvent.QueuePromoted -> {
+                defaultTasteCore.ingest(
+                    Signal.QueuePromoted(
+                        id = nextSignalId("q_prom", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        isPlayNext = event.isPlayNext,
+                        dayOfWeek = dayOfWeek,
+                    ),
+                )
+            }
+
+            is HomeEvent.QueueEvicted -> {
+                defaultTasteCore.ingest(
+                    Signal.QueueEvicted(
+                        id = nextSignalId("q_evict", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        dayOfWeek = dayOfWeek,
+                    ),
+                )
+            }
+
+            is HomeEvent.VolumeBoosted -> {
+                defaultTasteCore.ingest(
+                    Signal.VolumeBoosted(
+                        id = nextSignalId("vol", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        deltaRatio = event.deltaRatio,
+                        dayOfWeek = dayOfWeek,
+                    ),
+                )
+            }
+
+            is HomeEvent.LyricsEngaged -> {
+                defaultTasteCore.ingest(
+                    Signal.LyricsEngaged(
+                        id = nextSignalId("lyrics", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        scrubbed = event.scrubbed,
+                        dayOfWeek = dayOfWeek,
+                    ),
+                )
+            }
+
+            is HomeEvent.PauseAbandoned -> {
+                defaultTasteCore.ingest(
+                    Signal.PauseAbandoned(
+                        id = nextSignalId("p_aband", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        playedMs = event.playedMs,
+                        durationMs = event.durationMs,
+                        dayOfWeek = dayOfWeek,
                     ),
                 )
             }

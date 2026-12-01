@@ -26,6 +26,10 @@ sealed interface Signal {
         val sourceOrigin: OriginTag? = null,
         val shelfId: String? = null,
         val slotIndex: Int? = null,
+        val initiationSource: InitiationSource = InitiationSource.UNKNOWN,
+        val outputRoute: OutputRoute = OutputRoute.UNKNOWN,
+        val dayOfWeek: Int = 1,
+        val seekBackCount: Int = 0,
     ) : Signal
 
     @Serializable
@@ -41,6 +45,10 @@ sealed interface Signal {
         val sourceOrigin: OriginTag? = null,
         val shelfId: String? = null,
         val slotIndex: Int? = null,
+        val initiationSource: InitiationSource = InitiationSource.UNKNOWN,
+        val outputRoute: OutputRoute = OutputRoute.UNKNOWN,
+        val dayOfWeek: Int = 1,
+        val seekBackCount: Int = 0,
     ) : Signal
 
     @Serializable
@@ -125,6 +133,66 @@ sealed interface Signal {
         val trackKey: TrackKey? = null,
         val artistIds: List<ArtistId> = emptyList(),
         val genres: List<GenreId> = emptyList(),
+    ) : Signal
+
+    @Serializable
+    data class QueuePromoted(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val isPlayNext: Boolean = false,
+        val dayOfWeek: Int = 1,
+    ) : Signal
+
+    @Serializable
+    data class QueueEvicted(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val dayOfWeek: Int = 1,
+    ) : Signal
+
+    @Serializable
+    data class VolumeBoosted(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val deltaRatio: Float = 0.15f,
+        val dayOfWeek: Int = 1,
+    ) : Signal
+
+    @Serializable
+    data class LyricsEngaged(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val scrubbed: Boolean = false,
+        val dayOfWeek: Int = 1,
+    ) : Signal
+
+    @Serializable
+    data class PauseAbandoned(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val playedMs: Long = 0L,
+        val durationMs: Long = 0L,
+        val dayOfWeek: Int = 1,
     ) : Signal
 }
 

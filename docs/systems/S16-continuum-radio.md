@@ -46,6 +46,7 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 
 - **Search Intent & Zero-Query Discovery**: `Signal.SearchIntent` (`HomeEvent.SearchResultSelected`, weighted `searchIntentWeight = 0.65` on `PLAY_POSITIVE` without inflating `effectivePlayMassDelta`) captures explicit track, artist, and mood/genre selections from `SearchViewModel` / `SearchScreen`; `SearchViewModel` reorders zero-query `MoodSection` browse tiles via `TasteCore.scoreGenre` (`rankMoodSectionsByTaste`) and surfaces non-vetoed `suggestedArtists` from `HomeBrain.feed`'s `ArtistCarouselShelf` on the empty Search screen.
 - **Quick Picks Inspector Gate & Extended Signals (`#436`, `#440`)**: `HomeBrainShelves.QuickPicksBrainShelf` gates both the reason label and score badge behind `showDebugScores` (`DEBUG_SCORE_INSPECTOR`, default `false`). `Signal.Impressed` / `ExposureRecord` carry `visibleFraction` and `dwellMs` (mild positive evidence above `impressionDwellMinMs = 2_000L`), `Signal.Played` records optional `shelfId`/`slotIndex` attribution and accumulates `albumWeights` → `TasteSnapshot.albumScores`, `HomeEvent.PlaylistRemoved` / `Signal.PlaylistRemoved` applies symmetric `-2.2` weight, `HomeEvent.GenreVetoed` emits `SubjectRef.Genre` vetoes, and `ScoringKernel` scores `albumAffinity` (`0.35`) and `studioVersionFit` (`0.12`).
+- **Phase 1 State & Agency Signal Enrichment (`S16`)**: `Signal.Played` and `Signal.Skipped` carry `initiationSource` (`InitiationSource`), `outputRoute` (`OutputRoute`), `dayOfWeek`, and `seekBackCount`; `WeightEvaluator` maps `Signal.Skipped` via a configurable skip-latency curve (`hardSkipMaxPlayedMs = 4_000L`, `introSkipMaxPlayedMs = 18_000L`, `satisfiedOutroMinRatio = 0.60`), scales play/skip weights by `initiationSource` (`SEARCH = 1.50`, deliberate `= 1.25`, `AUTOPLAY = 0.35`), and adds bounded `seekBackCount` bonuses (`maxSeekBackBonus = 1.95`). Added `QueuePromoted`, `QueueEvicted`, `VolumeBoosted`, `LyricsEngaged`, and `PauseAbandoned` signals wired from `PlaybackBrainObserver`, `HomeViewModel`, `SharedViewModel`, `NowPlayingBottomSheetViewModel`, and `PlatformBrainClock.localDayOfWeek()` (covered by `Phase1LiveSignalsTest` and `PlaybackBrainObserverTest`).
 
 ## Interfaces
 
@@ -69,4 +70,4 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 
 - Consider hydrating artist albums (beyond `fetchNewReleases`) into the logged-out funnel once `AlbumRepository` paging is exposed through `CatalogPort`.
 
-<!-- doc-verified-against: cb026119899de4bdc2bbdbce94c846080d936f7c -->
+<!-- doc-verified-against: cbfcb9129011e5ae836fab74058bf020a0824cc5 -->
