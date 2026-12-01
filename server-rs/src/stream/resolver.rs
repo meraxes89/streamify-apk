@@ -1175,6 +1175,7 @@ impl StreamResolver {
             is_sabr: false,
             po_token,
             bitrate_bps: bitrate,
+            user_agent: Some(yt_identity::ua_for_client(client).to_string()),
             cached: false,
         };
 
@@ -1198,27 +1199,29 @@ impl StreamResolver {
 fn stored_to_descriptor(stored: StoredDescriptor) -> Descriptor {
     let target_clone = stored.target_url.clone();
     let is_sabr = stored.is_sabr;
-    Descriptor {
-        video_id: stored.video_id,
-        target_url: stored.target_url,
-        itag: stored.itag,
-        mime_type: stored.mime_type.unwrap_or_else(|| "audio/webm; codecs=\"opus\"".into()),
-        content_length: stored.content_length.map(|v| v as u64),
-        duration_ms: stored.duration_ms,
-        title: stored.title.unwrap_or_default(),
-        artist: stored.artist.unwrap_or_default(),
-        client: stored.client,
-        plane: stored.plane,
-        timing_ms: 0,
-        expires_at: stored.expires_at as u64,
-        formats: Vec::new(),
-        server_abr_streaming_url: if is_sabr { Some(target_clone) } else { None },
-        video_playback_ustreamer_config: None,
-        is_sabr: stored.is_sabr,
-        po_token: None,
-        bitrate_bps: None,
-        cached: true,
-    }
+        let client_clone = stored.client.clone();
+        Descriptor {
+            video_id: stored.video_id,
+            target_url: stored.target_url,
+            itag: stored.itag,
+            mime_type: stored.mime_type.unwrap_or_else(|| "audio/webm; codecs=\"opus\"".into()),
+            content_length: stored.content_length.map(|v| v as u64),
+            duration_ms: stored.duration_ms,
+            title: stored.title.unwrap_or_default(),
+            artist: stored.artist.unwrap_or_default(),
+            client: stored.client,
+            plane: stored.plane,
+            timing_ms: 0,
+            expires_at: stored.expires_at as u64,
+            formats: Vec::new(),
+            server_abr_streaming_url: if is_sabr { Some(target_clone) } else { None },
+            video_playback_ustreamer_config: None,
+            is_sabr: stored.is_sabr,
+            po_token: None,
+            bitrate_bps: None,
+            user_agent: Some(yt_identity::ua_for_client(&client_clone).to_string()),
+            cached: true,
+        }
 }
 
 fn descriptor_to_stored(desc: &Descriptor) -> StoredDescriptor {
