@@ -654,7 +654,7 @@ class HomeBrainRefinementsTest {
         ).copy(albumId = "alb_fav")
         val liveTrack = testCandidate(
             id = "t_live",
-            artistId = "a_1",
+            artistId = "a_3",
             genres = listOf("indie"),
         ).copy(albumId = "alb_other")
         val dislikedGenreTrack = testCandidate(
