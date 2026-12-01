@@ -122,14 +122,13 @@ impl SabrEngine {
             let mut streaming_url = url::Url::parse(&opts.server_abr_streaming_url)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string()))?;
 
-            let ustreamer_cfg = base64::engine::general_purpose::STANDARD
-                .decode(opts.video_playback_ustreamer_config.trim())
-                .ok()
-                .or_else(|| {
-                    base64::engine::general_purpose::URL_SAFE_NO_PAD
-                        .decode(opts.video_playback_ustreamer_config.trim())
-                        .ok()
-                });
+            let trimmed_cfg = opts.video_playback_ustreamer_config.trim();
+            let ustreamer_cfg = base64::engine::general_purpose::URL_SAFE
+                .decode(trimmed_cfg)
+                .or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(trimmed_cfg))
+                .or_else(|_| base64::engine::general_purpose::STANDARD.decode(trimmed_cfg))
+                .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(trimmed_cfg))
+                .ok();
             let po_token_bytes = opts.po_token.as_deref().map(|s| s.as_bytes().to_vec());
 
             let format_id = SabrFormatId {
