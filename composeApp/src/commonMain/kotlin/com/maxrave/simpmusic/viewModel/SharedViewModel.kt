@@ -1650,7 +1650,7 @@ class SharedViewModel(
         duration: Int, // 0 if translated lyrics
         inputLyrics: Lyrics?,
         isTranslatedLyrics: Boolean,
-        lyricsProvider: LyricsProvider = LyricsProvider.SIMPMUSIC,
+        lyricsProvider: LyricsProvider = LyricsProvider.YTM_ATV,
     ) {
         if (inputLyrics == null) {
             _nowPlayingScreenData.update {

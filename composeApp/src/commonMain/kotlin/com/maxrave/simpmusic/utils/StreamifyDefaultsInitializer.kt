@@ -5,14 +5,16 @@ import com.maxrave.common.VIDEO_QUALITY
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.expect.ui.isWallpaperDynamicColorSupported
+import com.maxrave.simpmusic.viewModel.YtAtvSlyrLyricsPipeline
 import kotlinx.coroutines.flow.first
 
 /**
  * Initializes and enforces Streamify default preferences:
  * 1. System theme mode and Wallpaper dynamic color (where supported) by default (one-time).
  * 2. Volume normalization enabled by default (one-time).
- * 3. Analytics page is default landing destination and local tracking is enabled.
- * 4. All sound and video qualities are maxed out by default (256kbps Opus/AAC, 1080p video).
+ * 3. YouTube Music (SLYR) is the default main lyrics provider (one-time).
+ * 4. Analytics page is default landing destination and local tracking is enabled.
+ * 5. All sound and video qualities are maxed out by default (256kbps Opus/AAC, 1080p video).
  */
 object StreamifyDefaultsInitializer {
 
@@ -30,6 +32,7 @@ object StreamifyDefaultsInitializer {
                     dataStoreManager.setThemeColorSource(DataStoreManager.THEME_COLOR_WALLPAPER)
                 }
                 dataStoreManager.setNormalizeVolume(true)
+                dataStoreManager.setLyricsProvider(YtAtvSlyrLyricsPipeline.PROVIDER_KEY)
                 dataStoreManager.putString(DEFAULTS_V2_KEY, DataStoreManager.TRUE)
             }
             // 1. Enable local tracking so Analytics page and Wrapped function out-of-the-box

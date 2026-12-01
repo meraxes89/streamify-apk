@@ -81,7 +81,7 @@ class NowPlayingBottomSheetViewModel(
             NowPlayingBottomSheetUIState(
                 listLocalPlaylist = emptyList(),
                 listYouTubePlaylist = emptyList(),
-                mainLyricsProvider = SIMPMUSIC,
+                mainLyricsProvider = YtAtvSlyrLyricsPipeline.PROVIDER_KEY,
                 sleepTimer =
                     SleepTimerState(
                         false,
