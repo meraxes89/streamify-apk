@@ -45,6 +45,7 @@ pub const CAPABILITIES: [&str; 26] = [
 /// admission/coalescer/cache/tier/tunnel telemetry (Node shape).
 pub async fn health(State(state): State<AppState>) -> Response {
     let uptime = state.started_at.elapsed().as_secs();
+    #[allow(unused_mut)] // mutated only with the `botguard` feature
     let mut json = serde_json::json!({
         "status": "ok",
         "version": crate::SERVER_VERSION,
