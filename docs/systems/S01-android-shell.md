@@ -27,6 +27,8 @@ tests: []
 - `DataStoreManagerImpl` (`core.patch`) defaults unset `THEME_MODE` to `THEME_MODE_DARK`, and `StreamifyDefaultsInitializer` applies one-time defaults (guarded by `streamify_defaults_v2_applied`) setting `THEME_MODE_SYSTEM`, `THEME_COLOR_WALLPAPER` (when `isWallpaperDynamicColorSupported()` is true), and `normalizeVolume = true` without overwriting subsequent user choices.
 - Shared KMP Compose UI hoists playback timeline collection to leaf composables (`PlayerTimelineLeaf.kt`, `SharedViewModel.currentLyricLineIndex`), provides `LocalAppWindowSizeClass` (`Compact`/`Medium`/`Expanded`) from `App.kt`, attaches `contentDescription` / `Role.Button` semantics on shared interactive controls, and keeps `Modifier.layerBackdrop(backdrop)` anchored to a single content `Box` across `isTablet` orientation transitions on phones.
 - Navigation, spatial motion (`MotionResolver`), reactive shell chrome (`rememberChromePolicy`), and predictive back (`PlatformPredictiveBackHandler`) are driven by `:streamify-navigation` (S24, [ADR-012](../adr/ADR-012-streamify-navigation-module.md)) via `AppScreenPolicies` without imperative `hideNavBar`/`showNavBar` callbacks or feature flags.
+- `StreamifySplashScreen` and `GoogleOnboardingAuthScreen` share `ExpressiveCornerBackdrop` (`ExpressiveCornerBackdropTokens`, `MaterialShapes.Cookie7Sided` ↔ `Cookie9Sided` corner morph + sweeping oval derived from `MaterialTheme.colorScheme` and `LocalIsDarkTheme`, gated on `Lifecycle.State.RESUMED` and `MotionDurationScale`, and kept active while `AuthState.Loading` or Google sign-in is in progress).
+- `AnalyticsScreen` uses `MaterialTheme.colorScheme.background` for its page ground and header scrim (`#434`), keeping top-track header artwork and `ShareReceiptSheet`'s artwork-derived `receiptSeed` intact.
 
 ## Interfaces
 
@@ -47,4 +49,4 @@ tests: []
 
 - Re-verify manifest permissions against current targetSdk.
 
-<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->
+<!-- doc-verified-against: d64c17867 -->
