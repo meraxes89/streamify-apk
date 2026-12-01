@@ -708,10 +708,18 @@ class HomeBrainRefinementsTest {
                 ),
             ),
             originTags = setOf(OriginTag.FAVORITES),
+            originLabels = emptyMap(),
+            bestAnalyticsPlayCount = 0,
+            bestYtmRank = null,
+            latestRecencyEpochMs = null,
         )
         val studioMerged = com.streamify.brain.spi.MergedCandidate(
             primary = studioTrack,
             originTags = setOf(OriginTag.FAVORITES),
+            originLabels = emptyMap(),
+            bestAnalyticsPlayCount = 0,
+            bestYtmRank = null,
+            latestRecencyEpochMs = null,
         )
         val ctx = com.streamify.brain.ranking.ScoringContext(
             taste = com.streamify.brain.api.TasteSnapshot(),
