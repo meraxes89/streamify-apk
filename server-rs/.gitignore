@@ -1,0 +1,17 @@
+# Rust
+/target
+**/*.rs.bk
+
+# Runtime state (never commit bundles or resolved URL caches)
+/public
+/bundles
+/.state
+/.cache
+*.dat
+*.idx
+store.sqlite
+store.sqlite-*
+botguard-snapshot.bin
+
+# Termux / local builds
+*.log

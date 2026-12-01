@@ -1,0 +1,154 @@
+# server-rs CI — 1:1 Rust port of the Node relay (server/).
+#
+# Jobs:
+#   test      — x86_64-unknown-linux-gnu: unit + integration tests, release
+#               build, boot the server, and run the *unmodified* Node
+#               contract suite (server/test/contract/api-contract.test.js)
+#               against it as a black-box replacement.
+#   android   — cross-build aarch64-linux-android (Termux target).
+#               rustypipe-botguard stays OFF (v8 has no android prebuilt).
+#   botguard  — cargo check with --features botguard (x86_64 Linux only).
+#
+# NOTE: this workflow is additive — it never touches /server or /core and
+# never weakens existing CI gating.
+
+name: server-rs CI
+
+on:
+  pull_request:
+    paths:
+      - "server-rs/**"
+      - ".github/workflows/server-rs.yml"
+      - "server/test/contract/**"
+  push:
+    branches: [main]
+    paths:
+      - "server-rs/**"
+      - ".github/workflows/server-rs.yml"
+      - "server/test/contract/**"
+  workflow_dispatch:
+
+concurrency:
+  group: server-rs-ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: "Test + contract (x86_64-unknown-linux-gnu)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # rquickjs-sys `bindgen` feature needs libclang at build time.
+      - name: Install libclang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev clang
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: Unit + integration tests
+        run: cargo test --manifest-path server-rs/Cargo.toml
+
+      - name: Build release binary
+        run: cargo build --release --manifest-path server-rs/Cargo.toml
+
+      - name: Start server-rs and wait for /api/health
+        run: |
+          cd server-rs
+          mkdir -p ci-run
+          STREAMIFY_DISABLE_AUTO_UPDATE=1 \
+          STREAMIFY_DATA_DIR="$RUNNER_TEMP/streamify-data" \
+          STREAMIFY_SERVER_DIR="$PWD/ci-run" \
+          ./target/release/server-rs &
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:3000/api/health > /tmp/health.json 2>/dev/null; then
+              echo "server healthy after ${i}s"
+              cat /tmp/health.json
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::server-rs failed to become healthy"
+          exit 1
+
+      - name: Run the Node contract suite as a black-box replacement
+        run: |
+          cd server
+          npm ci
+          TEST_BASE_URL=http://127.0.0.1:3000 node --test test/contract/api-contract.test.js
+
+  android:
+    name: "Cross-build (aarch64-linux-android / Termux)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install libclang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev clang
+
+      - name: Install Android NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK + cargo-ndk
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          yes | sdkmanager "ndk;27.0.12077973" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          cargo install --locked cargo-ndk
+
+      - name: Configure bindgen sysroot for the NDK target
+        run: |
+          NDK_LLVM="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64"
+          echo "BINDGEN_EXTRA_CLANG_ARGS=--sysroot=$NDK_LLVM/sysroot" >> "$GITHUB_ENV"
+          echo "CC_aarch64_linux_android=$NDK_LLVM/bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$NDK_LLVM/bin/aarch64-linux-android24-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$NDK_LLVM/bin/llvm-ar" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      # rustypipe-botguard must stay OFF here: its v8 dependency has no
+      # aarch64-linux-android prebuilt.
+      - name: Cross-build release (no default features)
+        run: |
+          cargo ndk --target arm64-v8a --platform 24 build --release \
+            --manifest-path server-rs/Cargo.toml --no-default-features
+          ls -la server-rs/target/aarch64-linux-android/release/server-rs
+
+  botguard:
+    name: "cargo check --features botguard (x86_64 Linux)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install libclang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev clang
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: cargo check with the botguard feature
+        run: cargo check --manifest-path server-rs/Cargo.toml --features botguard

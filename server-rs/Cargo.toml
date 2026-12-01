@@ -1,0 +1,92 @@
+[package]
+name = "server-rs"
+version = "3.0.0"
+edition = "2021"
+description = "1:1 Rust port of the Streamify relay (server/) — stream proxy, catalog, lyrics, jam rooms, and content-addressed wasmJs bundle delivery"
+license = "MIT"
+repository = "https://github.com/meraxes89/streamify-apk"
+publish = false
+default-run = "server-rs"
+
+[[bin]]
+name = "server-rs"
+path = "src/main.rs"
+
+[lib]
+name = "server_rs"
+path = "src/lib.rs"
+
+# ---------------------------------------------------------------------------
+# Features
+#
+# * `botguard` — gates `rustypipe-botguard` (PO-token attestation support).
+#   It pulls in the `v8` crate, which only ships prebuilt artifacts for
+#   x86_64 Linux (and desktop targets). It has NO aarch64-linux-android
+#   prebuilt, so it must stay OFF for Termux cross-builds — exactly the
+#   feature-gate the port task mandates.
+# ---------------------------------------------------------------------------
+
+[features]
+default = []
+botguard = ["dep:rustypipe-botguard"]
+
+[dependencies]
+# --- Runtime & HTTP ---------------------------------------------------------
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+axum = { version = "0.8", features = ["ws"] }
+hyper = { version = "1", features = ["http1", "http2", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "http1", "http2"] }
+futures = "0.3"
+async-stream = "0.3"
+bytes = "1"
+
+# --- HTTP client ------------------------------------------------------------
+# rustls + webpki roots only: no openssl-sys anywhere in the tree so the
+# aarch64-linux-android (Termux) cross-build stays pure-rust TLS.
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls-webpki-roots",
+    "json",
+    "gzip",
+    "brotli",
+    "http2",
+    "stream",
+] }
+
+# --- YouTube extraction (mandated by the port specification) ----------------
+# innertube-rs internally uses rquickjs (QuickJS) for player deciphering.
+# We force rquickjs-sys's `bindgen` feature so the QuickJS C sources and
+# bindings are (re)generated for the *actual* target — required for
+# aarch64-linux-android where no pregenerated binding set ships.
+innertube-rs = "0.12.0"
+rquickjs-sys = { version = "0.14", features = ["bindgen"] }
+rustypipe-botguard = { version = "0.1.2", optional = true }
+
+# --- Persistence ------------------------------------------------------------
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+# --- Crypto / hashing -------------------------------------------------------
+sha2 = "0.10"
+ed25519-dalek = "2"
+base64 = "0.22"
+hex = "0.4"
+
+# --- Misc -------------------------------------------------------------------
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+indexmap = "2"
+regex = "1"
+url = "2"
+percent-encoding = "2"
+flate2 = "1"
+libc = "0.2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
