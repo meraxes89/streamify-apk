@@ -59,7 +59,7 @@ jobs:
         run: cargo test --manifest-path server-rs/Cargo.toml
 
       - name: Build release binary
-        run: cargo build --release --manifest-path server-rs/Cargo.toml
+        run: cargo build --release --features botguard --manifest-path server-rs/Cargo.toml
 
       - name: Start server-rs and wait for /api/health
         run: |
@@ -68,7 +68,7 @@ jobs:
           STREAMIFY_DISABLE_AUTO_UPDATE=1 \
           STREAMIFY_DATA_DIR="$RUNNER_TEMP/streamify-data" \
           STREAMIFY_SERVER_DIR="$PWD/ci-run" \
-          ./target/release/server-rs &
+          ./target/release/server-rs > /tmp/server-rs.log 2>&1 &
           for i in $(seq 1 120); do
             if curl -fsS http://127.0.0.1:3000/api/health > /tmp/health.json 2>/dev/null; then
               echo "server healthy after ${i}s"
@@ -96,6 +96,10 @@ jobs:
           cd server
           npm ci
           TEST_BASE_URL=http://127.0.0.1:3000 node --test test/contract/api-contract.test.js
+
+      - name: Dump server-rs log on failure
+        if: failure()
+        run: cat /tmp/server-rs.log || true
 
   android:
     name: "Cross-build (aarch64-linux-android / Termux)"
