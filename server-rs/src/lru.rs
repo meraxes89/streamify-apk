@@ -118,7 +118,7 @@ impl<T> Default for SingleFlight<T> {
 
 impl<T> SingleFlight<T>
 where
-    T: Clone + Send + 'static,
+    T: Clone + Send + Sync + 'static,
 {
     pub fn new() -> Self {
         Self::default()

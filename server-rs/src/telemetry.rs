@@ -42,7 +42,12 @@ impl EventLoopLag {
             loop {
                 ticker.tick().await;
                 let now = tokio::time::Instant::now();
-                let late = now.saturating_sub(last + period).as_secs_f64() * 1000.0;
+                let target = last + period;
+                let late = if now > target {
+                    (now - target).as_secs_f64() * 1000.0
+                } else {
+                    0.0
+                };
                 last = now;
                 task_mon.push(late);
                 if task_mon.stop.load(Ordering::Relaxed) {
