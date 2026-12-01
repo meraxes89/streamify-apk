@@ -697,8 +697,39 @@ class HomeBrainRefinementsTest {
             .associateBy { it.candidate.trackKey }
 
         val studioAlbumBonus = quick[TrackKey("t_studio")]?.breakdown?.components?.get("albumAffinity") ?: 0.0
-        val livePenalty = quick[TrackKey("t_live")]?.breakdown?.components?.get("studioVersionFit") ?: 0.0
         assertTrue(studioAlbumBonus > 0.0, "Album affinity bonus should be positive, was $studioAlbumBonus")
+
+        val kernel = com.streamify.brain.ranking.ScoringKernel()
+        val liveMerged = com.streamify.brain.candidate.MergedCandidate(
+            primary = liveTrack.copy(
+                audioFeatures = com.streamify.brain.api.AudioFeatures(
+                    trackKey = TrackKey("t_live"),
+                    isLive = true,
+                ),
+            ),
+            originTags = setOf(OriginTag.FAVORITES),
+        )
+        val studioMerged = com.streamify.brain.candidate.MergedCandidate(
+            primary = studioTrack,
+            originTags = setOf(OriginTag.FAVORITES),
+        )
+        val ctx = com.streamify.brain.ranking.ScoringContext(
+            taste = com.streamify.brain.api.TasteSnapshot(),
+            tasteCore = com.streamify.brain.taste.DefaultTasteCore(
+                signalLog = harness.signalLog,
+                tasteStore = harness.tasteStore,
+                clock = harness.clock,
+            ),
+            config = HomeBrainConfig(),
+            localHourOfDay = 12,
+            dailySeed = 42L,
+            isYouTubeLoggedIn = false,
+            moodKey = null,
+            moodLabel = null,
+            moodParams = null,
+        )
+        val scored = kernel.score(ctx, listOf(studioMerged, liveMerged)).associateBy { it.candidate.trackKey }
+        val livePenalty = scored[TrackKey("t_live")]?.breakdown?.components?.get("studioVersionFit") ?: 0.0
         assertTrue(livePenalty < 0.0, "Live version should get negative studioVersionFit, was $livePenalty")
     }
 }
