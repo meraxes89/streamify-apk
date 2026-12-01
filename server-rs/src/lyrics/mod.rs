@@ -124,8 +124,8 @@ pub fn map_delivery_card(card: Value) -> Value {
     }
 
     if let Some(synced) = card.get("syncedLyrics").and_then(Value::as_str) {
-        let parsed: Vec<&crate::lyrics::LrcLine> =
-            parse_lrc_lines(synced).iter().filter(|l| !l.words.is_empty()).collect();
+        let parsed: Vec<crate::lyrics::LrcLine> =
+            parse_lrc_lines(synced).into_iter().filter(|l| !l.words.is_empty()).collect();
         let lines: Vec<Value> = parsed
             .iter()
             .enumerate()
