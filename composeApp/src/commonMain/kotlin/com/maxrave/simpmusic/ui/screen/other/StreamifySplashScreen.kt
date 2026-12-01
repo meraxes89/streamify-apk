@@ -34,7 +34,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.maxrave.simpmusic.ui.component.ExpressiveCornerBackdrop
+import com.maxrave.simpmusic.ui.component.ExpressiveCornerBackdropTokens
 import com.maxrave.simpmusic.ui.component.SireenBrandingBadge
+import com.maxrave.simpmusic.ui.component.rememberCornerBackdropProgress
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.fontFamily
 import org.jetbrains.compose.resources.painterResource
@@ -54,6 +57,7 @@ import kotlin.math.sin
 fun StreamifySplashScreen(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    isAuthLoading: Boolean = false,
 ) {
     val timeline = remember { Animatable(0f) }
     val appFontFamily = fontFamily()
@@ -63,12 +67,18 @@ fun StreamifySplashScreen(
     val bgColor = colorScheme.background
     val wordmarkColor = colorScheme.onBackground
     val accentColor = colorScheme.primary
+    val backdropProgress =
+        rememberCornerBackdropProgress(
+            keepAliveWhileBusy = isAuthLoading,
+            runEntranceFirst = true,
+            entranceDurationMs = ExpressiveCornerBackdropTokens.ENTRANCE_DURATION_MS,
+        )
 
     LaunchedEffect(Unit) {
         timeline.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = 1400,
+                durationMillis = ExpressiveCornerBackdropTokens.ENTRANCE_DURATION_MS,
                 easing = FastOutSlowInEasing,
             ),
         )
@@ -126,6 +136,14 @@ fun StreamifySplashScreen(
                 )
             }
         }
+
+        // 1b. Morphing Expressive Corner Flower & Sweeping Oval (Draw-Phase GPU only)
+        ExpressiveCornerBackdrop(
+            progress = backdropProgress,
+            maskColor = bgColor,
+            accentColor = accentColor,
+            outlineColor = colorScheme.outlineVariant,
+        )
 
         // 2. Foreground Brand Lockup
         Column(
