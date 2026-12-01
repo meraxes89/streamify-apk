@@ -62,6 +62,7 @@ internal object TasteReducer {
         val trackFav = next.trackFavWeights.toMutableMap()
         val artistW = next.artistWeights.toMutableMap()
         val genreW = next.genreWeights.toMutableMap()
+        val albumW = next.albumWeights.toMutableMap()
         val trackArtists = next.trackArtists.toMutableMap()
         val trackGenres = next.trackGenres.toMutableMap()
         val artistGenres = next.artistGenres.mapValuesTo(HashMap()) { it.value.toMutableSet() }
@@ -164,6 +165,11 @@ internal object TasteReducer {
                 recentPlays[signal.trackKey] = max(recentPlays[signal.trackKey] ?: 0L, signal.atEpochMs)
 
                 if (eval.effectivePlayMassDelta > 0.0) {
+                    val alb = signal.albumId?.takeIf { it.isNotBlank() }
+                    if (alb != null) {
+                        val decayedAlb = eval.delta * WeightEvaluator.decayFactor(backdateMs, config.decay.playHalfLifeDays)
+                        albumW[alb] = (albumW[alb] ?: 0.0) + decayedAlb
+                    }
                     recordCircadian(
                         bucket = CircadianBucket.fromHour(signal.localHourOfDay),
                         artists = signal.artistIds,
@@ -228,6 +234,12 @@ internal object TasteReducer {
                     rawGenres = inferredGenres,
                     positiveDelta = eval.delta * 0.4,
                 )
+            }
+
+            is Signal.PlaylistRemoved -> {
+                registerMetadata(signal.trackKey, signal.artistIds, signal.genres)
+                val eval = WeightEvaluator.evaluate(signal, config.weights, null)
+                applyTrackDelta(signal.trackKey, eval.channel, eval.delta)
             }
 
             is Signal.SearchIntent -> {
@@ -303,7 +315,12 @@ internal object TasteReducer {
                 }
             }
 
-            is Signal.Impressed -> Unit
+            is Signal.Impressed -> {
+                val eval = WeightEvaluator.evaluate(signal, config.weights, null)
+                if (eval.delta > 0.0) {
+                    applyTrackDelta(signal.trackKey, eval.channel, eval.delta)
+                }
+            }
         }
 
         val maxNodes = config.graph.maxNodesRetained.coerceAtLeast(100)
@@ -312,6 +329,7 @@ internal object TasteReducer {
         val prunedFav = pruneSmallWeights(trackFav, maxNodes)
         val prunedArtistW = pruneSmallWeights(artistW, maxNodes)
         val prunedGenreW = pruneSmallWeights(genreW, maxNodes)
+        val prunedAlbumW = pruneSmallWeights(albumW, maxNodes)
         val retainedTracks = HashSet<TrackKey>(prunedPlay.keys + prunedSkip.keys + prunedFav.keys + liked)
         val anchorIds = anchorArtists.mapTo(HashSet()) { it.artistId }
         val retainedArtists = HashSet<ArtistId>(prunedArtistW.keys + anchorIds)
@@ -326,6 +344,7 @@ internal object TasteReducer {
             trackFavWeights = prunedFav,
             artistWeights = prunedArtistW,
             genreWeights = prunedGenreW,
+            albumWeights = prunedAlbumW,
             trackArtists = pruneMapByRetainedOrTail(trackArtists, retainedTracks, maxNodes),
             trackGenres = pruneMapByRetainedOrTail(trackGenres, retainedTracks, maxNodes),
             artistGenres = pruneMapByRetainedOrTail(artistGenres, retainedArtists, maxNodes),
@@ -504,6 +523,7 @@ internal object TasteReducer {
             coPlayNeighbors = state.coPlayEdges,
             relatedArtistGraph = state.relatedArtists,
             artistGenres = state.artistGenres.mapValues { (_, g) -> g.toSet() },
+            albumScores = scaleMap(state.albumWeights, playFactor),
         )
     }
 
@@ -525,6 +545,7 @@ internal object TasteReducer {
             trackFavWeights = scaleMap(state.trackFavWeights, favFactor),
             artistWeights = scaleMap(state.artistWeights, playFactor),
             genreWeights = scaleMap(state.genreWeights, playFactor),
+            albumWeights = scaleMap(state.albumWeights, playFactor),
             circadianArtists = state.circadianArtists.mapValues { (_, m) -> scaleMap(m, playFactor) },
             circadianGenres = state.circadianGenres.mapValues { (_, m) -> scaleMap(m, playFactor) },
         )

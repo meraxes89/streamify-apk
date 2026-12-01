@@ -29,6 +29,9 @@ data class WeightPolicy(
     val likedWeight: Double = 2.2,
     val unlikedPenalty: Double = -0.4,
     val playlistAddedWeight: Double = 2.2,
+    val playlistRemovedPenalty: Double = -2.2,
+    val impressionDwellMinMs: Long = 2_000L,
+    val impressionDwellWeight: Double = 0.15,
     val searchIntentWeight: Double = 0.65,
     val anchorArtistWeight: Double = 1.6,
     val anchorGenreWeight: Double = 1.2,
@@ -100,6 +103,8 @@ data class RankingWeights(
     val affinitySaturationScale: Double = 3.0,
     val acousticBpmSigma: Double = 24.0,
     val acousticLoudnessSigma: Double = 5.0,
+    val albumAffinity: Double = 0.35,
+    val studioVersionFit: Double = 0.12,
 )
 
 @Serializable

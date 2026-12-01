@@ -186,7 +186,9 @@ class DefaultHomeBrain(
             is HomeEvent.TrackSkipped,
             is HomeEvent.TrackLiked,
             is HomeEvent.PlaylistAdded,
+            is HomeEvent.PlaylistRemoved,
             is HomeEvent.SearchResultSelected,
+            is HomeEvent.GenreVetoed,
             -> Unit
         }
 
@@ -402,8 +404,25 @@ class DefaultHomeBrain(
                         slotIndex = event.slotIndex,
                         atEpochMs = now,
                         kind = ExposureKind.IMPRESSED,
+                        visibleFraction = event.visibleFraction,
+                        dwellMs = event.dwellMs,
                     ),
                 )
+                if (event.dwellMs >= config.weights.impressionDwellMinMs) {
+                    defaultTasteCore.ingest(
+                        Signal.Impressed(
+                            id = nextSignalId("imp", now),
+                            atEpochMs = now,
+                            localHourOfDay = hour,
+                            trackKey = event.trackKey,
+                            artistIds = event.artistIds,
+                            shelfId = event.shelfId,
+                            slotIndex = event.slotIndex,
+                            visibleFraction = event.visibleFraction,
+                            dwellMs = event.dwellMs,
+                        ),
+                    )
+                }
             }
 
             is HomeEvent.PlayFinished -> {
@@ -411,7 +430,8 @@ class DefaultHomeBrain(
                     ExposureRecord(
                         trackKey = event.trackKey,
                         artistIds = event.artistIds,
-                        shelfId = "playback",
+                        shelfId = event.shelfId ?: "playback",
+                        slotIndex = event.slotIndex ?: 0,
                         atEpochMs = now,
                         kind = ExposureKind.PLAYED,
                     ),
@@ -428,6 +448,8 @@ class DefaultHomeBrain(
                         playedMs = event.playedMs,
                         durationMs = event.durationMs,
                         sourceOrigin = event.sourceOrigin,
+                        shelfId = event.shelfId,
+                        slotIndex = event.slotIndex,
                     ),
                 )
             }
@@ -488,6 +510,33 @@ class DefaultHomeBrain(
                         artistIds = event.artistIds,
                         genres = event.genres,
                         playlistId = event.playlistId,
+                    ),
+                )
+            }
+
+            is HomeEvent.PlaylistRemoved -> {
+                defaultTasteCore.ingest(
+                    Signal.PlaylistRemoved(
+                        id = nextSignalId("pl_rem", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        playlistId = event.playlistId,
+                    ),
+                )
+            }
+
+            is HomeEvent.GenreVetoed -> {
+                defaultTasteCore.ingest(
+                    Signal.Vetoed(
+                        id = nextSignalId("veto_genre", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        subject = SubjectRef.Genre(event.genreId),
+                        reason = event.reason,
+                        label = event.genreId.value,
                     ),
                 )
             }

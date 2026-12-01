@@ -24,6 +24,8 @@ sealed interface Signal {
         val playedMs: Long,
         val durationMs: Long,
         val sourceOrigin: OriginTag? = null,
+        val shelfId: String? = null,
+        val slotIndex: Int? = null,
     ) : Signal
 
     @Serializable
@@ -37,6 +39,8 @@ sealed interface Signal {
         val playedMs: Long,
         val durationMs: Long,
         val sourceOrigin: OriginTag? = null,
+        val shelfId: String? = null,
+        val slotIndex: Int? = null,
     ) : Signal
 
     @Serializable
@@ -80,6 +84,17 @@ sealed interface Signal {
     ) : Signal
 
     @Serializable
+    data class PlaylistRemoved(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val playlistId: PlaylistId,
+    ) : Signal
+
+    @Serializable
     data class Anchor(
         override val id: String,
         override val atEpochMs: Long,
@@ -98,6 +113,8 @@ sealed interface Signal {
         val artistIds: List<ArtistId> = emptyList(),
         val shelfId: String,
         val slotIndex: Int,
+        val visibleFraction: Float = 1.0f,
+        val dwellMs: Long = 0L,
     ) : Signal
 
     @Serializable
