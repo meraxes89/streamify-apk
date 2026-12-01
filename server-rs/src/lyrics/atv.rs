@@ -421,7 +421,8 @@ pub fn clean_artist(raw_artist: &str) -> String {
     }
     let topic = regex::Regex::new(r"(?i)(\s*-\s*Topic|\s*VEVO|\s*Official)").unwrap();
     let feat = regex::Regex::new(r"(?i)(feat\.|ft\.).*").unwrap();
-    let artist = feat.replace_all(&topic.replace_all(raw_artist, ""), "");
+    let no_topic = topic.replace_all(raw_artist, "");
+    let artist = feat.replace_all(&no_topic, "");
     let first = artist.split(',').next().unwrap_or("").trim().to_string();
     if first.is_empty() {
         raw_artist.trim().to_string()

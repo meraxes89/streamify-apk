@@ -106,7 +106,7 @@ pub async fn suggest(
             // P2: Debounced Top-1 Suggestion Pre-Warm (query >= 3 chars).
             if query.trim().len() >= 3 && !list.is_empty() {
                 let client_ip = state
-                    .forwarded_ip(&headers, remote.map(|r| r.0))
+                    .forwarded_ip(&headers, remote.map(|r| r.0.0))
                     .chars()
                     .take(64)
                     .collect::<String>();

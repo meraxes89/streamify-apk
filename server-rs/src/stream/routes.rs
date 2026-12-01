@@ -30,7 +30,7 @@ pub async fn stream_handler(
         &headers,
         path_video_id.as_deref(),
         &query,
-        remote.map(|r| r.0),
+        remote.map(|r| r.0.0),
     )
     .await
 }

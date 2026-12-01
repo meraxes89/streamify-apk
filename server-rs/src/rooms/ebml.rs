@@ -131,7 +131,7 @@ pub fn extract_from_buffer(buffer: &[u8]) -> (Option<Bytes>, Vec<OpusFrame>) {
             0xa3 => {
                 // SimpleBlock: track number, time offset, flags, packet.
                 if data_size > 4 {
-                    if let Some((track_vint_len)) = read_vint(buffer, data_offset).map(|(_, l)| l)
+                    if let Some(track_vint_len) = read_vint(buffer, data_offset).map(|(_, l)| l)
                     {
                         let header_after_track = data_offset + track_vint_len;
                         if header_after_track + 3 <= data_offset + data_size {

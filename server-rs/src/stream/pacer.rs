@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
-use tokio_util::sync::AtomicWaker;
+use futures::task::AtomicWaker;
 
 pub const TICK_MS: u64 = 100;
 /// 256 KiB instant playback burst (comm8.md Phase 1).

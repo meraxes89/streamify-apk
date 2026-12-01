@@ -34,7 +34,7 @@ pub fn shared_http_client() -> reqwest::Client {
         .get_or_init(|| {
             reqwest::Client::builder()
                 .user_agent(crate::stream::routes::CHROME_UA)
-                .nodelay(true) // P1: kill Nagle-induced delayed-ACK stalls
+                .tcp_nodelay(true) // P1: kill Nagle-induced delayed-ACK stalls
                 .pool_idle_timeout(Duration::from_secs(60))
                 .build()
                 .unwrap_or_default()

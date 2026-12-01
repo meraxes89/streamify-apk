@@ -4,11 +4,11 @@
 use indexmap::IndexMap;
 use std::collections::HashMap;
 use std::future::Future;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures::future::{BoxFuture, Shared};
+use futures::FutureExt;
 
 /// Lightweight bounded LRU cache with TTL support.
 ///
@@ -53,7 +53,8 @@ impl<T> LruCache<T> {
         let (_, (value, _)) = guard.map.get_index(idx).unwrap();
         let value = value.clone();
         // Refresh LRU position (move to the back, order-preserving).
-        guard.map.move_index(idx, guard.map.len() - 1);
+        let len = guard.map.len();
+        guard.map.move_index(idx, len - 1);
         Some(value)
     }
 

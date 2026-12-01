@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
-use futures::Stream;
+use futures::{Stream, StreamExt};
 
 use super::watchdog::StreamWatchdog;
 
@@ -40,7 +40,7 @@ where
     type Item = io::Result<Bytes>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        match self.inner.poll_next(cx) {
+        match self.inner.poll_next_unpin(cx) {
             Poll::Ready(Some(Ok(bytes))) => {
                 self.watchdog
                     .record_bytes(&self.stream_id, bytes.len() as u64);

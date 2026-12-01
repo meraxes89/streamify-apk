@@ -157,7 +157,7 @@ impl RoomBroadcaster {
     }
 
     /// Handle an incoming JSON control message.
-    pub fn handle_client_message(&self, member: &RoomMember, msg: &Value) {
+    pub fn handle_client_message(self: &Arc<Self>, member: &RoomMember, msg: &Value) {
         let Some(msg_type) = msg.get("type").and_then(Value::as_str) else {
             return;
         };
@@ -455,7 +455,7 @@ pub async fn room_sync(
     ws: axum::extract::ws::WebSocketUpgrade,
 ) -> axum::response::Response {
     let room = state.rooms.get_or_create_room(&room_id);
-    let client_ip = state.forwarded_ip(&headers, remote.map(|r| r.0));
+    let client_ip = state.forwarded_ip(&headers, remote.map(|r| r.0.0));
     ws.on_upgrade(move |socket| handle_room_socket(room, socket, client_ip))
 }
 
@@ -467,7 +467,7 @@ pub async fn room_sync_default(
     ws: axum::extract::ws::WebSocketUpgrade,
 ) -> axum::response::Response {
     let room = state.rooms.get_or_create_room("default");
-    let client_ip = state.forwarded_ip(&headers, remote.map(|r| r.0));
+    let client_ip = state.forwarded_ip(&headers, remote.map(|r| r.0.0));
     ws.on_upgrade(move |socket| handle_room_socket(room, socket, client_ip))
 }
 

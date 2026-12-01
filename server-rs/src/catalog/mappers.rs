@@ -209,7 +209,7 @@ pub fn map_home_sections(feed: &MusicHomeFeed, base_url: &str) -> Value {
     // Pinned Quick Picks guarantee: ensure Quick Picks is at index 0 and
     // never shuffles.
     let qp_idx = shelves.iter().position(|s| {
-        s.get("itemsPerColumn") == &json!(4) || s.get("title") == &json!("Quick picks")
+        s.get("itemsPerColumn") == Some(&json!(4)) || s.get("title") == Some(&json!("Quick picks"))
     });
     match qp_idx {
         Some(idx) if idx > 0 => {
@@ -221,7 +221,12 @@ pub fn map_home_sections(feed: &MusicHomeFeed, base_url: &str) -> Value {
             if !shelves.is_empty() {
                 let song_shelf_idx = shelves.iter().position(|s| {
                     let contents = s.get("contents").and_then(Value::as_array);
-                    contents.map(|c| c.len() >= 8 && c.iter().all(|i| i.get("videoId") != &Value::Null))
+                    contents
+                        .map(|c| {
+                            c.len() >= 8
+                                && c.iter()
+                                    .all(|i| i.get("videoId").is_some_and(|v| !v.is_null()))
+                        })
                         .unwrap_or(false)
                 });
                 if let Some(idx) = song_shelf_idx {

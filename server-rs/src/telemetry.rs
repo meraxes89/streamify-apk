@@ -42,11 +42,7 @@ impl EventLoopLag {
             loop {
                 ticker.tick().await;
                 let now = tokio::time::Instant::now();
-                let late = now
-                    .duration_since(last + period)
-                    .unwrap_or_default()
-                    .as_secs_f64()
-                    * 1000.0;
+                let late = now.saturating_sub(last + period).as_secs_f64() * 1000.0;
                 last = now;
                 task_mon.push(late);
                 if task_mon.stop.load(Ordering::Relaxed) {
@@ -63,7 +59,8 @@ impl EventLoopLag {
         if samples.len() >= self.capacity {
             // Ring behavior: drop the oldest half to bound memory.
             let keep = self.capacity / 2;
-            samples.drain(0..samples.len() - keep);
+            let len = samples.len();
+            samples.drain(0..len - keep);
         }
         samples.push(v);
     }

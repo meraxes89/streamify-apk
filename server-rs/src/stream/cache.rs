@@ -675,8 +675,8 @@ impl TrackEntry {
         self: &Arc<Self>,
         desc: &StreamDescriptor,
         fetch: &Arc<ActiveFetch>,
-        start_block: u64,
-        num_blocks: u64,
+        _start_block: u64,
+        _num_blocks: u64,
         cursor: &mut u64,
     ) -> Result<(), String> {
         let start_offset = fetch.start_offset();
@@ -732,14 +732,15 @@ impl TrackEntry {
                 chunk = stream.next() => {
                     match chunk {
                         Some(Ok(chunk)) => {
-                            if chunk.is_empty() {
+                            let chunk_len = chunk.len();
+                            if chunk_len == 0 {
                                 continue;
                             }
                             // Positional pwrite into the sparse file.
                             fh.write_at(*cursor, chunk)
                                 .await
                                 .map_err(|e| format!("pwrite: {e}"))?;
-                            *cursor += chunk.len() as u64;
+                            *cursor += chunk_len as u64;
                             fetch.advance(*cursor);
                             if self.total_length() > 0 {
                                 self.update_present_blocks(start_offset, *cursor);

@@ -88,7 +88,7 @@ impl ClientHealthManager {
             // errors trigger quarantine with exponential backoff.
             if s.errors >= 2 {
                 let cooldown_ms =
-                    (15 * 60 * 1000.0).min(120_000.0 * 1.5f64.powi(s.errors.min(5) as i32));
+                    (15.0 * 60.0 * 1000.0).min(120_000.0 * 1.5f64.powi(s.errors.min(5) as i32));
                 s.quarantined_until = Some(now + Duration::from_millis(cooldown_ms as u64));
             }
         } else {

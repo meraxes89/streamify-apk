@@ -36,9 +36,9 @@ pub struct CatalogService {
     cache: Arc<LruCache<Arc<CachedJson>>>,
     single_flight: SingleFlight<Result<Arc<CachedJson>, String>>,
     suggest_cache: Arc<LruCache<Arc<Vec<String>>>>,
-    suggest_flight: SingleFlight<Arc<Vec<String>>>,
+    suggest_flight: SingleFlight<Result<Arc<Vec<String>>, String>>,
     playlist_cache: Arc<LruCache<Arc<String>>>,
-    playlist_flight: SingleFlight<Arc<String>>,
+    playlist_flight: SingleFlight<Result<Arc<String>, String>>,
     /// Per-client pre-warm cancellation (P2 debounced top-1 pre-warm).
     warm_controllers: Arc<Mutex<HashMap<String, CancellationToken>>>,
     active_warms: Arc<AtomicUsize>,

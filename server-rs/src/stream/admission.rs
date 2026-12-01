@@ -77,7 +77,8 @@ struct Inner {
     global_max: usize,
     per_ip_max: usize,
     max_queue: usize,
-    queue_timeout: Duration,
+    /// Queue timeout in milliseconds (mutable via `with_queue_timeout`).
+    queue_timeout_ms: AtomicU64,
     retry_after_secs: u64,
     state: Mutex<AdmState>,
     next_waiter_id: AtomicU64,
@@ -117,7 +118,7 @@ impl AsyncAdmission {
                 global_max,
                 per_ip_max,
                 max_queue: 64,
-                queue_timeout: Duration::from_millis(8000),
+                queue_timeout_ms: AtomicU64::new(8000),
                 retry_after_secs: 2,
                 state: Mutex::new(AdmState {
                     global_active: 0,
@@ -131,9 +132,15 @@ impl AsyncAdmission {
     }
 
     /// Test seam: Node default is 8 s.
-    pub fn with_queue_timeout(mut self, timeout: Duration) -> Self {
-        self.inner.queue_timeout = timeout;
+    pub fn with_queue_timeout(self, timeout: Duration) -> Self {
+        self.inner
+            .queue_timeout_ms
+            .store(timeout.as_millis() as u64, Ordering::SeqCst);
         self
+    }
+
+    fn queue_timeout(&self) -> Duration {
+        Duration::from_millis(self.inner.queue_timeout_ms.load(Ordering::SeqCst))
     }
 
     pub fn global_max(&self) -> usize {
@@ -201,8 +208,7 @@ impl AsyncAdmission {
             );
         }
 
-        let deadline =
-            tokio::time::Instant::from_std(Instant::now() + self.inner.queue_timeout);
+        let deadline = tokio::time::Instant::from_std(Instant::now() + self.queue_timeout());
         tokio::select! {
             res = &mut rx => {
                 match res {
@@ -303,7 +309,7 @@ fn release(inner: &Arc<Inner>, ip: &str) {
             .queue
             .iter()
             .position(|w| eligible(&st, &w.ip, inner.per_ip_max));
-        match pos.map(|p| st.queue.remove(p)) {
+        match pos.and_then(|p| st.queue.remove(p)) {
             Some(mut w) => {
                 take(&mut st, &w.ip);
                 w.granted.store(true, Ordering::SeqCst);
@@ -328,7 +334,7 @@ async fn settle_waiter(
     granted: Arc<AtomicBool>,
     ip: &str,
     err: AdmissionError,
-    mut rx: oneshot::Receiver<()>,
+    rx: oneshot::Receiver<()>,
 ) -> Result<AdmissionPermit, AdmissionError> {
     let removed = {
         let mut st = inner.state.lock().unwrap();

@@ -11,8 +11,8 @@
 //!   raw-server upgrade handler (Fastify hooks do not run for upgrades).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Mutex;
+use std::time::Instant;
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -43,8 +43,8 @@ impl AuthState {
         let mut map = self.attempts_by_ip.lock().unwrap();
         let now = Instant::now();
         match map.get_mut(ip) {
-            Some((window_start, count)) if now.duration_since(*window_start).as_millis() as u64
-                < RATE_WINDOW_MS =>
+            Some((window_start, count))
+                if (now.duration_since(*window_start).as_millis() as u64) < RATE_WINDOW_MS =>
             {
                 if *count >= MAX_ATTEMPTS {
                     Err(StatusCode::TOO_MANY_REQUESTS)
@@ -108,7 +108,7 @@ pub async fn join(
         return not_found();
     };
 
-    let ip = state.client_ip(&headers, remote.map(|r| r.0));
+    let ip = state.client_ip(&headers, remote.map(|r| r.0.0));
     if state.auth.consume_attempt(&ip).is_err() {
         return (
             StatusCode::TOO_MANY_REQUESTS,
