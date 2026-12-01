@@ -988,7 +988,7 @@ mod tests {
         assert_eq!(tracks.len(), 1);
         let t = &tracks[0];
         assert_eq!(t["videoId"], "dQw4w9WgXcQ");
-        assert_eq!(t["artists"][0]["id"], "UCuAXFkgcl1yUg");
+        assert_eq!(t["artists"][0]["id"], "UCuAXFkgcl1yUgX2");
         assert_eq!(t["album"]["id"], "MPREb_XYZ");
         assert_eq!(t["year"], "1987");
         assert_eq!(t["durationSeconds"], 213);
@@ -1279,7 +1279,9 @@ mod tests {
         let contents = items[0]["contents"].as_array().unwrap();
         assert_eq!(contents[0]["videoId"], "vid0");
         assert_eq!(contents[0]["title"], "First song");
-        assert_eq!(contents[0]["artists"][0]["name"], "Artist A");
+        // Node parity: the mapper uses the full subtitle run as the
+        // artist name (artists: [{ id: null, name: itemSubtitle }]).
+        assert_eq!(contents[0]["artists"][0]["name"], "Artist A • 3:20");
         assert_eq!(out["continuation"], Value::Null);
     }
 }

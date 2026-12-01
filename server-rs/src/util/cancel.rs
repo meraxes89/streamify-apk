@@ -27,7 +27,10 @@ impl CancelToken {
 
     /// Cancel the token. Idempotent.
     pub fn cancel(&self) {
-        let _ = self.tx.send(true);
+        // `watch::Sender::send` does NOT store the value when there are no
+        // receivers, so a cancel() before any waiter subscribes would be
+        // silently lost. `send_replace` stores the value unconditionally.
+        self.tx.send_replace(true);
     }
 
     pub fn is_cancelled(&self) -> bool {

@@ -695,10 +695,22 @@ impl StreamResolver {
                 Some(t)
             }
             None => {
-                let ident = visitor_data.unwrap_or(video_id);
+                // WEB-client po-tokens are visitor-bound (GVS); prefer the
+                // resolver's visitor data, then the innertube session's
+                // (`yt.session.context.client.visitor_data`), then the videoId.
+                let session_visitor: Option<String> = yt
+                    .session
+                    .context
+                    .client
+                    .visitor_data
+                    .clone();
+                let ident = visitor_data
+                    .map(String::from)
+                    .or(session_visitor)
+                    .unwrap_or_else(|| video_id.to_string());
                 match tokio::time::timeout(
                     std::time::Duration::from_secs(20),
-                    self.attest.mint_po_token(ident),
+                    self.attest.mint_po_token(&ident),
                 )
                 .await
                 {
@@ -742,13 +754,28 @@ impl StreamResolver {
                     po_token: Some(pot.clone()),
                     ..Default::default()
                 };
-                let info = tokio::time::timeout(
+                let info = match tokio::time::timeout(
                     std::time::Duration::from_secs(15),
                     yt.get_basic_info(video_id, Some(&opts)),
                 )
                 .await
-                .ok()
-                .and_then(Result::ok);
+                {
+                    Ok(Ok(info)) => Some(info),
+                    Ok(Err(err)) => {
+                        eprintln!(
+                            "[resolver] po-token player ({}): request error: {}",
+                            client_name, err
+                        );
+                        None
+                    }
+                    Err(_) => {
+                        eprintln!(
+                            "[resolver] po-token player ({}): timed out",
+                            client_name
+                        );
+                        None
+                    }
+                };
                 if let Some(info) = info {
                     let pr = &info.player_response;
                     if pr.playability_status.status.as_str() == "OK" {
