@@ -222,7 +222,7 @@ impl FastLaneResolver {
 
         // Hedged launch: start persona[0], wait `hedge_delay` (150ms) for an
         // early Direct/Terminal result before launching the next persona.
-        let mut idx = 0usize;
+        let mut idx = 1usize;
         let mut in_flight = FuturesUnordered::new();
 
         let launch = |spec: PersonaSpec, vd: Option<String>| {
@@ -234,7 +234,6 @@ impl FastLaneResolver {
         };
 
         in_flight.push(launch(personas[0].clone(), visitor_data.clone()));
-        idx = 1;
 
         loop {
             let elapsed = start.elapsed();
@@ -421,7 +420,7 @@ async fn run_single_attempt(
         player_transport.profile().clone(),
     );
 
-    let built = match PlayerRequest::build(&session, &video_id, None) {
+    let mut built = match PlayerRequest::build(&session, &video_id, None) {
         Ok(b) => b,
         Err(e) => {
             return SingleAttemptResult::HttpError {
@@ -441,8 +440,9 @@ async fn run_single_attempt(
         }
     };
 
+    let body_bytes = std::mem::take(&mut built.body_bytes);
     let (status, text) = match player_transport
-        .post_json(built.url, &built.header_pairs(), built.body_bytes)
+        .post_json(built.url, &built.header_pairs(), body_bytes)
         .await
     {
         Ok(r) => r,

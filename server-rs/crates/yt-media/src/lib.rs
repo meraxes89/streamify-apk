@@ -267,7 +267,7 @@ impl CipherSolver {
         let helper_name = fn_body
             .split('.')
             .next()
-            .and_then(|s| s.split(';').last())
+            .and_then(|s| s.split(';').next_back())
             .unwrap_or("")
             .trim();
 

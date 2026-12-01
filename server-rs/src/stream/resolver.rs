@@ -934,11 +934,12 @@ impl StreamResolver {
             visitor_data.map(|v| yt_identity::VisitorData(v.to_string())),
             transport.profile().clone(),
         );
-        let built = yt_innertube::PlayerRequest::build(&session, video_id, po_token.as_deref())?;
+        let mut built = yt_innertube::PlayerRequest::build(&session, video_id, po_token.as_deref())?;
+        let body_bytes = std::mem::take(&mut built.body_bytes);
 
         let t0 = std::time::Instant::now();
         let (status, text) = transport
-            .post_json(built.url, &built.header_pairs(), built.body_bytes)
+            .post_json(built.url, &built.header_pairs(), body_bytes)
             .await?;
         let timing_ms = t0.elapsed().as_millis() as u64;
 

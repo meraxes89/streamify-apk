@@ -157,6 +157,7 @@ impl Session {
     }
 
     /// Assert that an outgoing request's body & headers match this `Session`.
+    #[allow(clippy::too_many_arguments)]
     pub fn check_coherence(
         &self,
         body_client_name: &str,
