@@ -216,6 +216,7 @@ where
                 let split = head.split_to(remaining);
                 remaining = 0;
                 parts.push(split);
+                self.buffer.insert(0, head);
             }
         }
         self.buffered_bytes = self.buffered_bytes.saturating_sub(size);
@@ -449,5 +450,24 @@ mod tests {
         // Stream completes.
         let third = tokio::time::timeout(Duration::from_millis(500), paced.next()).await;
         assert!(third.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn paced_stream_conserves_bytes_when_splitting_large_chunks() {
+        use futures::StreamExt;
+        let wheel = PacingWheel::new();
+        let signal = crate::util::CancelToken::new();
+        // Two 256 KiB chunks = 512 KiB total (exceeds 256 KiB burst, forcing splits).
+        let c1 = bytes::Bytes::from(vec![0xAAu8; 256 * 1024]);
+        let c2 = bytes::Bytes::from(vec![0xBBu8; 256 * 1024]);
+        let src = futures::stream::iter(vec![Ok::<_, std::io::Error>(c1), Ok(c2)]);
+        // High bitrate so steady-state replenishment completes quickly in test.
+        let paced = PacedStream::new(src, 10_000_000, wheel, signal);
+        tokio::pin!(paced);
+        let mut total = 0usize;
+        while let Some(item) = paced.next().await {
+            total += item.unwrap().len();
+        }
+        assert_eq!(total, 512 * 1024);
     }
 }
