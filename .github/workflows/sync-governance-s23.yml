@@ -158,3 +158,4 @@ jobs:
           done
           $PG -f supabase/sql/tests/02_migration_chain_replay.sql
           $PG -f supabase/sql/tests/03_sync_v5_rpc_tests.sql
+          $PG -f supabase/sql/tests/04_trust_boundaries.sql

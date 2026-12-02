@@ -1,6 +1,6 @@
 # ADR-011: Sync v5 Six-Plane Architecture (S11 / S22 / S23)
 
-* Status: Proposed (Supersedes ADR-008 / Server Contract v4)
+* Status: Accepted (Supersedes ADR-008 / Server Contract v4)
 * Date: 2026-11-28
 * Verified against: 3fce4cd9c7268bb7e8dd1113d47e9635d9e81e68
 
@@ -39,4 +39,4 @@ Decompose S11/S22 synchronization into six strictly decoupled planes backed by a
   3. Static guardrail blocking `Class.forName` inside `sync/` and dirty `core/` submodule diffs.
 
 ---
-<!-- doc-verified-against: ce0da207eb61842736234428d081c9ed2cec39b1 -->
+<!-- doc-verified-against: 134964b0d1f8b5f952aade95452c3758e83fb60b -->

@@ -179,6 +179,68 @@ BEGIN
     IF (v_res->>'status') <> 'OK' OR (v_res->'results'->0->>'status') <> 'inserted' THEN
         RAISE EXCEPTION 'P1-5 ingest_playback_events failed: %', v_res;
     END IF;
+
+    -- 8. Plane A mutation_id idempotency + contiguous rev
+    v_res := public.sync_push_v5(
+        v_dev,
+        jsonb_build_array(
+            jsonb_build_object(
+                'mutation_id', v_mut_good::TEXT,
+                'entity_type', 'playlist',
+                'entity_key', v_pl_good::TEXT,
+                'op', 'upsert',
+                'hlc', (v_hlc_now + 20)::TEXT,
+                'payload', jsonb_build_object('id', v_pl_good::TEXT, 'name', 'Good Playlist', 'is_public', true)
+            )
+        )
+    );
+    IF (v_res->>'status') <> 'OK' OR (v_res->'results'->0->>'status') NOT IN ('already_applied', 'applied', 'duplicate') THEN
+        RAISE EXCEPTION 'Plane A mutation_id idempotency failed: %', v_res;
+    END IF;
+
+    -- 9. v4 shim cursor + per-op LWW telemetry + CURSOR_EXPIRED guard
+    v_res := public.sync_push(
+        jsonb_build_array(
+            jsonb_build_object(
+                'entity', 'like',
+                'op', 'U',
+                'key', 'yt:v4telemetry',
+                'hlc', v_hlc_now + 30,
+                'data', jsonb_build_object('track_id', 'yt:v4telemetry')
+            ),
+            jsonb_build_object(
+                'entity', 'like',
+                'op', 'U',
+                'key', 'yt:v4telemetry',
+                'hlc', v_hlc_now - 1000,
+                'data', jsonb_build_object('track_id', 'yt:v4telemetry')
+            )
+        ),
+        v_dev
+    );
+    IF (v_res->>'status') <> 'OK'
+       OR (v_res->>'applied')::INT < 2
+       OR (v_res->>'rejected')::INT <> 0
+       OR COALESCE((v_res->>'cursor')::BIGINT, 0) <= 0
+       OR (v_res->'results'->0->>'status') <> 'applied'
+       OR (v_res->'results'->1->>'status') <> 'stale' THEN
+        RAISE EXCEPTION 'v4 per-op telemetry / cursor regression: %', v_res;
+    END IF;
+
+    -- Verify CURSOR_EXPIRED when p_since < user_sync_state.min_available_rev
+    UPDATE public.user_sync_state
+    SET min_available_rev = GREATEST(head_rev, 2)
+    WHERE user_id = v_uid;
+
+    v_res := public.sync_pull(1, 50, v_dev);
+    IF (v_res->>'status') <> 'CURSOR_EXPIRED' THEN
+        RAISE EXCEPTION 'v4 sync_pull CURSOR_EXPIRED guard did not fire for p_since=1: %', v_res;
+    END IF;
+
+    v_res := public.sync_pull_v5(v_dev, '1', 50, TRUE, FALSE);
+    IF (v_res->>'status') <> 'CURSOR_EXPIRED' THEN
+        RAISE EXCEPTION 'v5 sync_pull_v5 CURSOR_EXPIRED guard did not fire for p_since=1: %', v_res;
+    END IF;
 END $$;
 
 ROLLBACK;

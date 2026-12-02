@@ -23,7 +23,7 @@ tests: []
 ## Current truth
 
 - Framework is produced from composeApp; no separate iOS app shell lives in this repo.
-- Shared Compose navigation, motion, and reactive chrome use `:streamify-navigation` (S24, [ADR-012](../adr/ADR-012-streamify-navigation-module.md)), with `LocalFallbackBackHandler` bridging `PlatformBackHandler`.
+- Shared Compose navigation, motion, and reactive chrome use `:streamify-navigation` (S25, [ADR-016](../adr/ADR-016-streamify-navigation-module.md)), with `LocalFallbackBackHandler` bridging `PlatformBackHandler`.
 
 ## Interfaces
 
@@ -43,4 +43,4 @@ tests: []
 
 - Document the real iOS capability surface once an app shell exists.
 
-<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->
+<!-- doc-verified-against: 134964b0d1f8b5f952aade95452c3758e83fb60b -->
