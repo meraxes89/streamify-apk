@@ -144,7 +144,7 @@ internal object DefaultPolicyReducer : PolicyReducer {
             else -> Unit
         }
 
-        return next.copy(
+        var result = next.copy(
             attributedSessions = attributedSessions,
             lastAttributedSessionEpochMs = lastAttributedSessionMs,
             currentSessionDeltaN = deltaNUsed,
@@ -157,6 +157,32 @@ internal object DefaultPolicyReducer : PolicyReducer {
             autoplayEngagement = autoplayEng,
             engagementGauge7d = gauge7d,
             engagementGauge30d = gauge30d,
+        )
+
+        // Self-healing regret watchdog: 7d vs 30d engagement drop > regretDropThreshold -> 50% prior damping
+        if (result.engagementGauge7d.totalCount >= 8.0 && result.engagementGauge30d.totalCount >= 20.0) {
+            val rate7d = result.engagementGauge7d.alpha / result.engagementGauge7d.totalCount
+            val rate30d = result.engagementGauge30d.alpha / result.engagementGauge30d.totalCount
+            if (rate30d > 0.15 && (rate30d - rate7d) / rate30d > config.adaptation.regretDropThreshold) {
+                result = dampLearnedPolicy(result)
+            }
+        }
+
+        return result
+    }
+
+    internal fun dampLearnedPolicy(policy: LearnedUserPolicy): LearnedUserPolicy {
+        fun damp(s: BetaStat): BetaStat = s.copy(alpha = s.alpha * 0.5, beta = s.beta * 0.5)
+        return policy.copy(
+            memoryHorizonMix = damp(policy.memoryHorizonMix),
+            poolStats = policy.poolStats.mapValues { (_, v) -> damp(v) },
+            strategyStats = policy.strategyStats.mapValues { (_, v) -> damp(v) },
+            recentRepeatCompletion = damp(policy.recentRepeatCompletion),
+            restedFamiliarCompletion = damp(policy.restedFamiliarCompletion),
+            cardTapRate = damp(policy.cardTapRate),
+            autoplayEngagement = damp(policy.autoplayEngagement),
+            engagementGauge7d = policy.engagementGauge30d,
+            regressionDampCount = policy.regressionDampCount + 1,
         )
     }
 

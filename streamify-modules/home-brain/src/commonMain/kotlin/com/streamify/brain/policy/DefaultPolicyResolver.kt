@@ -220,6 +220,15 @@ internal object DefaultPolicyResolver : PolicyResolver {
         )
     }
 
+    internal fun explorationJitter(seed: Long, key: String): Double {
+        var z = seed xor (key.hashCode().toLong() * -7046029254386353131L)
+        z = (z xor (z ushr 30)) * -4658895280553007687L
+        z = (z xor (z ushr 27)) * -7723592293110705685L
+        z = z xor (z ushr 31)
+        val unit = ((z ushr 11).toDouble() / (1L shl 53).toDouble()) // [0.0, 1.0)
+        return (unit * 2.0 - 1.0) * 0.15
+    }
+
     private fun shrunkPosterior(stat: BetaStat, prior: Double, priorStrength: Double): Double {
         val nEff = stat.totalCount
         return (priorStrength * prior + stat.alpha) / (priorStrength + nEff)

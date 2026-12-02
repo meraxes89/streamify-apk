@@ -906,26 +906,35 @@ class DefaultHomeBrain(
         shelfAffinityScores: Map<String, Double> = emptyMap(),
         coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): HomeFeedSnapshot {
+        val sessionModes = sessionContext?.modeDistribution ?: SessionModeDistribution()
+        val effectivePolicy = DefaultPolicyResolver.resolve(config, taste.learnedPolicy, sessionModes, now)
+        lastComposedModes = sessionModes
+        val effectiveConfig = config.copy(
+            ranking = effectivePolicy.rankingWeights,
+            fatigue = effectivePolicy.fatiguePolicy,
+            quickPicksShelf = effectivePolicy.quickPicksShelf,
+        )
+
         val mergedTracks = resolveAndVeto.resolveAndFilterTracks(
             pool = pool,
             taste = taste,
             recentExposures = exposures,
             nowEpochMs = now,
-            fatiguePolicy = config.fatigue,
+            fatiguePolicy = effectiveConfig.fatigue,
         )
         val filteredArtists = resolveAndVeto.filterArtists(
             artists = pool.artists,
             taste = taste,
             recentExposures = exposures,
             nowEpochMs = now,
-            fatiguePolicy = config.fatigue,
+            fatiguePolicy = effectiveConfig.fatigue,
         )
         val filteredYtm = resolveAndVeto.filterYtmSections(
             sections = pool.ytmSections,
             taste = taste,
             recentExposures = exposures,
             nowEpochMs = now,
-            fatiguePolicy = config.fatigue,
+            fatiguePolicy = effectiveConfig.fatigue,
         )
 
         val dayBucket = now / MS_PER_DAY
@@ -955,7 +964,7 @@ class DefaultHomeBrain(
         val scoringCtx = ScoringContext(
             taste = taste,
             tasteCore = defaultTasteCore,
-            config = config,
+            config = effectiveConfig,
             exposures = exposures,
             nowEpochMs = now,
             localHourOfDay = hour,
@@ -972,10 +981,6 @@ class DefaultHomeBrain(
         )
         val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
 
-        val sessionModes = sessionContext?.modeDistribution ?: SessionModeDistribution()
-        val effectivePolicy = DefaultPolicyResolver.resolve(config, taste.learnedPolicy, sessionModes)
-        lastComposedModes = sessionModes
-
         val shelves = shelfComposer.compose(
             rankedTracks = rankedTracks,
             artists = filteredArtists,
@@ -988,7 +993,7 @@ class DefaultHomeBrain(
             localHourOfDay = hour,
             regionCode = region,
             isYouTubeLoggedIn = isLoggedIn,
-            config = config,
+            config = effectiveConfig,
             identityResolver = identityResolver,
             sessionContext = sessionContext,
             outputRoute = activeOutputRoute ?: clock.outputRoute(),

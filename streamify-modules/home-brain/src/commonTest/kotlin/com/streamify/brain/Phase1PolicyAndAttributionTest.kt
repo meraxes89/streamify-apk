@@ -52,8 +52,11 @@ class Phase1PolicyAndAttributionTest {
         val baseConfig = HomeBrainConfig()
         val activePolicy = LearnedUserPolicy(attributedSessions = 40)
 
-        // adaptationStrength = 0.0 (shadow mode)
-        val shadowResolved = DefaultPolicyResolver.resolve(baseConfig, activePolicy)
+        // adaptationStrength = 0.0 (shadow mode / kill switch)
+        val shadowConfig = baseConfig.copy(
+            adaptation = PolicyAdaptationConfig(adaptationStrength = 0.0),
+        )
+        val shadowResolved = DefaultPolicyResolver.resolve(shadowConfig, activePolicy)
         assertFalse(shadowResolved.isAdapted)
         assertEquals("static-v1", shadowResolved.policyHash)
         assertEquals(baseConfig.ranking, shadowResolved.rankingWeights)
