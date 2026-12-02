@@ -12,6 +12,9 @@ import com.streamify.brain.api.SubjectRef
 import com.streamify.brain.api.TasteSnapshot
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.policy.AttributedSignal
+import com.streamify.brain.policy.DefaultPolicyReducer
+import com.streamify.brain.policy.DefaultPolicyResolver
 import com.streamify.brain.spi.PersistedAcousticAccumulator
 import com.streamify.brain.spi.PersistedTasteState
 import kotlinx.coroutines.ensureActive
@@ -60,6 +63,16 @@ internal object TasteReducer {
         }
 
         val trackPlay = next.trackPlayWeights.toMutableMap()
+        val trackPlayFast = if (next.trackPlayFastWeights.isEmpty() && next.trackPlayWeights.isNotEmpty()) {
+            next.trackPlayWeights.toMutableMap()
+        } else {
+            next.trackPlayFastWeights.toMutableMap()
+        }
+        val trackPlaySlow = if (next.trackPlaySlowWeights.isEmpty() && next.trackPlayWeights.isNotEmpty()) {
+            next.trackPlayWeights.toMutableMap()
+        } else {
+            next.trackPlaySlowWeights.toMutableMap()
+        }
         val trackSkip = next.trackSkipWeights.toMutableMap()
         val trackFav = next.trackFavWeights.toMutableMap()
         val artistW = next.artistWeights.toMutableMap()
@@ -125,6 +138,16 @@ internal object TasteReducer {
             }
             val updated = (targetMap[trackKey] ?: 0.0) + scaled
             if (abs(updated) < 1e-6) targetMap.remove(trackKey) else targetMap[trackKey] = updated
+
+            if (channel == WeightChannel.PLAY_POSITIVE) {
+                val fastScaled = rawDelta * WeightEvaluator.decayFactor(backdateMs, config.adaptation.fastAffinityHalfLifeDays)
+                val fastUpd = (trackPlayFast[trackKey] ?: 0.0) + fastScaled
+                if (abs(fastUpd) < 1e-6) trackPlayFast.remove(trackKey) else trackPlayFast[trackKey] = fastUpd
+
+                val slowScaled = rawDelta * WeightEvaluator.decayFactor(backdateMs, config.adaptation.slowAffinityHalfLifeDays)
+                val slowUpd = (trackPlaySlow[trackKey] ?: 0.0) + slowScaled
+                if (abs(slowUpd) < 1e-6) trackPlaySlow.remove(trackKey) else trackPlaySlow[trackKey] = slowUpd
+            }
         }
 
         fun recordCircadian(
@@ -362,8 +385,45 @@ internal object TasteReducer {
             )
         }
 
+        val signalTrackKey = when (signal) {
+            is Signal.Played -> signal.trackKey
+            is Signal.Skipped -> signal.trackKey
+            else -> null
+        }
+        val prevPlayedAtMs = signalTrackKey?.let { recentPlays[it] }
+        val elapsedSincePrevPlayMs = if (prevPlayedAtMs != null && signal.atEpochMs > prevPlayedAtMs) {
+            signal.atEpochMs - prevPlayedAtMs
+        } else {
+            null
+        }
+        val isRecentRepeat = elapsedSincePrevPlayMs != null && elapsedSincePrevPlayMs <= 12L * 3_600_000L
+        val isOldReengagement = elapsedSincePrevPlayMs != null && elapsedSincePrevPlayMs >= 14L * 86_400_000L
+        val isRestedFamiliar = elapsedSincePrevPlayMs != null &&
+            elapsedSincePrevPlayMs >= config.fatigue.restedMinDaysSincePlay * 86_400_000L &&
+            signalTrackKey != null &&
+            (trackPlay[signalTrackKey] ?: 0.0) > 0.0
+        val signalAttribution = when (signal) {
+            is Signal.Played -> signal.attribution
+            is Signal.Skipped -> signal.attribution
+            is Signal.Impressed -> signal.attribution
+            else -> null
+        }
+        val updatedPolicy = DefaultPolicyReducer.fold(
+            current = next.learnedPolicy,
+            event = AttributedSignal(
+                signal = signal,
+                attribution = signalAttribution,
+                isRestedFamiliarPlay = isRestedFamiliar,
+                isRecentRepeatExposure = isRecentRepeat,
+                isOldTrackReengagement = isOldReengagement,
+            ),
+            config = config,
+        )
+
         val maxNodes = config.graph.maxNodesRetained.coerceAtLeast(100)
         val prunedPlay = pruneSmallWeights(trackPlay, maxNodes)
+        val prunedPlayFast = pruneSmallWeights(trackPlayFast, maxNodes)
+        val prunedPlaySlow = pruneSmallWeights(trackPlaySlow, maxNodes)
         val prunedSkip = pruneSmallWeights(trackSkip, maxNodes)
         val prunedFav = pruneSmallWeights(trackFav, maxNodes)
         val prunedArtistW = pruneSmallWeights(artistW, maxNodes)
@@ -379,6 +439,8 @@ internal object TasteReducer {
             anchorGenres = anchorGenres,
             calibrationRevision = calibrationRev,
             trackPlayWeights = prunedPlay,
+            trackPlayFastWeights = prunedPlayFast,
+            trackPlaySlowWeights = prunedPlaySlow,
             trackSkipWeights = prunedSkip,
             trackFavWeights = prunedFav,
             artistWeights = prunedArtistW,
@@ -399,6 +461,7 @@ internal object TasteReducer {
             vetoedArtistLabels = vetoedArtistLabels,
             circadianArtists = circArtists.mapValues { (_, m) -> pruneSmallWeights(m, maxNodes) },
             circadianGenres = circGenres.mapValues { (_, m) -> pruneSmallWeights(m, maxNodes) },
+            learnedPolicy = updatedPolicy,
             acousticEnrichedTracks = if (next.acousticEnrichedTracks.size > maxNodes) {
                 next.acousticEnrichedTracks.filterTo(HashSet()) { it in retainedTracks }
             } else {
@@ -486,8 +549,11 @@ internal object TasteReducer {
             0L
         }
         val playFactor = WeightEvaluator.decayFactor(deltaMs, config.decay.playHalfLifeDays)
+        val fastFactor = WeightEvaluator.decayFactor(deltaMs, config.adaptation.fastAffinityHalfLifeDays)
+        val slowFactor = WeightEvaluator.decayFactor(deltaMs, config.adaptation.slowAffinityHalfLifeDays)
         val skipFactor = WeightEvaluator.decayFactor(deltaMs, config.decay.earlySkipHalfLifeDays)
         val favFactor = WeightEvaluator.decayFactor(deltaMs, config.decay.favoriteHalfLifeDays)
+        val resolvedPolicy = DefaultPolicyResolver.resolve(config, state.learnedPolicy)
 
         val graph = TripartiteGraph(config.graph)
         val allTracks = LinkedHashSet<TrackKey>().apply {
@@ -497,7 +563,14 @@ internal object TasteReducer {
         }
         for (track in allTracks) {
             coroutineContext.ensureActive()
-            val w = (state.trackPlayWeights[track] ?: 0.0) * playFactor +
+            val playComponent = if (resolvedPolicy.isAdapted && state.trackPlayFastWeights.isNotEmpty()) {
+                val fastW = (state.trackPlayFastWeights[track] ?: 0.0) * fastFactor
+                val slowW = (state.trackPlaySlowWeights[track] ?: 0.0) * slowFactor
+                (1.0 - resolvedPolicy.memoryHorizonMix) * fastW + resolvedPolicy.memoryHorizonMix * slowW
+            } else {
+                (state.trackPlayWeights[track] ?: 0.0) * playFactor
+            }
+            val w = playComponent +
                 (state.trackSkipWeights[track] ?: 0.0) * skipFactor +
                 (state.trackFavWeights[track] ?: 0.0) * favFactor
             val artists = state.trackArtists[track] ?: emptyList()
@@ -575,6 +648,8 @@ internal object TasteReducer {
             relatedArtistGraph = state.relatedArtists,
             artistGenres = state.artistGenres.mapValues { (_, g) -> g.toSet() },
             albumScores = scaleMap(state.albumWeights, playFactor),
+            learnedPolicy = state.learnedPolicy,
+            memoryHorizonMix = resolvedPolicy.memoryHorizonMix,
         )
     }
 
@@ -586,12 +661,16 @@ internal object TasteReducer {
         val deltaMs = targetEpochMs - state.lastFoldEpochMs
         if (deltaMs <= 0L) return state
         val playFactor = WeightEvaluator.decayFactor(deltaMs, config.decay.playHalfLifeDays)
+        val fastFactor = WeightEvaluator.decayFactor(deltaMs, config.adaptation.fastAffinityHalfLifeDays)
+        val slowFactor = WeightEvaluator.decayFactor(deltaMs, config.adaptation.slowAffinityHalfLifeDays)
         val skipFactor = WeightEvaluator.decayFactor(deltaMs, config.decay.earlySkipHalfLifeDays)
         val favFactor = WeightEvaluator.decayFactor(deltaMs, config.decay.favoriteHalfLifeDays)
 
         return state.copy(
             lastFoldEpochMs = targetEpochMs,
             trackPlayWeights = scaleMap(state.trackPlayWeights, playFactor),
+            trackPlayFastWeights = scaleMap(state.trackPlayFastWeights, fastFactor),
+            trackPlaySlowWeights = scaleMap(state.trackPlaySlowWeights, slowFactor),
             trackSkipWeights = scaleMap(state.trackSkipWeights, skipFactor),
             trackFavWeights = scaleMap(state.trackFavWeights, favFactor),
             artistWeights = scaleMap(state.artistWeights, playFactor),

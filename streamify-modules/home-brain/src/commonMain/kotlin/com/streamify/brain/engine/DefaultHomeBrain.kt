@@ -22,6 +22,10 @@ import com.streamify.brain.composer.ShelfComposer
 import com.streamify.brain.composer.ViewportLockMerger
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
+import com.streamify.brain.policy.AttributionLedger
+import com.streamify.brain.policy.AttributionToken
+import com.streamify.brain.policy.DefaultPolicyResolver
+import com.streamify.brain.policy.RankSource
 import com.streamify.brain.ranking.ArtistIdentityIndex
 import com.streamify.brain.ranking.ScoringContext
 import com.streamify.brain.ranking.ScoringKernel
@@ -109,6 +113,7 @@ class DefaultHomeBrain(
     private val scoringKernel = ScoringKernel(fatigueEngine)
     private val shelfComposer = ShelfComposer()
     private val viewportMerger = ViewportLockMerger()
+    private val attributionLedger = AttributionLedger()
 
     private val refreshMutex = Mutex()
     private val eventMutex = Mutex()
@@ -453,6 +458,15 @@ class DefaultHomeBrain(
         when (event) {
             is HomeEvent.TrackImpression -> {
                 if (event.visibleFraction < 0.5f) return
+                val resolvedToken = findTrackAttribution(event.shelfId, event.trackKey)
+                    ?: AttributionToken(
+                        shelfId = event.shelfId,
+                        rankPosition = event.slotIndex,
+                        poolBucket = com.streamify.brain.api.SlotPool.FAMILIAR,
+                        primaryRankSource = RankSource.UNKNOWN,
+                        policyHash = "static-v1",
+                    )
+                attributionLedger.recordImpression(event.trackKey, resolvedToken, now)
                 val dedupKey = "${_feed.value.revision}|${event.shelfId}|${event.trackKey.value}"
                 if (!sessionImpressions.add(dedupKey)) return
                 exposureStore.append(
@@ -479,12 +493,14 @@ class DefaultHomeBrain(
                             slotIndex = event.slotIndex,
                             visibleFraction = event.visibleFraction,
                             dwellMs = event.dwellMs,
+                            attribution = resolvedToken,
                         ),
                     )
                 }
             }
 
             is HomeEvent.PlayFinished -> {
+                val playToken = attributionLedger.resolve(event.trackKey, event.shelfId, now)
                 exposureStore.append(
                     ExposureRecord(
                         trackKey = event.trackKey,
@@ -515,11 +531,13 @@ class DefaultHomeBrain(
                         seekBackCount = event.seekBackCount,
                         exitReason = event.exitReason,
                         engagedLyrics = event.engagedLyrics,
+                        attribution = playToken,
                     ),
                 )
             }
 
             is HomeEvent.TrackSkipped -> {
+                val skipToken = attributionLedger.resolve(event.trackKey, null, now)
                 val ratio = if (event.durationMs > 0L) {
                     event.playedMs.toDouble() / event.durationMs.toDouble()
                 } else {
@@ -553,6 +571,7 @@ class DefaultHomeBrain(
                         seekBackCount = event.seekBackCount,
                         exitReason = event.exitReason,
                         engagedLyrics = event.engagedLyrics,
+                        attribution = skipToken,
                     ),
                 )
             }
@@ -964,16 +983,51 @@ class DefaultHomeBrain(
             shelfAffinityScores = shelfAffinityScores,
         )
 
+        val effectivePolicy = DefaultPolicyResolver.resolve(config, taste.learnedPolicy)
+        val attributedShelves = attachAttribution(shelves, effectivePolicy.policyHash)
+
         return HomeFeedSnapshot(
             sessionId = sessionId,
             revision = nextRevision(),
             phase = phase,
             needsCalibration = !taste.hasCalibration,
-            shelves = shelves,
+            shelves = attributedShelves,
             hasStagedRefresh = false,
             degradedProviders = pool.degradedProviders,
             generatedAtEpochMs = now,
         )
+    }
+
+    private fun attachAttribution(
+        shelves: List<HomeShelf>,
+        policyHash: String,
+    ): List<HomeShelf> = shelves.map { shelf ->
+        when (shelf) {
+            is HomeShelf.QuickPicksShelf -> shelf.copy(
+                items = shelf.items.mapIndexed { idx, item ->
+                    item.copy(
+                        attribution = AttributionToken(
+                            shelfId = shelf.id,
+                            rankPosition = idx,
+                            poolBucket = item.candidate.sourcePool,
+                            primaryRankSource = RankSource.fromOriginTag(item.candidate.originTag),
+                            policyHash = policyHash,
+                        ),
+                    )
+                },
+            )
+            else -> shelf
+        }
+    }
+
+    private fun findTrackAttribution(shelfId: String, trackKey: TrackKey): AttributionToken? {
+        for (shelf in _feed.value.shelves) {
+            if (shelf.id == shelfId && shelf is HomeShelf.QuickPicksShelf) {
+                val match = shelf.items.firstOrNull { it.candidate.trackKey == trackKey }
+                if (match?.attribution != null) return match.attribution
+            }
+        }
+        return null
     }
 
     private fun publishMergedSnapshot(incoming: HomeFeedSnapshot, bypassLock: Boolean) {

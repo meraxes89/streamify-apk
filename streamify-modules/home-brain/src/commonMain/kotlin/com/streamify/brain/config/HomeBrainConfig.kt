@@ -189,6 +189,26 @@ data class ProviderTimeouts(
 )
 
 @Serializable
+data class PolicyAdaptationConfig(
+    val adaptationStrength: Double = 0.0,
+    val coldStartMinSessions: Int = 15,
+    val metaHalfLifeDays: Double = 35.0,
+    val maxSessionObservationDelta: Double = 5.0,
+    val fastAffinityHalfLifeDays: Double = 4.0,
+    val slowAffinityHalfLifeDays: Double = 45.0,
+    val priorStrength: Double = 20.0,
+    val familiarMinRatio: Double = 0.30,
+    val familiarMaxRatio: Double = 0.75,
+    val discoveryMinRatio: Double = 0.12,
+    val discoveryMaxRatio: Double = 0.45,
+    val freshnessMinRatio: Double = 0.08,
+    val freshnessMaxRatio: Double = 0.30,
+    val rankingMultiplierMin: Double = 0.40,
+    val rankingMultiplierMax: Double = 1.80,
+    val regretDropThreshold: Double = 0.20,
+)
+
+@Serializable
 data class HomeBrainConfig(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val decay: DecayPolicy = DecayPolicy(),
@@ -198,6 +218,7 @@ data class HomeBrainConfig(
     val ranking: RankingWeights = RankingWeights(),
     val similarity: SimilarityPolicy = SimilarityPolicy(),
     val timeouts: ProviderTimeouts = ProviderTimeouts(),
+    val adaptation: PolicyAdaptationConfig = PolicyAdaptationConfig(),
     val remoteCandidateCacheTtlMs: Long = 12L * 60L * 60L * 1000L,
     val minCalibrationArtists: Int = 5,
     val minCalibrationGenres: Int = 5,
@@ -305,6 +326,25 @@ data class HomeBrainConfig(
                 ytmHomeMs = timeouts.ytmHomeMs.coerceAtLeast(100L),
                 newReleaseMs = timeouts.newReleaseMs.coerceAtLeast(100L),
                 mixTracksMs = timeouts.mixTracksMs.coerceAtLeast(100L),
+            ),
+            adaptation = adaptation.copy(
+                adaptationStrength = adaptation.adaptationStrength.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+                    ?: defaults.adaptation.adaptationStrength,
+                coldStartMinSessions = adaptation.coldStartMinSessions.coerceIn(1, 200),
+                metaHalfLifeDays = adaptation.metaHalfLifeDays.takeIf { it.isFinite() && it >= 7.0 }
+                    ?: defaults.adaptation.metaHalfLifeDays,
+                maxSessionObservationDelta = adaptation.maxSessionObservationDelta
+                    .takeIf { it.isFinite() && it >= 1.0 } ?: defaults.adaptation.maxSessionObservationDelta,
+                fastAffinityHalfLifeDays = adaptation.fastAffinityHalfLifeDays
+                    .takeIf { it.isFinite() && it > 0.0 } ?: defaults.adaptation.fastAffinityHalfLifeDays,
+                slowAffinityHalfLifeDays = adaptation.slowAffinityHalfLifeDays
+                    .takeIf { it.isFinite() && it > 0.0 } ?: defaults.adaptation.slowAffinityHalfLifeDays,
+                priorStrength = adaptation.priorStrength.takeIf { it.isFinite() && it >= 1.0 }
+                    ?: defaults.adaptation.priorStrength,
+                rankingMultiplierMin = adaptation.rankingMultiplierMin.takeIf { it.isFinite() }?.coerceIn(0.1, 1.0)
+                    ?: defaults.adaptation.rankingMultiplierMin,
+                rankingMultiplierMax = adaptation.rankingMultiplierMax.takeIf { it.isFinite() }?.coerceIn(1.0, 4.0)
+                    ?: defaults.adaptation.rankingMultiplierMax,
             ),
             remoteCandidateCacheTtlMs = remoteCandidateCacheTtlMs.coerceAtLeast(60_000L),
             minCalibrationArtists = minCalibrationArtists.coerceIn(1, 50),

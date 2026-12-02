@@ -18,6 +18,7 @@ import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SignalEnvelope
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.YtmPassthroughSection
+import com.streamify.brain.policy.LearnedUserPolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 
@@ -242,10 +243,16 @@ data class PersistedTasteState(
     val anchorGenres: List<GenreId> = emptyList(),
     val calibrationRevision: Int = 0,
     val trackPlayWeights: Map<TrackKey, Double> = emptyMap(),
+    val trackPlayFastWeights: Map<TrackKey, Double> = emptyMap(),
+    val trackPlaySlowWeights: Map<TrackKey, Double> = emptyMap(),
     val trackSkipWeights: Map<TrackKey, Double> = emptyMap(),
     val trackFavWeights: Map<TrackKey, Double> = emptyMap(),
     val artistWeights: Map<ArtistId, Double> = emptyMap(),
+    val artistFastWeights: Map<ArtistId, Double> = emptyMap(),
+    val artistSlowWeights: Map<ArtistId, Double> = emptyMap(),
     val genreWeights: Map<GenreId, Double> = emptyMap(),
+    val genreFastWeights: Map<GenreId, Double> = emptyMap(),
+    val genreSlowWeights: Map<GenreId, Double> = emptyMap(),
     val albumWeights: Map<String, Double> = emptyMap(),
     val trackArtists: Map<TrackKey, List<ArtistId>> = emptyMap(),
     val trackGenres: Map<TrackKey, List<GenreId>> = emptyMap(),
@@ -266,6 +273,7 @@ data class PersistedTasteState(
     val circadianAcousticClusters: Map<String, List<PersistedAcousticAccumulator>> = emptyMap(),
     val globalAcoustics: PersistedAcousticAccumulator = PersistedAcousticAccumulator(),
     val acousticEnrichedTracks: Set<TrackKey> = emptySet(),
+    val learnedPolicy: LearnedUserPolicy = LearnedUserPolicy(),
 )
 
 @Serializable
