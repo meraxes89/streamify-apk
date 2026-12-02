@@ -56,6 +56,24 @@ data class IngestTrackHintsResponse(
     @SerialName("rate_limited") val rateLimited: Boolean = false,
 )
 
+@Serializable
+data class CatalogContributeTrackDto(
+    @SerialName("track_id") val trackId: String,
+    @SerialName("title") val title: String,
+    @SerialName("artist_name") val artistName: String? = null,
+    @SerialName("album_name") val albumName: String? = null,
+    @SerialName("duration_sec") val durationSec: Int? = null,
+    @SerialName("thumb_url") val thumbUrl: String? = null,
+)
+
+@Serializable
+data class CatalogContributeResponse(
+    @SerialName("status") val status: String,
+    @SerialName("accepted") val accepted: Int = 0,
+    @SerialName("ignored") val ignored: Int = 0,
+    @SerialName("rate_limited") val rateLimited: Boolean = false,
+)
+
 /**
  * Plane D Supabase RPC transport for canonical catalog hydration and non-authoritative hint ingestion.
  */
@@ -86,6 +104,17 @@ class PlaneDCatalogClient(
         }
         return executor.invoke("ingest_track_hints", json.encodeToString(body)) { root ->
             json.decodeFromJsonElement<IngestTrackHintsResponse>(root)
+        }
+    }
+
+    suspend fun contributeCatalog(
+        tracks: List<CatalogContributeTrackDto>,
+    ): RpcResult<CatalogContributeResponse> {
+        val body = buildJsonObject {
+            put("p_tracks", json.encodeToJsonElement(tracks.take(50)))
+        }
+        return executor.invoke("sync_contribute_catalog_v5", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<CatalogContributeResponse>(root)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.streamify.sync.v5
 
+import com.maxrave.domain.repository.SongRepository
 import com.streamify.supabase.v5.DeviceRevokedEvent
 import com.streamify.supabase.v5.SupabaseRpcExecutor
 import com.streamify.sync.v5.planea.PlaneAFsmState
@@ -58,6 +59,7 @@ class StreamifySyncCoordinator(
     private val catalogHydrator: CatalogHydrationCoordinator,
     private val coreBridge: CoreSyncBridge? = null,
     private val rpcExecutor: SupabaseRpcExecutor? = null,
+    private val songRepository: SongRepository? = null,
     private val onRevokedTeardown: suspend (DeviceRevokedEvent) -> Unit = {},
 ) : SyncCoordinator {
 
@@ -97,6 +99,13 @@ class StreamifySyncCoordinator(
         val userId = lifecycle.activeEpoch.value.userId ?: return PlaneAFsmState.IDLE
         coreBridge?.drainCoreMutationsIntoV5()
         val state = planeA.syncOnce(userId, deviceId)
+        if (state == PlaneAFsmState.CONVERGED) {
+            runCatching {
+                hydrationMutex.withLock {
+                    catalogHydrator.repairPendingAndSweep(songRepository = songRepository, force = false)
+                }
+            }
+        }
         val status = planeA.status.value
         _uiState.value = _uiState.value.copy(
             planeAState = state,
