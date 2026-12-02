@@ -1252,6 +1252,7 @@ impl StreamResolver {
             bitrate_bps: bitrate,
             user_agent: Some(yt_identity::ua_for_client(client).to_string()),
             initial_chunk: None,
+            opened_stream: None,
             media_transport: None,
             cached: false,
         };
