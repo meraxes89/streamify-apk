@@ -23,6 +23,7 @@ tests: [core/data/src/jvmTest/]
 ## Current truth
 
 - Local Room state is the source of truth; Supabase is the sync peer.
+- `.backup` restore (`SettingsViewModel.android.kt` / `SettingsViewModel.jvm.kt`) stages incoming SQLite entries, verifies the 16-byte `SQLite format 3` header and minimum 100-byte size (`SqliteBackupValidation`), and deletes stale `-wal`, `-shm`, and `-journal` sidecars (`SqliteRestoreHelper`) before replacing the target database file (#463).
 
 ## Interfaces
 
@@ -41,4 +42,4 @@ tests: [core/data/src/jvmTest/]
 
 - Replace blocking reads with cached settings snapshots.
 
-<!-- doc-verified-against: dd58e0b3b60e16bed71200d58c9b204431562349 -->
+<!-- doc-verified-against: ecfc075ba43fa980d4934030de94fd32f0f8883f -->

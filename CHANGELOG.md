@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **`.backup` Restore SQLite Malformed-DB Crash (`S10`, #463)**: Added staged SQLite header/size validation (`SqliteBackupValidation.kt`) and stale `-wal`/`-shm`/`-journal` sidecar deletion (`SqliteRestoreHelper`) when replacing `DB_NAME` (and `EXOPLAYER_DB_NAME` on Android) in `restoreNative` (`SettingsViewModel.android.kt`, `SettingsViewModel.jvm.kt`), and removed the pre-exit `getData()` call after `closeDatabase()` on Android so restored databases no longer fail with `SQLite Error 11: database disk image is malformed` on restart (covered by `SqliteBackupValidationTest` and `SqliteRestoreHelperTest`).
+
 ## [1.0.7] — 2026-12-02: HomeBrain Discovery, Sovereign GPU Engine, Sync v5, Spatial Navigation & Notifications
 
 Streamify `v1.0.7` follows `v1.0.6` with on-device `HomeBrain` personalization, 3-layer adaptive policy learning, and Taste Calibration (`S16`), the `Sovereign GPU Engine` (`S24`), `Sync v5` Planes A–F (`S11`), the standalone `:streamify-navigation` and `:streamify-motion` KMP modules, `:streamify-notifications` (`S20`), the KMP `streamify-amazon-catalog` module, `SLYR` staged IR word-timing synthesis (`S14`), and PR-driven GitHub Release notes generation.
