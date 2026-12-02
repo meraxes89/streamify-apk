@@ -8,7 +8,12 @@ import com.streamify.brain.api.InitiationSource
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.policy.SessionModeDistribution
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * Short-horizon live listening state derived deterministically from the tail of `SignalLog`.
@@ -28,6 +33,7 @@ internal data class SessionContext(
     val discoverySkipTemperature: Double = 0.0,
     val obsessionProtectedTracks: Set<TrackKey> = emptySet(),
     val utilityQuarantinedArtists: Set<ArtistId> = emptySet(),
+    val modeDistribution: SessionModeDistribution = SessionModeDistribution(),
 ) {
     val isActive: Boolean
         get() = activeAnchorTracks.isNotEmpty() || skipStreakCount > 0
@@ -45,10 +51,15 @@ internal object SessionContextAnalyzer {
         nowEpochMs: Long,
         config: HomeBrainConfig,
         familiarTracks: Set<TrackKey> = emptySet(),
+        previousModes: SessionModeDistribution? = null,
     ): SessionContext {
         if (tailSignals.isEmpty()) return SessionContext()
 
-        val sessionCutoff = nowEpochMs - config.decay.sessionWindowMinutes.coerceAtLeast(5) * MS_PER_MINUTE
+        val baseMinutes = config.decay.sessionWindowMinutes.coerceAtLeast(5)
+        val sortedRecent = tailSignals.filter { it.atEpochMs <= nowEpochMs }.sortedBy { it.atEpochMs }
+        val maxSpanMs = 150L * MS_PER_MINUTE
+        val effectiveHorizonMinutes = computeEffectiveHorizonMinutes(sortedRecent, nowEpochMs, baseMinutes, maxSpanMs)
+        val sessionCutoff = nowEpochMs - effectiveHorizonMinutes * MS_PER_MINUTE
         val obsessionCutoff = nowEpochMs - (config.fatigue.obsessionGraceWindowHours * MS_PER_HOUR).toLong()
 
         val deliberateSessionPlays = ArrayList<Signal.Played>()
@@ -173,6 +184,17 @@ internal object SessionContextAnalyzer {
         val familiarTemp = (familiarSkipStreak.toDouble() / 3.0).coerceIn(0.0, 1.0)
         val discoveryTemp = (discoverySkipStreak.toDouble() / 3.0).coerceIn(0.0, 1.0)
 
+        val sessionEvents = sortedRecent.filter { it.atEpochMs >= sessionCutoff }
+        val modes = computeModeDistribution(
+            sessionEvents = sessionEvents,
+            familiarTracks = familiarTracks,
+            skipStreakTemperature = temperature,
+            familiarSkipTemp = familiarTemp,
+            discoverySkipTemp = discoveryTemp,
+            effectiveHorizonMinutes = effectiveHorizonMinutes,
+            previousModes = previousModes,
+        )
+
         return SessionContext(
             activeAnchorTracks = anchorTracks,
             activeAnchorArtists = anchorArtists,
@@ -186,8 +208,136 @@ internal object SessionContextAnalyzer {
             discoverySkipTemperature = discoveryTemp,
             obsessionProtectedTracks = obsessionProtected,
             utilityQuarantinedArtists = quarantined,
+            modeDistribution = modes,
         )
     }
+
+    private fun computeEffectiveHorizonMinutes(
+        sortedRecent: List<Signal>,
+        nowEpochMs: Long,
+        baseMinutes: Int,
+        maxSpanMs: Long,
+    ): Int {
+        if (sortedRecent.isEmpty()) return baseMinutes
+        val idleCutoff = nowEpochMs - 25L * MS_PER_MINUTE
+        val recentTail = sortedRecent.filter { it.atEpochMs >= nowEpochMs - maxSpanMs }
+        if (recentTail.isEmpty()) return 15
+
+        // Walk backward to find continuous unbroken playback chain (gaps <= 25 min)
+        var chainStart = recentTail.last().atEpochMs
+        var fastSkipsInTail = 0
+        var lastAt = nowEpochMs
+        for (i in recentTail.indices.reversed()) {
+            val s = recentTail[i]
+            if (lastAt - s.atEpochMs > 25L * MS_PER_MINUTE) break
+            chainStart = s.atEpochMs
+            lastAt = s.atEpochMs
+            if (s is Signal.Skipped && s.playedMs <= FAST_SKIP_MS) {
+                fastSkipsInTail++
+            }
+        }
+        if (recentTail.last().atEpochMs < idleCutoff) {
+            return 15
+        }
+        if (fastSkipsInTail >= 3) {
+            return 12
+        }
+        val spanMinutes = ((nowEpochMs - chainStart) / MS_PER_MINUTE).toInt()
+        return max(baseMinutes, spanMinutes.coerceAtMost(150))
+    }
+
+    private fun computeModeDistribution(
+        sessionEvents: List<Signal>,
+        familiarTracks: Set<TrackKey>,
+        skipStreakTemperature: Double,
+        familiarSkipTemp: Double,
+        discoverySkipTemp: Double,
+        effectiveHorizonMinutes: Int,
+        previousModes: SessionModeDistribution?,
+    ): SessionModeDistribution {
+        var playCount = 0
+        var deliberateCount = 0
+        var autoplayCount = 0
+        var unfamiliarCompleted = 0
+        var fastSkipCount = 0
+        val distinctArtists = HashSet<ArtistId>()
+
+        for (s in sessionEvents) {
+            when (s) {
+                is Signal.Played -> {
+                    playCount++
+                    distinctArtists.addAll(s.artistIds)
+                    when (s.initiationSource) {
+                        InitiationSource.AUTOPLAY, InitiationSource.RADIO -> autoplayCount++
+                        InitiationSource.DIRECT_TAP, InitiationSource.SEARCH, InitiationSource.HOME_SHELF -> deliberateCount++
+                        else -> Unit
+                    }
+                    if (s.trackKey !in familiarTracks && s.playedMs >= 30_000L) {
+                        unfamiliarCompleted++
+                    }
+                }
+                is Signal.Skipped -> {
+                    if (s.playedMs <= FAST_SKIP_MS) fastSkipCount++
+                }
+                else -> Unit
+            }
+        }
+
+        val totalActive = (playCount + fastSkipCount).coerceAtLeast(1)
+        val nEvents = sessionEvents.count { it is Signal.Played || it is Signal.Skipped || it is Signal.QueuePromoted || it is Signal.QueueEvicted }
+        val confidence = (1.0 - exp(-nEvents.toDouble() / 3.0)).coerceIn(0.0, 1.0)
+
+        val artistConcentration = if (playCount > 0 && distinctArtists.isNotEmpty()) {
+            (1.0 - (distinctArtists.size.toDouble() - 1.0) / playCount.toDouble()).coerceIn(0.0, 1.0)
+        } else {
+            0.0
+        }
+        val skipRatio = fastSkipCount.toDouble() / totalActive.toDouble()
+        val deliberateRatio = deliberateCount.toDouble() / playCount.coerceAtLeast(1).toDouble()
+        val autoplayRatio = autoplayCount.toDouble() / playCount.coerceAtLeast(1).toDouble()
+        val discoverySuccess = unfamiliarCompleted.toDouble() / playCount.coerceAtLeast(1).toDouble()
+
+        val focusLogit = 1.8 * artistConcentration + 0.8 * (1.0 - skipRatio) - 1.5 * skipStreakTemperature
+        val discoverLogit = 1.6 * deliberateRatio + 1.4 * discoverySuccess - 0.8 * artistConcentration - 0.8 * discoverySkipTemp
+        val leanBackLogit = 1.8 * autoplayRatio + 0.7 * (1.0 - skipRatio) - 1.0 * skipStreakTemperature
+        val surfLogit = 2.4 * skipStreakTemperature + 1.5 * skipRatio + 0.6 * (familiarSkipTemp + discoverySkipTemp)
+
+        val maxLogit = maxOf(focusLogit, discoverLogit, leanBackLogit, surfLogit)
+        val eFocus = exp(focusLogit - maxLogit)
+        val eDiscover = exp(discoverLogit - maxLogit)
+        val eLeanBack = exp(leanBackLogit - maxLogit)
+        val eSurf = exp(surfLogit - maxLogit)
+        val sum = (eFocus + eDiscover + eLeanBack + eSurf).coerceAtLeast(1e-9)
+
+        var mFocus = eFocus / sum
+        var mDiscover = eDiscover / sum
+        var mLeanBack = eLeanBack / sum
+        var mSurf = eSurf / sum
+
+        if (previousModes != null && previousModes.confidence > 0.0) {
+            mFocus = 0.65 * mFocus + 0.35 * previousModes.focus
+            mDiscover = 0.65 * mDiscover + 0.35 * previousModes.discovery
+            mLeanBack = 0.65 * mLeanBack + 0.35 * previousModes.leanBack
+            mSurf = 0.65 * mSurf + 0.35 * previousModes.surfing
+            val emaSum = (mFocus + mDiscover + mLeanBack + mSurf).coerceAtLeast(1e-9)
+            mFocus /= emaSum
+            mDiscover /= emaSum
+            mLeanBack /= emaSum
+            mSurf /= emaSum
+        }
+
+        return SessionModeDistribution(
+            focus = mFocus,
+            discovery = mDiscover,
+            leanBack = mLeanBack,
+            surfing = mSurf,
+            confidence = confidence,
+            effectiveHorizonMinutes = effectiveHorizonMinutes,
+        )
+    }
+
+    fun l1Distance(a: SessionModeDistribution, b: SessionModeDistribution): Double =
+        abs(a.focus - b.focus) + abs(a.discovery - b.discovery) + abs(a.leanBack - b.leanBack) + abs(a.surfing - b.surfing)
 
     /** Logarithmic cap on per-session mass so marathon utility loops cannot drown long-term taste. */
     fun capSessionMass(rawCount: Int): Double =

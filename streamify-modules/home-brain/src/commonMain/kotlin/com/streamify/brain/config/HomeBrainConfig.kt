@@ -191,6 +191,7 @@ data class ProviderTimeouts(
 @Serializable
 data class PolicyAdaptationConfig(
     val adaptationStrength: Double = 0.0,
+    val sessionModeModulationEnabled: Boolean = true,
     val coldStartMinSessions: Int = 15,
     val metaHalfLifeDays: Double = 35.0,
     val maxSessionObservationDelta: Double = 5.0,

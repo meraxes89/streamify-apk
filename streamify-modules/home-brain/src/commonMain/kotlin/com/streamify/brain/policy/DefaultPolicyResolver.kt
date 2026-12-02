@@ -20,6 +20,7 @@ internal object DefaultPolicyResolver : PolicyResolver {
         val warmUpReady = learned.attributedSessions >= config.adaptation.coldStartMinSessions
 
         if (strength <= 0.0 || !warmUpReady) {
+            val modulatedShelf = applySessionModulation(config.quickPicksShelf, sessionModes, config)
             return EffectivePolicy(
                 policyHash = "static-v1",
                 isAdapted = false,
@@ -27,7 +28,7 @@ internal object DefaultPolicyResolver : PolicyResolver {
                 rankingWeights = config.ranking,
                 fatiguePolicy = config.fatigue,
                 autoplayInitiationMultiplier = config.weights.autoplayInitiationMultiplier,
-                quickPicksShelf = config.quickPicksShelf,
+                quickPicksShelf = modulatedShelf,
                 sessionModes = sessionModes,
             )
         }
@@ -51,10 +52,14 @@ internal object DefaultPolicyResolver : PolicyResolver {
             blend(base, base * lift, strength)
         }
         val projectedPools = projectPoolSimplex(rawPoolScores, config)
-        val updatedQuickPicks = config.quickPicksShelf.copy(
-            slotRules = config.quickPicksShelf.slotRules.map { rule ->
-                rule.copy(ratio = projectedPools[rule.pool] ?: rule.ratio)
-            },
+        val updatedQuickPicks = applySessionModulation(
+            baseSpec = config.quickPicksShelf.copy(
+                slotRules = config.quickPicksShelf.slotRules.map { rule ->
+                    rule.copy(ratio = projectedPools[rule.pool] ?: rule.ratio)
+                },
+            ),
+            sessionModes = sessionModes,
+            config = config,
         )
 
         // 3. RankingWeights multipliers clamped to [0.4x, 1.8x]
@@ -173,6 +178,46 @@ internal object DefaultPolicyResolver : PolicyResolver {
         } else {
             rules.associate { it.pool to it.ratio }
         }
+    }
+
+    private fun applySessionModulation(
+        baseSpec: com.streamify.brain.config.ShelfSpec,
+        sessionModes: SessionModeDistribution,
+        config: HomeBrainConfig,
+    ): com.streamify.brain.config.ShelfSpec {
+        if (!config.adaptation.sessionModeModulationEnabled || sessionModes.confidence <= 0.0) {
+            return baseSpec
+        }
+        val c = sessionModes.confidence.coerceIn(0.0, 1.0)
+        val lambdaDelta = c * (
+            0.16 * sessionModes.focus -
+                0.12 * sessionModes.discovery +
+                0.03 * sessionModes.leanBack -
+                0.22 * sessionModes.surfing
+            )
+        val modulatedLambda = (baseSpec.mmrLambda + lambdaDelta).coerceIn(0.48, 0.90)
+
+        val modulatedMaxPerArtist = if (sessionModes.surfing > sessionModes.focus) {
+            1
+        } else {
+            val focusRelax = (2.0 * sessionModes.focus * c).roundToInt().coerceIn(0, 2)
+            max(baseSpec.maxPerArtist, 1 + focusRelax).coerceIn(1, 3)
+        }
+
+        val currentRatios = baseSpec.slotRules.associate { it.pool to it.ratio }
+        val shiftedRaw = mapOf(
+            SlotPool.FAMILIAR to ((currentRatios[SlotPool.FAMILIAR] ?: 0.55) + c * (0.10 * sessionModes.focus + 0.08 * sessionModes.leanBack)),
+            SlotPool.DISCOVERY to ((currentRatios[SlotPool.DISCOVERY] ?: 0.28) + c * (0.15 * sessionModes.discovery + 0.06 * sessionModes.surfing)),
+            SlotPool.FRESHNESS to ((currentRatios[SlotPool.FRESHNESS] ?: 0.17) + c * (0.05 * sessionModes.discovery + 0.06 * sessionModes.surfing)),
+        )
+        val projected = projectPoolSimplex(shiftedRaw, config)
+        return baseSpec.copy(
+            mmrLambda = modulatedLambda,
+            maxPerArtist = modulatedMaxPerArtist,
+            slotRules = baseSpec.slotRules.map { rule ->
+                rule.copy(ratio = projected[rule.pool] ?: rule.ratio)
+            },
+        )
     }
 
     private fun shrunkPosterior(stat: BetaStat, prior: Double, priorStrength: Double): Double {

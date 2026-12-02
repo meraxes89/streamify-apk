@@ -26,6 +26,7 @@ import com.streamify.brain.policy.AttributionLedger
 import com.streamify.brain.policy.AttributionToken
 import com.streamify.brain.policy.DefaultPolicyResolver
 import com.streamify.brain.policy.RankSource
+import com.streamify.brain.policy.SessionModeDistribution
 import com.streamify.brain.ranking.ArtistIdentityIndex
 import com.streamify.brain.ranking.ScoringContext
 import com.streamify.brain.ranking.ScoringKernel
@@ -114,6 +115,8 @@ class DefaultHomeBrain(
     private val shelfComposer = ShelfComposer()
     private val viewportMerger = ViewportLockMerger()
     private val attributionLedger = AttributionLedger()
+    @Volatile
+    private var lastComposedModes: SessionModeDistribution? = null
 
     private val refreshMutex = Mutex()
     private val eventMutex = Mutex()
@@ -357,6 +360,7 @@ class DefaultHomeBrain(
                 nowEpochMs = clock.nowEpochMs(),
                 config = config,
                 familiarTracks = taste.trackScores.filterValues { it > 0.5 }.keys,
+                previousModes = lastComposedModes,
             )
             lastHarvestedPool = remotePool
             lastSessionContext = hydratedSessionContext
@@ -808,10 +812,15 @@ class DefaultHomeBrain(
             nowEpochMs = now,
             config = config,
             familiarTracks = taste.trackScores.filterValues { it > 0.5 }.keys,
+            previousModes = lastComposedModes,
         )
         val prevSession = lastSessionContext
+        val modeShift = lastComposedModes?.let { prev ->
+            SessionContextAnalyzer.l1Distance(nextSession.modeDistribution, prev)
+        } ?: 0.0
         val isInflection = event is HomeEvent.OutputRouteChanged ||
             event is HomeEvent.ConnectivityChanged ||
+            modeShift >= 0.25 ||
             (nextSession.skipStreakCount >= 3 && (prevSession?.skipStreakCount ?: 0) < 3) ||
             nextSession.obsessionProtectedTracks != prevSession?.obsessionProtectedTracks ||
             (nextSession.activeAnchorTracks.firstOrNull() != prevSession?.activeAnchorTracks?.firstOrNull() &&
@@ -963,6 +972,10 @@ class DefaultHomeBrain(
         )
         val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
 
+        val sessionModes = sessionContext?.modeDistribution ?: SessionModeDistribution()
+        val effectivePolicy = DefaultPolicyResolver.resolve(config, taste.learnedPolicy, sessionModes)
+        lastComposedModes = sessionModes
+
         val shelves = shelfComposer.compose(
             rankedTracks = rankedTracks,
             artists = filteredArtists,
@@ -981,9 +994,9 @@ class DefaultHomeBrain(
             outputRoute = activeOutputRoute ?: clock.outputRoute(),
             dayType = DayType.fromDayOfWeek(dayOfWeek),
             shelfAffinityScores = shelfAffinityScores,
+            quickPicksSpec = effectivePolicy.quickPicksShelf,
         )
 
-        val effectivePolicy = DefaultPolicyResolver.resolve(config, taste.learnedPolicy)
         val attributedShelves = attachAttribution(shelves, effectivePolicy.policyHash)
 
         return HomeFeedSnapshot(

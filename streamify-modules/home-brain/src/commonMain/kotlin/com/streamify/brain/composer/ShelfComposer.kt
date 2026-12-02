@@ -47,13 +47,14 @@ internal class ShelfComposer {
         outputRoute: OutputRoute = OutputRoute.UNKNOWN,
         dayType: DayType = DayType.WEEKDAY,
         shelfAffinityScores: Map<String, Double> = emptyMap(),
+        quickPicksSpec: ShelfSpec = config.quickPicksShelf,
     ): List<HomeShelf> {
         val shelves = ArrayList<HomeShelf>()
         val secondaryShelves = ArrayList<HomeShelf>()
 
         val quickPicksItems = composeQuickPicks(
             ranked = rankedTracks.filter { it.breakdown.fatigueMultiplier > 0.0 },
-            spec = config.quickPicksShelf,
+            spec = quickPicksSpec,
             identityResolver = identityResolver,
             similarityPolicy = config.similarity,
         )
@@ -65,8 +66,8 @@ internal class ShelfComposer {
             )
             shelves.add(
                 HomeShelf.QuickPicksShelf(
-                    id = config.quickPicksShelf.id,
-                    title = config.quickPicksShelf.title,
+                    id = quickPicksSpec.id,
+                    title = quickPicksSpec.title,
                     items = quickPicksItems,
                     subtitleReason = quickPicksSubtitle,
                 ),
