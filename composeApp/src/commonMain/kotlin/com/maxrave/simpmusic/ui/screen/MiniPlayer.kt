@@ -462,8 +462,8 @@ fun MiniPlayer(
                                     placeholder = rememberHolderPainter(),
                                     error = rememberHolderPainter(),
                                     contentDescription = null,
-                                    // Crop in the circle: FillWidth would leave bands around a 16:9 video thumbnail.
-                                    contentScale = if (isFlat) ContentScale.Crop else ContentScale.FillWidth,
+                                    // Crop in both circle and square: FillWidth leaves bands around 16:9 video thumbnails.
+                                    contentScale = ContentScale.Crop,
                                     modifier =
                                         Modifier
                                             .size(if (isFlat) 26.dp else 40.dp)
