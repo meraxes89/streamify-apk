@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - **`.backup` Restore SQLite Malformed-DB Crash (`S10`, #463)**: Added staged SQLite header/size validation (`SqliteBackupValidation.kt`) and stale `-wal`/`-shm`/`-journal` sidecar deletion (`SqliteRestoreHelper`) when replacing `DB_NAME` (and `EXOPLAYER_DB_NAME` on Android) in `restoreNative` (`SettingsViewModel.android.kt`, `SettingsViewModel.jvm.kt`), and removed the pre-exit `getData()` call after `closeDatabase()` on Android so restored databases no longer fail with `SQLite Error 11: database disk image is malformed` on restart (covered by `SqliteBackupValidationTest` and `SqliteRestoreHelperTest`).
+- **Quick Picks Missing-Thumbnail Tap Crash (`S16`)**: Added `https://i.ytimg.com/vi/<videoId>/hqdefault.jpg` fallback in `HomeBrainUiMappers.kt` (`CandidateItem.toDomainContent`, `YtmPassthroughItem.toDomainContent`) and normalized empty `Track.thumbnails` lists to `null` in `RankedTrackItem.toDomainTrack()` so tapping a Quick Picks track without a loaded thumbnail no longer triggers `NoSuchElementException: List is empty` in `Track.toSongEntity()`, with unit tests in `HomeBrainUiMappersTest`.
 
 ## [1.0.7] — 2026-12-02: HomeBrain Discovery, Sovereign GPU Engine, Sync v5, Spatial Navigation & Notifications
 

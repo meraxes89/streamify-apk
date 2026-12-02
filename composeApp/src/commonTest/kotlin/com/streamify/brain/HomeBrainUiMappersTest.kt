@@ -1,5 +1,6 @@
 package com.streamify.brain
 
+import com.maxrave.domain.utils.toSongEntity
 import com.streamify.brain.adapter.formatBrainScore
 import com.streamify.brain.adapter.toDomainContent
 import com.streamify.brain.adapter.toDomainHomeItem
@@ -100,5 +101,33 @@ class HomeBrainUiMappersTest {
         assertEquals("-0.01", formatBrainScore(-0.006))
         assertEquals("-1.25", formatBrainScore(-1.25))
         assertEquals("0.00", formatBrainScore(-0.001))
+    }
+
+    @Test
+    fun missingThumbnailFallsBackToYtImgAndBlankVideoIdAvoidsEmptyListCrash() {
+        val noThumb = RankedTrackItem(
+            candidate = CandidateItem(
+                trackKey = TrackKey("yt:abc123"),
+                videoId = "abc123",
+                title = "No Thumb Track",
+                artistIds = listOf(ArtistId("a1")),
+                artistNames = listOf("Artist"),
+                thumbnailUrl = null,
+                sourcePool = SlotPool.FAMILIAR,
+                originTag = OriginTag.LISTENING_HISTORY,
+            ),
+            score = 1.0,
+            breakdown = ScoreBreakdown(1.0, emptyMap(), 1.0, Reason.RecentlyPlayed),
+            reason = Reason.RecentlyPlayed,
+        )
+        val songEntity = noThumb.toDomainTrack().toSongEntity()
+        assertEquals("https://i.ytimg.com/vi/abc123/hqdefault.jpg", songEntity.thumbnails)
+
+        val blankVideoAndThumb = noThumb.copy(
+            candidate = noThumb.candidate.copy(videoId = "", thumbnailUrl = ""),
+        )
+        val safeTrack = blankVideoAndThumb.toDomainTrack()
+        assertNull(safeTrack.thumbnails)
+        assertNull(safeTrack.toSongEntity().thumbnails)
     }
 }

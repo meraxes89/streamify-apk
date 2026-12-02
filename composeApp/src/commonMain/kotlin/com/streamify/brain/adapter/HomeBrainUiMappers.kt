@@ -53,9 +53,7 @@ fun CandidateItem.toDomainContent(): Content {
         isExplicit = isExplicit,
         playlistId = null,
         browseId = null,
-        thumbnails = thumbnailUrl?.takeIf { it.isNotBlank() }?.let {
-            listOf(Thumbnail(height = 544, url = it, width = 544))
-        } ?: emptyList(),
+        thumbnails = resolvedThumbnails(thumbnailUrl, videoId),
         title = title,
         videoId = videoId,
         views = null,
@@ -67,7 +65,16 @@ fun CandidateItem.toDomainContent(): Content {
 
 fun RankedTrackItem.toDomainContent(): Content = candidate.toDomainContent()
 
-fun RankedTrackItem.toDomainTrack(): Track = candidate.toDomainContent().toTrack()
+fun RankedTrackItem.toDomainTrack(): Track = candidate.toDomainContent().toTrack().let { track ->
+    // core's Track.toSongEntity() calls thumbnails?.last(), which throws NoSuchElementException on an empty list.
+    if (track.thumbnails.isNullOrEmpty()) track.copy(thumbnails = null) else track
+}
+
+private fun resolvedThumbnails(thumbnailUrl: String?, videoId: String?): List<Thumbnail> {
+    val resolved = thumbnailUrl?.takeIf { it.isNotBlank() }
+        ?: videoId?.takeIf { it.isNotBlank() }?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+    return resolved?.let { listOf(Thumbnail(height = 544, url = it, width = 544)) } ?: emptyList()
+}
 
 fun HomeShelf.YtmPassthroughShelf.toDomainHomeItem(): HomeItem {
     val mappedContents = items.map { item -> item.toDomainContent() }
@@ -100,9 +107,10 @@ fun YtmPassthroughItem.toDomainContent(): Content {
         isExplicit = isExplicit,
         playlistId = playlistId,
         browseId = browseId ?: if (itemType != YtmPassthroughItem.Kind.TRACK) id else null,
-        thumbnails = thumbnailUrl?.takeIf { it.isNotBlank() }?.let {
-            listOf(Thumbnail(height = 544, url = it, width = 544))
-        } ?: emptyList(),
+        thumbnails = resolvedThumbnails(
+            thumbnailUrl = thumbnailUrl,
+            videoId = id.takeIf { itemType == YtmPassthroughItem.Kind.TRACK },
+        ),
         title = title,
         videoId = if (itemType == YtmPassthroughItem.Kind.TRACK) id else null,
         views = null,
