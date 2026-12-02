@@ -1,5 +1,5 @@
 ---
-id: S24
+id: S25
 title: Navigation module
 tier: client
 status: active
@@ -8,7 +8,7 @@ sources: [streamify-modules/navigation/]
 tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigation/, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/navigation/AppScreenPoliciesTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/ui/navigation/NavigationRegressionTest.kt]
 ---
 
-# S24 — Navigation module
+# S25 — Navigation module
 
 > Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md](../README.md).
 
@@ -40,7 +40,7 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Idea log: [I-002](../IDEA_LOG.md) (#355)
 - Spec: [RFC-006](../rfc/RFC-006-kmp-navigation-module.md)
-- Decision: [ADR-012](../adr/ADR-012-streamify-navigation-module.md)
+- Decision: [ADR-016](../adr/ADR-016-streamify-navigation-module.md)
 
 ## Known limits / debt
 
@@ -50,4 +50,4 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Evaluate Felicity-style item-level spring overscroll (`I-003`) as a separate follow-up.
 
-<!-- doc-verified-against: 7479a20a1c6e39a7d277e8537ac470a512c77fe0 -->
+<!-- doc-verified-against: 134964b0d1f8b5f952aade95452c3758e83fb60b -->

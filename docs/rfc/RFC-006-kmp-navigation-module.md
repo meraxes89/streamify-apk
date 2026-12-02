@@ -1,6 +1,6 @@
 # RFC 006: `:streamify-navigation` KMP Module Boundary
 
-**Status**: Accepted — implemented in [ADR-012](../adr/ADR-012-streamify-navigation-module.md) (tracking issue #355). See the [RFC index](README.md).  
+**Status**: Accepted — implemented in [ADR-016](../adr/ADR-016-streamify-navigation-module.md) (tracking issue #355). See the [RFC index](README.md).  
 **RFC ID**: 006  
 **Supersedes**: [RFC-003](RFC-003-kmp-spatial-navigation.md)  
 **Tracking Issue**: [#355](https://github.com/meraxes89/streamify-apk/issues/355)  
