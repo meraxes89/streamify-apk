@@ -253,8 +253,12 @@ def supabase_query(project_ref: str, access_token: str, sql: str) -> Any:
             "Content-Type": "application/json",
         },
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Supabase HTTP {exc.code}: {body}") from exc
 
 
 def sql_literal(val: str | None) -> str:
@@ -376,8 +380,7 @@ def main() -> int:
                 f"p_tier => 2::SMALLINT);"
             )
             statements.append(
-                f"UPDATE public.catalog_enrichment_queue "
-                f"SET status = 'done', updated_at = now() "
+                f"DELETE FROM public.catalog_enrichment_queue "
                 f"WHERE track_id = {sql_literal(item.track_id)};"
             )
 

@@ -102,12 +102,9 @@ ON CONFLICT (id) DO UPDATE SET
 WHERE track_index.meta_tier < EXCLUDED.meta_tier
    OR public.clean_meta_text(track_index.title) IS NULL;
 
--- 5. Mark queue entries satisfied where track_index is already tier 2 (verified/enriched).
-UPDATE public.catalog_enrichment_queue q
-SET
-    status     = 'done',
-    updated_at = now()
-FROM public.track_index ti
+-- 5. Remove queue entries satisfied where track_index is already tier 2 (verified/enriched).
+DELETE FROM public.catalog_enrichment_queue q
+USING public.track_index ti
 WHERE q.track_id = ti.id
   AND q.status = 'queued'
   AND ti.meta_tier >= 2;
