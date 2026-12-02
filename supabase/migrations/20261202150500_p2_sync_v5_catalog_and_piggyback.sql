@@ -100,6 +100,16 @@ BEGIN
         RETURN;
     END IF;
 
+    -- Ensure stub row exists in track_index before inserting into catalog_enrichment_queue (FK).
+    INSERT INTO public.track_index (
+        id, source, external_id, title, artist_name,
+        metadata_authority, meta_tier, enrichment_status, catalog_version, updated_at
+    ) VALUES (
+        v_norm.canonical_id, v_norm.source, v_norm.external_id, NULL, NULL,
+        0, 0, 'pending', 1, now()
+    )
+    ON CONFLICT (id) DO NOTHING;
+
     SELECT meta_tier INTO v_tier FROM public.track_index WHERE id = v_norm.canonical_id;
     IF COALESCE(v_tier, 0) < 2 THEN
         INSERT INTO public.catalog_enrichment_queue (track_id, source, external_id, priority, reason)

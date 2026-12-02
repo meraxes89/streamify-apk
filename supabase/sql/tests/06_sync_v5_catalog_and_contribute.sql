@@ -51,6 +51,11 @@ BEGIN
     ASSERT v_row.title = 'Piggybacked Song', 'Piggyback must hydrate track_index title';
     ASSERT v_row.artist_name = 'Piggy Artist', 'Piggyback must hydrate track_index artist_name';
     ASSERT v_row.meta_tier = 1, 'Piggyback must set meta_tier = 1';
+
+    -- Piggyback without track_meta on a brand-new track_id must create stub and enqueue without FK error
+    PERFORM public._v5_piggyback_track_meta('noMetaStub1', jsonb_build_object('track_id', 'noMetaStub1'));
+    SELECT meta_tier INTO v_row FROM public.track_index WHERE id = 'yt:noMetaStub1';
+    ASSERT v_row.meta_tier = 0, 'Stub track without track_meta must have meta_tier = 0';
 END $$;
 
 ROLLBACK;
