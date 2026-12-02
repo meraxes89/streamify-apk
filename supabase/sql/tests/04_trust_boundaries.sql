@@ -125,9 +125,9 @@ BEGIN
         metadata_authority, enrichment_status
     ) VALUES (
         'yt:kanon_2_only', 'yt', 'kanon_2_only', 'K-Anon Test Track', 'Test Artist',
-        180, 'https://example.com/thumb.jpg', 80, 'enriched'
+        180, 'https://example.com/thumb.jpg', 100, 'enriched'
     ) ON CONFLICT (id) DO UPDATE SET
-        metadata_authority = 80, enrichment_status = 'enriched',
+        metadata_authority = 100, enrichment_status = 'enriched',
         duration_sec = 180, thumb_url = 'https://example.com/thumb.jpg';
 
     INSERT INTO public.user_listening_history (
