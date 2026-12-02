@@ -410,7 +410,7 @@ impl StreamResolver {
                 transport_profile: "cache".to_string(),
                 final_outcome: "cache_hit".to_string(),
                 selected_persona: Some(cached.client.clone()),
-                selected_itag: Some(cached.itag),
+                selected_itag: u64::try_from(cached.itag).ok(),
                 total_ms: 0,
                 attempts: Vec::new(),
             });
