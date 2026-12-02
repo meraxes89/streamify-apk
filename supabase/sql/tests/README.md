@@ -12,7 +12,10 @@ client-writable `profiles.is_admin`.
 |---|---|
 | `00_test_shim.sql` | Supabase auth-runtime emulation (roles, `auth` schema, `auth.users`, `auth.uid()/jwt()/role()`) — applied **before** `supabase/schema.sql`, test-only |
 | `01_grants.sql` | Supabase-default privilege posture for the API roles — applied **after** the schema |
-| `rls_test.sql` | The assertions — applied last |
+| `02_migration_chain_replay.sql` | Migration replay invariants & schema integrity checks (`modified_hlc`, `podcast` favorites, `uq_playlist_track_active`) |
+| `03_sync_v5_rpc_tests.sql` | Sync v5 RPC contract & v4 shim behavioral assertions (`sync_push_v5`, `sync_pull_v5`, `sync_bootstrap_v5`, `own_cursor`, `CURSOR_EXPIRED`, `heartbeat_presence_v2`, `ingest_playback_events`) |
+| `04_trust_boundaries.sql` | Trust boundary, privacy & security regression tests (revoked device rejection, non-owner announcement isolation, authority-100 track protection, `k >= 3` shelf anonymity, `md5:` checksum, `user_daily_activity`) |
+| `rls_test.sql` | SEC-10 RLS hardening assertions — applied last |
 
 ## Run locally (throwaway DB only!)
 
@@ -22,16 +25,18 @@ docker run -d --name sec10-test -e POSTGRES_PASSWORD=postgres \
 PG="psql -h 127.0.0.1 -U postgres -d streamify_test -v ON_ERROR_STOP=1"
 $PG -f supabase/sql/tests/00_test_shim.sql
 $PG -f supabase/schema.sql
+for f in supabase/migrations/*.sql; do $PG -f "$f"; done
 $PG -f supabase/sql/tests/01_grants.sql
+$PG -f supabase/sql/tests/02_migration_chain_replay.sql
+$PG -f supabase/sql/tests/03_sync_v5_rpc_tests.sql
+$PG -f supabase/sql/tests/04_trust_boundaries.sql
 $PG -f supabase/sql/tests/rls_test.sql
 # teardown: docker rm -f sec10-test
 ```
 
 ## CI
 
-The `ci.yml` hub runs the same four files in the `supabase-rls` job (a
-`pgvector/pgvector:pg16` service container) whenever `supabase/**` or
-`.github/workflows/**` changes, and `ci-gate` folds the verdict.
+Both `.github/workflows/ci.yml` (`supabase-rls` job) and `.github/workflows/sync-governance-s23.yml` replay `supabase/migrations/*.sql` against a `pgvector/pgvector:pg16` service container and execute `02_migration_chain_replay.sql`, `03_sync_v5_rpc_tests.sql`, `04_trust_boundaries.sql`, and `rls_test.sql`.
 
 ## What the suite pins
 

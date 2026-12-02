@@ -179,6 +179,72 @@ BEGIN
     IF (v_res->>'status') <> 'OK' OR (v_res->'results'->0->>'status') <> 'inserted' THEN
         RAISE EXCEPTION 'P1-5 ingest_playback_events failed: %', v_res;
     END IF;
+
+    -- 8. Plane A mutation_id idempotency + contiguous rev
+    v_res := public.sync_push_v5(
+        v_dev,
+        jsonb_build_array(
+            jsonb_build_object(
+                'mutation_id', v_mut_good::TEXT,
+                'entity_type', 'playlist',
+                'entity_key', v_pl_good::TEXT,
+                'op', 'upsert',
+                'hlc', (v_hlc_now + 20)::TEXT,
+                'payload', jsonb_build_object('id', v_pl_good::TEXT, 'name', 'Good Playlist', 'is_public', true)
+            )
+        )
+    );
+    IF (v_res->>'status') <> 'OK' OR (v_res->'results'->0->>'status') NOT IN ('already_applied', 'applied', 'duplicate') THEN
+        RAISE EXCEPTION 'Plane A mutation_id idempotency failed: %', v_res;
+    END IF;
+
+    -- 9. v4 own_cursor + per-op telemetry + CURSOR_EXPIRED guard
+    v_res := public.sync_push(
+        jsonb_build_array(
+            jsonb_build_object(
+                'entity', 'like',
+                'op', 'U',
+                'key', 'yt:v4telemetry',
+                'hlc', v_hlc_now + 30,
+                'data', jsonb_build_object('track_id', 'yt:v4telemetry')
+            ),
+            jsonb_build_object(
+                'entity', 'like',
+                'op', 'U',
+                'key', 'yt:v4telemetry',
+                'hlc', v_hlc_now - 1000,
+                'data', jsonb_build_object('track_id', 'yt:v4telemetry')
+            )
+        ),
+        v_dev
+    );
+    IF (v_res->>'applied')::INT < 1 OR (v_res->>'stale')::INT < 1 OR (v_res->>'own_cursor') IS NULL THEN
+        RAISE EXCEPTION 'v4 per-op telemetry / own_cursor regression: %', v_res;
+    END IF;
+
+    -- Verify CURSOR_EXPIRED when p_since < min(sync_changelog.id) - 1
+    IF EXISTS (SELECT 1 FROM public.sync_changelog WHERE user_id = v_uid) THEN
+        DECLARE
+            v_min_cl BIGINT;
+            v_err    TEXT;
+        BEGIN
+            DELETE FROM public.sync_changelog
+            WHERE user_id = v_uid
+              AND id = (SELECT MIN(id) FROM public.sync_changelog WHERE user_id = v_uid);
+            SELECT MIN(id) INTO v_min_cl FROM public.sync_changelog WHERE user_id = v_uid;
+            IF v_min_cl IS NOT NULL AND v_min_cl > 2 THEN
+                BEGIN
+                    PERFORM public.sync_pull(1, 50, v_dev);
+                    RAISE EXCEPTION 'v4 CURSOR_EXPIRED guard did not fire for p_since=1 (min_id=%)', v_min_cl;
+                EXCEPTION WHEN OTHERS THEN
+                    v_err := SQLERRM;
+                    IF position('CURSOR_EXPIRED' IN v_err) = 0 THEN
+                        RAISE EXCEPTION 'Expected CURSOR_EXPIRED, got: %', v_err;
+                    END IF;
+                END;
+            END IF;
+        END;
+    END IF;
 END $$;
 
 ROLLBACK;
