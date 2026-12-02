@@ -25,6 +25,7 @@ import com.streamify.telemetry.DevicePlatform
 import com.streamify.telemetry.FirstSeenIndex
 import com.streamify.telemetry.FrozenCatalogStore
 import com.streamify.telemetry.ListeningTelemetrySpine
+import com.streamify.telemetry.MonthlyRollupEngine
 import com.streamify.telemetry.MonthlyTelemetryLedger
 import com.streamify.telemetry.PlaybackContextTracker
 import kotlinx.coroutines.CoroutineScope
@@ -94,6 +95,15 @@ val analyticsModule = module {
     single { FrozenCatalogStore(segmentWriter = get()) }
 
     single { FirstSeenIndex(segmentWriter = get()) }
+
+    single {
+        MonthlyRollupEngine(
+            ledger = get(),
+            frozenCatalog = get(),
+            firstSeen = get(),
+            segmentWriter = get(),
+        )
+    }
 
     single { PlaybackContextTracker() }
 

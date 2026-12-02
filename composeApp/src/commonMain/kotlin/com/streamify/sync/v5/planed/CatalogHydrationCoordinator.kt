@@ -192,6 +192,31 @@ class CatalogHydrationCoordinator(
             applied++
         }
         if (applied > 0) {
+            val frozenStore = runCatching {
+                org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.telemetry.FrozenCatalogStore>()
+            }.getOrNull()
+            if (frozenStore != null) {
+                for ((_, incoming) in tracks) {
+                    val artists = incoming.artistName
+                        .split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                    runCatching {
+                        frozenStore.upsertMonotonic(
+                            com.streamify.telemetry.FrozenTrackSnapshot(
+                                videoId = incoming.id,
+                                metaTier = if (incoming.metadataAuthority >= 50) 2 else 1,
+                                title = incoming.title,
+                                artistNames = artists,
+                                albumTitle = incoming.albumName,
+                                thumbUrl = incoming.thumbUrl,
+                                durationSec = incoming.durationSec ?: 0,
+                                frozenAtUtcMs = now,
+                            ),
+                        )
+                    }
+                }
+            }
             runCatching {
                 org.koin.mp.KoinPlatform
                     .getKoin()

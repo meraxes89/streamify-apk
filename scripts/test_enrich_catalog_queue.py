@@ -81,6 +81,24 @@ class EnrichCatalogQueueTest(unittest.TestCase):
         self.assertEqual(parsed.album, "Single")
         self.assertEqual(parsed.source, "server-rs")
 
+    def test_wrapped_enrichment_helpers(self):
+        from scripts.enrich_catalog_queue import (
+            classify_content_type,
+            compute_popularity_log_tier,
+            extract_topic_copyright_year,
+            infer_language_tag,
+        )
+
+        desc = "Provided to YouTube by Universal Music Group\n\n℗ 2018 Republic Records\nReleased on: 2018-04-20"
+        self.assertEqual(extract_topic_copyright_year(desc), 2018)
+        self.assertEqual(extract_topic_copyright_year("© 1994 Label"), 1994)
+        self.assertEqual(infer_language_tag("तुम ही हो", "Arijit Singh"), "hi")
+        self.assertEqual(infer_language_tag("夜に駆ける", "YOASOBI"), "ja")
+        self.assertEqual(classify_content_type("Rain Sounds 10 Hours", 3600), "AMBIENT_UTILITY")
+        self.assertEqual(classify_content_type("Tech Podcast Ep 12", 2400), "PODCAST")
+        self.assertEqual(classify_content_type("Midnight City", 240), "MUSIC")
+        self.assertEqual(compute_popularity_log_tier(15_000_000), 7)
+
 
 if __name__ == "__main__":
     unittest.main()

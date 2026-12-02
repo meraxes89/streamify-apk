@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import math
 import os
 import re
 import time
@@ -29,6 +30,15 @@ USER_AGENT = (
 YTM_NEXT_URL = "https://music.youtube.com/youtubei/v1/next?prettyPrint=false"
 OEMBED_URL = "https://www.youtube.com/oembed"
 YTIMG_HQ_RE = re.compile(r"^(https?://i\.ytimg\.com/vi/[^/]+/)hqdefault\.jpg(\?.*)?$", re.IGNORECASE)
+TOPIC_COPYRIGHT_YEAR_RE = re.compile(
+    r"(?:℗|©|\(P\)|\(C\)|Released\s+on:\s*)\s*(19[5-9]\d|20[0-3]\d)",
+    re.IGNORECASE,
+)
+UTILITY_TITLE_RE = re.compile(
+    r"\b(white\s*noise|brown\s*noise|pink\s*noise|rain\s*sounds?|sleep\s*sounds?|asmr|10\s*hours?)\b",
+    re.IGNORECASE,
+)
+PODCAST_TITLE_RE = re.compile(r"\b(podcast|full\s*episode|ep\.?\s*\d+)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -41,6 +51,57 @@ class ResolvedTrack:
     thumb_url: str | None
     duration_sec: int | None
     source: str
+    release_year: int | None = None
+    language_tag: str | None = None
+    content_type: str = "MUSIC"
+    popularity_log_tier: int | None = None
+
+
+def extract_topic_copyright_year(text: str | None) -> int | None:
+    if not text:
+        return None
+    match = TOPIC_COPYRIGHT_YEAR_RE.search(text)
+    if not match:
+        return None
+    year = int(match.group(1))
+    return year if 1950 <= year <= 2035 else None
+
+
+def infer_language_tag(title: str, artist: str | None = None) -> str | None:
+    sample = f"{title} {artist or ''}"
+    has_cjk = False
+    for ch in sample:
+        code = ord(ch)
+        if 0x0900 <= code <= 0x097F:
+            return "hi"
+        if 0x0A00 <= code <= 0x0A7F:
+            return "pa"
+        if (0x3040 <= code <= 0x309F) or (0x30A0 <= code <= 0x30FF):
+            return "ja"
+        if 0xAC00 <= code <= 0xD7AF:
+            return "ko"
+        if 0x0600 <= code <= 0x06FF:
+            return "ar"
+        if 0x0400 <= code <= 0x04FF:
+            return "ru"
+        if 0x4E00 <= code <= 0x9FFF:
+            has_cjk = True
+    return "zh" if has_cjk else None
+
+
+def classify_content_type(title: str, duration_sec: int | None) -> str:
+    dur = duration_sec or 0
+    if dur >= 900 and UTILITY_TITLE_RE.search(title):
+        return "AMBIENT_UTILITY"
+    if dur >= 1500 and PODCAST_TITLE_RE.search(title):
+        return "PODCAST"
+    return "MUSIC"
+
+
+def compute_popularity_log_tier(view_count: int | None) -> int | None:
+    if view_count is None or view_count <= 0:
+        return None
+    return max(0, min(10, int(math.floor(math.log10(view_count)))))
 
 
 def load_env_file(env_path: Path) -> None:
@@ -98,6 +159,10 @@ def parse_server_rs_next_response(track_id: str, external_id: str, data: dict[st
     thumbs = first.get("thumbnails") or []
     thumb_url = thumbs[-1].get("url") if thumbs and isinstance(thumbs[-1], dict) else None
     dur = first.get("duration_seconds") or parse_duration_text(first.get("duration"))
+    dur_int = int(dur) if isinstance(dur, (int, float)) and 1 <= int(dur) <= 86400 else None
+    desc = first.get("description") if isinstance(first.get("description"), str) else None
+    raw_year = first.get("year")
+    release_year = int(raw_year) if isinstance(raw_year, int) and 1950 <= raw_year <= 2035 else extract_topic_copyright_year(desc)
     return ResolvedTrack(
         track_id=track_id,
         external_id=external_id,
@@ -105,8 +170,11 @@ def parse_server_rs_next_response(track_id: str, external_id: str, data: dict[st
         artist=artist,
         album=album,
         thumb_url=normalize_artwork_url(thumb_url),
-        duration_sec=int(dur) if isinstance(dur, (int, float)) and 1 <= int(dur) <= 86400 else None,
+        duration_sec=dur_int,
         source="server-rs",
+        release_year=release_year,
+        language_tag=infer_language_tag(title, artist),
+        content_type=classify_content_type(title, dur_int),
     )
 
 
@@ -369,6 +437,9 @@ def main() -> int:
         statements: list[str] = []
         for item in resolved_batch:
             dur_sql = str(item.duration_sec) if item.duration_sec is not None else "NULL"
+            year_sql = str(item.release_year) if item.release_year is not None else "NULL"
+            pop_sql = str(item.popularity_log_tier) if item.popularity_log_tier is not None else "NULL"
+            tier_bump = 3 if item.release_year is not None else 2
             statements.append(
                 f"PERFORM public.upsert_track_index_v5("
                 f"p_track_id => {sql_literal(item.external_id)}, "
@@ -378,6 +449,15 @@ def main() -> int:
                 f"p_thumb_url => {sql_literal(item.thumb_url)}, "
                 f"p_duration_sec => {dur_sql}, "
                 f"p_tier => 2::SMALLINT);"
+            )
+            statements.append(
+                f"UPDATE public.track_index "
+                f"SET release_year = COALESCE(release_year, {year_sql}), "
+                f"language_tag = COALESCE(language_tag, {sql_literal(item.language_tag)}), "
+                f"content_type = {sql_literal(item.content_type)}, "
+                f"popularity_log_tier = COALESCE(popularity_log_tier, {pop_sql}), "
+                f"meta_tier = GREATEST(meta_tier, {tier_bump}::SMALLINT) "
+                f"WHERE track_id = {sql_literal(item.external_id)};"
             )
             statements.append(
                 f"DELETE FROM public.catalog_enrichment_queue "
