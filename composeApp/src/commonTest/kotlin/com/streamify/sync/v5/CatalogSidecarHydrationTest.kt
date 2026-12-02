@@ -61,7 +61,8 @@ class CatalogSidecarHydrationTest {
                 rpcCalls.add(rpcName)
                 when (rpcName) {
                     "get_tracks_batch" -> FakeRpcResponse(
-                        """
+                        httpStatus = 200,
+                        body = """
                         {
                           "status": "OK",
                           "tracks": {
@@ -82,7 +83,8 @@ class CatalogSidecarHydrationTest {
                         """.trimIndent(),
                     )
                     "sync_contribute_catalog_v5" -> FakeRpcResponse(
-                        """{"status":"OK","accepted":1,"ignored":0,"rate_limited":false}""",
+                        httpStatus = 200,
+                        body = """{"status":"OK","accepted":1,"ignored":0,"rate_limited":false}""",
                     )
                     else -> error("Unexpected RPC $rpcName")
                 }
