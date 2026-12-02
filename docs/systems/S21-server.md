@@ -45,4 +45,4 @@ tests: [server/test/, server-rs/tests/, server-rs/src/stream/]
 
 - Keep the no-microservices rule in the ADR before proposing any split.
 
-<!-- doc-verified-against: 69ac00f70786107acba2f898b43740ced19ab684 -->
+<!-- doc-verified-against: f697ece9dcd9aeb30e8c4f7e840046f82e4b04ee -->
