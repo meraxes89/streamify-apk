@@ -105,6 +105,12 @@ class StreamifySyncCoordinator(
                     catalogHydrator.repairPendingAndSweep(songRepository = songRepository, force = false)
                 }
             }
+            runCatching {
+                org.koin.mp.KoinPlatform
+                    .getKoin()
+                    .getOrNull<com.streamify.analytics.AnalyticsInvalidationBus>()
+                    ?.notifyChanged(com.streamify.analytics.AnalyticsInvalidationReason.SYNC_APPLIED)
+            }
         }
         val status = planeA.status.value
         _uiState.value = _uiState.value.copy(

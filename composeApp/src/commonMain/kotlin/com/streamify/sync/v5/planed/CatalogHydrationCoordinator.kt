@@ -191,6 +191,14 @@ class CatalogHydrationCoordinator(
             )
             applied++
         }
+        if (applied > 0) {
+            runCatching {
+                org.koin.mp.KoinPlatform
+                    .getKoin()
+                    .getOrNull<com.streamify.analytics.AnalyticsInvalidationBus>()
+                    ?.notifyChanged(com.streamify.analytics.AnalyticsInvalidationReason.CATALOG_HYDRATED)
+            }
+        }
         return applied
     }
 

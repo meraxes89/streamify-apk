@@ -18,11 +18,18 @@ import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.utils.LocalResource
 import com.maxrave.domain.utils.Resource
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import com.streamify.analytics.AnalyticsEventLedger
+import com.streamify.analytics.AnalyticsInvalidationBus
+import com.streamify.analytics.AnalyticsInvalidationReason
+import com.streamify.analytics.StreamifyAnalyticsEngine
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.map
@@ -40,12 +47,16 @@ import kotlinx.datetime.number
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 
+@OptIn(FlowPreview::class)
 class AnalyticsViewModel(
     private val analyticsRepository: AnalyticsRepository,
     private val songRepository: SongRepository,
     private val artistRepository: ArtistRepository,
     private val albumRepository: AlbumRepository,
     private val dataStoreManager: DataStoreManager,
+    private val analyticsEngine: StreamifyAnalyticsEngine? = null,
+    private val eventLedger: AnalyticsEventLedger? = null,
+    private val invalidationBus: AnalyticsInvalidationBus? = null,
 ) : BaseViewModel() {
     private val _analyticsUIState: MutableStateFlow<AnalyticsUiState> =
         MutableStateFlow(AnalyticsUiState())
@@ -68,6 +79,7 @@ class AnalyticsViewModel(
     private var topTracksJob: Job? = null
     private var topArtistsJob: Job? = null
     private var topAlbumsJob: Job? = null
+    private var periodLoadJob: Job? = null
 
     // Set by [showRange]. A view model opened for one fixed range must not have its lists replaced
     // by the navigator's own "latest period" load, which [init] starts asynchronously and which can
@@ -78,7 +90,9 @@ class AnalyticsViewModel(
         getScrobblesCount()
         getArtistCount()
         getTotalListenTime()
-        getRecentlyRecord()
+        if (analyticsEngine == null) {
+            getRecentlyRecord()
+        }
         viewModelScope.launch {
             val saved = dataStoreManager.getString(ANALYTICS_DAY_RANGE_KEY).firstOrNull()
             val dayRange = saved?.let {
@@ -86,6 +100,26 @@ class AnalyticsViewModel(
             } ?: AnalyticsUiState.DayRange.LAST_7_DAYS
             _analyticsUIState.update { it.copy(dayRange = dayRange) }
             loadPeriod()
+        }
+        invalidationBus?.let { bus ->
+            viewModelScope.launch {
+                bus.ticks
+                    .drop(1)
+                    .debounce(250L)
+                    .collect { tick ->
+                        if (tick.reason == AnalyticsInvalidationReason.FULL_RESET) {
+                            eventLedger?.reset()
+                        } else {
+                            eventLedger?.syncDelta()
+                        }
+                        getScrobblesCount()
+                        getArtistCount()
+                        getTotalListenTime()
+                        if (!rangePinned) {
+                            loadPeriod()
+                        }
+                    }
+            }
         }
     }
 
@@ -124,6 +158,43 @@ class AnalyticsViewModel(
 
     private fun loadPeriod() {
         val state = _analyticsUIState.value
+        val engine = analyticsEngine
+        if (engine != null && !rangePinned) {
+            periodLoadJob?.cancel()
+            periodLoadJob = viewModelScope.launch {
+                _analyticsUIState.update {
+                    it.copy(
+                        stats = LocalResource.Loading(),
+                        topTracks = LocalResource.Loading(),
+                        topArtists = LocalResource.Loading(),
+                        topAlbums = LocalResource.Loading(),
+                        scrobblesLineChart = LocalResource.Loading(),
+                    )
+                }
+                val snapshot = engine.computeSnapshot(
+                    dayRange = state.dayRange,
+                    offset = state.periodOffset,
+                    today = now().date,
+                )
+                _analyticsUIState.update {
+                    it.copy(
+                        periodStart = snapshot.window.startDate,
+                        periodEnd = snapshot.window.endDate,
+                        stats = LocalResource.Success(snapshot.stats),
+                        previousStats = snapshot.previousStats,
+                        avgPerDay = snapshot.avgPerDay,
+                        previousAvgPerDay = snapshot.previousAvgPerDay,
+                        totalCalendarDays = snapshot.totalCalendarDays,
+                        topTracks = LocalResource.Success(snapshot.topTracks),
+                        topArtists = LocalResource.Success(snapshot.topArtists),
+                        topAlbums = LocalResource.Success(snapshot.topAlbums),
+                        scrobblesLineChart = LocalResource.Success(snapshot.chartBuckets),
+                        recentlyRecord = LocalResource.Success(snapshot.recentlyRecord),
+                    )
+                }
+            }
+            return
+        }
         val (start, end) = rangeFor(state.dayRange, state.periodOffset)
         // Pinned means the span was chosen by whoever opened this screen; the navigator's own
         // latest period must not replace it, neither the lists nor the dates that describe them.
@@ -342,13 +413,11 @@ class AnalyticsViewModel(
                         .mapNotNull { event ->
                             val song = songRepository.getSongById(event.videoId).lastOrNull() ?: return@mapNotNull null
                             event to song
-                        }.let {
-                            if (it.isNotEmpty()) {
-                                _analyticsUIState.update { state ->
-                                    state.copy(
-                                        recentlyRecord = LocalResource.Success(it),
-                                    )
-                                }
+                        }.let { pairs ->
+                            _analyticsUIState.update { state ->
+                                state.copy(
+                                    recentlyRecord = LocalResource.Success(pairs),
+                                )
                             }
                         }
                 }
@@ -510,6 +579,9 @@ data class AnalyticsUiState(
     val stats: LocalResource<AnalyticsPeriodStats> = LocalResource.Loading(),
     /** Null when the previous period held nothing — the screen then shows no deltas at all. */
     val previousStats: AnalyticsPeriodStats? = null,
+    val avgPerDay: Double = 0.0,
+    val previousAvgPerDay: Double? = null,
+    val totalCalendarDays: Int = 7,
     val recentlyRecord: LocalResource<List<Pair<PlaybackEventEntity, SongEntity>>> = LocalResource.Loading(),
     val topTracks: LocalResource<List<Pair<TopPlayedTracks, SongEntity>>> = LocalResource.Loading(),
     val topArtists: LocalResource<List<Pair<TopPlayedArtist, ArtistEntity>>> = LocalResource.Loading(),
