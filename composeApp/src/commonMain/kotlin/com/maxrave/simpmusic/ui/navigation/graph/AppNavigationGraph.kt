@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import com.maxrave.simpmusic.expect.ui.isTier4SoftwareRasterizer
 import com.maxrave.simpmusic.ui.navigation.AppScreenPolicies
 import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
@@ -16,6 +17,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
 import com.maxrave.simpmusic.ui.theme.ForceDarkContent
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.streamify.navigation.LocalStreamifyNavigator
+import com.streamify.navigation.NavigationCapability
 import com.streamify.navigation.StreamifyNavHost
 import com.streamify.navigation.StreamifySharedTransitionLayout
 import com.streamify.navigation.rememberStreamifyNavigator
@@ -45,12 +47,16 @@ fun AppNavigationGraph(
     onScrolling: (onTop: Boolean) -> Unit = {},
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val heroesEnabled = NavigationCapability.heroesAllowed(
+        reduceMotion = reduceMotion,
+        tier4SoftwareRasterizer = isTier4SoftwareRasterizer(),
+    )
     val navigator = rememberStreamifyNavigator(navController)
     CompositionLocalProvider(
         LocalNavInnerPadding provides innerPadding,
         LocalStreamifyNavigator provides navigator,
     ) {
-        StreamifySharedTransitionLayout(enabled = !reduceMotion) {
+        StreamifySharedTransitionLayout(enabled = heroesEnabled) {
             StreamifyNavHost(
                 navController = navController,
                 startDestination = startDestination,

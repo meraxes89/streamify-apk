@@ -1525,6 +1525,7 @@ fun PlaylistScreen(
                     seed = seed,
                     isDark = isDark,
                     onBack = { navigator?.popBack() ?: navController.navigateUp() },
+                    enableSharedHero = uiState is PlaylistUIState.Loading,
                 )
             }
 

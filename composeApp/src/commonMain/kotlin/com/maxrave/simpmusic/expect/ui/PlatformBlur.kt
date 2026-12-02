@@ -44,6 +44,17 @@ fun isSovereignBlurAllowed(): Boolean {
 }
 
 /**
+ * Returns `true` when Sovereign GPU beta mode has demoted rendering to [RenderTier.Tier4_Safe]
+ * (software rasterizer), so expensive shared-element hero overlays can be gated cleanly.
+ */
+@Composable
+fun isTier4SoftwareRasterizer(): Boolean {
+    if (!LocalSovereignGraphicsBeta.current) return false
+    val tier by SovereignGraphicsRuntime.tierFlow.collectAsState()
+    return (tier ?: SovereignGraphicsRuntime.currentTier()) == RenderTier.Tier4_Safe
+}
+
+/**
  * Beta-gated wrapper around [Modifier.blur]: byte-identical when `LocalSovereignGraphicsBeta`
  * is `false`, and skips the blur pass cleanly when `true` and the active tier demoted to
  * Tier 3 / Tier 4 (API 26–30, thermal throttle, or software rasterizer).

@@ -154,6 +154,7 @@ fun NowPlayingScreen(
     }
 
     val predictiveSheetScale = remember { androidx.compose.animation.core.Animatable(1f) }
+    var isSettlingPredictiveRelease by remember { mutableStateOf(false) }
     val predictiveProgressFlow = remember {
         kotlinx.coroutines.flow.MutableSharedFlow<Float>(
             extraBufferCapacity = 1,
@@ -162,7 +163,9 @@ fun NowPlayingScreen(
     }
     LaunchedEffect(predictiveProgressFlow) {
         predictiveProgressFlow.collect { progress ->
-            predictiveSheetScale.snapTo(1f - 0.08f * progress)
+            if (!isSettlingPredictiveRelease) {
+                predictiveSheetScale.snapTo(1f - 0.08f * progress)
+            }
         }
     }
 
@@ -188,11 +191,17 @@ fun NowPlayingScreen(
         PlatformPredictiveBackHandler(
             enabled = true,
             onProgress = { progress ->
+                isSettlingPredictiveRelease = false
                 predictiveProgressFlow.tryEmit(progress)
             },
             onCancel = {
+                isSettlingPredictiveRelease = true
                 coroutineScope.launch {
-                    predictiveSheetScale.settlePredictiveRelease(commit = false)
+                    try {
+                        predictiveSheetScale.settlePredictiveRelease(commit = false)
+                    } finally {
+                        isSettlingPredictiveRelease = false
+                    }
                 }
             },
             onCommit = {

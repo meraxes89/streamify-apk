@@ -246,4 +246,48 @@ class NavigationRegressionTest {
             "staggeredEnter must read progress.value inside graphicsLayer for draw-phase animation",
         )
     }
+
+    @Test
+    fun capabilityGateCircularSeedsBlurCacheAndScrubSettlingAreWired() {
+        val navGraphSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/navigation/graph/AppNavigationGraph.kt")
+        assertTrue(
+            navGraphSource.contains("NavigationCapability.heroesAllowed("),
+            "AppNavigationGraph must gate StreamifySharedTransitionLayout via NavigationCapability.heroesAllowed",
+        )
+        assertTrue(
+            navGraphSource.contains("isTier4SoftwareRasterizer()"),
+            "AppNavigationGraph must pass isTier4SoftwareRasterizer() into NavigationCapability.heroesAllowed",
+        )
+
+        val albumSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/AlbumScreen.kt")
+        assertTrue(
+            albumSource.contains("enableSharedHero = uiState.loadState == LocalPlaylistState.PlaylistLoadState.Loading"),
+            "AlbumScreen must detach skeleton sharedHero once loadState transitions to Success",
+        )
+
+        val playlistSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/PlaylistScreen.kt")
+        assertTrue(
+            playlistSource.contains("enableSharedHero = uiState is PlaylistUIState.Loading"),
+            "PlaylistScreen must detach skeleton sharedHero once uiState transitions to Success",
+        )
+
+        val skeletonSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/SeededDetailSkeleton.kt")
+        assertTrue(
+            skeletonSource.contains("seed?.isCircularArtwork == true"),
+            "SeededDetailLoadingSkeleton must honor DestinationSeed.isCircularArtwork",
+        )
+
+        val uiExtSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/extension/UIExt.kt")
+        val blurFn = uiExtSource.substringAfter("fun sovereignBarBlurStyle(").substringBefore("fun ultraThinBarStyle(")
+        assertTrue(
+            blurFn.contains("remember(tint, tintAlpha, resolvedAllowBlur)"),
+            "sovereignBarBlurStyle must remember HazeBlurStyle across unchanged inputs",
+        )
+
+        val nowPlayingSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/player/NowPlayingScreen.kt")
+        assertTrue(
+            nowPlayingSource.contains("isSettlingPredictiveRelease"),
+            "NowPlayingScreen must guard predictive scrub snapTo against settlePredictiveRelease cancellation",
+        )
+    }
 }

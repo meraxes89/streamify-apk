@@ -70,6 +70,7 @@ fun SeededDetailLoadingSkeleton(
     isDark: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    enableSharedHero: Boolean = true,
 ) {
     val fallbackBg = if (isDark) Color.Black else Color(0xFFFAFAFA)
     val pageBg = remember(seed?.dominantColorArgb, isDark, fallbackBg) {
@@ -103,20 +104,32 @@ fun SeededDetailLoadingSkeleton(
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .build()
                 }
-                AsyncImage(
-                    model = request,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (seed?.heroKey != null) {
-                                Modifier.sharedHero(seed.heroKey)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                )
+                val heroModifier = if (enableSharedHero && seed?.heroKey != null) {
+                    Modifier.sharedHero(seed.heroKey)
+                } else {
+                    Modifier
+                }
+                if (seed?.isCircularArtwork == true) {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size((headerHeight * 0.62f).coerceIn(136.dp, 220.dp))
+                            .align(Alignment.Center)
+                            .clip(CircleShape)
+                            .then(heroModifier),
+                    )
+                } else {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(heroModifier),
+                    )
+                }
             } else {
                 Box(
                     modifier = Modifier

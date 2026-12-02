@@ -1146,6 +1146,7 @@ fun AlbumScreen(
                     seed = seed,
                     isDark = isDark,
                     onBack = { navigator?.popBack() ?: navController.navigateUp() },
+                    enableSharedHero = uiState.loadState == LocalPlaylistState.PlaylistLoadState.Loading,
                 )
             }
         }
