@@ -304,6 +304,7 @@ class Phase2StateAndFatigueTest {
 
         harness.clock.epochMs += 5_000L
         harness.brain.onEvent(HomeEvent.OutputRouteChanged(com.streamify.brain.api.OutputRoute.CAR_BT))
+        harness.brain.awaitPendingEvents()
         advanceUntilIdle()
 
         val revAfter = harness.brain.feed.value.revision

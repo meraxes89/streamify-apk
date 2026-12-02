@@ -1005,6 +1005,10 @@ class DefaultHomeBrain(
         return out
     }
 
+    internal suspend fun awaitPendingEvents() {
+        drainPendingEvents()
+    }
+
     private suspend fun drainPendingEvents() {
         while (true) {
             val job = pendingEventJobs.tryReceive().getOrNull() ?: break
