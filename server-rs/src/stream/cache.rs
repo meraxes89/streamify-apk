@@ -144,10 +144,10 @@ impl SparseBlockCache {
         length: u64,
     ) -> Vec<u8> {
         let entry = self.get_entry(desc);
-        match entry.read_at(start, length as usize).await {
-            Ok(buf) => buf,
-            Err(_) => Vec::new(),
-        }
+        entry
+            .read_at(start, length as usize)
+            .await
+            .unwrap_or_default()
     }
 
     /// Create an independent per-client range reader stream. The stream
@@ -308,7 +308,7 @@ impl SparseBlockCache {
 
         tier1.sort_by_key(|c| c.last_accessed);
         tier2.sort_by_key(|c| c.last_accessed);
-        let candidates = tier1.into_iter().chain(tier2.into_iter());
+        let candidates = tier1.into_iter().chain(tier2);
 
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         for candidate in candidates {
@@ -415,10 +415,7 @@ fn reader_guarded_stream(
             dropped: false,
         };
 
-        loop {
-            let Some(end_pos) = end_pos else {
-                break;
-            };
+        while let Some(end_pos) = end_pos {
             if current_pos > end_pos {
                 break;
             }
@@ -513,7 +510,7 @@ mod tests {
         let e2 = cache.get_entry(&d);
         assert!(Arc::ptr_eq(&e1, &e2));
         assert_eq!(e1.num_blocks(), 4);
-        assert!(cache.has_range("abc123", 251, 0, None) == false);
+        assert!(!cache.has_range("abc123", 251, 0, None));
     }
 
     #[tokio::test]

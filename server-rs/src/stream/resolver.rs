@@ -221,19 +221,17 @@ impl ExtractedPlayer {
         self.formats
             .iter()
             .filter(|f| f.itag == 251)
-            .filter(|f| has_url(&f) || f.signature_cipher.is_some() || f.cipher.is_some())
+            .filter(|f| has_url(f) || f.signature_cipher.is_some() || f.cipher.is_some())
             .find(|f| f.url.is_some() || !require_url)
             .or_else(|| {
                 self.formats
                     .iter()
-                    .filter(|f| f.itag == 140 && f.url.is_some())
-                    .next()
+                    .find(|f| f.itag == 140 && f.url.is_some())
             })
             .or_else(|| {
                 self.formats
                     .iter()
-                    .filter(|f| f.mime_type.starts_with("audio/") && f.url.is_some())
-                    .next()
+                    .find(|f| f.mime_type.starts_with("audio/") && f.url.is_some())
             })
     }
 }
@@ -398,7 +396,7 @@ impl StreamResolver {
         }
         // 2. SQLite store across seeks / restarts.
         if let Some(stored) = self.store.get_resolved_url(video_id, 60_000) {
-            let remaining_ttl = (stored.expires_at as i64 - now_millis() as i64).max(60_000);
+            let remaining_ttl = (stored.expires_at - now_millis() as i64).max(60_000);
             let desc = stored_to_descriptor(stored);
             let mut lru = self.cache.inner.lock().unwrap_or_else(|e| e.into_inner());
             lru.set(

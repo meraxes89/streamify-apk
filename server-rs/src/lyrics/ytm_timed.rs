@@ -134,9 +134,7 @@ impl YouTubeMusicTimedLyricsProvider {
             )
             .await?;
         let timed_data = find_key(&browse, "timedLyricsData")?;
-        let Some(arr) = timed_data.as_array() else {
-            return None;
-        };
+        let arr = timed_data.as_array()?;
         if arr.is_empty() {
             return None;
         }
@@ -262,19 +260,6 @@ impl YouTubeMusicTimedLyricsProvider {
             }
             None => Vec::new(),
         }
-    }
-
-    pub(crate) fn collect_candidates_from_search(search: &Value) -> Vec<Candidate> {
-        collect_candidates(search)
-    }
-
-    pub(crate) fn rank_candidates(
-        candidates: Vec<Candidate>,
-        safe_title: &str,
-        safe_artist: &str,
-        duration_seconds: Option<u64>,
-    ) -> Vec<Candidate> {
-        rank_candidates(candidates, safe_title, safe_artist, duration_seconds)
     }
 }
 

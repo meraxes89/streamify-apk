@@ -350,7 +350,7 @@ pub fn map_search_results(data: &Value, base_url: &str) -> Value {
                 .unwrap_or_default();
             let title = flex_columns
                 .first()
-                .map(|c| col_text(c))
+                .map(col_text)
                 .unwrap_or_default();
             let col2_runs = flex_columns
                 .get(1)
@@ -558,7 +558,7 @@ pub fn map_browse_result(data: &Value, browse_id: &str, base_url: &str) -> Value
         let name = runs_text(header.pointer("/title/runs"));
         let subs = header
             .pointer("/subscriptionButton/subscribeButtonRenderer/subscriberCountText/runs")
-            .map(|r| runs_text_of_array(r))
+            .map(runs_text_of_array)
             .filter(|s| !s.is_empty());
         let thumbs = format_thumbnails(
             header.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails"),
@@ -659,21 +659,21 @@ pub fn map_browse_result(data: &Value, browse_id: &str, base_url: &str) -> Value
 
     let title = resp_header
         .and_then(|h| h.pointer("/title/runs"))
-        .map(|r| runs_text_of_array(r))
+        .map(runs_text_of_array)
         .or_else(|| {
             data.pointer("/header/musicDetailHeaderRenderer/title/runs")
-                .map(|r| runs_text_of_array(r))
+                .map(runs_text_of_array)
         })
         .unwrap_or_default();
     let subtitle = resp_header
         .and_then(|h| h.pointer("/subtitle/runs"))
-        .map(|r| runs_text_of_array(r))
+        .map(runs_text_of_array)
         .unwrap_or_default();
     let description = resp_header
         .and_then(|h| {
             h.pointer("/description/musicDescriptionShelfRenderer/description/runs")
         })
-        .map(|r| runs_text_of_array(r));
+        .map(runs_text_of_array);
     let thumbs = format_thumbnails(
         resp_header.and_then(|h| {
             h.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")

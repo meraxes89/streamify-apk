@@ -184,7 +184,6 @@ where
     inner_done: bool,
     wheel: Arc<PacingWheel>,
     signal: crate::util::CancelToken,
-    registered: bool,
     emitted: u64,
 }
 
@@ -202,7 +201,6 @@ where
             inner_done: false,
             wheel,
             signal,
-            registered: false,
             emitted: 0,
         }
     }

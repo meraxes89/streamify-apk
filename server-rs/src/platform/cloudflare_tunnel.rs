@@ -212,7 +212,7 @@ impl CloudflareTunnel {
                 let _ = h.await;
             }
         });
-        let _ = reader_task;
+        drop(reader_task);
 
         // Wait up to 30 s for the URL to appear.
         for _ in 0..60 {

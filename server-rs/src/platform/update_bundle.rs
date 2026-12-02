@@ -187,7 +187,7 @@ async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
 pub fn parse_sums_for_web_wasm(sums_text: &str) -> Option<String> {
     for line in sums_text.split('\n') {
         if line.contains("web-wasm") && line.ends_with(".zip") {
-            let hash = line.trim().split_whitespace().next().unwrap_or("");
+            let hash = line.split_whitespace().next().unwrap_or("");
             if !hash.is_empty() {
                 return Some(hash.to_string());
             }
@@ -369,7 +369,7 @@ async fn run_bundle_update_inner(server_dir: &Path, force: bool, target_tag: Opt
                                                 for line in text.split('\n') {
                                                     if line.contains(asset_name) {
                                                         if let Some(hash) =
-                                                            line.trim().split_whitespace().next()
+                                                            line.split_whitespace().next()
                                                         {
                                                             expected_hash =
                                                                 Some(hash.to_string());
@@ -610,7 +610,7 @@ pub fn gc_bundles(bundles_dir: &Path, manifest_file: &Path, keep_count: usize) {
             list.push((path, name, mtime));
         }
     }
-    list.sort_by(|a, b| b.2.cmp(&a.2));
+    list.sort_by_key(|a| std::cmp::Reverse(a.2));
 
     for (path, name, _) in list.into_iter().skip(keep_count) {
         if name != current && name != previous {

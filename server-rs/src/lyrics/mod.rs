@@ -86,27 +86,24 @@ impl LyricsService {
                         .and_then(|d| d.parse::<u64>().ok());
 
                     // 1. Server-owned YTM ATV timed-lyrics lane.
-                    if let Ok(lrc) = provider
+                    if let Ok(Some(lrc)) = provider
                         .get_timed_lyrics(track.as_deref(), artist.as_deref(), duration_seconds)
                         .await
                     {
-                        if let Some(lrc) = lrc {
-                            let card = json!({
-                                "status": "TIMED_LYRICS",
-                                "syncedLyrics": lrc,
-                                "source": "ytm-atv",
-                                "evidence": { "vector": "ytm-atv-tokenless" },
-                            });
-                            let mapped = map_delivery_card(&card);
-                            if mapped
-                                .get("error")
-                                .and_then(|e| e.as_bool())
-                                .unwrap_or(true)
-                                != true
-                            {
-                                cache_result(&cache, &track, &artist, mapped.clone());
-                                return mapped;
-                            }
+                        let card = json!({
+                            "status": "TIMED_LYRICS",
+                            "syncedLyrics": lrc,
+                            "source": "ytm-atv",
+                            "evidence": { "vector": "ytm-atv-tokenless" },
+                        });
+                        let mapped = map_delivery_card(&card);
+                        if !mapped
+                            .get("error")
+                            .and_then(|e| e.as_bool())
+                            .unwrap_or(true)
+                        {
+                            cache_result(&cache, &track, &artist, mapped.clone());
+                            return mapped;
                         }
                     }
 

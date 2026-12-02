@@ -149,10 +149,8 @@ fn spotify_extract_id(url: &str) -> Option<(String, String)> {
         Some(rest)
     } else if let Some(rest) = url.strip_prefix("spotify:album:") {
         Some(rest)
-    } else if let Some(rest) = url.strip_prefix("spotify:track:") {
-        Some(rest)
     } else {
-        None
+        url.strip_prefix("spotify:track:")
     };
     id.filter(|s| !s.is_empty()).map(|id| (item_type.to_string(), id.to_string()))
 }
@@ -208,7 +206,7 @@ async fn scrape_spotify(url: &str) -> Result<Value, String> {
             } else {
                 subtitle
             };
-            let duration_sec = (item.get("duration").and_then(|v| v.as_u64()).unwrap_or(0) / 1000) as u64;
+            let duration_sec = item.get("duration").and_then(|v| v.as_u64()).unwrap_or(0) / 1000;
             if !title.is_empty() {
                 tracks.push(json!({
                     "title": title,

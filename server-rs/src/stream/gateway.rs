@@ -554,7 +554,7 @@ impl StreamGateway {
                             break;
                         }
                         ReadState::Failed(msg) => {
-                            yield Err(std::io::Error::new(std::io::ErrorKind::Other, msg));
+                            yield Err(std::io::Error::other(msg));
                             break;
                         }
                         ReadState::NeedMore => {

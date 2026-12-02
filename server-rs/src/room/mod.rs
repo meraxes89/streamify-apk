@@ -525,7 +525,7 @@ mod tests {
     #[test]
     fn binary_batch_header_layout() {
         // Verify the 16-byte header layout by construction.
-        let frames = vec![vec![1u8, 2, 3, 4], vec![5, 6, 7, 8, 9, 10]];
+        let frames = [vec![1u8, 2, 3, 4], vec![5, 6, 7, 8, 9, 10]];
         let frame_count = frames.len();
         let payload_len = 16 + frame_count * 2 + frames.iter().map(|f| f.len()).sum::<usize>();
         assert_eq!(payload_len, 16 + 4 + 10);

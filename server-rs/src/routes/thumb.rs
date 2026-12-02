@@ -3,7 +3,6 @@
 use axum::extract::State;
 use axum::http::{header, Request, StatusCode};
 use axum::response::Response;
-use bytes::Bytes;
 
 use crate::state::SharedAppState;
 use crate::util::parse_query;
@@ -29,7 +28,7 @@ pub async fn thumb(
                     "public, max-age=86400, no-transform",
                 )
                 .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-                .body(axum::body::Body::from(Bytes::from(result.buffer)))
+                .body(axum::body::Body::from(result.buffer))
                 .expect("static response")
         }
         Err(err) => text_response(

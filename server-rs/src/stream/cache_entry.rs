@@ -139,7 +139,7 @@ impl ActiveFetch {
                         ));
                     }
                     FetchPhase::Failed(msg) => {
-                        return Err(io::Error::new(io::ErrorKind::Other, msg.clone()))
+                        return Err(io::Error::other(msg.clone()))
                     }
                     FetchPhase::Running => {}
                 }
@@ -349,7 +349,7 @@ impl TrackEntry {
                 .open(path)
         })
         .await
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))??;
+        .map_err(io::Error::other)??;
         {
             use std::os::unix::io::AsRawFd;
             let _ = page_cache::advise_sequential(f.as_raw_fd());
@@ -371,7 +371,7 @@ impl TrackEntry {
             Ok::<(usize, Vec<u8>), io::Error>((n, buf))
         })
         .await
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))??;
+        .map_err(io::Error::other)??;
         let (n, mut buf) = res;
         buf.truncate(n);
         Ok(buf)
@@ -382,7 +382,7 @@ impl TrackEntry {
         let f = self.handle().await?;
         tokio::task::spawn_blocking(move || f.write_all_at(&buf, pos))
             .await
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?
+            .map_err(io::Error::other)?
     }
 
     pub fn is_range_present(&self, start: u64, end: u64) -> bool {

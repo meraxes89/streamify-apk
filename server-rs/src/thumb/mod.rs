@@ -111,9 +111,7 @@ fn thumb_client() -> &'static reqwest::Client {
     })
 }
 
-pub struct ThumbService {
-    timeout_ms: u64,
-}
+pub struct ThumbService;
 
 impl Default for ThumbService {
     fn default() -> Self {
@@ -123,7 +121,7 @@ impl Default for ThumbService {
 
 impl ThumbService {
     pub fn new() -> Self {
-        Self { timeout_ms: 6000 }
+        Self
     }
 
     pub async fn fetch_thumbnail(&self, raw_url: &str) -> Result<ThumbFetchResult, ThumbError> {

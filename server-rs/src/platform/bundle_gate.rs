@@ -207,9 +207,7 @@ pub fn atomic_symlink(link_path: &Path, target_dir: &Path) -> std::io::Result<()
 
     #[cfg(unix)]
     {
-        if let Err(err) = std::os::unix::fs::symlink(&relative_target, &tmp_link) {
-            return Err(err);
-        }
+        std::os::unix::fs::symlink(&relative_target, &tmp_link)?;
     }
     #[cfg(not(unix))]
     {
@@ -223,19 +221,16 @@ pub fn atomic_symlink(link_path: &Path, target_dir: &Path) -> std::io::Result<()
     // If the destination exists and is a real directory (legacy layout),
     // rename(2) fails with EISDIR; retire it first.
     let metadata = fs::symlink_metadata(link_path);
-    match metadata {
-        Ok(meta) => {
-            let is_symlink = meta.file_type().is_symlink();
-            if !is_symlink {
-                let backup_legacy = parent.join(format!(
-                    ".legacy-public-{}",
-                    crate::stream::cache_entry::now_millis()
-                ));
-                let _ = fs::rename(link_path, &backup_legacy);
-                let _ = fs::remove_dir_all(&backup_legacy);
-            }
+    if let Ok(meta) = metadata {
+        let is_symlink = meta.file_type().is_symlink();
+        if !is_symlink {
+            let backup_legacy = parent.join(format!(
+                ".legacy-public-{}",
+                crate::stream::cache_entry::now_millis()
+            ));
+            let _ = fs::rename(link_path, &backup_legacy);
+            let _ = fs::remove_dir_all(&backup_legacy);
         }
-        Err(_) => {}
     }
 
     if let Err(err) = fs::rename(&tmp_link, link_path) {
@@ -245,7 +240,7 @@ pub fn atomic_symlink(link_path: &Path, target_dir: &Path) -> std::io::Result<()
     Ok(())
 }
 
-/// Path helpers.
+// Path helpers.
 
 /// Verify an Ed25519 signature over the manifest data using the pinned
 /// `pubkey.pem` (raw 32-byte or SPKI-wrapped Ed25519 public key).
@@ -581,7 +576,7 @@ mod tests {
         assert!(!verify_manifest_signature(b"manifest-payload!", &sig_b64, &pem));
 
         // Corrupted signature -> false.
-        let mut bad = sig.to_bytes().clone();
+        let mut bad = sig.to_bytes();
         bad[0] ^= 0xFF;
         let bad_b64 = STANDARD.encode(bad);
         assert!(!verify_manifest_signature(data, &bad_b64, &pem));

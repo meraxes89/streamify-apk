@@ -14,26 +14,24 @@ struct Entry<V> {
 #[derive(Debug)]
 pub struct LruCache<V> {
     max_items: usize,
-    default_ttl: Duration,
     map: HashMap<String, Entry<V>>,
     /// Insertion/last-access ordering (front = oldest).
     order: Vec<String>,
 }
 
 impl<V> LruCache<V> {
-    pub fn new(max_items: usize, default_ttl: Duration) -> Self {
+    pub fn new(max_items: usize, _default_ttl: Duration) -> Self {
         Self {
             max_items: max_items.max(1),
-            default_ttl,
             map: HashMap::new(),
             order: Vec::new(),
         }
     }
 
     pub fn get(&mut self, key: &str) -> Option<&V> {
-        let expired = match self.map.get(key) {
-            None => return None,
-            Some(entry) => Instant::now() > entry.expires_at,
+        let expired = {
+            let entry = self.map.get(key)?;
+            Instant::now() > entry.expires_at
         };
         if expired {
             self.remove_key(key);
