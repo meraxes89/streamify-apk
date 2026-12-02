@@ -254,16 +254,31 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Apply schema + run the RLS regression suite
+      - name: Apply schema, replay migrations + run SQL regression & trust-boundary suites
         env:
           PGPASSWORD: postgres
         run: |
           PG="psql -h 127.0.0.1 -p 5432 -U postgres -d streamify_test -v ON_ERROR_STOP=1"
           $PG -f supabase/sql/tests/00_test_shim.sql
+          $PG -c "CREATE SCHEMA IF NOT EXISTS cron; CREATE OR REPLACE FUNCTION cron.schedule(text, text, text) RETURNS BIGINT LANGUAGE sql AS \$\$SELECT 1::BIGINT\$\$; CREATE OR REPLACE FUNCTION cron.unschedule(text) RETURNS BOOLEAN LANGUAGE sql AS \$\$SELECT TRUE\$\$;"
           $PG -f supabase/schema.sql
           $PG -f supabase/sql/tests/01_grants.sql
-          $PG -f supabase/sql/tests/rls_test.sql
+          for mig in \
+            supabase/migrations/2026_01_*.sql \
+            supabase/migrations/2026_11_drift_catchup.sql \
+            supabase/migrations/2026_11_sync_v2_unification.sql \
+            supabase/migrations/2026_11_sync_v3_user_graph.sql \
+            supabase/migrations/2026_11_sec10_rls_hardening.sql \
+            supabase/migrations/2026_11_p*.sql \
+            supabase/migrations/2026_11_ws_*.sql \
+            supabase/migrations/202612*.sql; do
+            echo "Applying $mig"
+            $PG -f "$mig"
+          done
           $PG -f supabase/sql/tests/02_migration_chain_replay.sql
+          $PG -f supabase/sql/tests/03_sync_v5_rpc_tests.sql
+          $PG -f supabase/sql/tests/04_trust_boundaries.sql
+          $PG -f supabase/sql/tests/rls_test.sql
 
   # =========================================================================
   # TIER 3: The Single Blocking Merge Gate
