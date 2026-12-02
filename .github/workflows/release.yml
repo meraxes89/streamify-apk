@@ -273,6 +273,14 @@ jobs:
           done > SHA256SUMS
           cat SHA256SUMS
 
+      - name: Sign web-wasm bundle (manifest.sig)
+        if: ${{ secrets.STREAMIFY_BUNDLE_SIGNING_KEY != '' }}
+        env:
+          STREAMIFY_BUNDLE_SIGNING_KEY: ${{ secrets.STREAMIFY_BUNDLE_SIGNING_KEY }}
+        run: |
+          zip=$(ls release/*web-wasm.zip | head -n1)
+          node scripts/sign_bundle_manifest.js --zip "$zip" --out release/manifest.sig
+
       - name: Generate formatted release body
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
