@@ -53,8 +53,11 @@ impl PacingWheel {
                 next += Duration::from_millis(TICK_MS);
                 tokio::time::sleep_until(next).await;
                 if inner.streams.load(Ordering::SeqCst) == 0 {
-                    // Park: nothing registered; check again shortly.
+                    // Park: nothing registered; check again shortly. Resync
+                    // next, otherwise it drifts into the past and every
+                    // tick wakes in a tight loop once streams come back.
                     tokio::time::sleep(Duration::from_millis(200)).await;
+                    next = tokio::time::Instant::now();
                     continue;
                 }
                 let wakers: Vec<Waker> = {

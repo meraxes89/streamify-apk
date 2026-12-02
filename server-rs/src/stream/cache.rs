@@ -22,6 +22,7 @@ pub struct SparseBlockCache {
 pub struct WarmResult {
     pub status: String,
     pub bytes_warmed: u64,
+    pub reason: Option<String>,
 }
 
 impl SparseBlockCache {
@@ -185,6 +186,7 @@ impl SparseBlockCache {
             return WarmResult {
                 status: "already_cached".into(),
                 bytes_warmed: BLOCK_SIZE,
+                reason: None,
             };
         }
 
@@ -198,7 +200,13 @@ impl SparseBlockCache {
         };
 
         let target_offset = (block_idx + 1) * BLOCK_SIZE;
-        let _ = fetch.wait_for(target_offset, &signal).await;
+        if let Err(err) = fetch.wait_for(target_offset, &signal).await {
+            return WarmResult {
+                status: "error".into(),
+                bytes_warmed: 0,
+                reason: Some(err.to_string()),
+            };
+        }
 
         WarmResult {
             status: "warmed".into(),
@@ -207,6 +215,7 @@ impl SparseBlockCache {
                     .written_offset()
                     .saturating_sub(block_idx * BLOCK_SIZE),
             ),
+            reason: None,
         }
     }
 
@@ -304,6 +313,17 @@ impl SparseBlockCache {
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         for candidate in candidates {
             let entry = candidate.entry;
+            // Re-check under the entries lock: a request can have attached a
+            // reader or started a fetch since the snapshot was taken.
+            if entry.active_readers.load(std::sync::atomic::Ordering::SeqCst) > 0
+                || !entry
+                    .active_fetches
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_empty()
+            {
+                continue;
+            }
             let freed_bytes = candidate.present_blocks * BLOCK_SIZE;
             // Synchronous close path (blocking IO off the async context is
             // acceptable here — eviction is rare).

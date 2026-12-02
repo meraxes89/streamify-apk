@@ -109,7 +109,9 @@ impl ActiveFetch {
 
     pub fn abort(&self) {
         self.cancel.cancel();
-        self.publish(self.written_offset(), FetchPhase::Done);
+        // An abort is not a completed window. Waiters must see a failure so
+        // nobody serves a short 206 with an unmet Content-Length.
+        self.fail("fetch aborted");
     }
 
     /// Wait until the monotonic written watermark reaches `target_offset`,
@@ -123,7 +125,19 @@ impl ActiveFetch {
                     return Ok(());
                 }
                 match &snap.phase {
-                    FetchPhase::Done => return Ok(()),
+                    FetchPhase::Done => {
+                        // A window can end short at EOF; `end_offset` is the
+                        // inclusive last byte. Anything shorter is truncated.
+                        if snap.written_offset >= target_offset
+                            || snap.written_offset >= self.end_offset.saturating_add(1)
+                        {
+                            return Ok(());
+                        }
+                        return Err(io::Error::new(
+                            io::ErrorKind::UnexpectedEof,
+                            "fetch finished before target offset",
+                        ));
+                    }
                     FetchPhase::Failed(msg) => {
                         return Err(io::Error::new(io::ErrorKind::Other, msg.clone()))
                     }
@@ -136,7 +150,10 @@ impl ActiveFetch {
             tokio::select! {
                 changed = rx.changed() => {
                     if changed.is_err() {
-                        return Ok(());
+                        return Err(io::Error::new(
+                            io::ErrorKind::UnexpectedEof,
+                            "fetch state channel closed",
+                        ));
                     }
                 }
                 _ = signal.cancelled() => {
@@ -165,13 +182,14 @@ impl ActiveFetch {
 pub struct TrackEntry {
     pub video_id: String,
     pub itag: i64,
-    pub total_length: AtomicU64,
+    pub total_length: Arc<AtomicU64>,
     pub key: String,
     pub dat_path: PathBuf,
     pub idx_path: PathBuf,
 
-    num_blocks: AtomicU64,
-    block_state: Mutex<Vec<u8>>,
+    num_blocks: Arc<AtomicU64>,
+    /// Shared with the debounced writer so it reads state at write time.
+    block_state: Arc<Mutex<Vec<u8>>>,
 
     file: Mutex<Option<Arc<File>>>,
     /// alignedStartBlock -> ActiveFetch
@@ -190,12 +208,12 @@ impl TrackEntry {
         let entry = Arc::new(Self {
             video_id: video_id.to_string(),
             itag,
-            total_length: AtomicU64::new(0),
+            total_length: Arc::new(AtomicU64::new(0)),
             key: key.clone(),
             dat_path: streams_dir.join(format!("{}.dat", key)),
             idx_path: streams_dir.join(format!("{}.idx", key)),
-            num_blocks: AtomicU64::new(0),
-            block_state: Mutex::new(Vec::new()),
+            num_blocks: Arc::new(AtomicU64::new(0)),
+            block_state: Arc::new(Mutex::new(Vec::new())),
             file: Mutex::new(None),
             active_fetches: Mutex::new(HashMap::new()),
             active_upstreams: Mutex::new(Vec::new()),
@@ -279,20 +297,35 @@ impl TrackEntry {
     }
 
     /// Debounced index persistence (100 ms, mirrors the Node debounce).
+    /// The payload is built at write time: a state change inside the debounce
+    /// window must not be lost by writing an older snapshot.
     pub fn save_index_debounced(&self) {
-        if self
-            .index_save_due
-            .swap(true, Ordering::SeqCst)
-        {
+        if self.index_save_due.swap(true, Ordering::SeqCst) {
             return;
         }
         let due = self.index_save_due.clone();
         let idx_path = self.idx_path.clone();
-        let payload = self.index_payload().to_string();
+        let video_id = self.video_id.clone();
+        let itag = self.itag;
+        let total_length = self.total_length.clone();
+        let num_blocks = self.num_blocks.clone();
+        let block_state = self.block_state.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(100)).await;
             due.store(false, Ordering::SeqCst);
-            let _ = std::fs::write(&idx_path, payload);
+            let blocks = block_state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            let payload = serde_json::json!({
+                "videoId": video_id,
+                "itag": itag,
+                "totalLength": total_length.load(Ordering::SeqCst),
+                "numBlocks": num_blocks.load(Ordering::SeqCst),
+                "blocks": blocks,
+                "updatedAt": now_millis(),
+            });
+            let _ = std::fs::write(&idx_path, payload.to_string());
         });
     }
 
@@ -603,6 +636,9 @@ impl TrackEntry {
             .active_upstreams
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        // Drop terminated upstreams instead of accumulating one per seek or
+        // upstream failure for the lifetime of the track entry.
+        upstreams.retain(|u| u.covers(u.start_offset));
         if let Some(existing) = upstreams.iter().find(|u| u.covers(start_offset)) {
             return existing.clone();
         }
@@ -704,6 +740,25 @@ mod tests {
     fn parse_content_range_total() {
         assert_eq!(parse_total_from_content_range("bytes 0-1/12345"), Some(12345));
         assert_eq!(parse_total_from_content_range("bytes 0-1/*"), None);
+    }
+
+    #[test]
+    fn abort_publishes_failure_not_success() {
+        let fetch = ActiveFetch::new(0, BLOCK_SIZE);
+        fetch.abort();
+        assert!(matches!(fetch.phase(), FetchPhase::Failed(_)));
+    }
+
+    #[tokio::test]
+    async fn wait_for_rejects_an_early_done() {
+        let fetch = ActiveFetch::new(0, BLOCK_SIZE);
+        fetch.advance(128);
+        fetch.finish();
+        let err = fetch
+            .wait_for(BLOCK_SIZE, &crate::util::CancelToken::new())
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof);
     }
 
     #[test]

@@ -75,6 +75,8 @@ pub struct CoalEntry {
     /// Cancels the leader task (admission acquire + fetch window abort).
     leader_cancel: CancelToken,
     phase_tx: watch::Sender<Arc<CoalPhaseHolder>>,
+    /// Set when the leader's fetch window is fully done, not at first-block Ready.
+    settled: AtomicBool,
 }
 
 impl CoalEntry {
@@ -132,6 +134,17 @@ impl CoalEntry {
             if rx.changed().await.is_err() {
                 return CoalPhase::Failed("phase channel closed".into());
             }
+        }
+    }
+
+    fn mark_settled(&self) {
+        self.settled.store(true, Ordering::SeqCst);
+    }
+
+    /// Cleanup waits for full fetch completion; Ready alone is too early.
+    async fn wait_settled_flag(&self) {
+        while !self.settled.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(25)).await;
         }
     }
 
@@ -215,25 +228,10 @@ impl StreamCoalescer {
             metrics: self.metrics.clone(),
         };
 
-        // Abort propagation: when the client disconnects, decrement the
-        // refcount; abort the leader if nobody is left waiting.
-        {
-            let entry = entry.clone();
-            let metrics = self.metrics.clone();
-            let signal = signal.clone();
-            tokio::spawn(async move {
-                tokio::select! {
-                    _ = signal.cancelled() => {
-                        let rc = entry.refcount.fetch_sub(1, Ordering::SeqCst) - 1;
-                        if rc <= 0 && !entry.is_cached() {
-                            metrics.total_aborts.fetch_add(1, Ordering::SeqCst);
-                            entry.leader_cancel.cancel();
-                        }
-                    }
-                    _ = entry.wait_terminal() => {}
-                }
-            });
-        }
+        // Refcount is decremented only by FollowerGuard::drop. A second
+        // decrement from a signal watcher double-counted aborts and could
+        // cancel a leader while another follower was still waiting.
+        let _ = signal;
 
         (entry, guard)
     }
@@ -256,15 +254,18 @@ impl StreamCoalescer {
             cached: AtomicBool::new(false),
             leader_cancel: CancelToken::new(),
             phase_tx,
+            settled: AtomicBool::new(false),
         });
 
-        // Cleanup: remove the inflight entry once the leader settles.
+        // Cleanup: keep the inflight key until the whole fetch window is
+        // done, otherwise a second client can become a second leader and
+        // acquire another admission permit while the first is still fetching.
         {
             let inflight = self.inflight.clone();
             let key = entry.key.clone();
             let entry_c = entry.clone();
             tokio::spawn(async move {
-                entry_c.wait_terminal().await;
+                entry_c.wait_settled_flag().await;
                 inflight
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -279,6 +280,9 @@ impl StreamCoalescer {
         let entry2 = entry.clone();
 
         tokio::spawn(async move {
+            // Marks the entry settled on every exit path, including errors
+            // and cancellation, so the inflight key is always released.
+            let _settled_guard = SettledGuard(entry2.clone());
             // L3: only the unique cold leader acquires an admission slot.
             let release = match admission
                 .acquire(&client_ip, priority, leader_cancel.clone())
@@ -333,12 +337,9 @@ impl StreamCoalescer {
                     entry2.resolve_ready();
                 }
                 Err(err) => {
-                    if active_fetch.written_offset() > start_block * BLOCK_SIZE {
-                        // Partial data arrived: start anyway.
-                        entry2.resolve_ready();
-                    } else {
-                        entry2.reject(err.to_string());
-                    }
+                    // Partial data is not enough: serving it would truncate
+                    // the client's advertised Content-Length.
+                    entry2.reject(err.to_string());
                 }
             }
 
@@ -367,6 +368,15 @@ impl StreamCoalescer {
                 0.0
             },
         })
+    }
+}
+
+/// Marks the coalesced entry as settled when the leader task exits.
+struct SettledGuard(Arc<CoalEntry>);
+
+impl Drop for SettledGuard {
+    fn drop(&mut self) {
+        self.0.mark_settled();
     }
 }
 

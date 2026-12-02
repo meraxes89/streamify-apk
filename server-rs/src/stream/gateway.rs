@@ -426,9 +426,14 @@ impl StreamGateway {
                 None
             };
 
-            let mut seg_idx: usize = 0;
             let mut first_chunk: Option<Bytes> = None;
-            let mut watch_rx = upstream.as_ref().map(|u| u.subscribe());
+            let (reader_id, mut watch_rx) = match upstream.as_ref() {
+                Some(u) => {
+                    let (id, rx) = u.attach_reader();
+                    (Some(id), Some(rx))
+                }
+                None => (None, None),
+            };
 
             // Wait for the first contiguous chunk (or terminal failure) BEFORE
             // sending HTTP 206 headers, so an upstream 403/error returns 502.
@@ -436,8 +441,8 @@ impl StreamGateway {
                 if let Some(ref mut rx) = watch_rx {
                     let _ = *rx.borrow_and_update();
                 }
-                if let Some(ref u) = upstream {
-                    u.drain_into(&mut seg_idx, &mut reassembly);
+                if let (Some(u), Some(id)) = (upstream.as_ref(), reader_id) {
+                    u.drain_into(id, &mut reassembly);
                 } else {
                     reassembly.seal();
                 }
@@ -467,9 +472,19 @@ impl StreamGateway {
                             );
                         };
                         tokio::select! {
-                            res = rx.changed() => {
-                                if res.is_err() {
-                                    break;
+                            changed = tokio::time::timeout(
+                                Duration::from_secs(10), rx.changed()
+                            ) => {
+                                match changed {
+                                    Ok(Ok(())) => {}
+                                    Ok(Err(_)) => return text_response(
+                                        StatusCode::BAD_GATEWAY,
+                                        "Upstream notification channel closed",
+                                    ),
+                                    Err(_) => return text_response(
+                                        StatusCode::GATEWAY_TIMEOUT,
+                                        "Timed out waiting for upstream media",
+                                    ),
                                 }
                             }
                             _ = client_signal.cancelled() => {
@@ -500,8 +515,8 @@ impl StreamGateway {
                     if let Some(ref mut rx) = watch_rx {
                         let _ = *rx.borrow_and_update();
                     }
-                    if let Some(ref u) = upstream {
-                        u.drain_into(&mut seg_idx, &mut reassembly);
+                    if let (Some(u), Some(id)) = (upstream.as_ref(), reader_id) {
+                        u.drain_into(id, &mut reassembly);
                     }
                     while let Some(chunk) = reassembly.next_contiguous() {
                         if let Some(ref mut g) = gov {
@@ -549,10 +564,11 @@ impl StreamGateway {
                             tokio::select! {
                                 res = rx.changed() => {
                                     if res.is_err() {
-                                        if let Some(ref u) = upstream {
-                                            u.drain_into(&mut seg_idx, &mut reassembly);
-                                        }
-                                        continue;
+                                        // A closed channel can never produce new bytes;
+                                        // terminating avoids a 100% CPU spin here.
+                                        reassembly.fail(
+                                            "upstream notification channel closed".into()
+                                        );
                                     }
                                 }
                                 _ = cancel_stream.cancelled() => break,
@@ -743,6 +759,7 @@ pub fn gateway_request_from_parts(
     req: &Request<Body>,
     video_id: Option<String>,
     client_ip: String,
+    trust_proxy: bool,
 ) -> GatewayRequest {
     let query = parse_query(req.uri().query());
     GatewayRequest {
@@ -764,11 +781,17 @@ pub fn gateway_request_from_parts(
             .get("x-purpose")
             .and_then(|v| v.to_str().ok())
             .map(String::from),
-        x_forwarded_for: req
-            .headers()
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .map(String::from),
+        // A client can forge this header. Only a trusted proxy may supply it.
+        x_forwarded_for: if trust_proxy {
+            req.headers()
+                .get("x-forwarded-for")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.split(',').next())
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        } else {
+            None
+        },
         client_ip,
     }
 }

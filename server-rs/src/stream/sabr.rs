@@ -405,6 +405,11 @@ impl SabrEngine {
                             _ => {}
                         }
                     }
+                    if parser.is_failed() {
+                        return Err(std::io::Error::other(
+                            "UMP part exceeded the size limit",
+                        ))?;
+                    }
                 }
 
                 if should_stop {

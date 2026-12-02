@@ -35,6 +35,24 @@ struct ActiveJob {
     controller: CancelToken,
 }
 
+/// Removes the reserved slot on every exit path, including client
+/// cancellation while the async function is dropped between awaits.
+struct PrefetchJobGuard<'a> {
+    jobs: &'a Mutex<HashMap<String, ActiveJob>>,
+    key: String,
+    controller: CancelToken,
+}
+
+impl Drop for PrefetchJobGuard<'_> {
+    fn drop(&mut self) {
+        self.jobs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.key);
+        self.controller.cancel();
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrefetchDescriptorResult {
@@ -199,9 +217,18 @@ impl PrefetchCoordinator {
             };
         }
 
+        let controller = CancelToken::new();
         {
-            let jobs = self.active_jobs.lock().unwrap_or_else(|e| e.into_inner());
-            if jobs.len() >= self.max_concurrent && !jobs.contains_key(video_id) {
+            let mut jobs = self.active_jobs.lock().unwrap_or_else(|e| e.into_inner());
+            if jobs.contains_key(video_id) {
+                return PrefetchBytesResult {
+                    status: "in_progress".into(),
+                    video_id: video_id.to_string(),
+                    bytes: None,
+                    reason: Some("prefetch_in_progress".into()),
+                };
+            }
+            if jobs.len() >= self.max_concurrent {
                 return PrefetchBytesResult {
                     status: "busy".into(),
                     video_id: video_id.to_string(),
@@ -209,7 +236,21 @@ impl PrefetchCoordinator {
                     reason: Some("concurrency_limit".into()),
                 };
             }
+            // Reserve the slot before the first await so concurrent callers
+            // cannot all pass the cap check together.
+            jobs.insert(
+                video_id.to_string(),
+                ActiveJob {
+                    stage: 0,
+                    controller: controller.clone(),
+                },
+            );
         }
+        let _job_guard = PrefetchJobGuard {
+            jobs: &self.active_jobs,
+            key: video_id.to_string(),
+            controller: controller.clone(),
+        };
 
         let desc = match self.resolver.resolve(video_id).await {
             Ok(d) => d,
@@ -247,18 +288,6 @@ impl PrefetchCoordinator {
             };
         }
 
-        let controller = CancelToken::new();
-        {
-            let mut jobs = self.active_jobs.lock().unwrap_or_else(|e| e.into_inner());
-            jobs.insert(
-                video_id.to_string(),
-                ActiveJob {
-                    stage: 2,
-                    controller: controller.clone(),
-                },
-            );
-        }
-
         let result = {
             // P0: single-block warm (downloads ONLY the first 256 KiB).
             let warm = self.cache.warm_block(&desc, 0, controller.clone()).await;
@@ -275,15 +304,11 @@ impl PrefetchCoordinator {
                     status: "error".into(),
                     video_id: video_id.to_string(),
                     bytes: None,
-                    reason: Some("warm failed".into()),
+                    reason: warm.reason.or_else(|| Some("warm failed".into())),
                 }
             }
         };
 
-        {
-            let mut jobs = self.active_jobs.lock().unwrap_or_else(|e| e.into_inner());
-            jobs.remove(video_id);
-        }
         result
     }
 

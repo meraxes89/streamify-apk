@@ -25,10 +25,15 @@ pub mod ump_part {
     pub const SABR_CONTEXT_SENDING_POLICY: u32 = 59;
 }
 
+/// Largest accepted UMP part. A declared size above this is rejected instead
+/// of buffered until the process runs out of memory.
+pub const MAX_UMP_PART_SIZE: usize = 8 * 1024 * 1024;
+
 /// Incremental UMP frame parser yielding `(part_type, payload)` pairs.
 #[derive(Default)]
 pub struct UmpFrameParser {
     buf: Vec<u8>,
+    failed: bool,
 }
 
 impl UmpFrameParser {
@@ -37,15 +42,28 @@ impl UmpFrameParser {
     }
 
     pub fn next_part(&mut self) -> Option<(u32, Bytes)> {
+        if self.failed {
+            return None;
+        }
         let (part_type, off1) = read_ump_varint(&self.buf, 0)?;
         let (part_size, off2) = read_ump_varint(&self.buf, off1)?;
         let size = part_size as usize;
+        if size > MAX_UMP_PART_SIZE {
+            self.failed = true;
+            self.buf.clear();
+            return None;
+        }
         if self.buf.len() < off2.saturating_add(size) {
             return None;
         }
         let payload = Bytes::copy_from_slice(&self.buf[off2..off2 + size]);
         self.buf.drain(..off2 + size);
         Some((part_type, payload))
+    }
+
+    /// True after a declared part exceeded [MAX_UMP_PART_SIZE].
+    pub fn is_failed(&self) -> bool {
+        self.failed
     }
 }
 
@@ -159,6 +177,15 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn oversized_ump_part_is_rejected() {
+        let mut parser = UmpFrameParser::default();
+        // part_type=1, declared size=9 MiB (over MAX_UMP_PART_SIZE).
+        parser.push(&[1, 0xF0, 0x90, 0x00, 0x00]);
+        assert!(parser.next_part().is_none());
+        assert!(parser.is_failed());
+    }
+
     fn ump_varint_decodes_one_and_two_byte_values() {
         assert_eq!(read_ump_varint(&[44], 0), Some((44, 1)));
         assert_eq!(read_ump_varint(&[0x81, 0x00], 0), Some((256, 2)));

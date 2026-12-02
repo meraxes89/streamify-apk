@@ -39,7 +39,7 @@ pub async fn stream_query(
         .get("id")
         .cloned()
         .or_else(|| query.get("videoId").cloned());
-    let gateway_req = gateway_request_from_parts(&req, video_id, client_ip);
+    let gateway_req = gateway_request_from_parts(&req, video_id, client_ip, state.trust_proxy());
     state.gateway.handle_request(gateway_req).await
 }
 
@@ -51,7 +51,8 @@ pub async fn stream_path(
     req: Request<Body>,
 ) -> Response {
     let client_ip = peer_ip(&state, &addr, &req);
-    let gateway_req = gateway_request_from_parts(&req, Some(video_id), client_ip);
+    let gateway_req =
+        gateway_request_from_parts(&req, Some(video_id), client_ip, state.trust_proxy());
     state.gateway.handle_request(gateway_req).await
 }
 

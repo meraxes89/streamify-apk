@@ -5,8 +5,10 @@
 //! termination (`Complete` / `Truncated`) is unobservable while contiguous
 //! payload remains in `pending`, making dropped-buffer bugs unrepresentable.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use tokio::sync::watch;
@@ -194,11 +196,20 @@ struct UpstreamBuffer {
 
 /// Single open-ended upstream stream per track range, fanning out offset-tagged
 /// segments to all active `Reassembly` readers and writing behind to disk cache.
+/// Keep at most ~8 MiB of 64 KiB segments in RAM. Older bytes are already on
+/// the sparse disk cache, so only readers that have passed them matter.
+const MAX_BUFFERED_SEGMENTS: usize = 128;
+/// A reader that has not drained for this long is treated as gone.
+const READER_IDLE: Duration = Duration::from_secs(10);
+
 pub struct SharedUpstreamStream {
     pub start_offset: u64,
     buf: Mutex<UpstreamBuffer>,
     ver_tx: watch::Sender<u64>,
     pub cancel: CancelToken,
+    next_reader_id: AtomicU64,
+    /// reader id -> (next segment index, last drain time)
+    readers: Mutex<HashMap<u64, (usize, Instant)>>,
 }
 
 impl SharedUpstreamStream {
@@ -213,6 +224,8 @@ impl SharedUpstreamStream {
             buf: Mutex::new(UpstreamBuffer::default()),
             ver_tx,
             cancel: CancelToken::new(),
+            next_reader_id: AtomicU64::new(0),
+            readers: Mutex::new(HashMap::new()),
         });
 
         let s = shared.clone();
@@ -286,12 +299,43 @@ impl SharedUpstreamStream {
         self.ver_tx.subscribe()
     }
 
-    /// Snapshot any segments from `seg_idx` onward and current terminal state.
-    pub fn drain_into(&self, seg_idx: &mut usize, reassembly: &mut Reassembly) {
-        let g = self.buf.lock().unwrap_or_else(|e| e.into_inner());
-        while *seg_idx < g.segments.len() {
-            reassembly.ingest(g.segments[*seg_idx].clone());
-            *seg_idx += 1;
+    /// Register a reader before it starts draining. The id replaces a local
+    /// segment index so the buffer can be pruned without invalidating readers.
+    pub fn attach_reader(&self) -> (u64, watch::Receiver<u64>) {
+        let id = self.next_reader_id.fetch_add(1, Ordering::SeqCst);
+        self.readers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id, (0, Instant::now()));
+        (id, self.ver_tx.subscribe())
+    }
+
+    /// Snapshot new segments for this reader and prune bytes all live readers
+    /// have already consumed. Stale readers are dropped after [READER_IDLE].
+    pub fn drain_into(&self, reader_id: u64, reassembly: &mut Reassembly) {
+        let mut readers = self.readers.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = self.buf.lock().unwrap_or_else(|e| e.into_inner());
+        {
+            let reader = readers.entry(reader_id).or_insert((0, Instant::now()));
+            reader.1 = Instant::now();
+            let mut idx = reader.0;
+            while idx < g.segments.len() {
+                reassembly.ingest(g.segments[idx].clone());
+                idx += 1;
+            }
+            reader.0 = idx;
+        }
+        readers.retain(|_, (_, at)| at.elapsed() < READER_IDLE);
+        let min_idx = readers
+            .values()
+            .map(|(idx, _)| *idx)
+            .min()
+            .unwrap_or(g.segments.len());
+        if min_idx > 0 && g.segments.len() > MAX_BUFFERED_SEGMENTS {
+            g.segments.drain(..min_idx);
+            for (idx, _) in readers.values_mut() {
+                *idx -= min_idx;
+            }
         }
         if let Some(ref err) = g.error {
             reassembly.fail(err.clone());
@@ -302,13 +346,33 @@ impl SharedUpstreamStream {
 
     pub fn covers(&self, offset: u64) -> bool {
         let g = self.buf.lock().unwrap_or_else(|e| e.into_inner());
-        offset >= self.start_offset && g.error.is_none()
+        // A sealed or failed upstream can no longer serve new offsets.
+        offset >= self.start_offset && g.error.is_none() && !g.sealed
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn covers_excludes_terminated_upstreams() {
+        let (tx, _rx) = watch::channel(0u64);
+        let shared = SharedUpstreamStream {
+            start_offset: 100,
+            buf: Mutex::new(UpstreamBuffer::default()),
+            ver_tx: tx,
+            cancel: CancelToken::new(),
+            next_reader_id: AtomicU64::new(0),
+            readers: Mutex::new(HashMap::new()),
+        };
+        assert!(shared.covers(100));
+        shared.buf.lock().unwrap().sealed = true;
+        assert!(!shared.covers(100));
+        shared.buf.lock().unwrap().sealed = false;
+        shared.buf.lock().unwrap().error = Some("upstream failed".into());
+        assert!(!shared.covers(100));
+    }
 
     #[test]
     fn reassembly_handles_overlaps_out_of_order_and_boundary_sizes() {
