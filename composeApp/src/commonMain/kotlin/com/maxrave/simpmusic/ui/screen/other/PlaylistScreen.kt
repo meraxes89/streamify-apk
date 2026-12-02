@@ -181,8 +181,10 @@ import com.streamify.motion.staggeredEnter
 import com.maxrave.simpmusic.ui.component.SeededDetailLoadingSkeleton
 import com.maxrave.simpmusic.ui.component.seededBackgroundColor
 import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
+import com.streamify.navigation.LocalNavAnimatedVisibilityScope
 import com.streamify.navigation.LocalNavigationSeedStore
 import com.streamify.navigation.LocalNavEntranceInfo
+import com.streamify.navigation.sharedHero
 
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -450,6 +452,9 @@ fun PlaylistScreen(
                                                             ImageRequest
                                                                 .Builder(LocalPlatformContext.current)
                                                                 .data(data.thumbnail)
+                                                                .apply {
+                                                                    seed?.artworkCacheKey?.let { placeholderMemoryCacheKey(it) }
+                                                                }
                                                                 .diskCachePolicy(CachePolicy.ENABLED)
                                                                 .memoryCachePolicy(CachePolicy.ENABLED)
                                                                 .diskCacheKey(data.thumbnail)
@@ -463,7 +468,15 @@ fun PlaylistScreen(
                                                         onSuccess = {
                                                             bitmap = it.result.image.toImageBitmap()
                                                         },
-                                                        modifier = Modifier.fillMaxSize(),
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .then(
+                                                                if (seed?.heroKey != null) {
+                                                                    Modifier.sharedHero(seed.heroKey)
+                                                                } else {
+                                                                    Modifier
+                                                                },
+                                                            ),
                                                     )
                                                     // Scrim spans 70% of the artwork (not a fixed 200dp): the
                                                     // shorter the ramp, the steeper the alpha, and a steep ramp
@@ -1326,7 +1339,15 @@ fun PlaylistScreen(
                         },
                         onOpenActions = { showSelectionSheet = true },
                         modifier =
-                            Modifier.hazeBlur(HazeInput.Sources(hazeState), sovereignBarBlurStyle(mutedPaletteBg, 0.55f)),
+                            Modifier.hazeBlur(
+                                HazeInput.Sources(hazeState),
+                                sovereignBarBlurStyle(
+                                    mutedPaletteBg,
+                                    0.55f,
+                                    allowBlur = LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true &&
+                                        (lazyState.firstVisibleItemIndex > 0 || lazyState.firstVisibleItemScrollOffset > 0),
+                                ),
+                            ),
                     )
                 }
                 if (showSelectionSheet) {
@@ -1483,7 +1504,15 @@ fun PlaylistScreen(
                                 containerColor = Color.Transparent,
                             ),
                         modifier =
-                            Modifier.hazeBlur(HazeInput.Sources(hazeState), sovereignBarBlurStyle(mutedPaletteBg, 0.55f)),
+                            Modifier.hazeBlur(
+                                HazeInput.Sources(hazeState),
+                                sovereignBarBlurStyle(
+                                    mutedPaletteBg,
+                                    0.55f,
+                                    allowBlur = LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true &&
+                                        (lazyState.firstVisibleItemIndex > 0 || lazyState.firstVisibleItemScrollOffset > 0),
+                                ),
+                            ),
                     )
                 }
                 }

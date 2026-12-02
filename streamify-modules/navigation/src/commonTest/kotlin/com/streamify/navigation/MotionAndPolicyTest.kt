@@ -160,4 +160,19 @@ class MotionAndPolicyTest {
             }
         }
     }
+
+    @Test
+    fun sharedAxisZUsesHeroExpandWhenActiveHeroPresentAndDepthPushFallbackOtherwise() {
+        val home = ScreenPolicy(motion = MotionKind.SharedAxisX)
+        val detail = ScreenPolicy(motion = MotionKind.SharedAxisZ)
+
+        val heroPush = MotionResolver.resolve(initial = home, target = detail, pop = false, hasActiveHero = true)
+        assertTrue(heroPush.hasActiveHero)
+        assertNotEquals(EnterTransition.None, MotionResolver.enterTransition(heroPush))
+        assertNotEquals(ExitTransition.None, MotionResolver.exitTransition(heroPush))
+
+        val fallbackPush = MotionResolver.resolve(initial = home, target = detail, pop = false, hasActiveHero = false)
+        assertFalse(fallbackPush.hasActiveHero)
+        assertNotEquals(MotionResolver.enterTransition(heroPush), MotionResolver.enterTransition(fallbackPush))
+    }
 }

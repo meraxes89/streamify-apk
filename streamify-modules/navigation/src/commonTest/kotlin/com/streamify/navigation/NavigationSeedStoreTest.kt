@@ -43,4 +43,16 @@ class NavigationSeedStoreTest {
         assertNull(store.peek("k2"))
         assertNotNull(store.peek("k3"))
     }
+
+    @Test
+    fun pendingHeroTracksAndClearsExplicitly() {
+        val store = NavigationSeedStore()
+        kotlin.test.assertFalse(store.hasPendingHero())
+
+        store.setPendingHero(HeroKeys.of(origin = "album", id = "A1", mount = "home"))
+        kotlin.test.assertTrue(store.hasPendingHero())
+
+        store.clearPendingHero()
+        kotlin.test.assertFalse(store.hasPendingHero())
+    }
 }

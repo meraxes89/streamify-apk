@@ -821,6 +821,7 @@ fun ChartBrainShelf(
                             title = pl.title,
                         )
                     }
+                    val chartHeroKey = HeroKeys.of(origin = "playlist", id = pl.playlistId.value, mount = "home_chart")
                     HomeItemContentPlaylist(
                         onClick = {
                             navController.navigateGuarded(
@@ -836,11 +837,12 @@ fun ChartBrainShelf(
                                     artworkUrl = pl.thumbnailUrl,
                                     artworkCacheKey = pl.thumbnailUrl,
                                     dominantColorArgb = ArtworkPaletteCache.shared.peek(pl.thumbnailUrl)?.dominantColor?.toArgb(),
-                                    heroKey = HeroKeys.of(origin = "playlist", id = pl.playlistId.value, mount = "home_chart"),
+                                    heroKey = chartHeroKey,
                                 ),
                             )
                         },
                         data = asResult,
+                        heroKey = chartHeroKey,
                     )
                 }
             }
@@ -945,6 +947,7 @@ fun PlaylistBrainShelf(
                         title = pl.title,
                     )
                 }
+                val shelfHeroKey = HeroKeys.of(origin = "playlist", id = pl.playlistId.value, mount = "home_playlist_${shelf.id}")
                 HomeItemContentPlaylist(
                     onClick = {
                         val numericId = pl.playlistId.value.toLongOrNull()
@@ -964,12 +967,13 @@ fun PlaylistBrainShelf(
                                     artworkUrl = pl.thumbnailUrl,
                                     artworkCacheKey = pl.thumbnailUrl,
                                     dominantColorArgb = ArtworkPaletteCache.shared.peek(pl.thumbnailUrl)?.dominantColor?.toArgb(),
-                                    heroKey = HeroKeys.of(origin = "playlist", id = pl.playlistId.value, mount = "home_playlist_${shelf.id}"),
+                                    heroKey = shelfHeroKey,
                                 ),
                             )
                         }
                     },
                     data = asResult,
+                    heroKey = shelfHeroKey,
                 )
             }
         }

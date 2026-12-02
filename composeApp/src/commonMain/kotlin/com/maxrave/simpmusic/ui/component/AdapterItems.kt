@@ -132,10 +132,12 @@ import com.maxrave.simpmusic.ui.theme.LocalForceDarkText
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.typo
 import com.streamify.navigation.DestinationSeed
+import com.streamify.navigation.HeroKey
 import com.streamify.navigation.HeroKeys
 import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.StreamifyNavigator
 import com.streamify.navigation.navigateGuarded
+import com.streamify.navigation.sharedHero
 import com.maxrave.simpmusic.viewModel.HomeViewModel
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import org.jetbrains.compose.resources.painterResource
@@ -385,6 +387,7 @@ fun HomeContentCard(
         } else {
             val thumbUrl = temp.thumbnails.lastOrNull()?.url ?: temp.thumbnails.firstOrNull()?.url
             val subtitle = temp.artists?.joinToString(", ") { it.name }?.takeIf { it.isNotBlank() }
+            val heroKey = HeroKeys.of(origin = "playlist", id = playlistId, mount = "home_content")
             HomeItemContentPlaylist(
                 onClick = {
                     val dest = PlaylistDestination(playlistId = playlistId)
@@ -398,13 +401,14 @@ fun HomeContentCard(
                             artworkUrl = thumbUrl,
                             artworkCacheKey = thumbUrl,
                             dominantColorArgb = ArtworkPaletteCache.shared.peek(thumbUrl)?.dominantColor?.toArgb(),
-                            heroKey = HeroKeys.of(origin = "playlist", id = playlistId, mount = "home_content"),
+                            heroKey = heroKey,
                         ),
                     )
                 },
                 data = temp,
                 fillMaxWidth = fillMaxWidth,
                 onPlay = temp.hoverPlay(viewModel),
+                heroKey = heroKey,
             )
         }
     } else if ((browseId != null && temp.videoId == null) || (browseId != null && temp.videoId == "")) {
@@ -434,6 +438,7 @@ fun HomeContentCard(
         } else {
             val thumbUrl = temp.thumbnails.lastOrNull()?.url ?: temp.thumbnails.firstOrNull()?.url
             val subtitle = temp.artists?.joinToString(", ") { it.name }?.takeIf { it.isNotBlank() }
+            val heroKey = HeroKeys.of(origin = "album", id = browseId, mount = "home_content")
             HomeItemContentPlaylist(
                 onClick = {
                     val dest = AlbumDestination(browseId = browseId)
@@ -447,13 +452,14 @@ fun HomeContentCard(
                             artworkUrl = thumbUrl,
                             artworkCacheKey = thumbUrl,
                             dominantColorArgb = ArtworkPaletteCache.shared.peek(thumbUrl)?.dominantColor?.toArgb(),
-                            heroKey = HeroKeys.of(origin = "album", id = browseId, mount = "home_content"),
+                            heroKey = heroKey,
                         ),
                     )
                 },
                 data = temp,
                 fillMaxWidth = fillMaxWidth,
                 onPlay = temp.hoverPlay(viewModel),
+                heroKey = heroKey,
             )
         }
     } else if (temp.thumbnails.firstOrNull()?.width != temp.thumbnails.firstOrNull()?.height) {
@@ -672,6 +678,7 @@ fun HomeItemContentPlaylist(
     fillMaxWidth: Boolean = false,
     // Home's hover play button; null leaves the card exactly as it was.
     onPlay: (() -> Unit)? = null,
+    heroKey: HeroKey? = null,
 ) {
     val titleColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
     val textWidth = if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.width(thumbSize)
@@ -727,6 +734,7 @@ fun HomeItemContentPlaylist(
                         modifier =
                             (if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.size(thumbSize))
                                 .aspectRatio(1f)
+                                .then(if (heroKey != null) Modifier.sharedHero(heroKey) else Modifier)
                                 .border(
                                     width = 1.dp,
                                     color = if (LocalIsDarkTheme.current) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f),
@@ -743,7 +751,9 @@ fun HomeItemContentPlaylist(
                                 .Builder(LocalPlatformContext.current)
                                 .data(thumb)
                                 .diskCachePolicy(CachePolicy.ENABLED)
+                                .memoryCachePolicy(CachePolicy.ENABLED)
                                 .diskCacheKey(thumb)
+                                .memoryCacheKey(thumb)
                                 .crossfade(550)
                                 .build(),
                         placeholder =
@@ -801,6 +811,7 @@ fun HomeItemContentPlaylist(
                         modifier =
                             (if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.size(thumbSize))
                                 .aspectRatio(1f)
+                                .then(if (heroKey != null) Modifier.sharedHero(heroKey) else Modifier)
                                 .border(
                                     width = 1.dp,
                                     color = if (LocalIsDarkTheme.current) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f),

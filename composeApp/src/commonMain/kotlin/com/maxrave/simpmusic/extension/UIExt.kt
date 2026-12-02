@@ -784,7 +784,8 @@ fun barBlurStyle(
 fun sovereignBarBlurStyle(
     tint: Color,
     tintAlpha: Float,
-): HazeBlurStyle = barBlurStyle(tint = tint, tintAlpha = tintAlpha, allowBlur = isSovereignBlurAllowed())
+    allowBlur: Boolean = true,
+): HazeBlurStyle = barBlurStyle(tint = tint, tintAlpha = tintAlpha, allowBlur = allowBlur && isSovereignBlurAllowed())
 
 /** [HazeMaterials.ultraThin] for the plain top bars, with the same opaque fallback as [barBlurStyle]. */
 @Composable

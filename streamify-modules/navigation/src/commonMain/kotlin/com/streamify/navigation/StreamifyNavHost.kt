@@ -40,6 +40,7 @@ fun StreamifyNavHost(
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = false,
     containerColor: Color = Color.Unspecified,
+    hasActiveHero: () -> Boolean = { NavigationSeedStore.shared.hasPendingHero() },
     builder: NavGraphBuilder.() -> Unit,
 ) {
     val entranceRegistry = remember { NavEntranceRegistry() }
@@ -58,6 +59,7 @@ fun StreamifyNavHost(
                     target = policies.policyFor(targetState.destination),
                     pop = false,
                     reduceMotion = reduceMotion,
+                    hasActiveHero = hasActiveHero(),
                 )
                 entranceRegistry.record(targetState.id, spec)
                 MotionResolver.enterTransition(spec)
@@ -68,6 +70,7 @@ fun StreamifyNavHost(
                     target = policies.policyFor(targetState.destination),
                     pop = false,
                     reduceMotion = reduceMotion,
+                    hasActiveHero = hasActiveHero(),
                 )
                 MotionResolver.exitTransition(spec)
             },
@@ -77,6 +80,7 @@ fun StreamifyNavHost(
                     target = policies.policyFor(targetState.destination),
                     pop = true,
                     reduceMotion = reduceMotion,
+                    hasActiveHero = hasActiveHero(),
                 )
                 entranceRegistry.record(targetState.id, spec)
                 MotionResolver.enterTransition(spec)
@@ -87,6 +91,7 @@ fun StreamifyNavHost(
                     target = policies.policyFor(targetState.destination),
                     pop = true,
                     reduceMotion = reduceMotion,
+                    hasActiveHero = hasActiveHero(),
                 )
                 MotionResolver.exitTransition(spec)
             },

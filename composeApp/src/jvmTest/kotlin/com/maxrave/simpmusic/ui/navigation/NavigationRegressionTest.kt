@@ -165,4 +165,25 @@ class NavigationRegressionTest {
         assertTrue(appSource.contains("chromePolicy.showRailOnExpanded"))
         assertTrue(appSource.contains("isDockedMiniPlayerOnly"))
     }
+
+    @Test
+    fun heroExpandSharedElementsAndBlurGatingAreWired() {
+        val adapterSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/AdapterItems.kt")
+        assertTrue(adapterSource.contains("Modifier.sharedHero("))
+        assertTrue(adapterSource.contains("memoryCacheKey(thumb)"))
+
+        val skeletonSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/SeededDetailSkeleton.kt")
+        assertTrue(skeletonSource.contains("Modifier.sharedHero("))
+        assertTrue(skeletonSource.contains("placeholderMemoryCacheKey("))
+
+        val albumSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/AlbumScreen.kt")
+        assertTrue(albumSource.contains("Modifier.sharedHero("))
+        assertTrue(albumSource.contains("placeholderMemoryCacheKey("))
+        assertTrue(albumSource.contains("allowBlur ="))
+
+        val playlistSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/PlaylistScreen.kt")
+        assertTrue(playlistSource.contains("Modifier.sharedHero("))
+        assertTrue(playlistSource.contains("placeholderMemoryCacheKey("))
+        assertTrue(playlistSource.contains("allowBlur ="))
+    }
 }

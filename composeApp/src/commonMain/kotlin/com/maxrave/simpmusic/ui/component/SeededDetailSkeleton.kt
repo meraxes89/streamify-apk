@@ -44,6 +44,7 @@ import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.theme.LocalAppColors
 import com.maxrave.simpmusic.ui.theme.typo
 import com.streamify.navigation.DestinationSeed
+import com.streamify.navigation.sharedHero
 
 /**
  * Computes the Frame-0 page background color from an optional [DestinationSeed.dominantColorArgb]
@@ -106,7 +107,15 @@ fun SeededDetailLoadingSkeleton(
                     model = request,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (seed?.heroKey != null) {
+                                Modifier.sharedHero(seed.heroKey)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             } else {
                 Box(

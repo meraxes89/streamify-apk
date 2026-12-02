@@ -63,6 +63,9 @@ class StreamifyNavigator(
 
         if (seed != null) {
             seedStore.put(routeKey, seed)
+            seedStore.setPendingHero(seed.heroKey)
+        } else {
+            seedStore.setPendingHero(null)
         }
 
         navController.navigate(route) {
@@ -73,6 +76,7 @@ class StreamifyNavigator(
 
     fun popBack(): Boolean {
         tapGate.reset()
+        seedStore.clearPendingHero()
         return navController.popBackStack()
     }
 

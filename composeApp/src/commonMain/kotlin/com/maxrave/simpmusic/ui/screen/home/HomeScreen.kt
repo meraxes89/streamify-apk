@@ -1777,10 +1777,11 @@ fun ChartData(
                     val data = item.playlists[index]
                     data.id.ifEmpty { "${data.title}_$index" }
                 }) {
+                    val pl = item.playlists[it]
+                    val thumbUrl = pl.thumbnails.lastOrNull()?.url ?: pl.thumbnails.firstOrNull()?.url
+                    val chartHeroKey = HeroKeys.of(origin = "playlist", id = pl.id, mount = "home_chart_legacy")
                     HomeItemContentPlaylist(
                         onClick = {
-                            val pl = item.playlists[it]
-                            val thumbUrl = pl.thumbnails.lastOrNull()?.url ?: pl.thumbnails.firstOrNull()?.url
                             navController.navigateGuarded(
                                 navigator,
                                 PlaylistDestination(
@@ -1794,11 +1795,12 @@ fun ChartData(
                                     artworkUrl = thumbUrl,
                                     artworkCacheKey = thumbUrl,
                                     dominantColorArgb = ArtworkPaletteCache.shared.peek(thumbUrl)?.dominantColor?.toArgb(),
-                                    heroKey = HeroKeys.of(origin = "playlist", id = pl.id, mount = "home_chart_legacy"),
+                                    heroKey = chartHeroKey,
                                 ),
                             )
                         },
-                        data = item.playlists[it],
+                        data = pl,
+                        heroKey = chartHeroKey,
                     )
                 }
             }
