@@ -996,8 +996,10 @@ private fun QuickFactsSection(
             ),
             Triple(
                 stringResource(Res.string.analytics_avg_per_day),
-                "${stats.playsPerActiveDay} $plays",
-                percentDelta(stats.playsPerActiveDay.toLong(), prev?.playsPerActiveDay?.toLong()),
+                "${com.streamify.analytics.StreamifyAnalyticsEngine.formatOneDecimal(uiState.avgPerDay)} $plays (${stats.activeDays}/${uiState.totalCalendarDays}d)",
+                uiState.previousAvgPerDay?.takeIf { it > 0.0 }?.let { prevAvg ->
+                    (((uiState.avgPerDay - prevAvg) * 100.0) / prevAvg).toInt()
+                },
             ),
             Triple(
                 stringResource(Res.string.analytics_busiest_day),
@@ -1343,6 +1345,7 @@ private fun DateRangeSection(
                         modifier = Modifier.width(108.dp),
                     )
                     Spacer(Modifier.width(12.dp))
+                    val barFraction = (playCount.toFloat() / maxPlays).coerceIn(0f, 1f)
                     Box(
                         Modifier
                             .weight(1f)
@@ -1350,21 +1353,28 @@ private fun DateRangeSection(
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)),
                     ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth((playCount.toFloat() / maxPlays).coerceIn(0.001f, 1f))
-                                .height(24.dp)
-                                .clip(CircleShape)
-                                .background(seed),
-                        )
+                        if (barFraction > 0f) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(barFraction.coerceAtLeast(0.015f))
+                                    .height(24.dp)
+                                    .clip(CircleShape)
+                                    .background(seed),
+                            )
+                        }
+                        val insideBar = barFraction >= 0.30f
                         Text(
                             text = "$playCount ${stringResource(Res.string.lower_plays)}",
                             style = typo().bodySmall,
-                            color = MaterialTheme.colorScheme.surface,
+                            color = if (insideBar) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                             modifier =
                                 Modifier
-                                    .align(Alignment.CenterStart)
+                                    .align(if (insideBar) Alignment.CenterStart else Alignment.CenterEnd)
                                     .padding(horizontal = 10.dp),
                         )
                     }
