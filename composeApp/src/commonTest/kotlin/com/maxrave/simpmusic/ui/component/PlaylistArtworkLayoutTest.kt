@@ -1,0 +1,41 @@
+package com.maxrave.simpmusic.ui.component
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+
+class PlaylistArtworkLayoutTest {
+    @Test
+    fun fallbackTrackIdsUseMqDefaultInsteadOfLetterboxedHqDefault() {
+        val layout = resolvePlaylistArtLayout(
+            customThumbnail = null,
+            trackIds = listOf("CKamNm4y3OU"),
+            resolvedThumbnails = emptyList(),
+        )
+        val single = assertIs<PlaylistArtLayout.Single>(layout)
+        assertEquals("https://i.ytimg.com/vi/CKamNm4y3OU/mqdefault.jpg", single.url)
+    }
+
+    @Test
+    fun customAndResolvedThumbnailsNormalizeHqDefaultAndPreserveSquareArt() {
+        val custom = resolvePlaylistArtLayout(
+            customThumbnail = "http://i.ytimg.com/vi/abc12345678/hqdefault.jpg?sqp=-oaymw",
+            trackIds = null,
+        )
+        val single = assertIs<PlaylistArtLayout.Single>(custom)
+        assertEquals("https://i.ytimg.com/vi/abc12345678/mqdefault.jpg", single.url)
+
+        val quad = resolvePlaylistArtLayout(
+            customThumbnail = null,
+            trackIds = null,
+            resolvedThumbnails = listOf(
+                "https://yt3.googleusercontent.com/a=w544-h544-l90-rj",
+                "http://i.ytimg.com/vi/id2/hqdefault.jpg",
+                "https://yt3.googleusercontent.com/c=w544-h544-l90-rj",
+                "https://yt3.googleusercontent.com/d=w544-h544-l90-rj",
+            ),
+        )
+        val quadLayout = assertIs<PlaylistArtLayout.Quad>(quad)
+        assertEquals("https://i.ytimg.com/vi/id2/mqdefault.jpg", quadLayout.urls[1])
+    }
+}

@@ -41,6 +41,7 @@ import com.streamify.sync.v5.planec.DeviceSessionRegistrar
 import com.streamify.sync.v5.planec.PresenceLeaseClient
 import com.streamify.sync.v5.planed.CatalogHydrationCoordinator
 import com.streamify.sync.v5.planed.InMemorySongCatalogStore
+import com.streamify.sync.v5.planed.RoomBackedSongCatalogStore
 import com.streamify.sync.v5.planed.SongCatalogStore
 import kotlinx.coroutines.flow.firstOrNull
 import org.koin.dsl.module
@@ -73,7 +74,7 @@ val syncV5Module = module {
 
     single<PlaybackEventStorage> { InMemoryPlaybackEventStorage() }
     single<SearchHistoryStorage> { InMemorySearchHistoryStorage() }
-    single<SongCatalogStore> { InMemorySongCatalogStore() }
+    single<SongCatalogStore> { RoomBackedSongCatalogStore(songRepository = getOrNull(), l1Cache = InMemorySongCatalogStore()) }
 
     single { PlaybackEventPipeline(get(), get()) { Clock.System.now().toEpochMilliseconds() } }
     single { SearchHistoryCoordinator(get(), get()) }
@@ -85,7 +86,7 @@ val syncV5Module = module {
     single { SettingsSyncObserver(get()) { getOrNull<StreamifySyncEngine>()?.getOrCreateDeviceId() ?: "kmp_device" } }
 
     single<CoreSyncSource?> {
-        getOrNull<SyncOutboxRepository>()?.let { SyncOutboxCoreSource(it) }
+        getOrNull<SyncOutboxRepository>()?.let { SyncOutboxCoreSource(it, songRepository = getOrNull()) }
     }
     single<CoreSyncBridge?> {
         val src = getOrNull<CoreSyncSource>() ?: return@single null
@@ -107,6 +108,8 @@ val syncV5Module = module {
                 localPlaylistRepository = getOrNull(),
                 dataStoreManager = getOrNull(),
                 settingsObserver = getOrNull(),
+                songCatalogStore = getOrNull(),
+                onTrackNeedsHydration = { id -> get<CatalogHydrationCoordinator>().enqueueMissingId(id) },
             )
         )
     }
@@ -119,8 +122,24 @@ val syncV5Module = module {
             onMutationsAcked = { ids -> bridge?.onMutationsAcked(ids) },
         )
     }
-    single { DeltaReplicator(store = get(), client = get(), appliers = get(), writeGuard = get()) }
-    single { BootstrapCoordinator(store = get(), client = get(), appliers = get(), writeGuard = get()) }
+    single {
+        DeltaReplicator(
+            store = get(),
+            client = get(),
+            appliers = get(),
+            writeGuard = get(),
+            onSidecarCatalog = { catalog -> get<CatalogHydrationCoordinator>().applySidecarCatalogJson(catalog) },
+        )
+    }
+    single {
+        BootstrapCoordinator(
+            store = get(),
+            client = get(),
+            appliers = get(),
+            writeGuard = get(),
+            onSidecarCatalog = { catalog -> get<CatalogHydrationCoordinator>().applySidecarCatalogJson(catalog) },
+        )
+    }
     single {
         PlaneAStateSyncCoordinator(
             store = get(),
@@ -150,6 +169,7 @@ val syncV5Module = module {
             catalogHydrator = get(),
             coreBridge = getOrNull(),
             rpcExecutor = get(),
+            songRepository = getOrNull(),
             onRevokedTeardown = { SupabaseClient.clearSession() },
         )
     }

@@ -1,9 +1,13 @@
 package com.streamify.sync.v5.planed
 
+import com.maxrave.domain.repository.SongRepository
+import com.streamify.supabase.v5.CatalogContributeTrackDto
 import com.streamify.supabase.v5.CatalogTrackDto
 import com.streamify.supabase.v5.PlaneDCatalogClient
 import com.streamify.supabase.v5.RpcResult
 import com.streamify.supabase.v5.TrackHintInputDto
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.serialization.json.JsonObject
 import kotlin.math.max
 
 data class LocalSongCatalogRecord(
@@ -53,7 +57,71 @@ class CatalogHydrationCoordinator(
     private val nowMs: () -> Long,
 ) {
     private val hintBuffer = linkedMapOf<String, TrackHintInputDto>()
+    private val missingTrackIds = linkedSetOf<String>()
     private var lastRepairAtMs: Long = Long.MIN_VALUE
+
+    suspend fun applySidecarCatalogJson(catalogJson: JsonObject): Int {
+        val parsed = RoomBackedSongCatalogStore.parseCatalogSidecar(catalogJson)
+        if (parsed.isEmpty()) return 0
+        return applyServerCatalog(parsed)
+    }
+
+    fun enqueueMissingId(trackId: String) {
+        val clean = trackId.trim()
+        if (clean.isNotEmpty() && !clean.startsWith("trk_")) {
+            missingTrackIds.add(clean)
+        }
+    }
+
+    suspend fun repairPendingAndSweep(
+        songRepository: SongRepository? = null,
+        force: Boolean = false,
+    ): Int {
+        val now = nowMs()
+        if (!force && lastRepairAtMs != Long.MIN_VALUE && (now - lastRepairAtMs) < REPAIR_THROTTLE_MS && missingTrackIds.isEmpty()) {
+            return 0
+        }
+        val targetIds = linkedSetOf<String>()
+        targetIds.addAll(missingTrackIds)
+        if (songRepository != null) {
+            val localSongs = songRepository.getAllSongs(MAX_SWEEP_SONGS).firstOrNull().orEmpty()
+            for (song in localSongs) {
+                if (song.videoId.isNotBlank() && !song.videoId.startsWith("trk_") &&
+                    (isPlaceholder(song.title) || song.thumbnails.isNullOrBlank() || song.durationSeconds <= 0)
+                ) {
+                    targetIds.add(song.videoId)
+                }
+            }
+        }
+        if (targetIds.isEmpty()) {
+            return repairMissingTracks(force = force)
+        }
+
+        var totalApplied = 0
+        for (chunk in targetIds.chunked(MAX_BATCH_IDS)) {
+            when (val res = client.getTracksBatch(chunk, enqueueMissing = true)) {
+                is RpcResult.Ok -> {
+                    totalApplied += applyServerCatalog(res.data.tracks)
+                    missingTrackIds.removeAll(chunk.toSet())
+                }
+                else -> break
+            }
+        }
+        lastRepairAtMs = now
+        return totalApplied
+    }
+
+    suspend fun contributeResolvedTracks(tracks: List<CatalogContributeTrackDto>): Int {
+        if (tracks.isEmpty()) return 0
+        var accepted = 0
+        for (chunk in tracks.chunked(50)) {
+            when (val res = client.contributeCatalog(chunk)) {
+                is RpcResult.Ok -> accepted += res.data.accepted
+                else -> break
+            }
+        }
+        return accepted
+    }
 
     suspend fun applyServerCatalog(tracks: Map<String, CatalogTrackDto>): Int {
         var applied = 0
@@ -174,6 +242,7 @@ class CatalogHydrationCoordinator(
         const val REPAIR_THROTTLE_MS: Long = 30L * 60L * 1000L
         const val MAX_BATCH_IDS: Int = 200
         const val MAX_HINT_BATCH: Int = 100
+        const val MAX_SWEEP_SONGS: Int = 500
 
         private val PLACEHOLDERS = setOf(
             "", "synced track", "unknown track", "untitled", "unknown",

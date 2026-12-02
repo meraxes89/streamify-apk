@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.component
 
+import com.maxrave.simpmusic.utils.normalizeArtworkUrl
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -77,12 +78,12 @@ fun resolvePlaylistArtLayout(
     trackIds: List<String>?,
     resolvedThumbnails: List<String>? = null,
 ): PlaylistArtLayout {
-    if (!customThumbnail.isNullOrBlank()) {
-        return PlaylistArtLayout.Single(customThumbnail)
+    normalizeArtworkUrl(customThumbnail)?.let {
+        return PlaylistArtLayout.Single(it)
     }
-    val candidateUrls = resolvedThumbnails?.filter { it.isNotBlank() }
+    val candidateUrls = resolvedThumbnails?.mapNotNull(::normalizeArtworkUrl)
         ?.ifEmpty { null }
-        ?: trackIds.orEmpty().filter { it.isNotBlank() }.map { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+        ?: trackIds.orEmpty().filter { it.isNotBlank() }.map { "https://i.ytimg.com/vi/$it/mqdefault.jpg" }
 
     val distinctUrls = candidateUrls.distinct()
     return when {

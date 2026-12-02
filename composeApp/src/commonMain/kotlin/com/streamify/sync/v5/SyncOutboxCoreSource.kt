@@ -1,11 +1,16 @@
 package com.streamify.sync.v5
 
+import com.maxrave.domain.repository.SongRepository
+import com.maxrave.simpmusic.utils.normalizeArtworkUrl
 import com.streamify.sync.HybridLogicalClock
 import com.streamify.sync.SyncKind
 import com.streamify.sync.SyncOp
 import com.streamify.sync.SyncOutboxRepository
+import com.streamify.sync.v5.planed.CatalogHydrationCoordinator
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -15,6 +20,7 @@ import kotlinx.serialization.json.put
  */
 class SyncOutboxCoreSource(
     private val outboxRepository: SyncOutboxRepository,
+    private val songRepository: SongRepository? = null,
 ) : CoreSyncSource {
     private val mutex = Mutex()
     private val changeIdByRowId = mutableMapOf<Long, String>()
@@ -29,9 +35,22 @@ class SyncOutboxCoreSource(
                 val rowId = change.changeId.hashCode().toLong() * 31L + idx
                 changeIdByRowId[rowId] = change.changeId
                 val op = if (change.op == SyncOp.DELETE || change.value == "0") "delete" else "upsert"
+                val trackIdForMeta = when (v5Type) {
+                    "user_like", "user_library_track" -> change.entityKey
+                    "playlist_track" -> change.entityKey.substringAfter("|")
+                    else -> null
+                }
+                val trackMetaSong = if (op == "upsert" && trackIdForMeta != null && trackIdForMeta.isNotBlank()) {
+                    songRepository?.getSongById(trackIdForMeta)?.firstOrNull()
+                } else {
+                    null
+                }
                 val payload = buildJsonObject {
                     when (v5Type) {
-                        "user_like", "user_library_track" -> put("track_id", change.entityKey)
+                        "user_like", "user_library_track" -> {
+                            put("track_id", change.entityKey)
+                            putTrackMetaIfValid(trackMetaSong)
+                        }
                         "user_item_favorite" -> {
                             val type = when (change.entity) {
                                 SyncKind.ARTIST_FOLLOW -> "artist"
@@ -47,6 +66,7 @@ class SyncOutboxCoreSource(
                         "playlist_track" -> {
                             put("playlist_id", change.entityKey.substringBefore("|"))
                             put("track_id", change.entityKey.substringAfter("|"))
+                            putTrackMetaIfValid(trackMetaSong)
                         }
                         "user_setting" -> {
                             put("key", change.entityKey)
@@ -91,5 +111,21 @@ class SyncOutboxCoreSource(
         SyncKind.SETTINGS -> "user_setting"
         SyncKind.EPISODE_STATE -> "user_podcast_episode_state"
         else -> null
+    }
+
+    private fun JsonObjectBuilder.putTrackMetaIfValid(song: com.maxrave.domain.data.entities.SongEntity?) {
+        if (song == null || CatalogHydrationCoordinator.isPlaceholder(song.title)) return
+        put(
+            "track_meta",
+            buildJsonObject {
+                put("title", song.title)
+                val artist = song.artistName?.joinToString(", ")
+                    ?.takeUnless { CatalogHydrationCoordinator.isPlaceholder(it) }
+                if (artist != null) put("artist_name", artist)
+                song.albumName?.takeIf { it.isNotBlank() }?.let { put("album_name", it) }
+                normalizeArtworkUrl(song.thumbnails)?.let { put("thumb_url", it) }
+                if (song.durationSeconds > 0) put("duration_sec", song.durationSeconds)
+            },
+        )
     }
 }

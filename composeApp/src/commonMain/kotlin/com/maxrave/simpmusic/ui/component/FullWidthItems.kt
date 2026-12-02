@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.component
 
+import com.maxrave.simpmusic.utils.normalizeArtworkUrl
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -309,7 +310,7 @@ fun SongFullWidthItems(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (index == null) {
-                        val thumb = track?.thumbnails?.lastOrNull()?.url ?: songEntity?.thumbnails
+                        val thumb = normalizeArtworkUrl(track?.thumbnails?.lastOrNull()?.url ?: songEntity?.thumbnails)
                         AsyncImage(
                             model =
                                 ImageRequest
@@ -322,7 +323,7 @@ fun SongFullWidthItems(
                             placeholder = rememberHolderPainter(),
                             error = rememberHolderPainter(),
                             contentDescription = null,
-                            contentScale = ContentScale.FillWidth,
+                            contentScale = ContentScale.Crop,
                             modifier =
                                 Modifier
                                     .fillMaxSize()
@@ -505,7 +506,7 @@ fun SuggestItems(
                 modifier = Modifier.size(40.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val thumb = track.thumbnails?.lastOrNull()?.url
+                val thumb = normalizeArtworkUrl(track.thumbnails?.lastOrNull()?.url)
                 AsyncImage(
                     model =
                         ImageRequest
@@ -518,7 +519,7 @@ fun SuggestItems(
                     placeholder = rememberHolderPainter(),
                     error = rememberHolderPainter(),
                     contentDescription = null,
-                    contentScale = ContentScale.FillWidth,
+                    contentScale = ContentScale.Crop,
                     modifier =
                         Modifier
                             .fillMaxSize()
@@ -698,7 +699,7 @@ fun PlaylistFullWidthItems(
                         placeholder = rememberHolderPainter(),
                         error = rememberHolderPainter(),
                         contentDescription = null,
-                        contentScale = ContentScale.FillWidth,
+                        contentScale = ContentScale.Crop,
                         modifier =
                             Modifier
                                 .fillMaxSize()

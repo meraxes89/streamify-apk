@@ -11,8 +11,11 @@ import com.maxrave.domain.repository.LocalPlaylistRepository
 import com.maxrave.domain.repository.PlaylistRepository
 import com.maxrave.domain.repository.PodcastRepository
 import com.maxrave.domain.repository.SongRepository
+import com.maxrave.simpmusic.utils.normalizeArtworkUrl
 import com.streamify.sync.SettingsSyncRegistry
 import com.streamify.sync.v5.SettingsSyncObserver
+import com.streamify.sync.v5.planed.CatalogHydrationCoordinator
+import com.streamify.sync.v5.planed.SongCatalogStore
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.serialization.json.JsonObject
@@ -34,12 +37,14 @@ fun buildDefaultPlaneAAppliers(
     localPlaylistRepository: LocalPlaylistRepository?,
     dataStoreManager: DataStoreManager?,
     settingsObserver: SettingsSyncObserver?,
+    songCatalogStore: SongCatalogStore? = null,
+    onTrackNeedsHydration: (String) -> Unit = {},
 ): List<PlaneAEntityApplier> = listOf(
-    UserLikeApplier(songRepository),
-    UserLibraryTrackApplier(songRepository),
+    UserLikeApplier(songRepository, songCatalogStore, onTrackNeedsHydration),
+    UserLibraryTrackApplier(songRepository, songCatalogStore, onTrackNeedsHydration),
     UserItemFavoriteApplier(artistRepository, albumRepository, playlistRepository, podcastRepository),
     PlaylistApplier(localPlaylistRepository),
-    PlaylistTrackApplier(songRepository, localPlaylistRepository),
+    PlaylistTrackApplier(songRepository, localPlaylistRepository, songCatalogStore, onTrackNeedsHydration),
     UserSettingApplier(dataStoreManager, settingsObserver),
     PodcastEpisodeStateApplier(podcastRepository),
 )
@@ -72,8 +77,63 @@ private fun buildSyncedSongEntity(
     resultType = null,
 )
 
+private suspend fun resolveHydratedSongEntity(
+    trackId: String,
+    payload: JsonObject,
+    songCatalogStore: SongCatalogStore?,
+    likeStatus: String = "INDIFFERENT",
+    liked: Boolean = false,
+    inLibrary: kotlinx.datetime.LocalDateTime = Config.REMOVED_SONG_DATE_TIME,
+): SongEntity {
+    val meta = (payload["track_meta"] as? JsonObject)
+        ?: (payload["meta"] as? JsonObject)
+        ?: (payload["metadata"] as? JsonObject)
+        ?: (payload["snapshot"] as? JsonObject)
+        ?: payload
+    val catalog = songCatalogStore?.getById(trackId)
+
+    val inlineTitle = meta["title"]?.jsonPrimitive?.contentOrNull
+        ?.takeUnless { CatalogHydrationCoordinator.isPlaceholder(it) }
+    val catalogTitle = catalog?.title
+        ?.takeUnless { CatalogHydrationCoordinator.isPlaceholder(it) }
+    val title = catalogTitle ?: inlineTitle ?: "Synced Track"
+
+    val inlineArtist = (meta["artist"] ?: meta["artist_name"])?.jsonPrimitive?.contentOrNull
+        ?.takeUnless { CatalogHydrationCoordinator.isPlaceholder(it) }
+    val catalogArtist = catalog?.artistName
+        ?.takeUnless { CatalogHydrationCoordinator.isPlaceholder(it) }
+    val artistName = listOfNotNull(catalogArtist ?: inlineArtist).ifEmpty { listOf("Unknown Artist") }
+
+    val inlineThumb = normalizeArtworkUrl(
+        (meta["cover_url"] ?: meta["thumb_url"] ?: meta["thumbnail"])?.jsonPrimitive?.contentOrNull,
+    )
+    val catalogThumb = normalizeArtworkUrl(catalog?.thumbUrl)
+    val thumb = catalogThumb ?: inlineThumb
+
+    val inlineAlbum = (meta["album"] ?: meta["album_name"])?.jsonPrimitive?.contentOrNull
+        ?.takeUnless { it.isBlank() }
+    val album = catalog?.albumName?.takeUnless { it.isBlank() } ?: inlineAlbum ?: "Streamify"
+
+    val inlineDur = (meta["duration_sec"] ?: meta["duration_seconds"])?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+    val durationSec = if ((catalog?.durationSec ?: 0) > 0) catalog!!.durationSec else inlineDur
+
+    return buildSyncedSongEntity(
+        videoId = trackId,
+        title = title,
+        artistName = artistName,
+        thumbnails = thumb,
+        albumName = album,
+        durationSeconds = durationSec,
+        likeStatus = likeStatus,
+        liked = liked,
+        inLibrary = inLibrary,
+    )
+}
+
 private class UserLikeApplier(
     private val songRepository: SongRepository?,
+    private val songCatalogStore: SongCatalogStore?,
+    private val onTrackNeedsHydration: (String) -> Unit,
 ) : PlaneAEntityApplier {
     override val entityType: String = "user_like"
 
@@ -91,21 +151,22 @@ private class UserLikeApplier(
             repo.updateLikeStatus(trackId, 0)
             return
         }
-        if (repo.getSongById(trackId).firstOrNull() == null) {
-            val meta = payload["meta"] as? JsonObject ?: payload
-            repo.insertSong(
-                buildSyncedSongEntity(
-                    videoId = trackId,
-                    title = meta["title"]?.jsonPrimitive?.contentOrNull ?: "Synced Track",
-                    artistName = listOfNotNull(meta["artist"]?.jsonPrimitive?.contentOrNull).ifEmpty { listOf("Unknown Artist") },
-                    thumbnails = meta["cover_url"]?.jsonPrimitive?.contentOrNull?.ifBlank { null },
-                    albumName = meta["album"]?.jsonPrimitive?.contentOrNull ?: "Streamify",
-                    durationSeconds = meta["duration_sec"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
-                    likeStatus = "LIKE",
-                    liked = true,
-                    inLibrary = Config.REMOVED_SONG_DATE_TIME,
-                )
-            ).lastOrNull()
+        val existing = repo.getSongById(trackId).firstOrNull()
+        if (existing == null) {
+            val entity = resolveHydratedSongEntity(
+                trackId = trackId,
+                payload = payload,
+                songCatalogStore = songCatalogStore,
+                likeStatus = "LIKE",
+                liked = true,
+                inLibrary = Config.REMOVED_SONG_DATE_TIME,
+            )
+            repo.insertSong(entity).lastOrNull()
+            if (CatalogHydrationCoordinator.isPlaceholder(entity.title) || entity.thumbnails.isNullOrBlank()) {
+                onTrackNeedsHydration(trackId)
+            }
+        } else if (CatalogHydrationCoordinator.isPlaceholder(existing.title) || existing.thumbnails.isNullOrBlank()) {
+            onTrackNeedsHydration(trackId)
         }
         repo.updateLikeStatus(trackId, 1)
     }
@@ -113,6 +174,8 @@ private class UserLikeApplier(
 
 private class UserLibraryTrackApplier(
     private val songRepository: SongRepository?,
+    private val songCatalogStore: SongCatalogStore?,
+    private val onTrackNeedsHydration: (String) -> Unit,
 ) : PlaneAEntityApplier {
     override val entityType: String = "user_library_track"
 
@@ -130,18 +193,25 @@ private class UserLibraryTrackApplier(
             repo.updateSongInLibrary(Config.REMOVED_SONG_DATE_TIME, trackId).firstOrNull()
             return
         }
-        if (repo.getSongById(trackId).firstOrNull() == null) {
-            repo.insertSong(
-                buildSyncedSongEntity(
-                    videoId = trackId,
-                    title = payload["title"]?.jsonPrimitive?.contentOrNull ?: "Synced Track",
-                    likeStatus = "INDIFFERENT",
-                    liked = false,
-                    inLibrary = now(),
-                )
-            ).lastOrNull()
+        val existing = repo.getSongById(trackId).firstOrNull()
+        if (existing == null) {
+            val entity = resolveHydratedSongEntity(
+                trackId = trackId,
+                payload = payload,
+                songCatalogStore = songCatalogStore,
+                likeStatus = "INDIFFERENT",
+                liked = false,
+                inLibrary = now(),
+            )
+            repo.insertSong(entity).lastOrNull()
+            if (CatalogHydrationCoordinator.isPlaceholder(entity.title) || entity.thumbnails.isNullOrBlank()) {
+                onTrackNeedsHydration(trackId)
+            }
         } else {
             repo.updateSongInLibrary(now(), trackId).firstOrNull()
+            if (CatalogHydrationCoordinator.isPlaceholder(existing.title) || existing.thumbnails.isNullOrBlank()) {
+                onTrackNeedsHydration(trackId)
+            }
         }
     }
 }
@@ -216,6 +286,8 @@ private class PlaylistApplier(
 private class PlaylistTrackApplier(
     private val songRepository: SongRepository?,
     private val localPlaylistRepository: LocalPlaylistRepository?,
+    private val songCatalogStore: SongCatalogStore?,
+    private val onTrackNeedsHydration: (String) -> Unit,
 ) : PlaneAEntityApplier {
     override val entityType: String = "playlist_track"
 
@@ -235,8 +307,15 @@ private class PlaylistTrackApplier(
         if (playlistSyncId.isBlank() || trackId.isBlank()) return
 
         val matched = playlistRepo.getAllLocalPlaylists().firstOrNull()?.find { it.syncId == playlistSyncId } ?: return
-        val song = songRepository?.getSongById(trackId)?.firstOrNull()
-            ?: buildSyncedSongEntity(videoId = trackId)
+        val existingSong = songRepository?.getSongById(trackId)?.firstOrNull()
+        val song = existingSong ?: resolveHydratedSongEntity(
+            trackId = trackId,
+            payload = payload,
+            songCatalogStore = songCatalogStore,
+        )
+        if (op != "delete" && (CatalogHydrationCoordinator.isPlaceholder(song.title) || song.thumbnails.isNullOrBlank())) {
+            onTrackNeedsHydration(trackId)
+        }
         if (op == "delete") {
             playlistRepo.removeTrackFromLocalPlaylist(
                 id = matched.id,
