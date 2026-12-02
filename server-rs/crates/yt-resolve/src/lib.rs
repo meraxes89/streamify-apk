@@ -54,12 +54,19 @@ pub struct AttemptTrace {
 pub struct ResolveTrace {
     pub video_id: String,
     pub cache_hit: bool,
+    pub warmth: String,
+    pub network_calls: u32,
     pub transport_profile: String,
     pub final_outcome: String,
     pub selected_persona: Option<String>,
     pub selected_itag: Option<u64>,
     pub total_ms: u64,
     pub attempts: Vec<AttemptTrace>,
+}
+
+fn push_attempt(trace: &mut ResolveTrace, attempt: AttemptTrace) {
+    trace.network_calls += 1 + u32::from(attempt.probe_status.is_some());
+    trace.attempts.push(attempt);
 }
 
 #[derive(Debug, Clone)]
@@ -201,9 +208,16 @@ impl FastLaneResolver {
         let budget = Duration::from_millis(self.policy.budget_ms);
         let hedge_delay = Duration::from_millis(self.policy.hedge_delay_ms);
 
+        let warmth = if visitor_data.as_deref().is_some_and(|v| !v.is_empty()) {
+            "provisioned"
+        } else {
+            "cold"
+        };
         let mut trace = ResolveTrace {
             video_id: video_id.to_string(),
             cache_hit: false,
+            warmth: warmth.to_string(),
+            network_calls: 0,
             transport_profile: self.player_transport.profile().name.to_string(),
             ..Default::default()
         };
@@ -292,7 +306,7 @@ impl FastLaneResolver {
                     trace.selected_itag = Some(data.selected.itag);
                     trace.final_outcome = "direct".to_string();
                     trace.total_ms = timing_ms;
-                    trace.attempts.push(attempt);
+                    push_attempt(&mut trace, attempt);
                     return Ok(ResolvedLaneOutput::Direct {
                         data,
                         probe,
@@ -309,7 +323,7 @@ impl FastLaneResolver {
                     let timing_ms = start.elapsed().as_millis() as u64;
                     trace.final_outcome = format!("terminal:{}", reason.as_str());
                     trace.total_ms = timing_ms;
-                    trace.attempts.push(attempt);
+                    push_attempt(&mut trace, attempt);
                     return Err(TypedResolveError::Terminal {
                         reason,
                         message,
@@ -325,7 +339,7 @@ impl FastLaneResolver {
                         on_visitor(&vd);
                     }
                     let t = attempt.elapsed_ms;
-                    trace.attempts.push(attempt);
+                    push_attempt(&mut trace, attempt);
                     if sabr_candidate.is_none() {
                         sabr_candidate = Some((data, t));
                     }
@@ -339,7 +353,7 @@ impl FastLaneResolver {
                         on_visitor(&vd);
                     }
                     let t = attempt.elapsed_ms;
-                    trace.attempts.push(attempt);
+                    push_attempt(&mut trace, attempt);
                     if cipher_candidate.is_none() {
                         cipher_candidate = Some((data, t));
                     }
@@ -352,13 +366,13 @@ impl FastLaneResolver {
                         on_visitor(&vd);
                     }
                     last_bot_msg = attempt.detail.clone();
-                    trace.attempts.push(attempt);
+                    push_attempt(&mut trace, attempt);
                 }
                 SingleAttemptResult::HttpError {
                     message, attempt, ..
                 } => {
                     last_bot_msg = Some(message);
-                    trace.attempts.push(attempt);
+                    push_attempt(&mut trace, attempt);
                 }
             }
         }

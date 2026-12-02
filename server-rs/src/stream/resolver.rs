@@ -402,6 +402,18 @@ impl StreamResolver {
         }
 
         if let Some(cached) = self.cached_descriptor(video_id) {
+            self.record_trace(yt_resolve::ResolveTrace {
+                video_id: video_id.to_string(),
+                cache_hit: true,
+                warmth: "cached".to_string(),
+                network_calls: 0,
+                transport_profile: "cache".to_string(),
+                final_outcome: "cache_hit".to_string(),
+                selected_persona: Some(cached.client.clone()),
+                selected_itag: Some(cached.itag),
+                total_ms: 0,
+                attempts: Vec::new(),
+            });
             return Ok(cached);
         }
 
