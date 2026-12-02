@@ -61,4 +61,4 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Evaluate Felicity-style item-level spring overscroll (`I-003`) as a separate follow-up.
 
-<!-- doc-verified-against: a4a2841b089ad6cfc707cd002d3e920899c1c6da -->
+<!-- doc-verified-against: eb305569a7a8e4924a632b37529942584d517c2a -->
