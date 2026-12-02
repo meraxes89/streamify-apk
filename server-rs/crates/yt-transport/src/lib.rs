@@ -4,8 +4,10 @@
 //! avoid HTTP/2 ALPN + lowercase header fingerprinting) from high-throughput
 //! googlevideo media streaming (`media_fast`).
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+pub use bytes::Bytes;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Client;
 
@@ -82,6 +84,59 @@ pub struct ProbeOutcome {
 /// persona `User-Agent`, and the `TransportClient` pool that resolved it.
 /// Intentionally exposes NO `.url()` accessor so media requests cannot escape
 /// their transport/identity binding.
+/// An offset-tagged byte segment from an upstream media stream.
+/// Every chunk carries its absolute byte offset so custody is unambiguous.
+#[derive(Debug, Clone)]
+pub struct Segment {
+    pub offset: u64,
+    pub bytes: Bytes,
+}
+
+/// Live, validated upstream media response opened with a single `GET`.
+/// Validation (status, content-type, non-HTML first chunk) and streaming
+/// share this single HTTP response so probe and serve never diverge.
+pub struct OpenedMediaStream {
+    pub status: u16,
+    pub content_type: String,
+    pub content_length: Option<u64>,
+    pub first_segment: Option<Segment>,
+    res: reqwest::Response,
+    cursor: u64,
+}
+
+impl OpenedMediaStream {
+    pub fn first_bytes(&self) -> Option<&[u8]> {
+        self.first_segment.as_ref().map(|s| s.bytes.as_ref())
+    }
+
+    pub async fn next_segment(&mut self) -> Option<Result<Segment, String>> {
+        if let Some(seg) = self.first_segment.take() {
+            return Some(Ok(seg));
+        }
+        loop {
+            match self.res.chunk().await {
+                Ok(Some(chunk)) => {
+                    if chunk.is_empty() {
+                        continue;
+                    }
+                    let offset = self.cursor;
+                    self.cursor += chunk.len() as u64;
+                    return Some(Ok(Segment {
+                        offset,
+                        bytes: chunk,
+                    }));
+                }
+                Ok(None) => return None,
+                Err(err) => return Some(Err(format!("upstream read failed: {err}"))),
+            }
+        }
+    }
+}
+
+/// Opaque, non-forgeable handle to a validated googlevideo media URL bound
+/// to its `User-Agent` and `TransportClient` (`media_fast` pool).
+/// Exposes no raw `.url()` accessor so callers cannot accidentally split pools
+/// or issue unvalidated `HEAD` requests.
 #[derive(Clone)]
 pub struct MediaHandle {
     url: String,
@@ -89,6 +144,7 @@ pub struct MediaHandle {
     transport: TransportClient,
     content_length: Option<u64>,
     initial_chunk: Option<Vec<u8>>,
+    opened_stream: Arc<Mutex<Option<OpenedMediaStream>>>,
 }
 
 impl MediaHandle {
@@ -112,7 +168,22 @@ impl MediaHandle {
             transport,
             content_length: content_length.filter(|&n| n > 0),
             initial_chunk,
+            opened_stream: Arc::new(Mutex::new(None)),
         })
+    }
+
+    pub fn with_opened_stream(self, stream: Option<OpenedMediaStream>) -> Self {
+        if let Some(s) = stream {
+            *self.opened_stream.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
+        }
+        self
+    }
+
+    pub fn take_opened_stream(&self) -> Option<OpenedMediaStream> {
+        self.opened_stream
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
     }
 
     pub fn content_length(&self) -> Option<u64> {
@@ -121,6 +192,24 @@ impl MediaHandle {
 
     pub fn initial_chunk(&self) -> Option<&[u8]> {
         self.initial_chunk.as_deref()
+    }
+
+    /// Open ONE open-ended upstream stream from `offset` (`Range: bytes={offset}-`,
+    /// falling back to `&range={offset}-` query param if rejected).
+    /// Reuses the already-opened probe stream when `offset == 0` if available.
+    pub async fn open_stream_from(&self, offset: u64) -> Result<OpenedMediaStream, String> {
+        if offset == 0 {
+            if let Some(opened) = self.take_opened_stream() {
+                return Ok(opened);
+            }
+        }
+        self.transport
+            .open_stream(&self.url, Some(&self.ua), offset)
+            .await
+            .map_err(|p| {
+                p.reason
+                    .unwrap_or_else(|| format!("upstream returned {}", p.status))
+            })
     }
 
     pub async fn fetch_range(
@@ -297,6 +386,182 @@ impl TransportClient {
             .await
             .map_err(|e| format!("transport body read failed: {e}"))?;
         Ok((status, text))
+    }
+
+    /// Open ONE open-ended upstream stream (`Range: bytes={offset}-`),
+    /// validating status (`200`/`206`), `Content-Type`, and the first non-HTML
+    /// chunk before returning the live `OpenedMediaStream`.
+    /// If `Range` header is rejected with `400`/`403`, falls back once to
+    /// `&range={offset}-` query parameter (mobile-client googlevideo URLs).
+    pub async fn open_stream(
+        &self,
+        url: &str,
+        ua: Option<&str>,
+        offset: u64,
+    ) -> Result<OpenedMediaStream, ProbeOutcome> {
+        let mut req = self
+            .client
+            .get(url)
+            .header("Range", format!("bytes={offset}-"));
+        if let Some(agent) = ua {
+            req = req.header("User-Agent", agent);
+        }
+        let mut res = match req.timeout(Duration::from_secs(60)).send().await {
+            Ok(r) => r,
+            Err(e) => {
+                return Err(ProbeOutcome {
+                    status: 0,
+                    content_type: String::new(),
+                    content_length: None,
+                    bytes_read: 0,
+                    initial_bytes: None,
+                    ok: false,
+                    reason: Some(format!("stream request error: {e}")),
+                });
+            }
+        };
+
+        let mut status = res.status().as_u16();
+        if status == 400 || status == 403 {
+            if let Some(sep) = if url.contains('?') { Some('&') } else { Some('?') } {
+                let mut parsed = reqwest::Url::parse(url).ok();
+                let alt_url = if let Some(ref mut u) = parsed {
+                    let existing: Vec<(String, String)> = u
+                        .query_pairs()
+                        .filter(|(k, _)| k != "range")
+                        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                        .collect();
+                    {
+                        let mut qp = u.query_pairs_mut();
+                        qp.clear();
+                        for (k, v) in existing {
+                            qp.append_pair(&k, &v);
+                        }
+                        qp.append_pair("range", &format!("{offset}-"));
+                    }
+                    u.to_string()
+                } else {
+                    format!("{url}{sep}range={offset}-")
+                };
+                let mut alt_req = self.client.get(&alt_url);
+                if let Some(agent) = ua {
+                    alt_req = alt_req.header("User-Agent", agent);
+                }
+                if let Ok(alt_res) = alt_req.timeout(Duration::from_secs(60)).send().await {
+                    status = alt_res.status().as_u16();
+                    res = alt_res;
+                }
+            }
+        }
+
+        let content_type = res
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+
+        let content_length = res
+            .headers()
+            .get(reqwest::header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|cr| cr.rsplit('/').next())
+            .and_then(|total| total.parse::<u64>().ok())
+            .or_else(|| {
+                res.headers()
+                    .get(reqwest::header::CONTENT_LENGTH)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|cl| cl.parse::<u64>().ok())
+                    .map(|cl| offset + cl)
+            });
+
+        if status != 200 && status != 206 {
+            return Err(ProbeOutcome {
+                status,
+                content_type,
+                content_length,
+                bytes_read: 0,
+                initial_bytes: None,
+                ok: false,
+                reason: Some(format!("unexpected upstream status {status}")),
+            });
+        }
+
+        if content_type.contains("text/html") {
+            return Err(ProbeOutcome {
+                status,
+                content_type,
+                content_length,
+                bytes_read: 0,
+                initial_bytes: None,
+                ok: false,
+                reason: Some("upstream returned text/html".to_string()),
+            });
+        }
+
+        // Read first non-empty chunk to validate it is real media (not HTML / empty)
+        // while keeping the underlying HTTP stream open.
+        let mut first_chunk: Option<Bytes> = None;
+        loop {
+            match res.chunk().await {
+                Ok(Some(c)) => {
+                    if c.is_empty() {
+                        continue;
+                    }
+                    first_chunk = Some(c);
+                    break;
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    return Err(ProbeOutcome {
+                        status,
+                        content_type,
+                        content_length,
+                        bytes_read: 0,
+                        initial_bytes: None,
+                        ok: false,
+                        reason: Some(format!("upstream first-chunk read failed: {e}")),
+                    });
+                }
+            }
+        }
+
+        let Some(chunk) = first_chunk else {
+            return Err(ProbeOutcome {
+                status,
+                content_type,
+                content_length,
+                bytes_read: 0,
+                initial_bytes: None,
+                ok: false,
+                reason: Some("upstream returned empty body".to_string()),
+            });
+        };
+
+        if chunk.starts_with(b"<!DOCTYPE") || chunk.starts_with(b"<html") {
+            return Err(ProbeOutcome {
+                status,
+                content_type,
+                content_length,
+                bytes_read: chunk.len(),
+                initial_bytes: None,
+                ok: false,
+                reason: Some("upstream body starts with HTML".to_string()),
+            });
+        }
+
+        let cursor = offset + chunk.len() as u64;
+        Ok(OpenedMediaStream {
+            status,
+            content_type,
+            content_length,
+            first_segment: Some(Segment {
+                offset,
+                bytes: chunk,
+            }),
+            res,
+            cursor,
+        })
     }
 
     /// Probe a resolved media URL with `Range: bytes=0-65535` to verify it

@@ -176,6 +176,8 @@ pub struct TrackEntry {
     file: Mutex<Option<Arc<File>>>,
     /// alignedStartBlock -> ActiveFetch
     pub active_fetches: Mutex<HashMap<u64, Arc<ActiveFetch>>>,
+    /// Single-stream open-ended upstream writers (one per sequential playback).
+    pub active_upstreams: Mutex<Vec<Arc<crate::stream::reassembly::SharedUpstreamStream>>>,
     pub active_readers: AtomicU64,
     pub last_accessed: AtomicU64,
 
@@ -196,6 +198,7 @@ impl TrackEntry {
             block_state: Mutex::new(Vec::new()),
             file: Mutex::new(None),
             active_fetches: Mutex::new(HashMap::new()),
+            active_upstreams: Mutex::new(Vec::new()),
             active_readers: AtomicU64::new(0),
             last_accessed: AtomicU64::new(now_millis()),
             index_save_due: Arc::new(AtomicBool::new(false)),
@@ -276,7 +279,7 @@ impl TrackEntry {
     }
 
     /// Debounced index persistence (100 ms, mirrors the Node debounce).
-    fn save_index_debounced(&self) {
+    pub fn save_index_debounced(&self) {
         if self
             .index_save_due
             .swap(true, Ordering::SeqCst)
@@ -377,7 +380,7 @@ impl TrackEntry {
         blocks.iter().filter(|&&b| b == BLOCK_PRESENT).count() as u64
     }
 
-    fn update_present_blocks(&self, start_offset: u64, current_cursor: u64) {
+    pub fn update_present_blocks(&self, start_offset: u64, current_cursor: u64) {
         let total = self.total_length();
         let nb = self.num_blocks();
         if total == 0 || nb == 0 {
@@ -590,6 +593,28 @@ impl TrackEntry {
         fetch
     }
 
+    /// Find an active single-stream upstream covering `start_offset`, or start one.
+    pub fn get_or_start_upstream(
+        self: &Arc<Self>,
+        start_offset: u64,
+        media: yt_transport::MediaHandle,
+    ) -> Arc<crate::stream::reassembly::SharedUpstreamStream> {
+        let mut upstreams = self
+            .active_upstreams
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = upstreams.iter().find(|u| u.covers(start_offset)) {
+            return existing.clone();
+        }
+        let created = crate::stream::reassembly::SharedUpstreamStream::start(
+            start_offset,
+            media,
+            Some(self.clone()),
+        );
+        upstreams.push(created.clone());
+        created
+    }
+
     fn finish_fetch(&self, start_block: u64) {
         {
             let mut fetches = self.active_fetches.lock().unwrap_or_else(|e| e.into_inner());
@@ -610,6 +635,16 @@ impl TrackEntry {
         };
         for f in fetches {
             f.abort();
+        }
+        let upstreams: Vec<Arc<crate::stream::reassembly::SharedUpstreamStream>> = {
+            let mut guard = self
+                .active_upstreams
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *guard)
+        };
+        for u in upstreams {
+            u.cancel.cancel();
         }
         let file = {
             let mut guard = self.file.lock().unwrap_or_else(|e| e.into_inner());

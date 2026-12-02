@@ -12,7 +12,7 @@ use yt_innertube::{
     classify_player_response, extract_expire_ms, AudioFormat, DirectPlayerData, PlayerOutcome,
     PlayerRequest, SabrPlayerData, TerminalReason,
 };
-use yt_transport::{ProbeOutcome, TransportClient, TransportProfile};
+use yt_transport::{OpenedMediaStream, ProbeOutcome, TransportClient, TransportProfile};
 
 fn now_epoch_ms() -> u64 {
     SystemTime::now()
@@ -69,11 +69,38 @@ fn push_attempt(trace: &mut ResolveTrace, attempt: AttemptTrace) {
     trace.attempts.push(attempt);
 }
 
+/// Cloneable, single-consumer wrapper around a live `OpenedMediaStream`
+/// so the validation response and the first serve stream share one HTTP GET.
+#[derive(Clone)]
+pub struct SharedOpenedStream(pub Arc<std::sync::Mutex<Option<OpenedMediaStream>>>);
+
+impl SharedOpenedStream {
+    pub fn new(stream: OpenedMediaStream) -> Self {
+        Self(Arc::new(std::sync::Mutex::new(Some(stream))))
+    }
+
+    pub fn take(&self) -> Option<OpenedMediaStream> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+}
+
+impl std::fmt::Debug for SharedOpenedStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let has_stream = self
+            .0
+            .lock()
+            .map(|g| g.is_some())
+            .unwrap_or(false);
+        f.debug_tuple("SharedOpenedStream").field(&has_stream).finish()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum ResolvedLaneOutput {
     Direct {
         data: DirectPlayerData,
         probe: Option<ProbeOutcome>,
+        opened_stream: Option<SharedOpenedStream>,
         expires_at_ms: u64,
         timing_ms: u64,
         trace: ResolveTrace,
@@ -149,6 +176,7 @@ enum SingleAttemptResult {
     Direct {
         data: DirectPlayerData,
         probe: Option<ProbeOutcome>,
+        opened_stream: Option<SharedOpenedStream>,
         expires_at_ms: u64,
         visitor_data: Option<String>,
         attempt: AttemptTrace,
@@ -393,6 +421,7 @@ impl FastLaneResolver {
                 SingleAttemptResult::Direct {
                     data,
                     probe,
+                    opened_stream,
                     expires_at_ms,
                     visitor_data: new_vd,
                     attempt,
@@ -409,6 +438,7 @@ impl FastLaneResolver {
                     return Ok(ResolvedLaneOutput::Direct {
                         data,
                         probe,
+                        opened_stream,
                         expires_at_ms,
                         timing_ms,
                         trace,
@@ -645,37 +675,52 @@ async fn run_single_attempt(
         PlayerOutcome::Direct(mut data) => {
             let vd = data.meta.visitor_data.clone();
             let target_url = data.selected.url.clone().unwrap_or_default();
-            let probe = if probe_range {
-                let p = media_transport
-                    .probe_range(&target_url, Some(&session.persona.ua))
-                    .await;
-                if !p.ok {
-                    return SingleAttemptResult::BotCheck {
-                        visitor_data: vd,
-                        attempt: AttemptTrace {
-                            persona: persona_name,
-                            transport: transport_name,
-                            http_status: Some(status),
-                            outcome_class: "probe_failed".into(),
-                            probe_ok: Some(false),
-                            probe_status: Some(p.status),
-                            detail: p.reason,
-                            elapsed_ms: t0.elapsed().as_millis() as u64,
-                        },
-                    };
+            let (probe, opened_stream) = if probe_range {
+                match media_transport
+                    .open_stream(&target_url, Some(&session.persona.ua), 0)
+                    .await
+                {
+                    Ok(opened) => {
+                        let first_bytes = opened.first_bytes().map(|b| b.to_vec());
+                        let p = ProbeOutcome {
+                            status: opened.status,
+                            content_type: opened.content_type.clone(),
+                            content_length: opened.content_length,
+                            bytes_read: first_bytes.as_ref().map(|b| b.len()).unwrap_or(0),
+                            initial_bytes: first_bytes,
+                            ok: true,
+                            reason: None,
+                        };
+                        if data.selected.content_length.is_none() {
+                            data.selected.content_length = p.content_length;
+                        }
+                        (Some(p), Some(SharedOpenedStream::new(opened)))
+                    }
+                    Err(p) => {
+                        return SingleAttemptResult::BotCheck {
+                            visitor_data: vd,
+                            attempt: AttemptTrace {
+                                persona: persona_name,
+                                transport: transport_name,
+                                http_status: Some(status),
+                                outcome_class: "probe_failed".into(),
+                                probe_ok: Some(false),
+                                probe_status: Some(p.status),
+                                detail: p.reason,
+                                elapsed_ms: t0.elapsed().as_millis() as u64,
+                            },
+                        };
+                    }
                 }
-                if data.selected.content_length.is_none() {
-                    data.selected.content_length = p.content_length;
-                }
-                Some(p)
             } else {
-                None
+                (None, None)
             };
 
             let expires_at_ms = extract_expire_ms(&target_url, now_epoch_ms());
             SingleAttemptResult::Direct {
                 data,
                 probe: probe.clone(),
+                opened_stream,
                 expires_at_ms,
                 visitor_data: vd,
                 attempt: AttemptTrace {

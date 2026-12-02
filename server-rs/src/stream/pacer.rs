@@ -307,6 +307,53 @@ where
     }
 }
 
+/// Zero-byte pacing gate (`Governor`). Owns NO bytes — yields permission to
+/// emit `n` bytes according to the 2-phase token bucket so `Reassembly`
+/// remains the sole custodian of bytes.
+pub struct Governor {
+    state: PacerState,
+    wheel: Arc<PacingWheel>,
+    signal: crate::util::CancelToken,
+}
+
+impl Governor {
+    pub fn new(bitrate_bps: u64, wheel: Arc<PacingWheel>, signal: crate::util::CancelToken) -> Self {
+        Self {
+            state: PacerState::new(bitrate_bps),
+            wheel,
+            signal,
+        }
+    }
+
+    /// Wait until the token bucket permits emitting `n` bytes.
+    /// Returns `false` if cancelled.
+    pub async fn permit(&mut self, n: usize) -> bool {
+        if n == 0 {
+            return true;
+        }
+        let mut remaining = n as u64;
+        while remaining > 0 {
+            if self.signal.is_cancelled() {
+                return false;
+            }
+            self.state.replenish();
+            let allowed = self.state.release(remaining, false);
+            if allowed > 0 {
+                remaining = remaining.saturating_sub(allowed);
+                if remaining == 0 {
+                    return true;
+                }
+            }
+            let sleep_ms = self.wheel.tick_ms().max(10);
+            tokio::select! {
+                _ = self.signal.cancelled() => return false,
+                _ = tokio::time::sleep(Duration::from_millis(sleep_ms)) => {}
+            }
+        }
+        true
+    }
+}
+
 /// Gateway integration helper with media-aware pacing bypass
 /// (comm11.md Pillar D: pacing reserved for bulk/video; audio streams get
 /// the 2-phase pacing by default like the Node gateway applies).
@@ -356,6 +403,11 @@ impl StreamPacer {
         S: Stream<Item = std::io::Result<bytes::Bytes>>,
     {
         PacedStream::new(stream, bitrate_bps, self.wheel.clone(), signal)
+    }
+
+    /// Create a zero-byte `Governor` gate for a single response stream.
+    pub fn governor(&self, bitrate_bps: u64, signal: crate::util::CancelToken) -> Governor {
+        Governor::new(bitrate_bps, self.wheel.clone(), signal)
     }
 
     pub fn close(&self) {

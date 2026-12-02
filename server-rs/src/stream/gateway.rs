@@ -22,9 +22,11 @@ use bytes::Bytes;
 
 use crate::stream::admission::Priority;
 use crate::stream::cache::SparseBlockCache;
+use crate::stream::cache_entry::{BLOCK_PRESENT, BLOCK_SIZE};
 use crate::stream::coalescer::StreamCoalescer;
 use crate::stream::pacer::StreamPacer;
 use crate::stream::range::{parse_range, RangeParseResult};
+use crate::stream::reassembly::{ReadState, Reassembly};
 use crate::stream::resolver::{Descriptor, StreamResolver};
 use crate::stream::sabr::{SabrEngine, SabrStreamOptions};
 use crate::stream::watchdog::StreamWatchdog;
@@ -304,16 +306,9 @@ impl StreamGateway {
         };
         builder = builder.status(status);
 
-        // Probe == First Cache Fill: serve validated probe bytes directly if they
-        // satisfy the client's requested range, avoiding a duplicate upstream GET.
-        if let (Some(chunk), Some(end)) = (media.initial_chunk(), actual_end) {
-            if end < chunk.len() as u64 && start <= end {
-                let slice = chunk[start as usize..=end as usize].to_vec();
-                return builder.body(Body::from(slice)).expect("static response");
-            }
-        }
-
         let client_signal = CancelToken::new();
+        let is_probe_or_small = actual_length.map(|l| l <= 256 * 1024).unwrap_or(false);
+        let bitrate = desc.bitrate_bps.unwrap_or(160_000);
 
         // =========================================================================
         // L1: CACHE HIT? (comm12.md) — zero admission permits, zero upstream.
@@ -323,29 +318,239 @@ impl StreamGateway {
             .has_range(&desc.video_id, desc.itag, start, actual_end);
 
         if is_cache_hit {
-            // Slab optimization: direct read for small ranges <= 256 KiB.
             if let Some(len) = actual_length {
                 if len <= 256 * 1024 {
                     let buf = self.cache.read_direct(&desc, start, len).await;
+                    if buf.len() as u64 != len {
+                        eprintln!(
+                            "[gateway] Truncated cache hit: video={} range={}-{:?} expected={} actual={}",
+                            desc.video_id,
+                            start,
+                            actual_end,
+                            len,
+                            buf.len()
+                        );
+                        return text_response(
+                            StatusCode::BAD_GATEWAY,
+                            "Cached range truncated",
+                        );
+                    }
                     return builder
                         .body(Body::from(Bytes::from(buf)))
                         .expect("static response");
                 }
             }
-            // Independent cache read stream (own backpressure).
-            let stream = self
+            let raw_stream = self
                 .cache
                 .create_range_stream(&desc, start, actual_end, client_signal.clone());
-            let stream = self.watch_stream(stream, &desc, &client_signal);
+            let mut gov = if !is_probe_or_small {
+                Some(self.pacer.governor(bitrate, client_signal.clone()))
+            } else {
+                None
+            };
+            let promised = actual_length;
+            let vid = desc.video_id.clone();
+            let governed = async_stream::stream! {
+                use futures::StreamExt;
+                let mut inner = Box::pin(raw_stream);
+                let mut emitted: u64 = 0;
+                while let Some(item) = inner.next().await {
+                    match item {
+                        Ok(chunk) => {
+                            if let Some(ref mut g) = gov {
+                                if !g.permit(chunk.len()).await {
+                                    return;
+                                }
+                            }
+                            emitted += chunk.len() as u64;
+                            yield Ok(chunk);
+                        }
+                        Err(e) => {
+                            yield Err(e);
+                            return;
+                        }
+                    }
+                }
+                if let Some(exp) = promised {
+                    if emitted != exp {
+                        eprintln!(
+                            "[gateway] Truncated cached 206 aborted: video={} expected={} actual={}",
+                            vid, exp, emitted
+                        );
+                        yield Err(std::io::Error::new(
+                            std::io::ErrorKind::UnexpectedEof,
+                            format!("Truncated cached stream: expected {exp}, got {emitted}"),
+                        ));
+                    }
+                }
+            };
+            let stream = self.watch_stream(governed, &desc, &client_signal);
             return builder
                 .body(Body::from_stream(stream))
                 .expect("static response");
         }
 
         // =========================================================================
-        // L2 COALESCER & L3 ADMISSION GATE (comm12.md).
+        // SINGLE CUSTODIAN (Reassembly) + ONE UPSTREAM STREAM (SharedUpstreamStream)
         // =========================================================================
-        let start_block = start / (256 * 1024);
+        if let Some(end) = actual_end {
+            let track_entry = self.cache.get_entry(&desc);
+            let mut reassembly = Reassembly::new(start, end);
+
+            // Seed any contiguous/present blocks already on disk into Reassembly.
+            let start_block = start / BLOCK_SIZE;
+            let end_block = end / BLOCK_SIZE;
+            for b in start_block..=end_block {
+                if track_entry.block_state_at(b) == BLOCK_PRESENT {
+                    let b_start = (b * BLOCK_SIZE).max(start);
+                    let b_end = (((b + 1) * BLOCK_SIZE) - 1).min(end);
+                    let len = (b_end - b_start + 1) as usize;
+                    if let Ok(buf) = track_entry.read_at(b_start, len).await {
+                        if !buf.is_empty() {
+                            reassembly.ingest(yt_transport::Segment {
+                                offset: b_start,
+                                bytes: Bytes::from(buf),
+                            });
+                        }
+                    }
+                }
+            }
+
+            let upstream = if !matches!(reassembly.state(), ReadState::Complete) {
+                let media = media.with_opened_stream(
+                    desc.opened_stream.as_ref().and_then(|s| s.take()),
+                );
+                let fetch_from = if start < BLOCK_SIZE { 0 } else { start };
+                Some(track_entry.get_or_start_upstream(fetch_from, media))
+            } else {
+                None
+            };
+
+            let mut seg_idx: usize = 0;
+            let mut first_chunk: Option<Bytes> = None;
+
+            // Wait for the first contiguous chunk (or terminal failure) BEFORE
+            // sending HTTP 206 headers, so an upstream 403/error returns 502.
+            loop {
+                if let Some(ref u) = upstream {
+                    u.drain_into(&mut seg_idx, &mut reassembly);
+                } else {
+                    reassembly.seal();
+                }
+                if let Some(chunk) = reassembly.next_contiguous() {
+                    first_chunk = Some(chunk);
+                    break;
+                }
+                match reassembly.state() {
+                    ReadState::Complete => break,
+                    ReadState::Truncated { expected, actual } => {
+                        return text_response(
+                            StatusCode::BAD_GATEWAY,
+                            &format!("Upstream truncated: expected {expected}, got {actual}"),
+                        );
+                    }
+                    ReadState::Failed(msg) => {
+                        return text_response(
+                            StatusCode::BAD_GATEWAY,
+                            &format!("Upstream streaming error: {msg}"),
+                        );
+                    }
+                    ReadState::NeedMore => {
+                        let Some(ref u) = upstream else {
+                            return text_response(
+                                StatusCode::BAD_GATEWAY,
+                                "Upstream stream unavailable",
+                            );
+                        };
+                        tokio::select! {
+                            _ = u.wait_update() => {}
+                            _ = client_signal.cancelled() => {
+                                return text_response(StatusCode::OK, "");
+                            }
+                        }
+                    }
+                }
+            }
+
+            let mut gov = if !is_probe_or_small {
+                Some(self.pacer.governor(bitrate, client_signal.clone()))
+            } else {
+                None
+            };
+            let vid = desc.video_id.clone();
+            let cancel_stream = client_signal.clone();
+            let body_stream = async_stream::stream! {
+                if let Some(first) = first_chunk {
+                    if let Some(ref mut g) = gov {
+                        if !g.permit(first.len()).await {
+                            return;
+                        }
+                    }
+                    yield Ok(first);
+                }
+                loop {
+                    if let Some(ref u) = upstream {
+                        u.drain_into(&mut seg_idx, &mut reassembly);
+                    }
+                    while let Some(chunk) = reassembly.next_contiguous() {
+                        if let Some(ref mut g) = gov {
+                            if !g.permit(chunk.len()).await {
+                                return;
+                            }
+                        }
+                        yield Ok(chunk);
+                    }
+                    match reassembly.state() {
+                        ReadState::Complete => {
+                            let emitted = reassembly.emitted();
+                            let expected = reassembly.expected();
+                            if emitted != expected {
+                                eprintln!(
+                                    "[gateway] Contract violation: video={} range={}-{} expected={} actual={}",
+                                    vid, start, end, expected, emitted
+                                );
+                                yield Err(std::io::Error::new(
+                                    std::io::ErrorKind::UnexpectedEof,
+                                    format!("Contract violation: expected {expected}, got {emitted}"),
+                                ));
+                            }
+                            break;
+                        }
+                        ReadState::Truncated { expected, actual } => {
+                            eprintln!(
+                                "[gateway] Truncated 206 aborted: video={} range={}-{} expected={} actual={}",
+                                vid, start, end, expected, actual
+                            );
+                            yield Err(std::io::Error::new(
+                                std::io::ErrorKind::UnexpectedEof,
+                                format!("Truncated stream: expected {expected}, got {actual}"),
+                            ));
+                            break;
+                        }
+                        ReadState::Failed(msg) => {
+                            yield Err(std::io::Error::new(std::io::ErrorKind::Other, msg));
+                            break;
+                        }
+                        ReadState::NeedMore => {
+                            let Some(ref u) = upstream else {
+                                break;
+                            };
+                            tokio::select! {
+                                _ = u.wait_update() => {}
+                                _ = cancel_stream.cancelled() => break,
+                            }
+                        }
+                    }
+                }
+            };
+            let watched = self.watch_stream(body_stream, &desc, &client_signal);
+            return builder
+                .body(Body::from_stream(watched))
+                .expect("static response");
+        }
+
+        // Fallback when total_length is unknown (`actual_end == None`).
+        let start_block = start / BLOCK_SIZE;
         let intent = self.classify_intent(
             &req,
             parsed_range.as_ref().map(|r| r.start),
@@ -380,10 +585,7 @@ impl StreamGateway {
                         "Gateway timeout waiting for upstream admission",
                     )
                 }
-                Ce::Abort => {
-                    // Client disconnected: hyper drops the body anyway.
-                    return text_response(StatusCode::OK, "");
-                }
+                Ce::Abort => return text_response(StatusCode::OK, ""),
                 Ce::Upstream(msg) => {
                     return text_response(
                         StatusCode::BAD_GATEWAY,
@@ -393,24 +595,15 @@ impl StreamGateway {
             }
         }
 
-        // =========================================================================
-        // L4: SERVE RANGE FROM CACHE — every client (leader or follower) reads
-        // independently with its own backpressure.
-        // =========================================================================
         let raw_stream = self
             .cache
             .create_range_stream(&desc, start, actual_end, client_signal.clone());
         let raw_stream = self.watch_stream(raw_stream, &desc, &client_signal);
-
-        // Wi-Fi bufferbloat pacing: bypass probes <= 256 KiB.
-        let is_probe_or_small = actual_length.map(|l| l <= 256 * 1024).unwrap_or(false);
         if is_probe_or_small {
             return builder
                 .body(Body::from_stream(raw_stream))
                 .expect("static response");
         }
-
-        let bitrate = desc.bitrate_bps.unwrap_or(160_000);
         let paced = self.pacer.pace(raw_stream, bitrate, client_signal.clone());
         builder
             .body(Body::from_stream(paced))

@@ -17,6 +17,7 @@ pub mod health_mgr;
 pub mod pacer;
 pub mod prefetch;
 pub mod range;
+pub mod reassembly;
 pub mod resolver;
 pub mod sabr;
 pub mod sabr_ump;

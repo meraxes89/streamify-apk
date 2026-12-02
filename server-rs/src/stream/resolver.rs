@@ -62,8 +62,10 @@ pub struct Descriptor {
     pub po_token: Option<String>,
     pub bitrate_bps: Option<u64>,
     pub user_agent: Option<String>,
-    /// Initial validated bytes from probe_range (probe == first cache fill).
+    /// Initial validated bytes from stream open (probe == first cache fill).
     pub initial_chunk: Option<Vec<u8>>,
+    /// Live single-GET upstream response opened during validation.
+    pub opened_stream: Option<yt_resolve::SharedOpenedStream>,
     /// Bound `media_fast` pool from the resolving `FastLaneResolver`.
     pub media_transport: Option<Arc<yt_transport::TransportClient>>,
     /// Telemetry: resolved-from cache.
@@ -568,6 +570,7 @@ impl StreamResolver {
             Ok(yt_resolve::ResolvedLaneOutput::Direct {
                 data,
                 probe,
+                opened_stream,
                 expires_at_ms,
                 timing_ms,
                 trace,
@@ -605,6 +608,7 @@ impl StreamResolver {
                     bitrate_bps: data.selected.bitrate,
                     user_agent: Some(yt_identity::ua_for_client(&data.persona).to_string()),
                     initial_chunk: probe.and_then(|p| p.initial_bytes),
+                    opened_stream,
                     media_transport: Some(self.media_transport()),
                     ..Default::default()
                 };
