@@ -177,7 +177,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn oversized_ump_part_is_rejected() {
         let mut parser = UmpFrameParser::default();
         // part_type=1, declared size=9 MiB (over MAX_UMP_PART_SIZE).
@@ -186,6 +185,7 @@ mod tests {
         assert!(parser.is_failed());
     }
 
+    #[test]
     fn ump_varint_decodes_one_and_two_byte_values() {
         assert_eq!(read_ump_varint(&[44], 0), Some((44, 1)));
         assert_eq!(read_ump_varint(&[0x81, 0x00], 0), Some((256, 2)));
