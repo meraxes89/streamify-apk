@@ -1,0 +1,46 @@
+package com.streamify.navigation
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class NavigationSeedStoreTest {
+    private fun seed(id: String) = DestinationSeed(
+        entityId = id,
+        title = "Title $id",
+        subtitle = "Subtitle $id",
+        artworkUrl = "https://example.com/$id.jpg",
+        artworkCacheKey = "https://example.com/$id.jpg",
+        dominantColorArgb = 0xFF112233.toInt(),
+        heroKey = HeroKeys.of(origin = "album", id = id, mount = "home"),
+    )
+
+    @Test
+    fun putAndPeekReturnSeedAndIgnoreBlankKeys() {
+        val store = NavigationSeedStore(maxEntries = 4)
+        assertNull(store.peek(null))
+        assertNull(store.peek("   "))
+        assertNull(store.peek("missing"))
+
+        val s = seed("A1")
+        store.put("AlbumDestination(browseId=A1)", s)
+        assertEquals(s, store.peek("AlbumDestination(browseId=A1)"))
+    }
+
+    @Test
+    fun lruEvictsLeastRecentlyUsedSeed() {
+        val store = NavigationSeedStore(maxEntries = 2)
+        store.put("k1", seed("1"))
+        store.put("k2", seed("2"))
+
+        // Touch k1 so k2 is evicted on the next insertion.
+        assertNotNull(store.peek("k1"))
+        store.put("k3", seed("3"))
+
+        assertEquals(2, store.size())
+        assertNotNull(store.peek("k1"))
+        assertNull(store.peek("k2"))
+        assertNotNull(store.peek("k3"))
+    }
+}

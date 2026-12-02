@@ -178,6 +178,10 @@ import simpmusic.composeapp.generated.resources.search
 import simpmusic.composeapp.generated.resources.unlimited
 import com.streamify.motion.StaggeredEntranceHost
 import com.streamify.motion.staggeredEnter
+import com.maxrave.simpmusic.ui.component.SeededDetailLoadingSkeleton
+import com.maxrave.simpmusic.ui.component.seededBackgroundColor
+import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
+import com.streamify.navigation.LocalNavigationSeedStore
 import com.streamify.navigation.LocalNavEntranceInfo
 
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalMaterial3Api::class)
@@ -362,9 +366,16 @@ fun PlaylistScreen(
     val isDark = LocalIsDarkTheme.current
     val screenInfo = getScreenSizeInfo()
     val isPortrait = screenInfo.wDP < screenInfo.hDP
+    val seedStore = LocalNavigationSeedStore.current
+    val seed = remember(playlistId, isYourYouTubePlaylist) {
+        seedStore.peek(PlaylistDestination(playlistId = playlistId, isYourYouTubePlaylist = isYourYouTubePlaylist).toString())
+    }
     val dominantColor = listColors.firstOrNull() ?: if (isDark) Color.Black else Color(0xFFFAFAFA)
+    val seededFallbackBg = remember(seed?.dominantColorArgb, isDark) {
+        seededBackgroundColor(seed, isDark, if (isDark) Color.Black else Color(0xFFFAFAFA))
+    }
     // Apple Music-style page background from the artwork's dominant tone, held and faded (see UIExt.rememberPaletteColor).
-    val mutedPaletteBg = rememberPaletteColor(paletteState.palette, isDark = isDark)
+    val mutedPaletteBg = rememberPaletteColor(paletteState.palette, isDark = isDark, fallback = seededFallbackBg)
 
     // Loading dialog
     val showLoadingDialog by viewModel.showLoadingDialog.collectAsStateWithLifecycle()
@@ -377,6 +388,7 @@ fun PlaylistScreen(
 //    Box {
     Crossfade(
         targetState = uiState,
+        animationSpec = tween(150),
     ) { state ->
         Logger.w(tag, "State hash: ${state.hashCode()}")
         when (state) {
@@ -1478,14 +1490,11 @@ fun PlaylistScreen(
             }
 
             is PlaylistUIState.Loading -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CenterLoadingBox(
-                        modifier = Modifier.size(80.dp),
-                    )
-                }
+                SeededDetailLoadingSkeleton(
+                    seed = seed,
+                    isDark = isDark,
+                    onBack = { navController.navigateUp() },
+                )
             }
 
             is PlaylistUIState.Error -> {

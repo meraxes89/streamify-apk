@@ -1,0 +1,79 @@
+package com.streamify.navigation
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.staticCompositionLocalOf
+
+/**
+ * Ephemeral visual handoff metadata captured synchronously on tap so the destination
+ * screen can render its header, artwork, and dominant tint on Frame 0 before network
+ * or database loading finishes.
+ */
+@Immutable
+data class DestinationSeed(
+    val entityId: String,
+    val title: String,
+    val subtitle: String? = null,
+    val artworkUrl: String? = null,
+    val artworkCacheKey: String? = null,
+    val dominantColorArgb: Int? = null,
+    val heroKey: HeroKey? = null,
+    val isCircularArtwork: Boolean = false,
+)
+
+/**
+ * Bounded LRU cache (capacity [DEFAULT_CAPACITY]) storing [DestinationSeed] instances
+ * keyed by normalized route key so route URLs stay compact.
+ */
+class NavigationSeedStore(
+    private val maxEntries: Int = DEFAULT_CAPACITY,
+) {
+    private val entries = LinkedHashMap<String, DestinationSeed>()
+    private val order = ArrayDeque<String>()
+
+    fun put(
+        routeKey: String,
+        seed: DestinationSeed,
+    ) {
+        val key = routeKey.trim()
+        if (key.isEmpty()) return
+        if (entries.containsKey(key)) {
+            entries[key] = seed
+            order.remove(key)
+            order.addLast(key)
+            return
+        }
+        if (order.size >= maxEntries) {
+            val oldest = order.removeFirstOrNull()
+            if (oldest != null) {
+                entries.remove(oldest)
+            }
+        }
+        order.addLast(key)
+        entries[key] = seed
+    }
+
+    fun peek(routeKey: String?): DestinationSeed? {
+        val key = routeKey?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val existing = entries[key] ?: return null
+        order.remove(key)
+        order.addLast(key)
+        return existing
+    }
+
+    fun size(): Int = entries.size
+
+    fun clear() {
+        entries.clear()
+        order.clear()
+    }
+
+    companion object {
+        const val DEFAULT_CAPACITY: Int = 16
+
+        val shared: NavigationSeedStore = NavigationSeedStore()
+    }
+}
+
+val LocalNavigationSeedStore: ProvidableCompositionLocal<NavigationSeedStore> =
+    staticCompositionLocalOf { NavigationSeedStore.shared }

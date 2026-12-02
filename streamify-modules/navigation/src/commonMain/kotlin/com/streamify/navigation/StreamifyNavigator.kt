@@ -42,6 +42,7 @@ internal class NavigationTapGate(
  */
 class StreamifyNavigator(
     private val navController: NavController,
+    private val seedStore: NavigationSeedStore = NavigationSeedStore.shared,
     clockMs: () -> Long = defaultClockMs(),
 ) {
     private val tapGate = NavigationTapGate(clockMs = clockMs)
@@ -49,6 +50,7 @@ class StreamifyNavigator(
     fun navigate(
         route: Any,
         routeKey: String = route.toString(),
+        seed: DestinationSeed? = null,
     ): Boolean {
         val currentEntry = navController.currentBackStackEntry
         if (currentEntry != null && currentEntry.lifecycle.currentState != Lifecycle.State.RESUMED) {
@@ -57,6 +59,10 @@ class StreamifyNavigator(
 
         if (!tapGate.tryAcquire(routeKey)) {
             return false
+        }
+
+        if (seed != null) {
+            seedStore.put(routeKey, seed)
         }
 
         navController.navigate(route) {
@@ -91,10 +97,14 @@ fun NavController.navigateGuarded(
     navigator: StreamifyNavigator?,
     route: Any,
     routeKey: String = route.toString(),
+    seed: DestinationSeed? = null,
 ) {
     if (navigator != null) {
-        navigator.navigate(route = route, routeKey = routeKey)
+        navigator.navigate(route = route, routeKey = routeKey, seed = seed)
     } else {
+        if (seed != null) {
+            NavigationSeedStore.shared.put(routeKey, seed)
+        }
         navigate(route) {
             launchSingleTop = true
         }

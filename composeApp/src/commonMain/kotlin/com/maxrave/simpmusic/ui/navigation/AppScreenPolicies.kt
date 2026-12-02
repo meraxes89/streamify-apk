@@ -45,17 +45,17 @@ object AppScreenPolicies {
 
     private val topLevelTab = ScreenPolicy(
         motion = MotionKind.SharedAxisX,
-        chrome = ChromePolicy(showNavBar = true, showMiniPlayer = true),
+        chrome = ChromePolicy(showNavBar = true, showMiniPlayer = true, showRailOnExpanded = true),
     )
 
     private val detailScreen = ScreenPolicy(
         motion = MotionKind.SharedAxisZ,
-        chrome = ChromePolicy(showNavBar = true, showMiniPlayer = true),
+        chrome = ChromePolicy(showNavBar = false, showMiniPlayer = true, showRailOnExpanded = true),
     )
 
     private val secondaryScreen = ScreenPolicy(
         motion = MotionKind.SharedAxisX,
-        chrome = ChromePolicy(showNavBar = true, showMiniPlayer = true),
+        chrome = ChromePolicy(showNavBar = false, showMiniPlayer = false, showRailOnExpanded = true),
     )
 
     private val fullscreenTakeover = ScreenPolicy(
@@ -63,12 +63,13 @@ object AppScreenPolicies {
         chrome = ChromePolicy(
             showNavBar = false,
             showMiniPlayer = false,
+            showRailOnExpanded = false,
         ),
     )
 
     private val loginScreen = ScreenPolicy(
         motion = MotionKind.SharedAxisX,
-        chrome = ChromePolicy(showNavBar = false, showMiniPlayer = false),
+        chrome = ChromePolicy(showNavBar = false, showMiniPlayer = false, showRailOnExpanded = false),
     )
 
     val routes: Map<String, ScreenPolicy> = mapOf(

@@ -105,6 +105,10 @@ import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.DownloadForOffline
 import com.streamify.motion.StaggeredEntranceHost
 import com.streamify.motion.staggeredEnter
+import com.maxrave.simpmusic.ui.component.SeededDetailLoadingSkeleton
+import com.maxrave.simpmusic.ui.component.seededBackgroundColor
+import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
+import com.streamify.navigation.LocalNavigationSeedStore
 import com.streamify.navigation.LocalNavEntranceInfo
 import com.maxrave.simpmusic.ui.icon.MoreVert
 import com.maxrave.simpmusic.ui.icon.Pause
@@ -223,13 +227,18 @@ fun AlbumScreen(
     // side-by-side header. Everything else on the page — the palette background, the row
     // dividers, the blurred top bar — is shared by both.
     val isDark = LocalIsDarkTheme.current
+    val seedStore = LocalNavigationSeedStore.current
+    val seed = remember(browseId) { seedStore.peek(AlbumDestination(browseId).toString()) }
     val screenInfo = getScreenSizeInfo()
     val isPortrait = screenInfo.wDP < screenInfo.hDP
     val dominantColor = uiState.colors.firstOrNull() ?: if (isDark) Color.Black else Color(0xFFFAFAFA)
+    val seededFallbackBg = remember(seed?.dominantColorArgb, isDark) {
+        seededBackgroundColor(seed, isDark, if (isDark) Color.Black else Color(0xFFFAFAFA))
+    }
     // Apple Music-style page background from the artwork's dominant tone, held and faded (see UIExt.rememberPaletteColor).
-    val mutedPaletteBg = rememberPaletteColor(paletteState.palette, isDark = isDark)
+    val mutedPaletteBg = rememberPaletteColor(paletteState.palette, isDark = isDark, fallback = seededFallbackBg)
 
-    Crossfade(uiState.loadState) {
+    Crossfade(uiState.loadState, animationSpec = tween(150)) {
         when (it) {
             LocalPlaylistState.PlaylistLoadState.Success -> {
                 val entranceInfo = LocalNavEntranceInfo.current
@@ -1102,8 +1111,10 @@ fun AlbumScreen(
             }
 
             LocalPlaylistState.PlaylistLoadState.Loading -> {
-                CenterLoadingBox(
-                    modifier = Modifier.fillMaxSize(),
+                SeededDetailLoadingSkeleton(
+                    seed = seed,
+                    isDark = isDark,
+                    onBack = { navController.navigateUp() },
                 )
             }
         }

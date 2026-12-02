@@ -68,6 +68,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -125,10 +126,13 @@ import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.PodcastDestination
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.theme.ArtworkPaletteCache
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalForceDarkText
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.navigation.DestinationSeed
+import com.streamify.navigation.HeroKeys
 import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.StreamifyNavigator
 import com.streamify.navigation.navigateGuarded
@@ -379,12 +383,22 @@ fun HomeContentCard(
                 )
             }, data = temp, fillMaxWidth = fillMaxWidth)
         } else {
+            val thumbUrl = temp.thumbnails.lastOrNull()?.url ?: temp.thumbnails.firstOrNull()?.url
+            val subtitle = temp.artists?.joinToString(", ") { it.name }?.takeIf { it.isNotBlank() }
             HomeItemContentPlaylist(
                 onClick = {
+                    val dest = PlaylistDestination(playlistId = playlistId)
                     navController.navigateGuarded(
                         navigator,
-                        PlaylistDestination(
-                            playlistId = playlistId,
+                        dest,
+                        seed = DestinationSeed(
+                            entityId = playlistId,
+                            title = temp.title,
+                            subtitle = subtitle,
+                            artworkUrl = thumbUrl,
+                            artworkCacheKey = thumbUrl,
+                            dominantColorArgb = ArtworkPaletteCache.shared.peek(thumbUrl)?.dominantColor?.toArgb(),
+                            heroKey = HeroKeys.of(origin = "playlist", id = playlistId, mount = "home_content"),
                         ),
                     )
                 },
@@ -418,12 +432,22 @@ fun HomeContentCard(
                 onPlay = temp.hoverPlay(viewModel),
             )
         } else {
+            val thumbUrl = temp.thumbnails.lastOrNull()?.url ?: temp.thumbnails.firstOrNull()?.url
+            val subtitle = temp.artists?.joinToString(", ") { it.name }?.takeIf { it.isNotBlank() }
             HomeItemContentPlaylist(
                 onClick = {
+                    val dest = AlbumDestination(browseId = browseId)
                     navController.navigateGuarded(
                         navigator,
-                        AlbumDestination(
-                            browseId = browseId,
+                        dest,
+                        seed = DestinationSeed(
+                            entityId = browseId,
+                            title = temp.title,
+                            subtitle = subtitle,
+                            artworkUrl = thumbUrl,
+                            artworkCacheKey = thumbUrl,
+                            dominantColorArgb = ArtworkPaletteCache.shared.peek(thumbUrl)?.dominantColor?.toArgb(),
+                            heroKey = HeroKeys.of(origin = "album", id = browseId, mount = "home_content"),
                         ),
                     )
                 },

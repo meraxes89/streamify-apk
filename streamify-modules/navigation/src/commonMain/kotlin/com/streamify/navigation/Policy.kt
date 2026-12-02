@@ -28,6 +28,7 @@ enum class MotionKind {
 data class ChromePolicy(
     val showNavBar: Boolean = true,
     val showMiniPlayer: Boolean = true,
+    val showRailOnExpanded: Boolean = showNavBar,
 )
 
 /**

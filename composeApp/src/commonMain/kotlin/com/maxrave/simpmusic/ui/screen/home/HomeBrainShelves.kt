@@ -71,6 +71,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.maxrave.simpmusic.ui.theme.ArtworkPaletteCache
+import com.streamify.navigation.DestinationSeed
+import com.streamify.navigation.HeroKeys
 import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.navigateGuarded
 import coil3.compose.AsyncImage
@@ -640,7 +643,15 @@ fun MixGridBrainShelf(
                     onClick = {
                         val params = item.mix.browseParams
                         if (!params.isNullOrBlank()) {
-                            navController.navigateGuarded(navigator, MoodDestination(params = params))
+                            navController.navigateGuarded(
+                                navigator,
+                                MoodDestination(params = params),
+                                seed = DestinationSeed(
+                                    entityId = params,
+                                    title = item.mix.title,
+                                    dominantColorArgb = stripe.toInt(),
+                                ),
+                            )
                         } else {
                             onSelectMoodParams(null)
                         }
@@ -818,6 +829,15 @@ fun ChartBrainShelf(
                                     playlistId = pl.playlistId.value,
                                     isYourYouTubePlaylist = false,
                                 ),
+                                seed = DestinationSeed(
+                                    entityId = pl.playlistId.value,
+                                    title = pl.title,
+                                    subtitle = shelf.regionCode,
+                                    artworkUrl = pl.thumbnailUrl,
+                                    artworkCacheKey = pl.thumbnailUrl,
+                                    dominantColorArgb = ArtworkPaletteCache.shared.peek(pl.thumbnailUrl)?.dominantColor?.toArgb(),
+                                    heroKey = HeroKeys.of(origin = "playlist", id = pl.playlistId.value, mount = "home_chart"),
+                                ),
                             )
                         },
                         data = asResult,
@@ -936,6 +956,15 @@ fun PlaylistBrainShelf(
                                 PlaylistDestination(
                                     playlistId = pl.playlistId.value,
                                     isYourYouTubePlaylist = false,
+                                ),
+                                seed = DestinationSeed(
+                                    entityId = pl.playlistId.value,
+                                    title = pl.title,
+                                    subtitle = trackCountLabel,
+                                    artworkUrl = pl.thumbnailUrl,
+                                    artworkCacheKey = pl.thumbnailUrl,
+                                    dominantColorArgb = ArtworkPaletteCache.shared.peek(pl.thumbnailUrl)?.dominantColor?.toArgb(),
+                                    heroKey = HeroKeys.of(origin = "playlist", id = pl.playlistId.value, mount = "home_playlist_${shelf.id}"),
                                 ),
                             )
                         }

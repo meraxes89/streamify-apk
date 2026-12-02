@@ -13,19 +13,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
-import com.maxrave.simpmusic.ui.component.CenterLoadingBox
 import com.maxrave.simpmusic.ui.component.EndOfPage
 import com.maxrave.simpmusic.ui.component.MoodAndGenresContentItem
 import com.maxrave.simpmusic.ui.component.NormalAppBar
+import com.maxrave.simpmusic.ui.component.SeededListLoadingSkeleton
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.navigation.destination.home.MoodDestination
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.MoodViewModel
+import com.streamify.navigation.LocalNavigationSeedStore
 import org.jetbrains.compose.resources.painterResource
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.*
@@ -38,6 +42,10 @@ fun MoodScreen(
 ) {
     val moodData by viewModel.moodsMomentObject.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
+    val seedStore = LocalNavigationSeedStore.current
+    val seed = remember(params) {
+        params?.let { seedStore.peek(MoodDestination(it).toString()) }
+    }
 
     LaunchedEffect(key1 = params) {
         if (params != null) {
@@ -49,7 +57,7 @@ fun MoodScreen(
         NormalAppBar(
             title = {
                 Text(
-                    text = moodData?.header ?: "",
+                    text = moodData?.header ?: seed?.title.orEmpty(),
                     style = typo().labelMedium,
                 )
             },
@@ -84,8 +92,10 @@ fun MoodScreen(
             )
         }
         AnimatedVisibility(visible = loading) {
-            CenterLoadingBox(
-                modifier = Modifier.fillMaxSize(),
+            SeededListLoadingSkeleton(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 12.dp),
             )
         }
     }

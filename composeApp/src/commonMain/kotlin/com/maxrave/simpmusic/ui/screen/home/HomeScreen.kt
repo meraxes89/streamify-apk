@@ -210,6 +210,8 @@ import com.maxrave.simpmusic.viewModel.HomeViewModel.Companion.HOME_PARAMS_WORKO
 import com.maxrave.simpmusic.viewModel.ListState
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.streamify.brain.api.HomeShelf
+import com.streamify.navigation.DestinationSeed
+import com.streamify.navigation.HeroKeys
 import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.navigateGuarded
 import kotlinx.coroutines.delay
@@ -1691,6 +1693,11 @@ fun MoodMomentAndGenre(
                             MoodDestination(
                                 item.params,
                             ),
+                            seed = DestinationSeed(
+                                entityId = item.params,
+                                title = item.title,
+                                dominantColorArgb = item.stripeColor.toInt(),
+                            ),
                         )
                     }
                 }
@@ -1772,11 +1779,22 @@ fun ChartData(
                 }) {
                     HomeItemContentPlaylist(
                         onClick = {
+                            val pl = item.playlists[it]
+                            val thumbUrl = pl.thumbnails.lastOrNull()?.url ?: pl.thumbnails.firstOrNull()?.url
                             navController.navigateGuarded(
                                 navigator,
                                 PlaylistDestination(
-                                    playlistId = item.playlists[it].id,
+                                    playlistId = pl.id,
                                     isYourYouTubePlaylist = false,
+                                ),
+                                seed = DestinationSeed(
+                                    entityId = pl.id,
+                                    title = pl.title,
+                                    subtitle = pl.author,
+                                    artworkUrl = thumbUrl,
+                                    artworkCacheKey = thumbUrl,
+                                    dominantColorArgb = ArtworkPaletteCache.shared.peek(thumbUrl)?.dominantColor?.toArgb(),
+                                    heroKey = HeroKeys.of(origin = "playlist", id = pl.id, mount = "home_chart_legacy"),
                                 ),
                             )
                         },

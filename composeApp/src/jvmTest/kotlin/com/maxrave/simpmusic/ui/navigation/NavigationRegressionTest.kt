@@ -146,4 +146,23 @@ class NavigationRegressionTest {
             )
         }
     }
+
+    @Test
+    fun detailScreensUseSeededSkeletonsInsteadOfBareSpinnersAndAppDocksMiniPlayer() {
+        val albumSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/AlbumScreen.kt")
+        assertTrue(albumSource.contains("LocalNavigationSeedStore.current"))
+        assertTrue(albumSource.contains("SeededDetailLoadingSkeleton("))
+
+        val playlistSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/PlaylistScreen.kt")
+        assertTrue(playlistSource.contains("LocalNavigationSeedStore.current"))
+        assertTrue(playlistSource.contains("SeededDetailLoadingSkeleton("))
+
+        val moodSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/MoodScreen.kt")
+        assertTrue(moodSource.contains("LocalNavigationSeedStore.current"))
+        assertTrue(moodSource.contains("SeededListLoadingSkeleton("))
+
+        val appSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/App.kt")
+        assertTrue(appSource.contains("chromePolicy.showRailOnExpanded"))
+        assertTrue(appSource.contains("isDockedMiniPlayerOnly"))
+    }
 }
