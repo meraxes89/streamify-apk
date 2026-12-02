@@ -76,9 +76,10 @@ actual suspend fun restoreNative(
                         commonRepository.databaseDaoCheckpoint()
                         commonRepository.closeDatabase()
                     }
-                    FileOutputStream(commonRepository.getDatabasePath()).use { outputStream ->
-                        inputStream.copyTo(outputStream)
-                    }
+                    restoreSqliteDatabaseFile(
+                        inputStream = inputStream,
+                        targetDbFile = File(commonRepository.getDatabasePath()),
+                    )
                 }
 
                 entry.name.startsWith("$HOME_BRAIN_BACKUP_FOLDER/") -> {

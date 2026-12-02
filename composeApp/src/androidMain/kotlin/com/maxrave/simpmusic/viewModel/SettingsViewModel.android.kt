@@ -41,7 +41,6 @@ import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.restore_success
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -147,15 +146,17 @@ actual suspend fun restoreNative(
                             commonRepository.databaseDaoCheckpoint()
                             commonRepository.closeDatabase()
                         }
-                        FileOutputStream(commonRepository.getDatabasePath()).use { outputStream ->
-                            inputStream.copyTo(outputStream)
-                        }
+                        restoreSqliteDatabaseFile(
+                            inputStream = inputStream,
+                            targetDbFile = File(commonRepository.getDatabasePath()),
+                        )
                     }
 
                     entry.name == EXOPLAYER_DB_NAME -> {
-                        FileOutputStream(application.getDatabasePath(EXOPLAYER_DB_NAME)).use { outputStream ->
-                            inputStream.copyTo(outputStream)
-                        }
+                        restoreSqliteDatabaseFile(
+                            inputStream = inputStream,
+                            targetDbFile = application.getDatabasePath(EXOPLAYER_DB_NAME),
+                        )
                     }
 
                     entry.name.startsWith("$DOWNLOAD_EXOPLAYER_FOLDER/") -> {
@@ -217,7 +218,6 @@ actual suspend fun restoreNative(
         showToast(getString(Res.string.restore_success), ToastGravity.Bottom)
 //                        mediaPlayerHandler.stopMediaService(application)
         stopService(application)
-        getData()
         val ctx = application.applicationContext
         val pm: PackageManager = ctx.packageManager
         val intent = pm.getLaunchIntentForPackage(ctx.packageName)
