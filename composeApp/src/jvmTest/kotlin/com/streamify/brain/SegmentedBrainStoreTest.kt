@@ -422,6 +422,8 @@ class SegmentedBrainStoreTest {
         assertTrue(isExportableHomeBrainEntry("signals/signals.log"))
         assertTrue(isExportableHomeBrainEntry("exposures/snapshot.json"))
         assertTrue(isExportableHomeBrainEntry("taste/snapshot.json"))
+        assertTrue(isExportableHomeBrainEntry("taste__work/snapshot.json"))
+        assertTrue(isExportableHomeBrainEntry("signals__work/signals.log"))
         assertFalse(isExportableHomeBrainEntry("candidates/snapshot.json"))
         assertFalse(isExportableHomeBrainEntry("restore_pending/snapshot.json"))
         assertFalse(isExportableHomeBrainEntry("../secret.json"))

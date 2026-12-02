@@ -1,5 +1,6 @@
 package com.streamify.brain.api
 
+import com.streamify.brain.policy.AttributionToken
 import kotlinx.serialization.Serializable
 
 /**
@@ -32,6 +33,7 @@ sealed interface Signal {
         val seekBackCount: Int = 0,
         val exitReason: ExitReason = ExitReason.FINISHED,
         val engagedLyrics: Boolean = false,
+        val attribution: AttributionToken? = null,
     ) : Signal
 
     @Serializable
@@ -53,6 +55,7 @@ sealed interface Signal {
         val seekBackCount: Int = 0,
         val exitReason: ExitReason = ExitReason.USER_SKIP,
         val engagedLyrics: Boolean = false,
+        val attribution: AttributionToken? = null,
     ) : Signal
 
     @Serializable
@@ -127,6 +130,7 @@ sealed interface Signal {
         val slotIndex: Int,
         val visibleFraction: Float = 1.0f,
         val dwellMs: Long = 0L,
+        val attribution: AttributionToken? = null,
     ) : Signal
 
     @Serializable
