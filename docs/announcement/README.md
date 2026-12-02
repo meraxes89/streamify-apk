@@ -56,7 +56,7 @@ Clients verify `sigHex` against the public key for `keyId` **before** parsing `p
 | `maxNotificationsPerDay` | `Int` | `1` | Maximum notifications delivered per device per day. |
 | `minGapMs` | `Long` | `21600000` (6h) | Minimum cooldown between deliveries. |
 | `defaultQuietHoursLocal` | `QuietHours` | `{"startHour":22,"endHour":8}` | Local-time quiet window (`0..23`). Deferred items fire at `endHour` + jitter. |
-| `allowedExtraDomains` | `Array<String>` | `[]` | Extra hostnames allowed in `action.url` / `image.url` beyond `github.com`, `discord.gg`, `x.com`, `streamify.app`. |
+| `allowedExtraDomains` | `Array<String>` | `[]` | Deprecated/no-op for `:streamify-notifications` (kept for JSON backwards compatibility; any structurally valid `https://` URL in the Ed25519-signed manifest is allowed without a domain whitelist). |
 
 ### Notification Item (`NotificationItem`)
 
@@ -70,7 +70,7 @@ Clients verify `sigHex` against the public key for `keyId` **before** parsing `p
 | `jitterWindowMs` | `Long` | `0` | Deterministic per-device spread (`fnv1a(installId + id) % jitterWindowMs`) to avoid thundering herds. |
 | `expiresAtEpochMs` | `Long` | `Long.MAX_VALUE` | UTC epoch ms after which the notification is dropped (`EXPIRED`). |
 | `content` | `Map<String, LocalizedContent>` | `{}` | Locale map (`"en"`, `"es"`, etc.) with `title`, `body`, and optional `image` (`url`, optional `sha256`, `maxBytes = 262144`). |
-| `action` | `NotificationAction` | `{"type":"None"}` | `"None"` (opens app) or `"DeepLink"` with `url` matching the allowlist. |
+| `action` | `NotificationAction` | `{"type":"None"}` | `"None"` (opens app) or `"DeepLink"` with `simpmusic://...` (in-app screen), `streamify://...` (legacy/special routes), or any structurally valid `https://...` URL (Android resolves app match first, then browser; no `http://`, userinfo, backslash, whitespace, IPv6, or invalid ports). |
 | `targeting` | `NotificationTargeting` | *(all)* | `platforms`, `minVersion`, `maxVersion`, `locales`, `channels` (`"stable"`, etc.), and `rolloutPercent` (`0..100`). |
 
 ### Complete Example Draft Payload (`payload.json`)

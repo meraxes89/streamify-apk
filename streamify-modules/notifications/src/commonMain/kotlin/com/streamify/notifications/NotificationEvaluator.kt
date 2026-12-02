@@ -5,12 +5,8 @@ package com.streamify.notifications
  * Zero I/O, zero wall-clock calls — trivially unit-tested across all edge cases.
  */
 object NotificationEvaluator {
-    private val baseAllowedHosts = setOf(
-        "github.com",
-        "discord.gg",
-        "x.com",
-        "streamify.app",
-    )
+    private const val STREAMIFY_SCHEME_PREFIX = "streamify://"
+    private const val SIMPMUSIC_SCHEME_PREFIX = "simpmusic://"
 
     fun evaluate(
         manifest: NotificationPayload,
@@ -54,14 +50,10 @@ object NotificationEvaluator {
 
         var deliveredToday = state.deliveredTodayCount
         var lastDeliveredAt = state.lastDeliveredAtEpochMs
-        val extraHosts = manifest.governance.allowedExtraDomains
-            .map { it.lowercase().trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
 
         val ordered = manifest.notifications.sortedByDescending { it.priority }
         for (item in ordered) {
-            val dropReason = checkEligibility(item, revokedSet, state, ctx, nowEpochMs, extraHosts)
+            val dropReason = checkEligibility(item, revokedSet, state, ctx, nowEpochMs)
             if (dropReason != null) {
                 auditLog += AuditEntry(item.id, accepted = false, reason = dropReason)
                 continue
@@ -121,7 +113,6 @@ object NotificationEvaluator {
         state: NotificationState,
         ctx: DeviceContext,
         nowEpochMs: Long,
-        extraHosts: Set<String>,
     ): DropReason? {
         if (item.id in revokedSet) return DropReason.REVOKED
         if (item.id in state.deliveredIds) return DropReason.ALREADY_DELIVERED
@@ -146,10 +137,10 @@ object NotificationEvaluator {
             val bucket = (fnv1a32("${ctx.installId}:${item.id}") % 100u).toInt()
             if (bucket >= t.rolloutPercent.coerceAtLeast(0)) return DropReason.ROLLOUT_EXCLUDED
         }
-        if (item.action.type == "DeepLink" && !isAllowedUrl(item.action.url, extraHosts)) {
+        if (item.action.type == "DeepLink" && !isAllowedUrl(item.action.url)) {
             return DropReason.UNSAFE_URL
         }
-        if (content.image != null && !isAllowedUrl(content.image.url, extraHosts)) {
+        if (content.image != null && !isAllowedUrl(content.image.url)) {
             return DropReason.UNSAFE_URL
         }
         return null
@@ -194,11 +185,14 @@ object NotificationEvaluator {
         return hash
     }
 
-    internal fun isAllowedUrl(rawUrl: String?, extraHosts: Set<String>): Boolean {
+    internal fun isAllowedUrl(rawUrl: String?): Boolean {
         if (rawUrl.isNullOrBlank()) return false
         if (rawUrl.any { it <= ' ' }) return false
-        if (rawUrl.startsWith("streamify://")) {
-            return rawUrl.length > "streamify://".length
+        if (rawUrl.startsWith(STREAMIFY_SCHEME_PREFIX)) {
+            return rawUrl.length > STREAMIFY_SCHEME_PREFIX.length
+        }
+        if (rawUrl.startsWith(SIMPMUSIC_SCHEME_PREFIX)) {
+            return rawUrl.length > SIMPMUSIC_SCHEME_PREFIX.length
         }
         if (!rawUrl.startsWith("https://")) return false
         val authority = rawUrl
@@ -220,8 +214,7 @@ object NotificationEvaluator {
         }.lowercase()
 
         if (host.isEmpty() || host.startsWith('.') || host.endsWith('.') || ".." in host) return false
-        if (!host.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' }) return false
-        return host in baseAllowedHosts || host in extraHosts
+        return host.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' }
     }
 
     private fun matchesVersionBounds(current: String, min: String?, max: String?): Boolean {
