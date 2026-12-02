@@ -1,4 +1,4 @@
-# ADR-016: 1:1 Rust port of the relay server (`server-rs/`)
+# ADR-017: 1:1 Rust port of the relay server (`server-rs/`)
 * Status: Accepted
 * Date: 2026-12-01
 * Verified against: 7479a20a1c6e39a7d277e8537ac470a512c77fe0

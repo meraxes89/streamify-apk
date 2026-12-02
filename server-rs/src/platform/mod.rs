@@ -40,7 +40,7 @@ pub fn upstream_pool_status() -> serde_json::Value {
         "h2Allowed": true,
         // The Rust resolver runs getaddrinfo on tokio's blocking pool (no
         // event-loop contention), so the Node DNS-cache workaround is not
-        // required here (see ADR-016).
+        // required here (see ADR-017).
         "dnsCacheActive": false,
         "youtubeiPoolReady": true,
     })

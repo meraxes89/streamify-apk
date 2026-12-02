@@ -12,7 +12,7 @@ immutable. Keep rejected RFCs — the "why not" is the valuable part.
 | [RFC-003](RFC-003-kmp-spatial-navigation.md) | KMP spatial navigation, predictive back & shared elements | Superseded by RFC-006 | [ADR-010](../adr/ADR-010-kmp-spatial-navigation-architecture.md) (HISTORICAL) | Core engineering |
 | [RFC-004](RFC-004-adaptive-auto-dsp.md) | Adaptive auto-DSP reference chain | Draft | — | Core engineering / audio |
 | [RFC-005](RFC-005-signed-release-policy-and-gates.md) | Signed release policy & capability-gated updates | Accepted | [#372](https://github.com/meraxes89/streamify-apk/issues/372) | Core engineering |
-| [RFC-006](RFC-006-kmp-navigation-module.md) | `:streamify-navigation` KMP module boundary | Accepted | [ADR-012](../adr/ADR-012-streamify-navigation-module.md) | Core engineering |
+| [RFC-006](RFC-006-kmp-navigation-module.md) | `:streamify-navigation` KMP module boundary | Accepted | [ADR-016](../adr/ADR-016-streamify-navigation-module.md) | Core engineering |
 | [RFC-007](RFC-007-sovereign-notifications.md) | Sovereign zero-Firebase notification architecture | Proposed | [ADR-015](../adr/ADR-015-sovereign-notification-architecture.md) | Core engineering |
 
 ## Rules
@@ -30,4 +30,4 @@ Former paths `docs/BACKEND_ARCHITECTURE_RFC.md` and
 `docs/architecture/GPU_DIRECT_DRIVER_OFFLOAD_RFC.md` are retired; both RFCs now
 live only in this directory.
 
-<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->
+<!-- doc-verified-against: 134964b0d1f8b5f952aade95452c3758e83fb60b -->

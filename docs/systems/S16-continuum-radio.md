@@ -72,4 +72,4 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 
 - Consider hydrating artist albums (beyond `fetchNewReleases`) into the logged-out funnel once `AlbumRepository` paging is exposed through `CatalogPort`.
 
-<!-- doc-verified-against: cbfcb9129011e5ae836fab74058bf020a0824cc5 -->
+<!-- doc-verified-against: 134964b0d1f8b5f952aade95452c3758e83fb60b -->

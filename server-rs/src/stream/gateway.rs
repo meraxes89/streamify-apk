@@ -3,7 +3,7 @@
 //!
 //! 1. Resolve descriptor (single-flight inside the resolver).
 //! 2. SABR branch (descriptor parity; 502 with a clear message — the UMP
-//!    byte protocol is follow-up work, see ADR-016).
+//!    byte protocol is follow-up work, see ADR-017).
 //! 3. Enforce `.googlevideo.com` upstream host (403 otherwise).
 //! 4. HEAD: zero upstream work, instant reply.
 //! 5. Range parsing (416 on unsatisfiable, 206 + Content-Range otherwise).

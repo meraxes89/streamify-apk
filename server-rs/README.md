@@ -6,7 +6,7 @@ identical data-plane layering, and compatible on-disk state (SQLite store,
 sparse block cache, content-addressed bundles). `server/` (Node) remains the
 canonical implementation; this port exists to compile the same relay to a
 single static binary that runs on x86_64 Linux servers and Android Termux
-(aarch64-linux-android) alike. See [ADR-016](../docs/adr/ADR-016-server-rust-port.md)
+(aarch64-linux-android) alike. See [ADR-017](../docs/adr/ADR-017-server-rust-port.md)
 for the decision record.
 
 ## Parity contract
@@ -145,7 +145,7 @@ upgrade path is exempt, matching the Node upgrade pipeline).
   "Sign in to confirm you're not a bot" (verified side by side) — pass the
   gate; on a residential/self-hosted runner both servers must pass 21/21.
 
-## Known deviations (documented in ADR-016)
+## Known deviations (documented in ADR-017)
 
 - The SABR/UMP byte-streaming lane (Node `googlevideo` SabrStream) is not
   ported; `is_sabr` descriptors answer 502 with a clear message. Both

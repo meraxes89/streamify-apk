@@ -14,7 +14,7 @@ tests: []
 
 ## Owns
 
-- Eleven GitHub workflows (Tier-1 preflight, platform shards, CodeQL, nightly matrix, release), release scripts, doc-integrity gates and the version manifest.
+- Fifteen GitHub workflows (Tier-1 preflight, platform shards, CodeQL, nightly/deep matrix, release, sync-governance-s23, triage/labeling/notifications), release scripts, doc-integrity gates and the version manifest.
 
 ## Does not own
 
@@ -41,4 +41,4 @@ tests: []
 
 - Move pins forward as each doc's area is re-verified; do not bulk-bump without review.
 
-<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->
+<!-- doc-verified-against: 134964b0d1f8b5f952aade95452c3758e83fb60b -->

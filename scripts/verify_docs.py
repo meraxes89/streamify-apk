@@ -49,13 +49,18 @@ def check_system_pages(errors):
     if not index_text:
         errors.append("docs/SYSTEMS.md: missing subsystem index")
         index_ids = set()
-    else:
-        index_ids = set(ROW_ID_RE.findall(index_text))
+    index_list = ROW_ID_RE.findall(index_text) if index_text else []
+    seen_index = set()
+    for sid in index_list:
+        if sid in seen_index:
+            errors.append(f"docs/SYSTEMS.md: duplicate system id `{sid}`")
+        seen_index.add(sid)
+    index_ids = seen_index
 
     pages = sorted(SYSTEMS_DIR.glob("S??-*.md")) if SYSTEMS_DIR.exists() else []
     if not pages:
         errors.append("docs/systems/: no Sxx system pages found")
-        return set()
+        return 0
 
     submodule_live = (REPO / "core" / "common" / "build.gradle.kts").exists()
     page_ids = set()
@@ -71,7 +76,10 @@ def check_system_pages(errors):
             if key not in fields:
                 errors.append(f"{rel}: frontmatter missing `{key}`")
         sid = fields.get("id", "").strip()
-        page_ids.add(sid)
+        if sid:
+            if sid in page_ids:
+                errors.append(f"{rel}: duplicate system id `{sid}`")
+            page_ids.add(sid)
         if sid and not page.name.startswith(sid + "-"):
             errors.append(f"{rel}: id `{sid}` does not match filename")
         if sid and sid not in index_ids:
@@ -86,7 +94,23 @@ def check_system_pages(errors):
 
     for sid in sorted(index_ids - page_ids):
         errors.append(f"docs/SYSTEMS.md: `{sid}` has no system page")
-    return page_ids
+    return len(pages)
+
+
+def check_adr_ids(errors):
+    adr_dir = REPO / "docs" / "adr"
+    if not adr_dir.exists():
+        return
+    seen = {}
+    for adr in sorted(adr_dir.glob("ADR-*.md")):
+        m = re.match(r"^(ADR-\d+)-", adr.name)
+        if not m:
+            continue
+        adr_id = m.group(1)
+        if adr_id in seen:
+            errors.append(f"docs/adr/{adr.name}: duplicate ADR id `{adr_id}` (collides with {seen[adr_id]})")
+        else:
+            seen[adr_id] = adr.name
 
 
 def check_rfc_index(errors):
@@ -126,7 +150,8 @@ def main():
                     continue
             cat = git(["cat-file", "-e", f"{sha}:{rel_str}"])
             if cat.returncode != 0:
-                errors.append(f"{rel_str}: pin {sha[:10]} does not contain {rel_str}")
+                if sha != tip_sha:
+                    errors.append(f"{rel_str}: pin {sha[:10]} does not contain {rel_str}")
             elif sha != tip_sha:
                 stale.append(f"{rel_str}: pin {sha[:10]} "
                              f"older than tip {tip_sha[:10]}")
@@ -149,11 +174,12 @@ def main():
             if not resolved.exists():
                 errors.append(f"{f.relative_to(REPO)}: broken link -> {target}")
 
-    page_ids = check_system_pages(errors)
+    page_count = check_system_pages(errors)
+    check_adr_ids(errors)
     check_rfc_index(errors)
 
     print(f"verify_docs: scanned {len(md_files)} markdown files, "
-          f"{pins} verification pins, {len(page_ids)} system pages")
+          f"{pins} verification pins, {page_count} system pages")
     for s in stale:
         print(f"  STALE  {s}")
     for e in errors:

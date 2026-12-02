@@ -33,7 +33,7 @@ tests: [server/test/, server-rs/tests/, server-rs/src/stream/]
 - Spec: [12_server_security.md](../architecture/engines/12_server_security.md)
 - Spec: [RFC-002-backend-cloud-graph.md](../rfc/RFC-002-backend-cloud-graph.md)
 - Decision: [ADR-008-server-contract-v4-and-sync-dataplane-hardening](../adr/ADR-008-server-contract-v4-and-sync-dataplane-hardening.md)
-- Decision: [ADR-016-server-rust-port](../adr/ADR-016-server-rust-port.md) — `server-rs/` is a 1:1 Rust
+- Decision: [ADR-017-server-rust-port](../adr/ADR-017-server-rust-port.md) — `server-rs/` is a 1:1 Rust
   port (tokio/axum) verified black-box by the same contract suite;
   `server/` remains canonical.
 
