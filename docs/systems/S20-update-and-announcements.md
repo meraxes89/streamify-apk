@@ -27,6 +27,7 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/update/, com
 - 48-hour `UpdateUrgency` escalation (`SOFT` 0–12h, `ACTIVE_5S` 12–36h, `URGENT_10S` 36–48h, `ENFORCED` 48h+ or `isBreaking`).
 - Client-side profile-targeted announcements (`TargetingEvaluator` + `UserProfileContext` in `AnnouncementEngine`, fed from `SupabaseClient.currentUser` in `HomeScreen`): supports engagement thresholds (`minPlays`, `maxPlays`, `minListeningHours`), `favoriteGenres`, account age/dormancy (`minAccountAgeDays`, `maxAccountAgeDays`, `minDormantDays`), `channels`, `requireAuthenticated`/`requireAdmin`, privacy-preserving `targetUserHashes` (`SHA-256("<announcementId>:<userId>")`), deterministic `rolloutPercent`, and local placeholder interpolation (`{{display_name}}`, `{{favorite_genre}}`, `{{total_plays}}`, `{{listening_hours}}`, `{{top_track}}`).
 - Authenticated 1:1 & segment-targeted announcements (`SupabaseAnnouncementSource` → `public.get_targeted_announcements()` RPC over `public.user_announcements` with `FORCE ROW LEVEL SECURITY`): merged into `AnnouncementEngine` alongside `RemoteAnnouncementSource`, while preserving `RemoteAnnouncementSource`'s Ed25519-signed `popupModalEnabled`, `revokedIds` kill-switch, and `DeepLinkAllowlist` enforcement.
+- Sovereign OS notifications (`:streamify-notifications`, `NotificationEvaluator.isAllowedUrl`, `AndroidNotificationDispatcher.buildTapIntent`): `DeepLink` and image URLs in Ed25519-signed `notification.json` accept `simpmusic://...` in-app routes, `streamify://...` legacy/special routes, and any structurally valid `https://...` URL (without a domain whitelist, while still rejecting `http://`, userinfo `@`, `\`, whitespace, IPv6, and invalid ports); Android resolves `ACTION_VIEW` across app and browser targets before pinning an explicit `FLAG_IMMUTABLE` `PendingIntent` (`?: return null`), iOS attaches `userInfo["url"]` for external app-delegate routing, and Desktop has no tap routing yet.
 
 ## Interfaces
 
@@ -45,4 +46,4 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/update/, com
 - Signed `version.json` policy (`scripts/sign_version_json.js` + `UpdateResolver.verifyAndCompare`), `UpdateStateHolder` `StateFlow`, non-blank SHA-256 enforcement, manual `force = true` checks, and the online-streaming capability gate (`SharedViewModel.loadMediaItemFromTrack`, preserving offline downloads) are implemented per [RFC-005](../rfc/RFC-005-signed-release-policy-and-gates.md) (#372).
 - Document the end-to-end release-to-update chain in one runbook.
 
-<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->
+<!-- doc-verified-against: ebeaf4fdfe415396622a2d2b94c97af6a121d445 -->

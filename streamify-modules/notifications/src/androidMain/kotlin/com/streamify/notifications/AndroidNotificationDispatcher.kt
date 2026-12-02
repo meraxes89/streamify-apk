@@ -124,7 +124,7 @@ object AndroidNotificationDispatcher {
         val deepLinkUrl = action.url?.takeIf { action.type == "DeepLink" && it.isNotBlank() }
         val candidate =
             if (deepLinkUrl != null) {
-                Intent(Intent.ACTION_VIEW, Uri.parse(deepLinkUrl)).setPackage(context.packageName)
+                Intent(Intent.ACTION_VIEW, Uri.parse(deepLinkUrl))
             } else {
                 context.packageManager.getLaunchIntentForPackage(context.packageName)
             }

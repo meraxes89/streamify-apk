@@ -115,23 +115,49 @@ class NotificationEvaluatorTest {
     }
 
     @Test
+    fun allowedActionAndImageUrlsIncludeSimpmusicStreamifyAndAnyValidHttps() {
+        val manifest = NotificationPayload(
+            seq = 6,
+            issuedAtEpochMs = 1000L,
+            manifestExpiresAtEpochMs = 9_999_999_999_999L,
+            governance = NotificationGovernance(maxNotificationsPerDay = 10, minGapMs = 0L),
+            notifications = listOf(
+                sampleItem("simpmusic_notif", priority = 600, action = NotificationAction("DeepLink", "simpmusic://notification")),
+                sampleItem("simpmusic_watch", priority = 500, action = NotificationAction("DeepLink", "simpmusic://watch?v=abc123")),
+                sampleItem("streamify_compat", priority = 400, action = NotificationAction("DeepLink", "streamify://jam")),
+                sampleItem("any_https_action", priority = 300, action = NotificationAction("DeepLink", "https://any-site.example.org/release")),
+                sampleItem("any_https_image", priority = 200, image = NotificationImage("https://cdn.example.org/banner.webp")),
+            ),
+        )
+        val plan = NotificationEvaluator.evaluate(manifest, NotificationState(), baseCtx, nowEpochMs = 10_000L, localHour = 12)
+        assertEquals(5, plan.fireNow.size)
+        assertTrue(plan.auditLog.all { it.accepted })
+    }
+
+    @Test
     fun unsafeActionAndImageUrlsAreRejected() {
         val manifest = NotificationPayload(
             seq = 6,
             issuedAtEpochMs = 1000L,
             manifestExpiresAtEpochMs = 9_999_999_999_999L,
             notifications = listOf(
-                sampleItem("bad_action", action = NotificationAction("DeepLink", "https://evil.example.com/phish")),
-                sampleItem("bad_image", image = NotificationImage("https://tracker.example.com/pixel.png")),
+                sampleItem("http_action", action = NotificationAction("DeepLink", "http://example.com/insecure")),
+                sampleItem("http_image", image = NotificationImage("http://example.com/pixel.png")),
+                sampleItem("unknown_scheme", action = NotificationAction("DeepLink", "javascript:alert(1)")),
+                sampleItem("empty_simpmusic", action = NotificationAction("DeepLink", "simpmusic://")),
+                sampleItem("empty_streamify", action = NotificationAction("DeepLink", "streamify://")),
+                sampleItem("space_simpmusic", action = NotificationAction("DeepLink", "simpmusic://watch?v=1 2")),
                 sampleItem("userinfo_port_bypass", action = NotificationAction("DeepLink", "https://github.com:443@evil.com/phish")),
                 sampleItem("userinfo_at_bypass", action = NotificationAction("DeepLink", "https://github.com@evil.com/phish")),
                 sampleItem("userinfo_image_bypass", image = NotificationImage("https://github.com:443@evil.com/img.png")),
                 sampleItem("backslash_bypass", action = NotificationAction("DeepLink", "https://github.com\\@evil.com/phish")),
+                sampleItem("ipv6_host", action = NotificationAction("DeepLink", "https://[::1]/local")),
+                sampleItem("bad_port", action = NotificationAction("DeepLink", "https://example.com:99999/badport")),
             ),
         )
         val plan = NotificationEvaluator.evaluate(manifest, NotificationState(), baseCtx, nowEpochMs = 10_000L, localHour = 12)
         assertTrue(plan.fireNow.isEmpty())
-        assertEquals(6, plan.auditLog.size)
+        assertEquals(12, plan.auditLog.size)
         assertTrue(plan.auditLog.all { it.reason == DropReason.UNSAFE_URL })
     }
 
