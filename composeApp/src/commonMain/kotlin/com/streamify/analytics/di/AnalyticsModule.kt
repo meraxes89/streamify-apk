@@ -18,6 +18,9 @@ import com.streamify.analytics.StreamifyAnalyticsEngine
 import com.streamify.analytics.StreamifyTelemetryMultiplexer
 import com.streamify.brain.adapter.BrainSegmentWriter
 import com.streamify.brain.adapter.createPlatformBrainSegmentWriter
+import com.streamify.supabase.v5.PlaneBEventClient
+import com.streamify.supabase.v5.RpcResult
+import com.streamify.supabase.v5.SupabaseRpcExecutor
 import com.streamify.sync.StreamifySyncEngine
 import com.streamify.sync.v5.planed.CatalogHydrationCoordinator
 import com.streamify.sync.v5.planed.SongCatalogStore
@@ -28,6 +31,7 @@ import com.streamify.telemetry.ListeningTelemetrySpine
 import com.streamify.telemetry.MonthlyRollupEngine
 import com.streamify.telemetry.MonthlyTelemetryLedger
 import com.streamify.telemetry.PlaybackContextTracker
+import com.streamify.telemetry.TelemetrySyncCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -102,6 +106,45 @@ val analyticsModule = module {
             frozenCatalog = get(),
             firstSeen = get(),
             segmentWriter = get(),
+        )
+    }
+
+    single {
+        val rpcExecutor = getOrNull<SupabaseRpcExecutor>()
+        val planeBClient = getOrNull<PlaneBEventClient>()
+        TelemetrySyncCoordinator(
+            ledger = get(),
+            rollupEngine = get(),
+            segmentWriter = get(),
+            pushEventsBatch = { batch ->
+                val exec = rpcExecutor ?: return@TelemetrySyncCoordinator false
+                val body = TelemetrySyncCoordinator.encodeTelemetryBatchRpcBody(batch)
+                exec.invoke("sync_push_telemetry_v5", body) { it } is RpcResult.Success
+            },
+            upsertRollup = { rollup ->
+                val client = planeBClient ?: return@TelemetrySyncCoordinator false
+                val summary = TelemetrySyncCoordinator.rollupToSummaryJson(rollup)
+                client.upsertWrappedSnapshot(
+                    periodKey = rollup.yearMonth,
+                    schemaVersion = rollup.v,
+                    sourceEventCount = (rollup.playCount + rollup.skipCount).toInt(),
+                    totalListeningSec = rollup.totalListenedMs / 1000L,
+                    checksum = "v${rollup.v}:${rollup.playCount}:${rollup.totalListenedMs}",
+                    isFinalized = true,
+                    summaryJson = summary,
+                ) is RpcResult.Success
+            },
+            pullRemoteRollups = {
+                val client = planeBClient ?: return@TelemetrySyncCoordinator emptyList()
+                val res = client.fetchWrappedSnapshots()
+                if (res is RpcResult.Success) {
+                    res.data.snapshots.mapNotNull { dto ->
+                        TelemetrySyncCoordinator.rollupFromSummaryJson(dto.summaryJson)
+                    }
+                } else {
+                    emptyList()
+                }
+            },
         )
     }
 

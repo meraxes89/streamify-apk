@@ -111,6 +111,14 @@ class StreamifySyncCoordinator(
                     .getOrNull<com.streamify.analytics.AnalyticsInvalidationBus>()
                     ?.notifyChanged(com.streamify.analytics.AnalyticsInvalidationReason.SYNC_APPLIED)
             }
+            runCatching {
+                val nowUtc = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                val ym = com.streamify.telemetry.MonthlyTelemetryLedger.yearMonthForUtc(nowUtc)
+                org.koin.mp.KoinPlatform
+                    .getKoin()
+                    .getOrNull<com.streamify.telemetry.TelemetrySyncCoordinator>()
+                    ?.syncPending(currentYearMonth = ym, nowUtcMs = nowUtc)
+            }
         }
         val status = planeA.status.value
         _uiState.value = _uiState.value.copy(
