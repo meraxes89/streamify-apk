@@ -315,7 +315,6 @@ class NavigationRegressionTest {
             "navigateGuarded fallback must enforce RESUMED lifecycle and fallback tap gate",
         )
 
-        val skeletonSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/SeededDetailSkeleton.kt")
         assertTrue(
             skeletonSource.contains("seed?.entityId"),
             "SeededDetailLoadingSkeleton must consume DestinationSeed.entityId",
