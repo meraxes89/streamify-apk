@@ -48,8 +48,8 @@ class CatalogSidecarHydrationTest {
         ).jsonObject
 
         val parsed = RoomBackedSongCatalogStore.parseCatalogSidecar(raw)
+        assertEquals(1, parsed.size)
         assertTrue(parsed.containsKey("yt:CKamNm4y3OU"))
-        assertTrue(parsed.containsKey("CKamNm4y3OU"))
         assertFalse(parsed.containsKey("yt:stub0000001"))
     }
 

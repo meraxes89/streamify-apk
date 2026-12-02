@@ -114,8 +114,7 @@ class RoomBackedSongCatalogStore(
                     json.decodeFromJsonElement<CatalogTrackDto>(value.jsonObject)
                 }.getOrNull()?.let { dto ->
                     if (!CatalogHydrationCoordinator.isPlaceholder(dto.title)) {
-                        out[key] = dto
-                        out[dto.externalId] = dto
+                        out[dto.id] = dto
                     }
                 }
             }
