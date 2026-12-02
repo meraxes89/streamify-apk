@@ -161,7 +161,7 @@ impl MediaHandle {
 }
 
 /// Configured `reqwest::Client` bound to a `TransportProfile`.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct TransportClient {
     profile: TransportProfile,
     client: Client,

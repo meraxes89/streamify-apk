@@ -1249,6 +1249,8 @@ impl StreamResolver {
             po_token,
             bitrate_bps: bitrate,
             user_agent: Some(yt_identity::ua_for_client(client).to_string()),
+            initial_chunk: None,
+            media_transport: None,
             cached: false,
         };
 
@@ -1293,7 +1295,7 @@ fn stored_to_descriptor(stored: StoredDescriptor) -> Descriptor {
             po_token: None,
             bitrate_bps: None,
             user_agent: Some(yt_identity::ua_for_client(&client_clone).to_string()),
-            cached: true,
+            ..Default::default()
         }
 }
 
