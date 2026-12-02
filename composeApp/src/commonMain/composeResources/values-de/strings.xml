@@ -1067,6 +1067,10 @@ In SimpMusic können nur Playlist-Dateien in unserem eigenen Format importiert w
     <string name="brain_reason_from_playlist">Aus %1$s</string>
     <string name="brain_reason_trending_in">Trends · %1$s</string>
     <string name="brain_reason_genre_mix">Mix · %1$s</string>
+    <string name="brain_reason_on_repeat">On repeat</string>
+    <string name="brain_reason_rested_favorite">Rediscover</string>
+    <string name="brain_reason_current_vibe">Matches your vibe</string>
+    <string name="brain_reason_late_night">Late-night mix</string>
     <string name="brain_reason_for_you">Für dich</string>
     <string name="brain_not_interested_song">Kein Interesse an diesem Song</string>
     <string name="brain_hide_artist_from_home">%1$s auf Startseite ausblenden</string>
