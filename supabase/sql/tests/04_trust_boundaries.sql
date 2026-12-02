@@ -71,10 +71,10 @@ BEGIN
     -- 2. Non-owner denied by get_targeted_announcements()
     -- ------------------------------------------------------------------------
     INSERT INTO public.user_announcements (
-        id, user_id, title, body, start_at_epoch_ms, end_at_epoch_ms, revoked
+        id, user_id, content, start_at_epoch_ms, end_at_epoch_ms, revoked
     ) VALUES
-        (v_ann_a, v_uid_a, 'For A Only', 'Private A', 0, 9999999999999, FALSE),
-        (v_ann_b, v_uid_b, 'For B Only', 'Private B', 0, 9999999999999, FALSE);
+        (v_ann_a, v_uid_a, '{"title":"For A Only","body":"Private A"}'::jsonb, 0, 9999999999999, FALSE),
+        (v_ann_b, v_uid_b, '{"title":"For B Only","body":"Private B"}'::jsonb, 0, 9999999999999, FALSE);
 
     PERFORM set_config('request.jwt.claims', json_build_object('sub', v_uid_b::TEXT, 'role', 'authenticated')::TEXT, true);
     v_res := public.get_targeted_announcements();
@@ -93,8 +93,8 @@ BEGIN
     -- ------------------------------------------------------------------------
     -- 3. Low-authority track hint cannot overwrite authority-100 row
     -- ------------------------------------------------------------------------
-    INSERT INTO public.track_index (id, title, artist_name, metadata_authority)
-    VALUES ('yt:auth100_test', 'Canonical Title', 'Canonical Artist', 100)
+    INSERT INTO public.track_index (id, source, external_id, title, artist_name, metadata_authority)
+    VALUES ('yt:auth100_test', 'yt', 'auth100_test', 'Canonical Title', 'Canonical Artist', 100)
     ON CONFLICT (id) DO UPDATE
     SET title = 'Canonical Title', artist_name = 'Canonical Artist', metadata_authority = 100;
 
@@ -120,10 +120,21 @@ BEGIN
     -- ------------------------------------------------------------------------
     -- 4. k-anonymous shelf (distinct_listeners >= 3) hides 2-listener track
     -- ------------------------------------------------------------------------
-    INSERT INTO public.user_listening_history (user_id, track_id, played_at)
-    VALUES
-        (v_uid_a, 'yt:kanon_2_only', now() - INTERVAL '1 hour'),
-        (v_uid_b, 'yt:kanon_2_only', now() - INTERVAL '1 hour');
+    INSERT INTO public.track_index (
+        id, source, external_id, title, artist_name, duration_sec, thumb_url,
+        metadata_authority, enrichment_status
+    ) VALUES (
+        'yt:kanon_2_only', 'yt', 'kanon_2_only', 'K-Anon Test Track', 'Test Artist',
+        180, 'https://example.com/thumb.jpg', 80, 'enriched'
+    ) ON CONFLICT (id) DO UPDATE SET
+        metadata_authority = 80, enrichment_status = 'enriched',
+        duration_sec = 180, thumb_url = 'https://example.com/thumb.jpg';
+
+    INSERT INTO public.user_listening_history (
+        user_id, client_event_id, track_id, played_at, listened_duration_sec, track_duration_sec, play_counted
+    ) VALUES
+        (v_uid_a, gen_random_uuid(), 'yt:kanon_2_only', now() - INTERVAL '1 hour', 120, 180, TRUE),
+        (v_uid_b, gen_random_uuid(), 'yt:kanon_2_only', now() - INTERVAL '1 hour', 120, 180, TRUE);
 
     REFRESH MATERIALIZED VIEW public.mv_shelf_community_hits;
 
@@ -137,9 +148,14 @@ BEGIN
     -- 5. P3 md5: checksum prefix & user_daily_activity ledger
     -- ------------------------------------------------------------------------
     PERFORM set_config('request.jwt.claims', json_build_object('sub', v_uid_a::TEXT, 'role', 'authenticated')::TEXT, true);
+    PERFORM public.heartbeat_presence_v2(
+        v_dev_admin, 'Admin Phone', 'android', TRUE, 'yt:auth100_test', 10000, 180000, 1.0::REAL, 80::SMALLINT, 45,
+        'library', NULL, 'Canonical Title', 'Canonical Artist', NULL
+    );
+
     v_res := public.compute_wrapped_snapshot('2026-12', TRUE);
     SELECT checksum INTO v_checksum
-    FROM public.wrapped_snapshots
+    FROM public.user_wrapped_snapshots
     WHERE user_id = v_uid_a AND period_key = '2026-12';
 
     IF v_checksum IS NULL OR left(v_checksum, 4) <> 'md5:' THEN
