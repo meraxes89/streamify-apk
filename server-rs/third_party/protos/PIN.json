@@ -1,0 +1,5 @@
+{
+  "source": "server/node_modules/googlevideo/dist/protos/generated",
+  "proto": "youtube/api/sabr.proto",
+  "note": "Pinned against googlevideo SABR/UMP protobuf definitions; checked by CI drift test."
+}

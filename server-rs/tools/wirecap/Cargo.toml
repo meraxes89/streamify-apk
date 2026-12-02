@@ -1,0 +1,15 @@
+[package]
+name = "yt-wirecap"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "yt-wirecap"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+prost = "0.13"
+yt-sabr = { path = "../../crates/yt-sabr" }

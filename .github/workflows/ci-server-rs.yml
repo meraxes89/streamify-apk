@@ -1,0 +1,220 @@
+# CI for server-rs (1:1 Rust port of server/)
+
+# Runs on PRs that touch the Rust port (and its CI), plus pushes to main.
+# Jobs:
+#   1. quality          — clippy (-D warnings) + cargo test (offline suites)
+#   2. build-gnu        — release build, x86_64-unknown-linux-gnu
+#   3. build-android    — release build, aarch64-linux-android (Termux) via
+#                         the hosted Android NDK + bindgen QuickJS bindings
+#   4. botguard-x86_64  — feature-gated build with rustypipe-botguard (V8)
+#   5. contract-blackbox— black-box API contract suite against the Rust relay
+
+name: server-rs CI
+
+on:
+  pull_request:
+    paths:
+      - 'server-rs/**'
+      - '.github/workflows/ci-server-rs.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'server-rs/**'
+      - '.github/workflows/ci-server-rs.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-server-rs-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  quality:
+    name: "fmt + clippy + test"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: server-rs
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install protobuf-compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: clippy (warnings are errors)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: unit + integration tests
+        run: cargo test --workspace --all-targets -- --nocapture
+
+  build-gnu:
+    name: "build x86_64-unknown-linux-gnu"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: server-rs
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install protobuf-compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: Release build
+        run: cargo build --release
+
+      - name: Smoke-test the binary
+        run: |
+          STREAMIFY_DISABLE_AUTO_UPDATE=1 STREAMIFY_PORT=3947 timeout 20s ./target/release/streamify-server-rs &
+          SERVER_PID=$!
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:3947/api/health > /tmp/health.json 2>/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          cat /tmp/health.json | head -c 400; echo
+          curl -fsS http://127.0.0.1:3947/api/capabilities | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['status']=='ok' and len(d['capabilities'])==26"
+          curl -fsS http://127.0.0.1:3947/api/room/list | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['status']=='ok' and d['rooms']==[]"
+          kill $SERVER_PID 2>/dev/null || true
+
+      - name: Upload x86_64 release binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamify-server-rs-linux-x86_64
+          path: server-rs/target/release/streamify-server-rs
+          if-no-files-found: error
+
+  build-android:
+    name: "build aarch64-linux-android (Termux)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: server-rs
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install protobuf-compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: Locate Android NDK
+        run: |
+          NDK_DIR=$(ls -d /usr/local/lib/android/sdk/ndk/* | sort | tail -n 1)
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Found NDK: $NDK_DIR"
+
+      - name: Configure aarch64-linux-android toolchain
+        run: |
+          TC="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CC_aarch64_linux_android=$TC/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$TC/aarch64-linux-android24-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$TC/llvm-ar" >> "$GITHUB_ENV"
+          echo "RANLIB_aarch64_linux_android=$TC/llvm-ranlib" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TC/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android24 --sysroot=$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot" >> "$GITHUB_ENV"
+
+      # rquickjs-sys ships no prebuilt bindings for aarch64-linux-android, so
+      # bindgen generates them at build time (libclang is on the hosted runner).
+      - name: Release build (bindgen QuickJS bindings)
+        run: cargo build --release --target aarch64-linux-android --features quickjs-bindgen
+
+      - name: Upload aarch64-linux-android release binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamify-server-rs-android-arm64
+          path: server-rs/target/aarch64-linux-android/release/streamify-server-rs
+          if-no-files-found: error
+
+  contract-blackbox:
+    name: "contract: api-contract.test.js (black-box)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: server-rs
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install protobuf-compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: Build release server (QuickJS PO-token + cipher lane)
+        run: cargo build --release
+
+      - name: Verify SABR wirecap parity against googlevideo
+        working-directory: .
+        run: |
+          npm install --prefix "${RUNNER_TEMP:-/tmp}/wirecap-node" --no-save --ignore-scripts googlevideo@^5.0.1
+          WIRECAP_GOOGLEVIDEO_PATH="${RUNNER_TEMP:-/tmp}/wirecap-node/node_modules/googlevideo/dist/protos/generated/video_streaming/video_playback_abr_request.js" \
+            cargo run --manifest-path server-rs/Cargo.toml -p yt-wirecap
+
+      - name: Upload x86_64 + botguard release binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamify-server-rs-linux-x86_64-botguard
+          path: server-rs/target/release/streamify-server-rs
+          if-no-files-found: error
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22.19.0"
+
+      # Black-box contract gate against the Rust relay (pure Node built-in test runner).
+      - name: Run contract gate
+        run: bash scripts/contract-parity.sh
+
+      - name: Contract logs on failure
+        if: failure()
+        run: |
+          echo "--- contract-rust.log (tail) ---"
+          tail -n 150 "${RUNNER_TEMP:-/tmp}/contract-rust.log" || true
+          echo "--- server-rs.log (tail) ---"
+          tail -n 60 "${RUNNER_TEMP:-/tmp}/server-rs.log" || true

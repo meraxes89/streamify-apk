@@ -4,8 +4,8 @@ title: Server
 tier: backend
 status: active
 owner: backend
-sources: [server/src/]
-tests: [server/test/]
+sources: [server-rs/src/, server-rs/crates/]
+tests: [server/test/, server-rs/tests/, server-rs/src/stream/]
 ---
 
 # S21 — Server
@@ -33,6 +33,9 @@ tests: [server/test/]
 - Spec: [12_server_security.md](../architecture/engines/12_server_security.md)
 - Spec: [RFC-002-backend-cloud-graph.md](../rfc/RFC-002-backend-cloud-graph.md)
 - Decision: [ADR-008-server-contract-v4-and-sync-dataplane-hardening](../adr/ADR-008-server-contract-v4-and-sync-dataplane-hardening.md)
+- Decision: [ADR-017-server-rust-port](../adr/ADR-017-server-rust-port.md) — `server-rs/` is a 1:1 Rust
+  port (tokio/axum) verified black-box by the same contract suite;
+  `server/` remains canonical.
 
 ## Known limits / debt
 
@@ -42,4 +45,4 @@ tests: [server/test/]
 
 - Keep the no-microservices rule in the ADR before proposing any split.
 
-<!-- doc-verified-against: 10f009ccdfbe820499ddeb50f2cf55426307747b -->
+<!-- doc-verified-against: f697ece9dcd9aeb30e8c4f7e840046f82e4b04ee -->

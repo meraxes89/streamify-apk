@@ -16,7 +16,7 @@ table). Run `python3 scripts/<name>.py --help` where applicable.
 | generate_lufs_golden_vectors.py | BS.1770-4 golden vectors pinning Rust `lufs.rs` and C++ `LufsNormalizer.cc` to the same neutral f64 reference |
 | generate_jam_golden_vectors.py | 48-byte jam CRDT op wire fixtures pinning Kotlin and Rust encoders byte-for-byte |
 | generate_playback_fixtures.py | Deterministic WAV fixtures (440 Hz f32 stereo, 48k/44.1k) for decode/selftest suites |
-| build-wasm-dist.sh | `:composeApp:wasmJsBrowserDistribution`, copies to `server/public/`, gzip -9 precompression |
+| build-wasm-dist.sh | `:composeApp:wasmJsBrowserDistribution`, copies to `server-rs/public/`, gzip -9 precompression |
 | build_and_sign_apk.sh | Release APK build + zipalign + `apksigner verify --verbose`; `--vivo` builds the vivo variant; keystore via env |
 | build_ios_xcframework.sh | Assembles `StreamifyCore.xcframework` (4 Apple slices) from the Rust staticlib + ObjC++ glue + UniFFI Swift module |
 | wrap-mac-dmg.sh | Conveyor .app -> polished .dmg (quarantine-class fix, create-dmg pipeline) |
@@ -55,4 +55,4 @@ error — and (b) reports documents whose pin is older than the tip of
 
 ---
 Verified against commit 7c60ae82. Staleness protocol: docs/adr/README.md.
-<!-- doc-verified-against: dd58e0b3b60e16bed71200d58c9b204431562349 -->
+<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->

@@ -24,6 +24,7 @@ decision requires a new ADR that links back.
 | [ADR-014](ADR-014-home-brain-and-taste-core.md) | On-device HomeBrain personalization and TasteCore engine | Accepted |
 | [ADR-015](ADR-015-sovereign-notification-architecture.md) | Sovereign zero-Firebase notification architecture (RFC-007) | Proposed |
 | [ADR-016](ADR-016-streamify-navigation-module.md) | Reusable `:streamify-navigation` KMP module (RFC-006) | Accepted (supersedes ADR-010) |
+| [ADR-017](ADR-017-server-rust-port.md) | 1:1 Rust port of the relay server (`server-rs/`) | Accepted |
 
 ## Format
 
@@ -61,4 +62,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: 134964b0d1f8b5f952aade95452c3758e83fb60b -->
+<!-- doc-verified-against: 14dc0b6d8d77420fe1091f24ac2b597043d3406e -->

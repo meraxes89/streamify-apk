@@ -4,7 +4,7 @@ title: Identity & trust
 tier: feature
 status: active
 owner: identity
-sources: [core/service/loginSync/, streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/, server/src/slices/auth/]
+sources: [core/service/loginSync/, streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/, server-rs/src/routes/auth.rs]
 tests: [streamify-modules/supabase/src/commonTest/]
 ---
 
@@ -46,4 +46,4 @@ tests: [streamify-modules/supabase/src/commonTest/]
 
 - Add an auth-flow sequence diagram to the playbook.
 
-<!-- doc-verified-against: b43ebe0ca16fa8033cb433cd88f158a7a25883da -->
+<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->

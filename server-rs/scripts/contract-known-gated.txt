@@ -1,0 +1,11 @@
+# Tests that may legitimately fail in this environment for BOTH servers.
+# One test name per line, exactly as it appears after `not ok N - ` in the
+# TAP output. Lines starting with # are comments.
+#
+# These are typically upstream-gated cases (e.g. YouTube's bot gate on
+# datacenter egress IPs making `/api/stream` resolve fail for the Node
+# reference too). On a residential / self-hosted runner this list should be
+# empty.
+#
+# Enforce with CONTRACT_ENFORCE_ALLOWLIST=1. Populate from a CI run's
+# `.failures` output, then verify only those names are listed.

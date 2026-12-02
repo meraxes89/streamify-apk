@@ -117,9 +117,97 @@ jobs:
     with:
       release_mode: true
 
+  server-rs-gnu:
+    name: "Relay server-rs (linux x86_64)"
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: server-rs
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: Install protobuf-compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+
+      - name: Build optimized release binary (x86_64)
+        run: |
+          cargo build --release
+          cp target/release/streamify-server-rs target/release/streamify-server-rs-linux-x86_64
+
+      - name: Upload x86_64 release binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamify-server-rs-linux-x86_64
+          path: server-rs/target/release/streamify-server-rs-linux-x86_64
+          if-no-files-found: error
+
+  server-rs-android:
+    name: "Relay server-rs (aarch64-linux-android / Termux)"
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: server-rs
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+
+      - name: Locate Android NDK
+        run: |
+          NDK_DIR=$(ls -d /usr/local/lib/android/sdk/ndk/* | sort | tail -n 1)
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+
+      - name: Configure aarch64-linux-android toolchain
+        run: |
+          TC="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CC_aarch64_linux_android=$TC/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$TC/aarch64-linux-android24-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$TC/llvm-ar" >> "$GITHUB_ENV"
+          echo "RANLIB_aarch64_linux_android=$TC/llvm-ranlib" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TC/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android24 --sysroot=$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot" >> "$GITHUB_ENV"
+
+      - name: Install protobuf-compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+
+      - name: Build optimized release binary (aarch64-linux-android)
+        run: |
+          cargo build --release --target aarch64-linux-android --features quickjs-bindgen
+          cp target/aarch64-linux-android/release/streamify-server-rs target/aarch64-linux-android/release/streamify-server-rs-android-arm64
+
+      - name: Upload aarch64-linux-android release binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamify-server-rs-android-arm64
+          path: server-rs/target/aarch64-linux-android/release/streamify-server-rs-android-arm64
+          if-no-files-found: error
+
   publish-release:
     name: "Publish release (SHA256SUMS + binaries)"
-    needs: [android, desktop, wasm]
+    needs: [android, desktop, wasm, server-rs-gnu, server-rs-android]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -151,6 +239,13 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Download server-rs relay binaries
+        uses: actions/download-artifact@v8
+        with:
+          pattern: streamify-server-rs-*
+          path: dist
+          merge-multiple: true
+
       - name: Stage release binaries & verify the manifest
         run: |
           set -euo pipefail
@@ -159,7 +254,8 @@ jobs:
           find dist -type f \( \
             -name '*.apk' -o -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o \
             -name '*.exe' -o -name '*.dmg' -o -name '*.pkg' -o -name '*.ipa' -o \
-            -name '*.AppImage' -o -name '*.zip' \) -exec cp -v {} release/ \;
+            -name '*.AppImage' -o -name '*.zip' -o -name 'streamify-server-rs-*' \) -exec cp -v {} release/ \;
+          chmod +x release/streamify-server-rs-* 2>/dev/null || true
           echo "── release manifest:"
           ls -la release/
 
@@ -176,6 +272,14 @@ jobs:
             fi
           done > SHA256SUMS
           cat SHA256SUMS
+
+      - name: Sign web-wasm bundle (manifest.sig)
+        if: ${{ secrets.STREAMIFY_BUNDLE_SIGNING_KEY != '' }}
+        env:
+          STREAMIFY_BUNDLE_SIGNING_KEY: ${{ secrets.STREAMIFY_BUNDLE_SIGNING_KEY }}
+        run: |
+          zip=$(ls release/*web-wasm.zip | head -n1)
+          node scripts/sign_bundle_manifest.js --zip "$zip" --out release/manifest.sig
 
       - name: Generate formatted release body
         env:

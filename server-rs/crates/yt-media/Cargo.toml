@@ -1,0 +1,15 @@
+[package]
+name = "yt-media"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time"] }
+url = "2"
+yt-js = { path = "../yt-js" }
+yt-transport = { path = "../yt-transport" }

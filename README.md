@@ -102,7 +102,7 @@ cd server && npm ci && npm start                                         # relay
 | [composeApp/](composeApp/README.md) | Compose Multiplatform UI, ViewModels, navigation, Koin graph, sync engine |
 | [streamify-modules/](streamify-modules/README.md) | Downstream extension suite (Koin IoC, media HAL, lyrics, Supabase, jam, ffmpeg shim) |
 | [desktopApp/](desktopApp/README.md) | Compose Desktop entry point, Conveyor packaging, memory tuning |
-| [server/](server/README.md) | Fastify relay, stream gateway, content-addressed WASM bundle delivery |
+| [server-rs/](server-rs/README.md) | Rust tokio + axum relay, stream gateway, content-addressed WASM bundle delivery |
 | [supabase/](supabase/README.md) | Postgres schema, RLS policies, realtime publications, LWW upserts |
 | [scripts/](scripts/README.md) | CI harnesses, ABI parity gates, golden-vector generators, doc verification |
 | [docs/](docs/README.md) | Architecture map, ADRs, playbooks, archive |
@@ -128,4 +128,4 @@ Releases are published through the unified CI pipeline under
 Streamify is licensed under the [MIT License](LICENSE).
 
 ---
-<!-- doc-verified-against: dd58e0b3b60e16bed71200d58c9b204431562349 -->
+<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->

@@ -4,7 +4,7 @@ title: Jam & mesh
 tier: feature
 status: active
 owner: jam
-sources: [streamify-modules/jam/, server/src/slices/room/]
+sources: [streamify-modules/jam/, server-rs/src/room/]
 tests: []
 ---
 
@@ -41,4 +41,4 @@ tests: []
 
 - Pin op encoding with golden vectors on the current Kotlin path.
 
-<!-- doc-verified-against: dd58e0b3b60e16bed71200d58c9b204431562349 -->
+<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->

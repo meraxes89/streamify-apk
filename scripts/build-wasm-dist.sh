@@ -3,7 +3,7 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_SRC="${DIR}/composeApp/build/dist/wasmJs/productionExecutable"
-PUBLIC_DEST="${DIR}/server/public"
+PUBLIC_DEST="${DIR}/server-rs/public"
 
 echo "=== Building Compose Wasm Browser Distribution ==="
 cd "${DIR}"
@@ -14,7 +14,7 @@ if [ ! -d "${DIST_SRC}" ]; then
   exit 1
 fi
 
-echo "=== Syncing artifacts to server/public/ ==="
+echo "=== Syncing artifacts to server-rs/public/ ==="
 mkdir -p "${PUBLIC_DEST}"
 cp -rf "${DIST_SRC}"/* "${PUBLIC_DEST}"/
 
