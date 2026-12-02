@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Quick Picks Missing-Thumbnail Tap Crash (`S16`)**: Added `https://i.ytimg.com/vi/<videoId>/hqdefault.jpg` fallback in `HomeBrainUiMappers.kt` (`CandidateItem.toDomainContent`, `YtmPassthroughItem.toDomainContent`) and normalized empty `Track.thumbnails` lists to `null` in `RankedTrackItem.toDomainTrack()` so tapping a Quick Picks track without a loaded thumbnail no longer triggers `NoSuchElementException: List is empty` in `Track.toSongEntity()`, with unit tests in `HomeBrainUiMappersTest`.
+
 ## [1.0.7] — 2026-12-02: HomeBrain Discovery, Sovereign GPU Engine, Sync v5, Spatial Navigation & Notifications
 
 Streamify `v1.0.7` follows `v1.0.6` with on-device `HomeBrain` personalization, 3-layer adaptive policy learning, and Taste Calibration (`S16`), the `Sovereign GPU Engine` (`S24`), `Sync v5` Planes A–F (`S11`), the standalone `:streamify-navigation` and `:streamify-motion` KMP modules, `:streamify-notifications` (`S20`), the KMP `streamify-amazon-catalog` module, `SLYR` staged IR word-timing synthesis (`S14`), and PR-driven GitHub Release notes generation.
