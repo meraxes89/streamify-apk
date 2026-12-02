@@ -63,10 +63,8 @@ pub struct Descriptor {
     pub bitrate_bps: Option<u64>,
     pub user_agent: Option<String>,
     /// Initial validated bytes from probe_range (probe == first cache fill).
-    #[serde(skip)]
     pub initial_chunk: Option<Vec<u8>>,
     /// Bound `media_fast` pool from the resolving `FastLaneResolver`.
-    #[serde(skip)]
     pub media_transport: Option<Arc<yt_transport::TransportClient>>,
     /// Telemetry: resolved-from cache.
     pub cached: bool,
