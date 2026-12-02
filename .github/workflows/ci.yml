@@ -254,11 +254,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Apply schema, replay migrations + run SQL regression & trust-boundary suites
+      - name: Run SEC-10 RLS regression suite (base schema) + full migration replay & trust-boundary suites
         env:
           PGPASSWORD: postgres
         run: |
-          PG="psql -h 127.0.0.1 -p 5432 -U postgres -d streamify_test -v ON_ERROR_STOP=1"
+          # 1. SEC-10 RLS regression suite targets the base schema.sql physical tracks table
+          PG_BASE="psql -h 127.0.0.1 -p 5432 -U postgres -d streamify_test -v ON_ERROR_STOP=1"
+          $PG_BASE -f supabase/sql/tests/00_test_shim.sql
+          $PG_BASE -f supabase/schema.sql
+          $PG_BASE -f supabase/sql/tests/01_grants.sql
+          $PG_BASE -f supabase/sql/tests/rls_test.sql
+
+          # 2. Full migration chain replay + v5 RPC & trust-boundary suites on a clean DB
+          $PG_BASE -c "CREATE DATABASE streamify_migrations;"
+          PG="psql -h 127.0.0.1 -p 5432 -U postgres -d streamify_migrations -v ON_ERROR_STOP=1"
           $PG -f supabase/sql/tests/00_test_shim.sql
           $PG -c "CREATE SCHEMA IF NOT EXISTS cron; CREATE OR REPLACE FUNCTION cron.schedule(text, text, text) RETURNS BIGINT LANGUAGE sql AS \$\$SELECT 1::BIGINT\$\$; CREATE OR REPLACE FUNCTION cron.unschedule(text) RETURNS BOOLEAN LANGUAGE sql AS \$\$SELECT TRUE\$\$;"
           $PG -f supabase/schema.sql
@@ -278,7 +287,6 @@ jobs:
           $PG -f supabase/sql/tests/02_migration_chain_replay.sql
           $PG -f supabase/sql/tests/03_sync_v5_rpc_tests.sql
           $PG -f supabase/sql/tests/04_trust_boundaries.sql
-          $PG -f supabase/sql/tests/rls_test.sql
 
   # =========================================================================
   # TIER 3: The Single Blocking Merge Gate

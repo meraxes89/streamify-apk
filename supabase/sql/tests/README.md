@@ -36,7 +36,7 @@ $PG -f supabase/sql/tests/rls_test.sql
 
 ## CI
 
-Both `.github/workflows/ci.yml` (`supabase-rls` job) and `.github/workflows/sync-governance-s23.yml` replay `supabase/migrations/*.sql` against a `pgvector/pgvector:pg16` service container and execute `02_migration_chain_replay.sql`, `03_sync_v5_rpc_tests.sql`, `04_trust_boundaries.sql`, and `rls_test.sql`.
+Both `.github/workflows/ci.yml` (`supabase-rls` job) and `.github/workflows/sync-governance-s23.yml` replay `supabase/migrations/*.sql` against a `pgvector/pgvector:pg16` service container and execute `02_migration_chain_replay.sql`, `03_sync_v5_rpc_tests.sql`, and `04_trust_boundaries.sql` (while `ci.yml` also runs `rls_test.sql` against the base `schema.sql` before migration replay).
 
 ## What the suite pins
 
