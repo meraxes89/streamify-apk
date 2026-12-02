@@ -8,6 +8,7 @@ import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.HomeFeedSnapshot
+import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.OutputRoute
 import com.streamify.brain.api.PlaylistId
 import com.streamify.brain.api.Signal

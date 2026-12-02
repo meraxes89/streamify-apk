@@ -103,7 +103,7 @@ class Phase3AdaptivePolicyAndWatchdogTest {
                     trackKey = TrackKey("yt:drop"),
                     playedMs = 3_000L,
                     durationMs = 180_000L,
-                    initiationSource = InitiationSource.HOME_SHELF,
+                    initiationSource = InitiationSource.USER_TAP_SHELF,
                 ),
                 attribution = token,
             ),

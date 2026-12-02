@@ -30,7 +30,7 @@ class Phase2SessionModulationTest {
                 artistIds = listOf(artist),
                 playedMs = 200_000L,
                 durationMs = 210_000L,
-                initiationSource = InitiationSource.DIRECT_TAP,
+                initiationSource = InitiationSource.LIBRARY,
             )
         }
         val ctx = SessionContextAnalyzer.analyze(

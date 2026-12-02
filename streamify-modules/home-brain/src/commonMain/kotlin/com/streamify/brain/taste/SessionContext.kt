@@ -268,9 +268,14 @@ internal object SessionContextAnalyzer {
                     playCount++
                     distinctArtists.addAll(s.artistIds)
                     when (s.initiationSource) {
-                        InitiationSource.AUTOPLAY, InitiationSource.RADIO -> autoplayCount++
-                        InitiationSource.DIRECT_TAP, InitiationSource.SEARCH, InitiationSource.HOME_SHELF -> deliberateCount++
-                        else -> Unit
+                        InitiationSource.AUTOPLAY -> autoplayCount++
+                        InitiationSource.USER_TAP_SHELF,
+                        InitiationSource.SEARCH,
+                        InitiationSource.LIBRARY,
+                        InitiationSource.QUEUE_MANUAL,
+                        InitiationSource.REPEAT,
+                        -> deliberateCount++
+                        InitiationSource.UNKNOWN -> Unit
                     }
                     if (s.trackKey !in familiarTracks && s.playedMs >= 30_000L) {
                         unfamiliarCompleted++

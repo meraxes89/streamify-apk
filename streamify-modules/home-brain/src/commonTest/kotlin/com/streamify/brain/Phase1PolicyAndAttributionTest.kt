@@ -128,7 +128,7 @@ class Phase1PolicyAndAttributionTest {
                         trackKey = TrackKey("yt:t-$i"),
                         playedMs = 180_000L,
                         durationMs = 200_000L,
-                        initiationSource = InitiationSource.DIRECT_TAP,
+                        initiationSource = InitiationSource.LIBRARY,
                     ),
                     attribution = token,
                     isRecentRepeatExposure = true,

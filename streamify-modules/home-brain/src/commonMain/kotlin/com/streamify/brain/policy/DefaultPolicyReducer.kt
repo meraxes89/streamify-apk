@@ -106,8 +106,7 @@ internal object DefaultPolicyReducer : PolicyReducer {
             is Signal.Played -> {
                 val ratio = if (signal.durationMs > 0L) signal.playedMs.toDouble() / signal.durationMs else 0.0
                 val completed = if (ratio >= 0.75 || signal.playedMs >= 30_000L) 1.0 else 0.0
-                val isSystemSurfaced = signal.initiationSource == InitiationSource.HOME_SHELF ||
-                    signal.initiationSource == InitiationSource.RADIO ||
+                val isSystemSurfaced = signal.initiationSource == InitiationSource.USER_TAP_SHELF ||
                     signal.initiationSource == InitiationSource.AUTOPLAY ||
                     token != null
 
@@ -128,8 +127,7 @@ internal object DefaultPolicyReducer : PolicyReducer {
                 }
             }
             is Signal.Skipped -> {
-                val isSystemSurfaced = signal.initiationSource == InitiationSource.HOME_SHELF ||
-                    signal.initiationSource == InitiationSource.RADIO ||
+                val isSystemSurfaced = signal.initiationSource == InitiationSource.USER_TAP_SHELF ||
                     signal.initiationSource == InitiationSource.AUTOPLAY ||
                     token != null
                 if (isSystemSurfaced && event.isRecentRepeatExposure) {
