@@ -208,6 +208,7 @@ enum SingleAttemptResult {
         attempt: AttemptTrace,
     },
     HttpError {
+        #[allow(dead_code)]
         status: u16,
         message: String,
         attempt: AttemptTrace,

@@ -166,7 +166,7 @@ impl MediaHandle {
         initial_chunk: Option<Vec<u8>>,
     ) -> Result<Self, String> {
         let parsed = reqwest::Url::parse(&url).map_err(|_| "Invalid stream target".to_string())?;
-        if !is_allowed_media_url(&url) {
+        if !is_allowed_media_url(parsed.as_str()) {
             return Err("Forbidden upstream domain".to_string());
         }
         Ok(Self {

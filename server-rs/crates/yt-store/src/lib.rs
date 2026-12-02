@@ -48,17 +48,19 @@ pub struct YtStore {
 
 impl YtStore {
     pub fn open(db_path: Option<&Path>, in_memory: bool) -> Result<Self, String> {
-        let conn = if in_memory || db_path.is_none() {
+        let persistent = !in_memory && db_path.is_some();
+        let conn = if in_memory {
             Connection::open_in_memory().map_err(|e| format!("sqlite open_in_memory: {e}"))?
-        } else {
-            let p = db_path.unwrap();
+        } else if let Some(p) = db_path {
             if let Some(parent) = p.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
             Connection::open(p).map_err(|e| format!("sqlite open {}: {e}", p.display()))?
+        } else {
+            Connection::open_in_memory().map_err(|e| format!("sqlite open_in_memory: {e}"))?
         };
 
-        if !in_memory && db_path.is_some() {
+        if persistent {
             let _ = conn.pragma_update(None, "journal_mode", "WAL");
             let _ = conn.pragma_update(None, "synchronous", "NORMAL");
             let _ = conn.pragma_update(None, "wal_autocheckpoint", 256);

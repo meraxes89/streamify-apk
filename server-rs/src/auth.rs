@@ -13,8 +13,6 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
-use crate::state::AppState;
-
 /// Constant-time comparison (length check + XOR fold) mirroring the Node
 /// `constantTimeEquals` semantics.
 pub fn constant_time_equals(a: &str, b: &str) -> bool {

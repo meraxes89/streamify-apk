@@ -21,9 +21,13 @@ pub mod ump_part {
 #[derive(Default)]
 pub struct UmpFrameParser {
     buf: Vec<u8>,
+    failed: bool,
 }
 
 impl UmpFrameParser {
+    /// Maximum accepted UMP part payload. Larger parts mark the parser failed.
+    pub const MAX_UMP_PART_SIZE: usize = 8 * 1024 * 1024;
+
     pub fn push(&mut self, chunk: &[u8]) {
         self.buf.extend_from_slice(chunk);
     }
@@ -31,13 +35,21 @@ impl UmpFrameParser {
     pub fn next_part(&mut self) -> Option<(u32, Bytes)> {
         let (part_type, off1) = read_ump_varint(&self.buf, 0)?;
         let (part_size, off2) = read_ump_varint(&self.buf, off1)?;
-        let size = part_size as usize;
+        let size = usize::try_from(part_size).unwrap_or(usize::MAX);
+        if size > Self::MAX_UMP_PART_SIZE {
+            self.failed = true;
+            return None;
+        }
         if self.buf.len() < off2.saturating_add(size) {
             return None;
         }
         let payload = Bytes::copy_from_slice(&self.buf[off2..off2 + size]);
         self.buf.drain(..off2 + size);
         Some((part_type, payload))
+    }
+
+    pub fn is_failed(&self) -> bool {
+        self.failed
     }
 }
 
@@ -576,6 +588,19 @@ mod tests {
         assert_eq!(t2, 21);
         assert_eq!(&p2[..], &[1u8, 99u8]);
         assert!(parser.next_part().is_none());
+    }
+
+    #[test]
+    fn ump_part_over_size_limit_marks_parser_failed() {
+        let size = u32::try_from(UmpFrameParser::MAX_UMP_PART_SIZE + 1).unwrap();
+        let mut frame = vec![0u8, 0xF0];
+        frame.extend_from_slice(&size.to_le_bytes());
+
+        let mut parser = UmpFrameParser::default();
+        parser.push(&frame);
+
+        assert!(parser.next_part().is_none());
+        assert!(parser.is_failed());
     }
 
     #[test]

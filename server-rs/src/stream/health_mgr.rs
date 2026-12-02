@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const ALPHA: f64 = 0.2;
 const CIRCUIT_BREAKER_THRESHOLD: f64 = 0.2;
