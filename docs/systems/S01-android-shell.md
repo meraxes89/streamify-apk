@@ -49,4 +49,4 @@ tests: []
 
 - Re-verify manifest permissions against current targetSdk.
 
-<!-- doc-verified-against: 134964b0d1f8b5f952aade95452c3758e83fb60b -->
+<!-- doc-verified-against: 1626fd68c1c56186661906be2c5ff47ce8250fc7 -->
