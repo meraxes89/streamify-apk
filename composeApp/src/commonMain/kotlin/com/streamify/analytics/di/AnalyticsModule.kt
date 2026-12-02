@@ -16,6 +16,7 @@ import com.streamify.analytics.StreamifyAnalyticsEngine
 import com.streamify.analytics.StreamifyTelemetryMultiplexer
 import com.streamify.brain.adapter.createPlatformBrainSegmentWriter
 import com.streamify.sync.v5.planed.CatalogHydrationCoordinator
+import com.streamify.sync.v5.planed.SongCatalogStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +39,7 @@ val analyticsModule = module {
         val albumRepository = get<AlbumRepository>()
         val analyticsRepository = get<AnalyticsRepository>()
         val catalogHydrator = getOrNull<CatalogHydrationCoordinator>()
+        val songCatalogStore = getOrNull<SongCatalogStore>()
 
         StreamifyAnalyticsEngine(
             ledger = get(),
@@ -68,6 +70,9 @@ val analyticsModule = module {
                 catalogHydrator?.let { hydrator ->
                     ids.forEach { hydrator.enqueueMissingId(it) }
                 }
+            },
+            resolveCatalogArtistName = { videoId ->
+                songCatalogStore?.getById(videoId)?.artistName?.takeIf { it.isNotBlank() }
             },
         )
     }

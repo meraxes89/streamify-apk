@@ -28,6 +28,7 @@ data class AnalyticsSnapshot(
     val topAlbums: List<Pair<TopPlayedAlbum, AlbumEntity>>,
     val chartBuckets: List<Pair<AnalyticsUiState.ChartType, Long>>,
     val recentlyRecord: List<Pair<PlaybackEventEntity, SongEntity>>,
+    val unattributedArtistPlays: Int = 0,
 )
 
 /**
@@ -42,6 +43,7 @@ class StreamifyAnalyticsEngine(
     private val resolveAlbum: suspend (browseId: String) -> AlbumEntity?,
     private val fetchRecentLocalEvents: suspend (limit: Int) -> List<PlaybackEventEntity>,
     private val enqueueMissingTrackIds: (List<String>) -> Unit = {},
+    private val resolveCatalogArtistName: suspend (videoId: String) -> String? = { null },
 ) {
 
     suspend fun computeSnapshot(
@@ -51,9 +53,19 @@ class StreamifyAnalyticsEngine(
     ): AnalyticsSnapshot {
         val window = AnalyticsWindowBuilder.build(dayRange, offset, today)
         val prevWindow = AnalyticsWindowBuilder.build(dayRange, offset + 1, today)
+        return computeSnapshot(window = window, prevWindow = prevWindow)
+    }
 
+    suspend fun computeSnapshot(
+        window: AnalyticsWindow,
+        prevWindow: AnalyticsWindow? = null,
+    ): AnalyticsSnapshot {
         val currentEvents = ledger.getWindow(window.startInclusiveMs, window.endExclusiveMs)
-        val prevEvents = ledger.getWindow(prevWindow.startInclusiveMs, prevWindow.endExclusiveMs)
+        val prevEvents = if (prevWindow != null) {
+            ledger.getWindow(prevWindow.startInclusiveMs, prevWindow.endExclusiveMs)
+        } else {
+            emptyList()
+        }
 
         val allNeededVideoIds = (currentEvents.asSequence() + prevEvents.asSequence())
             .map { it.videoId }
@@ -62,12 +74,14 @@ class StreamifyAnalyticsEngine(
             .toList()
 
         val songCache = HashMap<String, SongEntity?>(allNeededVideoIds.size)
+        val catalogArtistCache = HashMap<String, String?>()
         val missingVideoIds = mutableListOf<String>()
         for (videoId in allNeededVideoIds) {
             val song = resolveSong(videoId)
             songCache[videoId] = song
             if (song == null) {
                 missingVideoIds += videoId
+                catalogArtistCache[videoId] = resolveCatalogArtistName(videoId)?.takeIf { it.isNotBlank() }
             }
         }
 
@@ -81,28 +95,31 @@ class StreamifyAnalyticsEngine(
             albumCache[browseId] = resolveAlbum(browseId)
         }
 
-        val prevArtistIds = collectArtistIds(prevEvents, songCache)
+        val prevArtistIds = collectArtistIds(prevEvents, songCache, catalogArtistCache, albumCache)
         val currentStats = buildPeriodStats(
             events = currentEvents,
             totalCalendarDays = window.totalCalendarDays,
             songCache = songCache,
+            catalogArtistCache = catalogArtistCache,
             albumCache = albumCache,
             priorArtistIds = prevArtistIds,
         )
-        val prevStats = if (prevEvents.isEmpty()) {
+        val prevStats = if (prevEvents.isEmpty() || prevWindow == null) {
             null
         } else {
             buildPeriodStats(
                 events = prevEvents,
                 totalCalendarDays = prevWindow.totalCalendarDays,
                 songCache = songCache,
+                catalogArtistCache = catalogArtistCache,
                 albumCache = albumCache,
                 priorArtistIds = emptySet(),
             )
         }
 
         val topTracks = buildTopTracks(currentEvents, songCache)
-        val topArtists = buildTopArtists(currentEvents, songCache)
+        val (topArtists, unattributedArtistPlays, unattributedVideoIds) =
+            buildTopArtists(currentEvents, songCache, catalogArtistCache, albumCache)
         val topAlbums = buildTopAlbums(currentEvents, songCache, albumCache)
         val chartBuckets = buildChartBuckets(currentEvents, window.buckets)
 
@@ -114,7 +131,7 @@ class StreamifyAnalyticsEngine(
             event to song
         }
 
-        // Enqueue top undated / uncached tracks for background Plane D hydration.
+        // Enqueue uncached / undated / unattributed tracks for background Plane D hydration.
         val undatedTopIds = topTracks
             .asSequence()
             .filter { (_, song) ->
@@ -124,14 +141,18 @@ class StreamifyAnalyticsEngine(
             .map { (played, _) -> played.videoId }
             .take(MAX_HYDRATION_ENQUEUE)
             .toList()
-        val toHydrate = (missingVideoIds + undatedTopIds).distinct().take(MAX_HYDRATION_ENQUEUE)
+        val toHydrate = (missingVideoIds + unattributedVideoIds + undatedTopIds)
+            .distinct()
+            .take(MAX_HYDRATION_ENQUEUE)
         if (toHydrate.isNotEmpty()) {
             enqueueMissingTrackIds(toHydrate)
         }
 
         val avgPerDay = currentStats.plays.toDouble() / window.totalCalendarDays.coerceAtLeast(1)
-        val prevAvgPerDay = prevStats?.let {
-            it.plays.toDouble() / prevWindow.totalCalendarDays.coerceAtLeast(1)
+        val prevAvgPerDay = if (prevStats != null && prevWindow != null) {
+            prevStats.plays.toDouble() / prevWindow.totalCalendarDays.coerceAtLeast(1)
+        } else {
+            null
         }
 
         return AnalyticsSnapshot(
@@ -146,13 +167,53 @@ class StreamifyAnalyticsEngine(
             topAlbums = topAlbums,
             chartBuckets = chartBuckets,
             recentlyRecord = recentPairs,
+            unattributedArtistPlays = unattributedArtistPlays,
         )
+    }
+
+    private fun resolveArtistRefsForEvent(
+        event: PlaybackEventEntity,
+        songCache: Map<String, SongEntity?>,
+        catalogArtistCache: Map<String, String?>,
+        albumCache: Map<String, AlbumEntity?>,
+    ): List<Pair<String, String?>> {
+        val song = songCache[event.videoId]
+        val songIds = song?.artistId.orEmpty()
+        val songNames = song?.artistName.orEmpty()
+        if (songIds.any { it.isNotBlank() }) {
+            return songIds.mapIndexedNotNull { idx, channelId ->
+                if (channelId.isBlank()) {
+                    null
+                } else {
+                    channelId to songNames.getOrNull(idx)?.takeIf { it.isNotBlank() }
+                }
+            }.distinctBy { it.first }
+        }
+        val catalogName = catalogArtistCache[event.videoId]
+        if (!catalogName.isNullOrBlank()) {
+            return listOf("$SYNTHETIC_ARTIST_PREFIX${catalogName.lowercase()}" to catalogName)
+        }
+        val albumId = event.albumBrowseId ?: song?.albumId
+        val album = albumId?.let { albumCache[it] }
+        val albumIds = album?.artistId.orEmpty()
+        val albumNames = album?.artistName.orEmpty()
+        if (albumIds.any { it.isNotBlank() }) {
+            return albumIds.mapIndexedNotNull { idx, channelId ->
+                if (channelId.isBlank()) {
+                    null
+                } else {
+                    channelId to albumNames.getOrNull(idx)?.takeIf { it.isNotBlank() }
+                }
+            }.distinctBy { it.first }
+        }
+        return emptyList()
     }
 
     private fun buildPeriodStats(
         events: List<PlaybackEventEntity>,
         totalCalendarDays: Int,
         songCache: Map<String, SongEntity?>,
+        catalogArtistCache: Map<String, String?>,
         albumCache: Map<String, AlbumEntity?>,
         priorArtistIds: Set<String>,
     ): AnalyticsPeriodStats {
@@ -191,8 +252,7 @@ class StreamifyAnalyticsEngine(
                 }
             }
 
-            val artistIds = song?.artistId.orEmpty().filter { it.isNotBlank() }.distinct()
-            for (channelId in artistIds) {
+            for ((channelId, _) in resolveArtistRefsForEvent(event, songCache, catalogArtistCache, albumCache)) {
                 artistCounts[channelId] = (artistCounts[channelId] ?: 0) + 1
             }
         }
@@ -274,27 +334,41 @@ class StreamifyAnalyticsEngine(
     private suspend fun buildTopArtists(
         events: List<PlaybackEventEntity>,
         songCache: Map<String, SongEntity?>,
-    ): List<Pair<TopPlayedArtist, ArtistEntity>> {
+        catalogArtistCache: Map<String, String?>,
+        albumCache: Map<String, AlbumEntity?>,
+    ): Triple<List<Pair<TopPlayedArtist, ArtistEntity>>, Int, List<String>> {
         val counts = HashMap<String, Int>()
         val fallbackNames = HashMap<String, String>()
+        var unattributedCount = 0
+        val unattributedIds = LinkedHashSet<String>()
+
         for (event in events) {
-            val song = songCache[event.videoId] ?: continue
-            val ids = song.artistId.orEmpty()
-            val names = song.artistName.orEmpty()
-            ids.forEachIndexed { idx, channelId ->
-                if (channelId.isNotBlank()) {
-                    counts[channelId] = (counts[channelId] ?: 0) + 1
-                    if (channelId !in fallbackNames && idx < names.size && names[idx].isNotBlank()) {
-                        fallbackNames[channelId] = names[idx]
-                    }
+            val refs = resolveArtistRefsForEvent(event, songCache, catalogArtistCache, albumCache)
+            if (refs.isEmpty()) {
+                unattributedCount++
+                if (event.videoId.isNotBlank()) {
+                    unattributedIds += event.videoId
+                }
+                continue
+            }
+            for ((channelId, name) in refs) {
+                counts[channelId] = (counts[channelId] ?: 0) + 1
+                if (channelId !in fallbackNames && !name.isNullOrBlank()) {
+                    fallbackNames[channelId] = name
                 }
             }
         }
-        return counts.entries
+
+        val top = counts.entries
             .sortedByDescending { it.value }
             .take(TOP_LIMIT)
             .mapNotNull { (channelId, playCount) ->
-                val artist = resolveArtist(channelId) ?: fallbackNames[channelId]?.let { name ->
+                val resolved = if (channelId.startsWith(SYNTHETIC_ARTIST_PREFIX)) {
+                    null
+                } else {
+                    resolveArtist(channelId)
+                }
+                val artist = resolved ?: fallbackNames[channelId]?.let { name ->
                     ArtistEntity(
                         channelId = channelId,
                         name = name,
@@ -303,6 +377,8 @@ class StreamifyAnalyticsEngine(
                 } ?: return@mapNotNull null
                 TopPlayedArtist(channelId = channelId, playCount = playCount) to artist
             }
+
+        return Triple(top, unattributedCount, unattributedIds.toList())
     }
 
     private fun buildTopAlbums(
@@ -366,10 +442,14 @@ class StreamifyAnalyticsEngine(
     private fun collectArtistIds(
         events: List<PlaybackEventEntity>,
         songCache: Map<String, SongEntity?>,
+        catalogArtistCache: Map<String, String?>,
+        albumCache: Map<String, AlbumEntity?>,
     ): Set<String> {
         val ids = HashSet<String>()
         for (event in events) {
-            songCache[event.videoId]?.artistId?.forEach { if (it.isNotBlank()) ids += it }
+            for ((channelId, _) in resolveArtistRefsForEvent(event, songCache, catalogArtistCache, albumCache)) {
+                ids += channelId
+            }
         }
         return ids
     }
@@ -377,6 +457,7 @@ class StreamifyAnalyticsEngine(
     companion object {
         private const val TOP_LIMIT = 100
         private const val MAX_HYDRATION_ENQUEUE = 20
+        private const val SYNTHETIC_ARTIST_PREFIX = "name:"
 
         fun effectiveSeconds(
             event: PlaybackEventEntity,

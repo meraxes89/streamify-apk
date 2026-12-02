@@ -187,4 +187,81 @@ class StreamifyAnalyticsEngineTest {
         assertEquals(1, snap.stats.datedPlays)
         assertEquals(1990, snap.stats.decades.single().decade)
     }
+
+    @Test
+    fun syncAppliedResetsLedgerForBackdatedAndDeletedEvents() = runTest {
+        val today = LocalDate(2026, 12, 2)
+        val store = mutableListOf(
+            PlaybackEventEntity(eventId = 1, timestamp = today.atTime(12, 0, 0), videoId = "v_today", listenedSecond = 100),
+            PlaybackEventEntity(eventId = 2, timestamp = today.minus(DatePeriod(days = 5)).atTime(12, 0, 0), videoId = "v_5d", listenedSecond = 100),
+        )
+        val ledger = AnalyticsEventLedger(
+            fetchPageAfter = { offset, limit, cutoff ->
+                val cutoffMs = AnalyticsWindowBuilder.localDateTimeToKeyMs(cutoff)
+                store
+                    .filter { AnalyticsWindowBuilder.localDateTimeToKeyMs(it.timestamp) > cutoffMs }
+                    .sortedByDescending { AnalyticsWindowBuilder.localDateTimeToKeyMs(it.timestamp) }
+                    .drop(offset)
+                    .take(limit)
+            },
+        )
+
+        val window = AnalyticsWindowBuilder.build(AnalyticsUiState.DayRange.LAST_30_DAYS, 0, today)
+        val initial = ledger.getWindow(window.startInclusiveMs, window.endExclusiveMs)
+        assertEquals(listOf("v_5d", "v_today"), initial.map { it.videoId })
+
+        // Simulate Sync v5 applying a backdated event (10 days ago) and removing the 5-day-old row.
+        store.removeAll { it.eventId == 2L }
+        store += PlaybackEventEntity(
+            eventId = 3,
+            timestamp = today.minus(DatePeriod(days = 10)).atTime(9, 0, 0),
+            videoId = "v_10d",
+            listenedSecond = 140,
+        )
+        ledger.onInvalidated(AnalyticsInvalidationReason.SYNC_APPLIED)
+
+        val afterSync = ledger.getWindow(window.startInclusiveMs, window.endExclusiveMs)
+        assertEquals(listOf("v_10d", "v_today"), afterSync.map { it.videoId })
+    }
+
+    @Test
+    fun threeTierArtistFallbackAndUnattributedCount() = runTest {
+        val today = LocalDate(2026, 12, 2)
+        val events = listOf(
+            // Uncached in Room, but present in SongCatalogStore
+            PlaybackEventEntity(eventId = 1, timestamp = today.atTime(10, 0, 0), videoId = "cat_1", listenedSecond = 90),
+            // Uncached in Room & catalog, but album is cached with artist
+            PlaybackEventEntity(eventId = 2, timestamp = today.atTime(11, 0, 0), videoId = "alb_only", albumBrowseId = "alb_art", listenedSecond = 90),
+            // Completely unattributed
+            PlaybackEventEntity(eventId = 3, timestamp = today.atTime(12, 0, 0), videoId = "unknown_1", listenedSecond = 90),
+        )
+        val enqueued = mutableListOf<String>()
+        val ledger = AnalyticsEventLedger(
+            fetchPageAfter = { offset, limit, _ ->
+                if (offset == 0) events.take(limit) else emptyList()
+            },
+        )
+        val engine = StreamifyAnalyticsEngine(
+            ledger = ledger,
+            resolveSong = { null },
+            resolveArtist = { ArtistEntity(channelId = it, name = "Album Artist", thumbnails = null) },
+            resolveAlbum = { id ->
+                if (id == "alb_art") {
+                    testAlbum(id, "2020").copy(artistId = listOf("ch_alb"), artistName = listOf("Album Artist"))
+                } else {
+                    null
+                }
+            },
+            fetchRecentLocalEvents = { emptyList() },
+            enqueueMissingTrackIds = { enqueued += it },
+            resolveCatalogArtistName = { id -> if (id == "cat_1") "Catalog Artist" else null },
+        )
+
+        val snap = engine.computeSnapshot(AnalyticsWindowBuilder.buildCustom(today, today))
+        assertEquals(1, snap.unattributedArtistPlays)
+        assertEquals(2, snap.topArtists.size)
+        assertTrue(snap.topArtists.any { it.second.name == "Catalog Artist" })
+        assertTrue(snap.topArtists.any { it.second.name == "Album Artist" })
+        assertTrue("unknown_1" in enqueued)
+    }
 }

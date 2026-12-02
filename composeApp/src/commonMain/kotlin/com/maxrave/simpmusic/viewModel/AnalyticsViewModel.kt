@@ -21,21 +21,33 @@ import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import com.streamify.analytics.AnalyticsEventLedger
 import com.streamify.analytics.AnalyticsInvalidationBus
 import com.streamify.analytics.AnalyticsInvalidationReason
+import com.streamify.analytics.AnalyticsWindowBuilder
 import com.streamify.analytics.StreamifyAnalyticsEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.lastOrNull
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -47,7 +59,7 @@ import kotlinx.datetime.number
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class AnalyticsViewModel(
     private val analyticsRepository: AnalyticsRepository,
     private val songRepository: SongRepository,
@@ -57,7 +69,20 @@ class AnalyticsViewModel(
     private val analyticsEngine: StreamifyAnalyticsEngine? = null,
     private val eventLedger: AnalyticsEventLedger? = null,
     private val invalidationBus: AnalyticsInvalidationBus? = null,
+    private val invalidationDebounceMs: Long = 250L,
 ) : BaseViewModel() {
+    private sealed interface AnalyticsQuery {
+        data class Preset(
+            val dayRange: AnalyticsUiState.DayRange,
+            val offset: Int,
+        ) : AnalyticsQuery
+
+        data class CustomWindow(
+            val start: LocalDate,
+            val end: LocalDate,
+        ) : AnalyticsQuery
+    }
+
     private val _analyticsUIState: MutableStateFlow<AnalyticsUiState> =
         MutableStateFlow(AnalyticsUiState())
     val analyticsUIState: StateFlow<AnalyticsUiState> get() = _analyticsUIState.asStateFlow()
@@ -72,14 +97,13 @@ class AnalyticsViewModel(
             .map { name -> name?.takeIf { it.isNotBlank() } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    // One job per top list, cancelled before its replacement starts. Each loader collects a flow
-    // inside its own launch, and nothing used to stop the previous one: step back two periods
-    // quickly and the first load could land after the second and overwrite it, putting the wrong
-    // period's list on screen. Replacing the job makes the latest request the only one that writes.
+    // One job per top list, cancelled before its replacement starts (used only when analyticsEngine is null).
     private var topTracksJob: Job? = null
     private var topArtistsJob: Job? = null
     private var topAlbumsJob: Job? = null
-    private var periodLoadJob: Job? = null
+
+    private val queryFlow = MutableStateFlow<AnalyticsQuery?>(null)
+    private var lastLoadedQuery: AnalyticsQuery? = null
 
     // Set by [showRange]. A view model opened for one fixed range must not have its lists replaced
     // by the navigator's own "latest period" load, which [init] starts asynchronously and which can
@@ -87,38 +111,117 @@ class AnalyticsViewModel(
     private var rangePinned = false
 
     init {
-        getScrobblesCount()
-        getArtistCount()
-        getTotalListenTime()
-        if (analyticsEngine == null) {
-            getRecentlyRecord()
-        }
-        viewModelScope.launch {
-            val saved = dataStoreManager.getString(ANALYTICS_DAY_RANGE_KEY).firstOrNull()
-            val dayRange = saved?.let {
-                runCatching { AnalyticsUiState.DayRange.valueOf(it) }.getOrNull()
-            } ?: AnalyticsUiState.DayRange.LAST_7_DAYS
-            _analyticsUIState.update { it.copy(dayRange = dayRange) }
-            loadPeriod()
-        }
-        invalidationBus?.let { bus ->
-            viewModelScope.launch {
-                bus.ticks
-                    .drop(1)
-                    .debounce(250L)
-                    .collect { tick ->
-                        if (tick.reason == AnalyticsInvalidationReason.FULL_RESET) {
-                            eventLedger?.reset()
-                        } else {
-                            eventLedger?.syncDelta()
+        if (analyticsEngine != null) {
+            val invalidationReasons = (
+                invalidationBus?.ticks
+                    ?.drop(1)
+                    ?.debounce(invalidationDebounceMs)
+                    ?.map<_, AnalyticsInvalidationReason?> { it.reason }
+                    ?: emptyFlow()
+                ).onStart { emit(null) }
+
+            combine(
+                queryFlow.filterNotNull(),
+                invalidationReasons,
+            ) { query, reason -> query to reason }
+                .flatMapLatest { (query, reason) ->
+                    flow {
+                        val isNewQuery = query != lastLoadedQuery
+                        if (isNewQuery || _analyticsUIState.value.stats !is LocalResource.Success) {
+                            _analyticsUIState.update {
+                                it.copy(
+                                    stats = LocalResource.Loading(),
+                                    topTracks = LocalResource.Loading(),
+                                    topArtists = LocalResource.Loading(),
+                                    topAlbums = LocalResource.Loading(),
+                                    scrobblesLineChart = LocalResource.Loading(),
+                                )
+                            }
                         }
-                        getScrobblesCount()
-                        getArtistCount()
-                        getTotalListenTime()
-                        if (!rangePinned) {
-                            loadPeriod()
+                        if (reason != null) {
+                            eventLedger?.onInvalidated(reason)
                         }
+                        val today = now().date
+                        val snapshot = withContext(Dispatchers.Default) {
+                            when (query) {
+                                is AnalyticsQuery.Preset -> {
+                                    analyticsEngine.computeSnapshot(
+                                        dayRange = query.dayRange,
+                                        offset = query.offset,
+                                        today = today,
+                                    )
+                                }
+                                is AnalyticsQuery.CustomWindow -> {
+                                    analyticsEngine.computeSnapshot(
+                                        window = AnalyticsWindowBuilder.buildCustom(query.start, query.end),
+                                        prevWindow = null,
+                                    )
+                                }
+                            }
+                        }
+                        lastLoadedQuery = query
+                        emit(snapshot)
                     }
+                }
+                .onEach { snapshot ->
+                    _analyticsUIState.update {
+                        it.copy(
+                            periodStart = snapshot.window.startDate,
+                            periodEnd = snapshot.window.endDate,
+                            stats = LocalResource.Success(snapshot.stats),
+                            previousStats = snapshot.previousStats,
+                            avgPerDay = snapshot.avgPerDay,
+                            previousAvgPerDay = snapshot.previousAvgPerDay,
+                            totalCalendarDays = snapshot.totalCalendarDays,
+                            topTracks = LocalResource.Success(snapshot.topTracks),
+                            topArtists = LocalResource.Success(snapshot.topArtists),
+                            topAlbums = LocalResource.Success(snapshot.topAlbums),
+                            scrobblesLineChart = LocalResource.Success(snapshot.chartBuckets),
+                            recentlyRecord = LocalResource.Success(snapshot.recentlyRecord),
+                            unattributedArtistPlays = snapshot.unattributedArtistPlays,
+                        )
+                    }
+                }
+                .launchIn(viewModelScope)
+
+            viewModelScope.launch {
+                val saved = dataStoreManager.getString(ANALYTICS_DAY_RANGE_KEY).firstOrNull()
+                val dayRange = saved?.let {
+                    runCatching { AnalyticsUiState.DayRange.valueOf(it) }.getOrNull()
+                } ?: AnalyticsUiState.DayRange.LAST_7_DAYS
+                if (!rangePinned) {
+                    _analyticsUIState.update { it.copy(dayRange = dayRange) }
+                    queryFlow.value = AnalyticsQuery.Preset(dayRange = dayRange, offset = 0)
+                }
+            }
+        } else {
+            getScrobblesCount()
+            getArtistCount()
+            getTotalListenTime()
+            getRecentlyRecord()
+            viewModelScope.launch {
+                val saved = dataStoreManager.getString(ANALYTICS_DAY_RANGE_KEY).firstOrNull()
+                val dayRange = saved?.let {
+                    runCatching { AnalyticsUiState.DayRange.valueOf(it) }.getOrNull()
+                } ?: AnalyticsUiState.DayRange.LAST_7_DAYS
+                _analyticsUIState.update { it.copy(dayRange = dayRange) }
+                loadPeriod()
+            }
+            invalidationBus?.let { bus ->
+                viewModelScope.launch {
+                    bus.ticks
+                        .drop(1)
+                        .debounce(invalidationDebounceMs)
+                        .collect { tick ->
+                            eventLedger?.onInvalidated(tick.reason)
+                            getScrobblesCount()
+                            getArtistCount()
+                            getTotalListenTime()
+                            if (!rangePinned) {
+                                loadPeriod()
+                            }
+                        }
+                }
             }
         }
     }
@@ -158,40 +261,12 @@ class AnalyticsViewModel(
 
     private fun loadPeriod() {
         val state = _analyticsUIState.value
-        val engine = analyticsEngine
-        if (engine != null && !rangePinned) {
-            periodLoadJob?.cancel()
-            periodLoadJob = viewModelScope.launch {
-                _analyticsUIState.update {
-                    it.copy(
-                        stats = LocalResource.Loading(),
-                        topTracks = LocalResource.Loading(),
-                        topArtists = LocalResource.Loading(),
-                        topAlbums = LocalResource.Loading(),
-                        scrobblesLineChart = LocalResource.Loading(),
-                    )
-                }
-                val snapshot = engine.computeSnapshot(
+        if (analyticsEngine != null) {
+            if (!rangePinned) {
+                queryFlow.value = AnalyticsQuery.Preset(
                     dayRange = state.dayRange,
                     offset = state.periodOffset,
-                    today = now().date,
                 )
-                _analyticsUIState.update {
-                    it.copy(
-                        periodStart = snapshot.window.startDate,
-                        periodEnd = snapshot.window.endDate,
-                        stats = LocalResource.Success(snapshot.stats),
-                        previousStats = snapshot.previousStats,
-                        avgPerDay = snapshot.avgPerDay,
-                        previousAvgPerDay = snapshot.previousAvgPerDay,
-                        totalCalendarDays = snapshot.totalCalendarDays,
-                        topTracks = LocalResource.Success(snapshot.topTracks),
-                        topArtists = LocalResource.Success(snapshot.topArtists),
-                        topAlbums = LocalResource.Success(snapshot.topAlbums),
-                        scrobblesLineChart = LocalResource.Success(snapshot.chartBuckets),
-                        recentlyRecord = LocalResource.Success(snapshot.recentlyRecord),
-                    )
-                }
             }
             return
         }
@@ -249,6 +324,10 @@ class AnalyticsViewModel(
     ) {
         rangePinned = true
         _analyticsUIState.update { it.copy(periodStart = start, periodEnd = end) }
+        if (analyticsEngine != null) {
+            queryFlow.value = AnalyticsQuery.CustomWindow(start = start, end = end)
+            return
+        }
         val startTime = start.atTime(0, 0)
         val endTime = end.atTime(23, 59, 59)
         getTopTracks(startTime, endTime)
@@ -587,6 +666,7 @@ data class AnalyticsUiState(
     val topArtists: LocalResource<List<Pair<TopPlayedArtist, ArtistEntity>>> = LocalResource.Loading(),
     val topAlbums: LocalResource<List<Pair<TopPlayedAlbum, AlbumEntity>>> = LocalResource.Loading(),
     val scrobblesLineChart: LocalResource<List<Pair<ChartType, Long>>> = LocalResource.Loading(),
+    val unattributedArtistPlays: Int = 0,
 ) {
     /** True while the window is in the past, so the forward arrow has somewhere to go. */
     val canStepForward: Boolean get() = periodOffset > 0

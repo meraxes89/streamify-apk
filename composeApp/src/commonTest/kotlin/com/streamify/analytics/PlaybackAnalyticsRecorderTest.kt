@@ -22,17 +22,21 @@ class PlaybackAnalyticsRecorderTest {
     )
 
     private class FakeWalStore : PendingPlaybackWalStore {
-        var entry: PendingPlaybackWalEntry? = null
+        val entries = linkedMapOf<String, PendingPlaybackWalEntry>()
         var clearCount: Int = 0
 
-        override suspend fun read(): PendingPlaybackWalEntry? = entry
-
-        override suspend fun write(entry: PendingPlaybackWalEntry) {
-            this.entry = entry
+        override suspend fun upsert(entry: PendingPlaybackWalEntry) {
+            entries[entry.sessionKey] = entry
         }
 
+        override suspend fun remove(sessionKey: String) {
+            entries.remove(sessionKey)
+        }
+
+        override suspend fun readAll(): List<PendingPlaybackWalEntry> = entries.values.toList()
+
         override suspend fun clear() {
-            entry = null
+            entries.clear()
             clearCount++
         }
     }
@@ -154,7 +158,47 @@ class PlaybackAnalyticsRecorderTest {
     }
 
     @Test
-    fun idlePauseCommitsAfterDelay_andResumeCancelsIdleCommit() = runTest {
+    fun longPauseCheckpointsWalAndResumeAccumulatesFullDuration() = runTest {
+        var nowMs = 1_000L
+        val inserts = mutableListOf<RecordedInsert>()
+        val wal = FakeWalStore()
+        val recorder = PlaybackAnalyticsRecorder(
+            isTrackingEnabled = { true },
+            lookupSong = { null },
+            insertEvent = { videoId, _, _, durationSecond, listenedSecond ->
+                inserts += RecordedInsert(videoId, durationSecond, listenedSecond)
+            },
+            invalidationBus = AnalyticsInvalidationBus(),
+            walStore = wal,
+            scope = this,
+            monotonicNowMs = { nowMs },
+            walIntervalMs = 60_000L,
+            idleExpiryMs = 30L * 60L * 1000L,
+        )
+
+        recorder.onTrackChanged("pause_song", 240_000L)
+        recorder.onIsPlayingChanged(true, 240_000L)
+        nowMs += 35_000L
+        recorder.onIsPlayingChanged(false, 240_000L)
+
+        // Pause for 90s: WAL checkpointed immediately, DB count still 0.
+        advanceTimeBy(90_000L)
+        assertEquals(0, inserts.size)
+        assertEquals(1, wal.entries.size)
+        assertEquals(35L, wal.entries.values.first().listenedSecond)
+
+        // Resume for 120s and finish -> commits 1 DB row with 155s.
+        recorder.onIsPlayingChanged(true, 240_000L)
+        nowMs += 120_000L
+        recorder.onTrackEnded("pause_song", 240_000L)
+        advanceUntilIdle()
+        assertEquals(1, inserts.size)
+        assertEquals(155L, inserts[0].listenedSecond)
+        assertTrue(wal.entries.isEmpty())
+    }
+
+    @Test
+    fun endedTrackReplayAndPausedLoad() = runTest {
         var nowMs = 1_000L
         val inserts = mutableListOf<RecordedInsert>()
         val recorder = PlaybackAnalyticsRecorder(
@@ -168,33 +212,92 @@ class PlaybackAnalyticsRecorderTest {
             scope = this,
             monotonicNowMs = { nowMs },
             walIntervalMs = 60_000L,
-            idlePauseCommitDelayMs = 15_000L,
         )
 
-        recorder.onTrackChanged("pause_song", 180_000L)
+        // Play A to STATE_ENDED -> 1 commit.
+        recorder.onTrackChanged("song_a", 120_000L)
+        recorder.onIsPlayingChanged(true, 120_000L)
+        nowMs += 40_000L
+        recorder.onTrackEnded("song_a", 120_000L)
+        advanceUntilIdle()
+        assertEquals(1, inserts.size)
+
+        // Replay A without onTrackChanged -> play #2 commits cleanly.
+        recorder.onIsPlayingChanged(true, 120_000L)
+        nowMs += 45_000L
+        recorder.onTrackEnded("song_a", 120_000L)
+        advanceUntilIdle()
+        assertEquals(2, inserts.size)
+        assertEquals(45L, inserts[1].listenedSecond)
+
+        // Load B while paused after STATE_ENDED -> 0ms accumulated until onIsPlayingChanged(true).
+        recorder.onTrackChanged("song_b", 120_000L)
+        nowMs += 60_000L // paused wall time must not count
+        recorder.onIsPlayingChanged(true, 120_000L)
+        nowMs += 35_000L
+        recorder.onTrackEnded("song_b", 120_000L)
+        advanceUntilIdle()
+        assertEquals(3, inserts.size)
+        assertEquals("song_b", inserts[2].videoId)
+        assertEquals(35L, inserts[2].listenedSecond)
+    }
+
+    @Test
+    fun slowCommitWalIsolationAndRetry() = runTest {
+        var nowMs = 1_000L
+        val inserts = mutableListOf<RecordedInsert>()
+        val wal = FakeWalStore()
+        var failBOnce = true
+        val recorder = PlaybackAnalyticsRecorder(
+            isTrackingEnabled = { true },
+            lookupSong = { null },
+            insertEvent = { videoId, _, _, durationSecond, listenedSecond ->
+                if (videoId == "vid_a") {
+                    kotlinx.coroutines.delay(500L)
+                }
+                if (videoId == "vid_b" && failBOnce) {
+                    failBOnce = false
+                    error("transient sqlite busy")
+                }
+                inserts += RecordedInsert(videoId, durationSecond, listenedSecond)
+            },
+            invalidationBus = AnalyticsInvalidationBus(),
+            walStore = wal,
+            scope = this,
+            monotonicNowMs = { nowMs },
+            walIntervalMs = 1_000L,
+            retryDelaysMs = listOf(100L),
+        )
+
+        // Play A for 35s, then switch to B -> A enters slow commit.
+        recorder.onTrackChanged("vid_a", 180_000L)
         recorder.onIsPlayingChanged(true, 180_000L)
         nowMs += 35_000L
-        recorder.onIsPlayingChanged(false, 180_000L)
+        recorder.onTrackChanged("vid_b", 180_000L)
 
-        // Resume before 15s -> idle commit cancelled
-        advanceTimeBy(10_000L)
-        recorder.onIsPlayingChanged(true, 180_000L)
-        advanceTimeBy(10_000L)
-        assertEquals(0, inserts.size)
-
-        // Pause again and wait past 15s -> commits once
-        nowMs += 5_000L
-        recorder.onIsPlayingChanged(false, 180_000L)
-        advanceTimeBy(16_000L)
+        // Play B past 35s and trigger WAL heartbeat while A is still inserting.
+        nowMs += 35_000L
+        advanceTimeBy(100L)
+        recorder.onIsPlayingChanged(false, 180_000L) // checkpoints B to WAL
+        advanceTimeBy(450L) // A finishes and removes ONLY A's WAL key
         assertEquals(1, inserts.size)
-        assertEquals(40L, inserts[0].listenedSecond)
+        assertEquals("vid_a", inserts[0].videoId)
+        assertEquals(1, wal.entries.size)
+        assertEquals("vid_b", wal.entries.values.first().videoId)
+
+        // End B: first insert fails (stays in WAL), retry succeeds and clears WAL.
+        recorder.onTrackEnded("vid_b", 180_000L)
+        advanceUntilIdle()
+        assertEquals(2, inserts.size)
+        assertEquals("vid_b", inserts[1].videoId)
+        assertTrue(wal.entries.isEmpty())
     }
 
     @Test
     fun crashRecoveryFlushesWalOnceAndClearsFile() = runTest {
         val inserts = mutableListOf<RecordedInsert>()
         val wal = FakeWalStore().apply {
-            entry = PendingPlaybackWalEntry(
+            entries["crashed:100"] = PendingPlaybackWalEntry(
                 sessionKey = "crashed:100",
                 videoId = "crashed_vid",
                 durationSecond = 210L,
@@ -219,7 +322,7 @@ class PlaybackAnalyticsRecorderTest {
         assertEquals(1, inserts.size)
         assertEquals("crashed_vid", inserts[0].videoId)
         assertEquals(95L, inserts[0].listenedSecond)
-        assertNull(wal.entry)
+        assertTrue(wal.entries.isEmpty())
         assertEquals(1L, bus.ticks.value.epoch)
     }
 

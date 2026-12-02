@@ -70,6 +70,24 @@ object AnalyticsWindowBuilder {
         )
     }
 
+    fun buildCustom(
+        startDate: LocalDate,
+        endDate: LocalDate,
+    ): AnalyticsWindow {
+        val safeEnd = if (endDate < startDate) startDate else endDate
+        val startMs = localDateTimeToKeyMs(startDate.atTime(0, 0, 0))
+        val endExclusiveMs = localDateTimeToKeyMs(safeEnd.plus(DatePeriod(days = 1)).atTime(0, 0, 0))
+        val totalDays = (startDate.daysUntil(safeEnd) + 1).coerceAtLeast(1)
+        return AnalyticsWindow(
+            startDate = startDate,
+            endDate = safeEnd,
+            startInclusiveMs = startMs,
+            endExclusiveMs = endExclusiveMs,
+            totalCalendarDays = totalDays,
+            buckets = emptyList(),
+        )
+    }
+
     private fun buildBuckets(
         dayRange: AnalyticsUiState.DayRange,
         startDate: LocalDate,

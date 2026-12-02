@@ -9,6 +9,7 @@ enum class AnalyticsInvalidationReason {
     PLAYBACK_RECORDED,
     SYNC_APPLIED,
     CATALOG_HYDRATED,
+    HISTORY_DELETED,
     FULL_RESET,
 }
 

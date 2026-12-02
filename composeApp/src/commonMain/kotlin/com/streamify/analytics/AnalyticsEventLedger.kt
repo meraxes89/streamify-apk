@@ -58,6 +58,16 @@ class AnalyticsEventLedger(
         mergePagesLocked(cutoffMs = deltaCutoffMs)
     }
 
+    suspend fun onInvalidated(reason: AnalyticsInvalidationReason) {
+        when (reason) {
+            AnalyticsInvalidationReason.PLAYBACK_RECORDED -> syncDelta()
+            AnalyticsInvalidationReason.CATALOG_HYDRATED -> Unit
+            AnalyticsInvalidationReason.SYNC_APPLIED,
+            AnalyticsInvalidationReason.HISTORY_DELETED,
+            AnalyticsInvalidationReason.FULL_RESET -> reset()
+        }
+    }
+
     suspend fun reset() = mutex.withLock {
         byKey.clear()
         sortedEvents = emptyList()
