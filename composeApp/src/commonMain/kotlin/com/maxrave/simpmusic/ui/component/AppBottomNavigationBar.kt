@@ -469,6 +469,8 @@ fun AppNavigationRail(
     showMixForYouTab: Boolean = false,
     reloadDestinationIfNeeded: (KClass<*>) -> Unit = { _ -> },
 ) {
+    val navigator = LocalStreamifyNavigator.current
+    val seedStore = LocalNavigationSeedStore.current
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     // See the note in AppBottomNavigationBar: `ordinal` is the tab's identity, not its position.
     val bottomNavScreens =

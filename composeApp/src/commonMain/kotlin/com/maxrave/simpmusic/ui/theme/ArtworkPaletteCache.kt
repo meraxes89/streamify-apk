@@ -3,7 +3,6 @@ package com.maxrave.simpmusic.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.lerp
-import com.kmpalette.PaletteState
 import com.kmpalette.palette.graphics.Palette
 import com.maxrave.simpmusic.extension.getColorFromPalette
 import com.maxrave.simpmusic.extension.rgbFactor
@@ -90,9 +89,8 @@ class ArtworkPaletteCache(
         return extractMutex.withLock {
             touch(url)?.let { return@withLock it }
             val extracted = withContext(Dispatchers.Default) {
-                val state = PaletteState()
-                state.generate(bitmap)
-                fromPalette(state.palette)
+                val generated = Palette.from(bitmap).generate()
+                fromPalette(generated)
             }
             put(url, extracted)
             extracted
