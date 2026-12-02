@@ -129,6 +129,9 @@ import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalForceDarkText
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.navigation.LocalStreamifyNavigator
+import com.streamify.navigation.StreamifyNavigator
+import com.streamify.navigation.navigateGuarded
 import com.maxrave.simpmusic.viewModel.HomeViewModel
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import org.jetbrains.compose.resources.painterResource
@@ -153,6 +156,7 @@ fun HomeItem(
     navController: NavController,
     data: HomeItem,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     var bottomSheetShow by remember { mutableStateOf(false) }
 
     val lazyListState = rememberLazyListState()
@@ -239,7 +243,7 @@ fun HomeSectionHeader(
                     .clickable(
                         onClickLabel = data.title,
                         role = Role.Button,
-                    ) { navController.navigateToMoreEndpoint(moreEndpoint, data.title) }
+                    ) { navController.navigateToMoreEndpoint(moreEndpoint, data.title, navigator) }
             } else {
                 Modifier
             },
@@ -293,7 +297,7 @@ fun HomeSectionHeader(
         if (moreEndpoint != null) {
             SectionHeaderButton(
                 text = stringResource(Res.string.more),
-                onClick = { navController.navigateToMoreEndpoint(moreEndpoint, data.title) },
+                onClick = { navController.navigateToMoreEndpoint(moreEndpoint, data.title, navigator) },
             )
         } else if (data.playAllEndpoint != null) {
             SectionHeaderButton(text = stringResource(Res.string.play_all), onClick = onPlayAll)
@@ -361,12 +365,14 @@ fun HomeContentCard(
     // Every card fills its grid cell, as on the "More" page; Home's rows keep the fixed sizes.
     fillMaxWidth: Boolean = false,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     val browseId = temp.browseId
     val playlistId = temp.playlistId
     if ((playlistId != null && temp.videoId == null) || (playlistId != null && temp.videoId == "")) {
         if (playlistId.startsWith("UC")) {
             HomeItemArtist(onClick = {
-                navController.navigate(
+                navController.navigateGuarded(
+                    navigator,
                     ArtistDestination(
                         channelId = playlistId,
                     ),
@@ -375,7 +381,8 @@ fun HomeContentCard(
         } else {
             HomeItemContentPlaylist(
                 onClick = {
-                    navController.navigate(
+                    navController.navigateGuarded(
+                        navigator,
                         PlaylistDestination(
                             playlistId = playlistId,
                         ),
@@ -389,7 +396,8 @@ fun HomeContentCard(
     } else if ((browseId != null && temp.videoId == null) || (browseId != null && temp.videoId == "")) {
         if (browseId.startsWith("UC")) {
             HomeItemArtist(onClick = {
-                navController.navigate(
+                navController.navigateGuarded(
+                    navigator,
                     ArtistDestination(
                         channelId = browseId,
                     ),
@@ -398,7 +406,8 @@ fun HomeContentCard(
         } else if (browseId.startsWith("MPSP")) {
             HomeItemContentPlaylist(
                 onClick = {
-                    navController.navigate(
+                    navController.navigateGuarded(
+                        navigator,
                         PodcastDestination(
                             podcastId = browseId,
                         ),
@@ -411,7 +420,8 @@ fun HomeContentCard(
         } else {
             HomeItemContentPlaylist(
                 onClick = {
-                    navController.navigate(
+                    navController.navigateGuarded(
+                        navigator,
                         AlbumDestination(
                             browseId = browseId,
                         ),
@@ -603,26 +613,27 @@ internal fun Content.playRadio(viewModel: BaseViewModel) {
 fun NavController.navigateToMoreEndpoint(
     endpoint: MoreEndpoint,
     title: String?,
+    navigator: StreamifyNavigator? = null,
 ) {
     when (endpoint.pageType) {
         MoreEndpoint.PAGE_TYPE_ALBUM, MoreEndpoint.PAGE_TYPE_AUDIOBOOK -> {
-            navigate(AlbumDestination(browseId = endpoint.browseId))
+            navigateGuarded(navigator, AlbumDestination(browseId = endpoint.browseId))
         }
 
         MoreEndpoint.PAGE_TYPE_PLAYLIST -> {
-            navigate(PlaylistDestination(playlistId = endpoint.browseId))
+            navigateGuarded(navigator, PlaylistDestination(playlistId = endpoint.browseId))
         }
 
         MoreEndpoint.PAGE_TYPE_ARTIST, MoreEndpoint.PAGE_TYPE_USER_CHANNEL -> {
-            navigate(ArtistDestination(channelId = endpoint.browseId))
+            navigateGuarded(navigator, ArtistDestination(channelId = endpoint.browseId))
         }
 
         MoreEndpoint.PAGE_TYPE_PODCAST -> {
-            navigate(PodcastDestination(podcastId = endpoint.browseId))
+            navigateGuarded(navigator, PodcastDestination(podcastId = endpoint.browseId))
         }
 
         else -> {
-            navigate(BrowseDestination(browseId = endpoint.browseId, params = endpoint.params, title = title))
+            navigateGuarded(navigator, BrowseDestination(browseId = endpoint.browseId, params = endpoint.params, title = title))
         }
     }
 }

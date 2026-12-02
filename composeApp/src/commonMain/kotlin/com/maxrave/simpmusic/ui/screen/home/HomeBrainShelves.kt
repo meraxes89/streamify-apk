@@ -71,6 +71,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.streamify.navigation.LocalStreamifyNavigator
+import com.streamify.navigation.navigateGuarded
 import coil3.compose.AsyncImage
 import com.maxrave.common.CHART_SUPPORTED_COUNTRY
 import com.maxrave.domain.data.model.browse.album.Track
@@ -483,6 +485,7 @@ fun ArtistCarouselBrainShelf(
     shelf: HomeShelf.ArtistCarouselShelf,
     navController: NavController,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     val listState = rememberLazyListState()
     val flingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = listState))
     val isCompact = LocalAppWindowSizeClass.current.isCompact
@@ -515,7 +518,8 @@ fun ArtistCarouselBrainShelf(
                     item = item,
                     avatarSize = avatarSize,
                     onClick = {
-                        navController.navigate(
+                        navController.navigateGuarded(
+                            navigator,
                             ArtistDestination(channelId = item.artist.artistId.value),
                         )
                     },
@@ -601,6 +605,7 @@ fun MixGridBrainShelf(
     navController: NavController,
     onSelectMoodParams: (String?) -> Unit,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     val listState = rememberLazyListState()
     val flingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = listState))
     val accentPalette = LocalAppColors.current.brainAccentPalette
@@ -635,7 +640,7 @@ fun MixGridBrainShelf(
                     onClick = {
                         val params = item.mix.browseParams
                         if (!params.isNullOrBlank()) {
-                            navController.navigate(MoodDestination(params = params))
+                            navController.navigateGuarded(navigator, MoodDestination(params = params))
                         } else {
                             onSelectMoodParams(null)
                         }
@@ -655,6 +660,7 @@ fun ChartBrainShelf(
     navController: NavController,
     viewModel: HomeViewModel,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     val density = LocalDensity.current
     var gridWidthDp by remember { mutableStateOf(0.dp) }
     var sheetTrack by remember { mutableStateOf<Track?>(null) }
@@ -806,7 +812,8 @@ fun ChartBrainShelf(
                     }
                     HomeItemContentPlaylist(
                         onClick = {
-                            navController.navigate(
+                            navController.navigateGuarded(
+                                navigator,
                                 PlaylistDestination(
                                     playlistId = pl.playlistId.value,
                                     isYourYouTubePlaylist = false,
@@ -850,7 +857,7 @@ fun ChartBrainShelf(
                     }
                     ItemArtistChart(
                         onClick = {
-                            navController.navigate(ArtistDestination(channelId = a.artistId.value))
+                            navController.navigateGuarded(navigator, ArtistDestination(channelId = a.artistId.value))
                         },
                         data = itemArtist,
                         widthDp = if (isPortrait) gridWidthDp.takeIf { it > 0.dp } ?: 320.dp else minOf(gridWidthDp.takeIf { it > 0.dp } ?: BrainLandscapeGridItemMaxWidth, BrainLandscapeGridItemMaxWidth),
@@ -867,6 +874,7 @@ fun PlaylistBrainShelf(
     navController: NavController,
     viewModel: HomeViewModel,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     val listState = rememberLazyListState()
     val flingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = listState))
 
@@ -921,9 +929,10 @@ fun PlaylistBrainShelf(
                     onClick = {
                         val numericId = pl.playlistId.value.toLongOrNull()
                         if (numericId != null) {
-                            navController.navigate(LocalPlaylistDestination(id = numericId))
+                            navController.navigateGuarded(navigator, LocalPlaylistDestination(id = numericId))
                         } else {
-                            navController.navigate(
+                            navController.navigateGuarded(
+                                navigator,
                                 PlaylistDestination(
                                     playlistId = pl.playlistId.value,
                                     isYourYouTubePlaylist = false,

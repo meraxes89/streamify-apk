@@ -3,6 +3,7 @@ package com.maxrave.simpmusic.ui.navigation.graph
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -14,8 +15,10 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
 import com.maxrave.simpmusic.ui.theme.ForceDarkContent
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
+import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.StreamifyNavHost
 import com.streamify.navigation.StreamifySharedTransitionLayout
+import com.streamify.navigation.rememberStreamifyNavigator
 import com.streamify.navigation.streamifyComposable
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.MixForYouDestination
@@ -42,13 +45,18 @@ fun AppNavigationGraph(
     onScrolling: (onTop: Boolean) -> Unit = {},
 ) {
     val reduceMotion = LocalReduceMotion.current
-    CompositionLocalProvider(LocalNavInnerPadding provides innerPadding) {
+    val navigator = rememberStreamifyNavigator(navController)
+    CompositionLocalProvider(
+        LocalNavInnerPadding provides innerPadding,
+        LocalStreamifyNavigator provides navigator,
+    ) {
         StreamifySharedTransitionLayout(enabled = !reduceMotion) {
             StreamifyNavHost(
                 navController = navController,
                 startDestination = startDestination,
                 policies = AppScreenPolicies.resolver,
                 reduceMotion = reduceMotion,
+                containerColor = MaterialTheme.colorScheme.background,
             ) {
             // Bottom bar destinations
             streamifyComposable<HomeDestination> {

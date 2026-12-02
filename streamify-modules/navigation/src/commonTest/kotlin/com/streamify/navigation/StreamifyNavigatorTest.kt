@@ -1,0 +1,36 @@
+package com.streamify.navigation
+
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class StreamifyNavigatorTest {
+    @Test
+    fun tapGateBlocksRapidDoubleTapOnSameRouteWithinWindow() {
+        var nowMs = 1_000L
+        val gate = NavigationTapGate(windowMs = 350L, clockMs = { nowMs })
+
+        assertTrue(gate.tryAcquire("AlbumDestination(123)"))
+        nowMs += 100L
+        assertFalse(gate.tryAcquire("AlbumDestination(123)"))
+        nowMs += 249L
+        assertFalse(gate.tryAcquire("AlbumDestination(123)"))
+
+        // Once 350 ms has elapsed, the same route can be navigated again.
+        nowMs += 1L
+        assertTrue(gate.tryAcquire("AlbumDestination(123)"))
+    }
+
+    @Test
+    fun tapGateAllowsDifferentRoutesImmediatelyAndResetsOnPop() {
+        var nowMs = 1_000L
+        val gate = NavigationTapGate(windowMs = 350L, clockMs = { nowMs })
+
+        assertTrue(gate.tryAcquire("AlbumDestination(123)"))
+        nowMs += 50L
+        assertTrue(gate.tryAcquire("ArtistDestination(456)"))
+
+        gate.reset()
+        assertTrue(gate.tryAcquire("ArtistDestination(456)"))
+    }
+}

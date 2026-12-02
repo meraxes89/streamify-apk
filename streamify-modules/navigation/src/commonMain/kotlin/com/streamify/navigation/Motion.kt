@@ -35,6 +35,9 @@ data class MotionSpec(
  */
 object MotionResolver {
     const val DEFAULT_DURATION_MS: Int = 340
+    const val DEPTH_PUSH_ENTER_MS: Int = 280
+    const val DEPTH_PUSH_POP_MS: Int = 240
+    const val DEPTH_PUSH_PARALLAX_FRACTION: Float = 0.12f
     const val SHARED_AXIS_X_FRACTION: Float = 0.25f
     const val SHARED_AXIS_Z_SCALE_IN: Float = 0.93f
     const val SHARED_AXIS_Z_SCALE_OUT: Float = 1.04f
@@ -77,9 +80,17 @@ object MotionResolver {
         )
         return when (spec.kind) {
             MotionKind.SharedAxisX -> {
-                val sign = if (spec.forward) 1 else -1
-                fadeIn(floatSpec) + slideInHorizontally(intOffsetSpec) { fullWidth ->
-                    sign * (fullWidth * SHARED_AXIS_X_FRACTION).roundToInt()
+                val pushDuration = if (spec.forward) DEPTH_PUSH_ENTER_MS else DEPTH_PUSH_POP_MS
+                val pushOffsetSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                    durationMillis = pushDuration,
+                    easing = DecelerateEasing,
+                )
+                slideInHorizontally(pushOffsetSpec) { fullWidth ->
+                    if (spec.forward) {
+                        fullWidth
+                    } else {
+                        -(fullWidth * DEPTH_PUSH_PARALLAX_FRACTION).roundToInt()
+                    }
                 }
             }
             MotionKind.SharedAxisZ -> {
@@ -114,9 +125,17 @@ object MotionResolver {
         )
         return when (spec.kind) {
             MotionKind.SharedAxisX -> {
-                val sign = if (spec.forward) -1 else 1
-                fadeOut(floatSpec) + slideOutHorizontally(intOffsetSpec) { fullWidth ->
-                    sign * (fullWidth * SHARED_AXIS_X_FRACTION).roundToInt()
+                val pushDuration = if (spec.forward) DEPTH_PUSH_ENTER_MS else DEPTH_PUSH_POP_MS
+                val pushOffsetSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                    durationMillis = pushDuration,
+                    easing = DecelerateEasing,
+                )
+                slideOutHorizontally(pushOffsetSpec) { fullWidth ->
+                    if (spec.forward) {
+                        -(fullWidth * DEPTH_PUSH_PARALLAX_FRACTION).roundToInt()
+                    } else {
+                        fullWidth
+                    }
                 }
             }
             MotionKind.SharedAxisZ -> {

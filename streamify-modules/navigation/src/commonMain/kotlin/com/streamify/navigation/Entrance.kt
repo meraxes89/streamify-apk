@@ -1,6 +1,7 @@
 package com.streamify.navigation
 
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
@@ -27,12 +28,15 @@ data class NavEntranceInfo(
 /**
  * Bounded per-`NavHost` registry that captures the resolved [MotionSpec] for each
  * entering `NavBackStackEntry.id` inside [StreamifyNavHost]'s transition lambdas.
+ *
+ * Backed by [mutableStateMapOf] so [streamifyComposable] observes [infoFor] reactively
+ * and picks up `isPop = true` immediately even on interrupted mid-flight pop gestures.
  */
 @PublishedApi
 internal class NavEntranceRegistry(
     private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
 ) {
-    private val entries = LinkedHashMap<String, NavEntranceInfo>()
+    private val entries = mutableStateMapOf<String, NavEntranceInfo>()
     private val order = ArrayDeque<String>()
 
     fun record(
@@ -60,6 +64,11 @@ internal class NavEntranceRegistry(
     }
 
     fun infoFor(entryId: String): NavEntranceInfo? = entries[entryId]
+
+    fun evict(entryId: String) {
+        entries.remove(entryId)
+        order.remove(entryId)
+    }
 
     fun size(): Int = entries.size
 

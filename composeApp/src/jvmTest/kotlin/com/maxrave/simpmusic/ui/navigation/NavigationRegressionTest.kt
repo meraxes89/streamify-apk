@@ -82,6 +82,35 @@ class NavigationRegressionTest {
         val appGraph = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/navigation/graph/AppNavigationGraph.kt")
         assertTrue(appGraph.contains("StreamifyNavHost("))
         assertTrue(appGraph.contains("LocalNavInnerPadding provides innerPadding"))
+        assertTrue(appGraph.contains("LocalStreamifyNavigator provides"))
+        assertTrue(appGraph.contains("containerColor = MaterialTheme.colorScheme.background"))
+    }
+
+    @Test
+    fun homeNavigationUsesStreamifyNavigatorAndArtworkPaletteCacheWithoutHttpClient() {
+        val homeSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/HomeScreen.kt")
+        assertFalse(
+            homeSource.contains("HttpClient(CIO)"),
+            "HomeScreen must not instantiate HttpClient(CIO) inside composition",
+        )
+        assertFalse(
+            homeSource.contains("rememberNetworkLoader("),
+            "HomeScreen must not use rememberNetworkLoader for redundant artwork fetches",
+        )
+        assertTrue(
+            homeSource.contains("ArtworkPaletteCache.shared"),
+            "HomeScreen must hydrate header tint from ArtworkPaletteCache.shared",
+        )
+        assertTrue(
+            homeSource.contains("LocalStreamifyNavigator.current"),
+            "HomeScreen must dispatch navigation through LocalStreamifyNavigator",
+        )
+
+        val shelvesSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/HomeBrainShelves.kt")
+        assertTrue(shelvesSource.contains("navigateGuarded("))
+
+        val adapterSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/AdapterItems.kt")
+        assertTrue(adapterSource.contains("navigateGuarded("))
     }
 
     @Test

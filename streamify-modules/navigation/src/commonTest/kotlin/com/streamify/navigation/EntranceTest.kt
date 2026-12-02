@@ -54,4 +54,18 @@ class EntranceTest {
         assertNotNull(registry.infoFor("e3"))
         assertNotNull(registry.infoFor("e4"))
     }
+
+    @Test
+    fun registryEvictRemovesEntryWithoutAffectingOthers() {
+        val registry = NavEntranceRegistry()
+        val spec = MotionSpec(kind = MotionKind.SharedAxisX, forward = true, durationMillis = 280)
+
+        registry.record("e1", spec)
+        registry.record("e2", spec)
+        registry.evict("e1")
+
+        assertEquals(1, registry.size())
+        assertNull(registry.infoFor("e1"))
+        assertNotNull(registry.infoFor("e2"))
+    }
 }

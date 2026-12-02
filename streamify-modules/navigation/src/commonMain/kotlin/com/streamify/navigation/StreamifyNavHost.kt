@@ -1,13 +1,18 @@
 package com.streamify.navigation
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
@@ -15,6 +20,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+
+@PublishedApi
+internal val LocalNavContainerColor = staticCompositionLocalOf { Color.Unspecified }
 
 /**
  * Single `NavHost` wrapper that preserves graph identity across policy or configuration changes.
@@ -31,11 +39,15 @@ fun StreamifyNavHost(
     policies: PolicyResolver,
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = false,
+    containerColor: Color = Color.Unspecified,
     builder: NavGraphBuilder.() -> Unit,
 ) {
     val entranceRegistry = remember { NavEntranceRegistry() }
 
-    CompositionLocalProvider(LocalNavEntranceRegistry provides entranceRegistry) {
+    CompositionLocalProvider(
+        LocalNavEntranceRegistry provides entranceRegistry,
+        LocalNavContainerColor provides containerColor,
+    ) {
         NavHost(
             navController = navController,
             startDestination = startDestination,
@@ -109,19 +121,32 @@ inline fun <reified T : Any> NavGraphBuilder.streamifyComposable(
 ) {
     composable<T> { entry ->
         val registry = LocalNavEntranceRegistry.current
-        val entranceInfo = remember(entry.id, registry) {
-            registry?.infoFor(entry.id) ?: NavEntranceInfo(
+        // Read directly from the SnapshotStateMap-backed registry so interrupted mid-flight
+        // pops update isPop = true reactively without waiting for composition disposal.
+        val entranceInfo = registry?.infoFor(entry.id) ?: remember(entry.id) {
+            NavEntranceInfo(
                 entryId = entry.id,
                 isPop = false,
                 motionKind = MotionKind.None,
                 durationMillis = 0,
             )
         }
+        val containerColor = LocalNavContainerColor.current
         CompositionLocalProvider(
             LocalNavAnimatedVisibilityScope provides this,
             LocalNavEntranceInfo provides entranceInfo,
         ) {
-            content(entry)
+            if (containerColor != Color.Unspecified) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(containerColor),
+                ) {
+                    content(entry)
+                }
+            } else {
+                content(entry)
+            }
         }
     }
 }
