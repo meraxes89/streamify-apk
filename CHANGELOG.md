@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Listening Telemetry Spine Phase 1 — Lossless Local Wrapped Capture (`S01`)**: Added `com.streamify.telemetry` (`TelemetryRecord` polymorphic NDJSON schema for `WrappedPlaybackEvent` and `WrappedInteractionEvent`, `MonthlyTelemetryLedger` over `BrainSegmentWriter` with two-tier `< 1.5s` scrub-pass filtering and bounce/mid-skip sidecar capture, `FrozenCatalogStore` for Stage-0 birth-time metadata freezing with monotonic `metaTier` upgrades, `FirstSeenIndex` seeded once from Room history, `PlaybackContextTracker` for `sourceSurface`/`isAutoplay`/directional-seeks/`ListenTogether` jam attribution, and `ListeningTelemetrySpine` wired into `PlaybackAnalyticsRecorder`, `SharedViewModel`, and app startup) without touching `core/` (covered by `TelemetrySpinePhase1Test`).
+
 ### Changed
 - **Splash Entrance Duration & Adaptive Brand Lockup (`S01`)**: Increased `ExpressiveCornerBackdropTokens.ENTRANCE_DURATION_MS` to `2000 ms`, scaled `StreamifySplashScreen` wordmark (`34.sp` on phones, `42.sp` on wide screens) and logo (`92.dp` / `104.dp`) responsively via `BoxWithConstraints`, and styled `"Sireen"` in `SireenBrandingBadge` with `FontFamily.Cursive` + `FontStyle.Italic` at `12.5.sp` (`11.sp` in compact mode) with single-line overflow protection.
 

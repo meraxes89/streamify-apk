@@ -9,6 +9,9 @@ import com.maxrave.domain.repository.AnalyticsRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.logger.Logger
 import com.streamify.sync.synchronizedLock
+import com.streamify.telemetry.ExitReason
+import com.streamify.telemetry.ListeningTelemetrySpine
+import com.streamify.telemetry.PlaybackContextTracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -17,6 +20,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
 import kotlin.time.TimeSource
 
 /**
@@ -28,6 +33,7 @@ import kotlin.time.TimeSource
  * multi-entry WAL without terminating the session (until [idleExpiryMs] elapses), and finalized
  * commits drain sequentially through a single-consumer channel with key-checked WAL removal.
  */
+@OptIn(ExperimentalTime::class)
 class PlaybackAnalyticsRecorder(
     private val isTrackingEnabled: suspend () -> Boolean,
     private val lookupSong: suspend (String) -> SongEntity?,
@@ -45,6 +51,8 @@ class PlaybackAnalyticsRecorder(
     private val walIntervalMs: Long = DEFAULT_WAL_INTERVAL_MS,
     private val idleExpiryMs: Long = DEFAULT_IDLE_EXPIRY_MS,
     private val retryDelaysMs: List<Long> = DEFAULT_RETRY_DELAYS_MS,
+    private val telemetrySpine: ListeningTelemetrySpine? = null,
+    private val wallClockUtcMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : PlaybackTelemetrySink {
 
     constructor(
@@ -58,6 +66,8 @@ class PlaybackAnalyticsRecorder(
         walIntervalMs: Long = DEFAULT_WAL_INTERVAL_MS,
         idleExpiryMs: Long = DEFAULT_IDLE_EXPIRY_MS,
         retryDelaysMs: List<Long> = DEFAULT_RETRY_DELAYS_MS,
+        telemetrySpine: ListeningTelemetrySpine? = null,
+        wallClockUtcMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     ) : this(
         isTrackingEnabled = { dataStoreManager.localTrackingEnabled.first() == TRUE },
         lookupSong = { videoId -> songRepository.getSongById(videoId).firstOrNull() },
@@ -77,6 +87,8 @@ class PlaybackAnalyticsRecorder(
         walIntervalMs = walIntervalMs,
         idleExpiryMs = idleExpiryMs,
         retryDelaysMs = retryDelaysMs,
+        telemetrySpine = telemetrySpine,
+        wallClockUtcMs = wallClockUtcMs,
     )
 
     private data class LoadedTrack(
@@ -92,6 +104,18 @@ class PlaybackAnalyticsRecorder(
         var accumulatedActiveMs: Long = 0L,
         var lastTickMonotonicMs: Long? = null,
         var sealedToCommit: Boolean = false,
+        val startUtcMs: Long = 0L,
+        val tzOffsetMin: Short = 0,
+        val telemetrySessionId: String = "",
+        val telemetrySessionSeq: Int = 0,
+        val consecutiveLoopIndex: Int = 1,
+        val playContext: PlaybackContextTracker.ResolvedPlayContext? = null,
+    )
+
+    private data class FinalizedTelemetry(
+        val session: ListeningSession,
+        val qualifiedForCore: Boolean,
+        val exitReason: ExitReason,
     )
 
     private val stateLock = Any()
@@ -99,6 +123,13 @@ class PlaybackAnalyticsRecorder(
     private var activeSession: ListeningSession? = null
     private var lastKnownPlaying: Boolean = false
     private var sessionCounter: Long = 0L
+    private var telemetrySessionId: String = ""
+    private var telemetrySessionSeq: Int = 0
+    private var telemetrySessionCounter: Long = 0L
+    private var lastSessionEndMonotonicMs: Long? = null
+    private var lastJamRoomId: String? = null
+    private var lastFinalizedVideoId: String? = null
+    private var consecutiveLoopIndex: Int = 0
     private var walHeartbeatJob: Job? = null
     private var idleExpiryJob: Job? = null
 
@@ -133,6 +164,7 @@ class PlaybackAnalyticsRecorder(
         val cleanId = mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)?.takeIf { it.isNotBlank() }
         var finalizedCommit: PendingPlaybackWalEntry? = null
         var discardedSessionKey: String? = null
+        var finalizedTelemetry: FinalizedTelemetry? = null
 
         synchronizedLock(stateLock) {
             cancelTimersLocked()
@@ -143,6 +175,13 @@ class PlaybackAnalyticsRecorder(
                 if (finalizedCommit == null && !previous.sealedToCommit) {
                     discardedSessionKey = previous.sessionKey
                 }
+                lastSessionEndMonotonicMs = nowMs
+                lastFinalizedVideoId = previous.videoId
+                finalizedTelemetry = FinalizedTelemetry(
+                    session = previous.copy(),
+                    qualifiedForCore = finalizedCommit != null,
+                    exitReason = if (cleanId == null) ExitReason.APP_STOP else ExitReason.USER_REPLACED,
+                )
             }
 
             if (cleanId == null) {
@@ -162,6 +201,7 @@ class PlaybackAnalyticsRecorder(
 
         finalizedCommit?.let { enqueueDurableCommit(it) }
         discardedSessionKey?.let { key -> scope.launch { runCatching { walStore.remove(key) } } }
+        finalizedTelemetry?.let { emitTelemetryAsync(it) }
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean, durationMs: Long) {
@@ -245,6 +285,7 @@ class PlaybackAnalyticsRecorder(
         val nowMs = monotonicNowMs()
         var finalizedCommit: PendingPlaybackWalEntry? = null
         var discardedSessionKey: String? = null
+        var finalizedTelemetry: FinalizedTelemetry? = null
 
         synchronizedLock(stateLock) {
             cancelTimersLocked()
@@ -263,12 +304,20 @@ class PlaybackAnalyticsRecorder(
             if (finalizedCommit == null && !session.sealedToCommit) {
                 discardedSessionKey = session.sessionKey
             }
+            lastSessionEndMonotonicMs = nowMs
+            lastFinalizedVideoId = session.videoId
+            finalizedTelemetry = FinalizedTelemetry(
+                session = session.copy(),
+                qualifiedForCore = finalizedCommit != null,
+                exitReason = ExitReason.ENDED,
+            )
             // Clear activeSession while keeping loadedTrack so replay spawns play #2.
             activeSession = null
         }
 
         finalizedCommit?.let { enqueueDurableCommit(it) }
         discardedSessionKey?.let { key -> scope.launch { runCatching { walStore.remove(key) } } }
+        finalizedTelemetry?.let { emitTelemetryAsync(it) }
     }
 
     /**
@@ -276,17 +325,26 @@ class PlaybackAnalyticsRecorder(
      */
     fun flushPendingOnShutdown() {
         val nowMs = monotonicNowMs()
+        var finalizedTelemetry: FinalizedTelemetry? = null
         val finalizedCommit = synchronizedLock(stateLock) {
             cancelTimersLocked()
             val session = activeSession ?: return@synchronizedLock null
             accumulateLocked(session, nowMs)
             session.isPlaying = false
             session.lastTickMonotonicMs = null
-            sealCommitIfQualifiedLocked(session).also {
-                activeSession = null
-            }
-        } ?: return
-        enqueueDurableCommit(finalizedCommit)
+            val commit = sealCommitIfQualifiedLocked(session)
+            lastSessionEndMonotonicMs = nowMs
+            lastFinalizedVideoId = session.videoId
+            finalizedTelemetry = FinalizedTelemetry(
+                session = session.copy(),
+                qualifiedForCore = commit != null,
+                exitReason = ExitReason.APP_STOP,
+            )
+            activeSession = null
+            commit
+        }
+        finalizedCommit?.let { enqueueDurableCommit(it) }
+        finalizedTelemetry?.let { emitTelemetryAsync(it) }
     }
 
     private fun newSessionLocked(
@@ -295,12 +353,39 @@ class PlaybackAnalyticsRecorder(
         startPlaying: Boolean,
     ): ListeningSession {
         sessionCounter += 1L
+        val jamRoom = telemetrySpine?.contextTracker?.currentJamRoomId()
+        val gapExpired = lastSessionEndMonotonicMs?.let { (nowMs - it) > TELEMETRY_SESSION_GAP_MS } ?: true
+        if (telemetrySessionId.isEmpty() || gapExpired || jamRoom != lastJamRoomId) {
+            telemetrySessionCounter += 1L
+            telemetrySessionId = "ses_${nowMs}_$telemetrySessionCounter"
+            telemetrySessionSeq = 0
+        } else {
+            telemetrySessionSeq += 1
+        }
+        lastJamRoomId = jamRoom
+
+        consecutiveLoopIndex = if (track.mediaId == lastFinalizedVideoId) {
+            consecutiveLoopIndex + 1
+        } else {
+            1
+        }
+
+        val utcMs = wallClockUtcMs()
+        val tzOffset = ListeningTelemetrySpine.currentTzOffsetMinutes(utcMs)
+        val playContext = telemetrySpine?.contextTracker?.resolvePlayContext(track.mediaId)
+
         return ListeningSession(
             sessionKey = "${track.mediaId}:$nowMs:$sessionCounter",
             videoId = track.mediaId,
             knownDurationMs = track.durationMs,
             isPlaying = startPlaying,
             lastTickMonotonicMs = if (startPlaying) nowMs else null,
+            startUtcMs = utcMs,
+            tzOffsetMin = tzOffset,
+            telemetrySessionId = telemetrySessionId,
+            telemetrySessionSeq = telemetrySessionSeq,
+            consecutiveLoopIndex = consecutiveLoopIndex,
+            playContext = playContext,
         )
     }
 
@@ -362,14 +447,61 @@ class PlaybackAnalyticsRecorder(
         idleExpiryJob?.cancel()
         idleExpiryJob = scope.launch {
             delay(idleExpiryMs)
+            val nowMs = monotonicNowMs()
+            var finalizedTelemetry: FinalizedTelemetry? = null
             val finalizedCommit = synchronizedLock(stateLock) {
                 val s = activeSession ?: return@synchronizedLock null
                 if (s.sessionKey != sessionKey || s.isPlaying) return@synchronizedLock null
-                sealCommitIfQualifiedLocked(s).also {
-                    activeSession = null
-                }
-            } ?: return@launch
-            enqueueDurableCommit(finalizedCommit)
+                val commit = sealCommitIfQualifiedLocked(s)
+                lastSessionEndMonotonicMs = nowMs
+                lastFinalizedVideoId = s.videoId
+                finalizedTelemetry = FinalizedTelemetry(
+                    session = s.copy(),
+                    qualifiedForCore = commit != null,
+                    exitReason = ExitReason.IDLE_EXPIRED,
+                )
+                activeSession = null
+                commit
+            }
+            finalizedCommit?.let { enqueueDurableCommit(it) }
+            finalizedTelemetry?.let { emitTelemetryAsync(it) }
+        }
+    }
+
+    private fun emitTelemetryAsync(finalized: FinalizedTelemetry) {
+        val spine = telemetrySpine ?: return
+        val interactions = spine.contextTracker.consumePerTrackInteractions()
+        val s = finalized.session
+        val ctx = s.playContext ?: PlaybackContextTracker.ResolvedPlayContext(
+            sourceSurface = com.streamify.telemetry.SourceSurface.UNKNOWN,
+            sourceEntityId = null,
+            isAutoplay = false,
+            isOffline = false,
+            outputRoute = com.streamify.telemetry.TelemetryOutputRoute.UNKNOWN,
+            jamRoomId = null,
+            jamPeerIds = emptyList(),
+            jamRole = com.streamify.telemetry.JamRole.NONE,
+        )
+        scope.launch {
+            val trackingEnabled = runCatching { isTrackingEnabled() }.getOrDefault(false)
+            if (!trackingEnabled) return@launch
+            runCatching {
+                spine.onPlayFinalized(
+                    eventId = "ev_${s.sessionKey}",
+                    utcMs = s.startUtcMs,
+                    tzOffsetMin = s.tzOffsetMin,
+                    videoId = s.videoId,
+                    sessionId = s.telemetrySessionId,
+                    sessionSeq = s.telemetrySessionSeq,
+                    listenedMs = s.accumulatedActiveMs,
+                    durationMs = s.knownDurationMs,
+                    qualifiedForCore = finalized.qualifiedForCore,
+                    exitReason = finalized.exitReason,
+                    consecutiveLoopIndex = s.consecutiveLoopIndex,
+                    context = ctx,
+                    interactions = interactions,
+                )
+            }
         }
     }
 
@@ -450,6 +582,7 @@ class PlaybackAnalyticsRecorder(
         private const val TAG = "PlaybackAnalyticsRecorder"
         const val DEFAULT_WAL_INTERVAL_MS = 15_000L
         const val DEFAULT_IDLE_EXPIRY_MS = 30L * 60L * 1000L
+        const val TELEMETRY_SESSION_GAP_MS = 20L * 60L * 1000L
         val DEFAULT_RETRY_DELAYS_MS = listOf(2_000L, 10_000L, 30_000L)
 
         fun qualificationThresholdMs(knownDurationMs: Long): Long =

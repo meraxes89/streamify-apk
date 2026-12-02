@@ -164,6 +164,9 @@ class SharedViewModel(
     private val playbackBrainObserver: com.streamify.brain.adapter.PlaybackBrainObserver? by lazy {
         getKoin().getOrNull()
     }
+    private val telemetrySpine: com.streamify.telemetry.ListeningTelemetrySpine? by lazy {
+        getKoin().getOrNull()
+    }
     private val artUpgradeResolver by lazy { AmazonArtUpgradeResolver(amazonCatalog) }
     private val ytAtvSlyrPipeline by lazy { YtAtvSlyrLyricsPipeline(amazonCatalog) }
     private var artUpgradeJob: Job? = null
@@ -392,6 +395,21 @@ class SharedViewModel(
     val shareSavedLyrics: StateFlow<Boolean> get() = _shareSavedLyrics
 
     init {
+        viewModelScope.launch {
+            getKoin().getOrNull<com.maxrave.domain.repository.ListenTogetherRepository>()?.room?.collect { room ->
+                val peers = room.members.map { it.userId }.filter { it.isNotBlank() && it != room.selfUserId }
+                val role = when {
+                    !room.inRoom -> com.streamify.telemetry.JamRole.NONE
+                    room.isHost -> com.streamify.telemetry.JamRole.HOST
+                    else -> com.streamify.telemetry.JamRole.GUEST
+                }
+                telemetrySpine?.contextTracker?.updateJamState(
+                    roomId = room.roomCode,
+                    peerIds = peers,
+                    role = role,
+                )
+            }
+        }
         viewModelScope.launch {
             log("SharedViewModel init")
             if (dataStoreManager.appVersion.first() != VersionManager.getVersionName()) {
@@ -1174,6 +1192,18 @@ class SharedViewModel(
         index: Int? = null,
     ) {
         viewModelScope.launch {
+            if (type != RECOVER_TRACK_QUEUE) {
+                val surface = when {
+                    type.contains("ALBUM", ignoreCase = true) -> com.streamify.telemetry.SourceSurface.ALBUM
+                    type.contains("PLAYLIST", ignoreCase = true) -> com.streamify.telemetry.SourceSurface.PLAYLIST
+                    type.contains("RADIO", ignoreCase = true) -> com.streamify.telemetry.SourceSurface.RADIO
+                    type.contains("DOWNLOAD", ignoreCase = true) -> com.streamify.telemetry.SourceSurface.DOWNLOADS
+                    type.contains("SEARCH", ignoreCase = true) -> com.streamify.telemetry.SourceSurface.SEARCH
+                    type == SONG_CLICK || type == VIDEO_CLICK -> com.streamify.telemetry.SourceSurface.HOME_QUICK_PICKS
+                    else -> com.streamify.telemetry.SourceSurface.LIBRARY
+                }
+                telemetrySpine?.contextTracker?.markUserInitiatedPlay(track.videoId, surface)
+            }
             if (type != RECOVER_TRACK_QUEUE &&
                 com.maxrave.simpmusic.data.update.UpdateStateHolder.isOnlineStreamingBlocked
             ) {
@@ -1247,12 +1277,14 @@ class SharedViewModel(
                     _nowPlayingState.value?.songEntity?.let { track ->
                         playbackBrainObserver?.onSeekBackward(track.videoId)
                     }
+                    telemetrySpine?.contextTracker?.recordSeek(forward = false)
                     mediaPlayerHandler.onPlayerEvent(
                         PlayerEvent.Backward,
                     )
                 }
 
                 UIEvent.Forward -> {
+                    telemetrySpine?.contextTracker?.recordSeek(forward = true)
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.Forward)
                 }
 
@@ -1293,6 +1325,9 @@ class SharedViewModel(
                             _nowPlayingState.value?.songEntity?.let { track ->
                                 playbackBrainObserver?.onSeekBackward(track.videoId)
                             }
+                            telemetrySpine?.contextTracker?.recordSeek(forward = false)
+                        } else if (targetMs - prev.current >= 5_000L) {
+                            telemetrySpine?.contextTracker?.recordSeek(forward = true)
                         }
                     }
                     mediaPlayerHandler.onPlayerEvent(
@@ -1320,6 +1355,16 @@ class SharedViewModel(
                             artistIds = track.artistId.orEmpty(),
                             isLiked = newLiked,
                         )
+                        viewModelScope.launch {
+                            telemetrySpine?.recordInteraction(
+                                videoId = track.videoId,
+                                kind = if (newLiked) {
+                                    com.streamify.telemetry.InteractionKind.LIKED
+                                } else {
+                                    com.streamify.telemetry.InteractionKind.UNLIKED
+                                },
+                            )
+                        }
                         viewModelScope.launch {
                             com.streamify.supabase.SupabaseLibrarySync.syncLike(
                                 trackId = track.videoId,

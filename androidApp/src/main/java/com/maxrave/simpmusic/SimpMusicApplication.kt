@@ -86,6 +86,10 @@ class SimpMusicApplication :
         com.maxrave.common.PlaybackTelemetryBridge.attach(get<com.streamify.analytics.StreamifyTelemetryMultiplexer>())
         applicationScope.launch {
             get<com.streamify.analytics.PlaybackAnalyticsRecorder>().recoverPendingWal()
+            runCatching {
+                get<com.streamify.telemetry.ListeningTelemetrySpine>()
+                    .seedFirstSeenFromRoomIfNeeded(get())
+            }
         }
         com.streamify.media.hal.StreamifyMedia3Module.init(this)
         applicationScope.launch {

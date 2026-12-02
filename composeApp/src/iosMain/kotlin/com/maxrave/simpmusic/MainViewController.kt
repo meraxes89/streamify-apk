@@ -48,6 +48,10 @@ fun initKoinIos(versionName: String = BuildKonfig.versionName) {
     )
     kotlinx.coroutines.MainScope().launch {
         koin.get<com.streamify.analytics.PlaybackAnalyticsRecorder>().recoverPendingWal()
+        runCatching {
+            koin.get<com.streamify.telemetry.ListeningTelemetrySpine>()
+                .seedFirstSeenFromRoomIfNeeded(koin.get())
+        }
     }
     val coordinator = com.streamify.notifications.IosBackgroundSyncCoordinator(
         client = koin.get(),

@@ -244,6 +244,10 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
     startupScope.launch {
         com.maxrave.simpmusic.utils.StreamifyDefaultsInitializer.initialize(dataStoreManager)
         analyticsRecorder.recoverPendingWal()
+        runCatching {
+            getKoin().get<com.streamify.telemetry.ListeningTelemetrySpine>()
+                .seedFirstSeenFromRoomIfNeeded(getKoin().get())
+        }
     }
 
     // Sovereign Notifications (RFC-007): start sleep-proof 15-minute desktop heartbeat

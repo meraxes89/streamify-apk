@@ -7,6 +7,8 @@ import com.maxrave.domain.repository.AnalyticsRepository
 import com.maxrave.domain.repository.ArtistRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.Resource
+import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.getPlatform
 import com.streamify.analytics.AnalyticsEventLedger
 import com.streamify.analytics.AnalyticsInvalidationBus
 import com.streamify.analytics.PendingPlaybackWalStore
@@ -14,9 +16,17 @@ import com.streamify.analytics.PlaybackAnalyticsRecorder
 import com.streamify.analytics.SegmentPendingPlaybackWalStore
 import com.streamify.analytics.StreamifyAnalyticsEngine
 import com.streamify.analytics.StreamifyTelemetryMultiplexer
+import com.streamify.brain.adapter.BrainSegmentWriter
 import com.streamify.brain.adapter.createPlatformBrainSegmentWriter
+import com.streamify.sync.StreamifySyncEngine
 import com.streamify.sync.v5.planed.CatalogHydrationCoordinator
 import com.streamify.sync.v5.planed.SongCatalogStore
+import com.streamify.telemetry.DevicePlatform
+import com.streamify.telemetry.FirstSeenIndex
+import com.streamify.telemetry.FrozenCatalogStore
+import com.streamify.telemetry.ListeningTelemetrySpine
+import com.streamify.telemetry.MonthlyTelemetryLedger
+import com.streamify.telemetry.PlaybackContextTracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -77,9 +87,41 @@ val analyticsModule = module {
         )
     }
 
+    single<BrainSegmentWriter> { createPlatformBrainSegmentWriter() }
+
+    single { MonthlyTelemetryLedger(segmentWriter = get()) }
+
+    single { FrozenCatalogStore(segmentWriter = get()) }
+
+    single { FirstSeenIndex(segmentWriter = get()) }
+
+    single { PlaybackContextTracker() }
+
+    single {
+        val songRepository = get<SongRepository>()
+        val albumRepository = get<AlbumRepository>()
+        ListeningTelemetrySpine(
+            ledger = get(),
+            frozenCatalog = get(),
+            firstSeen = get(),
+            contextTracker = get(),
+            lookupSong = { videoId -> songRepository.getSongById(videoId).firstOrNull() },
+            lookupAlbum = { browseId -> albumRepository.getAlbum(browseId).firstOrNull() },
+            deviceIdProvider = { getOrNull<StreamifySyncEngine>()?.getOrCreateDeviceId() ?: "kmp_device" },
+            platformProvider = {
+                when (getPlatform()) {
+                    Platform.Android -> DevicePlatform.ANDROID
+                    Platform.Desktop -> DevicePlatform.DESKTOP
+                    Platform.iOS -> DevicePlatform.IOS
+                    Platform.Web -> DevicePlatform.WEB
+                }
+            },
+        )
+    }
+
     single<PendingPlaybackWalStore> {
         SegmentPendingPlaybackWalStore(
-            segmentWriter = createPlatformBrainSegmentWriter(),
+            segmentWriter = get(),
         )
     }
 
@@ -91,6 +133,7 @@ val analyticsModule = module {
             invalidationBus = get(),
             walStore = get(),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            telemetrySpine = get(),
         )
     }
 
