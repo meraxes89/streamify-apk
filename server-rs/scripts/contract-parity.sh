@@ -28,7 +28,7 @@ ENFORCE_ALLOWLIST="${CONTRACT_ENFORCE_ALLOWLIST:-0}"
 
 summary_num() {
   # $1=log file, $2=metric (pass|fail|tests)
-  grep -E "^# $2 [0-9]+ " "$1" | awk '{print $3}' | tail -n1
+  grep -E "^# $2 [0-9]+" "$1" | awk '{print $3}' | tail -n1
 }
 
 strip_comments() {

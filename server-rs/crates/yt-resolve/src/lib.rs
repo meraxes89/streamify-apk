@@ -98,6 +98,7 @@ impl std::fmt::Debug for SharedOpenedStream {
 }
 
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 pub enum ResolvedLaneOutput {
     Direct {
         data: DirectPlayerData,
@@ -301,6 +302,7 @@ impl FastLaneResolver {
         None
     }
 
+    #[allow(clippy::result_large_err)]
     pub async fn resolve_fast_lane<F>(
         &self,
         video_id: &str,
@@ -320,6 +322,7 @@ impl FastLaneResolver {
             .await
     }
 
+    #[allow(clippy::result_large_err)]
     pub async fn resolve_fast_lane_with_warmth<F>(
         &self,
         video_id: &str,

@@ -19,7 +19,6 @@ struct CorpusCase {
 #[derive(Debug)]
 struct ProbeResult {
     status: u16,
-    content_type: String,
     bytes: usize,
     ttfb_ms: u128,
 }
@@ -77,23 +76,15 @@ async fn probe(
     match req.send().await {
         Ok(res) => {
             let status = res.status().as_u16();
-            let content_type = res
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .to_string();
             let body = res.bytes().await.unwrap_or_default();
             ProbeResult {
                 status,
-                content_type,
                 bytes: body.len(),
                 ttfb_ms: t0.elapsed().as_millis(),
             }
         }
         Err(_) => ProbeResult {
             status: 0,
-            content_type: String::new(),
             bytes: 0,
             ttfb_ms: t0.elapsed().as_millis(),
         },
@@ -139,8 +130,8 @@ async fn main() {
         .expect("reqwest client");
 
     println!(
-        "{:<14} {:<20} {:<18} {:<18} {:<24} {}",
-        "videoId", "label", "node", "rust", "rust_trace", "Δ"
+        "{:<14} {:<20} {:<18} {:<18} {:<24} Δ",
+        "videoId", "label", "node", "rust", "rust_trace"
     );
     println!("{}", "-".repeat(104));
 
