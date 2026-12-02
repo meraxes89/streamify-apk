@@ -4,8 +4,8 @@ title: Server
 tier: backend
 status: active
 owner: backend
-sources: [server/src/]
-tests: [server/test/]
+sources: [server/src/, server-rs/src/, server-rs/crates/]
+tests: [server/test/, server-rs/tests/, server-rs/src/stream/]
 ---
 
 # S21 — Server

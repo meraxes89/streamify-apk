@@ -2,7 +2,7 @@
 
 # Runs on PRs that touch the Rust port (and its CI), plus pushes to main.
 # Jobs:
-#   1. quality          — clippy (report) + cargo test (offline suites)
+#   1. quality          — clippy (-D warnings) + cargo test (offline suites)
 #   2. build-gnu        — release build, x86_64-unknown-linux-gnu
 #   3. build-android    — release build, aarch64-linux-android (Termux) via
 #                         the hosted Android NDK + bindgen QuickJS bindings
@@ -58,8 +58,8 @@ jobs:
         with:
           workspaces: server-rs
 
-      - name: clippy (report)
-        run: cargo clippy --workspace --all-targets
+      - name: clippy (warnings are errors)
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: unit + integration tests
         run: cargo test --workspace --all-targets -- --nocapture

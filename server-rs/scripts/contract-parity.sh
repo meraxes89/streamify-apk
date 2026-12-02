@@ -20,6 +20,21 @@ SUITE="test/contract/api-contract.test.js"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="${RUNNER_TEMP:-/tmp}"
 DATA_DIR="${TMP}/streamify-contract-data"
+# A green gate must mean real parity, not "both servers failed everything".
+MIN_PASS="${CONTRACT_MIN_PASS:-16}"
+# Explicit list of tests known to be environment-gated; see file header.
+ALLOWED_FAILING_FILE="${CONTRACT_ALLOWED_FAILING_FILE:-${REPO_ROOT}/server-rs/scripts/contract-known-gated.txt}"
+ENFORCE_ALLOWLIST="${CONTRACT_ENFORCE_ALLOWLIST:-0}"
+
+summary_num() {
+  # $1=log file, $2=metric (pass|fail|tests)
+  grep -E "^# $2 [0-9]+ " "$1" | awk '{print $3}' | tail -n1
+}
+
+strip_comments() {
+  # Print non-empty, non-comment lines.
+  grep -vE '^[[:space:]]*(#|$)' "$1" 2>/dev/null || true
+}
 
 run_suite_against() {
   local log_file="$1"
@@ -98,4 +113,27 @@ if [ -n "${EXTRA}" ]; then
   exit 1
 fi
 
-echo "Contract parity OK: the Rust relay fails nothing the Node reference fails in this environment (1:1 replacement)."
+# Pinned minimum: a green gate must not be reachable by both sides failing.
+RUST_PASS="$(summary_num "${RUST_LOG_FILE}" pass || echo 0)"; RUST_PASS="${RUST_PASS:-0}"
+NODE_PASS="$(summary_num "${NODE_LOG_FILE}" pass || echo 0)"; NODE_PASS="${NODE_PASS:-0}"
+if [ "${RUST_PASS}" -lt "${MIN_PASS}" ]; then
+  echo "::error::Rust relay passed ${RUST_PASS} tests (< minimum ${MIN_PASS}); parity cannot be green when both sides fail together"
+  exit 1
+fi
+if [ "${NODE_PASS}" -lt "${MIN_PASS}" ]; then
+  echo "::error::Node reference passed ${NODE_PASS} tests (< minimum ${MIN_PASS}); environment is broken, parity is meaningless"
+  exit 1
+fi
+
+# When enforcing, the Node baseline may only fail tests named in the allowlist.
+if [ "${ENFORCE_ALLOWLIST}" = "1" ] && [ -s "${ALLOWED_FAILING_FILE}" ]; then
+  ALLOWED="$(strip_comments "${ALLOWED_FAILING_FILE}" | sort -u)"
+  UNLISTED="$(comm -23 "${NODE_LOG_FILE}.failures" <(printf '%s\n' "${ALLOWED}"))"
+  if [ -n "${UNLISTED}" ]; then
+    echo "::error::Node reference failed tests not in ${ALLOWED_FAILING_FILE}:"
+    echo "${UNLISTED}"
+    exit 1
+  fi
+fi
+
+echo "Contract parity OK: the Rust relay fails nothing the Node reference fails in this environment (1:1 replacement); Rust pass=${RUST_PASS}, Node pass=${NODE_PASS}, min=${MIN_PASS}."

@@ -152,7 +152,8 @@ async fn index_fallback(state: &SharedAppState, is_head: bool) -> Response {
 /// Reject `..` traversal; return the sanitized relative path.
 fn sanitize_path(path: &str) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
-    for component in path.split('/') {
+    // Split on both separators so `..\..\x` cannot traverse out on Windows.
+    for component in path.split(['/', '\\']) {
         match component {
             "" | "." => {}
             ".." => return None,

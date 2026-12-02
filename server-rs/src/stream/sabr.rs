@@ -52,6 +52,16 @@ pub struct SabrEngine {
     total_segments_remuxed: Arc<AtomicU64>,
 }
 
+/// Escape the five predefined XML entities so interpolated values cannot
+/// inject markup.
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
 impl SabrEngine {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
@@ -474,9 +484,13 @@ impl SabrEngine {
                 .clone()
                 .unwrap_or_else(|| "48000".to_string());
 
+            // Escape user/upstream-controlled values so they cannot inject XML.
+            let safe_base = xml_escape(base_url);
+            let safe_vid = xml_escape(video_id);
+            let safe_sample_rate = xml_escape(&sample_rate);
             representations_xml.push_str(&format!(
                 "\n      <Representation id=\"{}\" mimeType=\"{}\" codecs=\"{}\" bandwidth=\"{}\" audioSamplingRate=\"{}\">\n        <AudioChannelConfiguration schemeIdUri=\"urn:mpeg:dash:23003:3:audio_channel_configuration:2011\" value=\"2\"/>\n        <BaseURL>{}/api/stream/{}?itag={}</BaseURL>\n      </Representation>",
-                f.itag, mime, codecs, bitrate, sample_rate, base_url, video_id, f.itag
+                f.itag, mime, codecs, bitrate, safe_sample_rate, safe_base, safe_vid, f.itag
             ));
         }
 
@@ -519,6 +533,21 @@ mod tests {
         assert!(mpd.contains("audioSamplingRate=\"48000\""));
         assert!(mpd.contains("http://localhost:3000/api/stream/H3Kzh6RrnMc?itag=251"));
         assert!(mpd.ends_with("</MPD>"));
+    }
+
+    #[test]
+    fn mpd_escapes_interpolated_values() {
+        let engine = SabrEngine::new();
+        let formats = vec![FormatInfo {
+            itag: 251,
+            mime_type: "audio/webm".into(),
+            bitrate: 1,
+            audio_sample_rate: None,
+            last_modified: None,
+        }];
+        let mpd = engine.generate_dash_mpd("a\"><x>", 1.0, &formats, "http://x/?a=\"&b=<");
+        assert!(!mpd.contains("<x>"), "injected tag leaked: {mpd}");
+        assert!(mpd.contains("&quot;"), "quote not escaped");
     }
 
     #[test]
