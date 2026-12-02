@@ -79,8 +79,6 @@ fun AppBottomNavigationBar(
     showMixForYouTab: Boolean = false,
     reloadDestinationIfNeeded: (KClass<*>) -> Unit = { _ -> },
 ) {
-    val navigator = LocalStreamifyNavigator.current
-    val seedStore = LocalNavigationSeedStore.current
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     // `ordinal` identifies a tab, it is NOT the position — Mix for you and Analytics sit before
     // Library here while keeping the ordinal they were declared with, so that the numbering stays
@@ -471,8 +469,6 @@ fun AppNavigationRail(
     showMixForYouTab: Boolean = false,
     reloadDestinationIfNeeded: (KClass<*>) -> Unit = { _ -> },
 ) {
-    val navigator = LocalStreamifyNavigator.current
-    val seedStore = LocalNavigationSeedStore.current
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     // See the note in AppBottomNavigationBar: `ordinal` is the tab's identity, not its position.
     val bottomNavScreens =

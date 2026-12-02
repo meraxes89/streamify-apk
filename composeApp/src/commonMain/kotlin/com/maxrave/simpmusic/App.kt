@@ -886,6 +886,7 @@ fun App(
                                 }
                             }
                         }
+                        }
                         AnimatedVisibility(
                             visible = isDockedMiniPlayerOnly,
                             enter = fadeIn(tween(180)) + slideInVertically(

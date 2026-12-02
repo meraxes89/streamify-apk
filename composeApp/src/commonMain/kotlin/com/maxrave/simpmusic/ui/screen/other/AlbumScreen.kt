@@ -2,6 +2,7 @@ package com.maxrave.simpmusic.ui.screen.other
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -118,7 +119,6 @@ import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.Shuffle
 import com.maxrave.simpmusic.ui.icon.SimpIcons
-import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.seed
@@ -232,15 +232,15 @@ fun AlbumScreen(
     val isDark = LocalIsDarkTheme.current
     val seedStore = LocalNavigationSeedStore.current
     val navigator = LocalStreamifyNavigator.current
-    val seed = remember(browseId) { seedStore.peek(AlbumDestination(browseId).toString()) }
+    val navSeed = remember(browseId) { seedStore.peek(AlbumDestination(browseId).toString()) }
     LaunchedEffect(browseId, seedStore) {
         seedStore.touch(AlbumDestination(browseId).toString())
     }
     val screenInfo = getScreenSizeInfo()
     val isPortrait = screenInfo.wDP < screenInfo.hDP
     val dominantColor = uiState.colors.firstOrNull() ?: if (isDark) Color.Black else Color(0xFFFAFAFA)
-    val seededFallbackBg = remember(seed?.dominantColorArgb, isDark) {
-        seededBackgroundColor(seed, isDark, if (isDark) Color.Black else Color(0xFFFAFAFA))
+    val seededFallbackBg = remember(navSeed?.dominantColorArgb, isDark) {
+        seededBackgroundColor(navSeed, isDark, if (isDark) Color.Black else Color(0xFFFAFAFA))
     }
     // Apple Music-style page background from the artwork's dominant tone, held and faded (see UIExt.rememberPaletteColor).
     val mutedPaletteBg = rememberPaletteColor(paletteState.palette, isDark = isDark, fallback = seededFallbackBg)
@@ -296,7 +296,7 @@ fun AlbumScreen(
                                                             .Builder(LocalPlatformContext.current)
                                                             .data(uiState.thumbnail)
                                                             .apply {
-                                                                seed?.artworkCacheKey?.let { placeholderMemoryCacheKey(it) }
+                                                                navSeed?.artworkCacheKey?.let { placeholderMemoryCacheKey(it) }
                                                             }
                                                             .diskCachePolicy(CachePolicy.ENABLED)
                                                             .memoryCachePolicy(CachePolicy.ENABLED)
@@ -314,11 +314,7 @@ fun AlbumScreen(
                                                     modifier = Modifier
                                                         .fillMaxSize()
                                                         .then(
-                                                            if (seed?.heroKey != null) {
-                                                                Modifier.sharedHero(seed.heroKey)
-                                                            } else {
-                                                                Modifier
-                                                            },
+                                                            navSeed?.heroKey?.let { Modifier.sharedHero(it) } ?: Modifier,
                                                         ),
                                                 )
                                                 // Subtle bottom gradient — keeps artwork visible behind
@@ -1146,7 +1142,7 @@ fun AlbumScreen(
 
             LocalPlaylistState.PlaylistLoadState.Loading -> {
                 SeededDetailLoadingSkeleton(
-                    seed = seed,
+                    seed = navSeed,
                     isDark = isDark,
                     onBack = { navigator?.popBack() ?: navController.navigateUp() },
                     enableSharedHero = uiState.loadState == LocalPlaylistState.PlaylistLoadState.Loading,

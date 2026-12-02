@@ -223,6 +223,7 @@ fun HomeSectionHeader(
     navController: NavController,
     onPlayAll: () -> Unit,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     val channelId = data.channelId
     val moreEndpoint = data.moreEndpoint
     Row(

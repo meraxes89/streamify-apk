@@ -104,8 +104,8 @@ fun SeededDetailLoadingSkeleton(
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .build()
                 }
-                val heroModifier = if (enableSharedHero && seed?.heroKey != null) {
-                    Modifier.sharedHero(seed.heroKey)
+                val heroModifier = if (enableSharedHero) {
+                    seed?.heroKey?.let { Modifier.sharedHero(it) } ?: Modifier
                 } else {
                     Modifier
                 }

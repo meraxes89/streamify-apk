@@ -371,15 +371,15 @@ fun PlaylistScreen(
     val isPortrait = screenInfo.wDP < screenInfo.hDP
     val seedStore = LocalNavigationSeedStore.current
     val navigator = LocalStreamifyNavigator.current
-    val seed = remember(playlistId, isYourYouTubePlaylist) {
+    val navSeed = remember(playlistId, isYourYouTubePlaylist) {
         seedStore.peek(PlaylistDestination(playlistId = playlistId, isYourYouTubePlaylist = isYourYouTubePlaylist).toString())
     }
     LaunchedEffect(playlistId, isYourYouTubePlaylist, seedStore) {
         seedStore.touch(PlaylistDestination(playlistId = playlistId, isYourYouTubePlaylist = isYourYouTubePlaylist).toString())
     }
     val dominantColor = listColors.firstOrNull() ?: if (isDark) Color.Black else Color(0xFFFAFAFA)
-    val seededFallbackBg = remember(seed?.dominantColorArgb, isDark) {
-        seededBackgroundColor(seed, isDark, if (isDark) Color.Black else Color(0xFFFAFAFA))
+    val seededFallbackBg = remember(navSeed?.dominantColorArgb, isDark) {
+        seededBackgroundColor(navSeed, isDark, if (isDark) Color.Black else Color(0xFFFAFAFA))
     }
     // Apple Music-style page background from the artwork's dominant tone, held and faded (see UIExt.rememberPaletteColor).
     val mutedPaletteBg = rememberPaletteColor(paletteState.palette, isDark = isDark, fallback = seededFallbackBg)
@@ -458,7 +458,7 @@ fun PlaylistScreen(
                                                                 .Builder(LocalPlatformContext.current)
                                                                 .data(data.thumbnail)
                                                                 .apply {
-                                                                    seed?.artworkCacheKey?.let { placeholderMemoryCacheKey(it) }
+                                                                    navSeed?.artworkCacheKey?.let { placeholderMemoryCacheKey(it) }
                                                                 }
                                                                 .diskCachePolicy(CachePolicy.ENABLED)
                                                                 .memoryCachePolicy(CachePolicy.ENABLED)
@@ -476,11 +476,7 @@ fun PlaylistScreen(
                                                         modifier = Modifier
                                                             .fillMaxSize()
                                                             .then(
-                                                                if (seed?.heroKey != null) {
-                                                                    Modifier.sharedHero(seed.heroKey)
-                                                                } else {
-                                                                    Modifier
-                                                                },
+                                                                navSeed?.heroKey?.let { Modifier.sharedHero(it) } ?: Modifier,
                                                             ),
                                                     )
                                                     // Scrim spans 70% of the artwork (not a fixed 200dp): the
@@ -1525,7 +1521,7 @@ fun PlaylistScreen(
 
             is PlaylistUIState.Loading -> {
                 SeededDetailLoadingSkeleton(
-                    seed = seed,
+                    seed = navSeed,
                     isDark = isDark,
                     onBack = { navigator?.popBack() ?: navController.navigateUp() },
                     enableSharedHero = uiState is PlaylistUIState.Loading,
