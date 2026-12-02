@@ -62,6 +62,12 @@ pub struct Descriptor {
     pub po_token: Option<String>,
     pub bitrate_bps: Option<u64>,
     pub user_agent: Option<String>,
+    /// Initial validated bytes from probe_range (probe == first cache fill).
+    #[serde(skip)]
+    pub initial_chunk: Option<Vec<u8>>,
+    /// Bound `media_fast` pool from the resolving `FastLaneResolver`.
+    #[serde(skip)]
+    pub media_transport: Option<Arc<yt_transport::TransportClient>>,
     /// Telemetry: resolved-from cache.
     pub cached: bool,
 }
@@ -355,6 +361,16 @@ impl StreamResolver {
         self.capabilities.clone()
     }
 
+    pub fn media_transport(&self) -> Arc<yt_transport::TransportClient> {
+        self.fast_lane.media_transport()
+    }
+
+    pub fn get_visitor_for_persona(&self, persona: &str) -> Option<String> {
+        self.store
+            .get_visitor(&format!("persona:{persona}"))
+            .or_else(|| self.store.get_visitor("default"))
+    }
+
     pub fn get_visitor_data(&self) -> Option<String> {
         self.store.get_visitor("default")
     }
@@ -475,7 +491,7 @@ impl StreamResolver {
                     self.health_manager
                         .record_success(&att.persona, att.elapsed_ms as f64);
                 }
-                "bot_check" | "probe_failed" => {
+                "bot_check" | "probe_failed" | "sabr_starved" => {
                     self.health_manager.record_error(&att.persona, 403);
                 }
                 "http_error" => {
@@ -511,22 +527,52 @@ impl StreamResolver {
             })
             .collect();
 
-        let current_visitor = self.get_visitor_data();
+        let top_persona = specs.first().cloned();
+        let mut current_visitor = top_persona
+            .as_ref()
+            .and_then(|p| self.get_visitor_for_persona(&p.name));
+        let mut warmth = if current_visitor.is_some() {
+            yt_identity::Warmth::Proven
+        } else {
+            yt_identity::Warmth::Cold
+        };
+        if current_visitor.is_none() {
+            if let Some(ref top) = top_persona {
+                if let Some(vd) = self.fast_lane.acquire_visitor_data(top).await {
+                    self.store
+                        .set_visitor(&format!("persona:{}", top.name), &vd, 24 * 3600 * 1000);
+                    self.store.set_visitor("default", &vd, 24 * 3600 * 1000);
+                    current_visitor = Some(vd);
+                    warmth = yt_identity::Warmth::Provisioned;
+                }
+            }
+        }
         let store = self.store.clone();
+        let top_name = top_persona
+            .as_ref()
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| "default".to_string());
         let lane_res = self
             .fast_lane
-            .resolve_fast_lane(video_id, specs, current_visitor.clone(), move |vd| {
-                store.set_visitor("default", vd, 24 * 3600 * 1000);
-            })
+            .resolve_fast_lane_with_warmth(
+                video_id,
+                specs,
+                current_visitor.clone(),
+                warmth,
+                move |vd| {
+                    store.set_visitor(&format!("persona:{top_name}"), vd, 24 * 3600 * 1000);
+                    store.set_visitor("default", vd, 24 * 3600 * 1000);
+                },
+            )
             .await;
 
         match lane_res {
             Ok(yt_resolve::ResolvedLaneOutput::Direct {
                 data,
+                probe,
                 expires_at_ms,
                 timing_ms,
                 trace,
-                ..
             }) => {
                 self.sync_health_from_trace(&trace);
                 self.record_trace(trace);
@@ -560,6 +606,8 @@ impl StreamResolver {
                     expires_at: expires_at_ms,
                     bitrate_bps: data.selected.bitrate,
                     user_agent: Some(yt_identity::ua_for_client(&data.persona).to_string()),
+                    initial_chunk: probe.and_then(|p| p.initial_bytes),
+                    media_transport: Some(self.media_transport()),
                     ..Default::default()
                 };
 
@@ -634,6 +682,19 @@ impl StreamResolver {
                     expires_at: now_millis() + 5 * 3600 * 1000,
                     ..Default::default()
                 })
+            }
+            Ok(yt_resolve::ResolvedLaneOutput::SabrStarved { trace, .. }) => {
+                self.sync_health_from_trace(&trace);
+                self.record_trace(trace);
+                if self.capabilities.snapshot().js.is_ready() {
+                    if let Ok(desc) = self
+                        .try_resilient_plane(video_id, current_visitor.as_deref())
+                        .await
+                    {
+                        return Ok(desc);
+                    }
+                }
+                Err("Fast-lane personas returned SABR without ustreamer config".to_string())
             }
             Ok(yt_resolve::ResolvedLaneOutput::Cipher {
                 persona,

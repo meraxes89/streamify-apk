@@ -73,8 +73,91 @@ pub struct ProbeOutcome {
     pub content_type: String,
     pub content_length: Option<u64>,
     pub bytes_read: usize,
+    pub initial_bytes: Option<Vec<u8>>,
     pub ok: bool,
     pub reason: Option<String>,
+}
+
+/// Bound media handle: encapsulates a resolved `.googlevideo.com` URL,
+/// persona `User-Agent`, and the `TransportClient` pool that resolved it.
+/// Intentionally exposes NO `.url()` accessor so media requests cannot escape
+/// their transport/identity binding.
+#[derive(Clone)]
+pub struct MediaHandle {
+    url: String,
+    ua: String,
+    transport: TransportClient,
+    content_length: Option<u64>,
+    initial_chunk: Option<Vec<u8>>,
+}
+
+impl MediaHandle {
+    pub fn from_resolved(
+        url: String,
+        ua: String,
+        transport: TransportClient,
+        content_length: Option<u64>,
+        initial_chunk: Option<Vec<u8>>,
+    ) -> Result<Self, String> {
+        let parsed = reqwest::Url::parse(&url).map_err(|_| "Invalid stream target".to_string())?;
+        let host_ok = parsed
+            .host_str()
+            .is_some_and(|h| h.ends_with(".googlevideo.com"));
+        if !host_ok {
+            return Err("Forbidden upstream domain".to_string());
+        }
+        Ok(Self {
+            url,
+            ua,
+            transport,
+            content_length: content_length.filter(|&n| n > 0),
+            initial_chunk,
+        })
+    }
+
+    pub fn content_length(&self) -> Option<u64> {
+        self.content_length
+    }
+
+    pub fn initial_chunk(&self) -> Option<&[u8]> {
+        self.initial_chunk.as_deref()
+    }
+
+    pub async fn fetch_range(
+        &self,
+        start: u64,
+        end: u64,
+        timeout: Duration,
+    ) -> Result<reqwest::Response, String> {
+        self.transport
+            .inner()
+            .get(&self.url)
+            .timeout(timeout)
+            .header("Range", format!("bytes={start}-{end}"))
+            .header("User-Agent", &self.ua)
+            .send()
+            .await
+            .map_err(|e| format!("upstream request failed: {e}"))
+    }
+
+    /// Resolve `content_length` via a minimal `Range: bytes=0-0` GET (never `HEAD`)
+    /// if the player response and initial probe did not supply it.
+    pub async fn ensure_content_length(&mut self) -> Option<u64> {
+        if let Some(len) = self.content_length {
+            return Some(len);
+        }
+        let res = self.fetch_range(0, 0, Duration::from_secs(3)).await.ok()?;
+        let total = res
+            .headers()
+            .get(reqwest::header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|cr| cr.rsplit('/').next())
+            .and_then(|total| total.parse::<u64>().ok());
+        if total.is_some() {
+            self.content_length = total;
+        }
+        total
+    }
 }
 
 /// Configured `reqwest::Client` bound to a `TransportProfile`.
@@ -185,6 +268,37 @@ impl TransportClient {
         Ok((status, text))
     }
 
+    /// Send an HTTP GET and return `(status, text)` using this profile's ALPN & headers.
+    pub async fn get_text(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        timeout: Duration,
+    ) -> Result<(u16, String), String> {
+        let mut all_headers: Vec<(&str, &str)> = headers.to_vec();
+        if !all_headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("accept-encoding"))
+        {
+            all_headers.push(("Accept-Encoding", self.profile.accept_encoding));
+        }
+        let header_map = self.build_headers(&all_headers);
+        let res = self
+            .client
+            .get(url)
+            .timeout(timeout)
+            .headers(header_map)
+            .send()
+            .await
+            .map_err(|e| format!("transport get failed: {e}"))?;
+        let status = res.status().as_u16();
+        let text = res
+            .text()
+            .await
+            .map_err(|e| format!("transport body read failed: {e}"))?;
+        Ok((status, text))
+    }
+
     /// Probe a resolved media URL with `Range: bytes=0-65535` to verify it
     /// returns `206`/`200` audio bytes rather than an HTML error or `403`.
     pub async fn probe_range(&self, url: &str, ua: Option<&str>) -> ProbeOutcome {
@@ -200,6 +314,7 @@ impl TransportClient {
                     content_type: String::new(),
                     content_length: None,
                     bytes_read: 0,
+                    initial_bytes: None,
                     ok: false,
                     reason: Some(format!("probe request error: {e}")),
                 };
@@ -233,6 +348,7 @@ impl TransportClient {
                 content_type,
                 content_length,
                 bytes_read: 0,
+                initial_bytes: None,
                 ok: false,
                 reason: Some(format!("probe unexpected status {status}")),
             };
@@ -244,6 +360,7 @@ impl TransportClient {
                 content_type,
                 content_length,
                 bytes_read: 0,
+                initial_bytes: None,
                 ok: false,
                 reason: Some("probe returned text/html".to_string()),
             };
@@ -259,6 +376,7 @@ impl TransportClient {
                         content_type,
                         content_length,
                         bytes_read: len,
+                        initial_bytes: None,
                         ok: false,
                         reason: Some(if len == 0 {
                             "probe returned empty body".to_string()
@@ -272,6 +390,7 @@ impl TransportClient {
                         content_type,
                         content_length,
                         bytes_read: len,
+                        initial_bytes: Some(b.to_vec()),
                         ok: true,
                         reason: None,
                     }
@@ -282,6 +401,7 @@ impl TransportClient {
                 content_type,
                 content_length,
                 bytes_read: 0,
+                initial_bytes: None,
                 ok: false,
                 reason: Some(format!("probe read failed: {e}")),
             },

@@ -83,6 +83,11 @@ pub enum ResolvedLaneOutput {
         timing_ms: u64,
         trace: ResolveTrace,
     },
+    SabrStarved {
+        data: SabrPlayerData,
+        timing_ms: u64,
+        trace: ResolveTrace,
+    },
     Cipher {
         formats: Vec<AudioFormat>,
         persona: String,
@@ -153,6 +158,11 @@ enum SingleAttemptResult {
         visitor_data: Option<String>,
         attempt: AttemptTrace,
     },
+    SabrStarved {
+        data: SabrPlayerData,
+        visitor_data: Option<String>,
+        attempt: AttemptTrace,
+    },
     Cipher {
         data: yt_innertube::CipherPlayerData,
         visitor_data: Option<String>,
@@ -194,6 +204,72 @@ impl FastLaneResolver {
         })
     }
 
+    pub fn media_transport(&self) -> Arc<TransportClient> {
+        self.media_transport.clone()
+    }
+
+    /// Acquire a fresh persona-scoped `visitorData` via Route 3 (watch-page HTML)
+    /// or Route 4 (`/youtubei/v1/visitor_id`), bounded at ~800ms.
+    pub async fn acquire_visitor_data(&self, spec: &PersonaSpec) -> Option<String> {
+        if let Ok((status, html)) = self
+            .player_transport
+            .get_text(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                &[("User-Agent", &spec.ua)],
+                Duration::from_millis(800),
+            )
+            .await
+        {
+            if (200..400).contains(&status) {
+                if let Some(vd) = extract_visitor_from_html(&html) {
+                    return Some(vd);
+                }
+            }
+        }
+
+        let client_ctx = serde_json::json!({
+            "clientName": spec.name,
+            "clientVersion": spec.version,
+            "gl": "IN",
+            "hl": "en",
+            "userAgent": spec.ua,
+        });
+        let body = serde_json::to_vec(&serde_json::json!({
+            "context": { "client": client_ctx }
+        }))
+        .ok()?;
+        let headers = [
+            ("Content-Type", "application/json"),
+            ("User-Agent", spec.ua.as_str()),
+            ("x-youtube-client-name", spec.number.as_str()),
+            ("x-youtube-client-version", spec.version.as_str()),
+        ];
+        if let Ok((status, text)) = tokio::time::timeout(
+            Duration::from_millis(800),
+            self.player_transport.post_json(
+                "https://youtubei.googleapis.com/youtubei/v1/visitor_id?prettyPrint=false",
+                &headers,
+                body,
+            ),
+        )
+        .await
+        .ok()?
+        {
+            if (200..300).contains(&status) {
+                if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                    if let Some(vd) = v
+                        .pointer("/responseContext/visitorData")
+                        .and_then(|x| x.as_str())
+                        .filter(|s| !s.is_empty())
+                    {
+                        return Some(vd.to_string());
+                    }
+                }
+            }
+        }
+        None
+    }
+
     pub async fn resolve_fast_lane<F>(
         &self,
         video_id: &str,
@@ -204,38 +280,58 @@ impl FastLaneResolver {
     where
         F: Fn(&str) + Send + Sync,
     {
+        let warmth = if visitor_data.as_deref().is_some_and(|v| !v.is_empty()) {
+            yt_identity::Warmth::Proven
+        } else {
+            yt_identity::Warmth::Cold
+        };
+        self.resolve_fast_lane_with_warmth(video_id, personas, visitor_data, warmth, on_visitor)
+            .await
+    }
+
+    pub async fn resolve_fast_lane_with_warmth<F>(
+        &self,
+        video_id: &str,
+        personas: Vec<PersonaSpec>,
+        visitor_data: Option<String>,
+        warmth: yt_identity::Warmth,
+        on_visitor: F,
+    ) -> Result<ResolvedLaneOutput, TypedResolveError>
+    where
+        F: Fn(&str) + Send + Sync,
+    {
         let start = Instant::now();
         let budget = Duration::from_millis(self.policy.budget_ms);
-        let hedge_delay = Duration::from_millis(self.policy.hedge_delay_ms);
+        let (max_in_flight, hedge_delay_ms) = warmth.concurrency_policy();
 
-        let warmth = if visitor_data.as_deref().is_some_and(|v| !v.is_empty()) {
-            "provisioned"
-        } else {
-            "cold"
-        };
         let mut trace = ResolveTrace {
             video_id: video_id.to_string(),
             cache_hit: false,
-            warmth: warmth.to_string(),
+            warmth: warmth.as_str().to_string(),
             network_calls: 0,
             transport_profile: self.player_transport.profile().name.to_string(),
             ..Default::default()
         };
 
-        if personas.is_empty() {
-            trace.final_outcome = "no_personas".to_string();
-            return Err(TypedResolveError::NoPlayableStream {
-                message: "No personas configured".to_string(),
+        if personas.is_empty() || max_in_flight == 0 {
+            trace.final_outcome = if max_in_flight == 0 {
+                "flagged_quarantined".to_string()
+            } else {
+                "no_personas".to_string()
+            };
+            return Err(TypedResolveError::BotBlocked {
+                message: "No unflagged fast personas available".to_string(),
                 trace,
             });
         }
 
         let mut sabr_candidate: Option<(SabrPlayerData, u64)> = None;
+        let mut sabr_starved_candidate: Option<(SabrPlayerData, u64)> = None;
         let mut cipher_candidate: Option<(yt_innertube::CipherPlayerData, u64)> = None;
         let mut last_bot_msg: Option<String> = None;
 
-        // Hedged launch: start persona[0], wait `hedge_delay` (150ms) for an
-        // early Direct/Terminal result before launching the next persona.
+        // Warmth-gated hedging: Cold runs sequentially; Provisioned caps at 2 @ 300ms;
+        // Proven runs the full ladder @ 150ms.
         let mut idx = 1usize;
         let mut in_flight = FuturesUnordered::new();
 
@@ -258,13 +354,16 @@ impl FastLaneResolver {
             }
             let remaining = budget - elapsed;
 
-            let next_res = if idx < personas.len() {
-                let wait_dur = hedge_delay.min(remaining);
+            let can_hedge = idx < personas.len()
+                && in_flight.len() < max_in_flight
+                && hedge_delay_ms.is_some();
+
+            let next_res = if can_hedge {
+                let wait_dur = Duration::from_millis(hedge_delay_ms.unwrap()).min(remaining);
                 match tokio::time::timeout(wait_dur, in_flight.next()).await {
                     Ok(Some(res)) => Some(res),
                     Ok(None) => None,
                     Err(_) => {
-                        // Hedge timeout elapsed: launch next persona in ladder.
                         in_flight.push(launch(personas[idx].clone(), visitor_data.clone()));
                         idx += 1;
                         continue;
@@ -344,6 +443,20 @@ impl FastLaneResolver {
                         sabr_candidate = Some((data, t));
                     }
                 }
+                SingleAttemptResult::SabrStarved {
+                    data,
+                    visitor_data: new_vd,
+                    attempt,
+                } => {
+                    if let Some(vd) = new_vd {
+                        on_visitor(&vd);
+                    }
+                    let t = attempt.elapsed_ms;
+                    push_attempt(&mut trace, attempt);
+                    if sabr_starved_candidate.is_none() {
+                        sabr_starved_candidate = Some((data, t));
+                    }
+                }
                 SingleAttemptResult::Cipher {
                     data,
                     visitor_data: new_vd,
@@ -401,6 +514,17 @@ impl FastLaneResolver {
             trace.final_outcome = "sabr_only".to_string();
             trace.total_ms = timing_ms;
             return Ok(ResolvedLaneOutput::SabrOnly {
+                data,
+                timing_ms,
+                trace,
+            });
+        }
+
+        if let Some((data, _)) = sabr_starved_candidate {
+            trace.selected_persona = Some(data.persona.clone());
+            trace.final_outcome = "sabr_starved".to_string();
+            trace.total_ms = timing_ms;
+            return Ok(ResolvedLaneOutput::SabrStarved {
                 data,
                 timing_ms,
                 trace,
@@ -521,9 +645,7 @@ async fn run_single_attempt(
         PlayerOutcome::Direct(mut data) => {
             let vd = data.meta.visitor_data.clone();
             let target_url = data.selected.url.clone().unwrap_or_default();
-            // ANDROID_VR googlevideo URLs are single-use; skip probe_range so
-            // cache_entry performs the first Range fetch without consuming it.
-            let probe = if probe_range && persona_name != "ANDROID_VR" {
+            let probe = if probe_range {
                 let p = media_transport
                     .probe_range(&target_url, Some(&session.persona.ua))
                     .await;
@@ -570,19 +692,40 @@ async fn run_single_attempt(
         }
         PlayerOutcome::SabrOnly(data) => {
             let vd = data.meta.visitor_data.clone();
-            SingleAttemptResult::SabrOnly {
-                data,
-                visitor_data: vd,
-                attempt: AttemptTrace {
-                    persona: persona_name,
-                    transport: transport_name,
-                    http_status: Some(status),
-                    outcome_class: "sabr_only".into(),
-                    probe_ok: None,
-                    probe_status: None,
-                    detail: None,
-                    elapsed_ms: t0.elapsed().as_millis() as u64,
-                },
+            let has_config = data
+                .video_playback_ustreamer_config
+                .as_deref()
+                .is_some_and(|s| !s.is_empty());
+            if has_config {
+                SingleAttemptResult::SabrOnly {
+                    data,
+                    visitor_data: vd,
+                    attempt: AttemptTrace {
+                        persona: persona_name,
+                        transport: transport_name,
+                        http_status: Some(status),
+                        outcome_class: "sabr_only".into(),
+                        probe_ok: None,
+                        probe_status: None,
+                        detail: None,
+                        elapsed_ms: t0.elapsed().as_millis() as u64,
+                    },
+                }
+            } else {
+                SingleAttemptResult::SabrStarved {
+                    data,
+                    visitor_data: vd,
+                    attempt: AttemptTrace {
+                        persona: persona_name,
+                        transport: transport_name,
+                        http_status: Some(status),
+                        outcome_class: "sabr_starved".into(),
+                        probe_ok: None,
+                        probe_status: None,
+                        detail: Some("empty videoPlaybackUstreamerConfig".to_string()),
+                        elapsed_ms: t0.elapsed().as_millis() as u64,
+                    },
+                }
             }
         }
         PlayerOutcome::Cipher(data) => {
@@ -632,6 +775,21 @@ async fn run_single_attempt(
     }
 }
 
+fn extract_visitor_from_html(html: &str) -> Option<String> {
+    for needle in ["\"VISITOR_DATA\":\"", "\"visitorData\":\""] {
+        if let Some(pos) = html.find(needle) {
+            let rest = &html[pos + needle.len()..];
+            if let Some(end) = rest.find('"') {
+                let val = &rest[..end];
+                if !val.is_empty() && val.len() < 256 {
+                    return Some(val.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -642,5 +800,11 @@ mod tests {
         assert_eq!(p.hedge_delay_ms, 150);
         assert_eq!(p.budget_ms, 8_000);
         assert!(p.probe_range);
+    }
+
+    #[test]
+    fn extracts_visitor_from_watch_html() {
+        let html = r#"<html><script>ytcfg.set({"VISITOR_DATA":"Cgt12345abc"});</script></html>"#;
+        assert_eq!(extract_visitor_from_html(html).as_deref(), Some("Cgt12345abc"));
     }
 }

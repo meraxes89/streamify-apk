@@ -12,8 +12,77 @@ use yt_transport::TransportProfile;
 pub struct VisitorData(pub String);
 
 impl VisitorData {
+    pub fn new(raw: impl Into<String>) -> Result<Self, String> {
+        let s = raw.into();
+        if s.trim().is_empty() {
+            return Err("visitorData cannot be empty".to_string());
+        }
+        Ok(Self(s))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// Persisted identity warmth state governing hedging concurrency.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Warmth {
+    /// No persisted visitorData or prior proof: sequential, single persona, no hedge.
+    Cold,
+    /// Valid persona-scoped visitorData acquired: hedge up to 2 personas @ 300ms.
+    Provisioned,
+    /// Persona has recent live successes: full ladder hedge @ 150ms.
+    Proven,
+    /// Persona hit bot-check / starvation: quarantined from fast-lane hedging.
+    Flagged,
+}
+
+impl Warmth {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Warmth::Cold => "cold",
+            Warmth::Provisioned => "provisioned",
+            Warmth::Proven => "proven",
+            Warmth::Flagged => "flagged",
+        }
+    }
+
+    /// Returns `(max_in_flight, hedge_delay_ms)`.
+    /// `None` delay means sequential execution (no speculative hedge).
+    pub fn concurrency_policy(self) -> (usize, Option<u64>) {
+        match self {
+            Warmth::Cold => (1, None),
+            Warmth::Provisioned => (2, Some(300)),
+            Warmth::Proven => (usize::MAX, Some(150)),
+            Warmth::Flagged => (0, None),
+        }
+    }
+}
+
+/// First-class, persona-scoped identity aggregate.
+/// Non-constructible without a non-empty `VisitorData`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Identity {
+    pub persona: PersonaId,
+    pub visitor_data: VisitorData,
+    pub warmth: Warmth,
+}
+
+impl Identity {
+    pub fn new(
+        persona: PersonaId,
+        visitor_data: VisitorData,
+        warmth: Warmth,
+    ) -> Result<Self, String> {
+        if visitor_data.as_str().trim().is_empty() {
+            return Err("Identity requires non-empty visitorData".to_string());
+        }
+        Ok(Self {
+            persona,
+            visitor_data,
+            warmth,
+        })
     }
 }
 

@@ -489,19 +489,33 @@ impl TrackEntry {
                 .user_agent
                 .as_deref()
                 .unwrap_or_else(|| yt_identity::ua_for_client(&desc.client));
-            static MEDIA_TRANSPORT: std::sync::OnceLock<yt_transport::TransportClient> =
+            static FALLBACK_MEDIA_TRANSPORT: std::sync::OnceLock<yt_transport::TransportClient> =
                 std::sync::OnceLock::new();
-            let tc = MEDIA_TRANSPORT.get_or_init(|| {
-                yt_transport::TransportClient::new(yt_transport::TransportProfile::media_fast())
-                    .expect("media_fast transport")
+            let tc = desc.media_transport.as_deref().unwrap_or_else(|| {
+                FALLBACK_MEDIA_TRANSPORT.get_or_init(|| {
+                    yt_transport::TransportClient::new(yt_transport::TransportProfile::media_fast())
+                        .expect("media_fast transport")
+                })
             });
-            let req = tc
-                .inner()
-                .get(&target_url)
-                .timeout(Duration::from_secs(60))
-                .header("Range", format!("bytes={}-{}", start_offset, end_offset))
-                .header("User-Agent", ua);
-            let res = match req.send().await {
+            let handle = match yt_transport::MediaHandle::from_resolved(
+                target_url,
+                ua.to_string(),
+                tc.clone(),
+                desc.content_length,
+                None,
+            ) {
+                Ok(h) => h,
+                Err(err) => {
+                    fetch_task.fail(err);
+                    entry.reset_fetching_blocks(start_block, num_blocks_to_fetch);
+                    entry.finish_fetch(start_block);
+                    return;
+                }
+            };
+            let res = match handle
+                .fetch_range(start_offset, end_offset, Duration::from_secs(60))
+                .await
+            {
                 Ok(r) => r,
                 Err(err) => {
                     fetch_task.fail(format!("upstream request failed: {}", err));

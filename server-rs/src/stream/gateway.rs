@@ -197,43 +197,37 @@ impl StreamGateway {
             }
         }
 
-        // Upstream host must end with .googlevideo.com.
-        let target_url = desc.target_url.clone();
-        let parsed_url = match url::Url::parse(&target_url) {
-            Ok(u) => u,
-            Err(_) => return text_response(StatusCode::BAD_REQUEST, "Invalid stream target"),
-        };
-        if !parsed_url
-            .host_str()
-            .map(|h| h.ends_with(".googlevideo.com"))
-            .unwrap_or(false)
-        {
-            return text_response(StatusCode::FORBIDDEN, "Forbidden upstream domain");
-        }
-
-        let mut total_length = desc.content_length.unwrap_or(0);
-        if total_length == 0 {
-            // HEAD the upstream for the length (3 s timeout, best-effort).
-            let ua = desc
-                .user_agent
-                .as_deref()
-                .unwrap_or_else(|| yt_identity::ua_for_client(&desc.client));
-            if let Ok(head) = crate::platform::upstream_client()
-                .head(&target_url)
-                .header(header::USER_AGENT, ua)
-                .timeout(Duration::from_secs(3))
-                .send()
-                .await
-            {
-                if let Some(cl) = head
-                    .headers()
-                    .get(header::CONTENT_LENGTH)
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.parse::<u64>().ok())
-                {
-                    total_length = cl;
-                }
+        // Bind resolved URL, UA, and media_fast pool inside MediaHandle (no HEAD).
+        let ua = desc
+            .user_agent
+            .as_deref()
+            .unwrap_or_else(|| yt_identity::ua_for_client(&desc.client));
+        let tc = desc
+            .media_transport
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| (*self.resolver.media_transport()).clone());
+        let mut media = match yt_transport::MediaHandle::from_resolved(
+            desc.target_url.clone(),
+            ua.to_string(),
+            tc,
+            desc.content_length,
+            desc.initial_chunk.clone(),
+        ) {
+            Ok(m) => m,
+            Err(msg) => {
+                let status = if msg.contains("Forbidden") {
+                    StatusCode::FORBIDDEN
+                } else {
+                    StatusCode::BAD_REQUEST
+                };
+                return text_response(status, &msg);
             }
+        };
+
+        let mut total_length = media.content_length().unwrap_or(0);
+        if total_length == 0 {
+            total_length = media.ensure_content_length().await.unwrap_or(0);
         }
 
         // Common response headers.
@@ -309,6 +303,15 @@ impl StreamGateway {
             StatusCode::OK
         };
         builder = builder.status(status);
+
+        // Probe == First Cache Fill: serve validated probe bytes directly if they
+        // satisfy the client's requested range, avoiding a duplicate upstream GET.
+        if let (Some(chunk), Some(end)) = (media.initial_chunk(), actual_end) {
+            if end < chunk.len() as u64 && start <= end {
+                let slice = chunk[start as usize..=end as usize].to_vec();
+                return builder.body(Body::from(slice)).expect("static response");
+            }
+        }
 
         let client_signal = CancelToken::new();
 
