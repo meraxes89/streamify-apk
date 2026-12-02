@@ -226,5 +226,24 @@ class NavigationRegressionTest {
             navHostSource.contains("LocalNavigationSeedStore.current"),
             "StreamifyNavHost must read LocalNavigationSeedStore.current for hero state",
         )
+        assertTrue(
+            navHostSource.contains("registry?.evict(entry.id)"),
+            "streamifyComposable must evict NavEntranceRegistry entries on dispose",
+        )
+        assertTrue(
+            navHostSource.contains("registry?.commitStaged(entry.id)"),
+            "streamifyComposable must commit staged NavEntranceInfo via SideEffect",
+        )
+        assertFalse(
+            navHostSource.contains("entranceRegistry.record("),
+            "StreamifyNavHost transition lambdas must stage() rather than mutating SnapshotStateMap",
+        )
+
+        val staggeredSource = repoFile("streamify-modules/motion/src/commonMain/kotlin/com/streamify/motion/StaggeredEntrance.kt")
+        val graphicsBlock = staggeredSource.substringAfter("this.graphicsLayer {")
+        assertTrue(
+            graphicsBlock.contains("progress.value"),
+            "staggeredEnter must read progress.value inside graphicsLayer for draw-phase animation",
+        )
     }
 }

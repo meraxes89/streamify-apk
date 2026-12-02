@@ -117,11 +117,11 @@ fun Modifier.staggeredEnter(
     }
 
     val translationPx = with(LocalDensity.current) { translationYDp.toPx() }
-    val p = progress.value
-    val scale = if (tileScale && !asyncTimedOut) TILE_INITIAL_SCALE + (1f - TILE_INITIAL_SCALE) * p else 1f
-    val yOffset = if (asyncTimedOut) 0f else (1f - p) * translationPx
 
     this.graphicsLayer {
+        val p = progress.value
+        val scale = if (tileScale && !asyncTimedOut) TILE_INITIAL_SCALE + (1f - TILE_INITIAL_SCALE) * p else 1f
+        val yOffset = if (asyncTimedOut) 0f else (1f - p) * translationPx
         translationY = yOffset
         scaleX = scale
         scaleY = scale

@@ -23,7 +23,7 @@ data class DestinationSeed(
 
 /**
  * Bounded LRU cache (capacity [DEFAULT_CAPACITY]) storing [DestinationSeed] instances
- * keyed by normalized route key so route URLs stay compact.
+ * keyed by route key (`route.toString()`).
  */
 class NavigationSeedStore(
     private val maxEntries: Int = DEFAULT_CAPACITY,
@@ -78,7 +78,19 @@ class NavigationSeedStore(
         entries[key] = seed
     }
 
+    /**
+     * Pure read of the cached [DestinationSeed] for [routeKey] without mutating LRU order,
+     * safe to call during composition.
+     */
     fun peek(routeKey: String?): DestinationSeed? {
+        val key = routeKey?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return entries[key]
+    }
+
+    /**
+     * Reads the cached [DestinationSeed] for [routeKey] and refreshes its LRU recency.
+     */
+    fun touch(routeKey: String?): DestinationSeed? {
         val key = routeKey?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val existing = entries[key] ?: return null
         order.remove(key)

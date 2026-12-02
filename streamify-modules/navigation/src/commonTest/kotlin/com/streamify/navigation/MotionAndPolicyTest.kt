@@ -74,7 +74,14 @@ class MotionAndPolicyTest {
                 assertEquals(EnterTransition.None, MotionResolver.enterTransition(push))
                 assertEquals(ExitTransition.None, MotionResolver.exitTransition(push))
             } else {
-                assertEquals(MotionResolver.DEFAULT_DURATION_MS, push.durationMillis)
+                val expectedPushMs = when (kind) {
+                    MotionKind.SharedAxisX -> MotionResolver.DEPTH_PUSH_ENTER_MS
+                    MotionKind.SharedAxisZ -> MotionResolver.DEPTH_PUSH_ENTER_MS
+                    MotionKind.Fade -> 200
+                    MotionKind.SlideVertical -> MotionResolver.DEFAULT_DURATION_MS
+                    MotionKind.None -> 0
+                }
+                assertEquals(expectedPushMs, push.durationMillis)
                 assertNotEquals(EnterTransition.None, MotionResolver.enterTransition(push))
                 assertNotEquals(ExitTransition.None, MotionResolver.exitTransition(push))
                 assertNotEquals(EnterTransition.None, MotionResolver.enterTransition(pop))

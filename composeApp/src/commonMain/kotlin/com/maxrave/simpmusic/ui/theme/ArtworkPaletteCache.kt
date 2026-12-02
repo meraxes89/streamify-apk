@@ -8,6 +8,8 @@ import com.maxrave.simpmusic.extension.getColorFromPalette
 import com.maxrave.simpmusic.extension.rgbFactor
 import com.maxrave.simpmusic.extension.toImmersiveBackground
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -36,11 +38,23 @@ class ArtworkPaletteCache(
 ) {
     private val entries = LinkedHashMap<String, ExtractedArtworkPalette>()
     private val order = ArrayDeque<String>()
+    private val extractMutex = Mutex()
 
+    /**
+     * Pure read of the cached palette for [url] without mutating LRU order,
+     * safe to call during composition.
+     */
     fun peek(url: String?): ExtractedArtworkPalette? {
         val key = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return entries[key]
+    }
+
+    /**
+     * Reads the cached palette for [url] and refreshes its LRU recency.
+     */
+    fun touch(url: String?): ExtractedArtworkPalette? {
+        val key = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val existing = entries[key] ?: return null
-        // Refresh LRU recency
         order.remove(key)
         order.addLast(key)
         return existing
@@ -73,12 +87,15 @@ class ArtworkPaletteCache(
         bitmap: ImageBitmap,
     ): ExtractedArtworkPalette {
         peek(url)?.let { return it }
-        val extracted = withContext(Dispatchers.Default) {
-            val generated = Palette.from(bitmap).generate()
-            fromPalette(generated)
+        return extractMutex.withLock {
+            touch(url)?.let { return@withLock it }
+            val extracted = withContext(Dispatchers.Default) {
+                val generated = Palette.from(bitmap).generate()
+                fromPalette(generated)
+            }
+            put(url, extracted)
+            extracted
         }
-        put(url, extracted)
-        return extracted
     }
 
     fun size(): Int = entries.size

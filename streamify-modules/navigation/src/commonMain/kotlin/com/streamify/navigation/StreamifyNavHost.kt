@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -81,7 +83,7 @@ fun StreamifyNavHost(
                     reduceMotion = reduceMotion,
                     hasActiveHero = resolvedHasActiveHero(),
                 )
-                entranceRegistry.record(targetState.id, spec)
+                entranceRegistry.stage(targetState.id, spec)
                 MotionResolver.enterTransition(spec)
             },
             exitTransition = {
@@ -102,7 +104,7 @@ fun StreamifyNavHost(
                     reduceMotion = reduceMotion,
                     hasActiveHero = resolvedHasActiveHero(),
                 )
-                entranceRegistry.record(targetState.id, spec)
+                entranceRegistry.stage(targetState.id, spec)
                 MotionResolver.enterTransition(spec)
             },
             popExitTransition = {
@@ -146,9 +148,7 @@ inline fun <reified T : Any> NavGraphBuilder.streamifyComposable(
 ) {
     composable<T> { entry ->
         val registry = LocalNavEntranceRegistry.current
-        // Read directly from the SnapshotStateMap-backed registry so interrupted mid-flight
-        // pops update isPop = true reactively without waiting for composition disposal.
-        val entranceInfo = registry?.infoFor(entry.id) ?: remember(entry.id) {
+        val fallbackInfo = remember(entry.id) {
             NavEntranceInfo(
                 entryId = entry.id,
                 isPop = false,
@@ -156,6 +156,15 @@ inline fun <reified T : Any> NavGraphBuilder.streamifyComposable(
                 durationMillis = 0,
             )
         }
+        SideEffect {
+            registry?.commitStaged(entry.id)
+        }
+        DisposableEffect(entry.id, registry) {
+            onDispose {
+                registry?.evict(entry.id)
+            }
+        }
+        val entranceInfo = registry?.infoFor(entry.id) ?: fallbackInfo
         val containerColor = LocalNavContainerColor.current
         CompositionLocalProvider(
             LocalNavAnimatedVisibilityScope provides this,

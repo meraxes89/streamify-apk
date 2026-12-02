@@ -36,8 +36,9 @@ class ArtworkPaletteCacheTest {
         cache.put("u1", palette(1))
         cache.put("u2", palette(2))
 
-        // Touch u1 so u2 becomes the least recently used entry.
-        assertNotNull(cache.peek("u1"))
+        // Touch u1 explicitly so u2 becomes the least recently used entry; pure peek() does not mutate LRU.
+        assertNotNull(cache.peek("u2"))
+        assertNotNull(cache.touch("u1"))
         cache.put("u3", palette(3))
 
         assertEquals(2, cache.size())

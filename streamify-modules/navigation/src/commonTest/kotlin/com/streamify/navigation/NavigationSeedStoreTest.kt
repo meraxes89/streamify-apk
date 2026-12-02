@@ -34,8 +34,9 @@ class NavigationSeedStoreTest {
         store.put("k1", seed("1"))
         store.put("k2", seed("2"))
 
-        // Touch k1 so k2 is evicted on the next insertion.
-        assertNotNull(store.peek("k1"))
+        // Touch k1 explicitly so k2 is evicted on the next insertion; pure peek() does not mutate LRU.
+        assertNotNull(store.peek("k2"))
+        assertNotNull(store.touch("k1"))
         store.put("k3", seed("3"))
 
         assertEquals(2, store.size())

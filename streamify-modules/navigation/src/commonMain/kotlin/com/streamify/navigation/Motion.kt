@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -41,9 +40,6 @@ object MotionResolver {
     const val DEPTH_PUSH_ENTER_MS: Int = 280
     const val DEPTH_PUSH_POP_MS: Int = 240
     const val DEPTH_PUSH_PARALLAX_FRACTION: Float = 0.12f
-    const val SHARED_AXIS_X_FRACTION: Float = 0.25f
-    const val SHARED_AXIS_Z_SCALE_IN: Float = 0.93f
-    const val SHARED_AXIS_Z_SCALE_OUT: Float = 1.04f
     private const val TAB_FADE_DURATION_MS: Int = 150
     private const val TAB_LIFT_DURATION_MS: Int = 200
     private const val TAB_LIFT_INITIAL_SCALE: Float = 0.985f
@@ -65,10 +61,21 @@ object MotionResolver {
             return MotionSpec(kind = MotionKind.None, forward = !pop, durationMillis = 0)
         }
         val governing = if (pop) initial else target
-        val duration = if (governing.motion == MotionKind.None) 0 else DEFAULT_DURATION_MS
+        val forward = !pop
+        val duration = when (governing.motion) {
+            MotionKind.None -> 0
+            MotionKind.SharedAxisX -> if (forward) DEPTH_PUSH_ENTER_MS else DEPTH_PUSH_POP_MS
+            MotionKind.SharedAxisZ -> if (hasActiveHero) {
+                if (forward) HERO_ENTER_FADE_MS else HERO_EXIT_FADE_MS
+            } else {
+                if (forward) DEPTH_PUSH_ENTER_MS else DEPTH_PUSH_POP_MS
+            }
+            MotionKind.Fade -> TAB_LIFT_DURATION_MS
+            MotionKind.SlideVertical -> DEFAULT_DURATION_MS
+        }
         return MotionSpec(
             kind = governing.motion,
-            forward = !pop,
+            forward = forward,
             durationMillis = duration,
             hasActiveHero = hasActiveHero,
         )
