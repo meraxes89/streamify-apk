@@ -94,8 +94,9 @@ internal fun isExportableHomeBrainEntry(relativePath: String): Boolean {
     if (segments.any { it.isBlank() || it == "." || it == ".." || it.contains("..") }) return false
     val segmentName = segments[0]
     val fileName = segments[1]
-    if (segmentName !in BrainSegments.EXPORTABLE_SEGMENTS) return false
-    return fileName == "$segmentName.log" || fileName == "snapshot.json"
+    val baseSegment = segmentName.substringBefore("__")
+    if (baseSegment !in BrainSegments.EXPORTABLE_SEGMENTS) return false
+    return fileName == "$segmentName.log" || fileName == "$baseSegment.log" || fileName == "snapshot.json"
 }
 
 /**

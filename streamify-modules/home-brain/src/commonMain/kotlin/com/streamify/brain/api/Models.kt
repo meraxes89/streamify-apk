@@ -1,5 +1,7 @@
 package com.streamify.brain.api
 
+import com.streamify.brain.policy.AttributionToken
+import com.streamify.brain.policy.LearnedUserPolicy
 import kotlinx.serialization.Serializable
 import kotlin.jvm.JvmInline
 
@@ -221,6 +223,7 @@ data class RankedTrackItem(
     val breakdown: ScoreBreakdown,
     val reason: Reason,
     val originTags: Set<OriginTag> = setOf(candidate.originTag),
+    val attribution: AttributionToken? = null,
 )
 
 @Serializable
@@ -623,4 +626,6 @@ data class TasteSnapshot(
     val relatedArtistGraph: Map<ArtistId, Set<ArtistId>> = emptyMap(),
     val artistGenres: Map<ArtistId, Set<GenreId>> = emptyMap(),
     val albumScores: Map<String, Double> = emptyMap(),
+    val learnedPolicy: LearnedUserPolicy = LearnedUserPolicy(),
+    val memoryHorizonMix: Double = 0.5,
 )
