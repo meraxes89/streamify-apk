@@ -52,8 +52,8 @@ Decoded payload structure:
 - `notificationsEnabled`: Master OS notification kill-switch.
 - `pollIntervalHours`: Manifest-controlled cadence (clamped client-side to `4..72`).
 - `revokedIds`: Cancels pending scheduled jobs and retracts already-posted tray notifications.
-- `governance`: `maxNotificationsPerDay`, `minGapMs`, `defaultQuietHoursLocal` (`startHour`, `endHour`), `allowedExtraDomains`.
-- `notifications[]`: `id`, `channel`, `priority`, `bypassQuietHours`, `deliverAtEpochMs`, `jitterWindowMs`, `expiresAtEpochMs`, `content` (localized `title`, `body`, optional `image` with `url`, `sha256`, `maxBytes`), `action` (`DeepLink` checked against `DeepLinkAllowlist`), and `targeting` (reusing `TargetingEvaluator`).
+- `governance`: `maxNotificationsPerDay`, `minGapMs`, `defaultQuietHoursLocal` (`startHour`, `endHour`), `allowedExtraDomains` (retained for schema compatibility; `:streamify-notifications` allows any structurally valid `https://` host from the Ed25519-signed manifest without a domain whitelist).
+- `notifications[]`: `id`, `channel`, `priority`, `bypassQuietHours`, `deliverAtEpochMs`, `jitterWindowMs`, `expiresAtEpochMs`, `content` (localized `title`, `body`, optional `image` with `url`, `sha256`, `maxBytes`), `action` (`"None"` or `"DeepLink"` accepting `simpmusic://...`, `streamify://...`, or structurally validated `https://...` URLs; Android resolves `ACTION_VIEW` across app/browser before pinning an explicit `PendingIntent`, iOS passes `userInfo["url"]` for app-delegate routing, Desktop has no tap routing yet), and `targeting` (reusing `TargetingEvaluator`).
 
 ---
 
