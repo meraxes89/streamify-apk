@@ -291,11 +291,30 @@ def main() -> int:
         raise SystemExit("SUPABASE_PROJECT_REF and SUPABASE_ACCESS_TOKEN must be set (in env or .env.local)")
 
     server_alive = is_server_alive(args.server_url)
-    print(f"[enrich] server-rs ({args.server_url}): {'online' if server_alive else 'offline (direct YTM + oEmbed)'}")
+    print(
+        f"[enrich] server-rs ({args.server_url}): {'online' if server_alive else 'offline (direct YTM + oEmbed)'}",
+        flush=True,
+    )
+
+    counts = supabase_query(
+        project_ref,
+        access_token,
+        """
+        SELECT count(*) AS total_queued
+        FROM public.catalog_enrichment_queue
+        WHERE status = 'queued'
+          AND source = 'yt'
+          AND external_id ~ '^[A-Za-z0-9_-]{11}$';
+        """,
+    )
+    initial_queued = int((counts[0] if counts else {}).get("total_queued") or 0)
+    target_total = min(initial_queued, args.limit) if args.limit > 0 else initial_queued
+    print(f"[enrich] queued={initial_queued} target={target_total} batch_size={args.batch_size}", flush=True)
 
     processed = 0
     succeeded = 0
     failed = 0
+    dead_lettered = 0
 
     while True:
         remaining = args.limit - processed if args.limit > 0 else args.batch_size
@@ -311,7 +330,7 @@ def main() -> int:
             WHERE status = 'queued'
               AND source = 'yt'
               AND external_id ~ '^[A-Za-z0-9_-]{{11}}$'
-            ORDER BY priority DESC, enqueued_at ASC
+            ORDER BY attempts ASC, priority DESC, enqueued_at ASC
             LIMIT {fetch_n};
             """,
         )
@@ -366,6 +385,8 @@ def main() -> int:
             next_attempts = int(row.get("attempts") or 0) + 1
             max_attempts = int(row.get("max_attempts") or 3)
             new_status = "dead_letter" if next_attempts >= max_attempts else "queued"
+            if new_status == "dead_letter":
+                dead_lettered += 1
             statements.append(
                 f"UPDATE public.catalog_enrichment_queue "
                 f"SET attempts = {next_attempts}, status = '{new_status}', "
@@ -379,10 +400,20 @@ def main() -> int:
         processed += len(rows)
         succeeded += len(resolved_batch)
         failed += len(failed_rows)
-        print(f"[enrich] batch={len(rows)} ok={len(resolved_batch)} miss={len(failed_rows)} total={processed}")
+        left = max(0, target_total - processed)
+        pct = (processed * 100.0 / target_total) if target_total > 0 else 100.0
+        print(
+            f"[enrich] {processed}/{target_total} ({pct:.1f}%) | left={left} | "
+            f"batch_ok={len(resolved_batch)} batch_miss={len(failed_rows)} | "
+            f"total_ok={succeeded} dead_letter={dead_lettered}",
+            flush=True,
+        )
         time.sleep(0.25)
 
-    print(f"[enrich] finished: processed={processed} succeeded={succeeded} failed={failed}")
+    print(
+        f"[enrich] finished: processed={processed} succeeded={succeeded} failed={failed} dead_letter={dead_lettered}",
+        flush=True,
+    )
     return 0
 
 
