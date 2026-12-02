@@ -4,7 +4,7 @@ title: Lyrics & alignment
 tier: feature
 status: active
 owner: lyrics
-sources: [core/service/lyricsService/, streamify-modules/lyrics-slyr/, server/src/slices/lyrics/]
+sources: [core/service/lyricsService/, streamify-modules/lyrics-slyr/, server-rs/src/lyrics/]
 tests: [streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics/slyr/]
 ---
 

@@ -4,7 +4,7 @@ title: Identity & trust
 tier: feature
 status: active
 owner: identity
-sources: [core/service/loginSync/, streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/, server/src/slices/auth/]
+sources: [core/service/loginSync/, streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/, server-rs/src/routes/auth.rs]
 tests: [streamify-modules/supabase/src/commonTest/]
 ---
 

@@ -4,7 +4,7 @@ title: Stream resolution
 tier: feature
 status: active
 owner: resolver
-sources: [core/service/kotlinYtmusicScraper/, server/src/slices/stream/]
+sources: [core/service/kotlinYtmusicScraper/, server-rs/src/stream/]
 tests: [core/service/kotlinYtmusicScraper/src/commonTest/]
 ---
 

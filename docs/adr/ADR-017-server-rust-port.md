@@ -49,9 +49,10 @@ Alternatives rejected:
 
 ## Decision
 
-Add `/server-rs` at the repo root: a 1:1 Rust port of `/server` using
+Add `/server-rs` at the repo root: a 1:1 Rust port of the legacy `/server` using
 **tokio + axum + tower-http + reqwest (rustls-tls-webpki-roots, no
-openssl-sys)**, with `server/` untouched and still canonical.
+openssl-sys)**, and retire/remove `/server` so `server-rs/` is the sole
+canonical relay implementation.
 
 1. **HTTP/WS parity.** Every route, status code, header, and JSON shape is
    ported file-for-file (`src/routes/*` ↔ `server/src/slices/*/routes.js`):
@@ -117,32 +118,18 @@ openssl-sys)**, with `server/` untouched and still canonical.
   DNS cache exists to avoid libuv threadpool contention; tokio resolves
   on the blocking pool, so the workaround is unnecessary rather than
   missing).
-- Two implementations must now be changed together for any API surface
-  change; the cost is bounded by the contract suite and the shared disk
-  formats, but it is real. Until the Rust port is declared canonical,
-  `server/` wins any divergence.
-- The `/api/stream` contract subtests are egress-gated on datacenter IPs:
-  YouTube's bot check 502s the resolve path for BOTH the Node and Rust
-  relays identically (same "Sign in to confirm you're not a bot"), so CI
-  compares the two servers side by side (differential parity) instead of
-  requiring absolute 21/21 from a datacenter runner.
-
-**Follow-up work**
-
-1. Wire `verifyManifestSignature` into the live bundle-update path when
-   releases ship signed manifests (same follow-up the Node server has).
+- `server-rs/` is the sole canonical relay (`server/` has been removed in this
+  same PR after verifying 1:1 parity and Termux/Linux benchmarks).
+- The `/api/stream` contract subtests may be egress-gated on datacenter IPs
+  (YouTube bot check), so `contract-parity.sh` enforces `CONTRACT_MIN_PASS=16`
+  and optional `CONTRACT_ENFORCE_ALLOWLIST=1` against
+  `server-rs/scripts/contract-known-gated.txt`.
 
 ## Compliance
 
 - CI (`.github/workflows/ci-server-rs.yml`) runs on every PR touching
   `server-rs/**`: `cargo clippy`, `cargo test`, release builds for both
-  targets, the botguard feature build, and the contract suite executed as a
-  **differential parity gate** — against the running Rust relay AND the Node
-  reference server in the same environment, failing only when the Rust
-  relay fails a test the reference passes. (YouTube's datacenter-IP bot
-  gate blocks `/api/stream` resolution on BOTH implementations
-  identically — verified side by side — so upstream-gated subtests are
-  environment-equal by construction; on non-gated egress both must pass.)
-- `server/` and `core/` are untouched by this change; the diff is purely
-  additive plus the docs/CI updates required by the documentation
-  contract.
+  targets, the `yt-wirecap` SABR parity check, and the standalone black-box
+  contract suite (`server-rs/tests/contract/api-contract.test.js`) against
+  the running Rust relay.
+- `core/` is untouched by this change.

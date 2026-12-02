@@ -160,7 +160,7 @@ addressed `bundles/<sha256>/` behind an atomic `public` symlink, per-file
 Merkle manifest, boot gate refuses to start on an unverified bundle).
 Benchmark (2026-11-20, Android tablet host): 792.8 req/s loopback peak,
 P50 1.22 ms loopback, cold upstream resolve 128 ms versus a 30.7x warm
-speedup. See [server/README.md](../../server/README.md).
+speedup. See [server-rs/README.md](../../server-rs/README.md).
 
 ## Threading model
 

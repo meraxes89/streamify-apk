@@ -7,8 +7,7 @@
 #   3. build-android    — release build, aarch64-linux-android (Termux) via
 #                         the hosted Android NDK + bindgen QuickJS bindings
 #   4. botguard-x86_64  — feature-gated build with rustypipe-botguard (V8)
-#   5. contract-blackbox— 1:1 parity gate: contract suite vs BOTH the Rust
-#                         relay and the Node reference (differential)
+#   5. contract-blackbox— black-box API contract suite against the Rust relay
 
 name: server-rs CI
 
@@ -165,7 +164,7 @@ jobs:
           if-no-files-found: error
 
   contract-blackbox:
-    name: "contract: api-contract.test.js (differential parity vs Node reference)"
+    name: "contract: api-contract.test.js (black-box)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -193,8 +192,9 @@ jobs:
       - name: Verify SABR wirecap parity against googlevideo
         working-directory: .
         run: |
-          npm --prefix server ci --ignore-scripts
-          cargo run --manifest-path server-rs/Cargo.toml -p yt-wirecap
+          npm install --prefix "${RUNNER_TEMP:-/tmp}/wirecap-node" --no-save --ignore-scripts googlevideo@^5.0.1
+          WIRECAP_GOOGLEVIDEO_PATH="${RUNNER_TEMP:-/tmp}/wirecap-node/node_modules/googlevideo/dist/protos/generated/video_streaming/video_playback_abr_request.js" \
+            cargo run --manifest-path server-rs/Cargo.toml -p yt-wirecap
 
       - name: Upload x86_64 + botguard release binary
         uses: actions/upload-artifact@v4
@@ -207,19 +207,8 @@ jobs:
         with:
           node-version: "22.19.0"
 
-      # The suite imports src/app.js for its fallback path, and the Node
-      # reference server runs from this checkout.
-      - name: Install Node test dependencies
-        working-directory: server
-        run: npm ci
-
-      # Differential 1:1 gate: runs the contract suite against BOTH the Rust
-      # relay and the Node reference server in the same environment. Passes
-      # unless the Rust relay fails a test the Node reference passes —
-      # upstream bot-gating that hits both identically (datacenter egress,
-      # verified to fail the same 3 /api/stream subtests on BOTH servers)
-      # is parity, not a regression.
-      - name: Run differential contract gate
+      # Black-box contract gate against the Rust relay (pure Node built-in test runner).
+      - name: Run contract gate
         run: bash scripts/contract-parity.sh
 
       - name: Contract logs on failure
@@ -227,7 +216,5 @@ jobs:
         run: |
           echo "--- contract-rust.log (tail) ---"
           tail -n 150 "${RUNNER_TEMP:-/tmp}/contract-rust.log" || true
-          echo "--- contract-node.log (tail) ---"
-          tail -n 150 "${RUNNER_TEMP:-/tmp}/contract-node.log" || true
-          echo "--- server-node.log (tail) ---"
-          tail -n 60 "${RUNNER_TEMP:-/tmp}/server-node.log" || true
+          echo "--- server-rs.log (tail) ---"
+          tail -n 60 "${RUNNER_TEMP:-/tmp}/server-rs.log" || true

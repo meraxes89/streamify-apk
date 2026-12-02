@@ -4,7 +4,7 @@ title: Jam & mesh
 tier: feature
 status: active
 owner: jam
-sources: [streamify-modules/jam/, server/src/slices/room/]
+sources: [streamify-modules/jam/, server-rs/src/room/]
 tests: []
 ---
 

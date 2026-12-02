@@ -24,9 +24,10 @@ async function fetchJson(endpoint) {
 }
 
 async function main() {
-  console.log('Starting Streamify Relay Server on port', PORT, '...');
-  const serverProc = spawn('node', ['server/bin/streamify-server.mjs'], {
-    env: { ...process.env, PORT: String(PORT) },
+  console.log('Starting Streamify Rust Relay Server on port', PORT, '...');
+  const serverProc = spawn('cargo', ['run', '--manifest-path', 'server-rs/Cargo.toml', '--release'], {
+    cwd: process.cwd(),
+    env: { ...process.env, STREAMIFY_PORT: String(PORT), STREAMIFY_DISABLE_AUTO_UPDATE: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 

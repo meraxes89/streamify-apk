@@ -4,7 +4,7 @@ title: Search & catalog
 tier: feature
 status: active
 owner: catalog
-sources: [server/src/slices/catalog/, core/service/spotify/]
+sources: [server-rs/src/catalog/, core/service/spotify/]
 tests: []
 ---
 

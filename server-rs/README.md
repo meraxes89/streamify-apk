@@ -1,29 +1,24 @@
-# server-rs/ — 1:1 Rust port of the Streamify relay server
+# server-rs/ — Rust Streamify relay server
 
-A tokio + axum application ("streamify-relay" v3.0.0) that is a **drop-in,
-black-box replacement** for `server/`: identical HTTP + WebSocket surface,
-identical data-plane layering, and compatible on-disk state (SQLite store,
-sparse block cache, content-addressed bundles). `server/` (Node) remains the
-canonical implementation; this port exists to compile the same relay to a
-single static binary that runs on x86_64 Linux servers and Android Termux
-(aarch64-linux-android) alike. See [ADR-017](../docs/adr/ADR-017-server-rust-port.md)
-for the decision record.
+A tokio + axum application ("streamify-relay" v3.0.0) that is the canonical
+Streamify relay server (replacing the legacy Node `server/`): identical HTTP +
+WebSocket surface, data-plane layering, and on-disk state (SQLite store, sparse
+block cache, content-addressed WASM bundles, and Cloudflare Tunnel). Compiles to
+a single static binary for x86_64 Linux servers and Android Termux
+(`aarch64-linux-android`) alike. See
+[ADR-017](../docs/adr/ADR-017-server-rust-port.md) for the decision record.
 
-## Parity contract
+## Black-box contract
 
-The black-box spec is `server/test/contract/api-contract.test.js`. The test
-bootstraps against `TEST_BASE_URL` (default `http://localhost:3000`) and
-only falls back to spawning the Node app when nothing is listening — so
-running the Rust binary on the port satisfies the suite:
+The black-box spec is `server-rs/tests/contract/api-contract.test.js` (zero
+external npm dependencies; uses Node's built-in test runner):
 
 ```bash
 # terminal 1 — start the Rust relay (from server-rs/)
 cargo run --release            # listens on 0.0.0.0:${STREAMIFY_PORT:-${PORT:-3000}}
 
-# terminal 2 — run the Node contract suite as a black box
-cd ../server
-npm ci
-TEST_BASE_URL=http://localhost:3000 node --test test/contract/api-contract.test.js
+# terminal 2 — run the contract suite against it
+TEST_BASE_URL=http://localhost:3000 node --test server-rs/tests/contract/api-contract.test.js
 ```
 
 CI runs exactly this in `.github/workflows/ci-server-rs.yml`

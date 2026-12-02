@@ -1,26 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp } from '../../src/app.js';
 
-let BASE_URL = process.env.TEST_BASE_URL || 'http://localhost:3000';
-let ephemeralApp = null;
+const BASE_URL = process.env.TEST_BASE_URL || 'http://localhost:3000';
 
 test.before(async () => {
-  try {
-    const res = await fetch(`${BASE_URL}/api/health`, { signal: AbortSignal.timeout(1000) });
-    if (res.ok) return;
-  } catch {}
-
-  // Spawn ephemeral app instance for self-contained testing
-  ephemeralApp = await createApp({ logger: false });
-  const address = await ephemeralApp.listen({ port: 0, host: '127.0.0.1' });
-  BASE_URL = address;
-});
-
-test.after(async () => {
-  if (ephemeralApp) {
-    await ephemeralApp.close();
-  }
+  const res = await fetch(`${BASE_URL}/api/health`, { signal: AbortSignal.timeout(2000) });
+  assert.ok(res.ok, `Expected ${BASE_URL}/api/health to be reachable (got ${res.status})`);
 });
 
 test('API Contract: Health & Capabilities', async (t) => {
@@ -51,7 +36,7 @@ test('API Contract: Catalog (Home, Search, Suggestions, Browse)', async (t) => {
     const data = await res.json();
     assert.ok(data && Array.isArray(data.items), 'data.items should be an array');
     assert.ok(data.items.length > 0, 'data.items should not be empty');
-    
+
     const firstSection = data.items[0];
     assert.ok(firstSection.title, 'section should have a title');
     assert.ok(Array.isArray(firstSection.contents), 'section contents should be an array');

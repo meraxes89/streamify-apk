@@ -4,7 +4,7 @@ title: Update & announcements
 tier: feature
 status: active
 owner: release
-sources: [composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/update/, composeApp/src/commonMain/kotlin/com/streamify/announcements/, server/src/platform/bundle-gate.mjs]
+sources: [composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/update/, composeApp/src/commonMain/kotlin/com/streamify/announcements/, server-rs/src/platform/bundle_gate.rs]
 tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/update/, composeApp/src/commonTest/kotlin/com/streamify/announcements/]
 ---
 

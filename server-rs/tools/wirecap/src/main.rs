@@ -11,31 +11,38 @@ use yt_sabr::{decode_abr_request, decode_ustreamer_config, encode_abr_request, p
 
 fn main() {
     let ustreamer_b64 = "CgIIAQ==";
-    let node_script = r#"
-const { VideoPlaybackAbrRequest } = require('./server/node_modules/googlevideo/dist/protos/generated/video_streaming/video_playback_abr_request.js');
-const bytes = VideoPlaybackAbrRequest.encode({
-  clientAbrState: {
+    let googlevideo_path = std::env::var("WIRECAP_GOOGLEVIDEO_PATH").unwrap_or_else(|_| {
+        "googlevideo/dist/protos/generated/video_streaming/video_playback_abr_request.js"
+            .to_string()
+    });
+    let node_script = format!(
+        r#"
+const {{ VideoPlaybackAbrRequest }} = require({path:?});
+const bytes = VideoPlaybackAbrRequest.encode({{
+  clientAbrState: {{
     bandwidthEstimate: '5000000',
     playerTimeMs: '0',
     playbackRate: 1.0,
     enabledTrackTypesBitfield: 1,
-  },
-  initializationFormatIds: [{ itag: 251, lastModified: '1700000000000' }],
+  }},
+  initializationFormatIds: [{{ itag: 251, lastModified: '1700000000000' }}],
   bufferedRanges: [],
   videoPlaybackUstreamerConfig: Buffer.from('CgIIAQ==', 'base64'),
-  selectedAudioFormatIds: [{ itag: 251, lastModified: '1700000000000' }],
+  selectedAudioFormatIds: [{{ itag: 251, lastModified: '1700000000000' }}],
   selectedVideoFormatIds: [],
   selectedCaptionFormatIds: [],
-  streamerContext: {
-    clientInfo: { clientName: 67, clientVersion: '1.20240101.01.00' },
+  streamerContext: {{
+    clientInfo: {{ clientName: 67, clientVersion: '1.20240101.01.00' }},
     sabrContexts: [],
     unsentSabrContexts: [],
-  },
+  }},
   ssapPlaybackInfos: [],
   field1000: [],
-}).finish();
+}}).finish();
 process.stdout.write(Buffer.from(bytes).toString('base64'));
-"#;
+"#,
+        path = googlevideo_path
+    );
 
     let out = Command::new("node")
         .arg("-e")

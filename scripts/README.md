@@ -16,7 +16,7 @@ table). Run `python3 scripts/<name>.py --help` where applicable.
 | generate_lufs_golden_vectors.py | BS.1770-4 golden vectors pinning Rust `lufs.rs` and C++ `LufsNormalizer.cc` to the same neutral f64 reference |
 | generate_jam_golden_vectors.py | 48-byte jam CRDT op wire fixtures pinning Kotlin and Rust encoders byte-for-byte |
 | generate_playback_fixtures.py | Deterministic WAV fixtures (440 Hz f32 stereo, 48k/44.1k) for decode/selftest suites |
-| build-wasm-dist.sh | `:composeApp:wasmJsBrowserDistribution`, copies to `server/public/`, gzip -9 precompression |
+| build-wasm-dist.sh | `:composeApp:wasmJsBrowserDistribution`, copies to `server-rs/public/`, gzip -9 precompression |
 | build_and_sign_apk.sh | Release APK build + zipalign + `apksigner verify --verbose`; `--vivo` builds the vivo variant; keystore via env |
 | build_ios_xcframework.sh | Assembles `StreamifyCore.xcframework` (4 Apple slices) from the Rust staticlib + ObjC++ glue + UniFFI Swift module |
 | wrap-mac-dmg.sh | Conveyor .app -> polished .dmg (quarantine-class fix, create-dmg pipeline) |
