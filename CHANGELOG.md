@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Splash Entrance Duration & Adaptive Brand Lockup (`S01`)**: Increased `ExpressiveCornerBackdropTokens.ENTRANCE_DURATION_MS` to `2000 ms`, scaled `StreamifySplashScreen` wordmark (`34.sp` on phones, `42.sp` on wide screens) and logo (`92.dp` / `104.dp`) responsively via `BoxWithConstraints`, and styled `"Sireen"` in `SireenBrandingBadge` with `FontFamily.Cursive` + `FontStyle.Italic` at `12.5.sp` (`11.sp` in compact mode) with single-line overflow protection.
+
 ### Fixed
 - **Square Mini-Thumbnail Aspect & Letterbox Fix (`S11`, Phase 4)**: Switched square artwork containers from `ContentScale.FillWidth` to `ContentScale.Crop` in `FullWidthItems.kt`, `PodcastEpisodeItem.kt`, and `MiniPlayer.kt`, and normalized fallback YouTube thumbnails from `4:3` letterboxed `hqdefault.jpg` to pure `16:9` `mqdefault.jpg` via `normalizeArtworkUrl` in `PlaylistThumbnail.kt` and `FullWidthItems.kt` (covered by `PlaylistArtworkLayoutTest`).
 - **Client Sync v5 Plane A/D Catalog Hydration & Write-Path Piggybacking (`S11`, Phase 3)**: Replaced `InMemorySongCatalogStore` binding in `SyncV5Module` with `RoomBackedSongCatalogStore` (non-destructive Room `SongEntity` updates via `insertSong` / `updateThumbnailsSongEntity` / `updateDurationSeconds`), wired `BootstrapCoordinator` and `DeltaReplicator` `onSidecarCatalog` into `CatalogHydrationCoordinator.applySidecarCatalogJson`, fixed `UserLibraryTrackApplier` to read `payload["metadata"]`, added `track_meta` piggybacking in `SyncOutboxCoreSource`, added `PlaneDCatalogClient.contributeCatalog`, and triggered `CatalogHydrationCoordinator.repairPendingAndSweep` post-sync in `StreamifySyncCoordinator` (covered by `CatalogSidecarHydrationTest`).

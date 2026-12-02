@@ -37,6 +37,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -196,19 +198,25 @@ fun SireenBrandingBadge(
                         letterSpacing = 0.8.sp,
                         fontFamily = brandFont,
                     ),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
 
-            // 3. Author Name: "SIREEN"
+            // 3. Author Name: "Sireen" in expressive cursive, slightly larger than surrounding labels
+            val displayAuthor = if (author.equals("SIREEN", ignoreCase = true)) "Sireen" else author
             Text(
-                text = author,
+                text = displayAuthor,
                 style = TextStyle(
                     color = authorColor,
-                    fontSize = if (compact) 8.5.sp else 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = if (compact) 1.2.sp else 1.4.sp,
-                    fontFamily = brandFont,
+                    fontSize = if (compact) 11.sp else 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontStyle = FontStyle.Italic,
+                    letterSpacing = 0.4.sp,
+                    fontFamily = FontFamily.Cursive,
                 ),
+                maxLines = 1,
+                softWrap = false,
             )
 
             // 4. Optional Studio Tagline (only shown when explicitly provided, omitted in compact mode)
