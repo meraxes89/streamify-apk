@@ -225,7 +225,17 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
         loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
         loadKoinModules(com.streamify.brain.di.homeBrainModule)
+        loadKoinModules(com.streamify.analytics.di.analyticsModule)
     }
+
+    val telemetryMultiplexer = getKoin().get<com.streamify.analytics.StreamifyTelemetryMultiplexer>()
+    com.maxrave.common.PlaybackTelemetryBridge.attach(telemetryMultiplexer)
+    val analyticsRecorder = getKoin().get<com.streamify.analytics.PlaybackAnalyticsRecorder>()
+    Runtime.getRuntime().addShutdownHook(
+        Thread {
+            analyticsRecorder.flushPendingOnShutdown()
+        },
+    )
 
     val dataStoreManager = getKoin().get<DataStoreManager>()
     val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -233,6 +243,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
     // Offload defaults initialization to background IO dispatcher
     startupScope.launch {
         com.maxrave.simpmusic.utils.StreamifyDefaultsInitializer.initialize(dataStoreManager)
+        analyticsRecorder.recoverPendingWal()
     }
 
     // Sovereign Notifications (RFC-007): start sleep-proof 15-minute desktop heartbeat
