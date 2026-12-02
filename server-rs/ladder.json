@@ -3,6 +3,19 @@
   "comment": "Hot-reloaded Client Escalation Ladder (comm9.1.md)",
   "clients": [
     {
+      "name": "VISIONOS",
+      "number": "101",
+      "version": "1.02",
+      "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+      "extra": {
+        "deviceMake": "Apple",
+        "deviceModel": "RealityDevice17,1",
+        "osName": "visionOS",
+        "osVersion": "26.5.23O471"
+      },
+      "plane": "fast"
+    },
+    {
       "name": "ANDROID",
       "number": "3",
       "version": "21.26.364",
@@ -24,19 +37,6 @@
         "deviceModel": "iPhone16,2",
         "osName": "iPhone",
         "osVersion": "18.3.2.22D82"
-      },
-      "plane": "fast"
-    },
-    {
-      "name": "VISIONOS",
-      "number": "101",
-      "version": "1.02",
-      "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
-      "extra": {
-        "deviceMake": "Apple",
-        "deviceModel": "RealityDevice17,1",
-        "osName": "visionOS",
-        "osVersion": "26.5.23O471"
       },
       "plane": "fast"
     },

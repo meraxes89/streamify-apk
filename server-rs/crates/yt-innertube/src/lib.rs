@@ -405,13 +405,15 @@ pub fn classify_player_response(raw: &Value, persona: &str) -> PlayerOutcome {
     }
 
     if let Some(server_abr_streaming_url) = abr_url {
-        return PlayerOutcome::SabrOnly(SabrPlayerData {
-            meta,
-            server_abr_streaming_url,
-            video_playback_ustreamer_config: ustreamer,
-            audio_formats,
-            persona: persona.to_string(),
-        });
+        if !ustreamer.is_empty() {
+            return PlayerOutcome::SabrOnly(SabrPlayerData {
+                meta,
+                server_abr_streaming_url,
+                video_playback_ustreamer_config: ustreamer,
+                audio_formats,
+                persona: persona.to_string(),
+            });
+        }
     }
 
     PlayerOutcome::BotCheck {

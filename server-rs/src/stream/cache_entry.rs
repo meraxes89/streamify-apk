@@ -489,11 +489,16 @@ impl TrackEntry {
                 .user_agent
                 .as_deref()
                 .unwrap_or_else(|| yt_identity::ua_for_client(&desc.client));
-            let client = crate::platform::upstream_client();
-            let req = client
+            static MEDIA_TRANSPORT: std::sync::OnceLock<yt_transport::TransportClient> =
+                std::sync::OnceLock::new();
+            let tc = MEDIA_TRANSPORT.get_or_init(|| {
+                yt_transport::TransportClient::new(yt_transport::TransportProfile::media_fast())
+                    .expect("media_fast transport")
+            });
+            let req = tc
+                .inner()
                 .get(&target_url)
                 .timeout(Duration::from_secs(60))
-                .header("Accept", "*/*")
                 .header("Range", format!("bytes={}-{}", start_offset, end_offset))
                 .header("User-Agent", ua);
             let res = match req.send().await {
