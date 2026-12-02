@@ -199,6 +199,7 @@ fun <T : Any> NavController.navigateTopLevelTab(
     if (navigator != null) {
         navigator.prepareForTopLevelTabSwitch()
     } else {
+        StreamifyNavigator.resetFallbackTapGate()
         seedStore.clearPendingHero()
     }
     val popped = popBackStack(route = destination, inclusive = false)

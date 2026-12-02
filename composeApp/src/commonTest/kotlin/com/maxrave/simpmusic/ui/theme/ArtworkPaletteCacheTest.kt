@@ -46,4 +46,22 @@ class ArtworkPaletteCacheTest {
         assertNull(cache.peek("u2"))
         assertNotNull(cache.peek("u3"))
     }
+
+    @Test
+    fun purePeekDoesNotMutateLruOrderAndClearEmptiesCache() {
+        val cache = ArtworkPaletteCache(maxEntries = 2)
+        cache.put("u1", palette(1))
+        cache.put("u2", palette(2))
+
+        // Pure peek on u1 must NOT refresh recency, so u1 is evicted when u3 is inserted.
+        assertNotNull(cache.peek("u1"))
+        cache.put("u3", palette(3))
+        assertNull(cache.peek("u1"))
+        assertNotNull(cache.peek("u2"))
+        assertNotNull(cache.peek("u3"))
+
+        cache.clear()
+        assertEquals(0, cache.size())
+        assertNull(cache.peek("u2"))
+    }
 }

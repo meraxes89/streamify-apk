@@ -2,6 +2,9 @@ package com.streamify.navigation
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
@@ -30,8 +33,8 @@ class NavigationSeedStore(
 ) {
     private val entries = LinkedHashMap<String, DestinationSeed>()
     private val order = ArrayDeque<String>()
-    private var pendingHeroKey: HeroKey? = null
-    private var pendingHeroEntryId: String? = null
+    private var pendingHeroKey by mutableStateOf<HeroKey?>(null)
+    private var pendingHeroEntryId by mutableStateOf<String?>(null)
 
     fun setPendingHero(
         heroKey: HeroKey?,

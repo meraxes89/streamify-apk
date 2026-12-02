@@ -374,6 +374,9 @@ fun PlaylistScreen(
     val seed = remember(playlistId, isYourYouTubePlaylist) {
         seedStore.peek(PlaylistDestination(playlistId = playlistId, isYourYouTubePlaylist = isYourYouTubePlaylist).toString())
     }
+    LaunchedEffect(playlistId, isYourYouTubePlaylist, seedStore) {
+        seedStore.touch(PlaylistDestination(playlistId = playlistId, isYourYouTubePlaylist = isYourYouTubePlaylist).toString())
+    }
     val dominantColor = listColors.firstOrNull() ?: if (isDark) Color.Black else Color(0xFFFAFAFA)
     val seededFallbackBg = remember(seed?.dominantColorArgb, isDark) {
         seededBackgroundColor(seed, isDark, if (isDark) Color.Black else Color(0xFFFAFAFA))

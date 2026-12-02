@@ -233,6 +233,9 @@ fun AlbumScreen(
     val seedStore = LocalNavigationSeedStore.current
     val navigator = LocalStreamifyNavigator.current
     val seed = remember(browseId) { seedStore.peek(AlbumDestination(browseId).toString()) }
+    LaunchedEffect(browseId, seedStore) {
+        seedStore.touch(AlbumDestination(browseId).toString())
+    }
     val screenInfo = getScreenSizeInfo()
     val isPortrait = screenInfo.wDP < screenInfo.hDP
     val dominantColor = uiState.colors.firstOrNull() ?: if (isDark) Color.Black else Color(0xFFFAFAFA)

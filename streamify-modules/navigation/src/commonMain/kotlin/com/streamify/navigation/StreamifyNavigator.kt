@@ -100,6 +100,15 @@ class StreamifyNavigator(
     companion object {
         const val DOUBLE_TAP_WINDOW_MS: Long = 350L
 
+        private val fallbackTapGate = NavigationTapGate(clockMs = defaultClockMs())
+
+        internal fun tryAcquireFallback(routeKey: String): Boolean =
+            fallbackTapGate.tryAcquire(routeKey)
+
+        internal fun resetFallbackTapGate() {
+            fallbackTapGate.reset()
+        }
+
         private fun defaultClockMs(): () -> Long {
             val start = TimeSource.Monotonic.markNow()
             return { start.elapsedNow().inWholeMilliseconds }
@@ -128,6 +137,13 @@ fun NavController.navigateGuarded(
 ): Boolean {
     if (navigator != null) {
         return navigator.navigate(route = route, routeKey = routeKey, seed = seed)
+    }
+    val currentEntry = currentBackStackEntry
+    if (currentEntry != null && currentEntry.lifecycle.currentState != Lifecycle.State.RESUMED) {
+        return false
+    }
+    if (!StreamifyNavigator.tryAcquireFallback(routeKey)) {
+        return false
     }
     if (seed != null) {
         seedStore.put(routeKey, seed)

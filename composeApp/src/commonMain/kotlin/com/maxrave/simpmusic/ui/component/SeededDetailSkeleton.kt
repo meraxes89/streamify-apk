@@ -73,7 +73,7 @@ fun SeededDetailLoadingSkeleton(
     enableSharedHero: Boolean = true,
 ) {
     val fallbackBg = if (isDark) Color.Black else Color(0xFFFAFAFA)
-    val pageBg = remember(seed?.dominantColorArgb, isDark, fallbackBg) {
+    val pageBg = remember(seed?.entityId, seed?.dominantColorArgb, isDark, fallbackBg) {
         seededBackgroundColor(seed, isDark, fallbackBg)
     }
     val screenInfo = getScreenSizeInfo()

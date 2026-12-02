@@ -51,7 +51,7 @@ fun AppNavigationGraph(
         reduceMotion = reduceMotion,
         tier4SoftwareRasterizer = isTier4SoftwareRasterizer(),
     )
-    val navigator = rememberStreamifyNavigator(navController)
+    val navigator = LocalStreamifyNavigator.current ?: rememberStreamifyNavigator(navController)
     CompositionLocalProvider(
         LocalNavInnerPadding provides innerPadding,
         LocalStreamifyNavigator provides navigator,

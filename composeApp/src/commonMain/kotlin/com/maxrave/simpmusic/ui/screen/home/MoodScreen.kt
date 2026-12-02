@@ -48,6 +48,9 @@ fun MoodScreen(
     val seed = remember(params) {
         params?.let { seedStore.peek(MoodDestination(it).toString()) }
     }
+    LaunchedEffect(params, seedStore) {
+        params?.let { seedStore.touch(MoodDestination(it).toString()) }
+    }
 
     LaunchedEffect(key1 = params) {
         if (params != null) {

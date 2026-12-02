@@ -297,5 +297,28 @@ class NavigationRegressionTest {
         )
         val adrSource = repoFile("docs/adr/ADR-018-spatial-navigation-polish.md")
         assertTrue(adrSource.contains("id: ADR-018"))
+
+        val appSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/App.kt")
+        assertTrue(
+            appSource.contains("LocalStreamifyNavigator provides navigator"),
+            "App.kt must provide LocalStreamifyNavigator above Scaffold so tab bars and graphs share it",
+        )
+        assertTrue(
+            appSource.contains("navigator = navigator"),
+            "App.kt navigateTopLevelTab calls must pass navigator",
+        )
+
+        val navigatorSource = repoFile("streamify-modules/navigation/src/commonMain/kotlin/com/streamify/navigation/StreamifyNavigator.kt")
+        val fallbackBlock = navigatorSource.substringAfter("fun NavController.navigateGuarded(")
+        assertTrue(
+            fallbackBlock.contains("Lifecycle.State.RESUMED") && fallbackBlock.contains("tryAcquireFallback("),
+            "navigateGuarded fallback must enforce RESUMED lifecycle and fallback tap gate",
+        )
+
+        val skeletonSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/SeededDetailSkeleton.kt")
+        assertTrue(
+            skeletonSource.contains("seed?.entityId"),
+            "SeededDetailLoadingSkeleton must consume DestinationSeed.entityId",
+        )
     }
 }

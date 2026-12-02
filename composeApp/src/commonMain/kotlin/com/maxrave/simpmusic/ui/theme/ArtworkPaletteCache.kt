@@ -86,7 +86,6 @@ class ArtworkPaletteCache(
         url: String,
         bitmap: ImageBitmap,
     ): ExtractedArtworkPalette {
-        peek(url)?.let { return it }
         return extractMutex.withLock {
             touch(url)?.let { return@withLock it }
             val extracted = withContext(Dispatchers.Default) {

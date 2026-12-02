@@ -50,4 +50,14 @@ class StreamifyNavigatorTest {
         assertFalse(store.hasPendingHero())
         assertTrue(gate.tryAcquire("AlbumDestination(A1)"))
     }
+
+    @Test
+    fun fallbackTapGateEnforcesWindowAndResetsCleanly() {
+        StreamifyNavigator.resetFallbackTapGate()
+        assertTrue(StreamifyNavigator.tryAcquireFallback("AlbumDestination(F1)"))
+        assertFalse(StreamifyNavigator.tryAcquireFallback("AlbumDestination(F1)"))
+
+        StreamifyNavigator.resetFallbackTapGate()
+        assertTrue(StreamifyNavigator.tryAcquireFallback("AlbumDestination(F1)"))
+    }
 }
