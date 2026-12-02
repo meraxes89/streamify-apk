@@ -141,6 +141,22 @@ class AppScreenPoliciesTest {
         }
         val policy = AppScreenPolicies.resolver.policyFor(dest)
         assertEquals(MotionKind.SharedAxisZ, policy.motion)
-        assertTrue(policy.chrome.showNavBar)
+        assertFalse(policy.chrome.showNavBar)
+        assertTrue(policy.chrome.showMiniPlayer)
+        assertTrue(policy.chrome.showRailOnExpanded)
+    }
+
+    @Test
+    fun secondaryScreensCollapsePhoneChromeAndKeepExpandedRail() {
+        for (route in listOf(
+            AppScreenPolicies.routeKey<SettingsDestination>(),
+            AppScreenPolicies.routeKey<NotificationDestination>(),
+        )) {
+            val policy = policyFor(route)
+            assertEquals(MotionKind.SharedAxisX, policy.motion)
+            assertFalse(policy.chrome.showNavBar)
+            assertFalse(policy.chrome.showMiniPlayer)
+            assertTrue(policy.chrome.showRailOnExpanded)
+        }
     }
 }

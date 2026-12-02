@@ -55,6 +55,8 @@ import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestinatio
 import com.maxrave.simpmusic.ui.navigation.destination.library.MixForYouDestination
 import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
 import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.navigation.LocalNavigationSeedStore
+import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.navigateTopLevelTab
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -116,6 +118,8 @@ fun AppBottomNavigationBar(
             selectedIndex = it
         }
     }
+    val navigator = LocalStreamifyNavigator.current
+    val seedStore = LocalNavigationSeedStore.current
     val selectTab: (BottomNavScreen) -> Unit = { screen ->
         if (selectedIndex == screen.ordinal) {
             if (currentBackStackEntry?.destination?.hierarchy?.any {
@@ -124,11 +128,19 @@ fun AppBottomNavigationBar(
             ) {
                 reloadDestinationIfNeeded(screen.destination::class)
             } else {
-                navController.navigate(screen.destination)
+                navController.navigateTopLevelTab(
+                    destination = screen.destination,
+                    navigator = navigator,
+                    seedStore = seedStore,
+                )
             }
         } else {
             selectedIndex = screen.ordinal
-            navController.navigateTopLevelTab(screen.destination)
+            navController.navigateTopLevelTab(
+                destination = screen.destination,
+                navigator = navigator,
+                seedStore = seedStore,
+            )
         }
     }
 
@@ -457,6 +469,8 @@ fun AppNavigationRail(
     showMixForYouTab: Boolean = false,
     reloadDestinationIfNeeded: (KClass<*>) -> Unit = { _ -> },
 ) {
+    val navigator = LocalStreamifyNavigator.current
+    val seedStore = LocalNavigationSeedStore.current
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     // See the note in AppBottomNavigationBar: `ordinal` is the tab's identity, not its position.
     val bottomNavScreens =
@@ -532,11 +546,19 @@ fun AppNavigationRail(
                                 screen.destination::class,
                             )
                         } else {
-                            navController.navigate(screen.destination)
+                            navController.navigateTopLevelTab(
+                                destination = screen.destination,
+                                navigator = navigator,
+                                seedStore = seedStore,
+                            )
                         }
                     } else {
                         selectedIndex = screen.ordinal
-                        navController.navigateTopLevelTab(screen.destination)
+                        navController.navigateTopLevelTab(
+                            destination = screen.destination,
+                            navigator = navigator,
+                            seedStore = seedStore,
+                        )
                     }
                 },
             )

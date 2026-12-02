@@ -3,19 +3,19 @@ package com.streamify.navigation
 import androidx.navigation.NavDestination
 
 /**
- * Spatial transition vocabulary adapted from Felicity's seekable transitions.
+ * Spatial transition vocabulary for `:streamify-navigation`.
  */
 enum class MotionKind {
-    /** Overlapping horizontal drift (25% width) + crossfade for peer/hierarchical navigation. */
+    /** Opaque parallax `DepthPush` (100% -> 0% incoming, 0% -> -12% outgoing, 280/240 ms). */
     SharedAxisX,
 
-    /** Depth scale + crossfade for drill-down or focus transitions. */
+    /** `HeroExpand` (200/240 ms fade, zero parent scale) with `DepthPush` fallback when no hero anchor exists. */
     SharedAxisZ,
 
-    /** Pure crossfade for top-level tab switches. */
+    /** Crossfade + subtle 0.985f -> 1f lift (150 ms fade / 200 ms lift). */
     Fade,
 
-    /** Vertical slide + fade for modal or full-bleed takeovers. */
+    /** Vertical slide + fade (340 ms) for modal or full-bleed takeovers. */
     SlideVertical,
 
     /** Instant cut (used when reduceMotion is active or explicitly configured). */
@@ -28,6 +28,7 @@ enum class MotionKind {
 data class ChromePolicy(
     val showNavBar: Boolean = true,
     val showMiniPlayer: Boolean = true,
+    val showRailOnExpanded: Boolean = showNavBar,
 )
 
 /**

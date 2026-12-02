@@ -28,13 +28,31 @@ class EntranceTest {
         // Re-entering the same entry via pop updates isPop to true so choreography is skipped.
         registry.record(
             entryId = "entry-1",
-            spec = MotionSpec(kind = MotionKind.SharedAxisZ, forward = false, durationMillis = 500),
+            spec = MotionSpec(kind = MotionKind.SharedAxisZ, forward = false, durationMillis = 240),
         )
         val popInfo = registry.infoFor("entry-1")
         assertNotNull(popInfo)
         assertTrue(popInfo.isPop)
         assertEquals(MotionKind.SharedAxisZ, popInfo.motionKind)
         assertFalse(popInfo.shouldAnimateEntrance(reduceMotion = false))
+
+        // MotionKind.None or 0 ms duration must also skip entrance choreography.
+        val noneInfo = NavEntranceInfo(
+            entryId = "entry-none",
+            isPop = false,
+            motionKind = MotionKind.None,
+            durationMillis = 0,
+        )
+        assertFalse(noneInfo.shouldAnimateEntrance(reduceMotion = false))
+
+        // stage() exposes info immediately and commitStaged() promotes it to reactive entries.
+        registry.stage(
+            entryId = "entry-staged",
+            spec = MotionSpec(kind = MotionKind.SharedAxisX, forward = true, durationMillis = 280),
+        )
+        assertEquals(280, registry.infoFor("entry-staged")?.durationMillis)
+        registry.commitStaged("entry-staged")
+        assertEquals(280, registry.infoFor("entry-staged")?.durationMillis)
     }
 
     @Test
@@ -53,5 +71,19 @@ class EntranceTest {
         assertNotNull(registry.infoFor("e2"))
         assertNotNull(registry.infoFor("e3"))
         assertNotNull(registry.infoFor("e4"))
+    }
+
+    @Test
+    fun registryEvictRemovesEntryWithoutAffectingOthers() {
+        val registry = NavEntranceRegistry()
+        val spec = MotionSpec(kind = MotionKind.SharedAxisX, forward = true, durationMillis = 280)
+
+        registry.record("e1", spec)
+        registry.record("e2", spec)
+        registry.evict("e1")
+
+        assertEquals(1, registry.size())
+        assertNull(registry.infoFor("e1"))
+        assertNotNull(registry.infoFor("e2"))
     }
 }

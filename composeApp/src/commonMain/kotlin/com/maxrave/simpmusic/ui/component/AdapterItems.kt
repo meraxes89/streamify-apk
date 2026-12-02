@@ -68,6 +68,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -125,10 +126,18 @@ import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.PodcastDestination
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.theme.ArtworkPaletteCache
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalForceDarkText
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.navigation.DestinationSeed
+import com.streamify.navigation.HeroKey
+import com.streamify.navigation.HeroKeys
+import com.streamify.navigation.LocalStreamifyNavigator
+import com.streamify.navigation.StreamifyNavigator
+import com.streamify.navigation.navigateGuarded
+import com.streamify.navigation.sharedHero
 import com.maxrave.simpmusic.viewModel.HomeViewModel
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import org.jetbrains.compose.resources.painterResource
@@ -153,6 +162,7 @@ fun HomeItem(
     navController: NavController,
     data: HomeItem,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     var bottomSheetShow by remember { mutableStateOf(false) }
 
     val lazyListState = rememberLazyListState()
@@ -213,6 +223,7 @@ fun HomeSectionHeader(
     navController: NavController,
     onPlayAll: () -> Unit,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     val channelId = data.channelId
     val moreEndpoint = data.moreEndpoint
     Row(
@@ -239,7 +250,7 @@ fun HomeSectionHeader(
                     .clickable(
                         onClickLabel = data.title,
                         role = Role.Button,
-                    ) { navController.navigateToMoreEndpoint(moreEndpoint, data.title) }
+                    ) { navController.navigateToMoreEndpoint(moreEndpoint, data.title, navigator) }
             } else {
                 Modifier
             },
@@ -293,7 +304,7 @@ fun HomeSectionHeader(
         if (moreEndpoint != null) {
             SectionHeaderButton(
                 text = stringResource(Res.string.more),
-                onClick = { navController.navigateToMoreEndpoint(moreEndpoint, data.title) },
+                onClick = { navController.navigateToMoreEndpoint(moreEndpoint, data.title, navigator) },
             )
         } else if (data.playAllEndpoint != null) {
             SectionHeaderButton(text = stringResource(Res.string.play_all), onClick = onPlayAll)
@@ -361,35 +372,51 @@ fun HomeContentCard(
     // Every card fills its grid cell, as on the "More" page; Home's rows keep the fixed sizes.
     fillMaxWidth: Boolean = false,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     val browseId = temp.browseId
     val playlistId = temp.playlistId
     if ((playlistId != null && temp.videoId == null) || (playlistId != null && temp.videoId == "")) {
         if (playlistId.startsWith("UC")) {
             HomeItemArtist(onClick = {
-                navController.navigate(
+                navController.navigateGuarded(
+                    navigator,
                     ArtistDestination(
                         channelId = playlistId,
                     ),
                 )
             }, data = temp, fillMaxWidth = fillMaxWidth)
         } else {
+            val thumbUrl = temp.thumbnails.lastOrNull()?.url ?: temp.thumbnails.firstOrNull()?.url
+            val subtitle = temp.artists?.joinToString(", ") { it.name }?.takeIf { it.isNotBlank() }
+            val heroKey = HeroKeys.of(origin = "playlist", id = playlistId, mount = "home_content")
             HomeItemContentPlaylist(
                 onClick = {
-                    navController.navigate(
-                        PlaylistDestination(
-                            playlistId = playlistId,
+                    val dest = PlaylistDestination(playlistId = playlistId)
+                    navController.navigateGuarded(
+                        navigator,
+                        dest,
+                        seed = DestinationSeed(
+                            entityId = playlistId,
+                            title = temp.title,
+                            subtitle = subtitle,
+                            artworkUrl = thumbUrl,
+                            artworkCacheKey = thumbUrl,
+                            dominantColorArgb = ArtworkPaletteCache.shared.peek(thumbUrl)?.dominantColor?.toArgb(),
+                            heroKey = heroKey,
                         ),
                     )
                 },
                 data = temp,
                 fillMaxWidth = fillMaxWidth,
                 onPlay = temp.hoverPlay(viewModel),
+                heroKey = heroKey,
             )
         }
     } else if ((browseId != null && temp.videoId == null) || (browseId != null && temp.videoId == "")) {
         if (browseId.startsWith("UC")) {
             HomeItemArtist(onClick = {
-                navController.navigate(
+                navController.navigateGuarded(
+                    navigator,
                     ArtistDestination(
                         channelId = browseId,
                     ),
@@ -398,7 +425,8 @@ fun HomeContentCard(
         } else if (browseId.startsWith("MPSP")) {
             HomeItemContentPlaylist(
                 onClick = {
-                    navController.navigate(
+                    navController.navigateGuarded(
+                        navigator,
                         PodcastDestination(
                             podcastId = browseId,
                         ),
@@ -409,17 +437,30 @@ fun HomeContentCard(
                 onPlay = temp.hoverPlay(viewModel),
             )
         } else {
+            val thumbUrl = temp.thumbnails.lastOrNull()?.url ?: temp.thumbnails.firstOrNull()?.url
+            val subtitle = temp.artists?.joinToString(", ") { it.name }?.takeIf { it.isNotBlank() }
+            val heroKey = HeroKeys.of(origin = "album", id = browseId, mount = "home_content")
             HomeItemContentPlaylist(
                 onClick = {
-                    navController.navigate(
-                        AlbumDestination(
-                            browseId = browseId,
+                    val dest = AlbumDestination(browseId = browseId)
+                    navController.navigateGuarded(
+                        navigator,
+                        dest,
+                        seed = DestinationSeed(
+                            entityId = browseId,
+                            title = temp.title,
+                            subtitle = subtitle,
+                            artworkUrl = thumbUrl,
+                            artworkCacheKey = thumbUrl,
+                            dominantColorArgb = ArtworkPaletteCache.shared.peek(thumbUrl)?.dominantColor?.toArgb(),
+                            heroKey = heroKey,
                         ),
                     )
                 },
                 data = temp,
                 fillMaxWidth = fillMaxWidth,
                 onPlay = temp.hoverPlay(viewModel),
+                heroKey = heroKey,
             )
         }
     } else if (temp.thumbnails.firstOrNull()?.width != temp.thumbnails.firstOrNull()?.height) {
@@ -603,26 +644,27 @@ internal fun Content.playRadio(viewModel: BaseViewModel) {
 fun NavController.navigateToMoreEndpoint(
     endpoint: MoreEndpoint,
     title: String?,
+    navigator: StreamifyNavigator? = null,
 ) {
     when (endpoint.pageType) {
         MoreEndpoint.PAGE_TYPE_ALBUM, MoreEndpoint.PAGE_TYPE_AUDIOBOOK -> {
-            navigate(AlbumDestination(browseId = endpoint.browseId))
+            navigateGuarded(navigator, AlbumDestination(browseId = endpoint.browseId))
         }
 
         MoreEndpoint.PAGE_TYPE_PLAYLIST -> {
-            navigate(PlaylistDestination(playlistId = endpoint.browseId))
+            navigateGuarded(navigator, PlaylistDestination(playlistId = endpoint.browseId))
         }
 
         MoreEndpoint.PAGE_TYPE_ARTIST, MoreEndpoint.PAGE_TYPE_USER_CHANNEL -> {
-            navigate(ArtistDestination(channelId = endpoint.browseId))
+            navigateGuarded(navigator, ArtistDestination(channelId = endpoint.browseId))
         }
 
         MoreEndpoint.PAGE_TYPE_PODCAST -> {
-            navigate(PodcastDestination(podcastId = endpoint.browseId))
+            navigateGuarded(navigator, PodcastDestination(podcastId = endpoint.browseId))
         }
 
         else -> {
-            navigate(BrowseDestination(browseId = endpoint.browseId, params = endpoint.params, title = title))
+            navigateGuarded(navigator, BrowseDestination(browseId = endpoint.browseId, params = endpoint.params, title = title))
         }
     }
 }
@@ -637,6 +679,7 @@ fun HomeItemContentPlaylist(
     fillMaxWidth: Boolean = false,
     // Home's hover play button; null leaves the card exactly as it was.
     onPlay: (() -> Unit)? = null,
+    heroKey: HeroKey? = null,
 ) {
     val titleColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
     val textWidth = if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.width(thumbSize)
@@ -692,6 +735,7 @@ fun HomeItemContentPlaylist(
                         modifier =
                             (if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.size(thumbSize))
                                 .aspectRatio(1f)
+                                .then(if (heroKey != null) Modifier.sharedHero(heroKey) else Modifier)
                                 .border(
                                     width = 1.dp,
                                     color = if (LocalIsDarkTheme.current) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f),
@@ -708,7 +752,9 @@ fun HomeItemContentPlaylist(
                                 .Builder(LocalPlatformContext.current)
                                 .data(thumb)
                                 .diskCachePolicy(CachePolicy.ENABLED)
+                                .memoryCachePolicy(CachePolicy.ENABLED)
                                 .diskCacheKey(thumb)
+                                .memoryCacheKey(thumb)
                                 .crossfade(550)
                                 .build(),
                         placeholder =
@@ -766,6 +812,7 @@ fun HomeItemContentPlaylist(
                         modifier =
                             (if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.size(thumbSize))
                                 .aspectRatio(1f)
+                                .then(if (heroKey != null) Modifier.sharedHero(heroKey) else Modifier)
                                 .border(
                                     width = 1.dp,
                                     color = if (LocalIsDarkTheme.current) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f),

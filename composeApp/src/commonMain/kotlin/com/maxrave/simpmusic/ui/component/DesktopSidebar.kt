@@ -72,6 +72,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
+import com.streamify.navigation.LocalNavigationSeedStore
+import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.navigateTopLevelTab
 import androidx.navigation.compose.currentBackStackEntryAsState
 import coil3.compose.AsyncImage
@@ -181,16 +183,26 @@ fun DesktopSidebar(
             selectedIndex = it
         }
     }
+    val navigator = LocalStreamifyNavigator.current
+    val seedStore = LocalNavigationSeedStore.current
     val selectTab: (BottomNavScreen) -> Unit = { screen ->
         if (selectedIndex == screen.ordinal) {
             if (currentBackStackEntry?.destination?.hierarchy?.any { it.hasRoute(screen.destination::class) } == true) {
                 reloadDestinationIfNeeded(screen.destination::class)
             } else {
-                navController.navigate(screen.destination)
+                navController.navigateTopLevelTab(
+                    destination = screen.destination,
+                    navigator = navigator,
+                    seedStore = seedStore,
+                )
             }
         } else {
             selectedIndex = screen.ordinal
-            navController.navigateTopLevelTab(screen.destination)
+            navController.navigateTopLevelTab(
+                destination = screen.destination,
+                navigator = navigator,
+                seedStore = seedStore,
+            )
         }
     }
 

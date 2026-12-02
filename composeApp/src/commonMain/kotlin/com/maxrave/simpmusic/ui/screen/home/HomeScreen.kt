@@ -87,9 +87,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -106,14 +106,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.navigation.NavController
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import coil3.request.crossfade
 import com.eygraber.uri.Uri
-import com.kmpalette.loader.rememberNetworkLoader
-import com.kmpalette.rememberDominantColorState
+import com.maxrave.simpmusic.expect.ui.toImageBitmap
+import com.maxrave.simpmusic.ui.theme.ArtworkPaletteCache
 import com.maxrave.common.CHART_SUPPORTED_COUNTRY
 import com.maxrave.common.Config
 import com.maxrave.domain.data.model.browse.album.Track
@@ -145,7 +147,6 @@ import com.maxrave.simpmusic.extension.artworkScrimBrush
 import com.maxrave.simpmusic.extension.getScreenSizeInfo
 import com.maxrave.simpmusic.extension.isScrollingUp
 import com.maxrave.simpmusic.extension.mouseDragScroll
-import com.maxrave.simpmusic.extension.rgbFactor
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.CenterLoadingBox
 import com.maxrave.simpmusic.ui.component.Chip
@@ -210,9 +211,10 @@ import com.maxrave.simpmusic.viewModel.HomeViewModel.Companion.HOME_PARAMS_WORKO
 import com.maxrave.simpmusic.viewModel.ListState
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.streamify.brain.api.HomeShelf
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
-import io.ktor.http.Url
+import com.streamify.navigation.DestinationSeed
+import com.streamify.navigation.HeroKeys
+import com.streamify.navigation.LocalStreamifyNavigator
+import com.streamify.navigation.navigateGuarded
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -283,6 +285,7 @@ fun HomeScreen(
         koinInject(),
     navController: NavController,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberLazyListState()
     val isScrollingUp = scrollState.isScrollingUp()
@@ -362,24 +365,12 @@ fun HomeScreen(
         } else {
             backgroundColor
         }
-    var topHeaderColor by remember {
-        mutableStateOf(backgroundColor)
-    }
-    val animatedColor by animateColorAsState(topHeaderColor, tween(500))
     val mainHomeThumbnail by viewModel.mainHomeThumbnail.collectAsStateWithLifecycle()
     // YouTube's Home backdrop, drawn over the tint taken from the first card's artwork. A response
     // that carries none keeps the tint alone, and a failed load drops the image and its scrim,
     // leaving the tint as it was.
     val headerImage by viewModel.homeBackground.collectAsStateWithLifecycle()
     var headerImageFailed by remember(headerImage) { mutableStateOf(false) }
-    val httpClient = remember { HttpClient(CIO) }
-    val networkLoader = rememberNetworkLoader(httpClient)
-    val dominantColorState =
-        rememberDominantColorState(
-            defaultColor = backgroundColor,
-            defaultOnColor = backgroundColor,
-            loader = networkLoader,
-        )
 
     val heroThumbnailFallback = remember(mainHomeThumbnail, homeFeed) {
         mainHomeThumbnail ?: homeFeed.shelves
@@ -391,18 +382,37 @@ fun HomeScreen(
             ?.thumbnailUrl
     }
 
-    LaunchedEffect(heroThumbnailFallback) {
-        heroThumbnailFallback?.let {
-            dominantColorState.updateFrom(Url(it))
-        }
+    val initialTopHeaderColor = remember(heroThumbnailFallback, isLightTheme, backgroundColor) {
+        heroThumbnailFallback
+            ?.let { ArtworkPaletteCache.shared.peek(it)?.headerTint(isLightTheme) }
+            ?: backgroundColor
     }
+    var topHeaderColor by remember(initialTopHeaderColor) {
+        mutableStateOf(initialTopHeaderColor)
+    }
+    val animatedColor by animateColorAsState(topHeaderColor, tween(500))
 
-    LaunchedEffect(dominantColorState, isLightTheme) {
-        snapshotFlow { dominantColorState.color }.collect {
-            // Light theme: pull the artwork color toward white for a soft pastel header;
-            // dark theme keeps the original darkened tone.
-            topHeaderColor = if (isLightTheme) lerp(it, Color.White, 0.85f) else it.rgbFactor(0.3f)
+    val platformContext = LocalPlatformContext.current
+    LaunchedEffect(heroThumbnailFallback, isLightTheme) {
+        val url = heroThumbnailFallback ?: return@LaunchedEffect
+        val cached = ArtworkPaletteCache.shared.peek(url)
+        if (cached != null) {
+            topHeaderColor = cached.headerTint(isLightTheme)
+            return@LaunchedEffect
         }
+        val result = runCatching {
+            SingletonImageLoader.get(platformContext).execute(
+                ImageRequest
+                    .Builder(platformContext)
+                    .data(url)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .build(),
+            )
+        }.getOrNull()
+        val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return@LaunchedEffect
+        val extracted = ArtworkPaletteCache.shared.getOrExtract(url, bitmap)
+        topHeaderColor = extracted.headerTint(isLightTheme)
     }
 
     var showReviewDialog by rememberSaveable {
@@ -749,7 +759,8 @@ fun HomeScreen(
                         OfflineErrorState(
                             onRetry = onRefresh,
                             onOpenDownloaded = {
-                                navController.navigate(
+                                navController.navigateGuarded(
+                                    navigator,
                                     LibraryDynamicPlaylistDestination(
                                         type = LibraryDynamicPlaylistType.Downloaded.toStringParams(),
                                     ),
@@ -1199,7 +1210,7 @@ fun HomeScreen(
                     CreateActions(
                         backdrop = chipBackdrop,
                         navController = navController,
-                        onSettings = { navController.navigate(SettingsDestination) },
+                        onSettings = { navController.navigateGuarded(navigator, SettingsDestination) },
                     )
                 }
                 // Single-Row Slim Spotify/YouTube Header (56dp)
@@ -1353,6 +1364,7 @@ private fun HomeAccountButton(
     navController: NavController,
     backdrop: PlatformBackdrop? = null,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     var menuOpen by remember { mutableStateOf(false) }
     // Sign-out blanks the stored account name, so a blank name is the signed-out state.
     val signedIn = !accountName.isNullOrBlank()
@@ -1402,14 +1414,14 @@ private fun HomeAccountButton(
                 leadingIcon = { Icon(SimpIcons.Notifications, contentDescription = null) },
                 onClick = {
                     menuOpen = false
-                    navController.navigate(NotificationDestination)
+                    navController.navigateGuarded(navigator, NotificationDestination)
                 },
             )
             if (!signedIn) {
                 Button(
                     onClick = {
                         menuOpen = false
-                        navController.navigate(LoginDestination)
+                        navController.navigateGuarded(navigator, LoginDestination)
                     },
                     modifier =
                         Modifier
@@ -1640,6 +1652,7 @@ fun MoodMomentAndGenre(
     mood: Mood,
     navController: NavController,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     Column(
         Modifier
             .padding(vertical = 8.dp),
@@ -1676,9 +1689,15 @@ fun MoodMomentAndGenre(
                         title = item.title,
                         stripeColor = item.stripeColor,
                     ) {
-                        navController.navigate(
+                        navController.navigateGuarded(
+                            navigator,
                             MoodDestination(
                                 item.params,
+                            ),
+                            seed = DestinationSeed(
+                                entityId = item.params,
+                                title = item.title,
+                                dominantColorArgb = item.stripeColor.toInt(),
                             ),
                         )
                     }
@@ -1718,6 +1737,7 @@ fun ChartData(
     chart: Chart,
     navController: NavController,
 ) {
+    val navigator = LocalStreamifyNavigator.current
     var gridWidthDp by remember {
         mutableStateOf(0.dp)
     }
@@ -1758,16 +1778,30 @@ fun ChartData(
                     val data = item.playlists[index]
                     data.id.ifEmpty { "${data.title}_$index" }
                 }) {
+                    val pl = item.playlists[it]
+                    val thumbUrl = pl.thumbnails.lastOrNull()?.url ?: pl.thumbnails.firstOrNull()?.url
+                    val chartHeroKey = HeroKeys.of(origin = "playlist", id = pl.id, mount = "home_chart_legacy")
                     HomeItemContentPlaylist(
                         onClick = {
-                            navController.navigate(
+                            navController.navigateGuarded(
+                                navigator,
                                 PlaylistDestination(
-                                    playlistId = item.playlists[it].id,
+                                    playlistId = pl.id,
                                     isYourYouTubePlaylist = false,
+                                ),
+                                seed = DestinationSeed(
+                                    entityId = pl.id,
+                                    title = pl.title,
+                                    subtitle = pl.author,
+                                    artworkUrl = thumbUrl,
+                                    artworkCacheKey = thumbUrl,
+                                    dominantColorArgb = ArtworkPaletteCache.shared.peek(thumbUrl)?.dominantColor?.toArgb(),
+                                    heroKey = chartHeroKey,
                                 ),
                             )
                         },
-                        data = item.playlists[it],
+                        data = pl,
+                        heroKey = chartHeroKey,
                     )
                 }
             }
@@ -1795,7 +1829,8 @@ fun ChartData(
                 val data = chart.artists.itemArtists[it]
                 ItemArtistChart(
                     onClick = {
-                        navController.navigate(
+                        navController.navigateGuarded(
+                            navigator,
                             ArtistDestination(
                                 channelId = data.browseId,
                             ),
@@ -1835,7 +1870,7 @@ fun ChartData(
                 items(podcasts.shows.size, key = { index -> podcasts.shows[index].browseId.ifEmpty { "podcast_$index" } }) {
                     val data = podcasts.shows[it]
                     ItemArtistChart(
-                        onClick = { navController.navigate(PodcastDestination(podcastId = data.browseId)) },
+                        onClick = { navController.navigateGuarded(navigator, PodcastDestination(podcastId = data.browseId)) },
                         data = data,
                         widthDp = if (isPortrait) gridWidthDp else minOf(gridWidthDp, LandscapeGridItemMaxWidth),
                         thumbnailShape = ArtworkShape,

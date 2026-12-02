@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -22,6 +21,7 @@ data class MotionSpec(
     val kind: MotionKind,
     val forward: Boolean,
     val durationMillis: Int = MotionResolver.DEFAULT_DURATION_MS,
+    val hasActiveHero: Boolean = false,
 )
 
 /**
@@ -35,9 +35,11 @@ data class MotionSpec(
  */
 object MotionResolver {
     const val DEFAULT_DURATION_MS: Int = 340
-    const val SHARED_AXIS_X_FRACTION: Float = 0.25f
-    const val SHARED_AXIS_Z_SCALE_IN: Float = 0.93f
-    const val SHARED_AXIS_Z_SCALE_OUT: Float = 1.04f
+    const val HERO_ENTER_FADE_MS: Int = 200
+    const val HERO_EXIT_FADE_MS: Int = 240
+    const val DEPTH_PUSH_ENTER_MS: Int = 280
+    const val DEPTH_PUSH_POP_MS: Int = 240
+    const val DEPTH_PUSH_PARALLAX_FRACTION: Float = 0.12f
     private const val TAB_FADE_DURATION_MS: Int = 150
     private const val TAB_LIFT_DURATION_MS: Int = 200
     private const val TAB_LIFT_INITIAL_SCALE: Float = 0.985f
@@ -53,16 +55,29 @@ object MotionResolver {
         target: ScreenPolicy,
         pop: Boolean,
         reduceMotion: Boolean = false,
+        hasActiveHero: Boolean = false,
     ): MotionSpec {
         if (reduceMotion) {
             return MotionSpec(kind = MotionKind.None, forward = !pop, durationMillis = 0)
         }
         val governing = if (pop) initial else target
-        val duration = if (governing.motion == MotionKind.None) 0 else DEFAULT_DURATION_MS
+        val forward = !pop
+        val duration = when (governing.motion) {
+            MotionKind.None -> 0
+            MotionKind.SharedAxisX -> if (forward) DEPTH_PUSH_ENTER_MS else DEPTH_PUSH_POP_MS
+            MotionKind.SharedAxisZ -> if (hasActiveHero) {
+                if (forward) HERO_ENTER_FADE_MS else HERO_EXIT_FADE_MS
+            } else {
+                if (forward) DEPTH_PUSH_ENTER_MS else DEPTH_PUSH_POP_MS
+            }
+            MotionKind.Fade -> TAB_LIFT_DURATION_MS
+            MotionKind.SlideVertical -> DEFAULT_DURATION_MS
+        }
         return MotionSpec(
             kind = governing.motion,
-            forward = !pop,
+            forward = forward,
             durationMillis = duration,
+            hasActiveHero = hasActiveHero,
         )
     }
 
@@ -77,14 +92,38 @@ object MotionResolver {
         )
         return when (spec.kind) {
             MotionKind.SharedAxisX -> {
-                val sign = if (spec.forward) 1 else -1
-                fadeIn(floatSpec) + slideInHorizontally(intOffsetSpec) { fullWidth ->
-                    sign * (fullWidth * SHARED_AXIS_X_FRACTION).roundToInt()
+                val pushDuration = if (spec.forward) DEPTH_PUSH_ENTER_MS else DEPTH_PUSH_POP_MS
+                val pushOffsetSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                    durationMillis = pushDuration,
+                    easing = DecelerateEasing,
+                )
+                slideInHorizontally(pushOffsetSpec) { fullWidth ->
+                    if (spec.forward) {
+                        fullWidth
+                    } else {
+                        -(fullWidth * DEPTH_PUSH_PARALLAX_FRACTION).roundToInt()
+                    }
                 }
             }
             MotionKind.SharedAxisZ -> {
-                val startScale = if (spec.forward) SHARED_AXIS_Z_SCALE_IN else SHARED_AXIS_Z_SCALE_OUT
-                fadeIn(floatSpec) + scaleIn(animationSpec = floatSpec, initialScale = startScale)
+                if (spec.hasActiveHero) {
+                    // HeroExpand: never scale the parent when sharedHero is active, or overlay bounds jitter.
+                    fadeIn(tween(durationMillis = HERO_ENTER_FADE_MS, easing = DecelerateEasing))
+                } else {
+                    // Deep-link / no-hero fallback: downgrade to opaque DepthPush.
+                    val pushDuration = if (spec.forward) DEPTH_PUSH_ENTER_MS else DEPTH_PUSH_POP_MS
+                    val pushOffsetSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                        durationMillis = pushDuration,
+                        easing = DecelerateEasing,
+                    )
+                    slideInHorizontally(pushOffsetSpec) { fullWidth ->
+                        if (spec.forward) {
+                            fullWidth
+                        } else {
+                            -(fullWidth * DEPTH_PUSH_PARALLAX_FRACTION).roundToInt()
+                        }
+                    }
+                }
             }
             MotionKind.Fade -> {
                 fadeIn(tween(durationMillis = TAB_FADE_DURATION_MS, easing = DecelerateEasing)) +
@@ -114,14 +153,36 @@ object MotionResolver {
         )
         return when (spec.kind) {
             MotionKind.SharedAxisX -> {
-                val sign = if (spec.forward) -1 else 1
-                fadeOut(floatSpec) + slideOutHorizontally(intOffsetSpec) { fullWidth ->
-                    sign * (fullWidth * SHARED_AXIS_X_FRACTION).roundToInt()
+                val pushDuration = if (spec.forward) DEPTH_PUSH_ENTER_MS else DEPTH_PUSH_POP_MS
+                val pushOffsetSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                    durationMillis = pushDuration,
+                    easing = DecelerateEasing,
+                )
+                slideOutHorizontally(pushOffsetSpec) { fullWidth ->
+                    if (spec.forward) {
+                        -(fullWidth * DEPTH_PUSH_PARALLAX_FRACTION).roundToInt()
+                    } else {
+                        fullWidth
+                    }
                 }
             }
             MotionKind.SharedAxisZ -> {
-                val targetScale = if (spec.forward) SHARED_AXIS_Z_SCALE_OUT else SHARED_AXIS_Z_SCALE_IN
-                fadeOut(floatSpec) + scaleOut(animationSpec = floatSpec, targetScale = targetScale)
+                if (spec.hasActiveHero) {
+                    fadeOut(tween(durationMillis = HERO_EXIT_FADE_MS, easing = DecelerateEasing))
+                } else {
+                    val pushDuration = if (spec.forward) DEPTH_PUSH_ENTER_MS else DEPTH_PUSH_POP_MS
+                    val pushOffsetSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                        durationMillis = pushDuration,
+                        easing = DecelerateEasing,
+                    )
+                    slideOutHorizontally(pushOffsetSpec) { fullWidth ->
+                        if (spec.forward) {
+                            -(fullWidth * DEPTH_PUSH_PARALLAX_FRACTION).roundToInt()
+                        } else {
+                            fullWidth
+                        }
+                    }
+                }
             }
             MotionKind.Fade -> fadeOut(tween(durationMillis = TAB_FADE_DURATION_MS, easing = DecelerateEasing))
             MotionKind.SlideVertical -> {

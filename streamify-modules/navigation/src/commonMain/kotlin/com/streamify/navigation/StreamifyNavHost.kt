@@ -1,13 +1,22 @@
 package com.streamify.navigation
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
@@ -15,6 +24,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+
+@PublishedApi
+internal val LocalNavContainerColor = staticCompositionLocalOf { Color.Unspecified }
 
 /**
  * Single `NavHost` wrapper that preserves graph identity across policy or configuration changes.
@@ -31,23 +43,47 @@ fun StreamifyNavHost(
     policies: PolicyResolver,
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = false,
+    containerColor: Color = Color.Unspecified,
+    hasActiveHero: (() -> Boolean)? = null,
     builder: NavGraphBuilder.() -> Unit,
 ) {
     val entranceRegistry = remember { NavEntranceRegistry() }
+    val seedStore = LocalNavigationSeedStore.current
+    val resolvedHasActiveHero = hasActiveHero ?: { seedStore.hasPendingHero() }
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val visibleEntries by navController.visibleEntries.collectAsState()
 
-    CompositionLocalProvider(LocalNavEntranceRegistry provides entranceRegistry) {
+    // Clear pending hero only after a pop/transition settles on a non-hero destination,
+    // preserving the hero state during return popEnter/popExit transitions.
+    LaunchedEffect(currentEntry?.id, visibleEntries.size, seedStore) {
+        if (visibleEntries.size <= 1 && seedStore.hasPendingHero()) {
+            val heroEntryId = seedStore.pendingHeroEntryId()
+            if (heroEntryId == null || currentEntry?.id != heroEntryId) {
+                seedStore.clearPendingHero()
+            }
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalNavEntranceRegistry provides entranceRegistry,
+        LocalNavContainerColor provides containerColor,
+    ) {
         NavHost(
             navController = navController,
             startDestination = startDestination,
             modifier = modifier,
             enterTransition = {
+                if (seedStore.hasPendingHero()) {
+                    seedStore.bindPendingHeroEntryId(targetState.id)
+                }
                 val spec = MotionResolver.resolve(
                     initial = policies.policyFor(initialState.destination),
                     target = policies.policyFor(targetState.destination),
                     pop = false,
                     reduceMotion = reduceMotion,
+                    hasActiveHero = resolvedHasActiveHero(),
                 )
-                entranceRegistry.record(targetState.id, spec)
+                entranceRegistry.stage(targetState.id, spec)
                 MotionResolver.enterTransition(spec)
             },
             exitTransition = {
@@ -56,6 +92,7 @@ fun StreamifyNavHost(
                     target = policies.policyFor(targetState.destination),
                     pop = false,
                     reduceMotion = reduceMotion,
+                    hasActiveHero = resolvedHasActiveHero(),
                 )
                 MotionResolver.exitTransition(spec)
             },
@@ -65,8 +102,9 @@ fun StreamifyNavHost(
                     target = policies.policyFor(targetState.destination),
                     pop = true,
                     reduceMotion = reduceMotion,
+                    hasActiveHero = resolvedHasActiveHero(),
                 )
-                entranceRegistry.record(targetState.id, spec)
+                entranceRegistry.stage(targetState.id, spec)
                 MotionResolver.enterTransition(spec)
             },
             popExitTransition = {
@@ -75,6 +113,7 @@ fun StreamifyNavHost(
                     target = policies.policyFor(targetState.destination),
                     pop = true,
                     reduceMotion = reduceMotion,
+                    hasActiveHero = resolvedHasActiveHero(),
                 )
                 MotionResolver.exitTransition(spec)
             },
@@ -109,19 +148,39 @@ inline fun <reified T : Any> NavGraphBuilder.streamifyComposable(
 ) {
     composable<T> { entry ->
         val registry = LocalNavEntranceRegistry.current
-        val entranceInfo = remember(entry.id, registry) {
-            registry?.infoFor(entry.id) ?: NavEntranceInfo(
+        val fallbackInfo = remember(entry.id) {
+            NavEntranceInfo(
                 entryId = entry.id,
                 isPop = false,
                 motionKind = MotionKind.None,
                 durationMillis = 0,
             )
         }
+        SideEffect {
+            registry?.commitStaged(entry.id)
+        }
+        DisposableEffect(entry.id, registry) {
+            onDispose {
+                registry?.evict(entry.id)
+            }
+        }
+        val entranceInfo = registry?.infoFor(entry.id) ?: fallbackInfo
+        val containerColor = LocalNavContainerColor.current
         CompositionLocalProvider(
             LocalNavAnimatedVisibilityScope provides this,
             LocalNavEntranceInfo provides entranceInfo,
         ) {
-            content(entry)
+            if (containerColor != Color.Unspecified) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(containerColor),
+                ) {
+                    content(entry)
+                }
+            } else {
+                content(entry)
+            }
         }
     }
 }
@@ -129,9 +188,20 @@ inline fun <reified T : Any> NavGraphBuilder.streamifyComposable(
 /**
  * Navigates to a top-level tab symmetrically: if [destination] is already on the back stack,
  * pops back to it so `popEnter`/`popExit` transitions run; otherwise navigates with
- * `saveState`/`restoreState` and `launchSingleTop`.
+ * `saveState`/`restoreState` and `launchSingleTop`. Clears any pending hero and resets
+ * [navigator]'s tap gate so tab switches never inherit stale detail-push state.
  */
-fun <T : Any> NavController.navigateTopLevelTab(destination: T) {
+fun <T : Any> NavController.navigateTopLevelTab(
+    destination: T,
+    navigator: StreamifyNavigator? = null,
+    seedStore: NavigationSeedStore = NavigationSeedStore.shared,
+) {
+    if (navigator != null) {
+        navigator.prepareForTopLevelTabSwitch()
+    } else {
+        StreamifyNavigator.resetFallbackTapGate()
+        seedStore.clearPendingHero()
+    }
     val popped = popBackStack(route = destination, inclusive = false)
     if (!popped) {
         navigate(destination) {

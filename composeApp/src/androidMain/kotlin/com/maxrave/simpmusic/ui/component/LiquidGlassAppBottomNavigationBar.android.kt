@@ -56,6 +56,8 @@ import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.streamify.navigation.LocalNavigationSeedStore
+import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.navigateTopLevelTab
 import kotlin.reflect.KClass
 
@@ -181,6 +183,9 @@ actual fun LiquidGlassAppBottomNavigationBar(
         }
     }
 
+    val navigator = LocalStreamifyNavigator.current
+    val seedStore = LocalNavigationSeedStore.current
+
     fun selectTab(index: Int) {
         val screen = bottomNavScreens.find { it.ordinal == index } ?: return
         if (selectedIndex == index) {
@@ -190,11 +195,19 @@ actual fun LiquidGlassAppBottomNavigationBar(
             ) {
                 reloadDestinationIfNeeded(screen.destination::class)
             } else {
-                navController.navigate(screen.destination)
+                navController.navigateTopLevelTab(
+                    destination = screen.destination,
+                    navigator = navigator,
+                    seedStore = seedStore,
+                )
             }
         } else {
             selectedIndex = index
-            navController.navigateTopLevelTab(screen.destination)
+            navController.navigateTopLevelTab(
+                destination = screen.destination,
+                navigator = navigator,
+                seedStore = seedStore,
+            )
         }
     }
 

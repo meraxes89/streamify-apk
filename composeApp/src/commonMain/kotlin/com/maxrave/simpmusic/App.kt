@@ -2,12 +2,16 @@ package com.maxrave.simpmusic
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -120,7 +124,10 @@ import com.streamify.motion.rememberPlatformIndication
 import com.streamify.motion.rememberPlatformMotionConfig
 import com.streamify.motion.swipeUpToExpand
 import com.streamify.navigation.LocalFallbackBackHandler
+import com.streamify.navigation.LocalNavigationSeedStore
+import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.rememberChromePolicy
+import com.streamify.navigation.rememberStreamifyNavigator
 import com.streamify.navigation.navigateTopLevelTab
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
 import com.maxrave.simpmusic.expect.ui.rememberPlatformContext
@@ -197,6 +204,8 @@ fun App(
 ) {
     val windowSize = currentWindowAdaptiveInfo().windowSizeClass
     val navController = rememberNavController()
+    val navigator = rememberStreamifyNavigator(navController)
+    val seedStore = LocalNavigationSeedStore.current
     BindNavigationBackHandler(navController)
     val isDesktopShell = getPlatform() == Platform.Desktop
     val platformContext = rememberPlatformContext()
@@ -643,7 +652,11 @@ fun App(
                 it.hasRoute(AnalyticsDestination::class)
             } == true
         ) {
-            navController.navigateTopLevelTab(HomeDestination)
+            navController.navigateTopLevelTab(
+                destination = HomeDestination,
+                navigator = navigator,
+                seedStore = seedStore,
+            )
         }
     }
     LaunchedEffect(showMixForYouTab) {
@@ -654,7 +667,11 @@ fun App(
                 it.hasRoute(MixForYouDestination::class)
             } == true
         ) {
-            navController.navigateTopLevelTab(HomeDestination)
+            navController.navigateTopLevelTab(
+                destination = HomeDestination,
+                navigator = navigator,
+                seedStore = seedStore,
+            )
         }
     }
     var isScrolledToTop by rememberSaveable {
@@ -681,6 +698,7 @@ fun App(
             )
         androidx.compose.runtime.CompositionLocalProvider(
             com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass provides appWindowSizeClass,
+            LocalStreamifyNavigator provides navigator,
             LocalFallbackBackHandler provides { enabled, onBack ->
                 PlatformBackHandler(enabled = enabled, onBack = onBack)
             },
@@ -782,11 +800,13 @@ fun App(
                 if (isDesktopShell) desktopWindow else MaterialTheme.colorScheme.background,
             bottomBar = {
                 if (!isTablet) {
-                    AnimatedVisibility(
-                        isNavBarVisible,
-                        enter = fadeIn() + slideInHorizontally(),
-                        exit = fadeOut(),
-                    ) {
+                    val isDockedMiniPlayerOnly = !isNavBarVisible && isShowMiniPlayer && chromePolicy.showMiniPlayer && !isShowNowPlaylistScreen
+                    Box(contentAlignment = Alignment.BottomCenter) {
+                        AnimatedVisibility(
+                            isNavBarVisible,
+                            enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 2 },
+                            exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(120)),
+                        ) {
                         // On Android both materials go through the folding bar, which draws the mini
                         // player itself. Desktop keeps the always-open flat bar under its own one.
                         val useFoldingBar = getPlatform() == Platform.Android || isLiquidGlassEnabled == TRUE
@@ -865,6 +885,37 @@ fun App(
                                     }
                                 }
                             }
+                        }
+                        }
+                        AnimatedVisibility(
+                            visible = isDockedMiniPlayerOnly,
+                            enter = fadeIn(tween(180)) + slideInVertically(
+                                animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
+                            ) { it },
+                            exit = slideOutVertically(
+                                animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
+                            ) { it } + fadeOut(tween(120)),
+                        ) {
+                            MiniPlayer(
+                                Modifier
+                                    .navigationBarsPadding()
+                                    .height(60.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .padding(bottom = 8.dp)
+                                    .swipeUpToExpand {
+                                        isShowNowPlaylistScreen = true
+                                    },
+                                backdrop = backdrop,
+                                navController = navController,
+                                onClick = {
+                                    isShowNowPlaylistScreen = true
+                                },
+                                onClose = {
+                                    viewModel.stopPlayer()
+                                    viewModel.setServiceRunning(false)
+                                },
+                            )
                         }
                     }
                 }
@@ -953,7 +1004,7 @@ fun App(
                                         },
                                     ),
                             ) {
-                                if (isTablet && chromePolicy.showNavBar) {
+                                if (isTablet && chromePolicy.showRailOnExpanded) {
                                     if (isDesktopShell) {
                                         DesktopSidebar(
                                             navController = navController,

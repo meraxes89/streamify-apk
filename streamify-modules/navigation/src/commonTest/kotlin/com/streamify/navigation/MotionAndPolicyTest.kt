@@ -74,7 +74,14 @@ class MotionAndPolicyTest {
                 assertEquals(EnterTransition.None, MotionResolver.enterTransition(push))
                 assertEquals(ExitTransition.None, MotionResolver.exitTransition(push))
             } else {
-                assertEquals(MotionResolver.DEFAULT_DURATION_MS, push.durationMillis)
+                val expectedPushMs = when (kind) {
+                    MotionKind.SharedAxisX -> MotionResolver.DEPTH_PUSH_ENTER_MS
+                    MotionKind.SharedAxisZ -> MotionResolver.DEPTH_PUSH_ENTER_MS
+                    MotionKind.Fade -> 200
+                    MotionKind.SlideVertical -> MotionResolver.DEFAULT_DURATION_MS
+                    MotionKind.None -> 0
+                }
+                assertEquals(expectedPushMs, push.durationMillis)
                 assertNotEquals(EnterTransition.None, MotionResolver.enterTransition(push))
                 assertNotEquals(ExitTransition.None, MotionResolver.exitTransition(push))
                 assertNotEquals(EnterTransition.None, MotionResolver.enterTransition(pop))
@@ -159,5 +166,20 @@ class MotionAndPolicyTest {
                 assertFalse(pop.forward)
             }
         }
+    }
+
+    @Test
+    fun sharedAxisZUsesHeroExpandWhenActiveHeroPresentAndDepthPushFallbackOtherwise() {
+        val home = ScreenPolicy(motion = MotionKind.SharedAxisX)
+        val detail = ScreenPolicy(motion = MotionKind.SharedAxisZ)
+
+        val heroPush = MotionResolver.resolve(initial = home, target = detail, pop = false, hasActiveHero = true)
+        assertTrue(heroPush.hasActiveHero)
+        assertNotEquals(EnterTransition.None, MotionResolver.enterTransition(heroPush))
+        assertNotEquals(ExitTransition.None, MotionResolver.exitTransition(heroPush))
+
+        val fallbackPush = MotionResolver.resolve(initial = home, target = detail, pop = false, hasActiveHero = false)
+        assertFalse(fallbackPush.hasActiveHero)
+        assertNotEquals(MotionResolver.enterTransition(heroPush), MotionResolver.enterTransition(fallbackPush))
     }
 }

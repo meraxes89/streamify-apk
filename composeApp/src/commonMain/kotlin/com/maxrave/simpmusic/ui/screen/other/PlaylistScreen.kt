@@ -178,7 +178,14 @@ import simpmusic.composeapp.generated.resources.search
 import simpmusic.composeapp.generated.resources.unlimited
 import com.streamify.motion.StaggeredEntranceHost
 import com.streamify.motion.staggeredEnter
+import com.maxrave.simpmusic.ui.component.SeededDetailLoadingSkeleton
+import com.maxrave.simpmusic.ui.component.seededBackgroundColor
+import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
+import com.streamify.navigation.LocalNavAnimatedVisibilityScope
+import com.streamify.navigation.LocalNavigationSeedStore
+import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.LocalNavEntranceInfo
+import com.streamify.navigation.sharedHero
 
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -362,9 +369,20 @@ fun PlaylistScreen(
     val isDark = LocalIsDarkTheme.current
     val screenInfo = getScreenSizeInfo()
     val isPortrait = screenInfo.wDP < screenInfo.hDP
+    val seedStore = LocalNavigationSeedStore.current
+    val navigator = LocalStreamifyNavigator.current
+    val navSeed = remember(playlistId, isYourYouTubePlaylist) {
+        seedStore.peek(PlaylistDestination(playlistId = playlistId, isYourYouTubePlaylist = isYourYouTubePlaylist).toString())
+    }
+    LaunchedEffect(playlistId, isYourYouTubePlaylist, seedStore) {
+        seedStore.touch(PlaylistDestination(playlistId = playlistId, isYourYouTubePlaylist = isYourYouTubePlaylist).toString())
+    }
     val dominantColor = listColors.firstOrNull() ?: if (isDark) Color.Black else Color(0xFFFAFAFA)
+    val seededFallbackBg = remember(navSeed?.dominantColorArgb, isDark) {
+        seededBackgroundColor(navSeed, isDark, if (isDark) Color.Black else Color(0xFFFAFAFA))
+    }
     // Apple Music-style page background from the artwork's dominant tone, held and faded (see UIExt.rememberPaletteColor).
-    val mutedPaletteBg = rememberPaletteColor(paletteState.palette, isDark = isDark)
+    val mutedPaletteBg = rememberPaletteColor(paletteState.palette, isDark = isDark, fallback = seededFallbackBg)
 
     // Loading dialog
     val showLoadingDialog by viewModel.showLoadingDialog.collectAsStateWithLifecycle()
@@ -377,6 +395,7 @@ fun PlaylistScreen(
 //    Box {
     Crossfade(
         targetState = uiState,
+        animationSpec = tween(150),
     ) { state ->
         Logger.w(tag, "State hash: ${state.hashCode()}")
         when (state) {
@@ -438,6 +457,9 @@ fun PlaylistScreen(
                                                             ImageRequest
                                                                 .Builder(LocalPlatformContext.current)
                                                                 .data(data.thumbnail)
+                                                                .apply {
+                                                                    navSeed?.artworkCacheKey?.let { placeholderMemoryCacheKey(it) }
+                                                                }
                                                                 .diskCachePolicy(CachePolicy.ENABLED)
                                                                 .memoryCachePolicy(CachePolicy.ENABLED)
                                                                 .diskCacheKey(data.thumbnail)
@@ -451,7 +473,11 @@ fun PlaylistScreen(
                                                         onSuccess = {
                                                             bitmap = it.result.image.toImageBitmap()
                                                         },
-                                                        modifier = Modifier.fillMaxSize(),
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .then(
+                                                                navSeed?.heroKey?.let { Modifier.sharedHero(it) } ?: Modifier,
+                                                            ),
                                                     )
                                                     // Scrim spans 70% of the artwork (not a fixed 200dp): the
                                                     // shorter the ramp, the steeper the alpha, and a steep ramp
@@ -1314,7 +1340,15 @@ fun PlaylistScreen(
                         },
                         onOpenActions = { showSelectionSheet = true },
                         modifier =
-                            Modifier.hazeBlur(HazeInput.Sources(hazeState), sovereignBarBlurStyle(mutedPaletteBg, 0.55f)),
+                            Modifier.hazeBlur(
+                                HazeInput.Sources(hazeState),
+                                sovereignBarBlurStyle(
+                                    mutedPaletteBg,
+                                    0.55f,
+                                    allowBlur = LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true &&
+                                        (lazyState.firstVisibleItemIndex > 0 || lazyState.firstVisibleItemScrollOffset > 0),
+                                ),
+                            ),
                     )
                 }
                 if (showSelectionSheet) {
@@ -1427,7 +1461,7 @@ fun PlaylistScreen(
                                         .size(32.dp),
                                     true,
                                 ) {
-                                    navController.navigateUp()
+                                    navigator?.popBack() ?: navController.navigateUp()
                                 }
                             }
                         },
@@ -1471,21 +1505,27 @@ fun PlaylistScreen(
                                 containerColor = Color.Transparent,
                             ),
                         modifier =
-                            Modifier.hazeBlur(HazeInput.Sources(hazeState), sovereignBarBlurStyle(mutedPaletteBg, 0.55f)),
+                            Modifier.hazeBlur(
+                                HazeInput.Sources(hazeState),
+                                sovereignBarBlurStyle(
+                                    mutedPaletteBg,
+                                    0.55f,
+                                    allowBlur = LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true &&
+                                        (lazyState.firstVisibleItemIndex > 0 || lazyState.firstVisibleItemScrollOffset > 0),
+                                ),
+                            ),
                     )
                 }
                 }
             }
 
             is PlaylistUIState.Loading -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CenterLoadingBox(
-                        modifier = Modifier.size(80.dp),
-                    )
-                }
+                SeededDetailLoadingSkeleton(
+                    seed = navSeed,
+                    isDark = isDark,
+                    onBack = { navigator?.popBack() ?: navController.navigateUp() },
+                    enableSharedHero = uiState is PlaylistUIState.Loading,
+                )
             }
 
             is PlaylistUIState.Error -> {

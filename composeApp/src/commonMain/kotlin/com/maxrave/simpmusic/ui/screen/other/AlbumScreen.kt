@@ -2,6 +2,7 @@ package com.maxrave.simpmusic.ui.screen.other
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -105,13 +106,19 @@ import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.DownloadForOffline
 import com.streamify.motion.StaggeredEntranceHost
 import com.streamify.motion.staggeredEnter
+import com.maxrave.simpmusic.ui.component.SeededDetailLoadingSkeleton
+import com.maxrave.simpmusic.ui.component.seededBackgroundColor
+import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
+import com.streamify.navigation.LocalNavAnimatedVisibilityScope
+import com.streamify.navigation.LocalNavigationSeedStore
+import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.LocalNavEntranceInfo
+import com.streamify.navigation.sharedHero
 import com.maxrave.simpmusic.ui.icon.MoreVert
 import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.Shuffle
 import com.maxrave.simpmusic.ui.icon.SimpIcons
-import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.seed
@@ -223,13 +230,22 @@ fun AlbumScreen(
     // side-by-side header. Everything else on the page — the palette background, the row
     // dividers, the blurred top bar — is shared by both.
     val isDark = LocalIsDarkTheme.current
+    val seedStore = LocalNavigationSeedStore.current
+    val navigator = LocalStreamifyNavigator.current
+    val navSeed = remember(browseId) { seedStore.peek(AlbumDestination(browseId).toString()) }
+    LaunchedEffect(browseId, seedStore) {
+        seedStore.touch(AlbumDestination(browseId).toString())
+    }
     val screenInfo = getScreenSizeInfo()
     val isPortrait = screenInfo.wDP < screenInfo.hDP
     val dominantColor = uiState.colors.firstOrNull() ?: if (isDark) Color.Black else Color(0xFFFAFAFA)
+    val seededFallbackBg = remember(navSeed?.dominantColorArgb, isDark) {
+        seededBackgroundColor(navSeed, isDark, if (isDark) Color.Black else Color(0xFFFAFAFA))
+    }
     // Apple Music-style page background from the artwork's dominant tone, held and faded (see UIExt.rememberPaletteColor).
-    val mutedPaletteBg = rememberPaletteColor(paletteState.palette, isDark = isDark)
+    val mutedPaletteBg = rememberPaletteColor(paletteState.palette, isDark = isDark, fallback = seededFallbackBg)
 
-    Crossfade(uiState.loadState) {
+    Crossfade(uiState.loadState, animationSpec = tween(150)) {
         when (it) {
             LocalPlaylistState.PlaylistLoadState.Success -> {
                 val entranceInfo = LocalNavEntranceInfo.current
@@ -279,6 +295,9 @@ fun AlbumScreen(
                                                         ImageRequest
                                                             .Builder(LocalPlatformContext.current)
                                                             .data(uiState.thumbnail)
+                                                            .apply {
+                                                                navSeed?.artworkCacheKey?.let { placeholderMemoryCacheKey(it) }
+                                                            }
                                                             .diskCachePolicy(CachePolicy.ENABLED)
                                                             .memoryCachePolicy(CachePolicy.ENABLED)
                                                             .diskCacheKey(uiState.thumbnail)
@@ -292,7 +311,11 @@ fun AlbumScreen(
                                                     onSuccess = {
                                                         bitmap = it.result.image.toImageBitmap()
                                                     },
-                                                    modifier = Modifier.fillMaxSize(),
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .then(
+                                                            navSeed?.heroKey?.let { Modifier.sharedHero(it) } ?: Modifier,
+                                                        ),
                                                 )
                                                 // Subtle bottom gradient — keeps artwork visible behind
                                                 // the title text and blends artwork edge seamlessly into
@@ -1002,7 +1025,7 @@ fun AlbumScreen(
                                         .size(32.dp),
                                     true,
                                 ) {
-                                    navController.navigateUp()
+                                    navigator?.popBack() ?: navController.navigateUp()
                                 }
                             }
                         },
@@ -1011,7 +1034,15 @@ fun AlbumScreen(
                                 containerColor = Color.Transparent,
                             ),
                         modifier =
-                            Modifier.hazeBlur(HazeInput.Sources(hazeState), sovereignBarBlurStyle(mutedPaletteBg, 0.55f)),
+                            Modifier.hazeBlur(
+                                HazeInput.Sources(hazeState),
+                                sovereignBarBlurStyle(
+                                    mutedPaletteBg,
+                                    0.55f,
+                                    allowBlur = LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true &&
+                                        (lazyState.firstVisibleItemIndex > 0 || lazyState.firstVisibleItemScrollOffset > 0),
+                                ),
+                            ),
                     )
                 }
                 AnimatedVisibility(
@@ -1026,7 +1057,15 @@ fun AlbumScreen(
                         },
                         onOpenActions = { showSelectionSheet = true },
                         modifier =
-                            Modifier.hazeBlur(HazeInput.Sources(hazeState), sovereignBarBlurStyle(mutedPaletteBg, 0.55f)),
+                            Modifier.hazeBlur(
+                                HazeInput.Sources(hazeState),
+                                sovereignBarBlurStyle(
+                                    mutedPaletteBg,
+                                    0.55f,
+                                    allowBlur = LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true &&
+                                        (lazyState.firstVisibleItemIndex > 0 || lazyState.firstVisibleItemScrollOffset > 0),
+                                ),
+                            ),
                     )
                 }
                 if (showSelectionSheet) {
@@ -1102,8 +1141,11 @@ fun AlbumScreen(
             }
 
             LocalPlaylistState.PlaylistLoadState.Loading -> {
-                CenterLoadingBox(
-                    modifier = Modifier.fillMaxSize(),
+                SeededDetailLoadingSkeleton(
+                    seed = navSeed,
+                    isDark = isDark,
+                    onBack = { navigator?.popBack() ?: navController.navigateUp() },
+                    enableSharedHero = uiState.loadState == LocalPlaylistState.PlaylistLoadState.Loading,
                 )
             }
         }
