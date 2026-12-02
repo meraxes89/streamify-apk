@@ -9,10 +9,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -145,76 +147,89 @@ fun StreamifySplashScreen(
             outlineColor = colorScheme.outlineVariant,
         )
 
-        // 2. Foreground Brand Lockup
-        Column(
-            modifier = Modifier.graphicsLayer {
-                val p = timeline.value
-                if (p > 0.84f) {
-                    val exitProg = ((p - 0.84f) / 0.16f).coerceIn(0f, 1f)
-                    val exitEase = 1f - (1f - exitProg).pow(2f)
-                    alpha = 1f - exitEase
-                    scaleX = 1f + (0.03f * exitEase)
-                    scaleY = 1f + (0.03f * exitEase)
-                }
-            },
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // 2. Foreground Brand Lockup (responsive across phones, tablets, desktop, and web)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            // Hero App Logo
-            Image(
-                painter = painterResource(Res.drawable.circle_app_icon),
-                contentDescription = "Streamify Logo",
-                modifier = Modifier
-                    .size(86.dp)
-                    .clip(CircleShape)
-                    .graphicsLayer {
-                        val p = timeline.value
-                        val logoProg = (p / 0.30f).coerceIn(0f, 1f)
-                        val ease = 1f - (1f - logoProg).pow(3f)
-                        val s = 0.72f + (0.28f * ease)
-                        scaleX = s
-                        scaleY = s
-                        alpha = logoProg
-                    },
-            )
+            val isWide = maxWidth >= 600.dp
+            val logoSize = if (isWide) 104.dp else 92.dp
+            val wordmarkSize = if (isWide) 42.sp else 34.sp
 
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Brand Wordmark
-            Text(
-                text = "Streamify",
-                style = TextStyle(
-                    color = wordmarkColor,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.5.sp,
-                    fontFamily = appFontFamily,
-                ),
+            Column(
                 modifier = Modifier.graphicsLayer {
                     val p = timeline.value
-                    val textProg = ((p - 0.12f) / 0.25f).coerceIn(0f, 1f)
-                    val ease = 1f - (1f - textProg).pow(3f)
-                    alpha = ease
-                    translationY = (1f - ease) * 10.dp.toPx()
+                    if (p > 0.84f) {
+                        val exitProg = ((p - 0.84f) / 0.16f).coerceIn(0f, 1f)
+                        val exitEase = 1f - (1f - exitProg).pow(2f)
+                        alpha = 1f - exitEase
+                        scaleX = 1f + (0.03f * exitEase)
+                        scaleY = 1f + (0.03f * exitEase)
+                    }
                 },
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Studio Signet
-            Box(
-                modifier = Modifier.graphicsLayer {
-                    val p = timeline.value
-                    val badgeProg = ((p - 0.22f) / 0.25f).coerceIn(0f, 1f)
-                    val ease = 1f - (1f - badgeProg).pow(3f)
-                    alpha = ease
-                    translationY = (1f - ease) * 8.dp.toPx()
-                },
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                SireenBrandingBadge(
-                    prefix = "ENGINEERED BY ",
-                    author = "SIREEN",
-                    tagline = "INDEPENDENT AUDIO LAB",
+                // Hero App Logo
+                Image(
+                    painter = painterResource(Res.drawable.circle_app_icon),
+                    contentDescription = "Streamify Logo",
+                    modifier = Modifier
+                        .size(logoSize)
+                        .clip(CircleShape)
+                        .graphicsLayer {
+                            val p = timeline.value
+                            val logoProg = (p / 0.30f).coerceIn(0f, 1f)
+                            val ease = 1f - (1f - logoProg).pow(3f)
+                            val s = 0.72f + (0.28f * ease)
+                            scaleX = s
+                            scaleY = s
+                            alpha = logoProg
+                        },
                 )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Brand Wordmark
+                Text(
+                    text = "Streamify",
+                    style = TextStyle(
+                        color = wordmarkColor,
+                        fontSize = wordmarkSize,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp,
+                        fontFamily = appFontFamily,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.graphicsLayer {
+                        val p = timeline.value
+                        val textProg = ((p - 0.12f) / 0.25f).coerceIn(0f, 1f)
+                        val ease = 1f - (1f - textProg).pow(3f)
+                        alpha = ease
+                        translationY = (1f - ease) * 10.dp.toPx()
+                    },
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Studio Signet
+                Box(
+                    modifier = Modifier.graphicsLayer {
+                        val p = timeline.value
+                        val badgeProg = ((p - 0.22f) / 0.25f).coerceIn(0f, 1f)
+                        val ease = 1f - (1f - badgeProg).pow(3f)
+                        alpha = ease
+                        translationY = (1f - ease) * 8.dp.toPx()
+                    },
+                ) {
+                    SireenBrandingBadge(
+                        prefix = "ENGINEERED BY ",
+                        author = "Sireen",
+                        tagline = "INDEPENDENT AUDIO LAB",
+                    )
+                }
             }
         }
     }
