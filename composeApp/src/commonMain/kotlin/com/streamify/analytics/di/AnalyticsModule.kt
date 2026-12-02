@@ -119,7 +119,7 @@ val analyticsModule = module {
             pushEventsBatch = { batch ->
                 val exec = rpcExecutor ?: return@TelemetrySyncCoordinator false
                 val body = TelemetrySyncCoordinator.encodeTelemetryBatchRpcBody(batch)
-                exec.invoke("sync_push_telemetry_v5", body) { it } is RpcResult.Success
+                exec.invoke("sync_push_telemetry_v5", body) { it } is RpcResult.Ok
             },
             upsertRollup = { rollup ->
                 val client = planeBClient ?: return@TelemetrySyncCoordinator false
@@ -132,12 +132,12 @@ val analyticsModule = module {
                     checksum = "v${rollup.v}:${rollup.playCount}:${rollup.totalListenedMs}",
                     isFinalized = true,
                     summaryJson = summary,
-                ) is RpcResult.Success
+                ) is RpcResult.Ok
             },
             pullRemoteRollups = {
                 val client = planeBClient ?: return@TelemetrySyncCoordinator emptyList()
                 val res = client.fetchWrappedSnapshots()
-                if (res is RpcResult.Success) {
+                if (res is RpcResult.Ok) {
                     res.data.snapshots.mapNotNull { dto ->
                         TelemetrySyncCoordinator.rollupFromSummaryJson(dto.summaryJson)
                     }

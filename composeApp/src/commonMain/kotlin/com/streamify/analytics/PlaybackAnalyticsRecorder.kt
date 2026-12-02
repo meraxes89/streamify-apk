@@ -4,7 +4,6 @@ import com.maxrave.common.MERGING_DATA_TYPE
 import com.maxrave.common.PlaybackTelemetrySink
 import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.manager.DataStoreManager
-import com.maxrave.domain.manager.DataStoreManager.Companion.TRUE
 import com.maxrave.domain.repository.AnalyticsRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.logger.Logger
@@ -69,7 +68,7 @@ class PlaybackAnalyticsRecorder(
         telemetrySpine: ListeningTelemetrySpine? = null,
         wallClockUtcMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     ) : this(
-        isTrackingEnabled = { dataStoreManager.localTrackingEnabled.first() == TRUE },
+        isTrackingEnabled = { dataStoreManager.localTrackingEnabled.first() == DataStoreManager.TRUE },
         lookupSong = { videoId -> songRepository.getSongById(videoId).firstOrNull() },
         insertEvent = { videoId, channelIds, albumBrowseId, durationSecond, listenedSecond ->
             analyticsRepository.insertPlaybackEvent(

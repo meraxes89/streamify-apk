@@ -48,7 +48,9 @@ object TelemetryBackupArchive {
             val restoredRecords = ledger.readMonth(ym)
             val mergedById = LinkedHashMap<String, TelemetryRecord>()
             for (r in restoredRecords) mergedById[r.eventId] = r
-            for (r in oldLocalRecords) mergedById.putIfAbsent(r.eventId, r)
+            for (r in oldLocalRecords) {
+                if (r.eventId !in mergedById) mergedById[r.eventId] = r
+            }
             val sorted = mergedById.values.sortedBy { it.utcMs }
             ledger.clearMonth(ym)
             for (r in sorted) {

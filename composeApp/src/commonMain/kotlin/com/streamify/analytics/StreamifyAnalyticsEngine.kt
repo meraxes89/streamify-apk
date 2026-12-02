@@ -197,9 +197,9 @@ class StreamifyAnalyticsEngine(
         val album = albumId?.let { albumCache[it] }
         val albumIds = album?.artistId.orEmpty()
         val albumNames = album?.artistName.orEmpty()
-        if (albumIds.any { it.isNotBlank() }) {
+        if (albumIds.any { !it.isNullOrBlank() }) {
             return albumIds.mapIndexedNotNull { idx, channelId ->
-                if (channelId.isBlank()) {
+                if (channelId.isNullOrBlank()) {
                     null
                 } else {
                     channelId to albumNames.getOrNull(idx)?.takeIf { it.isNotBlank() }
