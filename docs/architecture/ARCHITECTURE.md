@@ -199,4 +199,4 @@ architectural question recorded in ADR-004's consequences.
 
 ---
 Verified against commit 8b858b1c. Staleness protocol: docs/adr/README.md.
-<!-- doc-verified-against: dd58e0b3b60e16bed71200d58c9b204431562349 -->
+<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->

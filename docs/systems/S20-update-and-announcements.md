@@ -46,4 +46,4 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/update/, com
 - Signed `version.json` policy (`scripts/sign_version_json.js` + `UpdateResolver.verifyAndCompare`), `UpdateStateHolder` `StateFlow`, non-blank SHA-256 enforcement, manual `force = true` checks, and the online-streaming capability gate (`SharedViewModel.loadMediaItemFromTrack`, preserving offline downloads) are implemented per [RFC-005](../rfc/RFC-005-signed-release-policy-and-gates.md) (#372).
 - Document the end-to-end release-to-update chain in one runbook.
 
-<!-- doc-verified-against: ebeaf4fdfe415396622a2d2b94c97af6a121d445 -->
+<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->

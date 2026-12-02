@@ -42,4 +42,4 @@ tests: [streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics
 
 - Use the API 33+ active-route API and codec-aware constants.
 
-<!-- doc-verified-against: e4a0b8c6daf5bbfb5a111535df44b930d0ca0582 -->
+<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->
