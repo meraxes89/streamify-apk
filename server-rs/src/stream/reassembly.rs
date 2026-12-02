@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
-use tokio::sync::Notify;
+use tokio::sync::watch;
 
 use crate::stream::cache_entry::TrackEntry;
 use crate::util::CancelToken;
@@ -197,7 +197,7 @@ struct UpstreamBuffer {
 pub struct SharedUpstreamStream {
     pub start_offset: u64,
     buf: Mutex<UpstreamBuffer>,
-    notify: Notify,
+    ver_tx: watch::Sender<u64>,
     pub cancel: CancelToken,
 }
 
@@ -207,10 +207,11 @@ impl SharedUpstreamStream {
         media: MediaHandle,
         entry: Option<Arc<TrackEntry>>,
     ) -> Arc<Self> {
+        let (ver_tx, _ver_rx) = watch::channel(0u64);
         let shared = Arc::new(Self {
             start_offset,
             buf: Mutex::new(UpstreamBuffer::default()),
-            notify: Notify::new(),
+            ver_tx,
             cancel: CancelToken::new(),
         });
 
@@ -223,7 +224,7 @@ impl SharedUpstreamStream {
                         let mut g = s.buf.lock().unwrap_or_else(|e| e.into_inner());
                         g.error = Some(err);
                     }
-                    s.notify.notify_waiters();
+                    s.ver_tx.send_modify(|v| *v += 1);
                     return;
                 }
             };
@@ -255,14 +256,14 @@ impl SharedUpstreamStream {
                             let mut g = s.buf.lock().unwrap_or_else(|e| e.into_inner());
                             g.segments.push(seg);
                         }
-                        s.notify.notify_waiters();
+                        s.ver_tx.send_modify(|v| *v += 1);
                     }
                     Err(err) => {
                         {
                             let mut g = s.buf.lock().unwrap_or_else(|e| e.into_inner());
                             g.error = Some(err);
                         }
-                        s.notify.notify_waiters();
+                        s.ver_tx.send_modify(|v| *v += 1);
                         return;
                     }
                 }
@@ -275,10 +276,14 @@ impl SharedUpstreamStream {
                 let mut g = s.buf.lock().unwrap_or_else(|e| e.into_inner());
                 g.sealed = true;
             }
-            s.notify.notify_waiters();
+            s.ver_tx.send_modify(|v| *v += 1);
         });
 
         shared
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<u64> {
+        self.ver_tx.subscribe()
     }
 
     /// Snapshot any segments from `seg_idx` onward and current terminal state.
@@ -293,10 +298,6 @@ impl SharedUpstreamStream {
         } else if g.sealed {
             reassembly.seal();
         }
-    }
-
-    pub async fn wait_update(&self) {
-        self.notify.notified().await;
     }
 
     pub fn covers(&self, offset: u64) -> bool {

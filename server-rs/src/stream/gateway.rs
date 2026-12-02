@@ -428,10 +428,14 @@ impl StreamGateway {
 
             let mut seg_idx: usize = 0;
             let mut first_chunk: Option<Bytes> = None;
+            let mut watch_rx = upstream.as_ref().map(|u| u.subscribe());
 
             // Wait for the first contiguous chunk (or terminal failure) BEFORE
             // sending HTTP 206 headers, so an upstream 403/error returns 502.
             loop {
+                if let Some(ref mut rx) = watch_rx {
+                    let _ = *rx.borrow_and_update();
+                }
                 if let Some(ref u) = upstream {
                     u.drain_into(&mut seg_idx, &mut reassembly);
                 } else {
@@ -456,14 +460,18 @@ impl StreamGateway {
                         );
                     }
                     ReadState::NeedMore => {
-                        let Some(ref u) = upstream else {
+                        let Some(ref mut rx) = watch_rx else {
                             return text_response(
                                 StatusCode::BAD_GATEWAY,
                                 "Upstream stream unavailable",
                             );
                         };
                         tokio::select! {
-                            _ = u.wait_update() => {}
+                            res = rx.changed() => {
+                                if res.is_err() {
+                                    break;
+                                }
+                            }
                             _ = client_signal.cancelled() => {
                                 return text_response(StatusCode::OK, "");
                             }
@@ -489,6 +497,9 @@ impl StreamGateway {
                     yield Ok(first);
                 }
                 loop {
+                    if let Some(ref mut rx) = watch_rx {
+                        let _ = *rx.borrow_and_update();
+                    }
                     if let Some(ref u) = upstream {
                         u.drain_into(&mut seg_idx, &mut reassembly);
                     }
@@ -532,11 +543,18 @@ impl StreamGateway {
                             break;
                         }
                         ReadState::NeedMore => {
-                            let Some(ref u) = upstream else {
+                            let Some(ref mut rx) = watch_rx else {
                                 break;
                             };
                             tokio::select! {
-                                _ = u.wait_update() => {}
+                                res = rx.changed() => {
+                                    if res.is_err() {
+                                        if let Some(ref u) = upstream {
+                                            u.drain_into(&mut seg_idx, &mut reassembly);
+                                        }
+                                        continue;
+                                    }
+                                }
                                 _ = cancel_stream.cancelled() => break,
                             }
                         }
