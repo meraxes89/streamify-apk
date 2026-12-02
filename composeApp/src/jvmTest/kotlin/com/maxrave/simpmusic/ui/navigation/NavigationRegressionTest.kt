@@ -289,5 +289,13 @@ class NavigationRegressionTest {
             nowPlayingSource.contains("isSettlingPredictiveRelease"),
             "NowPlayingScreen must guard predictive scrub snapTo against settlePredictiveRelease cancellation",
         )
+
+        val policiesSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/navigation/AppScreenPolicies.kt")
+        assertTrue(
+            policiesSource.contains("30 destinations"),
+            "AppScreenPolicies KDoc must match the 30 covered destinations",
+        )
+        val adrSource = repoFile("docs/adr/ADR-018-spatial-navigation-polish.md")
+        assertTrue(adrSource.contains("id: ADR-018"))
     }
 }

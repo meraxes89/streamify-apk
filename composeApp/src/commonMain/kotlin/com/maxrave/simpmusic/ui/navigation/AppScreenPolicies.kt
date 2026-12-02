@@ -38,7 +38,7 @@ import com.streamify.navigation.policyResolverOf
 import kotlinx.serialization.serializer
 
 /**
- * App-owned route-to-[ScreenPolicy] mapping for all 28 destinations across the 5 graphs.
+ * App-owned route-to-[ScreenPolicy] mapping for all 30 destinations across the 5 graphs.
  */
 object AppScreenPolicies {
     inline fun <reified T : Any> routeKey(): String = serializer<T>().descriptor.serialName

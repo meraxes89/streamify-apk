@@ -40,7 +40,8 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 - `AppScreenPolicies` splits `ChromePolicy` by hierarchy depth (`detailScreen` collapses phone `showNavBar` while keeping `showMiniPlayer` and `showRailOnExpanded`; `secondaryScreen` collapses phone bottom bar & mini-player while keeping `showRailOnExpanded`), and `App.kt` docks `MiniPlayer` smoothly above `navigationBarsPadding()` on detail drill-downs.
 - `AlbumScreen`, `PlaylistScreen`, and `MoodScreen` render `SeededDetailLoadingSkeleton` / `SeededListLoadingSkeleton` hydrated from `LocalNavigationSeedStore` on Frame 0 instead of bare `CenterLoadingBox` spinners.
 - `HomeScreen` hydrates its top header glow synchronously on Frame 0 from `ArtworkPaletteCache.shared` (128-entry LRU, Coil3 `SingletonImageLoader` + `Palette.from` on `Dispatchers.Default`), removing the per-composable `HttpClient(CIO)` palette fetch.
-- `composeApp` adopts `:streamify-navigation` across `App.kt`, all 5 navigation graphs (`StreamifyNavHost`, `streamifyComposable`, `StreamifySharedTransitionLayout(enabled = !reduceMotion)` with `reduceMotion = LocalReduceMotion.current`), `AppScreenPolicies` (30 destinations, `topLevelTab` using `MotionKind.SharedAxisX`), symmetric `NavController.navigateTopLevelTab` across `App.kt`/`AppBottomNavigationBar`/`LiquidGlassAppBottomNavigationBar`/`DesktopSidebar`, `LocalNavEntranceInfo`-keyed `StaggeredEntranceHost` across `HomeScreen`/`SearchScreen`/`SettingScreen`/`LibraryScreen`/`AlbumScreen`/`PlaylistScreen`, `NowPlayingScreen`, `NowPlayingContentSoundCloud`, and `SearchScreen` (`PlatformPredictiveBackHandler`).
+- `PlatformPredictiveBackHandler` uses Android's `PredictiveBackHandler` (progress/cancel/commit) with `settlePredictiveRelease` (`spring(0.95f, 380f)`, `committedScale = 0.92f`), while JVM, iOS, and WasmJS delegate commit-only back handling to `LocalFallbackBackHandler`.
+- `composeApp` adopts `:streamify-navigation` across `App.kt`, all 5 navigation graphs (`StreamifyNavHost`, `streamifyComposable`, `StreamifySharedTransitionLayout` gated by `NavigationCapability.heroesAllowed(reduceMotion, isTier4SoftwareRasterizer())`), `AppScreenPolicies` (30 destinations, `topLevelTab` using `MotionKind.SharedAxisX`), symmetric `NavController.navigateTopLevelTab` across `App.kt`/`AppBottomNavigationBar`/`LiquidGlassAppBottomNavigationBar`/`DesktopSidebar`, `LocalNavEntranceInfo`-keyed `StaggeredEntranceHost` across `HomeScreen`/`SearchScreen`/`SettingScreen`/`LibraryScreen`/`AlbumScreen`/`PlaylistScreen`, `NowPlayingScreen`, `NowPlayingContentSoundCloud`, and `SearchScreen` (`PlatformPredictiveBackHandler`).
 
 ## Interfaces
 
@@ -50,7 +51,7 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Idea log: [I-002](../IDEA_LOG.md) (#355)
 - Spec: [RFC-006](../rfc/RFC-006-kmp-navigation-module.md)
-- Decision: [ADR-016](../adr/ADR-016-streamify-navigation-module.md)
+- Decision: [ADR-016](../adr/ADR-016-streamify-navigation-module.md), [ADR-018](../adr/ADR-018-spatial-navigation-polish.md)
 
 ## Known limits / debt
 
@@ -60,4 +61,4 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 - Evaluate Felicity-style item-level spring overscroll (`I-003`) as a separate follow-up.
 
-<!-- doc-verified-against: 4d1f7c180a2f076220e2e392f9d0b3759e7eb2ed -->
+<!-- doc-verified-against: a4a2841b089ad6cfc707cd002d3e920899c1c6da -->
