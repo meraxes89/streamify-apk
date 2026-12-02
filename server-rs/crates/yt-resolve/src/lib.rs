@@ -507,7 +507,9 @@ async fn run_single_attempt(
         PlayerOutcome::Direct(mut data) => {
             let vd = data.meta.visitor_data.clone();
             let target_url = data.selected.url.clone().unwrap_or_default();
-            let probe = if probe_range {
+            // ANDROID_VR googlevideo URLs are single-use; skip probe_range so
+            // cache_entry performs the first Range fetch without consuming it.
+            let probe = if probe_range && persona_name != "ANDROID_VR" {
                 let p = media_transport
                     .probe_range(&target_url, Some(&session.persona.ua))
                     .await;
