@@ -118,6 +118,25 @@ fn resolve_github_token() -> Option<String> {
         .map(|m| m.as_str().to_string())
 }
 
+/// Only real GitHub hosts receive a PAT. A substring match would leak the
+/// token to any URL that merely mentions "github.com" in a query string.
+fn is_github_host(url: &str) -> bool {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|parsed| parsed.host_str().map(str::to_string))
+        .is_some_and(|host| host == "api.github.com" || host == "github.com")
+}
+
+/// Signature assets live next to the selected release asset, not behind a
+/// separate "/latest" path that can resolve to a different release.
+fn signature_url_for(download_url: &str) -> Option<String> {
+    let (base, _) = download_url.rsplit_once('/')?;
+    if base.is_empty() {
+        return None;
+    }
+    Some(format!("{}/manifest.sig", base))
+}
+
 async fn fetch_json(url: &str, etag: Option<&str>) -> Result<(u16, Option<String>, serde_json::Value), String> {
     let client = crate::platform::upstream_client();
     let mut req = client
@@ -128,10 +147,8 @@ async fn fetch_json(url: &str, etag: Option<&str>) -> Result<(u16, Option<String
     if let Some(etag) = etag {
         req = req.header("If-None-Match", etag);
     }
-    if let Some(token) = resolve_github_token() {
-        if url.contains("api.github.com") || url.contains("github.com") {
-            req = req.header("Authorization", format!("Bearer {}", token));
-        }
+    if let (Some(token), true) = (resolve_github_token(), is_github_host(url)) {
+        req = req.header("Authorization", format!("Bearer {}", token));
     }
     let res = req.send().await.map_err(|e| e.to_string())?;
     let status = res.status().as_u16();
@@ -155,10 +172,8 @@ async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
         .timeout(Duration::from_secs(120))
         .header("User-Agent", "Streamify-Bundle-Updater/3.0.0")
         .header("Accept", "application/octet-stream");
-    if let Some(token) = resolve_github_token() {
-        if url.contains("api.github.com") || url.contains("github.com") {
-            req = req.header("Authorization", format!("Bearer {}", token));
-        }
+    if let (Some(token), true) = (resolve_github_token(), is_github_host(url)) {
+        req = req.header("Authorization", format!("Bearer {}", token));
     }
     let res = req.send().await.map_err(|e| e.to_string())?;
     if res.status().as_u16() != 200 {
@@ -403,13 +418,16 @@ async fn run_bundle_update_inner(server_dir: &Path, force: bool, target_tag: Opt
 
     let download_url = download_url.expect("checked above");
 
-    // Already running this bundle?
+    // Already running this bundle? The ZIP hash is compared against the
+    // recorded archive hash; `current` now holds the Merkle root of the files.
     if !force {
-        if let (Some(expected), Some(current)) = (
-            expected_hash.as_deref(),
-            local_manifest.get("current").and_then(|c| c.as_str()),
-        ) {
-            if current == expected {
+        if let Some(expected) = expected_hash.as_deref() {
+            let recorded = local_manifest
+                .get("archiveSha256")
+                .and_then(|v| v.as_str())
+                .or_else(|| local_manifest.get("current").and_then(|v| v.as_str()))
+                .unwrap_or("");
+            if recorded == expected {
                 return UpdateStatus::UpToDate;
             }
         }
@@ -439,8 +457,9 @@ async fn run_bundle_update_inner(server_dir: &Path, force: bool, target_tag: Opt
         }
     }
 
-    let bundle_hash = actual_zip_hash;
-    let stage_dir = paths.cache_dir.join(format!("stage-{}", bundle_hash));
+    // Staging is keyed by the archive hash; the published bundle is keyed by
+    // the Merkle root so the boot gate verifies the directory name itself.
+    let stage_dir = paths.cache_dir.join(format!("stage-{}", actual_zip_hash));
     let _ = fs::remove_dir_all(&stage_dir);
     let _ = fs::create_dir_all(&stage_dir);
 
@@ -457,44 +476,98 @@ async fn run_bundle_update_inner(server_dir: &Path, force: bool, target_tag: Opt
         let _ = fs::remove_dir_all(&stage_dir);
         return UpdateStatus::Offline;
     }
-    let _ = generate_bundle_manifest(&stage_dir);
-    if !verify_merkle(&stage_dir, None) {
+    let (bundle_hash, _) = match generate_bundle_manifest(&stage_dir) {
+        Ok(generated) => generated,
+        Err(err) => {
+            eprintln!("[update-bundle] manifest generation failed: {}", err);
+            let _ = fs::remove_dir_all(&stage_dir);
+            return UpdateStatus::Offline;
+        }
+    };
+    if !verify_merkle(&stage_dir, Some(&bundle_hash)) {
         eprintln!("[update-bundle] Extracted bundle failed Merkle verification! Aborting.");
         let _ = fs::remove_dir_all(&stage_dir);
         return UpdateStatus::Offline;
     }
 
-    // Atomic publish into the content-addressed immutable directory.
-    let target_dir = paths.bundles_dir.join(&bundle_hash);
-    let _ = fs::remove_dir_all(&target_dir);
-    if let Err(err) = fs::rename(&stage_dir, &target_dir) {
-        eprintln!("[update-bundle] publish failed: {}", err);
+    // Require the Ed25519 signature from the selected release. The signed
+    // payload is the archive hash: it is stable (the local manifest gets a
+    // fresh generatedAt) and already checked against SHA256SUMS.
+    let sig_url = match signature_url_for(&download_url) {
+        Some(url) => url,
+        None => {
+            eprintln!("[update-bundle] cannot derive signature URL");
+            let _ = fs::remove_dir_all(&stage_dir);
+            return UpdateStatus::Offline;
+        }
+    };
+    let sig = match fetch_bytes(&sig_url).await {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            eprintln!("[update-bundle] signature fetch failed: {}", err);
+            let _ = fs::remove_dir_all(&stage_dir);
+            return UpdateStatus::Offline;
+        }
+    };
+    let sig_b64 = match String::from_utf8(sig) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("[update-bundle] invalid signature encoding: {}", err);
+            let _ = fs::remove_dir_all(&stage_dir);
+            return UpdateStatus::Offline;
+        }
+    };
+    let pem = match fs::read_to_string(server_dir.join("pubkey.pem")) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("[update-bundle] cannot read pubkey.pem: {}", err);
+            let _ = fs::remove_dir_all(&stage_dir);
+            return UpdateStatus::Offline;
+        }
+    };
+    if !verify_manifest_signature(actual_zip_hash.as_bytes(), sig_b64.trim(), &pem) {
+        eprintln!("[update-bundle] Ed25519 signature verification failed; aborting publish.");
+        let _ = fs::remove_dir_all(&stage_dir);
         return UpdateStatus::Offline;
     }
 
-    // Optional Ed25519 signature over the manifest (release asset
-    // `manifest.sig`): verified when present.
-    if let Ok(sig) = fetch_bytes(&format!("{}/manifest.sig", LATEST_DOWNLOAD_BASE)).await {
-        if let (Ok(sig_b64), Ok(pem)) = (
-            String::from_utf8(sig),
-            fs::read_to_string(server_dir.join("pubkey.pem")),
-        ) {
-            let manifest_data = fs::read(target_dir.join(".bundle.json")).unwrap_or_default();
-            if !verify_manifest_signature(&manifest_data, sig_b64.trim(), &pem) {
-                eprintln!("[update-bundle] manifest signature verification failed; aborting publish.");
-                let _ = fs::remove_dir_all(&target_dir);
-                return UpdateStatus::Offline;
-            }
+    // Publish without deleting the directory the live symlink points at.
+    let target_dir = paths.bundles_dir.join(&bundle_hash);
+    let backup_dir = paths
+        .bundles_dir
+        .join(format!(".backup-{}-{}", bundle_hash, std::process::id()));
+    let mut had_backup = false;
+    if target_dir.exists() {
+        if let Err(err) = fs::rename(&target_dir, &backup_dir) {
+            eprintln!("[update-bundle] cannot retire previous bundle: {}", err);
+            return UpdateStatus::Offline;
         }
+        had_backup = true;
     }
-
-    // Flip the public symlink atomically.
-    let _ = atomic_symlink(&paths.public_link, &target_dir);
+    if let Err(err) = fs::rename(&stage_dir, &target_dir) {
+        eprintln!("[update-bundle] publish failed: {}", err);
+        if had_backup {
+            let _ = fs::rename(&backup_dir, &target_dir);
+        }
+        return UpdateStatus::Offline;
+    }
+    if let Err(err) = atomic_symlink(&paths.public_link, &target_dir) {
+        eprintln!("[update-bundle] symlink flip failed: {}", err);
+        let _ = fs::rename(&target_dir, &stage_dir);
+        if had_backup {
+            let _ = fs::rename(&backup_dir, &target_dir);
+        }
+        return UpdateStatus::Offline;
+    }
+    if had_backup {
+        let _ = fs::remove_dir_all(&backup_dir);
+    }
 
     // Update manifest state outside the served root.
     let previous = local_manifest.get("current").cloned();
     local_manifest["previous"] = previous.unwrap_or(serde_json::Value::Null);
     local_manifest["current"] = serde_json::json!(bundle_hash);
+    local_manifest["archiveSha256"] = serde_json::json!(actual_zip_hash);
     local_manifest["etag"] = release_etag
         .map(|e| serde_json::json!(e))
         .unwrap_or(serde_json::Value::Null);
@@ -562,6 +635,38 @@ fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn github_token_requires_an_exact_host() {
+        assert!(is_github_host("https://api.github.com/repos/x/y/releases"));
+        assert!(is_github_host("https://github.com/meraxes89/streamify-apk/releases/latest/download/a.zip"));
+        assert!(!is_github_host("https://evil.tld/x?via=github.com"));
+        assert!(!is_github_host("https://api.github.com.evil.tld/x"));
+    }
+
+    #[test]
+    fn signature_is_fetched_from_the_selected_release() {
+        assert_eq!(
+            signature_url_for("https://github.com/o/r/releases/download/v1/a.zip"),
+            Some("https://github.com/o/r/releases/download/v1/manifest.sig".to_string())
+        );
+        assert_eq!(
+            signature_url_for("https://github.com/o/r/releases/latest/download/a.zip"),
+            Some("https://github.com/o/r/releases/latest/download/manifest.sig".to_string())
+        );
+    }
+
+    #[test]
+    fn published_directory_name_matches_merkle_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("bundle");
+        fs::create_dir_all(&bundle).unwrap();
+        fs::write(bundle.join("index.html"), b"html").unwrap();
+        let (root_hash, _) = generate_bundle_manifest(&bundle).unwrap();
+        // The boot gate verifies the directory name against this root.
+        assert!(verify_merkle(&bundle, Some(&root_hash)));
+        assert!(!verify_merkle(&bundle, Some("0123456789abcdef")));
+    }
 
     #[test]
     fn semver_parsing() {

@@ -57,6 +57,8 @@ pub struct RateLimiter {
 
 const RATE_WINDOW: Duration = Duration::from_secs(60);
 const MAX_ATTEMPTS: u32 = 10;
+/// Bound the table so a flood of distinct client IPs cannot grow it forever.
+const MAX_TRACKED_IPS: usize = 1024;
 
 impl RateLimiter {
     /// Check + count an attempt; returns false when the limit is exceeded.
@@ -71,8 +73,11 @@ impl RateLimiter {
                 true
             }
             _ => {
-                self.attempts
-                    .insert(ip.to_string(), (now, 1));
+                if self.attempts.len() >= MAX_TRACKED_IPS {
+                    self.attempts
+                        .retain(|_, (at, _)| now.duration_since(*at) < RATE_WINDOW);
+                }
+                self.attempts.insert(ip.to_string(), (now, 1));
                 true
             }
         }
@@ -195,6 +200,15 @@ mod tests {
         assert!(limiter.record_attempt("5.6.7.8")); // per-IP isolation
         limiter.clear("1.2.3.4");
         assert!(limiter.record_attempt("1.2.3.4"));
+    }
+
+    #[test]
+    fn rate_limit_table_is_bounded() {
+        let mut limiter = RateLimiter::default();
+        for i in 0..5_000 {
+            limiter.record_attempt(&format!("10.0.{}.{}", i / 256, i % 256));
+        }
+        assert!(limiter.attempts.len() <= MAX_TRACKED_IPS);
     }
 
     #[test]

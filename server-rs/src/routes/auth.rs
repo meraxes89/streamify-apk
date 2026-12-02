@@ -48,15 +48,12 @@ pub async fn join(
         Value::Null
     };
 
-    let now = std::time::Instant::now();
     let allowed = {
         let mut limiter = state
             .auth_rate_limiter
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let record = limiter.record_attempt(&ip);
-        let _ = now;
-        record
+        limiter.record_attempt(&ip)
     };
     if !allowed {
         return (
@@ -111,24 +108,74 @@ pub async fn join(
     response
 }
 
+/// Pick the client IP used for the PIN rate limit. Forwarded headers are
+/// trusted only when the proxy is explicitly trusted; otherwise they are
+/// attacker-controlled and would let one caller use unlimited buckets.
+fn resolve_client_ip(
+    trust_proxy: bool,
+    cf_ip: Option<&str>,
+    forwarded_for: Option<&str>,
+    peer_ip: &str,
+) -> String {
+    if trust_proxy {
+        if let Some(cf) = cf_ip {
+            let cf = cf.trim();
+            if !cf.is_empty() {
+                return cf.to_string();
+            }
+        }
+        if let Some(first) = forwarded_for.and_then(|v| v.split(',').next()) {
+            let first = first.trim();
+            if !first.is_empty() {
+                return first.to_string();
+            }
+        }
+    }
+    peer_ip.to_string()
+}
+
 fn client_ip(
     state: &SharedAppState,
     addr: &SocketAddr,
     req: &axum::http::Request<axum::body::Body>,
 ) -> String {
-    if state.trust_proxy() {
-        if let Some(cf) = req
-            .headers()
-            .get("cf-connecting-ip")
+    let header = |name: &str| {
+        req.headers()
+            .get(name)
             .and_then(|v| v.to_str().ok())
-        {
-            return cf.to_string();
-        }
+            .map(String::from)
+    };
+    let cf = header("cf-connecting-ip");
+    let xff = header("x-forwarded-for");
+    resolve_client_ip(
+        state.trust_proxy(),
+        cf.as_deref(),
+        xff.as_deref(),
+        &addr.ip().to_string(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_client_ip;
+
+    #[test]
+    fn forwarded_headers_are_ignored_without_a_trusted_proxy() {
+        assert_eq!(
+            resolve_client_ip(false, Some("1.1.1.1"), Some("2.2.2.2"), "9.9.9.9"),
+            "9.9.9.9"
+        );
     }
-    req.headers()
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(',').next())
-        .map(|v| v.trim().to_string())
-        .unwrap_or_else(|| addr.ip().to_string())
+
+    #[test]
+    fn forwarded_headers_are_used_with_a_trusted_proxy() {
+        assert_eq!(
+            resolve_client_ip(true, Some("1.1.1.1"), Some("2.2.2.2"), "9.9.9.9"),
+            "1.1.1.1"
+        );
+        assert_eq!(
+            resolve_client_ip(true, None, Some("2.2.2.2, 3.3.3.3"), "9.9.9.9"),
+            "2.2.2.2"
+        );
+    }
 }

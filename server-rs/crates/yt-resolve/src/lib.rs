@@ -12,7 +12,9 @@ use yt_innertube::{
     classify_player_response, extract_expire_ms, AudioFormat, DirectPlayerData, PlayerOutcome,
     PlayerRequest, SabrPlayerData, TerminalReason,
 };
-use yt_transport::{OpenedMediaStream, ProbeOutcome, TransportClient, TransportProfile};
+use yt_transport::{
+    is_allowed_media_url, OpenedMediaStream, ProbeOutcome, TransportClient, TransportProfile,
+};
 
 fn now_epoch_ms() -> u64 {
     SystemTime::now()
@@ -675,7 +677,10 @@ async fn run_single_attempt(
         PlayerOutcome::Direct(mut data) => {
             let vd = data.meta.visitor_data.clone();
             let target_url = data.selected.url.clone().unwrap_or_default();
-            let (probe, opened_stream) = if probe_range {
+            // Never issue the range probe before the CDN host is validated.
+            // MediaHandle::from_resolved rejects the URL later, but the probe
+            // itself must not be able to reach an arbitrary internal host.
+            let (probe, opened_stream) = if probe_range && is_allowed_media_url(&target_url) {
                 match media_transport
                     .open_stream(&target_url, Some(&session.persona.ua), 0)
                     .await

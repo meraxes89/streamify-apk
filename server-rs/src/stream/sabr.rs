@@ -11,6 +11,8 @@ use bytes::Bytes;
 use futures::stream::Stream;
 use futures::StreamExt;
 
+use yt_transport::is_allowed_media_url;
+
 use crate::stream::resolver::{Descriptor, FormatInfo};
 use crate::stream::sabr_ump::{
     decode_sabr_context_update, decode_sabr_error, decode_sabr_redirect,
@@ -342,10 +344,24 @@ impl SabrEngine {
                                 backoff_ms = policy.backoff_time_ms;
                             }
                             ump_part::SABR_REDIRECT => {
+                                // A redirect carries po_token and the playback
+                                // cookie in the next POST body. Only a CDN
+                                // host may receive them, and redirects must
+                                // consume the retry budget so a stream of
+                                // redirects cannot keep the loop alive.
                                 if let Some(new_url) = decode_sabr_redirect(&payload) {
-                                    if let Ok(parsed) = url::Url::parse(&new_url) {
-                                        streaming_url = parsed;
-                                        redirected = true;
+                                    if is_allowed_media_url(&new_url) {
+                                        if let Ok(parsed) = url::Url::parse(&new_url) {
+                                            streaming_url = parsed;
+                                            redirected = true;
+                                            if retries >= 2 {
+                                                should_stop = true;
+                                            } else {
+                                                retries += 1;
+                                            }
+                                        }
+                                    } else {
+                                        eprintln!("[sabr] redirect to a disallowed host ignored");
                                     }
                                 }
                             }

@@ -133,6 +133,16 @@ impl OpenedMediaStream {
     }
 }
 
+/// Only googlevideo CDN hosts may be fetched. Shared by the resolver's range
+/// probe, the media handle and SABR redirect handling so the check cannot be
+/// skipped on a new path.
+pub fn is_allowed_media_url(url: &str) -> bool {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|parsed| parsed.host_str().map(str::to_string))
+        .is_some_and(|host| host.ends_with(".googlevideo.com"))
+}
+
 /// Opaque, non-forgeable handle to a validated googlevideo media URL bound
 /// to its `User-Agent` and `TransportClient` (`media_fast` pool).
 /// Exposes no raw `.url()` accessor so callers cannot accidentally split pools
@@ -156,10 +166,7 @@ impl MediaHandle {
         initial_chunk: Option<Vec<u8>>,
     ) -> Result<Self, String> {
         let parsed = reqwest::Url::parse(&url).map_err(|_| "Invalid stream target".to_string())?;
-        let host_ok = parsed
-            .host_str()
-            .is_some_and(|h| h.ends_with(".googlevideo.com"));
-        if !host_ok {
+        if !is_allowed_media_url(&url) {
             return Err("Forbidden upstream domain".to_string());
         }
         Ok(Self {
@@ -677,6 +684,16 @@ impl TransportClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_url_guard_accepts_only_googlevideo_hosts() {
+        assert!(is_allowed_media_url(
+            "https://rr1---sn-abc.googlevideo.com/videoplayback?itag=251"
+        ));
+        assert!(!is_allowed_media_url("https://evil.tld/collect"));
+        assert!(!is_allowed_media_url("https://googlevideo.com.evil.tld/x"));
+        assert!(!is_allowed_media_url("not a url"));
+    }
 
     #[test]
     fn undici_parity_uses_http1_only() {

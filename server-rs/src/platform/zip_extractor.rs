@@ -158,8 +158,11 @@ pub fn extract_zip_safe(zip_buffer: &[u8], dest_dir: &Path) -> Result<(), String
         let file_data: Vec<u8> = match compression_method {
             0 => raw_data.to_vec(),
             8 => {
-                let mut decoder = DeflateDecoder::new(raw_data);
-                let mut out = Vec::with_capacity(uncompressed_size as usize);
+                // The declared size is attacker-controlled. Bound the actual
+                // inflate with take() so a false small declaration cannot
+                // grow the buffer without limit (zip bomb).
+                let mut decoder = DeflateDecoder::new(raw_data).take(MAX_ENTRY_SIZE + 1);
+                let mut out = Vec::with_capacity(uncompressed_size.min(MAX_ENTRY_SIZE) as usize);
                 decoder
                     .read_to_end(&mut out)
                     .map_err(|e| format!("[extractZipSafe] inflate failed for {}: {}", file_name, e))?;
@@ -307,6 +310,65 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(extract_zip_safe(b"not a zip", dir.path()).is_err());
         assert!(extract_zip_safe(b"", dir.path()).is_err());
+    }
+
+    fn deflate_zip_entry_with_declared_size(name: &str, payload: &[u8], declared: u32) -> Vec<u8> {
+        use std::io::Write as _;
+        use flate2::write::DeflateEncoder;
+
+        let mut encoder = DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+        encoder.write_all(payload).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let mut out = Vec::new();
+        out.extend_from_slice(&0x04034b50u32.to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&8u16.to_le_bytes()); // method: deflate
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes()); // crc (not checked by extractor)
+        out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+        out.extend_from_slice(&declared.to_le_bytes()); // deliberately false
+        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&compressed);
+        out.extend_from_slice(&0x02014b50u32.to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&8u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+        out.extend_from_slice(&declared.to_le_bytes());
+        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&0x06054b50u32.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&((46 + name.len()) as u32).to_le_bytes());
+        out.extend_from_slice(&((30 + name.len() + compressed.len()) as u32).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn deflate_bomb_with_false_declared_size_is_blocked() {
+        let dir = tempfile::tempdir().unwrap();
+        // Declares 1 byte but inflates to 2 MiB of zeros.
+        let zip = deflate_zip_entry_with_declared_size("bomb.bin", &vec![0u8; 2 * 1024 * 1024], 1);
+        let err = extract_zip_safe(&zip, dir.path()).unwrap_err();
+        assert!(err.contains("Oversized inflated"), "unexpected error: {}", err);
     }
 
     #[test]
