@@ -48,12 +48,26 @@ internal object TasteReducer {
         val signal = envelope.signal
         if (envelope.cursor <= state.cursor) return state
 
-        var next = if (state.lastFoldEpochMs == 0L) {
-            state.copy(cursor = envelope.cursor, lastFoldEpochMs = signal.atEpochMs)
-        } else if (signal.atEpochMs > state.lastFoldEpochMs) {
-            decayStateTo(state, signal.atEpochMs, config).copy(cursor = envelope.cursor)
+        // Seed dual-basis maps from legacy trackPlayWeights before decaying so fast/slow
+        // half-lives diverge immediately on the first post-migration fold.
+        val seededState = if (
+            (state.trackPlayFastWeights.isEmpty() || state.trackPlaySlowWeights.isEmpty()) &&
+            state.trackPlayWeights.isNotEmpty()
+        ) {
+            state.copy(
+                trackPlayFastWeights = state.trackPlayFastWeights.ifEmpty { state.trackPlayWeights },
+                trackPlaySlowWeights = state.trackPlaySlowWeights.ifEmpty { state.trackPlayWeights },
+            )
         } else {
-            state.copy(cursor = envelope.cursor)
+            state
+        }
+
+        var next = if (seededState.lastFoldEpochMs == 0L) {
+            seededState.copy(cursor = envelope.cursor, lastFoldEpochMs = signal.atEpochMs)
+        } else if (signal.atEpochMs > seededState.lastFoldEpochMs) {
+            decayStateTo(seededState, signal.atEpochMs, config).copy(cursor = envelope.cursor)
+        } else {
+            seededState.copy(cursor = envelope.cursor)
         }
 
         val backdateMs = if (signal.atEpochMs < next.lastFoldEpochMs) {

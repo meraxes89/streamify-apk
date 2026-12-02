@@ -106,9 +106,7 @@ internal object DefaultPolicyReducer : PolicyReducer {
             is Signal.Played -> {
                 val ratio = if (signal.durationMs > 0L) signal.playedMs.toDouble() / signal.durationMs else 0.0
                 val completed = if (ratio >= 0.75 || signal.playedMs >= 30_000L) 1.0 else 0.0
-                val isSystemSurfaced = signal.initiationSource == InitiationSource.USER_TAP_SHELF ||
-                    signal.initiationSource == InitiationSource.AUTOPLAY ||
-                    token != null
+                val isSystemSurfaced = isSystemSurfacedPlay(signal.initiationSource, token != null)
 
                 if (isSystemSurfaced && event.isRecentRepeatExposure) {
                     recentRepeat = updateBeta(recentRepeat, reward = completed, weight = 1.0, nowMs = nowMs, halfLifeDays = metaHalfLife)
@@ -127,9 +125,7 @@ internal object DefaultPolicyReducer : PolicyReducer {
                 }
             }
             is Signal.Skipped -> {
-                val isSystemSurfaced = signal.initiationSource == InitiationSource.USER_TAP_SHELF ||
-                    signal.initiationSource == InitiationSource.AUTOPLAY ||
-                    token != null
+                val isSystemSurfaced = isSystemSurfacedPlay(signal.initiationSource, token != null)
                 if (isSystemSurfaced && event.isRecentRepeatExposure) {
                     recentRepeat = updateBeta(recentRepeat, reward = 0.0, weight = 1.0, nowMs = nowMs, halfLifeDays = metaHalfLife)
                 } else if (isSystemSurfaced && event.isRestedFamiliarPlay) {
@@ -183,6 +179,11 @@ internal object DefaultPolicyReducer : PolicyReducer {
             regressionDampCount = policy.regressionDampCount + 1,
         )
     }
+
+    private fun isSystemSurfacedPlay(source: InitiationSource, hasToken: Boolean): Boolean =
+        source == InitiationSource.USER_TAP_SHELF ||
+            source == InitiationSource.AUTOPLAY ||
+            (hasToken && source == InitiationSource.UNKNOWN)
 
     internal fun evaluateAttributedOutcome(signal: Signal): Pair<Double, Double>? = when (signal) {
         is Signal.Vetoed -> 0.0 to 1.0
