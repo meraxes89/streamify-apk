@@ -2,11 +2,13 @@ package com.streamify.brain.engine
 
 import com.streamify.brain.api.AnchorArtist
 import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.DayType
 import com.streamify.brain.api.FeedPhase
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.HomeFeedSnapshot
+import com.streamify.brain.api.OutputRoute
 import com.streamify.brain.api.PlaylistId
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SubjectRef
@@ -34,6 +36,8 @@ import com.streamify.brain.spi.LibraryPort
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.TasteStorePort
 import com.streamify.brain.taste.DefaultTasteCore
+import com.streamify.brain.taste.SessionContext
+import com.streamify.brain.taste.SessionContextAnalyzer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -132,6 +136,18 @@ class DefaultHomeBrain(
     private var activeRegionOverride: String? = null
     @Volatile
     private var loggedInOverride: Boolean? = null
+    @Volatile
+    private var activeOutputRoute: OutputRoute? = null
+    @Volatile
+    private var lastHarvestedPool: HarvestedPool? = null
+    @Volatile
+    private var lastSessionContext: SessionContext? = null
+    @Volatile
+    private var lastRegionCode: String = "US"
+    @Volatile
+    private var lastLoggedIn: Boolean = false
+    @Volatile
+    private var isOfflineOverride: Boolean = false
 
     private val _feed = MutableStateFlow(HomeFeedSnapshot.Empty.copy(sessionId = sessionId))
     override val feed: StateFlow<HomeFeedSnapshot> = _feed.asStateFlow()
@@ -181,9 +197,18 @@ class DefaultHomeBrain(
             is HomeEvent.YouTubeLoginChanged -> {
                 loggedInOverride = event.isLoggedIn
             }
+            is HomeEvent.OutputRouteChanged -> {
+                activeOutputRoute = event.outputRoute
+            }
+            is HomeEvent.ConnectivityChanged -> {
+                isOfflineOverride = event.isOffline
+            }
             is HomeEvent.TrackImpression,
             is HomeEvent.PlayFinished,
             is HomeEvent.TrackSkipped,
+            is HomeEvent.QueuePromoted,
+            is HomeEvent.QueueEvicted,
+            is HomeEvent.ShelfSkipped,
             is HomeEvent.TrackLiked,
             is HomeEvent.PlaylistAdded,
             is HomeEvent.PlaylistRemoved,
@@ -261,6 +286,21 @@ class DefaultHomeBrain(
                 defaultTasteCore.enrichAcousticsAndGraph(localPool.audioFeatures, emptyMap())
                 taste = defaultTasteCore.snapshot.value
             }
+            val tailSignals = readRecentSignalsTail()
+            val shelfAffinityScores = computeShelfAffinityScores(recentExposures, now)
+            val familiarTracks = taste.trackScores.filterValues { it > 0.5 }.keys
+            val sessionContext = SessionContextAnalyzer.analyze(
+                tailSignals = tailSignals,
+                trackFeatures = localPool.audioFeatures,
+                nowEpochMs = now,
+                config = config,
+                familiarTracks = familiarTracks,
+            )
+            val dayOfWeek = clock.localDayOfWeek()
+            lastHarvestedPool = localPool
+            lastSessionContext = sessionContext
+            lastRegionCode = region
+            lastLoggedIn = isLoggedIn
 
             ensureActive()
             val localSnapshot = buildSnapshot(
@@ -272,6 +312,9 @@ class DefaultHomeBrain(
                 hour = hour,
                 region = region,
                 isLoggedIn = isLoggedIn,
+                dayOfWeek = dayOfWeek,
+                sessionContext = sessionContext,
+                shelfAffinityScores = shelfAffinityScores,
                 coroutineContext = ctx,
             )
             ensureActive()
@@ -286,6 +329,7 @@ class DefaultHomeBrain(
                 regionCode = region,
                 isYouTubeLoggedIn = isLoggedIn,
                 config = config,
+                sessionContext = sessionContext,
             )
             if (closed) return@withLock
             val newRemoteFeatures = remotePool.audioFeatures - localPool.audioFeatures.keys
@@ -302,6 +346,16 @@ class DefaultHomeBrain(
             }.onFailure { if (it is CancellationException) throw it }
                 .getOrDefault(recentExposures)
 
+            val hydratedSessionContext = SessionContextAnalyzer.analyze(
+                tailSignals = tailSignals,
+                trackFeatures = remotePool.audioFeatures,
+                nowEpochMs = clock.nowEpochMs(),
+                config = config,
+                familiarTracks = taste.trackScores.filterValues { it > 0.5 }.keys,
+            )
+            lastHarvestedPool = remotePool
+            lastSessionContext = hydratedSessionContext
+
             ensureActive()
             val hydratedSnapshot = buildSnapshot(
                 phase = FeedPhase.HYDRATED,
@@ -312,6 +366,9 @@ class DefaultHomeBrain(
                 hour = clock.localHourOfDay(),
                 region = region,
                 isLoggedIn = isLoggedIn,
+                dayOfWeek = clock.localDayOfWeek(),
+                sessionContext = hydratedSessionContext,
+                shelfAffinityScores = computeShelfAffinityScores(phase1Exposures, clock.nowEpochMs()),
                 coroutineContext = ctx,
             )
             ensureActive()
@@ -390,6 +447,8 @@ class DefaultHomeBrain(
     private suspend fun handleEventAsync(event: HomeEvent) {
         val now = clock.nowEpochMs()
         val hour = clock.localHourOfDay()
+        val dayOfWeek = clock.localDayOfWeek()
+        val currentRoute = activeOutputRoute ?: clock.outputRoute()
 
         when (event) {
             is HomeEvent.TrackImpression -> {
@@ -450,6 +509,12 @@ class DefaultHomeBrain(
                         sourceOrigin = event.sourceOrigin,
                         shelfId = event.shelfId,
                         slotIndex = event.slotIndex,
+                        initiationSource = event.initiationSource,
+                        outputRoute = event.outputRoute.takeIf { it != OutputRoute.UNKNOWN } ?: currentRoute,
+                        dayOfWeek = dayOfWeek,
+                        seekBackCount = event.seekBackCount,
+                        exitReason = event.exitReason,
+                        engagedLyrics = event.engagedLyrics,
                     ),
                 )
             }
@@ -482,6 +547,52 @@ class DefaultHomeBrain(
                         playedMs = event.playedMs,
                         durationMs = event.durationMs,
                         sourceOrigin = event.sourceOrigin,
+                        initiationSource = event.initiationSource,
+                        outputRoute = event.outputRoute.takeIf { it != OutputRoute.UNKNOWN } ?: currentRoute,
+                        dayOfWeek = dayOfWeek,
+                        seekBackCount = event.seekBackCount,
+                        exitReason = event.exitReason,
+                        engagedLyrics = event.engagedLyrics,
+                    ),
+                )
+            }
+
+            is HomeEvent.QueuePromoted -> {
+                defaultTasteCore.ingest(
+                    Signal.QueuePromoted(
+                        id = nextSignalId("q_prom", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        isPlayNext = event.isPlayNext,
+                        dayOfWeek = dayOfWeek,
+                    ),
+                )
+            }
+
+            is HomeEvent.QueueEvicted -> {
+                defaultTasteCore.ingest(
+                    Signal.QueueEvicted(
+                        id = nextSignalId("q_evict", now),
+                        atEpochMs = now,
+                        localHourOfDay = hour,
+                        trackKey = event.trackKey,
+                        artistIds = event.artistIds,
+                        genres = event.genres,
+                        dayOfWeek = dayOfWeek,
+                    ),
+                )
+            }
+
+            is HomeEvent.ShelfSkipped -> {
+                exposureStore.append(
+                    ExposureRecord(
+                        trackKey = TrackKey(""),
+                        shelfId = event.shelfId,
+                        atEpochMs = now,
+                        kind = ExposureKind.SHELF_SKIPPED,
                     ),
                 )
             }
@@ -651,8 +762,106 @@ class DefaultHomeBrain(
             is HomeEvent.MoodFilterChanged,
             is HomeEvent.RegionChanged,
             is HomeEvent.YouTubeLoginChanged,
+            is HomeEvent.OutputRouteChanged,
+            is HomeEvent.ConnectivityChanged,
             -> Unit
         }
+
+        maybeRescoreOnInflection(event)
+    }
+
+    private suspend fun maybeRescoreOnInflection(event: HomeEvent) {
+        val pool = lastHarvestedPool ?: return
+        val shouldCheck = event is HomeEvent.PlayFinished ||
+            event is HomeEvent.TrackSkipped ||
+            event is HomeEvent.QueuePromoted ||
+            event is HomeEvent.QueueEvicted ||
+            event is HomeEvent.OutputRouteChanged ||
+            event is HomeEvent.ConnectivityChanged
+        if (!shouldCheck) return
+
+        val now = clock.nowEpochMs()
+        val taste = defaultTasteCore.snapshot.value
+        val tailSignals = readRecentSignalsTail()
+        val nextSession = SessionContextAnalyzer.analyze(
+            tailSignals = tailSignals,
+            trackFeatures = pool.audioFeatures,
+            nowEpochMs = now,
+            config = config,
+            familiarTracks = taste.trackScores.filterValues { it > 0.5 }.keys,
+        )
+        val prevSession = lastSessionContext
+        val isInflection = event is HomeEvent.OutputRouteChanged ||
+            event is HomeEvent.ConnectivityChanged ||
+            (nextSession.skipStreakCount >= 3 && (prevSession?.skipStreakCount ?: 0) < 3) ||
+            nextSession.obsessionProtectedTracks != prevSession?.obsessionProtectedTracks ||
+            (nextSession.activeAnchorTracks.firstOrNull() != prevSession?.activeAnchorTracks?.firstOrNull() &&
+                nextSession.activeAnchorTracks.isNotEmpty()) ||
+            (event is HomeEvent.QueueEvicted && feedContainsTrack(event.trackKey))
+        if (!isInflection) return
+
+        lastSessionContext = nextSession
+        val cutoffMs = now - max(config.fatigue.explicitDismissDays.toLong(), 4L) * MS_PER_DAY
+        val exposures = runCatching { exposureStore.readRecent(cutoffMs) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
+
+        val snapshot = buildSnapshot(
+            phase = _feed.value.phase,
+            pool = pool,
+            taste = taste,
+            exposures = exposures,
+            now = now,
+            hour = clock.localHourOfDay(),
+            region = activeRegionOverride ?: lastRegionCode,
+            isLoggedIn = loggedInOverride ?: lastLoggedIn,
+            dayOfWeek = clock.localDayOfWeek(),
+            sessionContext = nextSession,
+            shelfAffinityScores = computeShelfAffinityScores(exposures, now),
+        )
+        publishMergedSnapshot(snapshot, bypassLock = false)
+    }
+
+    private fun feedContainsTrack(trackKey: TrackKey): Boolean =
+        _feed.value.shelves.any { shelf ->
+            when (shelf) {
+                is com.streamify.brain.api.HomeShelf.QuickPicksShelf ->
+                    shelf.items.any { it.candidate.trackKey == trackKey }
+                is com.streamify.brain.api.HomeShelf.NewReleasesShelf ->
+                    shelf.items.any { it.candidate.trackKey == trackKey }
+                else -> false
+            }
+        }
+
+    private suspend fun readRecentSignalsTail(limit: Int = 120): List<Signal> = runCatching {
+        val latest = signalLog.latestCursor()
+        if (latest <= 0L) return emptyList()
+        val after = (latest - limit.toLong()).coerceAtLeast(0L)
+        signalLog.readAfter(after, limit).map { it.signal }
+    }.onFailure { if (it is CancellationException) throw it }
+        .getOrDefault(emptyList())
+
+    private fun computeShelfAffinityScores(
+        exposures: List<ExposureRecord>,
+        nowEpochMs: Long,
+    ): Map<String, Double> {
+        if (exposures.isEmpty()) return emptyMap()
+        val halfLifeMs = (config.fatigue.shelfSkipDecayDays.coerceAtLeast(1.0) * MS_PER_DAY)
+        val scores = HashMap<String, Double>()
+        for (rec in exposures) {
+            val ageMs = max(0L, nowEpochMs - rec.atEpochMs).toDouble()
+            val decay = 1.0 / (1.0 + ageMs / halfLifeMs)
+            when (rec.kind) {
+                ExposureKind.PLAYED -> if (rec.shelfId.isNotBlank() && rec.shelfId != "playback") {
+                    scores[rec.shelfId] = (scores[rec.shelfId] ?: 0.0) + 1.0 * decay
+                }
+                ExposureKind.SHELF_SKIPPED -> if (rec.shelfId.isNotBlank()) {
+                    scores[rec.shelfId] = (scores[rec.shelfId] ?: 0.0) - 0.6 * decay
+                }
+                else -> Unit
+            }
+        }
+        return scores
     }
 
     private fun buildSnapshot(
@@ -664,6 +873,9 @@ class DefaultHomeBrain(
         hour: Int,
         region: String,
         isLoggedIn: Boolean,
+        dayOfWeek: Int = 1,
+        sessionContext: SessionContext? = null,
+        shelfAffinityScores: Map<String, Double> = emptyMap(),
         coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): HomeFeedSnapshot {
         val mergedTracks = resolveAndVeto.resolveAndFilterTracks(
@@ -726,6 +938,9 @@ class DefaultHomeBrain(
             moodParams = activeMoodParams,
             moodKey = activeMoodKey,
             artistIdentity = artistIdentity,
+            dayOfWeek = dayOfWeek,
+            sessionContext = sessionContext,
+            isOffline = isOfflineOverride,
         )
         val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
 
@@ -743,6 +958,10 @@ class DefaultHomeBrain(
             isYouTubeLoggedIn = isLoggedIn,
             config = config,
             identityResolver = identityResolver,
+            sessionContext = sessionContext,
+            outputRoute = activeOutputRoute ?: clock.outputRoute(),
+            dayType = DayType.fromDayOfWeek(dayOfWeek),
+            shelfAffinityScores = shelfAffinityScores,
         )
 
         return HomeFeedSnapshot(
@@ -784,6 +1003,10 @@ class DefaultHomeBrain(
             )
         }
         return out
+    }
+
+    internal suspend fun awaitPendingEvents() {
+        drainPendingEvents()
     }
 
     private suspend fun drainPendingEvents() {

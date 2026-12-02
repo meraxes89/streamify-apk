@@ -2,10 +2,12 @@ package com.streamify.brain.composer
 
 import com.streamify.brain.api.ArtistNode
 import com.streamify.brain.api.ChartSummary
+import com.streamify.brain.api.DayType
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.GenreMixItem
 import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.OutputRoute
 import com.streamify.brain.api.PlaylistSummary
 import com.streamify.brain.api.RankedArtistItem
 import com.streamify.brain.api.RankedMixItem
@@ -22,6 +24,7 @@ import com.streamify.brain.config.ShelfSpec
 import com.streamify.brain.config.SimilarityPolicy
 import com.streamify.brain.config.SlotRule
 import com.streamify.brain.spi.IdentityResolver
+import com.streamify.brain.taste.SessionContext
 import kotlin.math.floor
 import kotlin.math.max
 
@@ -40,8 +43,13 @@ internal class ShelfComposer {
         isYouTubeLoggedIn: Boolean,
         config: HomeBrainConfig,
         identityResolver: IdentityResolver? = null,
+        sessionContext: SessionContext? = null,
+        outputRoute: OutputRoute = OutputRoute.UNKNOWN,
+        dayType: DayType = DayType.WEEKDAY,
+        shelfAffinityScores: Map<String, Double> = emptyMap(),
     ): List<HomeShelf> {
         val shelves = ArrayList<HomeShelf>()
+        val secondaryShelves = ArrayList<HomeShelf>()
 
         val quickPicksItems = composeQuickPicks(
             ranked = rankedTracks.filter { it.breakdown.fatigueMultiplier > 0.0 },
@@ -50,11 +58,17 @@ internal class ShelfComposer {
             similarityPolicy = config.similarity,
         )
         if (quickPicksItems.isNotEmpty()) {
+            val quickPicksSubtitle = resolveShelfSubtitleReason(
+                items = quickPicksItems,
+                sessionContext = sessionContext,
+                localHourOfDay = localHourOfDay,
+            )
             shelves.add(
                 HomeShelf.QuickPicksShelf(
                     id = config.quickPicksShelf.id,
                     title = config.quickPicksShelf.title,
                     items = quickPicksItems,
+                    subtitleReason = quickPicksSubtitle,
                 ),
             )
         }
@@ -96,7 +110,7 @@ internal class ShelfComposer {
             .let { picks -> enforceArtistDiversity(picks, config.newReleasesShelf, identityResolver) }
             .take(config.newReleasesShelf.targetCount)
         if (newReleaseItems.isNotEmpty()) {
-            shelves.add(
+            secondaryShelves.add(
                 HomeShelf.NewReleasesShelf(
                     id = config.newReleasesShelf.id,
                     title = config.newReleasesShelf.title,
@@ -115,7 +129,7 @@ internal class ShelfComposer {
             identityResolver = identityResolver,
         )
         if (artistItems.isNotEmpty()) {
-            shelves.add(
+            secondaryShelves.add(
                 HomeShelf.ArtistCarouselShelf(
                     id = config.artistCarouselShelf.id,
                     title = config.artistCarouselShelf.title,
@@ -130,7 +144,7 @@ internal class ShelfComposer {
             spec = config.mixGridShelf,
         )
         if (mixItems.isNotEmpty()) {
-            shelves.add(
+            secondaryShelves.add(
                 HomeShelf.MixGridShelf(
                     id = config.mixGridShelf.id,
                     title = config.mixGridShelf.title,
@@ -147,7 +161,7 @@ internal class ShelfComposer {
             spec = config.chartShelf,
         )
         if (chartShelf != null) {
-            shelves.add(chartShelf)
+            secondaryShelves.add(chartShelf)
         }
 
         val playlistItems = composePlaylists(
@@ -159,7 +173,7 @@ internal class ShelfComposer {
             val playlistTracks = rankedTracks
                 .filter { OriginTag.PERSONAL_PLAYLIST in it.originTags && it.breakdown.fatigueMultiplier > 0.0 }
                 .take(10)
-            shelves.add(
+            secondaryShelves.add(
                 HomeShelf.PlaylistShelf(
                     id = config.playlistShelf.id,
                     title = config.playlistShelf.title,
@@ -169,7 +183,65 @@ internal class ShelfComposer {
             )
         }
 
+        val rankedSecondary = secondaryShelves.sortedByDescending { shelf ->
+            scoreSecondaryShelf(
+                shelf = shelf,
+                dayType = dayType,
+                outputRoute = outputRoute,
+                sessionContext = sessionContext,
+                shelfAffinityScores = shelfAffinityScores,
+            )
+        }
+        shelves.addAll(rankedSecondary)
         return shelves
+    }
+
+    private fun resolveShelfSubtitleReason(
+        items: List<RankedTrackItem>,
+        sessionContext: SessionContext?,
+        localHourOfDay: Int,
+    ): Reason? {
+        val topReasons = items.take(4).map { it.reason }
+        return when {
+            Reason.BecauseYouLooped in topReasons -> Reason.BecauseYouLooped
+            sessionContext?.isActive == true && Reason.CurrentVibeMatch in topReasons -> Reason.CurrentVibeMatch
+            Reason.RestedFavorite in topReasons -> Reason.RestedFavorite
+            (localHourOfDay >= 22 || localHourOfDay <= 4) && Reason.LateNightCluster in topReasons -> Reason.LateNightCluster
+            else -> null
+        }
+    }
+
+    private fun scoreSecondaryShelf(
+        shelf: HomeShelf,
+        dayType: DayType,
+        outputRoute: OutputRoute,
+        sessionContext: SessionContext?,
+        shelfAffinityScores: Map<String, Double>,
+    ): Double {
+        val basePriority = when (shelf) {
+            is HomeShelf.NewReleasesShelf -> 5.0
+            is HomeShelf.ArtistCarouselShelf -> 4.0
+            is HomeShelf.MixGridShelf -> 3.0
+            is HomeShelf.ChartShelf -> 2.0
+            is HomeShelf.PlaylistShelf -> 1.0
+            is HomeShelf.QuickPicksShelf,
+            is HomeShelf.YtmPassthroughShelf,
+            -> 10.0
+        }
+        val contextBoost = when (shelf) {
+            is HomeShelf.MixGridShelf ->
+                (if (sessionContext?.skipStreakTemperature ?: 0.0 > 0.3) 2.5 else 0.0) +
+                    (if (outputRoute == OutputRoute.CAR_BT || outputRoute == OutputRoute.HEADPHONES) 1.0 else 0.0)
+            is HomeShelf.PlaylistShelf ->
+                if (outputRoute == OutputRoute.CAR_BT || dayType == DayType.WEEKEND) 1.8 else 0.0
+            is HomeShelf.NewReleasesShelf ->
+                if (sessionContext?.skipStreakTemperature ?: 0.0 > 0.5) -1.5 else 0.5
+            is HomeShelf.ChartShelf ->
+                if (dayType == DayType.WEEKEND) 1.2 else 0.0
+            else -> 0.0
+        }
+        val ctrScore = (shelfAffinityScores[shelf.id] ?: 0.0).coerceIn(-4.0, 4.0)
+        return basePriority + contextBoost + ctrScore
     }
 
     internal fun composeQuickPicks(

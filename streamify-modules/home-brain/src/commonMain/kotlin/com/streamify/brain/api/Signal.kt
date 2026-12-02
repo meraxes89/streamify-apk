@@ -26,6 +26,12 @@ sealed interface Signal {
         val sourceOrigin: OriginTag? = null,
         val shelfId: String? = null,
         val slotIndex: Int? = null,
+        val initiationSource: InitiationSource = InitiationSource.UNKNOWN,
+        val outputRoute: OutputRoute = OutputRoute.UNKNOWN,
+        val dayOfWeek: Int = 1,
+        val seekBackCount: Int = 0,
+        val exitReason: ExitReason = ExitReason.FINISHED,
+        val engagedLyrics: Boolean = false,
     ) : Signal
 
     @Serializable
@@ -41,6 +47,12 @@ sealed interface Signal {
         val sourceOrigin: OriginTag? = null,
         val shelfId: String? = null,
         val slotIndex: Int? = null,
+        val initiationSource: InitiationSource = InitiationSource.UNKNOWN,
+        val outputRoute: OutputRoute = OutputRoute.UNKNOWN,
+        val dayOfWeek: Int = 1,
+        val seekBackCount: Int = 0,
+        val exitReason: ExitReason = ExitReason.USER_SKIP,
+        val engagedLyrics: Boolean = false,
     ) : Signal
 
     @Serializable
@@ -126,10 +138,38 @@ sealed interface Signal {
         val artistIds: List<ArtistId> = emptyList(),
         val genres: List<GenreId> = emptyList(),
     ) : Signal
+
+    @Serializable
+    data class QueuePromoted(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val isPlayNext: Boolean = false,
+        val dayOfWeek: Int = 1,
+    ) : Signal
+
+    @Serializable
+    data class QueueEvicted(
+        override val id: String,
+        override val atEpochMs: Long,
+        override val localHourOfDay: Int,
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val dayOfWeek: Int = 1,
+    ) : Signal
 }
 
 @Serializable
 data class SignalEnvelope(
     val cursor: Long,
     val signal: Signal,
-)
+    val schemaVersion: Int = SIGNAL_SCHEMA_VERSION,
+) {
+    companion object {
+        const val SIGNAL_SCHEMA_VERSION: Int = 2
+    }
+}

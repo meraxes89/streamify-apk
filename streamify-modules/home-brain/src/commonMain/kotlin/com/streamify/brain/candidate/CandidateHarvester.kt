@@ -22,6 +22,7 @@ import com.streamify.brain.spi.CachedCandidatePool
 import com.streamify.brain.spi.CandidateCachePort
 import com.streamify.brain.spi.CatalogPort
 import com.streamify.brain.spi.LibraryPort
+import com.streamify.brain.taste.SessionContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
@@ -206,6 +207,7 @@ internal class CandidateHarvester(
         regionCode: String,
         isYouTubeLoggedIn: Boolean,
         config: HomeBrainConfig,
+        sessionContext: SessionContext? = null,
     ): HarvestedPool = supervisorScope {
         val degraded = ArrayList<String>(localPool.degradedProviders)
         val anchorIds = taste.anchorArtists.map { it.artistId }.toSet()
@@ -248,9 +250,14 @@ internal class CandidateHarvester(
             }
         }.take(6)
 
-        val seedTracks = buildList {
+        val seedTracks = buildList<Pair<TrackKey, String>> {
+            for (t in sessionContext?.activeAnchorTracks.orEmpty()) {
+                if (t !in taste.vetoedTracks && none { it.first == t }) add(t to t.value)
+            }
             for (rec in localPool.historyRecords) {
-                if (rec.trackKey !in taste.vetoedTracks) add(rec.trackKey to rec.title)
+                if (rec.trackKey !in taste.vetoedTracks && none { it.first == rec.trackKey }) {
+                    add(rec.trackKey to rec.title)
+                }
             }
             for (fav in localPool.favoriteTracks) {
                 if (fav.trackKey !in taste.vetoedTracks && none { it.first == fav.trackKey }) {
@@ -260,6 +267,9 @@ internal class CandidateHarvester(
         }.take(3)
 
         val preferredGenres = buildList {
+            for (g in sessionContext?.activeAnchorGenres.orEmpty()) {
+                if (g !in this) add(g)
+            }
             addAll(taste.anchorGenres)
             taste.genreScores.entries
                 .asSequence()
@@ -269,8 +279,10 @@ internal class CandidateHarvester(
                 .forEach { if (it !in this) add(it) }
         }.take(8)
 
-        // Launch remote providers concurrently
-        val artistTopDefs = seedArtists.map { seed ->
+        // Launch remote providers concurrently (quota-aware by auth state: signed-in users already
+        // receive YTM's personalized home shelves, so trim redundant artist/related fan-out).
+        val effectiveArtistSeeds = if (isYouTubeLoggedIn) seedArtists.take(2) else seedArtists
+        val artistTopDefs = effectiveArtistSeeds.map { seed ->
             seed to async {
                 runWithTimeout("catalog.artistTopTracks(${seed.name})", config.timeouts.artistTopTracksMs) {
                     catalog.fetchArtistTopTracks(
@@ -283,15 +295,20 @@ internal class CandidateHarvester(
             }
         }
 
-        val relatedDefs = seedArtists.take(3).map { seed ->
-            seed to async {
-                runWithTimeout("catalog.relatedArtists(${seed.name})", config.timeouts.relatedArtistsMs) {
-                    catalog.fetchRelatedArtists(seed.artistId, seed.name, limit = 8)
+        val relatedDefs = if (isYouTubeLoggedIn) {
+            emptyList()
+        } else {
+            seedArtists.take(3).map { seed ->
+                seed to async {
+                    runWithTimeout("catalog.relatedArtists(${seed.name})", config.timeouts.relatedArtistsMs) {
+                        catalog.fetchRelatedArtists(seed.artistId, seed.name, limit = 8)
+                    }
                 }
             }
         }
 
-        val radioDef = if (seedTracks.isNotEmpty()) {
+        val shouldFetchRadio = seedTracks.isNotEmpty() && (!isYouTubeLoggedIn || sessionContext?.isActive == true)
+        val radioDef = if (shouldFetchRadio) {
             async {
                 runWithTimeout("catalog.trackRadio", config.timeouts.trackRadioMs) {
                     catalog.fetchTrackRadio(seedTracks.map { it.first }, perSeed = 8)
@@ -315,11 +332,13 @@ internal class CandidateHarvester(
 
         // Logged-out funnel widening: personalized new releases filtered to known/related/anchor
         // artists, so the pool gains fresh tracks even without a signed-in YTM session.
+        val quarantined = sessionContext?.utilityQuarantinedArtists.orEmpty()
         val knownArtistIds = buildSet {
             addAll(anchorIds)
             addAll(taste.artistScores.keys)
             addAll(localPool.followedArtists.map { it.artistId })
             localPool.artists.forEach { add(it.artistId) }
+            removeAll(quarantined)
         }
         val knownArtistNames = buildSet {
             addAll(taste.anchorArtists.map { it.name })

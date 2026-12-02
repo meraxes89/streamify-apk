@@ -4,10 +4,12 @@ import com.streamify.brain.api.AcousticProfile
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.CircadianBucket
+import com.streamify.brain.api.DayType
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.config.DecayPolicy
 import com.streamify.brain.config.GraphPolicy
 import com.streamify.brain.spi.PersistedAcousticAccumulator
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -123,5 +125,63 @@ internal object CircadianProfile {
         val key = musicKey?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val scale = keyScale?.trim()?.takeIf { it.isNotEmpty() }
         return if (scale != null) "$key $scale" else key
+    }
+
+    fun clusterKey(dayType: DayType, bucket: CircadianBucket): String =
+        "${dayType.name}_${bucket.name}"
+
+    /**
+     * Maintains up to [maxClusters] (K=3) deterministic online acoustic centroids per
+     * `(DayType, CircadianBucket)` in `[0, 1]`-normalized `(bpm, loudnessDb)` space so
+     * bimodal tastes (e.g. 70 BPM ambient vs. 145 BPM electronic) never collapse into an
+     * unwanted midpoint and BPM never dominates loudness.
+     */
+    fun accumulateAcousticCluster(
+        clusters: List<PersistedAcousticAccumulator>,
+        features: AudioFeatures,
+        maxClusters: Int = 3,
+        mergeNormalizedThreshold: Double = 0.12,
+    ): List<PersistedAcousticAccumulator> {
+        val bpm = features.bpm?.takeIf { it in 35..240 }?.toDouble()
+        val loud = features.loudnessDb?.toDouble()?.takeIf { it in -60.0..12.0 }
+        if (bpm == null && loud == null) return clusters
+        if (clusters.isEmpty()) {
+            return listOf(accumulateAudioFeatures(PersistedAcousticAccumulator(), features))
+        }
+
+        val normBpm = bpm?.let { (it - 35.0) / 205.0 }
+        val normLoud = loud?.let { (it + 60.0) / 72.0 }
+
+        var bestIdx = -1
+        var bestDist = Double.MAX_VALUE
+        for (i in clusters.indices) {
+            val c = clusters[i]
+            val cNormBpm = if (c.bpmCount > 0) ((c.bpmSum / c.bpmCount) - 35.0) / 205.0 else null
+            val cNormLoud = if (c.loudnessCount > 0) ((c.loudnessSum / c.loudnessCount) + 60.0) / 72.0 else null
+            var distSum = 0.0
+            var dims = 0
+            if (normBpm != null && cNormBpm != null) {
+                distSum += abs(normBpm - cNormBpm)
+                dims++
+            }
+            if (normLoud != null && cNormLoud != null) {
+                distSum += abs(normLoud - cNormLoud)
+                dims++
+            }
+            val dist = if (dims > 0) distSum / dims else 0.0
+            if (dist < bestDist) {
+                bestDist = dist
+                bestIdx = i
+            }
+        }
+
+        val shouldMerge = bestIdx >= 0 && (bestDist <= mergeNormalizedThreshold || clusters.size >= maxClusters)
+        return if (shouldMerge) {
+            clusters.mapIndexed { idx, acc ->
+                if (idx == bestIdx) accumulateAudioFeatures(acc, features) else acc
+            }
+        } else {
+            clusters + accumulateAudioFeatures(PersistedAcousticAccumulator(), features)
+        }
     }
 }

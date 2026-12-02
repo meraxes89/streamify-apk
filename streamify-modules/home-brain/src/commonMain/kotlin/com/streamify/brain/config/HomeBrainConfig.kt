@@ -11,6 +11,7 @@ data class DecayPolicy(
     val favoriteHalfLifeDays: Double = 90.0,
     val anchorPriorMass: Double = 45.0,
     val circadianBoostMax: Double = 0.18,
+    val sessionWindowMinutes: Int = 45,
 )
 
 @Serializable
@@ -24,8 +25,23 @@ data class WeightPolicy(
     val earlySkipMaxRatio: Double = 0.20,
     val earlySkipMaxPlayedMs: Long = 25_000L,
     val earlySkipPenalty: Double = -0.70,
+    val hardSkipMaxPlayedMs: Long = 4_000L,
+    val hardSkipPenalty: Double = -0.95,
+    val introSkipMaxPlayedMs: Long = 18_000L,
+    val introSkipPenalty: Double = -0.60,
+    val satisfiedOutroMinRatio: Double = 0.60,
+    val satisfiedOutroWeight: Double = 0.45,
     val outroSkipMinRatio: Double = 0.85,
     val outroSkipWeight: Double = 0.85,
+    val deliberateInitiationMultiplier: Double = 1.25,
+    val searchInitiationMultiplier: Double = 1.50,
+    val autoplayInitiationMultiplier: Double = 0.35,
+    val seekBackBonusPerSeek: Double = 0.65,
+    val maxSeekBackBonus: Double = 1.95,
+    val queuePromotedWeight: Double = 1.15,
+    val queueEvictedPenalty: Double = -0.85,
+    val engagedLyricsWeight: Double = 0.65,
+    val replacedFromPausePenalty: Double = -0.45,
     val likedWeight: Double = 2.2,
     val unlikedPenalty: Double = -0.4,
     val playlistAddedWeight: Double = 2.2,
@@ -65,6 +81,13 @@ data class FatiguePolicy(
     val maxIgnoredImpressionsBeforeMute: Int = 4,
     val ignoredImpressionMuteHours: Double = 72.0,
     val explicitDismissDays: Int = 30,
+    val obsessionGraceWindowHours: Double = 72.0,
+    val obsessionMinDeliberatePlays: Int = 2,
+    val restedMinDaysSincePlay: Int = 30,
+    val restedMaxDaysSincePlay: Int = 180,
+    val restedRevivalBoost: Double = 0.75,
+    val restedMinLifetimeAffinity: Double = 1.5,
+    val shelfSkipDecayDays: Double = 10.0,
 )
 
 @Serializable
@@ -105,6 +128,8 @@ data class RankingWeights(
     val acousticLoudnessSigma: Double = 5.0,
     val albumAffinity: Double = 0.35,
     val studioVersionFit: Double = 0.12,
+    val restedRevival: Double = 0.75,
+    val sessionStateBoost: Double = 0.85,
 )
 
 @Serializable

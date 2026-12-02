@@ -1192,8 +1192,12 @@ private fun AnimatedWord(
                 translationY = -eased * EMP_RISE_EM * amount * fontPx
             },
     ) {
-        if (!wordBidi.isLeftToRight) {
-            // Keep Arabic shaping and combining marks intact, including RTL words in an LTR line.
+        val useWholeWordShaping =
+            remember(word, wordBidi) {
+                !wordBidi.isLeftToRight || word.needsWholeWordShaping()
+            }
+        if (useWholeWordShaping) {
+            // Keep RTL, Devanagari/Indic matras & shirorekha, and combining-mark scripts intact in one Text.
             ShapedLyricsWord(
                 word = word,
                 style = style,
@@ -1302,6 +1306,32 @@ private fun AnimatedWord(
         }
     }
 }
+
+/**
+ * Returns `true` when [this] word contains characters that require whole-word shaping (combining
+ * marks such as Devanagari matras/virama, Indic/Brahmic scripts with connected headlines or
+ * conjuncts, format joiners like ZWJ/ZWNJ, or surrogate pairs). Splitting these into isolated
+ * `Text` nodes breaks glyph attachment and produces `U+25CC` dotted circles and visible gaps.
+ */
+internal fun String.needsWholeWordShaping(): Boolean =
+    any { ch ->
+        val code = ch.code
+        ch.isHighSurrogate() ||
+            ch.isLowSurrogate() ||
+            code in 0x0900..0x0DFF || // Indic (Devanagari..Sinhala)
+            code in 0x0E00..0x0E7F || // Thai
+            code in 0x0F00..0x109F || // Tibetan, Myanmar
+            code in 0x1780..0x17FF || // Khmer
+            code in 0xA8E0..0xA8FF || // Devanagari Extended
+            when (ch.category) {
+                CharCategory.NON_SPACING_MARK,
+                CharCategory.COMBINING_SPACING_MARK,
+                CharCategory.ENCLOSING_MARK,
+                CharCategory.FORMAT,
+                -> true
+                else -> false
+            }
+    }
 
 @Composable
 private fun ShapedLyricsWord(
