@@ -692,10 +692,7 @@ async fn run_single_attempt(
         }
         PlayerOutcome::SabrOnly(data) => {
             let vd = data.meta.visitor_data.clone();
-            let has_config = data
-                .video_playback_ustreamer_config
-                .as_deref()
-                .is_some_and(|s| !s.is_empty());
+            let has_config = !data.video_playback_ustreamer_config.is_empty();
             if has_config {
                 SingleAttemptResult::SabrOnly {
                     data,
