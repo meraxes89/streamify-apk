@@ -10,6 +10,7 @@ import com.streamify.brain.api.CircadianBucket
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.GenreMixItem
 import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.OutputRoute
 import com.streamify.brain.api.PlayRecord
 import com.streamify.brain.api.PlaylistSummary
 import com.streamify.brain.api.ProviderOutcome
@@ -157,6 +158,7 @@ enum class ExposureKind {
     IMPRESSED,
     PLAYED,
     DISMISSED,
+    SHELF_SKIPPED,
 }
 
 @Serializable
@@ -261,6 +263,7 @@ data class PersistedTasteState(
     val circadianArtists: Map<CircadianBucket, Map<ArtistId, Double>> = emptyMap(),
     val circadianGenres: Map<CircadianBucket, Map<GenreId, Double>> = emptyMap(),
     val circadianAcoustics: Map<CircadianBucket, PersistedAcousticAccumulator> = emptyMap(),
+    val circadianAcousticClusters: Map<String, List<PersistedAcousticAccumulator>> = emptyMap(),
     val globalAcoustics: PersistedAcousticAccumulator = PersistedAcousticAccumulator(),
     val acousticEnrichedTracks: Set<TrackKey> = emptySet(),
 )
@@ -286,4 +289,9 @@ interface BrainClock {
     fun localHourOfDay(): Int
 
     fun regionCode(): String
+
+    /** ISO day of week (`1` = Monday .. `7` = Sunday). */
+    fun localDayOfWeek(): Int = 1
+
+    fun outputRoute(): OutputRoute = OutputRoute.UNKNOWN
 }

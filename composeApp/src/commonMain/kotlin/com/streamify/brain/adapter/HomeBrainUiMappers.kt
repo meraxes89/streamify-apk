@@ -16,11 +16,15 @@ import com.streamify.brain.api.YtmPassthroughItem
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.brain_reason_because_picked
+import simpmusic.composeapp.generated.resources.brain_reason_current_vibe
 import simpmusic.composeapp.generated.resources.brain_reason_for_you
 import simpmusic.composeapp.generated.resources.brain_reason_from_favorites
 import simpmusic.composeapp.generated.resources.brain_reason_from_playlist
 import simpmusic.composeapp.generated.resources.brain_reason_genre_mix
+import simpmusic.composeapp.generated.resources.brain_reason_late_night
+import simpmusic.composeapp.generated.resources.brain_reason_on_repeat
 import simpmusic.composeapp.generated.resources.brain_reason_recently_played
+import simpmusic.composeapp.generated.resources.brain_reason_rested_favorite
 import simpmusic.composeapp.generated.resources.brain_reason_similar_to
 import simpmusic.composeapp.generated.resources.brain_reason_top_song
 import simpmusic.composeapp.generated.resources.brain_reason_trending_in
@@ -117,6 +121,10 @@ fun Reason.localizedDisplayLabel(): String = when (this) {
     is Reason.FromYourPlaylist -> stringResource(Res.string.brain_reason_from_playlist, playlistName)
     is Reason.TrendingIn -> stringResource(Res.string.brain_reason_trending_in, region)
     is Reason.GenrePick -> stringResource(Res.string.brain_reason_genre_mix, genre)
+    Reason.BecauseYouLooped -> stringResource(Res.string.brain_reason_on_repeat)
+    Reason.RestedFavorite -> stringResource(Res.string.brain_reason_rested_favorite)
+    Reason.CurrentVibeMatch -> stringResource(Res.string.brain_reason_current_vibe)
+    Reason.LateNightCluster -> stringResource(Res.string.brain_reason_late_night)
     Reason.RecommendedForYou -> stringResource(Res.string.brain_reason_for_you)
 }
 

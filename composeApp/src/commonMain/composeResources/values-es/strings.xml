@@ -804,6 +804,10 @@
     <string name="brain_reason_from_playlist">De %1$s</string>
     <string name="brain_reason_trending_in">Tendencia · %1$s</string>
     <string name="brain_reason_genre_mix">Mezcla · %1$s</string>
+    <string name="brain_reason_on_repeat">On repeat</string>
+    <string name="brain_reason_rested_favorite">Rediscover</string>
+    <string name="brain_reason_current_vibe">Matches your vibe</string>
+    <string name="brain_reason_late_night">Late-night mix</string>
     <string name="brain_reason_for_you">Para ti</string>
     <string name="brain_not_interested_song">No me interesa esta canción</string>
     <string name="brain_hide_artist_from_home">Ocultar a %1$s de Inicio</string>

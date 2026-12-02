@@ -1244,6 +1244,9 @@ class SharedViewModel(
         viewModelScope.launch {
             when (uiEvent) {
                 UIEvent.Backward -> {
+                    _nowPlayingState.value?.songEntity?.let { track ->
+                        playbackBrainObserver?.onSeekBackward(track.videoId)
+                    }
                     mediaPlayerHandler.onPlayerEvent(
                         PlayerEvent.Backward,
                     )
@@ -1254,6 +1257,9 @@ class SharedViewModel(
                 }
 
                 UIEvent.PlayPause -> {
+                    if (controllerState.value.isPlaying) {
+                        playbackBrainObserver?.onPlaybackPaused()
+                    }
                     mediaPlayerHandler.onPlayerEvent(
                         PlayerEvent.PlayPause,
                     )
@@ -1280,6 +1286,15 @@ class SharedViewModel(
                 }
 
                 is UIEvent.UpdateProgress -> {
+                    val prev = _timeline.value
+                    if (prev.total > 0L) {
+                        val targetMs = (uiEvent.newProgress / 100f * prev.total).toLong()
+                        if (prev.current - targetMs >= 5_000L) {
+                            _nowPlayingState.value?.songEntity?.let { track ->
+                                playbackBrainObserver?.onSeekBackward(track.videoId)
+                            }
+                        }
+                    }
                     mediaPlayerHandler.onPlayerEvent(
                         PlayerEvent.UpdateProgress(
                             uiEvent.newProgress,

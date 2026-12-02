@@ -191,6 +191,18 @@ sealed interface Reason {
     data class GenrePick(val genre: String) : Reason
 
     @Serializable
+    data object BecauseYouLooped : Reason
+
+    @Serializable
+    data object RestedFavorite : Reason
+
+    @Serializable
+    data object CurrentVibeMatch : Reason
+
+    @Serializable
+    data object LateNightCluster : Reason
+
+    @Serializable
     data object RecommendedForYou : Reason
 }
 
@@ -278,6 +290,7 @@ sealed interface HomeShelf {
         override val id: String,
         override val title: String,
         val items: List<RankedTrackItem>,
+        val subtitleReason: Reason? = null,
     ) : HomeShelf
 
     @Serializable
@@ -285,6 +298,7 @@ sealed interface HomeShelf {
         override val id: String,
         override val title: String,
         val artists: List<RankedArtistItem>,
+        val subtitleReason: Reason? = null,
     ) : HomeShelf
 
     @Serializable
@@ -292,6 +306,7 @@ sealed interface HomeShelf {
         override val id: String,
         override val title: String,
         val mixes: List<RankedMixItem>,
+        val subtitleReason: Reason? = null,
     ) : HomeShelf
 
     @Serializable
@@ -328,6 +343,7 @@ sealed interface HomeShelf {
         override val id: String,
         override val title: String,
         val items: List<RankedTrackItem>,
+        val subtitleReason: Reason? = null,
     ) : HomeShelf
 }
 
@@ -360,6 +376,48 @@ data class HomeFeedSnapshot(
     }
 }
 
+@Serializable
+enum class InitiationSource {
+    UNKNOWN,
+    SEARCH,
+    USER_TAP_SHELF,
+    LIBRARY,
+    QUEUE_MANUAL,
+    AUTOPLAY,
+    REPEAT,
+}
+
+@Serializable
+enum class DayType {
+    WEEKDAY,
+    WEEKEND,
+    ;
+
+    companion object {
+        fun fromDayOfWeek(dayOfWeek: Int): DayType =
+            if (dayOfWeek == 6 || dayOfWeek == 7) WEEKEND else WEEKDAY
+    }
+}
+
+@Serializable
+enum class OutputRoute {
+    UNKNOWN,
+    PHONE_SPEAKER,
+    HEADPHONES,
+    CAR_BT,
+    DESKTOP,
+    CAST,
+}
+
+@Serializable
+enum class ExitReason {
+    UNKNOWN,
+    FINISHED,
+    USER_SKIP,
+    REPLACED_FROM_PAUSE,
+    PLAYBACK_ERROR,
+}
+
 sealed interface HomeEvent {
     data class TrackImpression(
         val trackKey: TrackKey,
@@ -385,6 +443,11 @@ sealed interface HomeEvent {
         val sourceOrigin: OriginTag? = null,
         val shelfId: String? = null,
         val slotIndex: Int? = null,
+        val initiationSource: InitiationSource = InitiationSource.UNKNOWN,
+        val outputRoute: OutputRoute = OutputRoute.UNKNOWN,
+        val seekBackCount: Int = 0,
+        val exitReason: ExitReason = ExitReason.FINISHED,
+        val engagedLyrics: Boolean = false,
     ) : HomeEvent
 
     data class TrackSkipped(
@@ -394,6 +457,36 @@ sealed interface HomeEvent {
         val playedMs: Long,
         val durationMs: Long,
         val sourceOrigin: OriginTag? = null,
+        val initiationSource: InitiationSource = InitiationSource.UNKNOWN,
+        val outputRoute: OutputRoute = OutputRoute.UNKNOWN,
+        val seekBackCount: Int = 0,
+        val exitReason: ExitReason = ExitReason.USER_SKIP,
+        val engagedLyrics: Boolean = false,
+    ) : HomeEvent
+
+    data class QueuePromoted(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+        val isPlayNext: Boolean = false,
+    ) : HomeEvent
+
+    data class QueueEvicted(
+        val trackKey: TrackKey,
+        val artistIds: List<ArtistId> = emptyList(),
+        val genres: List<GenreId> = emptyList(),
+    ) : HomeEvent
+
+    data class OutputRouteChanged(
+        val outputRoute: OutputRoute,
+    ) : HomeEvent
+
+    data class ShelfSkipped(
+        val shelfId: String,
+    ) : HomeEvent
+
+    data class ConnectivityChanged(
+        val isOffline: Boolean,
     ) : HomeEvent
 
     data class TrackLiked(
@@ -524,6 +617,7 @@ data class TasteSnapshot(
     val circadianArtistScores: Map<CircadianBucket, Map<ArtistId, Double>> = emptyMap(),
     val circadianGenreScores: Map<CircadianBucket, Map<GenreId, Double>> = emptyMap(),
     val circadianAcousticProfiles: Map<CircadianBucket, AcousticProfile> = emptyMap(),
+    val circadianAcousticClusters: Map<String, List<AcousticProfile>> = emptyMap(),
     val globalAcousticProfile: AcousticProfile = AcousticProfile(),
     val coPlayNeighbors: Map<TrackKey, Map<TrackKey, Double>> = emptyMap(),
     val relatedArtistGraph: Map<ArtistId, Set<ArtistId>> = emptyMap(),

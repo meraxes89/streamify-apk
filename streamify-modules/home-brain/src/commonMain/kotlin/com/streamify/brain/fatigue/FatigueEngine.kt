@@ -23,14 +23,54 @@ internal class FatigueEngine {
         nowEpochMs: Long,
         policy: FatiguePolicy,
         artistKeysResolver: (() -> Set<String>)? = null,
+        obsessionProtectedTracks: Set<TrackKey> = emptySet(),
     ): Double {
         if (exposures.isEmpty()) return 1.0
 
-        val fEcho = computeEchoFactor(trackKey, artistIds, exposures, nowEpochMs, policy, artistKeysResolver)
-        val fOverplay = computeOverplayFactor(trackKey, exposures, nowEpochMs, policy)
+        val isObsessionProtected = trackKey in obsessionProtectedTracks
+        val fEcho = if (isObsessionProtected) {
+            1.0
+        } else {
+            computeEchoFactor(trackKey, artistIds, exposures, nowEpochMs, policy, artistKeysResolver)
+        }
+        val fOverplay = if (isObsessionProtected) {
+            1.0
+        } else {
+            computeOverplayFactor(trackKey, exposures, nowEpochMs, policy)
+        }
         val fImpression = computeImpressionFactor(trackKey, exposures, nowEpochMs, policy)
 
         return (fEcho * fOverplay * fImpression).coerceIn(0.0, 1.0)
+    }
+
+    /**
+     * Rested-favorite revival bonus (`B_rested`): tracks with strong lifetime affinity that
+     * haven't been played in [FatiguePolicy.restedMinDaysSincePlay]..[FatiguePolicy.restedMaxDaysSincePlay]
+     * days sit at peak emotional revival utility rather than being decayed away.
+     */
+    fun restedRevivalBonus(
+        trackKey: TrackKey,
+        lifetimeAffinity: Double,
+        exposures: List<ExposureRecord>,
+        nowEpochMs: Long,
+        policy: FatiguePolicy,
+    ): Double {
+        if (lifetimeAffinity < policy.restedMinLifetimeAffinity || policy.restedRevivalBoost <= 0.0) {
+            return 0.0
+        }
+        var latestPlayMs = Long.MIN_VALUE
+        for (rec in exposures) {
+            if (rec.kind == ExposureKind.PLAYED && rec.trackKey == trackKey && rec.atEpochMs <= nowEpochMs) {
+                if (rec.atEpochMs > latestPlayMs) latestPlayMs = rec.atEpochMs
+            }
+        }
+        if (latestPlayMs == Long.MIN_VALUE) return 0.0
+        val daysSince = (nowEpochMs - latestPlayMs).coerceAtLeast(0L).toDouble() / MS_PER_DAY
+        if (daysSince < policy.restedMinDaysSincePlay || daysSince > policy.restedMaxDaysSincePlay) {
+            return 0.0
+        }
+        val affinityScale = (lifetimeAffinity / (lifetimeAffinity + 2.0)).coerceIn(0.0, 1.0)
+        return policy.restedRevivalBoost * affinityScale
     }
 
     private fun computeEchoFactor(
@@ -81,7 +121,7 @@ internal class FatigueEngine {
         }
 
         val trackFactor = if (latestTrackPlayMs != null && trackCooldownMs > 0L) {
-            val dt = nowEpochMs - latestTrackPlayMs
+            val dt = (nowEpochMs - latestTrackPlayMs).coerceAtLeast(0L)
             if (dt < trackCooldownMs) {
                 val progress = dt.toDouble() / trackCooldownMs.toDouble()
                 policy.recentPlayCooldownFloor + (1.0 - policy.recentPlayCooldownFloor) * progress
@@ -93,7 +133,7 @@ internal class FatigueEngine {
         }
 
         val artistFactor = if (latestArtistPlayMs != null && artistCooldownMs > 0L) {
-            val dt = nowEpochMs - latestArtistPlayMs
+            val dt = (nowEpochMs - latestArtistPlayMs).coerceAtLeast(0L)
             if (dt < artistCooldownMs) {
                 val progress = dt.toDouble() / artistCooldownMs.toDouble()
                 policy.recentArtistCooldownFactor + (1.0 - policy.recentArtistCooldownFactor) * progress
@@ -177,5 +217,6 @@ internal class FatigueEngine {
     companion object {
         private const val MS_PER_MINUTE = 60_000L
         private const val MS_PER_HOUR = 3_600_000L
+        private const val MS_PER_DAY = 86_400_000.0
     }
 }

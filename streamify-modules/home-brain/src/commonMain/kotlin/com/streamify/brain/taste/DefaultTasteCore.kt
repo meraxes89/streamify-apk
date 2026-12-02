@@ -3,6 +3,7 @@ package com.streamify.brain.taste
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.CircadianBucket
+import com.streamify.brain.api.DayType
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SignalEnvelope
@@ -131,6 +132,7 @@ class DefaultTasteCore(
                     state = next,
                     features = features,
                     bucket = CircadianBucket.fromHour(clock.localHourOfDay()),
+                    dayType = DayType.fromDayOfWeek(clock.localDayOfWeek()),
                 )
             }
             for ((artistId, pair) in relatedByArtist) {

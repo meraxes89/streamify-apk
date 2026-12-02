@@ -1075,6 +1075,10 @@ SimpMusic תמיד בחינם וללא פרסומות \n\nנבנה ב-love מא�
     <string name="brain_reason_from_playlist">From %1$s</string>
     <string name="brain_reason_trending_in">Trending · %1$s</string>
     <string name="brain_reason_genre_mix">Mix · %1$s</string>
+    <string name="brain_reason_on_repeat">On repeat</string>
+    <string name="brain_reason_rested_favorite">Rediscover</string>
+    <string name="brain_reason_current_vibe">Matches your vibe</string>
+    <string name="brain_reason_late_night">Late-night mix</string>
     <string name="brain_reason_for_you">בשבילך</string>
     <string name="brain_not_interested_song">לא מעוניין בשיר הזה</string>
     <string name="brain_hide_artist_from_home">הסתר את %1$s מדף הבית</string>
