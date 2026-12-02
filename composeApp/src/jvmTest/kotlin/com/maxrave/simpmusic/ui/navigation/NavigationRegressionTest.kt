@@ -186,4 +186,45 @@ class NavigationRegressionTest {
         assertTrue(playlistSource.contains("placeholderMemoryCacheKey("))
         assertTrue(playlistSource.contains("allowBlur ="))
     }
+
+    @Test
+    fun tabSurfacesDoNotUseRawNavigateAndNavigatorPreservesReturnHero() {
+        val tabSurfaces = listOf(
+            "composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/AppBottomNavigationBar.kt",
+            "composeApp/src/androidMain/kotlin/com/maxrave/simpmusic/ui/component/LiquidGlassAppBottomNavigationBar.android.kt",
+            "composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/DesktopSidebar.kt",
+        )
+        for (path in tabSurfaces) {
+            val source = repoFile(path)
+            assertFalse(
+                source.contains("navController.navigate(screen.destination)"),
+                "$path must not call raw navController.navigate(screen.destination) on same-tab fallback",
+            )
+        }
+
+        val navigatorSource = repoFile("streamify-modules/navigation/src/commonMain/kotlin/com/streamify/navigation/StreamifyNavigator.kt")
+        assertTrue(
+            navigatorSource.contains("seedStore.setPendingHero(seed.heroKey)"),
+            "navigateGuarded fallback must set pendingHero on seedStore",
+        )
+        assertTrue(
+            navigatorSource.contains("prepareForTopLevelTabSwitch()"),
+            "StreamifyNavigator must expose prepareForTopLevelTabSwitch()",
+        )
+        val popBackBlock = navigatorSource.substringAfter("fun popBack(): Boolean {").substringBefore("fun prepareForTopLevelTabSwitch()")
+        assertFalse(
+            popBackBlock.contains("clearPendingHero()"),
+            "popBack() must not clear pendingHero before popBackStack() so return hero morphs run",
+        )
+
+        val navHostSource = repoFile("streamify-modules/navigation/src/commonMain/kotlin/com/streamify/navigation/StreamifyNavHost.kt")
+        assertTrue(
+            navHostSource.contains("prepareForTopLevelTabSwitch()"),
+            "navigateTopLevelTab must reset navigator tapGate and clear pendingHero",
+        )
+        assertTrue(
+            navHostSource.contains("LocalNavigationSeedStore.current"),
+            "StreamifyNavHost must read LocalNavigationSeedStore.current for hero state",
+        )
+    }
 }

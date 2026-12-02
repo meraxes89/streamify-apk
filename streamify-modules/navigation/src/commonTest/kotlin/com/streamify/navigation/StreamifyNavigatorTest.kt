@@ -33,4 +33,21 @@ class StreamifyNavigatorTest {
         gate.reset()
         assertTrue(gate.tryAcquire("ArtistDestination(456)"))
     }
+
+    @Test
+    fun tapGateBlocksSameRouteUntilResetOnTabSwitchOrPop() {
+        var nowMs = 2_000L
+        val gate = NavigationTapGate(windowMs = 350L, clockMs = { nowMs })
+        val store = NavigationSeedStore()
+        store.setPendingHero(HeroKeys.of(origin = "album", id = "A1", mount = "home"), entryId = "entry-1")
+
+        assertTrue(gate.tryAcquire("AlbumDestination(A1)"))
+        assertFalse(gate.tryAcquire("AlbumDestination(A1)"))
+
+        // Simulates prepareForTopLevelTabSwitch(): reset gate + clear pending hero.
+        gate.reset()
+        store.clearPendingHero()
+        assertFalse(store.hasPendingHero())
+        assertTrue(gate.tryAcquire("AlbumDestination(A1)"))
+    }
 }

@@ -110,6 +110,7 @@ import com.maxrave.simpmusic.ui.component.seededBackgroundColor
 import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
 import com.streamify.navigation.LocalNavAnimatedVisibilityScope
 import com.streamify.navigation.LocalNavigationSeedStore
+import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.LocalNavEntranceInfo
 import com.streamify.navigation.sharedHero
 import com.maxrave.simpmusic.ui.icon.MoreVert
@@ -230,6 +231,7 @@ fun AlbumScreen(
     // dividers, the blurred top bar — is shared by both.
     val isDark = LocalIsDarkTheme.current
     val seedStore = LocalNavigationSeedStore.current
+    val navigator = LocalStreamifyNavigator.current
     val seed = remember(browseId) { seedStore.peek(AlbumDestination(browseId).toString()) }
     val screenInfo = getScreenSizeInfo()
     val isPortrait = screenInfo.wDP < screenInfo.hDP
@@ -1024,7 +1026,7 @@ fun AlbumScreen(
                                         .size(32.dp),
                                     true,
                                 ) {
-                                    navController.navigateUp()
+                                    navigator?.popBack() ?: navController.navigateUp()
                                 }
                             }
                         },
@@ -1143,7 +1145,7 @@ fun AlbumScreen(
                 SeededDetailLoadingSkeleton(
                     seed = seed,
                     isDark = isDark,
-                    onBack = { navController.navigateUp() },
+                    onBack = { navigator?.popBack() ?: navController.navigateUp() },
                 )
             }
         }

@@ -30,6 +30,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.MoodDestination
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.MoodViewModel
 import com.streamify.navigation.LocalNavigationSeedStore
+import com.streamify.navigation.LocalStreamifyNavigator
 import org.jetbrains.compose.resources.painterResource
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.*
@@ -43,6 +44,7 @@ fun MoodScreen(
     val moodData by viewModel.moodsMomentObject.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val seedStore = LocalNavigationSeedStore.current
+    val navigator = LocalStreamifyNavigator.current
     val seed = remember(params) {
         params?.let { seedStore.peek(MoodDestination(it).toString()) }
     }
@@ -62,7 +64,7 @@ fun MoodScreen(
                 )
             },
             leftIcon = {
-                IconButton(onClick = { navController.navigateUp() }) {
+                IconButton(onClick = { navigator?.popBack() ?: navController.navigateUp() }) {
                     Icon(
                         SimpIcons.ArrowBackIosNew,
                         contentDescription = "Back",

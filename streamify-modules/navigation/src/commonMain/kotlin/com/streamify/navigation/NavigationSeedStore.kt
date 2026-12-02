@@ -31,15 +31,29 @@ class NavigationSeedStore(
     private val entries = LinkedHashMap<String, DestinationSeed>()
     private val order = ArrayDeque<String>()
     private var pendingHeroKey: HeroKey? = null
+    private var pendingHeroEntryId: String? = null
 
-    fun setPendingHero(heroKey: HeroKey?) {
+    fun setPendingHero(
+        heroKey: HeroKey?,
+        entryId: String? = null,
+    ) {
         pendingHeroKey = heroKey
+        pendingHeroEntryId = if (heroKey != null) entryId else null
     }
+
+    fun bindPendingHeroEntryId(entryId: String) {
+        if (pendingHeroKey != null && pendingHeroEntryId == null) {
+            pendingHeroEntryId = entryId
+        }
+    }
+
+    fun pendingHeroEntryId(): String? = pendingHeroEntryId
 
     fun hasPendingHero(): Boolean = pendingHeroKey != null
 
     fun clearPendingHero() {
         pendingHeroKey = null
+        pendingHeroEntryId = null
     }
 
     fun put(

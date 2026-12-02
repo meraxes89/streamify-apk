@@ -51,8 +51,17 @@ class NavigationSeedStoreTest {
 
         store.setPendingHero(HeroKeys.of(origin = "album", id = "A1", mount = "home"))
         kotlin.test.assertTrue(store.hasPendingHero())
+        assertNull(store.pendingHeroEntryId())
+
+        store.bindPendingHeroEntryId("entry-1")
+        assertEquals("entry-1", store.pendingHeroEntryId())
+
+        // Subsequent bind calls do not overwrite an already-bound hero entry ID.
+        store.bindPendingHeroEntryId("entry-2")
+        assertEquals("entry-1", store.pendingHeroEntryId())
 
         store.clearPendingHero()
         kotlin.test.assertFalse(store.hasPendingHero())
+        assertNull(store.pendingHeroEntryId())
     }
 }

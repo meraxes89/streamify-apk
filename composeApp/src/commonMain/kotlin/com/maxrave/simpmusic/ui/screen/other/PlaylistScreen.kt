@@ -183,6 +183,7 @@ import com.maxrave.simpmusic.ui.component.seededBackgroundColor
 import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
 import com.streamify.navigation.LocalNavAnimatedVisibilityScope
 import com.streamify.navigation.LocalNavigationSeedStore
+import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.LocalNavEntranceInfo
 import com.streamify.navigation.sharedHero
 
@@ -369,6 +370,7 @@ fun PlaylistScreen(
     val screenInfo = getScreenSizeInfo()
     val isPortrait = screenInfo.wDP < screenInfo.hDP
     val seedStore = LocalNavigationSeedStore.current
+    val navigator = LocalStreamifyNavigator.current
     val seed = remember(playlistId, isYourYouTubePlaylist) {
         seedStore.peek(PlaylistDestination(playlistId = playlistId, isYourYouTubePlaylist = isYourYouTubePlaylist).toString())
     }
@@ -1460,7 +1462,7 @@ fun PlaylistScreen(
                                         .size(32.dp),
                                     true,
                                 ) {
-                                    navController.navigateUp()
+                                    navigator?.popBack() ?: navController.navigateUp()
                                 }
                             }
                         },
@@ -1522,7 +1524,7 @@ fun PlaylistScreen(
                 SeededDetailLoadingSkeleton(
                     seed = seed,
                     isDark = isDark,
-                    onBack = { navController.navigateUp() },
+                    onBack = { navigator?.popBack() ?: navController.navigateUp() },
                 )
             }
 

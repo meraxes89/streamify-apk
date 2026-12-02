@@ -65,19 +65,36 @@ class StreamifyNavigator(
             seedStore.put(routeKey, seed)
             seedStore.setPendingHero(seed.heroKey)
         } else {
-            seedStore.setPendingHero(null)
+            seedStore.clearPendingHero()
         }
 
         navController.navigate(route) {
             launchSingleTop = true
         }
+        if (seed?.heroKey != null) {
+            navController.currentBackStackEntry?.id?.let { entryId ->
+                seedStore.bindPendingHeroEntryId(entryId)
+            }
+        }
         return true
     }
 
+    /**
+     * Pops the current destination while keeping any active hero key intact for the
+     * return transition; [StreamifyNavHost] clears the pending hero once the back stack
+     * settles on the non-hero destination.
+     */
     fun popBack(): Boolean {
         tapGate.reset()
-        seedStore.clearPendingHero()
         return navController.popBackStack()
+    }
+
+    /**
+     * Resets tap-gate state and clears any pending hero before switching top-level tabs.
+     */
+    fun prepareForTopLevelTabSwitch() {
+        tapGate.reset()
+        seedStore.clearPendingHero()
     }
 
     companion object {
@@ -94,23 +111,37 @@ val LocalStreamifyNavigator: ProvidableCompositionLocal<StreamifyNavigator?> =
     staticCompositionLocalOf { null }
 
 @Composable
-fun rememberStreamifyNavigator(navController: NavController): StreamifyNavigator =
-    remember(navController) { StreamifyNavigator(navController = navController) }
+fun rememberStreamifyNavigator(
+    navController: NavController,
+    seedStore: NavigationSeedStore = LocalNavigationSeedStore.current,
+): StreamifyNavigator =
+    remember(navController, seedStore) {
+        StreamifyNavigator(navController = navController, seedStore = seedStore)
+    }
 
 fun NavController.navigateGuarded(
     navigator: StreamifyNavigator?,
     route: Any,
     routeKey: String = route.toString(),
     seed: DestinationSeed? = null,
-) {
+    seedStore: NavigationSeedStore = NavigationSeedStore.shared,
+): Boolean {
     if (navigator != null) {
-        navigator.navigate(route = route, routeKey = routeKey, seed = seed)
+        return navigator.navigate(route = route, routeKey = routeKey, seed = seed)
+    }
+    if (seed != null) {
+        seedStore.put(routeKey, seed)
+        seedStore.setPendingHero(seed.heroKey)
     } else {
-        if (seed != null) {
-            NavigationSeedStore.shared.put(routeKey, seed)
-        }
-        navigate(route) {
-            launchSingleTop = true
+        seedStore.clearPendingHero()
+    }
+    navigate(route) {
+        launchSingleTop = true
+    }
+    if (seed?.heroKey != null) {
+        currentBackStackEntry?.id?.let { entryId ->
+            seedStore.bindPendingHeroEntryId(entryId)
         }
     }
+    return true
 }
