@@ -103,6 +103,7 @@ class AnalyticsViewModelSilentRefreshTest {
             eventLedger = ledger,
             invalidationBus = bus,
             invalidationDebounceMs = 0L,
+            computeDispatcher = mainDispatcher,
         )
 
         val statsEmissions = mutableListOf<LocalResource<*>>()

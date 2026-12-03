@@ -120,7 +120,7 @@ class TelemetrySpinePhase1Test {
             insertEvent = { videoId, _, _, _, _ -> coreInserts += videoId },
             invalidationBus = AnalyticsInvalidationBus(),
             walStore = NoopWalStore(),
-            scope = this,
+            scope = backgroundScope,
             monotonicNowMs = { monoMs },
             walIntervalMs = 60_000L,
             telemetrySpine = spine,
@@ -139,11 +139,11 @@ class TelemetrySpinePhase1Test {
         monoMs += 5_000L
 
         // 3. 45s qualified play (autoplay from SEARCH queue) with seekBack + lyrics + jam.
+        contextTracker.updateJamState("room_42", listOf("peer_a"), JamRole.HOST)
         recorder.onTrackChanged("qual_vid", 180_000L)
         contextTracker.recordSeek(forward = false)
         contextTracker.addLyricsActiveMs(12_000L)
         contextTracker.recordLyricsLineSeek()
-        contextTracker.updateJamState("room_42", listOf("peer_a"), JamRole.HOST)
         monoMs += 45_000L
         recorder.onTrackEnded("qual_vid", 180_000L)
 

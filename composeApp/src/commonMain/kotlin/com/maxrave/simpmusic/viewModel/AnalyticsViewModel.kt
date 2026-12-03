@@ -23,6 +23,7 @@ import com.streamify.analytics.AnalyticsInvalidationBus
 import com.streamify.analytics.AnalyticsInvalidationReason
 import com.streamify.analytics.AnalyticsWindowBuilder
 import com.streamify.analytics.StreamifyAnalyticsEngine
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -70,6 +71,7 @@ class AnalyticsViewModel(
     private val eventLedger: AnalyticsEventLedger? = null,
     private val invalidationBus: AnalyticsInvalidationBus? = null,
     private val invalidationDebounceMs: Long = 250L,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : BaseViewModel() {
     private sealed interface AnalyticsQuery {
         data class Preset(
@@ -142,7 +144,7 @@ class AnalyticsViewModel(
                             eventLedger?.onInvalidated(reason)
                         }
                         val today = now().date
-                        val snapshot = withContext(Dispatchers.Default) {
+                        val snapshot = withContext(computeDispatcher) {
                             when (query) {
                                 is AnalyticsQuery.Preset -> {
                                     analyticsEngine.computeSnapshot(

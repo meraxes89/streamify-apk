@@ -4,6 +4,7 @@ import com.maxrave.common.PlaybackTelemetryBridge
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -67,7 +68,7 @@ class PlaybackAnalyticsRecorderTest {
             },
             invalidationBus = bus,
             walStore = wal,
-            scope = this,
+            scope = backgroundScope,
             monotonicNowMs = { nowMs },
         )
 
@@ -76,13 +77,13 @@ class PlaybackAnalyticsRecorderTest {
         recorder.onIsPlayingChanged(true, 200_000L)
         nowMs += 5_000L
         recorder.onTrackChanged("vid_b", 200_000L)
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(0, inserts.size)
 
         // Track B: played 35s -> qualifies and commits once on transition
         nowMs += 35_000L
         recorder.onTrackChanged("vid_c", 180_000L)
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(1, inserts.size)
         assertEquals("vid_b", inserts[0].videoId)
         assertEquals(35L, inserts[0].listenedSecond)
@@ -135,7 +136,7 @@ class PlaybackAnalyticsRecorderTest {
             },
             invalidationBus = AnalyticsInvalidationBus(),
             walStore = FakeWalStore(),
-            scope = this,
+            scope = backgroundScope,
             monotonicNowMs = { nowMs },
         )
 
@@ -144,7 +145,7 @@ class PlaybackAnalyticsRecorderTest {
         recorder.onIsPlayingChanged(true, 0L)
         nowMs += 25_000L
         recorder.onTrackChanged("stream_2", 0L)
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(0, inserts.size)
 
         // 31s with duration=0 -> recorded
