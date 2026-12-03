@@ -71,7 +71,6 @@ import com.maxrave.simpmusic.ui.icon.Refresh
 import com.maxrave.simpmusic.ui.icon.Search
 import com.maxrave.simpmusic.ui.icon.Send
 import com.maxrave.simpmusic.ui.icon.SimpIcons
-import com.streamify.jam.StreamifyJamCoordinator
 import com.streamify.supabase.AdminBroadcastItem
 import com.streamify.supabase.AdminCommentItem
 import com.streamify.supabase.AdminTelemetry
@@ -222,9 +221,6 @@ fun AdminDashboardScreen(
                             SupabaseAdminClient.terminateJamSession(session.id)
                             refreshAll()
                         }
-                    },
-                    onJoin = { code ->
-                        StreamifyJamCoordinator.joinRoom(code)
                     }
                 )
                 4 -> AdminCommentsTab(
@@ -693,8 +689,7 @@ private fun AdminUsersTab(
 @Composable
 private fun AdminJamRoomsTab(
     sessions: List<CloudListeningSession>,
-    onTerminate: (CloudListeningSession) -> Unit,
-    onJoin: (String) -> Unit
+    onTerminate: (CloudListeningSession) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -756,19 +751,6 @@ private fun AdminJamRoomsTab(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFF1DB954).copy(alpha = 0.15f),
-                                modifier = Modifier.clickable { onJoin(session.session_code) }
-                            ) {
-                                Text(
-                                    text = "Join",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFF1DB954),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = MaterialTheme.colorScheme.error.copy(alpha = 0.15f),

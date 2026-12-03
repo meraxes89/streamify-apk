@@ -100,14 +100,13 @@ cd server && npm ci && npm start                                         # relay
 |---|---|
 | [androidApp/](androidApp/README.md) | Android shell: manifest, Media3 services, widgets, release signing, vivo store variant |
 | [composeApp/](composeApp/README.md) | Compose Multiplatform UI, ViewModels, navigation, Koin graph, sync engine |
-| [streamify-modules/](streamify-modules/README.md) | Downstream extension suite (Koin IoC, media HAL, lyrics, Supabase, jam, ffmpeg shim) |
+| [streamify-modules/](streamify-modules/README.md) | Downstream extension suite (Koin IoC, media HAL, lyrics, Supabase, ffmpeg shim) |
 | [desktopApp/](desktopApp/README.md) | Compose Desktop entry point, Conveyor packaging, memory tuning |
 | [server-rs/](server-rs/README.md) | Rust tokio + axum relay, stream gateway, content-addressed WASM bundle delivery |
 | [supabase/](supabase/README.md) | Postgres schema, RLS policies, realtime publications, LWW upserts |
 | [scripts/](scripts/README.md) | CI harnesses, ABI parity gates, golden-vector generators, doc verification |
 | [docs/](docs/README.md) | Architecture map, ADRs, playbooks, archive |
 | core/ (submodule) | Upstream `maxrave-dev/core`: Room database, repositories, media3 service |
-| legacy/ | Archived pre-multiplatform code, not part of the build |
 
 ## Documentation index
 
@@ -128,4 +127,4 @@ Releases are published through the unified CI pipeline under
 Streamify is licensed under the [MIT License](LICENSE).
 
 ---
-<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->
+<!-- doc-verified-against: 95e5be1437e0ce778e2078e8ae0a262a24423833 -->

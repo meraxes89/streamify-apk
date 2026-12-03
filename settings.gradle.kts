@@ -102,7 +102,6 @@ if (streamifyDir.exists()) {
         ":streamify-media-hal",
         ":streamify-lyrics-slyr",
         ":streamify-supabase",
-        ":streamify-jam",
         ":streamify-ffmpeg-compat-shim",
         ":streamify-modules:streamify-graphics",
         ":streamify-amazon-catalog",
@@ -114,7 +113,6 @@ if (streamifyDir.exists()) {
     project(":streamify-media-hal").projectDir = File(streamifyDir, "media-hal")
     project(":streamify-lyrics-slyr").projectDir = File(streamifyDir, "lyrics-slyr")
     project(":streamify-supabase").projectDir = File(streamifyDir, "supabase")
-    project(":streamify-jam").projectDir = File(streamifyDir, "jam")
     project(":streamify-ffmpeg-compat-shim").projectDir = File(streamifyDir, "ffmpeg-compat-shim")
     // Sovereign GPU Engine (docs/gpu/): nested Gradle path so the CI task
     // selectors in docs/gpu/CI_TESTING_SPEC.md resolve as documented.
@@ -125,10 +123,3 @@ if (streamifyDir.exists()) {
     project(":streamify-motion").projectDir = File(streamifyDir, "motion")
     project(":streamify-notifications").projectDir = File(streamifyDir, "notifications")
 }
-
-// Legacy modules preservation (archived for git history and reference; not built in CMP)
-// val legacyAppDir = File(rootDir, "legacy/app")
-// if (legacyAppDir.exists()) {
-//     include(":legacy-app")
-//     project(":legacy-app").projectDir = legacyAppDir
-// }
