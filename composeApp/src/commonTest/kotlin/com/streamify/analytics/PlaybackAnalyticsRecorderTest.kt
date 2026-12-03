@@ -9,7 +9,6 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -121,7 +120,7 @@ class PlaybackAnalyticsRecorderTest {
         assertEquals(1, inserts.size)
         assertEquals("last_song", inserts[0].videoId)
         assertEquals(42L, inserts[0].listenedSecond)
-        assertNull(wal.entry)
+        assertTrue(wal.entries.isEmpty())
     }
 
     @Test
