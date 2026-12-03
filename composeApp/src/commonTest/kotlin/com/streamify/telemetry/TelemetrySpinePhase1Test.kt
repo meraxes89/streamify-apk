@@ -120,7 +120,7 @@ class TelemetrySpinePhase1Test {
             insertEvent = { videoId, _, _, _, _ -> coreInserts += videoId },
             invalidationBus = AnalyticsInvalidationBus(),
             walStore = NoopWalStore(),
-            scope = backgroundScope,
+            scope = this,
             monotonicNowMs = { monoMs },
             walIntervalMs = 60_000L,
             telemetrySpine = spine,

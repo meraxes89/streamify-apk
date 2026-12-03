@@ -136,7 +136,7 @@ class PlaybackAnalyticsRecorderTest {
             },
             invalidationBus = AnalyticsInvalidationBus(),
             walStore = FakeWalStore(),
-            scope = backgroundScope,
+            scope = this,
             monotonicNowMs = { nowMs },
         )
 
