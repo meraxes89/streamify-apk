@@ -123,10 +123,3 @@ if (streamifyDir.exists()) {
     project(":streamify-motion").projectDir = File(streamifyDir, "motion")
     project(":streamify-notifications").projectDir = File(streamifyDir, "notifications")
 }
-
-// Legacy modules preservation (archived for git history and reference; not built in CMP)
-// val legacyAppDir = File(rootDir, "legacy/app")
-// if (legacyAppDir.exists()) {
-//     include(":legacy-app")
-//     project(":legacy-app").projectDir = legacyAppDir
-// }
