@@ -43,7 +43,6 @@ actual object PlatformUpdater : KoinComponent {
         expectSuccess = false
         install(HttpTimeout) {
             connectTimeoutMillis = 15_000
-            requestTimeoutMillis = HttpTimeout.INFINITE_TIMEOUT_MS
             socketTimeoutMillis = 30_000
         }
     }
