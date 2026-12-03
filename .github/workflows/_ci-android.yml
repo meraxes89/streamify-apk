@@ -217,10 +217,9 @@ jobs:
           path: androidApp/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Stage release APKs as Streamify-v<tag>*.apk
+      - name: Stage release APKs as Streamify-v<tag>.apk and Streamify-vivo-v<tag>.apk
         if: inputs.release_mode
         run: |
-          mkdir -p staged-apks
           # Determine version tag from gradle version catalog or ref
           VERSION_NAME=$(grep -m 1 'version-name =' gradle/libs.versions.toml | cut -d '"' -f 2 || echo "")
           if [ -n "$VERSION_NAME" ]; then
@@ -229,37 +228,28 @@ jobs:
             TAG_OR_REF="${GITHUB_REF_NAME:-latest}"
             TAG_CLEAN="${TAG_OR_REF//\//-}"
           fi
-          
-          # Find all release APKs (both universal and per-ABI splits)
-          APKS=$(find androidApp/build/outputs/apk/release -name "*.apk")
-          if [ -z "$APKS" ]; then
-            APKS=$(find androidApp/build/outputs/apk -name "*.apk")
+
+          # Stage only the two universal APKs (standard Android + Vivo edition)
+          UNIV=$(find androidApp/build/outputs/apk/release -name "*universal*.apk" | head -n 1)
+          if [ -z "$UNIV" ]; then
+            UNIV=$(find androidApp/build/outputs/apk/release -name "*.apk" | head -n 1)
           fi
-          if [ -z "$APKS" ]; then
+          if [ -z "$UNIV" ]; then
+            UNIV=$(find androidApp/build/outputs/apk -name "*.apk" | head -n 1)
+          fi
+          if [ -z "$UNIV" ]; then
             echo "FATAL: no release APK produced!" >&2
             exit 1
           fi
-          
-          for APK in $APKS; do
-            BASE=$(basename "$APK" .apk)
-            TARGET="Streamify-${TAG_CLEAN}-${BASE}.apk"
-            cp -v "$APK" "$TARGET"
-          done
-          
-          # Also stage universal/primary APK directly as Streamify-${TAG_CLEAN}.apk for standard downloads
-          UNIV=$(find androidApp/build/outputs/apk/release -name "*universal*.apk" | head -n 1)
-          if [ -z "$UNIV" ]; then
-            UNIV=$(echo "$APKS" | head -n 1)
-          fi
           cp -v "$UNIV" "Streamify-${TAG_CLEAN}.apk"
 
-          # Stage vivo release APKs
-          VIVO_APKS=$(find vivoAndroidApp/build/outputs/apk/release -name "*.apk" 2>/dev/null)
-          for APK in $VIVO_APKS; do
-            BASE=$(basename "$APK" .apk)
-            TARGET="Streamify-vivo-${TAG_CLEAN}-${BASE}.apk"
-            cp -v "$APK" "$TARGET"
-          done
+          VIVO_UNIV=$(find vivoAndroidApp/build/outputs/apk/release -name "*universal*.apk" 2>/dev/null | head -n 1)
+          if [ -z "$VIVO_UNIV" ]; then
+            VIVO_UNIV=$(find vivoAndroidApp/build/outputs/apk/release -name "*.apk" 2>/dev/null | head -n 1)
+          fi
+          if [ -n "$VIVO_UNIV" ]; then
+            cp -v "$VIVO_UNIV" "Streamify-vivo-${TAG_CLEAN}.apk"
+          fi
 
           ls -la Streamify-*.apk
 

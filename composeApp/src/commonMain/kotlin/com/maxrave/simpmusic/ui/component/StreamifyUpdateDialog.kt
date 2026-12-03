@@ -84,6 +84,7 @@ fun StreamifyUpdateDialog(
     remainingHours: Int = 48,
     downloadState: UpdateDownloadState = UpdateDownloadState.Idle,
     onRetryDownload: () -> Unit = {},
+    onOpenInBrowser: () -> Unit = {},
     onConfirmUpdate: () -> Unit,
     onSkipLaunch: () -> Unit,
 ) {
@@ -364,7 +365,9 @@ fun StreamifyUpdateDialog(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = "Connection interrupted. Your progress is saved — tap Resume Download.",
+                                        text = state.message.ifBlank {
+                                            "Connection interrupted. Your progress is saved — tap Resume Download."
+                                        },
                                         style = typo().labelSmall.copy(fontSize = 12.sp),
                                         color = MaterialTheme.colorScheme.error,
                                     )
@@ -419,8 +422,19 @@ fun StreamifyUpdateDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Secondary Action: Skip (hidden when ENFORCED)
-                    if (!isEnforced) {
+                    // Secondary Action: Open in browser on error (even when ENFORCED), otherwise Skip
+                    if (downloadState is UpdateDownloadState.Error) {
+                        TextButton(
+                            onClick = onOpenInBrowser,
+                            modifier = Modifier.weight(1f, fill = false),
+                        ) {
+                            Text(
+                                text = "Open in browser",
+                                style = typo().bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else if (!isEnforced) {
                         TextButton(
                             onClick = onSkipLaunch,
                             enabled = countdownSeconds == 0,

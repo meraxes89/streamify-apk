@@ -267,7 +267,7 @@ def render_downloads_sections(release_dir: Path, output_name: str, base_url: str
         for f in android_files:
             url = f"{base_url}/{f}"
             if "vivo" in f.lower():
-                desc = "Vivo App Store variant"
+                desc = "Vivo App Store edition (Android 8.0+)"
                 arch = "ARM64" if "arm64" in f else ("ARMv7" if "armeabi" in f else "Universal")
             elif "arm64" in f:
                 desc = "Optimized package for modern 64-bit devices"

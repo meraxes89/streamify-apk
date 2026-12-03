@@ -311,7 +311,7 @@ fun App(
         if (shouldPromptStartupPermissions(
                 isEntranceBlocking = isEntranceBlocking,
                 hasAllPermissions = startupPermissionRequester.hasAllRequiredPermissions(),
-                doNotAskAgain = viewModel.getString("notification_permission_do_not_ask") == "true",
+                doNotAskAgain = false,
                 alreadyCheckedThisSession = hasCheckedStartupPermissions,
             )
         ) {
@@ -337,7 +337,7 @@ fun App(
                 isEntranceBlocking = isEntranceBlocking,
                 otherDialogOpen = otherDialogOpen,
                 needsPermission = startupPermissionRequester.needsUnknownSourcesPermission(),
-                doNotAskAgain = viewModel.getString("unknown_sources_permission_do_not_ask") == "true",
+                doNotAskAgain = false,
                 alreadyCheckedThisSession = hasCheckedUnknownSources,
             )
         ) {
@@ -1279,6 +1279,7 @@ fun App(
                                     expectedSha256 = sha,
                                 )
                             },
+                            onOpenInBrowser = { openUrl(binary.downloadUrl) },
                             onConfirmUpdate = {
                                 if (downloadState is com.maxrave.simpmusic.data.update.UpdateDownloadState.Ready) {
                                     com.maxrave.simpmusic.data.update.PlatformUpdater.installOrApply(
@@ -1301,12 +1302,11 @@ fun App(
                             },
                         )
                     } else if (showNotificationPermissionDialog || showDesktopNotificationPermissionDialog) {
-                    var doNotShowAgain by remember { mutableStateOf(false) }
                     val dismissPermissionDialog = {
                         if (showDesktopNotificationPermissionDialog) {
-                            onDismissDesktopNotificationPermissionDialog(doNotShowAgain)
+                            onDismissDesktopNotificationPermissionDialog(false)
                         } else {
-                            viewModel.dismissNotificationPermissionDialog(doNotShowAgain)
+                            viewModel.dismissNotificationPermissionDialog(false)
                         }
                     }
                     AlertDialog(
@@ -1317,9 +1317,9 @@ fun App(
                             TextButton(
                                 onClick = {
                                     if (showDesktopNotificationPermissionDialog) {
-                                        onOpenDesktopNotificationSettings(doNotShowAgain)
+                                        onOpenDesktopNotificationSettings(false)
                                     } else {
-                                        viewModel.dismissNotificationPermissionDialog(doNotShowAgain)
+                                        viewModel.dismissNotificationPermissionDialog(false)
                                         startupPermissionRequester.requestMissingPermissions()
                                     }
                                 },
@@ -1363,34 +1363,12 @@ fun App(
                                         style = typo().bodySmall,
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier =
-                                        Modifier
-                                            .clickable { doNotShowAgain = !doNotShowAgain }
-                                            .fillMaxWidth(),
-                                ) {
-                                    Checkbox(
-                                        checked = doNotShowAgain,
-                                        onCheckedChange = { doNotShowAgain = it },
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        stringResource(Res.string.do_not_show_again),
-                                        style = typo().bodySmall,
-                                    )
-                                }
                             }
                         },
                     )
                 } else if (showUnknownSourcesDialog) {
-                    var doNotShowAgain by remember { mutableStateOf(false) }
                     val dismissUnknownSources = {
                         showUnknownSourcesDialog = false
-                        if (doNotShowAgain) {
-                            viewModel.putString("unknown_sources_permission_do_not_ask", "true")
-                        }
                     }
                     AlertDialog(
                         onDismissRequest = dismissUnknownSources,
@@ -1422,30 +1400,10 @@ fun App(
                             )
                         },
                         text = {
-                            Column {
-                                Text(
-                                    "Allow Streamify to install unknown apps so nightly builds and automatic updates can install directly.",
-                                    style = typo().bodySmall,
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier =
-                                        Modifier
-                                            .clickable { doNotShowAgain = !doNotShowAgain }
-                                            .fillMaxWidth(),
-                                ) {
-                                    Checkbox(
-                                        checked = doNotShowAgain,
-                                        onCheckedChange = { doNotShowAgain = it },
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        stringResource(Res.string.do_not_show_again),
-                                        style = typo().bodySmall,
-                                    )
-                                }
-                            }
+                            Text(
+                                "Allow Streamify to install unknown apps so nightly builds and automatic updates can install directly.",
+                                style = typo().bodySmall,
+                            )
                         },
                     )
                 }
