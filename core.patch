@@ -74,6 +74,57 @@ index e52f961..2efdfb3 100644
      }
  
      /** The itag a stored label selects. Goes through [normalize], so older labels still resolve. */
+diff --git a/common/src/commonMain/kotlin/com/maxrave/common/PlaybackTelemetryBridge.kt b/common/src/commonMain/kotlin/com/maxrave/common/PlaybackTelemetryBridge.kt
+new file mode 100644
+index 0000000..cfc8e25
+--- /dev/null
++++ b/common/src/commonMain/kotlin/com/maxrave/common/PlaybackTelemetryBridge.kt
+@@ -0,0 +1,45 @@
++package com.maxrave.common
++
++import kotlin.concurrent.Volatile
++
++/**
++ * Lightweight, allocation-free telemetry sink implemented by `composeApp` so `core/` player
++ * handlers can forward raw playback callbacks without depending on `composeApp` or hosting
++ * stateful tracking logic inside `core.patch`.
++ */
++interface PlaybackTelemetrySink {
++    fun onTrackChanged(mediaId: String?, durationMs: Long)
++
++    fun onIsPlayingChanged(isPlaying: Boolean, durationMs: Long)
++
++    fun onTrackEnded(mediaId: String?, durationMs: Long)
++}
++
++object PlaybackTelemetryBridge {
++    @Volatile
++    private var sink: PlaybackTelemetrySink? = null
++
++    /** True only once `composeApp`'s recorder is attached — prevents silent data loss on cold boot. */
++    val externalAnalyticsActive: Boolean
++        get() = sink != null
++
++    fun attach(newSink: PlaybackTelemetrySink) {
++        sink = newSink
++    }
++
++    fun detach(expected: PlaybackTelemetrySink) {
++        if (sink === expected) sink = null
++    }
++
++    fun emitTrackChanged(mediaId: String?, durationMs: Long) {
++        sink?.onTrackChanged(mediaId, durationMs)
++    }
++
++    fun emitIsPlayingChanged(isPlaying: Boolean, durationMs: Long) {
++        sink?.onIsPlayingChanged(isPlaying, durationMs)
++    }
++
++    fun emitTrackEnded(mediaId: String?, durationMs: Long) {
++        sink?.onTrackEnded(mediaId, durationMs)
++    }
++}
 diff --git a/common/src/wasmJsMain/kotlin/com/maxrave/common/Platform.wasmJs.kt b/common/src/wasmJsMain/kotlin/com/maxrave/common/Platform.wasmJs.kt
 new file mode 100644
 index 0000000..09e84b4
@@ -82,10 +133,18 @@ index 0000000..09e84b4
 @@ -0,0 +1 @@
 +package com.maxrave.common
 diff --git a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
-index 6a30090..ee02237 100644
+index 6a30090..593b19e 100644
 --- a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
 +++ b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
-@@ -110,6 +110,7 @@ import kotlinx.coroutines.runBlocking
+@@ -20,6 +20,7 @@ import com.maxrave.common.DESC
+ import com.maxrave.common.LOCAL_PLAYLIST_ID
+ import com.maxrave.common.LOCAL_PLAYLIST_ID_SAVED_QUEUE
+ import com.maxrave.common.MERGING_DATA_TYPE
++import com.maxrave.common.PlaybackTelemetryBridge
+ import com.maxrave.common.SPONSOR_BLOCK_MIN_SEGMENT_SECONDS
+ import com.maxrave.common.SPONSOR_BLOCK_SKIP_MARGIN_MS
+ import com.maxrave.common.SponsorBlockType
+@@ -110,6 +111,7 @@ import kotlinx.coroutines.runBlocking
  import kotlinx.coroutines.sync.Mutex
  import kotlinx.coroutines.sync.withLock
  import kotlinx.coroutines.withContext
@@ -93,7 +152,7 @@ index 6a30090..ee02237 100644
  import kotlinx.serialization.json.Json
  import org.koin.mp.KoinPlatform.getKoin
  import java.util.concurrent.atomic.AtomicBoolean
-@@ -436,8 +437,24 @@ internal class MediaServiceHandlerImpl(
+@@ -436,8 +438,24 @@ internal class MediaServiceHandlerImpl(
                  }
              }.distinctUntilChanged().collect { player.setEightD(it) }
          }
@@ -118,7 +177,7 @@ index 6a30090..ee02237 100644
          _nowPlaying.value = player.currentMediaItem
          if (runBlocking { dataStoreManager.saveStateOfPlayback.first() } == TRUE) {
              Logger.d(TAG, "SaveStateOfPlayback TRUE")
-@@ -1051,7 +1068,9 @@ internal class MediaServiceHandlerImpl(
+@@ -1051,7 +1069,9 @@ internal class MediaServiceHandlerImpl(
  
      override suspend fun onPlayerEvent(playerEvent: PlayerEvent) {
          when (playerEvent) {
@@ -129,7 +188,7 @@ index 6a30090..ee02237 100644
  
              PlayerEvent.Backward -> {
                  player.seekBack()
-@@ -1093,7 +1112,13 @@ internal class MediaServiceHandlerImpl(
+@@ -1093,7 +1113,13 @@ internal class MediaServiceHandlerImpl(
              }
  
              is PlayerEvent.UpdateProgress -> {
@@ -144,7 +203,7 @@ index 6a30090..ee02237 100644
              }
  
              PlayerEvent.Shuffle -> {
-@@ -1647,7 +1672,7 @@ internal class MediaServiceHandlerImpl(
+@@ -1647,7 +1673,7 @@ internal class MediaServiceHandlerImpl(
                                              ),
                                      )
                                  }
@@ -153,7 +212,7 @@ index 6a30090..ee02237 100644
                                      Logger.w(TAG, "loadMore: Endless Queue")
                                      val lastTrack =
                                          queueData.value.data.listTracks
-@@ -1677,28 +1702,28 @@ internal class MediaServiceHandlerImpl(
+@@ -1677,28 +1703,28 @@ internal class MediaServiceHandlerImpl(
                          }
                  }
              }
@@ -203,7 +262,7 @@ index 6a30090..ee02237 100644
          }
      }
  
-@@ -2496,8 +2521,8 @@ internal class MediaServiceHandlerImpl(
+@@ -2496,8 +2522,8 @@ internal class MediaServiceHandlerImpl(
      }
  
      override fun mayBeSavePlaybackState() {
@@ -214,7 +273,7 @@ index 6a30090..ee02237 100644
                  dataStoreManager.recoverShuffleAndRepeatKey(
                      player.shuffleModeEnabled,
                      player.repeatMode,
-@@ -2652,9 +2677,13 @@ internal class MediaServiceHandlerImpl(
+@@ -2652,9 +2678,13 @@ internal class MediaServiceHandlerImpl(
          }
  
      override fun shouldReleaseOnTaskRemoved() =
@@ -231,6 +290,38 @@ index 6a30090..ee02237 100644
  
      override fun release() {
          Logger.w("ServiceHandler", "Starting release process")
+@@ -2749,6 +2779,7 @@ internal class MediaServiceHandlerImpl(
+ 
+             PlayerConstants.STATE_ENDED -> {
+                 _simpleMediaState.value = SimpleMediaState.Ended
++                PlaybackTelemetryBridge.emitTrackEnded(player.currentMediaItem?.mediaId, player.duration)
+                 Logger.d(TAG, "onPlaybackStateChanged: Ended")
+             }
+ 
+@@ -2768,6 +2799,7 @@ internal class MediaServiceHandlerImpl(
+ 
+     override fun onIsPlayingChanged(isPlaying: Boolean) {
+         _controlState.value = _controlState.value.copy(isPlaying = isPlaying)
++        PlaybackTelemetryBridge.emitIsPlayingChanged(isPlaying, player.duration)
+         if (isPlaying) {
+             startProgressUpdate()
+             nowPlayingState.value.songEntity?.let { updateDiscordRpc(it) }
+@@ -2798,6 +2830,7 @@ internal class MediaServiceHandlerImpl(
+         mediaItem: GenericMediaItem?,
+         reason: Int,
+     ) {
++        PlaybackTelemetryBridge.emitTrackChanged(mediaItem?.mediaId, player.duration)
+         Logger.w(TAG, "Checking current state before transition ${simpleMediaState.value}")
+         val lastPlayed = nowPlayingState.value.songEntity
+         val currentState = simpleMediaState.value
+@@ -2849,6 +2882,7 @@ internal class MediaServiceHandlerImpl(
+         song: SongEntity,
+         currentPositionMillis: Long,
+     ) {
++        if (PlaybackTelemetryBridge.externalAnalyticsActive) return
+         coroutineScope.launch {
+             val trackingEnabled = dataStoreManager.localTrackingEnabled.first() == TRUE
+             if (!trackingEnabled) {
 diff --git a/data/src/commonMain/kotlin/DatabaseDao.kt b/data/src/commonMain/kotlin/DatabaseDao.kt
 index db029df..1e1929c 100644
 --- a/data/src/commonMain/kotlin/DatabaseDao.kt
@@ -1152,10 +1243,18 @@ index bc3bcfb..4dedd05 100644
 +    coroutineScope: CoroutineScope,
 +): MediaPlayerHandler = NoOpMediaPlayerHandler()
 diff --git a/data/src/jvmMain/kotlin/com/maxrave/data/mediaservice/JvmMediaPlayerHandlerImpl.kt b/data/src/jvmMain/kotlin/com/maxrave/data/mediaservice/JvmMediaPlayerHandlerImpl.kt
-index 4e3866d..6f4ce12 100644
+index 4e3866d..7a09406 100644
 --- a/data/src/jvmMain/kotlin/com/maxrave/data/mediaservice/JvmMediaPlayerHandlerImpl.kt
 +++ b/data/src/jvmMain/kotlin/com/maxrave/data/mediaservice/JvmMediaPlayerHandlerImpl.kt
-@@ -500,6 +500,21 @@ class JvmMediaPlayerHandlerImpl(
+@@ -13,6 +13,7 @@ import com.maxrave.common.DESC
+ import com.maxrave.common.LOCAL_PLAYLIST_ID
+ import com.maxrave.common.LOCAL_PLAYLIST_ID_SAVED_QUEUE
+ import com.maxrave.common.MERGING_DATA_TYPE
++import com.maxrave.common.PlaybackTelemetryBridge
+ import com.maxrave.common.SPONSOR_BLOCK_MIN_SEGMENT_SECONDS
+ import com.maxrave.common.SPONSOR_BLOCK_SKIP_MARGIN_MS
+ import com.maxrave.common.SponsorBlockType
+@@ -500,6 +501,21 @@ class JvmMediaPlayerHandlerImpl(
                  }
              }.distinctUntilChanged().collect { player.setEightD(it) }
          }
@@ -1177,7 +1276,7 @@ index 4e3866d..6f4ce12 100644
          normalizeVolume =
              runBlocking { dataStoreManager.normalizeVolume.first() == TRUE }
          _nowPlaying.value = player.currentMediaItem
-@@ -1774,7 +1789,7 @@ class JvmMediaPlayerHandlerImpl(
+@@ -1774,7 +1790,7 @@ class JvmMediaPlayerHandlerImpl(
                                              ),
                                      )
                                  }
@@ -1186,7 +1285,7 @@ index 4e3866d..6f4ce12 100644
                                      Logger.w(TAG, "loadMore: Endless Queue")
                                      val lastTrack =
                                          queueData.value.data.listTracks
-@@ -1804,28 +1819,28 @@ class JvmMediaPlayerHandlerImpl(
+@@ -1804,28 +1820,28 @@ class JvmMediaPlayerHandlerImpl(
                          }
                  }
              }
@@ -1236,7 +1335,7 @@ index 4e3866d..6f4ce12 100644
          }
      }
  
-@@ -2716,6 +2731,7 @@ class JvmMediaPlayerHandlerImpl(
+@@ -2716,6 +2732,7 @@ class JvmMediaPlayerHandlerImpl(
  
              // Stop and release player
              player.removeListener(this)
@@ -1244,6 +1343,38 @@ index 4e3866d..6f4ce12 100644
  
              // Release audio effects
  //            try {
+@@ -2802,6 +2819,7 @@ class JvmMediaPlayerHandlerImpl(
+ 
+             PlayerConstants.STATE_ENDED -> {
+                 _simpleMediaState.value = SimpleMediaState.Ended
++                PlaybackTelemetryBridge.emitTrackEnded(player.currentMediaItem?.mediaId, player.duration)
+                 Logger.d(TAG, "onPlaybackStateChanged: Ended")
+             }
+ 
+@@ -2821,6 +2839,7 @@ class JvmMediaPlayerHandlerImpl(
+ 
+     override fun onIsPlayingChanged(isPlaying: Boolean) {
+         _controlState.value = _controlState.value.copy(isPlaying = isPlaying)
++        PlaybackTelemetryBridge.emitIsPlayingChanged(isPlaying, player.duration)
+         if (isPlaying) {
+             startProgressUpdate()
+             nowPlayingState.value.songEntity?.let { updateDiscordRpc(it) }
+@@ -2850,6 +2869,7 @@ class JvmMediaPlayerHandlerImpl(
+         reason: Int,
+     ) {
+         resetPositionSmoothing()
++        PlaybackTelemetryBridge.emitTrackChanged(mediaItem?.mediaId, player.duration)
+         Logger.w(TAG, "Checking current state before transition ${simpleMediaState.value}")
+         val lastPlayed = nowPlayingState.value.songEntity
+         val currentState = simpleMediaState.value
+@@ -2901,6 +2921,7 @@ class JvmMediaPlayerHandlerImpl(
+         song: SongEntity,
+         currentPositionMillis: Long,
+     ) {
++        if (PlaybackTelemetryBridge.externalAnalyticsActive) return
+         coroutineScope.launch {
+             val trackingEnabled = dataStoreManager.localTrackingEnabled.first() == TRUE
+             if (!trackingEnabled) {
 diff --git a/domain/build.gradle.kts b/domain/build.gradle.kts
 index 9d59c49..1ca8f91 100644
 --- a/domain/build.gradle.kts

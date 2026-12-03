@@ -78,7 +78,7 @@ import kotlin.math.roundToInt
 internal data class ReceiptLine(
     val plays: Int,
     val item: String,
-    val durationSeconds: Int,
+    val totalSeconds: Long,
 )
 
 /** Everything the listening receipt prints, worked out from what the Analytics screen shows. */
@@ -93,8 +93,8 @@ internal data class ListeningReceipt(
 ) {
     val itemCount: Int get() = lines.sumOf { it.plays }
 
-    /** Receiptify's arithmetic: each line costs QTY × AMT, and the total is their sum. */
-    val totalSeconds: Long get() = lines.sumOf { it.plays.toLong() * it.durationSeconds.coerceAtLeast(0) }
+    /** Exact sum of the printed row durations (`effectiveSeconds` per track in the period). */
+    val totalSeconds: Long get() = lines.sumOf { it.totalSeconds.coerceAtLeast(0L) }
 
     val authCode: String get() = (seed.toUInt() % 1_000_000u).toString().padStart(6, '0')
 }
@@ -188,19 +188,27 @@ private fun listeningReceipt(
         orderNumber = uiState.stats.data?.plays ?: top.sumOf { it.first.playCount.toLong() },
         name = accountName,
         printedOn = printedOn,
-        lines = top.map { (played, song) -> song.toReceiptLine(played.playCount) },
+        lines = top.map { (played, song) -> song.toReceiptLine(played.playCount, played.totalListeningTime) },
         seed = fnv1a(top.joinToString("|") { it.second.title }),
     )
 }
 
-private fun SongEntity.toReceiptLine(plays: Int): ReceiptLine =
+private fun SongEntity.toReceiptLine(
+    plays: Int,
+    effectiveTotalSeconds: Long,
+): ReceiptLine =
     ReceiptLine(
         plays = plays,
         item =
             listOf(title.withoutFeaturing(), artistName.orEmpty().joinToString(", "))
                 .filter { it.isNotBlank() }
                 .joinToString(" - "),
-        durationSeconds = durationSeconds,
+        totalSeconds =
+            if (effectiveTotalSeconds > 0L) {
+                effectiveTotalSeconds
+            } else {
+                plays.toLong() * durationSeconds.coerceAtLeast(0)
+            },
     )
 
 private val FEATURING = Regex("""\s*[(\[](feat\.?|ft\.?|featuring)\s[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
@@ -331,7 +339,7 @@ private fun ListeningReceiptPaper(
             ReceiptRow(
                 qty = line.plays.toString(),
                 item = line.item,
-                amount = receiptClock(line.durationSeconds),
+                amount = receiptClock(line.totalSeconds.toInt()),
                 style = mono,
             )
         }

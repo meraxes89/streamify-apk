@@ -1400,6 +1400,12 @@ class SettingsViewModel(
                             Logger.e(tag, "library sync: unpair before clearing history failed", e)
                         }
                         songRepository.clearHistoryAndOrphanedSongs()
+                        runCatching {
+                            org.koin.mp.KoinPlatform
+                                .getKoin()
+                                .getOrNull<com.streamify.analytics.AnalyticsInvalidationBus>()
+                                ?.notifyChanged(com.streamify.analytics.AnalyticsInvalidationReason.FULL_RESET)
+                        }
                     }
                 } catch (e: CancellationException) {
                     // Not a failure, and it must not be swallowed: catching it breaks structured

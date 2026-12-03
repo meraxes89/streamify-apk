@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -43,10 +45,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import kotlin.math.roundToInt
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.extension.LeftToRight
@@ -996,8 +1002,10 @@ private fun QuickFactsSection(
             ),
             Triple(
                 stringResource(Res.string.analytics_avg_per_day),
-                "${stats.playsPerActiveDay} $plays",
-                percentDelta(stats.playsPerActiveDay.toLong(), prev?.playsPerActiveDay?.toLong()),
+                "${com.streamify.analytics.StreamifyAnalyticsEngine.formatOneDecimal(uiState.avgPerDay)} $plays (${stats.activeDays}/${uiState.totalCalendarDays}d)",
+                uiState.previousAvgPerDay?.takeIf { it > 0.0 }?.let { prevAvg ->
+                    (((uiState.avgPerDay - prevAvg) * 100.0) / prevAvg).toInt()
+                },
             ),
             Triple(
                 stringResource(Res.string.analytics_busiest_day),
@@ -1187,7 +1195,21 @@ private fun TopArtistsSection(
     landscape: Boolean,
 ) {
     val artists = uiState.topArtists.data?.take(5) ?: return
-    if (artists.isEmpty()) return
+    if (artists.isEmpty()) {
+        if (uiState.unattributedArtistPlays > 0) {
+            Column {
+                SectionHeader(stringResource(Res.string.your_top_artists), gutter)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Loading artist metadata…",
+                    style = typo().bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = gutter),
+                )
+            }
+        }
+        return
+    }
     Column {
         SectionHeader(stringResource(Res.string.your_top_artists), gutter) {
             navController.navigate(
@@ -1343,30 +1365,66 @@ private fun DateRangeSection(
                         modifier = Modifier.width(108.dp),
                     )
                     Spacer(Modifier.width(12.dp))
-                    Box(
+                    val barFraction = (playCount.toFloat() / maxPlays).coerceIn(0f, 1f)
+                    val textMeasurer = rememberTextMeasurer()
+                    val density = LocalDensity.current
+                    val labelStyle = typo().bodySmall
+                    val labelText = "$playCount ${stringResource(Res.string.lower_plays)}"
+                    val measuredTextWidthPx = remember(labelText, labelStyle) {
+                        textMeasurer.measure(text = labelText, style = labelStyle).size.width.toFloat()
+                    }
+                    BoxWithConstraints(
                         Modifier
                             .weight(1f)
                             .height(24.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)),
                     ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth((playCount.toFloat() / maxPlays).coerceIn(0.001f, 1f))
-                                .height(24.dp)
-                                .clip(CircleShape)
-                                .background(seed),
-                        )
-                        Text(
-                            text = "$playCount ${stringResource(Res.string.lower_plays)}",
-                            style = typo().bodySmall,
-                            color = MaterialTheme.colorScheme.surface,
-                            maxLines = 1,
-                            modifier =
+                        val trackWidthPx = with(density) { maxWidth.toPx() }
+                        val barWidthPx = if (barFraction > 0f) {
+                            (trackWidthPx * barFraction.coerceAtLeast(0.015f)).coerceAtMost(trackWidthPx)
+                        } else {
+                            0f
+                        }
+                        if (barFraction > 0f) {
+                            Box(
                                 Modifier
-                                    .align(Alignment.CenterStart)
-                                    .padding(horizontal = 10.dp),
-                        )
+                                    .fillMaxWidth(barFraction.coerceAtLeast(0.015f))
+                                    .height(24.dp)
+                                    .clip(CircleShape)
+                                    .background(seed),
+                            )
+                        }
+                        val innerPadPx = with(density) { 10.dp.toPx() }
+                        val outerGapPx = with(density) { 8.dp.toPx() }
+                        val fitsInside = barWidthPx >= (measuredTextWidthPx + innerPadPx * 2f)
+                        if (fitsInside) {
+                            Text(
+                                text = labelText,
+                                style = labelStyle,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                maxLines = 1,
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.CenterStart)
+                                        .offset {
+                                            IntOffset((barWidthPx - measuredTextWidthPx - innerPadPx).roundToInt(), 0)
+                                        },
+                            )
+                        } else {
+                            val maxStartPx = (trackWidthPx - measuredTextWidthPx - innerPadPx).coerceAtLeast(0f)
+                            val desiredStartPx = (barWidthPx + outerGapPx).coerceAtMost(maxStartPx)
+                            Text(
+                                text = labelText,
+                                style = labelStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.CenterStart)
+                                        .offset { IntOffset(desiredStartPx.roundToInt(), 0) },
+                            )
+                        }
                     }
                 }
             }

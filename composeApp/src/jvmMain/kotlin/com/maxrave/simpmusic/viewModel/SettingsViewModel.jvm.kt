@@ -43,6 +43,18 @@ actual suspend fun restoreNative(
     getData: () -> Unit,
 ) {
     val homeBrainDir = File(getHomeFolderPath(listOf(".simpmusic", HOME_BRAIN_BACKUP_FOLDER)))
+    val preRestoreTelemetry = runCatching {
+        val localMonths = homeBrainDir.listFiles()
+            ?.mapNotNull { dir ->
+                dir.name.takeIf { it.startsWith(com.streamify.telemetry.MonthlyTelemetryLedger.SEGMENT_PREFIX) }
+                    ?.removePrefix(com.streamify.telemetry.MonthlyTelemetryLedger.SEGMENT_PREFIX)
+            }
+            .orEmpty()
+        com.streamify.telemetry.TelemetryBackupArchive.captureBeforeRestore(
+            writer = JvmBrainSegmentWriter(),
+            yearMonths = localMonths,
+        )
+    }.getOrNull()
     var restoredHomeBrain = false
     var homeBrainCleared = false
 
@@ -108,6 +120,12 @@ actual suspend fun restoreNative(
             writer = JvmBrainSegmentWriter(),
             restoredHomeBrainFromArchive = restoredHomeBrain,
         )
+        if (preRestoreTelemetry != null) {
+            com.streamify.telemetry.TelemetryBackupArchive.mergeAfterRestore(
+                writer = JvmBrainSegmentWriter(),
+                preRestore = preRestoreTelemetry,
+            )
+        }
     } catch (ce: CancellationException) {
         throw ce
     } catch (e: Exception) {

@@ -81,6 +81,15 @@ class SimpMusicApplication :
             loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
             loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
             loadKoinModules(com.streamify.brain.di.homeBrainModule)
+            loadKoinModules(com.streamify.analytics.di.analyticsModule)
+        }
+        com.maxrave.common.PlaybackTelemetryBridge.attach(get<com.streamify.analytics.StreamifyTelemetryMultiplexer>())
+        applicationScope.launch {
+            get<com.streamify.analytics.PlaybackAnalyticsRecorder>().recoverPendingWal()
+            runCatching {
+                get<com.streamify.telemetry.ListeningTelemetrySpine>()
+                    .seedFirstSeenFromRoomIfNeeded(get())
+            }
         }
         com.streamify.media.hal.StreamifyMedia3Module.init(this)
         applicationScope.launch {

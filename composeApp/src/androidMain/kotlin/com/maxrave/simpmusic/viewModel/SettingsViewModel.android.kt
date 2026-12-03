@@ -113,6 +113,18 @@ actual suspend fun restoreNative(
     var restoredHomeBrain = false
     var homeBrainCleared = false
     val homeBrainDir = application.filesDir / HOME_BRAIN_BACKUP_FOLDER
+    val preRestoreTelemetry = runCatching {
+        val localMonths = homeBrainDir.listFiles()
+            ?.mapNotNull { dir ->
+                dir.name.takeIf { it.startsWith(com.streamify.telemetry.MonthlyTelemetryLedger.SEGMENT_PREFIX) }
+                    ?.removePrefix(com.streamify.telemetry.MonthlyTelemetryLedger.SEGMENT_PREFIX)
+            }
+            .orEmpty()
+        com.streamify.telemetry.TelemetryBackupArchive.captureBeforeRestore(
+            writer = AndroidBrainSegmentWriter { homeBrainDir },
+            yearMonths = localMonths,
+        )
+    }.getOrNull()
 
     // Cancel any pending exposure debounce timer and drop in-memory cache before touching
     // backup segments on disk so a pre-restore snapshot cannot overwrite restored state.
@@ -204,6 +216,12 @@ actual suspend fun restoreNative(
             writer = AndroidBrainSegmentWriter { homeBrainDir },
             restoredHomeBrainFromArchive = restoredHomeBrain,
         )
+        if (preRestoreTelemetry != null) {
+            com.streamify.telemetry.TelemetryBackupArchive.mergeAfterRestore(
+                writer = AndroidBrainSegmentWriter { homeBrainDir },
+                preRestore = preRestoreTelemetry,
+            )
+        }
     } catch (ce: CancellationException) {
         throw ce
     } catch (e: Exception) {

@@ -37,11 +37,22 @@ fun initKoinIos(versionName: String = BuildKonfig.versionName) {
             amazonCatalogModule,
             com.streamify.sync.v5.di.syncV5Module,
             com.streamify.brain.di.homeBrainModule,
+            com.streamify.analytics.di.analyticsModule,
         )
     }
 
     com.streamify.notifications.IosNotificationHealthCache.refreshAuthorizationStatus()
     val koin = org.koin.mp.KoinPlatform.getKoin()
+    com.maxrave.common.PlaybackTelemetryBridge.attach(
+        koin.get<com.streamify.analytics.StreamifyTelemetryMultiplexer>(),
+    )
+    kotlinx.coroutines.MainScope().launch {
+        koin.get<com.streamify.analytics.PlaybackAnalyticsRecorder>().recoverPendingWal()
+        runCatching {
+            koin.get<com.streamify.telemetry.ListeningTelemetrySpine>()
+                .seedFirstSeenFromRoomIfNeeded(koin.get())
+        }
+    }
     val coordinator = com.streamify.notifications.IosBackgroundSyncCoordinator(
         client = koin.get(),
         store = koin.get(),

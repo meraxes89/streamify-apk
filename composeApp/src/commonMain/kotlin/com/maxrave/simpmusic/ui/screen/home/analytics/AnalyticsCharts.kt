@@ -26,12 +26,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.maxrave.domain.data.model.analytics.AnalyticsPeriodStats
 import com.maxrave.domain.data.model.analytics.ListeningFingerprint
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.analytics.StreamifyAnalyticsEngine
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.albums
@@ -99,17 +103,20 @@ fun MusicRatioChart(
                 val topLeft = Offset(center.x - radius, center.y - radius)
                 val arcSize = Size(radius * 2, radius * 2)
                 drawArc(track, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
-                // Capped at 92% of the circle: a full ring and a nearly-full ring look identical,
-                // and the largest value is the one that must stay readable as "the largest".
-                drawArc(
-                    color = RATIO_COLORS[i],
-                    startAngle = -90f,
-                    sweepAngle = 360f * 0.92f * (value.toFloat() / max),
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-                )
+                // Capped at 92% of the circle with log1p scaling so Albums/Artists stay readable
+                // alongside Songs instead of collapsing to 10% slivers.
+                val sweep = 360f * 0.92f * StreamifyAnalyticsEngine.normalizedRatioSweep(value, max)
+                if (sweep > 0f) {
+                    drawArc(
+                        color = RATIO_COLORS[i],
+                        startAngle = -90f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                    )
+                }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -119,7 +126,20 @@ fun MusicRatioChart(
                         Box(Modifier.size(9.dp).clip(CircleShape).background(RATIO_COLORS[i]))
                         Text(label, style = typo().bodySmall, maxLines = 1)
                     }
-                    Text("$value", style = typo().labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                    val valueLabel = when (i) {
+                        1 -> if (value > 0 && stats.distinctTracks > 0) {
+                            "$value (${StreamifyAnalyticsEngine.formatOneDecimal(stats.distinctTracks.toDouble() / value)}/alb)"
+                        } else {
+                            "$value"
+                        }
+                        2 -> if (value > 0 && stats.distinctTracks > 0) {
+                            "$value (${StreamifyAnalyticsEngine.formatOneDecimal(stats.distinctTracks.toDouble() / value)}/art)"
+                        } else {
+                            "$value"
+                        }
+                        else -> "$value"
+                    }
+                    Text(valueLabel, style = typo().labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                     Text(
                         text =
                             if (prev == null) {
@@ -275,6 +295,10 @@ fun ListeningClockChart(
     val peak = hours.indices.maxByOrNull { hours[it] } ?: 0
     val max = hours.maxOrNull()?.coerceAtLeast(1) ?: 1
     val track = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f)
+    val markerColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+    val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+    val textMeasurer = rememberTextMeasurer()
+    val markerStyle = typo().bodySmall.copy(fontSize = 10.sp, color = markerColor)
 
     Row(
         modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
@@ -282,7 +306,8 @@ fun ListeningClockChart(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(Modifier.size(diameter)) {
-            val outer = size.minDimension / 2f
+            val labelInset = 18.dp.toPx()
+            val outer = (size.minDimension / 2f - labelInset).coerceAtLeast(24f)
             val inner = outer * 0.46f
             val gap = 2.2f
             hours.forEachIndexed { hour, count ->
@@ -296,6 +321,21 @@ fun ListeningClockChart(
                         if (count > max * 0.55f) seed else seed.copy(alpha = 0.45f),
                     )
                 }
+            }
+            // Cardinal 24h labels (00, 06, 12, 18) and 4 intermediate ticks (03, 09, 15, 21)
+            listOf(3, 9, 15, 21).forEach { h ->
+                val rad = ((h * 15f - 90f) * PI / 180f).toFloat()
+                val p1 = Offset(center.x + cos(rad) * (outer + 2.dp.toPx()), center.y + sin(rad) * (outer + 2.dp.toPx()))
+                val p2 = Offset(center.x + cos(rad) * (outer + 6.dp.toPx()), center.y + sin(rad) * (outer + 6.dp.toPx()))
+                drawLine(tickColor, p1, p2, strokeWidth = 1.5f)
+            }
+            listOf(0 to "00", 6 to "06", 12 to "12", 18 to "18").forEach { (h, label) ->
+                val rad = ((h * 15f - 90f) * PI / 180f).toFloat()
+                val measured = textMeasurer.measure(label, style = markerStyle)
+                val labelRadius = outer + 10.dp.toPx()
+                val tx = center.x + cos(rad) * labelRadius - measured.size.width / 2f
+                val ty = center.y + sin(rad) * labelRadius - measured.size.height / 2f
+                drawText(measured, topLeft = Offset(tx, ty))
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -399,12 +439,14 @@ fun DecadeChart(
                 )
             }
         }
-        Text(
-            stringResource(Res.string.analytics_decade_coverage, "$coverage%"),
-            style = typo().bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.padding(top = 4.dp),
-        )
+        if (coverage < 95) {
+            Text(
+                stringResource(Res.string.analytics_decade_coverage, "$coverage%"),
+                style = typo().bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 
