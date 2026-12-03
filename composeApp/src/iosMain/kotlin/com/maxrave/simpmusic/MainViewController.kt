@@ -6,7 +6,6 @@ import com.maxrave.data.di.loader.loadAllModules
 import com.maxrave.simpmusic.di.viewModelModule
 import com.streamify.graphics.di.streamifyGraphicsModule
 import com.streamify.amazon.catalog.di.amazonCatalogModule
-import com.streamify.jam.di.streamifyJamModule
 import com.streamify.lyrics.slyr.di.streamifyLyricsSlyrModule
 import com.streamify.media.hal.di.mediaHalModule
 import com.streamify.supabase.di.supabaseModule
@@ -32,7 +31,6 @@ fun initKoinIos(versionName: String = BuildKonfig.versionName) {
             mediaHalModule,
             streamifyLyricsSlyrModule,
             supabaseModule,
-            streamifyJamModule,
             streamifyGraphicsModule,
             amazonCatalogModule,
             com.streamify.sync.v5.di.syncV5Module,

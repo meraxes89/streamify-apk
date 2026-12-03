@@ -6,9 +6,9 @@ through three mechanisms (decision record:
 [ADR-004](../docs/adr/ADR-004-ioc-streamify-modules.md)):
 
 1. **Koin addition.** Upstream `loadAllModules(...)` runs first; then the
-   shell calls `loadKoinModules(streamifyAllModules)` (aggregated in
-   `jam/src/commonMain/kotlin/com/streamify/jam/di/JamModule.kt`; observed
-   in `SimpMusicApplication.kt` and `DesktopApp.kt`). The suite registers
+   shell loads the individual `streamify-modules` Koin modules
+   (`mediaHalModule`, `slyrModule`, `supabaseModule`, etc., observed in
+   `SimpMusicApplication.kt`, `DesktopApp.kt`, and `MainViewController.kt`). The suite registers
    only new `com.streamify.*` types — it does not redefine upstream beans.
    Caveat documented in-code: modules added via `loadKoinModules` do not
    fire `createdAtStart`, so singletons must be explicitly injected.
@@ -25,7 +25,6 @@ through three mechanisms (decision record:
 | media-hal | `:streamify-media-hal` | Android: `DolbySpatialManager` & `StreamifyMedia3Module.init(context)` capability detection. JVM/iOS/Wasm: `DolbySpatialManager` + empty `mediaHalModule` Koin bindings |
 | lyrics-slyr | `:streamify-lyrics-slyr` | SLYR lyric engine (see below) |
 | supabase | `:streamify-supabase` | Ktor Supabase client: auth, library sync, friends, admin client, hybrid home repository; Koin `SupabaseModule` |
-| jam | `:streamify-jam` | `StreamifyJamCoordinator` — a pure-Kotlin `StateFlow` room state machine (create/join via 6-char code, transport/track broadcast keyed to `DacPresentationClock` timestamps) — plus the `BlendGenerator` (Jaccard blend score `jaccard*60+40`, clamped 45-98). Note: this module does not wrap the Rust jam engine; the two coexist (see ADR-004) |
 | ffmpeg-compat-shim | `:streamify-ffmpeg-compat-shim` | `com.arthenica.ffmpegkit` API implemented with zero-re-encode `MediaExtractor`/`MediaMuxer` remux; Android-only |
 | graphics | `:streamify-modules:streamify-graphics` | Sovereign GPU Engine: `Modifier.streamifyGlass` liquid-glass facade over `LiquidGlassCore.sksl` (SkSL/AGSL, Kyant optical parity — directional 45° rim, 1.5× vibrancy, adaptive "đục đen" scrim, fluid press interaction), 3-layer design tokens, TierGovernor 4-tier capability ladder, headless Skia parity golden tests (docs/gpu/) |
 | amazon-catalog | `:streamify-amazon-catalog` | Anonymous Amazon Music catalog metadata, search, browse, podcasts, stations, audio badges, credits, and tokenless YT ATV lyrics |

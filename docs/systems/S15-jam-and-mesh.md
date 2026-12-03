@@ -4,7 +4,7 @@ title: Jam & mesh
 tier: feature
 status: active
 owner: jam
-sources: [streamify-modules/jam/, server-rs/src/room/]
+sources: [core/service/listenTogether/, server-rs/src/room/]
 tests: []
 ---
 
@@ -22,7 +22,8 @@ tests: []
 
 ## Current truth
 
-- Server room slice broadcasts; client coordinator owns session state.
+- Server room slice broadcasts; client `ListenTogetherSession` + `ListenTogetherPlaybackBridge` own Metrolist-compatible WebSocket room state and playback sync.
+- `streamify-modules/jam/` (`StreamifyJamCoordinator`, `BlendGenerator`) was removed as unused dead code.
 
 ## Interfaces
 
@@ -41,4 +42,4 @@ tests: []
 
 - Pin op encoding with golden vectors on the current Kotlin path.
 
-<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->
+<!-- doc-verified-against: 95e5be1437e0ce778e2078e8ae0a262a24423833 -->
