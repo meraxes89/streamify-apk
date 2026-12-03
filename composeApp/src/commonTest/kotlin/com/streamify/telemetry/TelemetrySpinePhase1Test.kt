@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -138,8 +139,7 @@ class TelemetrySpinePhase1Test {
         recorder.onTrackChanged("bounce_vid", 180_000L)
         monoMs += 5_000L
 
-        // 3. 45s qualified play (autoplay from SEARCH queue) with seekBack + lyrics + jam.
-        contextTracker.updateJamState("room_42", listOf("peer_a"), JamRole.HOST)
+        // 3. 45s qualified play (autoplay from SEARCH queue) with seekBack + lyrics.
         recorder.onTrackChanged("qual_vid", 180_000L)
         contextTracker.recordSeek(forward = false)
         contextTracker.addLyricsActiveMs(12_000L)
@@ -147,18 +147,26 @@ class TelemetrySpinePhase1Test {
         monoMs += 45_000L
         recorder.onTrackEnded("qual_vid", 180_000L)
 
-        // 4. Immediate replay of qual_vid -> consecutiveLoopIndex == 2.
+        // 4. Immediate replay of qual_vid -> consecutiveLoopIndex == 2 in same session.
         monoMs += 1_000L
         recorder.onIsPlayingChanged(true, 180_000L)
         monoMs += 35_000L
         recorder.onTrackEnded("qual_vid", 180_000L)
+
+        // 5. Joining a Jam room starts a new session with JAM surface and isAutoplay=false.
+        monoMs += 1_000L
+        contextTracker.updateJamState("room_42", listOf("peer_a"), JamRole.HOST)
+        recorder.onTrackChanged("jam_vid", 180_000L)
+        recorder.onIsPlayingChanged(true, 180_000L)
+        monoMs += 35_000L
+        recorder.onTrackEnded("jam_vid", 180_000L)
         advanceUntilIdle()
 
-        assertEquals(listOf("qual_vid", "qual_vid"), coreInserts)
+        assertEquals(listOf("qual_vid", "qual_vid", "jam_vid"), coreInserts)
 
         val records = ledger.readMonth(MonthlyTelemetryLedger.yearMonthForUtc(utcMs))
             .filterIsInstance<WrappedPlaybackEvent>()
-        assertEquals(3, records.size)
+        assertEquals(4, records.size)
 
         val bounce = records[0]
         assertEquals("bounce_vid", bounce.videoId)
@@ -170,6 +178,7 @@ class TelemetrySpinePhase1Test {
         val firstQual = records[1]
         assertEquals("qual_vid", firstQual.videoId)
         assertTrue(firstQual.qualifiedForCore)
+        assertEquals(SourceSurface.SEARCH, firstQual.sourceSurface)
         assertTrue(firstQual.isAutoplay)
         assertEquals(1, firstQual.seekBackCount)
         assertEquals(12_000L, firstQual.lyricsActiveMs)
@@ -178,10 +187,16 @@ class TelemetrySpinePhase1Test {
 
         val replayQual = records[2]
         assertEquals(2, replayQual.consecutiveLoopIndex)
-        assertEquals("room_42", replayQual.jamRoomId)
-        assertEquals(JamRole.HOST, replayQual.jamRole)
         assertEquals(firstQual.sessionId, replayQual.sessionId)
         assertEquals(firstQual.sessionSeq + 1, replayQual.sessionSeq)
+
+        val jamPlay = records[3]
+        assertEquals("jam_vid", jamPlay.videoId)
+        assertEquals(SourceSurface.JAM, jamPlay.sourceSurface)
+        assertFalse(jamPlay.isAutoplay)
+        assertEquals("room_42", jamPlay.jamRoomId)
+        assertEquals(JamRole.HOST, jamPlay.jamRole)
+        assertNotEquals(firstQual.sessionId, jamPlay.sessionId)
 
         val frozenSnap = frozen.get("qual_vid")
         assertNotNull(frozenSnap)
