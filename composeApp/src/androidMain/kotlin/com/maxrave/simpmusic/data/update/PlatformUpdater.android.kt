@@ -8,7 +8,7 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import androidx.core.content.FileProvider
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
@@ -38,12 +38,11 @@ actual object PlatformUpdater : KoinComponent {
     private val _state = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
     actual val state: StateFlow<UpdateDownloadState> = _state.asStateFlow()
 
-    private val client = HttpClient(CIO) {
+    private val client = HttpClient(OkHttp) {
         followRedirects = true
         expectSuccess = false
         install(HttpTimeout) {
-            connectTimeoutMillis = 10_000
-            requestTimeoutMillis = 120_000
+            connectTimeoutMillis = 15_000
             socketTimeoutMillis = 30_000
         }
     }
@@ -69,6 +68,7 @@ actual object PlatformUpdater : KoinComponent {
                 }
 
                 val existingBytes = if (partFile.exists()) partFile.length() else 0L
+                _state.value = UpdateDownloadState.Downloading(existingBytes, -1L)
 
                 client.prepareGet(url) {
                     header(HttpHeaders.UserAgent, "Streamify-App")
@@ -107,11 +107,19 @@ actual object PlatformUpdater : KoinComponent {
                     FileOutputStream(partFile, append).use { fos ->
                         while (!channel.isClosedForRead) {
                             val read = channel.readAvailable(buffer, 0, buffer.size)
-                            if (read <= 0) break
+                            if (read < 0) break
+                            if (read == 0) continue
                             fos.write(buffer, 0, read)
                             downloaded += read
                             _state.value = UpdateDownloadState.Downloading(downloaded, totalBytes)
                         }
+                    }
+
+                    if (!isDownloadComplete(downloaded, totalBytes)) {
+                        _state.value = UpdateDownloadState.Error(
+                            "Connection interrupted ($downloaded / $totalBytes bytes). Tap Resume Download.",
+                        )
+                        return@execute
                     }
 
                     _state.value = UpdateDownloadState.Verifying

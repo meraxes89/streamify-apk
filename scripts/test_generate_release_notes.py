@@ -99,6 +99,27 @@ class GenerateReleaseNotesTest(unittest.TestCase):
             self.assertIn("**Full Changelog**: https://github.com/meraxes89/streamify-apk/compare/v1.0.6...v1.0.7", text)
             self.assertLess(text.index("## New"), text.index("## Downloads by Platform"))
 
+    def test_android_downloads_table_supports_two_universal_apks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            release_dir = Path(tmp)
+            (release_dir / "Streamify-v1.0.7.apk").write_bytes(b"apk")
+            (release_dir / "Streamify-vivo-v1.0.7.apk").write_bytes(b"apk")
+
+            lines = grn.render_downloads_sections(
+                release_dir,
+                "release_body.md",
+                "https://github.com/meraxes89/streamify-apk/releases/download/v1.0.7",
+            )
+            body = "\n".join(lines)
+            self.assertIn(
+                "| [Streamify-v1.0.7.apk](https://github.com/meraxes89/streamify-apk/releases/download/v1.0.7/Streamify-v1.0.7.apk) | Universal | Recommended for most modern devices (Android 8.0+) |",
+                body,
+            )
+            self.assertIn(
+                "| [Streamify-vivo-v1.0.7.apk](https://github.com/meraxes89/streamify-apk/releases/download/v1.0.7/Streamify-vivo-v1.0.7.apk) | Universal | Vivo App Store edition (Android 8.0+) |",
+                body,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

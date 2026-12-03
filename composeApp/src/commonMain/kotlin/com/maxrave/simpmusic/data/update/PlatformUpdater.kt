@@ -23,3 +23,6 @@ expect object PlatformUpdater {
     fun installOrApply(onFallbackOpenUrl: (String) -> Unit, fallbackUrl: String)
     fun reset()
 }
+
+internal fun isDownloadComplete(downloadedBytes: Long, totalBytes: Long): Boolean =
+    totalBytes <= 0L || downloadedBytes >= totalBytes

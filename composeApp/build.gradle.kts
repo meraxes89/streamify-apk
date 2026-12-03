@@ -120,6 +120,7 @@ kotlin {
             // Login WebViews: startUpWebView moves Chromium startup off the main thread
             implementation(libs.androidx.webkit)
             implementation(libs.datastore.preferences)
+            implementation(libs.ktor.client.okhttp)
         }
         commonMain.dependencies {
             implementation(libs.runtime)
