@@ -5,6 +5,8 @@ repository. It is intentionally short; the project documents are the authority.
 
 ## Read first
 
+- **Ask early on any doubt:** Whenever you have even slight doubt or confusion about a task, diagnosis, scope, or design choice—or anything you want to clarify—invoke `ask_question` (or ask the user directly) before guessing or assuming.
+
 1. [CONTRIBUTING.md](CONTRIBUTING.md) — workflow, tests, docs, review rules.
 2. [docs/README.md](docs/README.md) — the four document types and the
    decision table for what to update.
@@ -71,4 +73,4 @@ builds to verify. The repo has **not** adopted PowerSync — S11 still uses
 - Preserve the surrounding code's style, naming, and layering.
 - Do not rewrite unrelated user changes or generated files.
 - When a claim depends on something you did not check, say so.
-- **Ask early on any doubt:** Whenever you have even slight doubt or confusion about a task, diagnosis, scope, or design choice—or anything you want to clarify—invoke `ask_question` (or ask the user directly) before guessing or assuming.
+
