@@ -262,11 +262,15 @@ internal class SkikoLiquidGlassProgram internal constructor() {
                 ),
             ),
         )
-        builder.uniform("resolution", 1f, 1f)
-        builder.uniform("lensRadius", 0.25f)
-        builder.uniform("refractionIndex", 1.25f)
-        builder.uniform("chromaticSpread", 0f)
-        builder.uniform("tintColor", 1f, 1f, 1f, 1f)
+        bindUniforms(
+            width = 1f,
+            height = 1f,
+            chromaticSpread = 0f,
+            tintColorR = 1f,
+            tintColorG = 1f,
+            tintColorB = 1f,
+            tintColorA = 1f,
+        )
         builder.makeShader().close()
     }
 

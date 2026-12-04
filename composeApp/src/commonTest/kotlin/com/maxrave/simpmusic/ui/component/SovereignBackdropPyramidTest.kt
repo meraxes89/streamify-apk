@@ -13,6 +13,7 @@ class SovereignBackdropPyramidTest {
     @Test
     fun pacerSkipsRedundantUpdatesWhenSceneIsClean() {
         val pacer = SovereignPyramidPacer(scheduleVsync = {})
+        assertTrue(pacer.shouldUpdatePyramid(paceAt60Hz = false))
         assertFalse(pacer.shouldUpdatePyramid(paceAt60Hz = false))
 
         pacer.markSceneDirty()

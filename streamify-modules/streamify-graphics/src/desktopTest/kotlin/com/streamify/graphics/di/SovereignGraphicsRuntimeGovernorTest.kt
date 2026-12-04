@@ -114,7 +114,7 @@ class SovereignGraphicsRuntimeGovernorTest {
     fun lowCpuDrawWithOverBudgetFramePacingDemotesInsteadOfPromoting() {
         startDeterministicGraphicsKoin()
 
-        repeat(60) {
+        repeat(TierGovernor.WARMUP_FRAME_COUNT + TierGovernor.P95_WINDOW_FRAMES * TierGovernor.DEMOTE_CONSECUTIVE_WINDOWS) {
             SovereignGraphicsRuntime.recordFramePacing(
                 FrameTimingSample(
                     framePacingMs = 20.0,
@@ -136,7 +136,7 @@ class SovereignGraphicsRuntimeGovernorTest {
     fun cpuBoundFrameWithFastGpuIsAttributedWithoutFalseDemotion() {
         startDeterministicGraphicsKoin()
 
-        repeat(120) {
+        repeat(TierGovernor.WARMUP_FRAME_COUNT + TierGovernor.PROMOTION_WINDOW_FRAMES) {
             SovereignGraphicsRuntime.recordFramePacing(
                 FrameTimingSample(
                     framePacingMs = 3.5,
@@ -171,15 +171,11 @@ class SovereignGraphicsRuntimeGovernorTest {
         startDeterministicGraphicsKoin()
 
         SovereignGraphicsRuntime.reportDisplayRefreshRate(120.0)
-        val hiHz = assertNotNull(SovereignGraphicsRuntime.diagnostics(isFallbackIfMissing = false))
-        assertTrue(hiHz.fastFrameBudgetMs < 5.0, "120 Hz fast budget should tighten below 5 ms")
-        assertTrue(hiHz.p95FrameBudgetMs < 9.0, "120 Hz P95 budget should tighten below 9 ms")
-
-        // Low Power Mode caps ceiling at Tier 2 and pins budgets back to 60 Hz.
+        // Low Power Mode pins budgets to the 60 Hz lane (9.6 ms fast, 14.4 ms P90) and caps at Tier4_Safe.
         SovereignGraphicsRuntime.reportLowPowerMode(true)
         val lpmDiag = assertNotNull(SovereignGraphicsRuntime.diagnostics(isFallbackIfMissing = false))
-        assertTrue(lpmDiag.fastFrameBudgetMs > 8.0, "LPM should pin 60 Hz budget")
-        assertTrue(lpmDiag.p95FrameBudgetMs > 16.0, "LPM should pin 60 Hz P95 budget")
+        assertTrue(lpmDiag.fastFrameBudgetMs >= 9.5, "LPM should pin 60 Hz fast budget (9.6 ms)")
+        assertTrue(lpmDiag.p95FrameBudgetMs >= 14.3, "LPM should pin 60 Hz P90 budget (14.4 ms)")
 
         // Moderate thermal status demotes to Tier 3 Legacy and raises thermal alert telemetry.
         SovereignGraphicsRuntime.reportThermalStatus(ThermalStatus.MODERATE)

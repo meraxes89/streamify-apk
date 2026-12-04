@@ -99,14 +99,14 @@ class AgslDialectEquivalenceTest {
         // leave the body's `coord` references dangling (the compile error
         // the first shim iteration shipped and this gate caught).
         val transpiled = AgslDialect.transpile(LiquidGlassSource.SKSL)
-        assertTrue("half4 main(float2 coord)" in transpiled)
-        assertTrue("fragCoord" !in transpiled)
+        assertTrue("half4 main(float2 fragCoord)" in transpiled)
+        assertTrue("sk_FragCoord" !in transpiled)
     }
 
     @Test
     fun half4UniformIsPromotedToFloat4() {
         val transpiled = AgslDialect.transpile(LiquidGlassSource.SKSL)
-        assertTrue("uniform float4  tintColor;" in transpiled)
+        assertTrue(Regex("""uniform\s+float4\s+uTintColor;""").containsMatchIn(transpiled))
         assertTrue(!Regex("""(?m)^\s*uniform\s+half4\b""").containsMatchIn(transpiled))
     }
 

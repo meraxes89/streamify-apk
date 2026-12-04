@@ -368,9 +368,9 @@ class KyantParityGoldenTest {
 
             val innerShadow = smoothstep(0.45f, 1f, edgeT) * 0.08f
             val factor = (1f - innerShadow) * (1f - darkenAmount)
-            val outR = ((cr + rim) * factor).coerceIn(0f, 1f) * mask
-            val outG = ((cg + rim) * factor).coerceIn(0f, 1f) * mask
-            val outB = ((cb + rim) * factor).coerceIn(0f, 1f) * mask
+            val outR = ((cr + rim) * factor).coerceIn(0f, 1f)
+            val outG = ((cg + rim) * factor).coerceIn(0f, 1f)
+            val outB = ((cb + rim) * factor).coerceIn(0f, 1f)
 
             return (toByte(mask) shl 24) or (toByte(outR) shl 16) or (toByte(outG) shl 8) or toByte(outB)
         }

@@ -90,14 +90,16 @@ class OffscreenRenderGoldenTest {
 
         val builder = RuntimeShaderBuilder(effect)
         builder.child("backdrop", backdropShader)
-        builder.uniform("resolution", width.toFloat(), height.toFloat())
-        builder.uniform("lensRadius", PrimitiveTokens.lensCurvatureStandard)
-        builder.uniform("refractionIndex", PrimitiveTokens.refractionIndexDefault)
-        builder.uniform("chromaticSpread", PrimitiveTokens.chromaticSpreadDefault)
-        builder.uniform("tintColor", 0f, 0f, 0f, 0f)
-        builder.uniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-        builder.uniform("darkenAmount", AdaptiveLuminanceScrim.alphaFor(PrimitiveTokens.defaultBackdropLuminance))
-        builder.uniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
+        val halfMin = minOf(width, height) * 0.5f
+        builder.uniform("uSize", width.toFloat(), height.toFloat())
+        builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
+        builder.uniform("uRimWidthPx", 28f)
+        builder.uniform("uRefractPx", 16f)
+        builder.uniform("uDispersion", 0.18f)
+        builder.uniform("uPressProgress", 0f)
+        builder.uniform("uTintColor", 0f, 0f, 0f, 0f)
+        builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
+        builder.uniform("uDarkenAmount", AdaptiveLuminanceScrim.alphaFor(PrimitiveTokens.defaultBackdropLuminance))
 
         val paint = Paint().apply {
             shader = builder.makeShader()
@@ -139,30 +141,33 @@ class OffscreenRenderGoldenTest {
         val stressSpread = 0.5f
         val stressIndex = 2.0f
 
+        val halfMin = minOf(width, height) * 0.5f
         // Tier 1 (dispersion enabled)
         val builderT1 = RuntimeShaderBuilder(effect).apply {
             child("backdrop", backdropShader)
-            uniform("resolution", width.toFloat(), height.toFloat())
-            uniform("lensRadius", 0.4f)
-            uniform("refractionIndex", stressIndex)
-            uniform("chromaticSpread", stressSpread)
-            uniform("tintColor", 0f, 0f, 0f, 0f)
-            uniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-            uniform("darkenAmount", 0f)
-            uniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
+            uniform("uSize", width.toFloat(), height.toFloat())
+            uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
+            uniform("uRimWidthPx", 28f)
+            uniform("uRefractPx", 16f)
+            uniform("uDispersion", stressSpread)
+            uniform("uPressProgress", 0f)
+            uniform("uTintColor", 0f, 0f, 0f, 0f)
+            uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
+            uniform("uDarkenAmount", 0f)
         }
 
         // Tier 2 (dispersion collapsed)
         val builderT2 = RuntimeShaderBuilder(effect).apply {
             child("backdrop", backdropShader)
-            uniform("resolution", width.toFloat(), height.toFloat())
-            uniform("lensRadius", 0.4f)
-            uniform("refractionIndex", stressIndex)
-            uniform("chromaticSpread", 0.0f) // No dispersion
-            uniform("tintColor", 0f, 0f, 0f, 0f)
-            uniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-            uniform("darkenAmount", 0f)
-            uniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
+            uniform("uSize", width.toFloat(), height.toFloat())
+            uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
+            uniform("uRimWidthPx", 28f)
+            uniform("uRefractPx", 16f)
+            uniform("uDispersion", 0.0f) // No dispersion
+            uniform("uPressProgress", 0f)
+            uniform("uTintColor", 0f, 0f, 0f, 0f)
+            uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
+            uniform("uDarkenAmount", 0f)
         }
 
         val surfaceT1 = Surface.makeRasterN32Premul(width, height)
@@ -376,20 +381,22 @@ class OffscreenRenderGoldenTest {
                     null,
                 ),
             )
-            uniform("resolution", width.toFloat(), height.toFloat())
-            uniform("lensRadius", PrimitiveTokens.lensCurvatureStandard)
-            uniform("refractionIndex", PrimitiveTokens.refractionIndexDefault)
-            uniform("chromaticSpread", chromaticSpread)
+            val halfMin = minOf(width, height) * 0.5f
+            uniform("uSize", width.toFloat(), height.toFloat())
+            uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
+            uniform("uRimWidthPx", 28f)
+            uniform("uRefractPx", 16f)
+            uniform("uDispersion", if (chromaticSpread > 0f) 0.18f else 0f)
+            uniform("uPressProgress", 0f)
             uniform(
-                "tintColor",
+                "uTintColor",
                 SemanticTokens.surfaceGlassMuted.red,
                 SemanticTokens.surfaceGlassMuted.green,
                 SemanticTokens.surfaceGlassMuted.blue,
                 SemanticTokens.surfaceGlassMuted.alpha,
             )
-            uniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-            uniform("darkenAmount", AdaptiveLuminanceScrim.alphaFor(PrimitiveTokens.defaultBackdropLuminance))
-            uniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
+            uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
+            uniform("uDarkenAmount", AdaptiveLuminanceScrim.alphaFor(PrimitiveTokens.defaultBackdropLuminance))
         }
         val surface = Surface.makeRasterN32Premul(width, height)
         surface.canvas.drawRect(

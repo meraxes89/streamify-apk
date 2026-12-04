@@ -55,7 +55,7 @@ class GraphicsEffectRegistryTest {
         assertEquals("com.streamify.effect.liquid_glass", effect.id)
         // S24 Kyant parity: nine uniforms (the three new pillars — vibrancy,
         // darkenAmount, specularIntensity — ride alongside the six originals).
-        assertEquals(9, effect.uniforms.size)
+        assertEquals(10, effect.uniforms.size)
 
         // Skia compilation verification
         val skiaEffect = RuntimeEffect.makeForShader(effect.canonicalSkSl)
@@ -67,8 +67,8 @@ class GraphicsEffectRegistryTest {
         // <tintColor>` with the original (multi-)spacing intact.
         val agsl = effect.transpileToAgsl()
         assertTrue(
-            Regex("""uniform\s+float4\s+tintColor""").containsMatchIn(agsl),
-            "the transpiled AGSL must declare tintColor as (promoted) float4",
+            Regex("""uniform\s+float4\s+uTintColor""").containsMatchIn(agsl),
+            "the transpiled AGSL must declare uTintColor as (promoted) float4",
         )
         effect.validateAgslCompatibility()
     }
