@@ -341,7 +341,9 @@ fun ArtistAllSongsScreen(
                     ) { index, track ->
                         SongFullWidthItems(
                             track = track,
-                            isPlaying = track.videoId == playingTrack?.videoId,
+                            isPlaying =
+                                track.videoId == playingTrack?.songEntity?.videoId ||
+                                    track.videoId == playingTrack?.track?.videoId,
                             modifier = Modifier.fillMaxWidth(),
                             onMoreClickListener = {
                                 sheetTrack = track.toSongEntity()
