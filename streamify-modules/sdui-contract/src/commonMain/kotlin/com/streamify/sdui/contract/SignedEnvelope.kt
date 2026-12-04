@@ -68,9 +68,20 @@ data class SignedEnvelope(
             expiresAtMs: Long?,
             nonce: String,
             payloadSha256: String,
-        ): String =
-            "sdui-envelope-v1|$schemaVersion|$keyId|$algorithm|$timestampMs|" +
+        ): String {
+            requireSafeSegment("keyId", keyId)
+            requireSafeSegment("algorithm", algorithm)
+            requireSafeSegment("nonce", nonce)
+            requireSafeSegment("payloadSha256", payloadSha256)
+            return "sdui-envelope-v1|$schemaVersion|$keyId|$algorithm|$timestampMs|" +
                 "${expiresAtMs?.toString() ?: ""}|$nonce|$payloadSha256"
+        }
+
+        private fun requireSafeSegment(name: String, value: String) {
+            require('|' !in value && '\n' !in value && '\r' !in value) {
+                "$name must not contain '|', '\\n', or '\\r'"
+            }
+        }
 
         /**
          * Encodes the raw 64-byte Ed25519 signature as the wire format: standard-alphabet

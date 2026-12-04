@@ -236,4 +236,17 @@ class EnvelopeSignerTest {
         val fresh = signer.sign("p", nonce = "nonce-twice")
         assertEquals(SduiEnvelopeVerifyResult.Valid, runSuspend { verifier.verify(fresh) })
     }
+
+    @Test
+    fun `signer rejects blank or pipe-containing keyId and copies seed defensively`() {
+        val keyPair = Ed25519Keys.generate()
+        val seed = hex(keyPair.seedHex)
+        assertFailsWith<IllegalArgumentException> { EnvelopeSigner("   ", seed) }
+        assertFailsWith<IllegalArgumentException> { EnvelopeSigner("bad|id", seed) }
+
+        val signer = EnvelopeSigner(keyPair.keyId, seed)
+        seed.fill(0) // mutating caller array must not corrupt signer's key
+        val envelope = signer.sign("p", nonce = "n-safe")
+        assertEquals(SduiEnvelopeVerifyResult.Valid, runSuspend { verifierFor(keyPair, TestClock()).verify(envelope) })
+    }
 }

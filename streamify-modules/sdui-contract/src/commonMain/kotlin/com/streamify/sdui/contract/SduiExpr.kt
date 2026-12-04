@@ -189,28 +189,7 @@ enum class SduiCompareOp {
  * and [SduiExpr.Binary] are 1 + deepest child; [SduiExpr.Cond] is 1 + deepest of its predicate
  * and both branches; [SduiExpr.ListLit] is 1 + deepest item (1 when empty).
  */
-fun SduiExpr.depth(): Int = when (this) {
-    is SduiExpr.BoolLit,
-    is SduiExpr.IntLit,
-    is SduiExpr.DoubleLit,
-    is SduiExpr.StringLit,
-    is SduiExpr.NullLit,
-    is SduiExpr.StateRef,
-    -> 1
-
-    is SduiExpr.ListLit -> {
-        var deepestChild = 0
-        for (index in items.indices) {
-            val childDepth = items[index].depth()
-            if (childDepth > deepestChild) deepestChild = childDepth
-        }
-        deepestChild + 1
-    }
-
-    is SduiExpr.Unary -> operand.depth() + 1
-    is SduiExpr.Binary -> maxOf(left.depth(), right.depth()) + 1
-    is SduiExpr.Cond -> maxOf(condition.depth(), thenExpr.depth(), elseExpr.depth()) + 1
-}
+fun SduiExpr.depth(): Int = maxTreeDepth(this)
 
 /**
  * Structural depth of this predicate tree, with the same semantics as [SduiExpr.depth]:
@@ -218,12 +197,7 @@ fun SduiExpr.depth(): Int = when (this) {
  * 1 + deepest child (1 when empty), [SduiPredicate.Compare] is 1 + deepest operand.
  * [SduiLimits.MAX_EXPR_DEPTH] applies to both expressions and predicates.
  */
-fun SduiPredicate.depth(): Int = when (this) {
-    is SduiPredicate.Not -> inner.depth() + 1
-    is SduiPredicate.AllOf -> predicateListDepth(predicates)
-    is SduiPredicate.AnyOf -> predicateListDepth(predicates)
-    is SduiPredicate.Compare -> maxOf(left.depth(), right.depth()) + 1
-}
+fun SduiPredicate.depth(): Int = maxTreeDepth(this)
 
 /**
  * All state refs reachable from this expression, including refs nested inside [SduiExpr.Cond]
@@ -231,7 +205,7 @@ fun SduiPredicate.depth(): Int = when (this) {
  */
 fun SduiExpr.collectRefs(): Set<String> {
     val refs = LinkedHashSet<String>()
-    collectRefsInto(refs)
+    collectRefsIterative(this, refs)
     return refs
 }
 
@@ -240,62 +214,116 @@ fun SduiExpr.collectRefs(): Set<String> {
  */
 fun SduiPredicate.collectRefs(): Set<String> {
     val refs = LinkedHashSet<String>()
-    collectRefsInto(refs)
+    collectRefsIterative(this, refs)
     return refs
 }
 
-/**
- * Depth of a predicate list: 1 + deepest child, or 1 when the list is empty.
- */
-private fun predicateListDepth(predicates: List<SduiPredicate>): Int {
-    var deepestChild = 0
-    for (index in predicates.indices) {
-        val childDepth = predicates[index].depth()
-        if (childDepth > deepestChild) deepestChild = childDepth
+private fun maxTreeDepth(root: Any): Int {
+    val nodes = ArrayList<Any>()
+    val depths = ArrayList<Int>()
+    nodes.add(root)
+    depths.add(1)
+    var maxDepth = 1
+    while (nodes.isNotEmpty()) {
+        val last = nodes.lastIndex
+        val node = nodes.removeAt(last)
+        val depth = depths.removeAt(last)
+        if (depth > maxDepth) maxDepth = depth
+        val nextDepth = depth + 1
+        when (node) {
+            is SduiExpr.ListLit -> {
+                for (index in node.items.indices) {
+                    nodes.add(node.items[index])
+                    depths.add(nextDepth)
+                }
+            }
+
+            is SduiExpr.Unary -> {
+                nodes.add(node.operand)
+                depths.add(nextDepth)
+            }
+
+            is SduiExpr.Binary -> {
+                nodes.add(node.left)
+                depths.add(nextDepth)
+                nodes.add(node.right)
+                depths.add(nextDepth)
+            }
+
+            is SduiExpr.Cond -> {
+                nodes.add(node.condition)
+                depths.add(nextDepth)
+                nodes.add(node.thenExpr)
+                depths.add(nextDepth)
+                nodes.add(node.elseExpr)
+                depths.add(nextDepth)
+            }
+
+            is SduiPredicate.Not -> {
+                nodes.add(node.inner)
+                depths.add(nextDepth)
+            }
+
+            is SduiPredicate.AllOf -> {
+                for (index in node.predicates.indices) {
+                    nodes.add(node.predicates[index])
+                    depths.add(nextDepth)
+                }
+            }
+
+            is SduiPredicate.AnyOf -> {
+                for (index in node.predicates.indices) {
+                    nodes.add(node.predicates[index])
+                    depths.add(nextDepth)
+                }
+            }
+
+            is SduiPredicate.Compare -> {
+                nodes.add(node.left)
+                depths.add(nextDepth)
+                nodes.add(node.right)
+                depths.add(nextDepth)
+            }
+        }
     }
-    return deepestChild + 1
+    return maxDepth
 }
 
-/**
- * Recursive accumulator for [SduiExpr.collectRefs]; walks the tree without intermediate
- * collections (indices-based loops, single shared set).
- */
-private fun SduiExpr.collectRefsInto(refs: MutableSet<String>) {
-    when (this) {
-        is SduiExpr.StateRef -> refs.add(ref)
-        is SduiExpr.ListLit -> for (index in items.indices) items[index].collectRefsInto(refs)
-        is SduiExpr.Unary -> operand.collectRefsInto(refs)
-        is SduiExpr.Binary -> {
-            left.collectRefsInto(refs)
-            right.collectRefsInto(refs)
-        }
+private fun collectRefsIterative(root: Any, refs: MutableSet<String>) {
+    val stack = ArrayList<Any>()
+    stack.add(root)
+    while (stack.isNotEmpty()) {
+        when (val node = stack.removeAt(stack.lastIndex)) {
+            is SduiExpr.StateRef -> refs.add(node.ref)
+            is SduiExpr.ListLit -> {
+                for (index in node.items.indices) stack.add(node.items[index])
+            }
 
-        is SduiExpr.Cond -> {
-            condition.collectRefsInto(refs)
-            thenExpr.collectRefsInto(refs)
-            elseExpr.collectRefsInto(refs)
-        }
+            is SduiExpr.Unary -> stack.add(node.operand)
+            is SduiExpr.Binary -> {
+                stack.add(node.left)
+                stack.add(node.right)
+            }
 
-        is SduiExpr.BoolLit,
-        is SduiExpr.IntLit,
-        is SduiExpr.DoubleLit,
-        is SduiExpr.StringLit,
-        is SduiExpr.NullLit,
-        -> Unit
-    }
-}
+            is SduiExpr.Cond -> {
+                stack.add(node.condition)
+                stack.add(node.thenExpr)
+                stack.add(node.elseExpr)
+            }
 
-/**
- * Recursive accumulator for [SduiPredicate.collectRefs].
- */
-private fun SduiPredicate.collectRefsInto(refs: MutableSet<String>) {
-    when (this) {
-        is SduiPredicate.Not -> inner.collectRefsInto(refs)
-        is SduiPredicate.AllOf -> for (index in predicates.indices) predicates[index].collectRefsInto(refs)
-        is SduiPredicate.AnyOf -> for (index in predicates.indices) predicates[index].collectRefsInto(refs)
-        is SduiPredicate.Compare -> {
-            left.collectRefsInto(refs)
-            right.collectRefsInto(refs)
+            is SduiPredicate.Not -> stack.add(node.inner)
+            is SduiPredicate.AllOf -> {
+                for (index in node.predicates.indices) stack.add(node.predicates[index])
+            }
+
+            is SduiPredicate.AnyOf -> {
+                for (index in node.predicates.indices) stack.add(node.predicates[index])
+            }
+
+            is SduiPredicate.Compare -> {
+                stack.add(node.left)
+                stack.add(node.right)
+            }
         }
     }
 }

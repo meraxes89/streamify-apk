@@ -192,4 +192,14 @@ class SduiExprHelpersTest {
             SduiPredicate.Compare(SduiExpr.IntLit(1), SduiCompareOp.EQ, SduiExpr.StringLit("1")).collectRefs(),
         )
     }
+
+    @Test
+    fun deepExpressionAndPredicateTreesDoNotOverflowStack() {
+        var expr: SduiExpr = SduiExpr.StateRef("deep.ref")
+        repeat(5_000) {
+            expr = SduiExpr.Unary(SduiUnaryOp.NEG, expr)
+        }
+        assertEquals(5_001, expr.depth())
+        assertEquals(setOf("deep.ref"), expr.collectRefs())
+    }
 }

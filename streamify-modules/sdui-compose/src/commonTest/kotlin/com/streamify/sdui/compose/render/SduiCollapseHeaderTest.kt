@@ -96,4 +96,20 @@ class SduiCollapseHeaderTest {
             collapseFraction(firstVisibleIndex = 0, firstVisibleScrollOffset = 500, expandedHeightDp = 100, collapsedHeightDp = 200),
         )
     }
+
+    @Test
+    fun `density scales the dp collapse range to match pixel scroll offsets`() {
+        // 100 dp range at 3x density = 300 px range; 150 px scrolled = 0.5f.
+        assertEquals(
+            0.5f,
+            collapseFraction(
+                firstVisibleIndex = 0,
+                firstVisibleScrollOffset = 150,
+                expandedHeightDp = 200,
+                collapsedHeightDp = 100,
+                density = 3f,
+            ),
+            absoluteTolerance = 1e-4f,
+        )
+    }
 }

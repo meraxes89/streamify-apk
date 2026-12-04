@@ -133,7 +133,14 @@ class SduiEnvelopeVerifier(
                 "signature is not valid base64: ${e.message ?: "malformed"}",
             )
         }
-        val message = envelope.signingMessage().encodeToByteArray()
+        val message = try {
+            envelope.signingMessage().encodeToByteArray()
+        } catch (e: IllegalArgumentException) {
+            return SduiEnvelopeVerifyResult.Invalid(
+                SduiEnvelopeVerifyResult.Reason.BAD_SIGNATURE,
+                e.message ?: "malformed signing segment",
+            )
+        }
         if (!crypto.ed25519Verify(key, message, signatureBytes)) {
             return SduiEnvelopeVerifyResult.Invalid(
                 SduiEnvelopeVerifyResult.Reason.BAD_SIGNATURE,

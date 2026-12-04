@@ -123,6 +123,7 @@ data class SduiExperimentSpec(
  * @property cooldownMs minimum gap between two firings; 0 = no cooldown.
  * @property maxPerDay per-calendar-day cap; 0 = uncapped.
  * @property minSessionGapMs minimum gap since the previous session's last firing; 0 = none.
+ * @property action optional action dispatched when the trigger fires.
  */
 @Serializable
 data class SduiTriggerSpec(
@@ -132,6 +133,7 @@ data class SduiTriggerSpec(
     val cooldownMs: Long = 0L,
     val maxPerDay: Int = 0,
     val minSessionGapMs: Long = 0L,
+    val action: SduiAction? = null,
 )
 
 /**

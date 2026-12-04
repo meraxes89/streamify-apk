@@ -241,6 +241,19 @@ class SduiBundleStoreTest {
         assertNull(env.storage.blobs["sdui.bundle.home"], "an undecodable document is not persisted")
     }
 
+    @Test
+    fun `a signed payload for a different screenId is rejected and not persisted`() = runTest {
+        val env = Env()
+        env.network.enqueue("https://edge/home", sduiJsonFetchResult(200, env.envelopeJson(env.screenJson("search")), etag = "e1"))
+
+        val outcome = env.store().fetch(source("home"))
+
+        val failed = outcome as? SduiBundleFetchOutcome.Failed
+        assertNotNull(failed)
+        assertTrue(failed.reason.contains("screenId mismatch"))
+        assertNull(env.storage.blobs["sdui.bundle.home"], "mismatched screenId must not poison storage")
+    }
+
     // ------------------------------------------------------------- cachedDocument
 
     @Test

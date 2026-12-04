@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.streamify.sdui.compose.hero.heroTestTag
@@ -132,14 +133,16 @@ internal fun SduiHeroCollapseHeaderNode(
     listState: LazyListState?,
     modifier: Modifier,
 ) {
+    val density = LocalDensity.current.density
     val fraction = if (listState != null) {
-        val derived = remember(listState, node) {
+        val derived = remember(listState, node, density) {
             derivedStateOf {
                 collapseFraction(
                     firstVisibleIndex = listState.firstVisibleItemIndex,
                     firstVisibleScrollOffset = listState.firstVisibleItemScrollOffset,
                     expandedHeightDp = node.expandedHeightDp,
                     collapsedHeightDp = node.collapsedHeightDp,
+                    density = density,
                 )
             }
         }
@@ -177,7 +180,7 @@ internal fun SduiHeroCollapseHeaderNode(
                         if (motion) {
                             // Parallax: the backdrop travels half the collapse distance while
                             // scaling from a subtle zoom-in to rest.
-                            translationY = -fraction * (node.collapsedHeightDp * 0.5f)
+                            translationY = -fraction * (node.collapsedHeightDp.dp.toPx() * 0.5f)
                             val scale = lerp(1.06f, 1f, fraction)
                             scaleX = scale
                             scaleY = scale
@@ -234,11 +237,12 @@ fun collapseFraction(
     firstVisibleScrollOffset: Int,
     expandedHeightDp: Int,
     collapsedHeightDp: Int,
+    density: Float = 1f,
 ): Float {
     if (firstVisibleIndex > 0) return 1f
-    val range = expandedHeightDp - collapsedHeightDp
-    if (range <= 0) return 0f
-    return (firstVisibleScrollOffset.toFloat() / range.toFloat()).coerceIn(0f, 1f)
+    val rangePx = (expandedHeightDp - collapsedHeightDp) * density
+    if (rangePx <= 0f || density <= 0f) return 0f
+    return (firstVisibleScrollOffset.toFloat() / rangePx).coerceIn(0f, 1f)
 }
 
 /**

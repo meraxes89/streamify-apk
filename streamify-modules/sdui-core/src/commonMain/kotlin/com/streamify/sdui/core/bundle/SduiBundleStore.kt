@@ -201,6 +201,12 @@ class SduiBundleStore(
         } catch (e: Exception) {
             return SduiBundleFetchOutcome.Failed("document decode failed: ${e.message ?: "malformed"}", usedFallback)
         }
+        if (document.screenId != source.screenId) {
+            return SduiBundleFetchOutcome.Failed(
+                "screenId mismatch: expected '${source.screenId}', got '${document.screenId}'",
+                usedFallback,
+            )
+        }
         val fetchedAtMs = clock.nowMs()
         val blob = buildJsonObject {
             put("envelope", SduiContractJson.json.encodeToJsonElement(SignedEnvelope.serializer(), envelope))

@@ -47,10 +47,16 @@ class SduiRenderContext(
     /**
      * Null-safe text resolution: null (or unresolvable) becomes "" — renderers render an empty
      * string rather than crash on partial documents. Text is resolved against the item scope
-     * when present so item-template interpolation ("{0}" over `item.title`) works.
+     * when present so item-template interpolation ("{0}" over `item.title`) works. Subscribes
+     * to store state changes when [text] references non-item dynamic state (e.g. [SduiText.Plural]
+     * or format args).
      */
+    @Composable
     fun resolveText(text: SduiText?): String {
         if (text == null) return ""
+        if (textNeedsStateSubscription(text)) {
+            observeStates()
+        }
         return runtime.textResolver
             .resolve(
                 text,
@@ -61,6 +67,17 @@ class SduiRenderContext(
             )
             .value
             ?: ""
+    }
+
+    private fun textNeedsStateSubscription(text: SduiText): Boolean = when (text) {
+        is SduiText.Plural ->
+            !(itemScope != null && text.countRef.startsWith(ITEM_REF_PREFIX)) || text.args.isNotEmpty()
+
+        is SduiText.ResKey -> text.args.isNotEmpty()
+        is SduiText.TableRef -> text.args.isNotEmpty()
+        is SduiText.Literal,
+        is SduiText.LocalizedMap,
+        -> false
     }
 
     /**

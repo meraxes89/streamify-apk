@@ -289,5 +289,6 @@ class SectionPaginationStateTest {
         assertTrue(state.shouldPrefetch(lastVisibleIndex = 96, totalItems = 100), "remaining == distance -> prefetch")
         assertFalse(state.shouldPrefetch(lastVisibleIndex = 95, totalItems = 100), "remaining > distance -> wait")
         assertTrue(state.shouldPrefetch(lastVisibleIndex = 100, totalItems = 100), "scrolled to the end -> prefetch")
+        assertFalse(state.shouldPrefetch(lastVisibleIndex = -1, totalItems = 0), "empty list must not prefetch")
     }
 }

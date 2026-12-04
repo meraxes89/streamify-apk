@@ -18,11 +18,13 @@ import kotlinx.serialization.json.Json
 object SduiContractJson {
     /**
      * Canonical configuration: `encodeDefaults = false`, `explicitNulls = false`,
-     * `ignoreUnknownKeys = true`, strict (non-lenient) input, class discriminator `"type"`.
+     * `ignoreUnknownKeys = true`, `coerceInputValues = true`, strict (non-lenient) input,
+     * class discriminator `"type"`.
      */
     val json: Json = Json {
         encodeDefaults = false
         ignoreUnknownKeys = true
+        coerceInputValues = true
         explicitNulls = false
         classDiscriminator = "type"
         isLenient = false

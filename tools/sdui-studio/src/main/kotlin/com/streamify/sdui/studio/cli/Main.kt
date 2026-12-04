@@ -183,9 +183,13 @@ object Main {
             }
             index++
         }
-        if (payloadPath == null || seedHex == null || keyId == null) {
-            err.println("sign requires <payload.json> --key <seedHex> --key-id <id>")
+        if (payloadPath == null || seedHex == null || keyId.isNullOrBlank()) {
+            err.println("sign requires <payload.json> --key <seedHex> --key-id <non-blank-id>")
             err.println(USAGE)
+            return EXIT_USAGE
+        }
+        if ('|' in keyId || '\n' in keyId || '\r' in keyId) {
+            err.println("--key-id must not contain '|', '\\n', or '\\r'")
             return EXIT_USAGE
         }
 

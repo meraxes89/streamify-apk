@@ -179,8 +179,10 @@ class SectionPaginationState<T>(
     }
 
     /** True when the remaining items below the last visible row are within prefetch distance. */
-    fun shouldPrefetch(lastVisibleIndex: Int, totalItems: Int): Boolean =
-        totalItems - lastVisibleIndex <= spec.prefetchDistance
+    fun shouldPrefetch(lastVisibleIndex: Int, totalItems: Int): Boolean {
+        if (totalItems <= 0 || lastVisibleIndex < 0) return false
+        return totalItems - lastVisibleIndex <= spec.prefetchDistance
+    }
 
     /** True when a `loadNext` call would actually attempt a fetch (not in flight/backoff/exhausted). */
     fun canRetryNow(): Boolean = when (val current = statusRef) {

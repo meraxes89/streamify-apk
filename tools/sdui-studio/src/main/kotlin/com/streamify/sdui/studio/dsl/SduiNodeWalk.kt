@@ -73,7 +73,7 @@ object SduiNodeWalk {
 
     /**
      * Depth-first pre-order walk of [roots]; [visitor] receives each node and its path, where
-     * the node at roots[i] is "$rootPath[$i]" and nested lists append ".<listName>[i]".
+     * the node at `roots[i]` is `rootPath[i]` and nested lists append `.<listName>[i]`.
      */
     fun walk(roots: List<SduiNode>, rootPath: String, visitor: (node: SduiNode, path: String) -> Unit) {
         for (index in roots.indices) {

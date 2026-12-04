@@ -175,11 +175,16 @@ fun randomNonce(): String {
  */
 class EnvelopeSigner(
     private val keyId: String,
-    private val seed: ByteArray,
+    seed: ByteArray,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
+    private val seed: ByteArray = seed.copyOf()
+
     init {
-        require(keyId.isNotEmpty()) { "keyId must not be empty" }
+        require(keyId.isNotBlank()) { "keyId must not be blank" }
+        require('|' !in keyId && '\n' !in keyId && '\r' !in keyId) {
+            "keyId must not contain '|', '\\n', or '\\r'"
+        }
         require(seed.size == 32) { "Ed25519 seed must be 32 bytes, got ${seed.size}" }
     }
 
@@ -188,6 +193,7 @@ class EnvelopeSigner(
      * default TTL window.
      */
     fun sign(payload: String, nonce: String = randomNonce(), expiresAtMs: Long? = null): SignedEnvelope {
+        require(nonce.isNotBlank()) { "nonce must not be blank" }
         val timestampMs = clockMs()
         val payloadSha256 = sha256Hex(payload.encodeToByteArray())
         val signingMessage = SignedEnvelope.signingMessage(

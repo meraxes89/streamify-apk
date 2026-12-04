@@ -31,7 +31,6 @@ import com.streamify.sdui.core.expr.SduiValue
 import com.streamify.sdui.core.pagination.SduiPageResult
 import com.streamify.sdui.core.pagination.SduiPaginationOutcome
 import com.streamify.sdui.core.pagination.SectionPaginationState
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -121,22 +120,27 @@ fun SduiLocalDataBoundList(
         initialLoading = false
     }
 
-    // Scroll-driven prefetch, one page per trigger (see KDoc for the approximation).
+    // Scroll-driven prefetch: guard empty/unmeasured layouts, convert 0-based index to
+    // 1-based position for shouldTriggerPrefetch, and keep collecting across retries.
     val pagination = node.pagination
     if (listState != null && pagination != null) {
         val prefetchDistance = pagination.prefetchDistance
-        LaunchedEffect(listState, sourceKey, node.pagination, items.size) {
-            if (items.isEmpty()) return@LaunchedEffect
+        LaunchedEffect(listState, sectionId, sourceKey, node.pagination) {
             snapshotFlow {
-                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-                    ?: listState.firstVisibleItemIndex
-                shouldTriggerPrefetch(
-                    lastVisibleIndex = lastVisible,
-                    totalItems = listState.layoutInfo.totalItemsCount,
-                    prefetchDistance = prefetchDistance,
-                )
-            }.first { it }
-            if (pager.canRetryNow()) runLoad()
+                val totalItems = listState.layoutInfo.totalItemsCount
+                val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                if (items.isEmpty() || totalItems <= 0 || lastVisibleIndex == null) {
+                    false
+                } else {
+                    shouldTriggerPrefetch(
+                        lastVisibleIndex = lastVisibleIndex + 1,
+                        totalItems = totalItems,
+                        prefetchDistance = prefetchDistance,
+                    )
+                }
+            }.collect { shouldFetch ->
+                if (shouldFetch && pager.canRetryNow()) runLoad()
+            }
         }
     }
 

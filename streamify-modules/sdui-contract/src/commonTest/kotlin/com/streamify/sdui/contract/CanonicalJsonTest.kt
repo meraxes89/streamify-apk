@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -178,5 +179,38 @@ class CanonicalJsonTest {
                 """{"type":"token_text","text":{"type":"literal","value":"hi"}}]}]}""",
             encoded,
         )
+    }
+
+    @Test
+    fun unknownEnumValueFallsBackToPropertyDefault() {
+        val raw = """{"schemaVersion":1,"screenId":"home","chrome":{"motionTier":"ultra_future"}}"""
+        val decoded = SduiContractJson.decodeScreen(raw)
+        assertEquals(SduiMotionTier.STANDARD, decoded.chrome.motionTier)
+    }
+
+    @Test
+    fun signingMessageRejectsDelimiterAndNewlineInjection() {
+        assertFailsWith<IllegalArgumentException> {
+            SignedEnvelope.signingMessage(
+                schemaVersion = 1,
+                keyId = "k1|ed25519",
+                algorithm = "ed25519",
+                timestampMs = 1L,
+                expiresAtMs = null,
+                nonce = "n1",
+                payloadSha256 = "abc",
+            )
+        }
+        assertFailsWith<IllegalArgumentException> {
+            SignedEnvelope.signingMessage(
+                schemaVersion = 1,
+                keyId = "k1",
+                algorithm = "ed25519",
+                timestampMs = 1L,
+                expiresAtMs = null,
+                nonce = "n1\nforged",
+                payloadSha256 = "abc",
+            )
+        }
     }
 }
