@@ -45,10 +45,9 @@ internal fun SduiVStack(node: VStack, context: SduiRenderContext, modifier: Modi
     Column(
         modifier = Modifier
             .sduiNodeModifier(node.meta, modifier)
+            .sduiInteractive(node.meta.a11y, context)
             .then(node.padding?.let { Modifier.padding(it.toPaddingValues()) } ?: Modifier),
-        verticalArrangement = node.spacing?.let {
-            Arrangement.spacedBy(it.dp, node.alignment?.toVerticalAlign() ?: Alignment.Top)
-        } ?: Arrangement.Top,
+        verticalArrangement = node.spacing?.let { Arrangement.spacedBy(it.dp) } ?: Arrangement.Top,
         horizontalAlignment = node.alignment?.toHorizontalAlign() ?: Alignment.Start,
     ) {
         SduiNodeList(node.children, context, if (stretch) Modifier.fillMaxWidth() else Modifier)
@@ -65,10 +64,9 @@ internal fun SduiHStack(node: HStack, context: SduiRenderContext, modifier: Modi
     Row(
         modifier = Modifier
             .sduiNodeModifier(node.meta, modifier)
+            .sduiInteractive(node.meta.a11y, context)
             .then(node.padding?.let { Modifier.padding(it.toPaddingValues()) } ?: Modifier),
-        horizontalArrangement = node.spacing?.let {
-            Arrangement.spacedBy(it.dp, node.alignment?.toHorizontalAlign() ?: Alignment.Start)
-        } ?: Arrangement.Start,
+        horizontalArrangement = node.spacing?.let { Arrangement.spacedBy(it.dp) } ?: Arrangement.Start,
         verticalAlignment = node.alignment?.toVerticalAlign() ?: Alignment.CenterVertically,
     ) {
         SduiNodeList(node.children, context)
@@ -86,6 +84,7 @@ internal fun SduiBoxOverlay(node: BoxOverlay, context: SduiRenderContext, modifi
     Box(
         modifier = Modifier
             .sduiNodeModifier(node.meta, modifier)
+            .sduiInteractive(node.meta.a11y, context)
             .then(node.padding?.let { Modifier.padding(it.toPaddingValues()) } ?: Modifier),
         contentAlignment = node.alignment?.toBoxAlign() ?: Alignment.Center,
     ) {
@@ -114,6 +113,7 @@ internal fun SduiGrid(node: Grid, context: SduiRenderContext, modifier: Modifier
     Column(
         modifier = Modifier
             .sduiNodeModifier(node.meta, modifier)
+            .sduiInteractive(node.meta.a11y, context)
             .then(node.padding?.let { Modifier.padding(it.toPaddingValues()) } ?: Modifier),
         verticalArrangement = Arrangement.spacedBy(node.verticalSpacing?.dp ?: 0.dp),
     ) {
@@ -141,6 +141,7 @@ internal fun SduiHorizontalCarousel(node: HorizontalCarousel, context: SduiRende
     Row(
         modifier = Modifier
             .sduiNodeModifier(node.meta, modifier)
+            .sduiInteractive(node.meta.a11y, context)
             .horizontalScroll(rememberScrollState())
             .padding(
                 PaddingValues(
@@ -167,5 +168,5 @@ internal fun SduiSpacerNode(node: Spacer, modifier: Modifier) {
     val widthDp = node.widthDp
     if (heightDp != null) size = size.height(heightDp.dp)
     if (widthDp != null) size = size.width(widthDp.dp)
-    Spacer(modifier = modifier.then(size))
+    Spacer(modifier = Modifier.sduiNodeModifier(node.meta, modifier).then(size))
 }

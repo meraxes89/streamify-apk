@@ -36,8 +36,8 @@ object Main {
             "validate" -> validate(args.drop(1).toTypedArray(), out, err)
             "diff" -> diff(args.drop(1).toTypedArray(), out, err)
             "sign" -> sign(args.drop(1).toTypedArray(), out, err)
-            "keygen" -> keygen(out)
-            "schema" -> schema(out)
+            "keygen" -> keygen(args.drop(1).toTypedArray(), out, err)
+            "schema" -> schema(args.drop(1).toTypedArray(), out, err)
             "help", "--help", "-h" -> {
                 out.print(USAGE)
                 EXIT_OK
@@ -161,8 +161,8 @@ object Main {
                         return EXIT_USAGE
                     }
                     expiresInMs = args[++index].toLongOrNull()
-                    if (expiresInMs == null) {
-                        err.println("--expires-in-ms requires an integer")
+                    if (expiresInMs == null || expiresInMs <= 0L) {
+                        err.println("--expires-in-ms requires a positive integer")
                         err.println(USAGE)
                         return EXIT_USAGE
                     }
@@ -205,15 +205,30 @@ object Main {
             return EXIT_USAGE
         }
 
-        val signer = EnvelopeSigner(keyId, seed)
-        val envelope = signer.sign(payload, expiresAtMs = expiresInMs?.let { System.currentTimeMillis() + it })
+        val nowMs = System.currentTimeMillis()
+        val expiresAtMs = if (expiresInMs != null) {
+            if (expiresInMs > Long.MAX_VALUE - nowMs) {
+                err.println("--expires-in-ms overflows timestamp")
+                return EXIT_USAGE
+            }
+            nowMs + expiresInMs
+        } else {
+            null
+        }
+        val signer = EnvelopeSigner(keyId, seed) { nowMs }
+        val envelope = signer.sign(payload, expiresAtMs = expiresAtMs)
         out.println(CanonicalJson.encodeEnvelope(envelope))
         return EXIT_OK
     }
 
     // ------------------------------------------------------------------ keygen / schema
 
-    private fun keygen(out: PrintStream): Int {
+    private fun keygen(args: Array<String>, out: PrintStream, err: PrintStream): Int {
+        if (args.isNotEmpty()) {
+            err.println("unexpected argument '${args[0]}' for keygen")
+            err.println(USAGE)
+            return EXIT_USAGE
+        }
         val keyPair = Ed25519Keys.generate()
         out.println("keyId:     ${keyPair.keyId}")
         out.println("publicHex: ${keyPair.publicHex}")
@@ -221,7 +236,12 @@ object Main {
         return EXIT_OK
     }
 
-    private fun schema(out: PrintStream): Int {
+    private fun schema(args: Array<String>, out: PrintStream, err: PrintStream): Int {
+        if (args.isNotEmpty()) {
+            err.println("unexpected argument '${args[0]}' for schema")
+            err.println(USAGE)
+            return EXIT_USAGE
+        }
         for ((name, values) in SduiSchemaCatalog.sections()) {
             out.println("$name (${values.size}): ${values.joinToString(", ")}")
         }

@@ -11,6 +11,7 @@ import com.streamify.sdui.core.ports.SduiClockPort
 import com.streamify.sdui.core.ports.SduiNetworkPort
 import com.streamify.sdui.core.ports.SduiFetchResult
 import com.streamify.sdui.core.ports.SduiStoragePort
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -102,13 +103,7 @@ class SduiBundleStore(
         }
         return when (response.status) {
             304 -> {
-                val existing = hotCache.get(source.screenId)
-                if (existing != null) {
-                    hotCache.put(
-                        source.screenId,
-                        existing.copy(fetchedAtMs = clock.nowMs(), etag = response.etag ?: existing.etag),
-                    )
-                }
+                refreshNotModified(source.screenId, response.etag)
                 SduiBundleFetchOutcome.NotModified
             }
 
@@ -163,8 +158,41 @@ class SduiBundleStore(
 
     private suspend fun callLane(url: String, etag: String?): LaneCall = try {
         LaneCall.Ok(network.fetch(url, etag))
+    } catch (ce: CancellationException) {
+        throw ce
     } catch (t: Throwable) {
         LaneCall.Threw("transport error on $url: ${t.message ?: "exception"}")
+    }
+
+    private suspend fun refreshNotModified(screenId: String, responseEtag: String?) {
+        val now = clock.nowMs()
+        val cached = hotCache.get(screenId)
+        val raw = storage.readBlob(blobKey(screenId))
+        val blob = raw?.let { parseBundleBlob(it) }
+        val effectiveEtag = responseEtag ?: cached?.etag ?: blob?.etag
+        if (blob != null) {
+            val updatedBlob = buildJsonObject {
+                put("envelope", SduiContractJson.json.encodeToJsonElement(SignedEnvelope.serializer(), blob.envelope))
+                put("etag", effectiveEtag)
+                put("fetchedAtMs", now)
+            }
+            storage.writeBlob(blobKey(screenId), encodeElement(updatedBlob))
+        }
+        if (cached != null) {
+            hotCache.put(screenId, cached.copy(fetchedAtMs = now, etag = effectiveEtag))
+        } else if (blob != null) {
+            val doc = try {
+                SduiContractJson.decodeScreen(blob.envelope.payload)
+            } catch (e: Exception) {
+                null
+            }
+            if (doc != null && doc.screenId == screenId) {
+                hotCache.put(
+                    screenId,
+                    SduiCacheEntry(document = doc, revision = doc.revision, fetchedAtMs = now, etag = effectiveEtag),
+                )
+            }
+        }
     }
 
     /** Fallback lane is used only for transport errors, status 0 and status >= 500. */

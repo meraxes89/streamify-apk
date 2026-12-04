@@ -35,10 +35,10 @@ object SduiIds {
     val SOURCE_KEY: Regex = Regex("""^[a-z][a-z0-9_]{0,63}$""")
 
     /**
-     * Dotted state reference path, e.g. "filters.genre", "exp.home_hero", "item.title".
+     * Dotted state reference path, e.g. "filters.genre", "exp.home_hero", "item.title" (1..128 chars).
      * Each segment starts with a letter and continues with alphanumerics/underscores.
      */
-    val STATE_REF: Regex = Regex("""^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)*$""")
+    val STATE_REF: Regex = Regex("""^(?=.{1,128}$)[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)*$""")
 }
 
 /**

@@ -20,7 +20,10 @@ import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -28,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.streamify.sdui.compose.ports.SduiComposePorts
+import com.streamify.sdui.contract.SduiOverlayDetent
 import com.streamify.sdui.contract.SduiOverlayPresentation
 import com.streamify.sdui.contract.SduiSection
 import com.streamify.sdui.core.ports.SduiClockPort
@@ -57,9 +61,11 @@ fun SduiScreen(
     val context = remember(runtime, ports, clock) { SduiRenderContext(runtime, ports, clock) }
     val listState = rememberLazyListState()
     LazyColumn(state = listState, modifier = modifier) {
+        var lazyItemIndex = 0
         for (index in document.sections.indices) {
             val section = document.sections[index]
             if (section.stickyHeader) {
+                lazyItemIndex++
                 stickyHeader(
                     key = "${section.sectionId}__sticky_header",
                     contentType = "sdui_section_header",
@@ -67,8 +73,9 @@ fun SduiScreen(
                     SduiSectionTitle(section, context)
                 }
             }
+            val sectionItemIndex = lazyItemIndex++
             item(key = section.sectionId, contentType = "sdui_section") {
-                SduiSection(section, index, listState, context)
+                SduiSection(section, index, listState, context, listItemIndex = sectionItemIndex)
             }
         }
     }
@@ -95,10 +102,23 @@ fun SduiOverlayHost(
     val dismissRequest = { if (overlay.dismissible) onDismiss() }
 
     when (overlay.presentation) {
-        SduiOverlayPresentation.BOTTOM_SHEET ->
-            ModalBottomSheet(onDismissRequest = dismissRequest) {
+        SduiOverlayPresentation.BOTTOM_SHEET -> {
+            val sheetState = rememberModalBottomSheetState(
+                skipPartiallyExpanded = overlay.initialDetent == SduiOverlayDetent.EXPANDED,
+                confirmValueChange = { target ->
+                    overlay.dismissible || target != SheetValue.Hidden
+                },
+            )
+            ModalBottomSheet(
+                onDismissRequest = dismissRequest,
+                sheetState = sheetState,
+                properties = ModalBottomSheetProperties(
+                    shouldDismissOnBackPress = overlay.dismissible,
+                ),
+            ) {
                 SduiOverlaySectionContent(section, context)
             }
+        }
 
         SduiOverlayPresentation.DIALOG ->
             BasicAlertDialog(onDismissRequest = dismissRequest) {

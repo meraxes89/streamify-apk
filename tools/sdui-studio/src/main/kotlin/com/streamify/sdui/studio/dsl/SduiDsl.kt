@@ -465,17 +465,38 @@ private fun checkDocument(document: SduiScreenDocument) {
     if (!SduiIds.SCREEN_ID.matches(document.screenId)) {
         throw SduiDslException("screen id '${document.screenId}' does not match SCREEN_ID")
     }
+    val seenTriggerIds = HashSet<String>(document.triggers.size)
     for (trigger in document.triggers) {
         if (!SduiIds.SECTION_ID.matches(trigger.triggerId)) {
             throw SduiDslException("trigger id '${trigger.triggerId}' does not match SECTION_ID")
         }
+        if (!seenTriggerIds.add(trigger.triggerId)) {
+            throw SduiDslException("duplicate trigger id '${trigger.triggerId}'")
+        }
+        if (trigger.event.isBlank()) {
+            throw SduiDslException("trigger '${trigger.triggerId}' event must not be blank")
+        }
+        if (trigger.cooldownMs < 0L || trigger.minSessionGapMs < 0L || trigger.maxPerDay < 0) {
+            throw SduiDslException("trigger '${trigger.triggerId}' timing/cap values must be non-negative")
+        }
     }
+    val seenStateRefs = HashSet<String>(document.state.size)
     for (binding in document.state) {
         if (!SduiIds.STATE_REF.matches(binding.ref)) {
             throw SduiDslException("state ref '${binding.ref}' does not match STATE_REF")
         }
+        if (!seenStateRefs.add(binding.ref)) {
+            throw SduiDslException("duplicate state ref '${binding.ref}'")
+        }
     }
+    val seenExperimentNames = HashSet<String>(document.experiments.size)
     for (experiment in document.experiments) {
+        if (experiment.name.isBlank() || !SduiIds.STATE_REF.matches("exp.${experiment.name}")) {
+            throw SduiDslException("experiment name '${experiment.name}' is invalid for exp.<name> state ref")
+        }
+        if (!seenExperimentNames.add(experiment.name)) {
+            throw SduiDslException("duplicate experiment name '${experiment.name}'")
+        }
         if (experiment.variants.isEmpty()) {
             throw SduiDslException("experiment '${experiment.name}' must declare at least one variant")
         }

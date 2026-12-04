@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -56,6 +58,7 @@ internal fun SduiGlassCard(node: GlassCard, context: SduiRenderContext, modifier
     Box(
         modifier = Modifier
             .sduiNodeModifier(node.meta, modifier)
+            .clip(RoundedCornerShape(node.cornerRadiusDp.dp))
             .sduiInteractive(node.meta.a11y, context, onClick),
     ) {
         context.ports.SduiGlassSurface(node) {
@@ -82,16 +85,22 @@ internal fun SduiGradientBanner(node: GradientBanner, context: SduiRenderContext
         null
     }
     val (start, end) = node.direction.gradientEndPoints()
-    val brush = Brush.linearGradient(
-        colors = node.colors.map { it.color() },
-        start = start,
-        end = end,
-    )
+    val backgroundModifier = when {
+        node.colors.isEmpty() -> Modifier
+        node.colors.size == 1 -> Modifier.background(node.colors[0].color())
+        else -> Modifier.background(
+            Brush.linearGradient(
+                colors = node.colors.map { it.color() },
+                start = start,
+                end = end,
+            ),
+        )
+    }
     Box(
         modifier = Modifier
             .sduiNodeModifier(node.meta, modifier)
             .fillMaxWidth()
-            .background(brush)
+            .then(backgroundModifier)
             .sduiInteractive(node.meta.a11y, context, onClick)
             .then(node.padding?.let { Modifier.padding(it.toPaddingValues()) } ?: Modifier),
     ) {
@@ -132,10 +141,11 @@ internal fun SduiHeroCollapseHeaderNode(
     context: SduiRenderContext,
     listState: LazyListState?,
     modifier: Modifier,
+    itemIndex: Int = 0,
 ) {
     val density = LocalDensity.current.density
     val fraction = if (listState != null) {
-        val derived = remember(listState, node, density) {
+        val derived = remember(listState, node, density, itemIndex) {
             derivedStateOf {
                 collapseFraction(
                     firstVisibleIndex = listState.firstVisibleItemIndex,
@@ -143,6 +153,7 @@ internal fun SduiHeroCollapseHeaderNode(
                     expandedHeightDp = node.expandedHeightDp,
                     collapsedHeightDp = node.collapsedHeightDp,
                     density = density,
+                    itemIndex = itemIndex,
                 )
             }
         }
@@ -238,8 +249,10 @@ fun collapseFraction(
     expandedHeightDp: Int,
     collapsedHeightDp: Int,
     density: Float = 1f,
+    itemIndex: Int = 0,
 ): Float {
-    if (firstVisibleIndex > 0) return 1f
+    if (firstVisibleIndex < itemIndex) return 0f
+    if (firstVisibleIndex > itemIndex) return 1f
     val rangePx = (expandedHeightDp - collapsedHeightDp) * density
     if (rangePx <= 0f || density <= 0f) return 0f
     return (firstVisibleScrollOffset.toFloat() / rangePx).coerceIn(0f, 1f)

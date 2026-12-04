@@ -88,6 +88,12 @@ class SduiEnvelopeVerifier(
     // ------------------------------------------------------------------ private helpers
 
     private fun verifyLocked(envelope: SignedEnvelope): SduiEnvelopeVerifyResult {
+        if (envelope.schemaVersion != 1) {
+            return SduiEnvelopeVerifyResult.Invalid(
+                SduiEnvelopeVerifyResult.Reason.BAD_SIGNATURE,
+                "unsupported envelope schemaVersion ${envelope.schemaVersion}",
+            )
+        }
         if (envelope.algorithm != ALGORITHM_ED25519) {
             return SduiEnvelopeVerifyResult.Invalid(
                 SduiEnvelopeVerifyResult.Reason.UNKNOWN_ALGORITHM,
@@ -104,6 +110,13 @@ class SduiEnvelopeVerifier(
             return SduiEnvelopeVerifyResult.Invalid(
                 SduiEnvelopeVerifyResult.Reason.SHA_MISMATCH,
                 "expected ${envelope.payloadSha256}, computed $digest",
+            )
+        }
+        val expiresAt = envelope.expiresAtMs
+        if (expiresAt != null && expiresAt < envelope.timestampMs) {
+            return SduiEnvelopeVerifyResult.Invalid(
+                SduiEnvelopeVerifyResult.Reason.EXPIRED,
+                "expiresAtMs $expiresAt precedes timestampMs ${envelope.timestampMs}",
             )
         }
         val now = clock.nowMs()
@@ -131,6 +144,12 @@ class SduiEnvelopeVerifier(
             return SduiEnvelopeVerifyResult.Invalid(
                 SduiEnvelopeVerifyResult.Reason.BAD_SIGNATURE,
                 "signature is not valid base64: ${e.message ?: "malformed"}",
+            )
+        }
+        if (signatureBytes.size != 64) {
+            return SduiEnvelopeVerifyResult.Invalid(
+                SduiEnvelopeVerifyResult.Reason.BAD_SIGNATURE,
+                "ed25519 signature must be 64 bytes, got ${signatureBytes.size}",
             )
         }
         val message = try {

@@ -236,9 +236,13 @@ class SduiValidator {
         }
 
         // 9. experiments
+        val seenExperimentNames = HashSet<String>(doc.experiments.size)
         for (index in doc.experiments.indices) {
             val experiment = doc.experiments[index]
-            var invalid = experiment.variants.isEmpty()
+            var invalid = experiment.variants.isEmpty() ||
+                experiment.name.isBlank() ||
+                !seenExperimentNames.add(experiment.name) ||
+                !SduiIds.STATE_REF.matches("$EXPERIMENT_PREFIX${experiment.name}")
             val names = HashSet<String>(experiment.variants.size)
             for (variantIndex in experiment.variants.indices) {
                 val variant = experiment.variants[variantIndex]
@@ -249,17 +253,20 @@ class SduiValidator {
                 ctx.error(
                     SduiValidationIssue.BAD_EXPERIMENT,
                     "experiments[$index]",
-                    "experiment '${experiment.name}' needs non-empty variants with non-negative weights " +
-                        "and unique non-blank names",
+                    "experiment '${experiment.name}' needs a unique STATE_REF-compatible name, " +
+                        "non-empty variants with non-negative weights and unique non-blank names",
                 )
             }
         }
 
         // 10. triggers (conditions refs follow rule 6; "item." is illegal in triggers)
+        val seenTriggerIds = HashSet<String>(doc.triggers.size)
         for (index in doc.triggers.indices) {
             val trigger = doc.triggers[index]
             val path = "triggers[$index]"
-            val invalid = !SduiIds.SECTION_ID.matches(trigger.triggerId) ||
+            val duplicate = !seenTriggerIds.add(trigger.triggerId)
+            val invalid = duplicate ||
+                !SduiIds.SECTION_ID.matches(trigger.triggerId) ||
                 trigger.event.isBlank() ||
                 trigger.cooldownMs < 0L ||
                 trigger.minSessionGapMs < 0L ||
@@ -268,12 +275,15 @@ class SduiValidator {
                 ctx.error(
                     SduiValidationIssue.BAD_TRIGGER,
                     path,
-                    "trigger '${trigger.triggerId}' needs a SECTION_ID id, a non-blank event and " +
+                    "trigger '${trigger.triggerId}' needs a unique SECTION_ID id, a non-blank event and " +
                         "non-negative cooldown/minSessionGap/maxPerDay",
                 )
             }
             trigger.conditions?.let { conditions ->
                 walkPredicate(conditions, "$path.conditions", inItemScope = false, ctx)
+            }
+            trigger.action?.let { action ->
+                walkAction(action, "$path.action", inItemScope = false, ctx)
             }
         }
 
@@ -448,16 +458,24 @@ class SduiValidator {
 
                 is SduiPatch.UpdateState -> {
                     for ((ref, _) in op.updates) {
-                        val legal = ref in ctx.declaredRefs ||
-                            ref.startsWith(EXPERIMENT_PREFIX) ||
-                            ref.startsWith(ITEM_PREFIX)
-                        if (!legal) {
+                        if (!SduiIds.STATE_REF.matches(ref)) {
                             ctx.error(
                                 SduiValidationIssue.BAD_STATE_REF,
                                 "$path.updates.$ref",
-                                "update_state ref '$ref' is neither declared in base state nor " +
-                                    "exp./item.-prefixed",
+                                "update_state ref '$ref' does not match STATE_REF",
                             )
+                        } else {
+                            val legal = ref in ctx.declaredRefs ||
+                                ref.startsWith(EXPERIMENT_PREFIX) ||
+                                ref.startsWith(ITEM_PREFIX)
+                            if (!legal) {
+                                ctx.error(
+                                    SduiValidationIssue.BAD_STATE_REF,
+                                    "$path.updates.$ref",
+                                    "update_state ref '$ref' is neither declared in base state nor " +
+                                        "exp./item.-prefixed",
+                                )
+                            }
                         }
                     }
                 }
@@ -504,8 +522,11 @@ class SduiValidator {
     private fun contextFor(doc: SduiScreenDocument, shell: ShellConfig): ValidationContext {
         val declared = HashSet<String>(doc.state.size)
         for (index in doc.state.indices) declared.add(doc.state[index].ref)
+        val triggerIds = HashSet<String>(doc.triggers.size)
+        for (index in doc.triggers.indices) triggerIds.add(doc.triggers[index].triggerId)
         return ValidationContext(
             declaredRefs = declared,
+            declaredTriggerIds = triggerIds,
             httpsOnly = shell.httpsOnly,
             deepLinkAllowlist = shell.deepLinkAllowlist,
         )
@@ -530,6 +551,15 @@ class SduiValidator {
             walkText(a11y.stateDescription, "$path.a11y.stateDescription", inItemScope = false, ctx)
         }
         section.pagination?.let { validatePaginationSpec(it, "$path.pagination", ctx) }
+        section.triggerId?.let { triggerId ->
+            if (!SduiIds.SECTION_ID.matches(triggerId) || triggerId !in ctx.declaredTriggerIds) {
+                ctx.error(
+                    SduiValidationIssue.BAD_TRIGGER,
+                    "$path.triggerId",
+                    "section triggerId '$triggerId' must match SECTION_ID and reference a declared trigger",
+                )
+            }
+        }
         val deepest = walkChildren(section.children, "$path.children", parentDepth = 0, inItemScope = false, ctx)
         if (deepest.first > SduiLimits.MAX_TREE_DEPTH) {
             ctx.error(
@@ -993,6 +1023,7 @@ class SduiValidator {
      */
     private class ValidationContext(
         val declaredRefs: Set<String>,
+        val declaredTriggerIds: Set<String>,
         val httpsOnly: Boolean,
         val deepLinkAllowlist: List<String>,
     ) {

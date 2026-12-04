@@ -60,9 +60,12 @@ class SduiTriggerEngine(
 ) {
 
     private val mutex = Mutex()
+    private val ioMutex = Mutex()
     private val evaluator = SduiExprEvaluator()
     private val registered = LinkedHashSet<String>()
     private val stats = HashMap<String, TriggerStats>()
+    private val triggerGen = HashMap<String, Long>()
+    private var nextGen = 0L
 
     /**
      * Registers [triggerId] so [reset] can clear its persisted bookkeeping; called by the
@@ -139,6 +142,7 @@ class SduiTriggerEngine(
         val now = clock.nowMs()
         val id = trigger.triggerId
         val live = currentStats(id)
+        var writeGen = 0L
         val committed = mutex.withLock {
             var windowStart = live.windowStart
             var count = live.count
@@ -149,27 +153,46 @@ class SduiTriggerEngine(
             live.lastFiredAt = now
             live.windowStart = windowStart
             live.count = count + 1
+            writeGen = ++nextGen
+            triggerGen[id] = writeGen
             Triple(now, windowStart, count + 1)
         }
-        storage.write(SduiStateScope.DEVICE_PERSISTED, storageKey(id, "lastFiredAt"), committed.first.toString())
-        storage.write(SduiStateScope.DEVICE_PERSISTED, storageKey(id, "windowStart"), committed.second.toString())
-        storage.write(SduiStateScope.DEVICE_PERSISTED, storageKey(id, "count"), committed.third.toString())
+        ioMutex.withLock {
+            val isLatest = mutex.withLock { triggerGen[id] == writeGen }
+            if (isLatest) {
+                storage.write(SduiStateScope.DEVICE_PERSISTED, storageKey(id, "lastFiredAt"), committed.first.toString())
+                storage.write(SduiStateScope.DEVICE_PERSISTED, storageKey(id, "windowStart"), committed.second.toString())
+                storage.write(SduiStateScope.DEVICE_PERSISTED, storageKey(id, "count"), committed.third.toString())
+            }
+        }
     }
 
     /**
      * "Reset Promos & Nudges" support: deletes the persisted bookkeeping of every registered
-     * trigger id and drops the in-memory mirror entirely.
+     * or recorded trigger id and drops the in-memory mirror entirely.
      */
     suspend fun reset() {
-        val ids = mutex.withLock {
-            val copy = registered.toList()
+        val idsWithGen = mutex.withLock {
+            val allIds = LinkedHashSet<String>(registered.size + stats.size).apply {
+                addAll(registered)
+                addAll(stats.keys)
+            }
             stats.clear()
-            copy
+            allIds.map { id ->
+                val gen = ++nextGen
+                triggerGen[id] = gen
+                id to gen
+            }
         }
-        for (id in ids) {
-            storage.delete(SduiStateScope.DEVICE_PERSISTED, storageKey(id, "lastFiredAt"))
-            storage.delete(SduiStateScope.DEVICE_PERSISTED, storageKey(id, "windowStart"))
-            storage.delete(SduiStateScope.DEVICE_PERSISTED, storageKey(id, "count"))
+        ioMutex.withLock {
+            for ((id, gen) in idsWithGen) {
+                val isLatest = mutex.withLock { triggerGen[id] == gen }
+                if (isLatest) {
+                    storage.delete(SduiStateScope.DEVICE_PERSISTED, storageKey(id, "lastFiredAt"))
+                    storage.delete(SduiStateScope.DEVICE_PERSISTED, storageKey(id, "windowStart"))
+                    storage.delete(SduiStateScope.DEVICE_PERSISTED, storageKey(id, "count"))
+                }
+            }
         }
     }
 

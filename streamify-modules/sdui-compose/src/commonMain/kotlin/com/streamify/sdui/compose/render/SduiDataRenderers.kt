@@ -94,11 +94,11 @@ fun SduiLocalDataBoundList(
             },
         )
     }
-    var items by remember(sourceKey, node.pagination) {
+    var items by remember(sectionId, sourceKey, node.pagination) {
         mutableStateOf<List<Map<String, SduiValue>>>(emptyList())
     }
-    var initialLoading by remember(sourceKey, node.pagination) { mutableStateOf(true) }
-    var loadEpoch by remember(sourceKey, node.pagination) { mutableStateOf(0) }
+    var initialLoading by remember(sectionId, sourceKey, node.pagination) { mutableStateOf(true) }
+    var loadEpoch by remember(sectionId, sourceKey, node.pagination) { mutableStateOf(0) }
 
     /** One single-flight load attempt: epoch++ before (Loading visible) and after (result
      *  visible), appending on Loaded. */
@@ -113,7 +113,7 @@ fun SduiLocalDataBoundList(
 
     // Initial page: a fresh pager's first loadNext() is page 1. Unknown sources (null from the
     // port) degrade to an empty, exhausted list — the empty content renders, no retry loop.
-    LaunchedEffect(sourceKey, node.pagination) {
+    LaunchedEffect(sectionId, sourceKey, node.pagination) {
         items = emptyList()
         initialLoading = true
         runLoad()
@@ -145,7 +145,11 @@ fun SduiLocalDataBoundList(
     }
 
     val scope = rememberCoroutineScope()
-    Column(modifier = Modifier.sduiNodeModifier(node.meta, modifier)) {
+    Column(
+        modifier = Modifier
+            .sduiNodeModifier(node.meta, modifier)
+            .sduiInteractive(node.meta.a11y, context),
+    ) {
         when {
             initialLoading -> {
                 if (node.loadingContent.isNotEmpty()) {
@@ -170,7 +174,8 @@ fun SduiLocalDataBoundList(
 
             else -> {
                 items.forEachIndexed { index, item ->
-                    key(sourceKey, index) {
+                    val stableKey = (item["id"] as? SduiValue.Str)?.v ?: index
+                    key(sectionId, sourceKey, stableKey) {
                         SduiNodeList(node.itemTemplate, context.withItem(item))
                     }
                 }

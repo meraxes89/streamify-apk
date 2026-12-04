@@ -35,7 +35,10 @@ import kotlinx.serialization.json.JsonNull
 class SduiRuntimeStore(private val storage: SduiStoragePort) {
 
     private val mutex = Mutex()
+    private val ioMutex = Mutex()
     private val values = LinkedHashMap<String, Pair<SduiValue, SduiStateScope>>()
+    private val keyGen = HashMap<String, Long>()
+    private var nextGen = 0L
     private var hydrated = false
     private val _states = MutableStateFlow<Map<String, SduiValue>>(emptyMap())
     private var scopesSnapshot: Map<String, SduiStateScope> = emptyMap()
@@ -93,16 +96,25 @@ class SduiRuntimeStore(private val storage: SduiStoragePort) {
      */
     suspend fun set(ref: String, value: SduiValue): Boolean {
         require(hydrated) { "SduiRuntimeStore must be hydrated before use" }
-        val writeScope: SduiStateScope = mutex.withLock {
+        var writeScope: SduiStateScope = SduiStateScope.EPHEMERAL_SCREEN
+        var writeGen = 0L
+        mutex.withLock {
             val existing = values[ref]
             if (existing == null && !ref.startsWith(EXPERIMENT_PREFIX)) return false
             val scope = existing?.second ?: SduiStateScope.EPHEMERAL_SCREEN
             values[ref] = value to scope
+            writeGen = ++nextGen
+            keyGen[ref] = writeGen
             republishLocked()
-            scope
+            writeScope = scope
         }
         if (writeScope != SduiStateScope.EPHEMERAL_SCREEN) {
-            storage.write(writeScope, storageKey(ref), encodePersisted(value))
+            ioMutex.withLock {
+                val isLatest = mutex.withLock { keyGen[ref] == writeGen }
+                if (isLatest) {
+                    storage.write(writeScope, storageKey(ref), encodePersisted(value))
+                }
+            }
         }
         return true
     }
@@ -144,20 +156,29 @@ class SduiRuntimeStore(private val storage: SduiStoragePort) {
      */
     suspend fun clearPersisted(storageScope: SduiStateScope) {
         require(hydrated) { "SduiRuntimeStore must be hydrated before use" }
-        val removedKeys = mutableListOf<String>()
+        val removedRefs = mutableListOf<Pair<String, Long>>()
         mutex.withLock {
             val iterator = values.entries.iterator()
             while (iterator.hasNext()) {
                 val entry = iterator.next()
                 if (entry.value.second == storageScope) {
-                    removedKeys.add(storageKey(entry.key))
+                    val gen = ++nextGen
+                    keyGen[entry.key] = gen
+                    removedRefs.add(entry.key to gen)
                     iterator.remove()
                 }
             }
             republishLocked()
         }
         if (storageScope != SduiStateScope.EPHEMERAL_SCREEN) {
-            for (key in removedKeys) storage.delete(storageScope, key)
+            ioMutex.withLock {
+                for ((ref, gen) in removedRefs) {
+                    val isLatest = mutex.withLock { keyGen[ref] == gen }
+                    if (isLatest) {
+                        storage.delete(storageScope, storageKey(ref))
+                    }
+                }
+            }
         }
     }
 

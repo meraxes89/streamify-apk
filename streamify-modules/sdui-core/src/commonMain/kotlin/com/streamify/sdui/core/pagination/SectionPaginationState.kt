@@ -5,8 +5,11 @@ package com.streamify.sdui.core.pagination
 
 import com.streamify.sdui.contract.SduiPaginationSpec
 import com.streamify.sdui.core.ports.SduiClockPort
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * One page delivered by the data source through [SectionPaginationState]'s fetch callback.
@@ -119,6 +122,15 @@ class SectionPaginationState<T>(
         val fetched: SduiPageResult<T>
         try {
             fetched = fetchPage(start.page, start.generation)
+        } catch (ce: CancellationException) {
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    if (generationRef == start.generation && statusRef is SduiPaginationStatus.Loading) {
+                        statusRef = SduiPaginationStatus.Idle
+                    }
+                }
+            }
+            throw ce
         } catch (t: Throwable) {
             return mutex.withLock {
                 if (generationRef != start.generation) {

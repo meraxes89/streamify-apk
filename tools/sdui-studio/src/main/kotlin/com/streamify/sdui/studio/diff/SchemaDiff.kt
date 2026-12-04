@@ -115,6 +115,16 @@ object SchemaDiff {
     fun diffDocuments(old: SduiScreenDocument, new: SduiScreenDocument): SduiSchemaDiffReport {
         val findings = ArrayList<SduiDiffFinding>()
 
+        if (old.screenId != new.screenId) {
+            findings.add(
+                SduiDiffFinding(
+                    SduiDiffSeverity.WARNING,
+                    "screen-id-changed",
+                    "screenId changed from '${old.screenId}' to '${new.screenId}'",
+                ),
+            )
+        }
+
         // 1/2. version discipline
         if (new.schemaVersion < old.schemaVersion) {
             findings.add(
@@ -135,11 +145,17 @@ object SchemaDiff {
             )
         }
 
-        // 3. sections by id
+        // 3. sections by id (including overlay.section, which shares the sectionId namespace)
         val oldSectionIds = LinkedHashSet<String>()
         for (section in old.sections) oldSectionIds.add(section.sectionId)
-        val newSectionIds = HashSet<String>()
-        for (section in new.sections) newSectionIds.add(section.sectionId)
+        old.overlay?.section?.let { oldSectionIds.add(it.sectionId) }
+
+        val newSections = ArrayList<SduiSection>(new.sections.size + 1).apply {
+            addAll(new.sections)
+            new.overlay?.section?.let { add(it) }
+        }
+        val newSectionIds = HashSet<String>(newSections.size)
+        for (section in newSections) newSectionIds.add(section.sectionId)
         for (sectionId in oldSectionIds) {
             if (sectionId !in newSectionIds) {
                 findings.add(
@@ -151,7 +167,7 @@ object SchemaDiff {
                 )
             }
         }
-        for (section in new.sections) {
+        for (section in newSections) {
             if (section.sectionId !in oldSectionIds) {
                 findings.add(
                     SduiDiffFinding(SduiDiffSeverity.INFO, "section-added", "section '${section.sectionId}' was added"),

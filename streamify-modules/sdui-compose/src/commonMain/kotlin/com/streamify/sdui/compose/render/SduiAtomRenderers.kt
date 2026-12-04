@@ -176,7 +176,9 @@ internal fun SduiProgressBar(node: ProgressBar, context: SduiRenderContext, modi
             else -> null
         }?.coerceIn(0f, 1f)
     }
-    val indicatorModifier = Modifier.sduiNodeModifier(node.meta, modifier)
+    val indicatorModifier = Modifier
+        .sduiNodeModifier(node.meta, modifier)
+        .sduiInteractive(node.meta.a11y, context)
     val color = node.color?.color()
     val trackColor = node.trackColor?.color()
     if (progress == null) {
@@ -236,6 +238,7 @@ internal fun SduiArtworkImage(node: ArtworkImage, context: SduiRenderContext, mo
     var wrapper = Modifier
         .sduiNodeModifier(node.meta, modifier)
         .then(heroTag?.let { Modifier.testTag(it) } ?: Modifier)
+        .sduiInteractive(node.meta.a11y, context)
     if (contentDescription != null) {
         wrapper = wrapper.semantics { this.contentDescription = contentDescription }
     }

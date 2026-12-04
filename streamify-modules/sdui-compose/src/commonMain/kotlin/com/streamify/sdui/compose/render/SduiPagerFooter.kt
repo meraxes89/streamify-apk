@@ -64,7 +64,9 @@ internal fun SduiPagerFooter(
     val failed = status as? SduiPaginationStatus.Failed
     if (failed != null && nowMs < failed.nextRetryAtMs) {
         LaunchedEffect(failed.nextRetryAtMs) {
-            delay(failed.nextRetryAtMs - context.clock.nowMs())
+            while (context.clock.nowMs() < failed.nextRetryAtMs) {
+                delay((failed.nextRetryAtMs - context.clock.nowMs()).coerceAtLeast(1L))
+            }
             nowMs = context.clock.nowMs()
         }
     }

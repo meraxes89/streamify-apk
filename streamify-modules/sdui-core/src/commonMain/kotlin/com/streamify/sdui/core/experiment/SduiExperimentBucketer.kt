@@ -58,13 +58,17 @@ class SduiExperimentBucketer {
         require(effective.isNotEmpty()) {
             "experiment '${experiment.name}' has no variant with positive weight"
         }
-        val totalWeight = effective.sumOf { it.weight }
-        require(totalWeight > 0) { "experiment '${experiment.name}' has zero total weight" }
+        val totalWeight: Long = effective.sumOf { it.weight.toLong() }
+        require(totalWeight > 0L) { "experiment '${experiment.name}' has zero total weight" }
         val bucket = bucket(experiment, subjectKey)
-        var position = bucket % totalWeight
+        var position: Long = if (totalWeight <= BUCKET_SPACE.toLong()) {
+            bucket.toLong() % totalWeight
+        } else {
+            (bucket.toLong() * totalWeight) / BUCKET_SPACE.toLong()
+        }
         for (variant in effective) {
-            position -= variant.weight
-            if (position < 0) {
+            position -= variant.weight.toLong()
+            if (position < 0L) {
                 return SduiExperimentAssignment(variant = variant.name, bucket = bucket)
             }
         }

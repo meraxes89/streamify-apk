@@ -112,4 +112,40 @@ class SduiCollapseHeaderTest {
             absoluteTolerance = 1e-4f,
         )
     }
+
+    @Test
+    fun `itemIndex shifts collapse math when preceded by a sticky header or earlier sections`() {
+        // When the header is at LazyColumn index 1 (e.g. stickyHeader at 0), index 0 is still expanded.
+        assertEquals(
+            0f,
+            collapseFraction(
+                firstVisibleIndex = 0,
+                firstVisibleScrollOffset = 50,
+                expandedHeightDp = 200,
+                collapsedHeightDp = 100,
+                itemIndex = 1,
+            ),
+        )
+        assertEquals(
+            0.5f,
+            collapseFraction(
+                firstVisibleIndex = 1,
+                firstVisibleScrollOffset = 50,
+                expandedHeightDp = 200,
+                collapsedHeightDp = 100,
+                itemIndex = 1,
+            ),
+            absoluteTolerance = 1e-4f,
+        )
+        assertEquals(
+            1f,
+            collapseFraction(
+                firstVisibleIndex = 2,
+                firstVisibleScrollOffset = 0,
+                expandedHeightDp = 200,
+                collapsedHeightDp = 100,
+                itemIndex = 1,
+            ),
+        )
+    }
 }

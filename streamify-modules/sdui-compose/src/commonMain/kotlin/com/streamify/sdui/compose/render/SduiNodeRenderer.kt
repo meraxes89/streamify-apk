@@ -5,6 +5,7 @@
  */
 package com.streamify.sdui.compose.render
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -69,8 +70,21 @@ internal fun SduiNode(node: SduiNode, context: SduiRenderContext, modifier: Modi
         is GlassCard -> SduiGlassCard(node, context, modifier)
         is GradientBanner -> SduiGradientBanner(node, context, modifier)
         is HeroCollapseHeader -> SduiHeroCollapseHeaderNode(node, context, null, modifier)
-        is TrackRow -> context.ports.SduiTrackRow(node, context)
-        is MediaCard -> context.ports.SduiMediaCard(node, context)
+        is TrackRow -> Box(
+            modifier = Modifier
+                .sduiNodeModifier(node.meta, modifier)
+                .sduiInteractive(node.meta.a11y, context),
+        ) {
+            context.ports.SduiTrackRow(node, context)
+        }
+
+        is MediaCard -> Box(
+            modifier = Modifier
+                .sduiNodeModifier(node.meta, modifier)
+                .sduiInteractive(node.meta.a11y, context),
+        ) {
+            context.ports.SduiMediaCard(node, context)
+        }
         is LocalSlot -> SduiLocalSlotNode(node, context, modifier)
         is LocalDataBoundList -> SduiLocalDataBoundList(node, node.sourceKey, context, null, modifier)
     }

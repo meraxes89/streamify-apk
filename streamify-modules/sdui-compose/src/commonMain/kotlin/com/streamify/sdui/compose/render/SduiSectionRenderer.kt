@@ -37,6 +37,7 @@ fun SduiSection(
     index: Int,
     listState: LazyListState?,
     context: SduiRenderContext,
+    listItemIndex: Int = index,
 ) {
     if (!section.stickyHeader) {
         SduiSectionTitle(section, context)
@@ -46,7 +47,7 @@ fun SduiSection(
         val child = children[childIndex]
         when (child) {
             is HeroCollapseHeader ->
-                SduiHeroCollapseHeaderNode(child, context, listState, Modifier)
+                SduiHeroCollapseHeaderNode(child, context, listState, Modifier, itemIndex = listItemIndex)
 
             is LocalDataBoundList ->
                 SduiLocalDataBoundList(child, section.sectionId, context, listState)
@@ -64,7 +65,9 @@ fun SduiSection(
 internal fun SduiSectionTitle(section: SduiSection, context: SduiRenderContext) {
     val title = section.title ?: return
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .sduiInteractive(section.a11y, context),
         color = MaterialTheme.colorScheme.background,
     ) {
         Text(

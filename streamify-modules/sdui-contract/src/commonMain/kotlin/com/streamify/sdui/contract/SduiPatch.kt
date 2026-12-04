@@ -77,4 +77,5 @@ data class SduiPatchDocument(
     val screenId: String,
     val baseRevision: Int,
     val patches: List<SduiPatch> = emptyList(),
+    val schemaVersion: Int = 1,
 )
