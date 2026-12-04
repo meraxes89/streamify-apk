@@ -87,7 +87,7 @@ class SduiDiagnosticsCollector(
     }
 
     private fun scrubEvent(event: SduiDiagnosticEvent): SduiDiagnosticEvent {
-        val scrubbedMessage = scrubQueryTokens(event.message)
+        val scrubbedMessage = event.message?.let { scrubQueryTokens(it) }
         val scrubbedDetails = if (event.details.isEmpty()) {
             event.details
         } else {
