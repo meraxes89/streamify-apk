@@ -19,6 +19,7 @@ import com.maxrave.domain.utils.Resource
 import com.maxrave.domain.utils.toQueryList
 import com.maxrave.logger.LogLevel
 import com.maxrave.logger.Logger
+import com.maxrave.simpmusic.data.search.ElasticSearchRepository
 import com.maxrave.simpmusic.data.search.SearchCorpusHarvester
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import com.streamify.brain.api.ArtistId
@@ -118,7 +119,10 @@ class SearchViewModel(
     private val homeBrain: HomeBrain? = null,
     private val localSearchEngine: LocalSearchEngine? = null,
     private val corpusHarvester: SearchCorpusHarvester? = null,
+    private val elasticSearchRepository: ElasticSearchRepository? = null,
 ) : BaseViewModel() {
+    private val activeSearchRepo: SearchRepository
+        get() = elasticSearchRepository ?: searchRepository
     private val _searchScreenUIState = MutableStateFlow<SearchScreenUIState>(SearchScreenUIState.Empty)
     val searchScreenUIState: StateFlow<SearchScreenUIState> get() = _searchScreenUIState.asStateFlow()
 
@@ -387,7 +391,7 @@ class SearchViewModel(
     fun searchSongs(query: String) {
         _searchScreenUIState.value = SearchScreenUIState.Loading
         viewModelScope.launch {
-            searchRepository.getSearchDataSong(query).collect { values ->
+            activeSearchRepo.getSearchDataSong(query).collect { values ->
                 when (values) {
                     is Resource.Success -> {
                         values.data?.let { songsList ->
@@ -408,6 +412,53 @@ class SearchViewModel(
     }
 
     fun searchAll(query: String) {
+        val elasticRepo = elasticSearchRepository
+        if (elasticRepo != null) {
+            _searchScreenUIState.value = SearchScreenUIState.Loading
+            viewModelScope.launch {
+                elasticRepo.searchAllUnfiltered(query).collect { values ->
+                    when (values) {
+                        is Resource.Success -> {
+                            val bundle = values.data
+                            if (bundle != null) {
+                                val orderedAll = ArrayList<SearchResultType>(bundle.allItems.size)
+                                if (bundle.artists.size >= 3) {
+                                    orderedAll.addAll(bundle.artists.take(3))
+                                    orderedAll.addAll(bundle.songs)
+                                    orderedAll.addAll(bundle.videos)
+                                    orderedAll.addAll(bundle.albums)
+                                    orderedAll.addAll(bundle.playlists)
+                                    orderedAll.addAll(bundle.podcasts)
+                                } else {
+                                    orderedAll.addAll(bundle.allItems)
+                                }
+                                _searchScreenState.update { state ->
+                                    state.copy(
+                                        searchType = SearchType.ALL,
+                                        searchAllResult = orderedAll,
+                                        searchSongsResult = bundle.songs,
+                                        searchArtistsResult = bundle.artists,
+                                        searchAlbumsResult = bundle.albums,
+                                        searchPlaylistsResult = bundle.playlists,
+                                        searchVideosResult = bundle.videos,
+                                        searchFeaturedPlaylistsResult = arrayListOf(),
+                                        searchPodcastsResult = bundle.podcasts,
+                                    )
+                                }
+                                corpusHarvester?.harvestRemoteResultsAsync(orderedAll)
+                            }
+                            _searchScreenUIState.value = SearchScreenUIState.Success
+                        }
+
+                        is Resource.Error -> {
+                            _searchScreenUIState.value = SearchScreenUIState.Error
+                        }
+                    }
+                }
+            }
+            return
+        }
+
         _searchScreenUIState.value = SearchScreenUIState.Loading
         viewModelScope.launch {
             var song = ArrayList<SongsResult>()
@@ -539,7 +590,7 @@ class SearchViewModel(
         suggestJob?.cancel()
         suggestJob =
             viewModelScope.launch {
-                searchRepository.getSuggestQuery(query).collect { values ->
+                activeSearchRepo.getSuggestQuery(query).collect { values ->
                 when (values) {
                     is Resource.Success -> {
                         values.data?.let { suggestData ->
@@ -564,7 +615,7 @@ class SearchViewModel(
     fun searchAlbums(query: String) {
         _searchScreenUIState.value = SearchScreenUIState.Loading
         viewModelScope.launch {
-            searchRepository.getSearchDataAlbum(query).collect { values ->
+            activeSearchRepo.getSearchDataAlbum(query).collect { values ->
                 when (values) {
                     is Resource.Success -> {
                         values.data?.let { albumsList ->
@@ -589,7 +640,7 @@ class SearchViewModel(
     fun searchFeaturedPlaylist(query: String) {
         _searchScreenUIState.value = SearchScreenUIState.Loading
         viewModelScope.launch {
-            searchRepository.getSearchDataFeaturedPlaylist(query).collect { values ->
+            activeSearchRepo.getSearchDataFeaturedPlaylist(query).collect { values ->
                 when (values) {
                     is Resource.Success -> {
                         values.data?.let { featuredPlaylistList ->
@@ -614,7 +665,7 @@ class SearchViewModel(
     fun searchPodcast(query: String) {
         _searchScreenUIState.value = SearchScreenUIState.Loading
         viewModelScope.launch {
-            searchRepository.getSearchDataPodcast(query).collect { values ->
+            activeSearchRepo.getSearchDataPodcast(query).collect { values ->
                 when (values) {
                     is Resource.Success -> {
                         values.data?.let { podcastList ->
@@ -639,7 +690,7 @@ class SearchViewModel(
     fun searchArtists(query: String) {
         _searchScreenUIState.value = SearchScreenUIState.Loading
         viewModelScope.launch {
-            searchRepository.getSearchDataArtist(query).collect { values ->
+            activeSearchRepo.getSearchDataArtist(query).collect { values ->
                 when (values) {
                     is Resource.Success -> {
                         values.data?.let { artistsList ->
@@ -664,7 +715,7 @@ class SearchViewModel(
     fun searchPlaylists(query: String) {
         _searchScreenUIState.value = SearchScreenUIState.Loading
         viewModelScope.launch {
-            searchRepository.getSearchDataPlaylist(query).collect { values ->
+            activeSearchRepo.getSearchDataPlaylist(query).collect { values ->
                 when (values) {
                     is Resource.Success -> {
                         values.data?.let { playlistsList ->
@@ -689,7 +740,7 @@ class SearchViewModel(
     fun searchVideos(query: String) {
         _searchScreenUIState.value = SearchScreenUIState.Loading
         viewModelScope.launch {
-            searchRepository.getSearchDataVideo(query).collect { values ->
+            activeSearchRepo.getSearchDataVideo(query).collect { values ->
                 when (values) {
                     is Resource.Success -> {
                         values.data?.let { videosList ->

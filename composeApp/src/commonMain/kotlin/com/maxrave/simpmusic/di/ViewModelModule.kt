@@ -94,6 +94,21 @@ val viewModelModule =
                 get(),
             )
         }
+        single {
+            com.maxrave.simpmusic.data.search.SearchQueryCache()
+        }
+        single {
+            getOrNull<com.maxrave.kotlinytmusicscraper.YouTube>()?.let { yt ->
+                com.maxrave.simpmusic.data.search.UnfilteredYtMusicSearchSource(yt)
+            }
+        }
+        single {
+            com.maxrave.simpmusic.data.search.ElasticSearchRepository(
+                delegate = get(),
+                unfilteredSource = getOrNull(),
+                cache = get(),
+            )
+        }
         single<com.streamify.search.LocalSearchEngine> {
             com.streamify.search.InMemoryLocalSearchEngine()
         }
@@ -112,6 +127,7 @@ val viewModelModule =
                 get(),
                 get(),
                 get(),
+                getOrNull(),
                 getOrNull(),
                 getOrNull(),
                 getOrNull(),
