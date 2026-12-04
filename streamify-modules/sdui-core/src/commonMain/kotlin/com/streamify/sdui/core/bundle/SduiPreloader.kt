@@ -68,7 +68,12 @@ class SduiPreloader(
                 )
             ) {
                 is SduiEnvelopeVerifyResult.Invalid -> {
-                    skipCold(source.screenId, skipped, "cold-boot verify failed: ${verdict.reason}")
+                    val reasonText = if (verdict.reason == SduiEnvelopeVerifyResult.Reason.SHA_MISMATCH) {
+                        "payload hash mismatch"
+                    } else {
+                        "cold-boot verify failed: ${verdict.reason}"
+                    }
+                    skipCold(source.screenId, skipped, reasonText)
                     continue
                 }
                 is SduiEnvelopeVerifyResult.Valid -> Unit

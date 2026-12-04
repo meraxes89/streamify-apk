@@ -70,13 +70,13 @@ class SduiEnvelopeVerifierTest {
         val verifier = verifier()
         val first = envelope(nonce = "nonce-once")
 
-        assertEquals(SduiEnvelopeVerifyResult.Valid, verifier.verify(first))
+        assertEquals(SduiEnvelopeVerifyResult.Valid, verifier.verify(first, enforceNonceReplay = true))
         assertEquals(
             SduiEnvelopeVerifyResult.Invalid(SduiEnvelopeVerifyResult.Reason.REPLAY, "k1|nonce-once"),
-            verifier.verify(first),
+            verifier.verify(first, enforceNonceReplay = true),
             "the keyId|nonce pair is rejected on resubmission",
         )
-        assertEquals(SduiEnvelopeVerifyResult.Valid, verifier.verify(envelope(nonce = "nonce-twice")))
+        assertEquals(SduiEnvelopeVerifyResult.Valid, verifier.verify(envelope(nonce = "nonce-twice"), enforceNonceReplay = true))
     }
 
     // ------------------------------------------------------------- algorithm, key, digest
