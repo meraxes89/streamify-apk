@@ -1831,7 +1831,7 @@ new file mode 100644
 index 0000000..1111111
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/audio/DynamicLoudnessEngine.kt
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,397 @@
 +package com.maxrave.media3.audio
 +
 +import kotlin.math.PI
@@ -2066,7 +2066,7 @@ index 0000000..1111111
 +                    val l1 = biquad(h, xoLpfB0, xoLpfB1, xoLpfB2, xoA1, xoA2, xoLpf1Z1, xoLpf1Z2, c)
 +                    val low = biquad(l1, xoLpfB0, xoLpfB1, xoLpfB2, xoA1, xoA2, xoLpf2Z1, xoLpf2Z2, c)
 +                    val h1 = biquad(h, xoHpfB0, xoHpfB1, xoHpfB2, xoA1, xoA2, xoHpf1Z1, xoHpf1Z2, c)
-+                    val mid = biquad(h1, xoHpfB0, xoHpfB1, xoHpfB2, xoA1, xoHpfB2.let { xoA2 }, xoHpf2Z1, xoHpf2Z2, c)
++                    val mid = biquad(h1, xoHpfB0, xoHpfB1, xoHpfB2, xoA1, xoA2, xoHpf2Z1, xoHpf2Z2, c)
 +                    scratchLow[c] = low
 +                    scratchMid[c] = mid
 +                    val al = abs(low)
@@ -2234,7 +2234,7 @@ new file mode 100644
 index 0000000..d9e89ba
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/audio/VolumeBoostAudioProcessor.kt
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,111 @@
 +package com.maxrave.media3.audio
 +
 +import androidx.media3.common.C
@@ -2528,11 +2528,10 @@ diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeEx
 index e88affc..ece61a0 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-@@ -48,8 +48,10 @@ import com.maxrave.media3.audio.CrossfadeFilterAudioProcessor
+@@ -48,8 +48,9 @@ import com.maxrave.media3.audio.CrossfadeFilterAudioProcessor
  import com.maxrave.media3.audio.EchoAudioProcessor
  import com.maxrave.media3.audio.EightDAudioProcessor
  import com.maxrave.media3.audio.EqualizerAudioProcessor
-+import com.maxrave.media3.audio.VolumeBoostAudioProcessor
  import com.maxrave.media3.audio.EqualizerCurve
  import com.maxrave.media3.audio.SleepFadeAudioProcessor
 +import com.maxrave.media3.audio.VolumeBoostAudioProcessor

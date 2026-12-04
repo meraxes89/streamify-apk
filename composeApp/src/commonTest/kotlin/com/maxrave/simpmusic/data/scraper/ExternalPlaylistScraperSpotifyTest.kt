@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class ExternalPlaylistScraperTest {
+class ExternalPlaylistScraperSpotifyTest {
     @Test
     fun queriesWebApiWhenEmbedHits100TrackCeilingOrIsEmpty() {
         assertTrue(ExternalPlaylistScraper.shouldQuerySpotifyWebApi(0))
