@@ -837,11 +837,27 @@ diff --git a/data/src/commonMain/kotlin/com/maxrave/data/parser/ArtistParser.kt 
 index 960cf7b..a10bbfe 100644
 --- a/data/src/commonMain/kotlin/com/maxrave/data/parser/ArtistParser.kt
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/parser/ArtistParser.kt
-@@ -156,7 +156,11 @@ internal fun parseArtistData(data: ArtistPage): ArtistBrowse {
+@@ -150,13 +150,25 @@ internal fun parseArtistData(data: ArtistPage): ArtistBrowse {
+     return ArtistBrowse(
+-        albums = Albums(browseId = "", results = listAlbum, params = ""),
++        albums = Albums(
++            browseId = albumSection?.moreEndpoint?.browseId.orEmpty(),
++            results = listAlbum,
++            params = albumSection?.moreEndpoint?.params.orEmpty(),
++        ),
+         channelId = data.artist.id,
+         description = data.description,
+         name = data.artist.title,
+         radioId = data.artist.radioEndpoint?.toYouTubeWatchEndpoint(),
          related = Related(browseId = "", results = listRelated),
          shuffleId = data.artist.shuffleEndpoint?.toYouTubeWatchEndpoint(),
-         singles = Singles(browseId = "", params = "", results = listSingle),
+-        singles = Singles(browseId = "", params = "", results = listSingle),
 -        songs = Songs(browseId = songSection?.moreEndpoint?.browseId, results = listSong),
++        singles = Singles(
++            browseId = singleSection?.moreEndpoint?.browseId.orEmpty(),
++            params = singleSection?.moreEndpoint?.params.orEmpty(),
++            results = listSingle,
++        ),
 +        songs = Songs(
 +            browseId = songSection?.moreEndpoint?.browseId,
 +            results = listSong,
@@ -876,7 +892,7 @@ diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/ArtistReposi
 index 31c7889..d965afd 100644
 --- a/data/src/commonMain/kotlin/com/maxrave/data/repository/ArtistRepositoryImpl.kt
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/ArtistRepositoryImpl.kt
-@@ -2,11 +2,13 @@ package com.maxrave.data.repository
+@@ -2,11 +2,15 @@ package com.maxrave.data.repository
  
  import com.maxrave.data.db.datasource.LocalDataSource
  import com.maxrave.data.extension.getFullDataFromDB
@@ -885,12 +901,14 @@ index 31c7889..d965afd 100644
  import com.maxrave.domain.data.entities.ArtistEntity
  import com.maxrave.domain.data.entities.ArtistMotionEntity
  import com.maxrave.domain.data.model.browse.artist.ArtistBrowse
++import com.maxrave.domain.repository.ArtistItemsBrowsePage
  import com.maxrave.domain.repository.ArtistRepository
 +import com.maxrave.domain.repository.ArtistSongsPage
++import com.maxrave.domain.repository.ReleaseStub
  import com.maxrave.domain.utils.Resource
  import com.maxrave.kotlinytmusicscraper.YouTube
  import com.maxrave.logger.Logger
-@@ -162,4 +164,22 @@ internal class ArtistRepositoryImpl(
+@@ -162,4 +164,51 @@ internal class ArtistRepositoryImpl(
                      }
              }
          }.flowOn(Dispatchers.IO)
@@ -911,6 +929,35 @@ index 31c7889..d965afd 100644
 +                    Resource.Error(e.message ?: "Failed to load more songs")
 +                },
 +            )
++        }
++
++    override suspend fun browseArtistItemsPage(
++        browseId: String,
++        params: String?,
++        continuation: String?,
++    ): Result<ArtistItemsBrowsePage> =
++        withContext(Dispatchers.IO) {
++            val pageResult =
++                if (!continuation.isNullOrBlank()) {
++                    youTube.artistItemsContinuation(continuation)
++                } else {
++                    youTube.artistItems(browseId, params)
++                }
++            pageResult.map { page ->
++                val stubs =
++                    page.items.filterIsInstance<com.maxrave.kotlinytmusicscraper.models.AlbumItem>().map { album ->
++                        ReleaseStub(
++                            browseId = album.browseId,
++                            title = album.title,
++                            year = album.year,
++                            thumbnailUrl = album.thumbnail,
++                        )
++                    }
++                ArtistItemsBrowsePage(
++                    items = stubs,
++                    continuation = page.continuation,
++                )
++            }
 +        }
  }
 \ No newline at end of file
@@ -1481,7 +1528,7 @@ diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/ArtistRe
 index 1818fb1..4091c23 100644
 --- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/ArtistRepository.kt
 +++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/ArtistRepository.kt
-@@ -2,11 +2,17 @@ package com.maxrave.domain.repository
+@@ -2,11 +2,29 @@ package com.maxrave.domain.repository
  
  import com.maxrave.domain.data.entities.ArtistEntity
  import com.maxrave.domain.data.entities.ArtistMotionEntity
@@ -1496,15 +1543,33 @@ index 1818fb1..4091c23 100644
 +    val continuation: String?,
 +)
 +
++data class ReleaseStub(
++    val browseId: String,
++    val title: String,
++    val year: Int? = null,
++    val thumbnailUrl: String? = null,
++)
++
++data class ArtistItemsBrowsePage(
++    val items: List<ReleaseStub> = emptyList(),
++    val continuation: String? = null,
++)
++
  interface ArtistRepository {
      fun getAllArtists(limit: Int): Flow<List<ArtistEntity>>
  
-@@ -63,4 +69,6 @@ interface ArtistRepository {
+@@ -63,4 +82,12 @@ interface ArtistRepository {
      )
  
      fun getArtistData(channelId: String): Flow<Resource<ArtistBrowse>>
 +
 +    suspend fun getArtistSongsContinuation(continuation: String): Resource<ArtistSongsPage>
++
++    suspend fun browseArtistItemsPage(
++        browseId: String,
++        params: String? = null,
++        continuation: String? = null,
++    ): Result<ArtistItemsBrowsePage> = Result.success(ArtistItemsBrowsePage())
  }
 \ No newline at end of file
 diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/utils/Resource.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/utils/Resource.kt
@@ -3687,7 +3752,7 @@ diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotl
 index b462286..940ec5f 100644
 --- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
 +++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
-@@ -356,6 +356,21 @@ class YouTube {
+@@ -356,6 +356,104 @@ class YouTube {
              )
          }
  
@@ -3704,6 +3769,89 @@ index b462286..940ec5f 100644
 +                }.orEmpty()
 +            val next = shelf?.continuations?.getContinuation()
 +            items to next
++        }
++
++    /**
++     * Browse an artist's "More" discography page (Albums / Singles & EPs) via [browseId] and optional [params].
++     */
++    suspend fun artistItems(
++        browseId: String,
++        params: String? = null,
++    ): Result<com.maxrave.kotlinytmusicscraper.pages.ArtistItemsPage> =
++        runCatching {
++            val response = ytMusic.browse(WEB_REMIX, browseId = browseId, params = params).body<BrowseResponse>()
++            val sections =
++                response.contents
++                    ?.singleColumnBrowseResultsRenderer
++                    ?.tabs
++                    ?.firstOrNull()
++                    ?.tabRenderer
++                    ?.content
++                    ?.sectionListRenderer
++                    ?.contents
++                    .orEmpty()
++            val grid = sections.firstNotNullOfOrNull { it.gridRenderer }
++            val shelf = sections.firstNotNullOfOrNull { it.musicShelfRenderer }
++            val title =
++                grid?.header?.gridHeaderRenderer?.title?.runs?.firstOrNull()?.text
++                    ?: shelf?.title?.runs?.firstOrNull()?.text
++                    ?: ""
++            val items =
++                when {
++                    grid != null ->
++                        grid.items.mapNotNull {
++                            it.musicTwoRowItemRenderer?.let { r ->
++                                com.maxrave.kotlinytmusicscraper.pages.ArtistItemsPage.fromMusicTwoRowItemRenderer(r)
++                            }
++                        }
++                    shelf != null ->
++                        shelf.contents?.mapNotNull {
++                            it.musicResponsiveListItemRenderer?.let { r ->
++                                com.maxrave.kotlinytmusicscraper.pages.ArtistItemsPage.fromMusicResponsiveListItemRenderer(r)
++                            }
++                        }.orEmpty()
++                    else -> emptyList()
++                }
++            val next = grid?.continuations?.getContinuation() ?: shelf?.continuations?.getContinuation()
++            com.maxrave.kotlinytmusicscraper.pages.ArtistItemsPage(
++                title = title,
++                items = items,
++                continuation = next,
++            )
++        }
++
++    /**
++     * Load the next page of an artist's discography ("More" grid/shelf) using its continuation token.
++     */
++    suspend fun artistItemsContinuation(
++        continuation: String,
++    ): Result<com.maxrave.kotlinytmusicscraper.pages.ArtistItemsPage> =
++        runCatching {
++            val response = ytMusic.browse(WEB_REMIX, continuation = continuation).body<BrowseResponse>()
++            val grid = response.continuationContents?.gridContinuation
++            val shelf = response.continuationContents?.musicShelfContinuation
++            val items =
++                when {
++                    grid != null ->
++                        grid.items.mapNotNull {
++                            it.musicTwoRowItemRenderer?.let { r ->
++                                com.maxrave.kotlinytmusicscraper.pages.ArtistItemsPage.fromMusicTwoRowItemRenderer(r)
++                            }
++                        }
++                    shelf != null ->
++                        shelf.contents?.mapNotNull {
++                            it.musicResponsiveListItemRenderer?.let { r ->
++                                com.maxrave.kotlinytmusicscraper.pages.ArtistItemsPage.fromMusicResponsiveListItemRenderer(r)
++                            }
++                        }.orEmpty()
++                    else -> emptyList()
++                }
++            val next = grid?.continuations?.getContinuation() ?: shelf?.continuations?.getContinuation()
++            com.maxrave.kotlinytmusicscraper.pages.ArtistItemsPage(
++                title = "",
++                items = items,
++                continuation = next,
++            )
 +        }
 +
      /**

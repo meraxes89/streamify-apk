@@ -16,6 +16,10 @@ import com.maxrave.domain.repository.AlbumRepository
 import com.maxrave.domain.repository.ArtistRepository
 import com.maxrave.domain.repository.ArtistSongsPage
 import com.maxrave.domain.utils.Resource
+import com.maxrave.simpmusic.data.discography.ArtistDiscographyCache
+import com.maxrave.simpmusic.data.discography.ArtistDiscographyEngine
+import com.maxrave.simpmusic.data.discography.DiscographySort
+import com.streamify.brain.adapter.BrainSegmentWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -49,126 +53,129 @@ class ArtistAllSongsViewModelTest {
     }
 
     @Test
-    fun loadMoreAppendsAndDeduplicatesContinuationPages() = runTest(testDispatcher) {
-        val initialArtist = artistBrowse(
-            songs = Songs(
-                browseId = "VL_POP",
-                results = listOf(resultSong("v1"), resultSong("v2")),
-                continuation = "cont_1",
-            ),
-        )
-        val pages = mapOf(
-            "cont_1" to ArtistSongsPage(
-                tracks = listOf(track("v2"), track("v3")),
-                continuation = "cont_2",
-            ),
-            "cont_2" to ArtistSongsPage(
-                tracks = listOf(track("v4")),
-                continuation = null,
-            ),
-        )
-        val vm = ArtistAllSongsViewModel(
-            artistRepository = FakeArtistRepository(initialArtist, pages),
-            albumRepository = emptyAlbumRepository(),
-        )
+    fun streamsContinuationAndReleasesPast100SongsWithoutWaitingForScroll() =
+        runTest(testDispatcher) {
+            val first100 = (1..100).map { resultSong("v$it") }
+            val extraAlbumTracks = (98..125).map { track("v$it") }
+            val initialArtist =
+                artistBrowse(
+                    songs = Songs(browseId = "VL_POP", results = first100.take(50), continuation = "cont_1"),
+                    albums = listOf(ResultAlbum(browseId = "ALB_1", isExplicit = false, thumbnails = emptyList(), title = "Alb 1", year = "2024")),
+                    singles = emptyList(),
+                )
+            val pages =
+                mapOf(
+                    "cont_1" to
+                        ArtistSongsPage(
+                            tracks = (51..100).map { track("v$it") },
+                            continuation = null,
+                        ),
+                )
+            val repo = FakeArtistRepository(initialArtist, pages)
+            val albumRepo = albumRepositoryWith(mapOf("ALB_1" to extraAlbumTracks))
+            val vm = createViewModel(repo, albumRepo)
 
-        vm.load("UC_TEST", "Test Artist")
-        advanceUntilIdle()
-        assertEquals(listOf("v1", "v2"), vm.uiState.value.tracks.map { it.videoId })
-        assertTrue(vm.uiState.value.hasMore)
+            vm.load("UC_TEST", "Test Artist")
+            advanceUntilIdle()
 
-        vm.loadMore()
-        advanceUntilIdle()
-        assertEquals(listOf("v1", "v2", "v3"), vm.uiState.value.tracks.map { it.videoId })
-        assertTrue(vm.uiState.value.hasMore)
-
-        vm.loadMore()
-        advanceUntilIdle()
-        assertEquals(listOf("v1", "v2", "v3", "v4"), vm.uiState.value.tracks.map { it.videoId })
-        assertFalse(vm.uiState.value.hasMore)
-    }
+            assertEquals(125, vm.uiState.value.tracks.size)
+            assertFalse(vm.uiState.value.isIndexing)
+        }
 
     @Test
-    fun fallsBackToAlbumsAndSinglesWhenNoContinuationExists() = runTest(testDispatcher) {
-        val initialArtist = artistBrowse(
-            songs = Songs(browseId = "VL_POP", results = listOf(resultSong("v1")), continuation = null),
-            albums = listOf(ResultAlbum(browseId = "ALB_1", isExplicit = false, thumbnails = emptyList(), title = "Alb 1", year = "2024")),
-            singles = listOf(),
-        )
-        val albumTracks = mapOf(
-            "ALB_1" to listOf(track("v1"), track("v5"), track("v6")),
-        )
-        val vm = ArtistAllSongsViewModel(
-            artistRepository = FakeArtistRepository(initialArtist, emptyMap()),
-            albumRepository = albumRepositoryWith(albumTracks),
-        )
+    fun sortSearchAndFollowWorkInMemory() =
+        runTest(testDispatcher) {
+            val initialArtist =
+                artistBrowse(
+                    songs = Songs(browseId = "VL_POP", results = listOf(resultSong("v1")), continuation = null),
+                    albums =
+                        listOf(
+                            ResultAlbum(browseId = "ALB_OLD", isExplicit = false, thumbnails = emptyList(), title = "Debut", year = "2010"),
+                            ResultAlbum(browseId = "ALB_NEW", isExplicit = false, thumbnails = emptyList(), title = "Latest", year = "2025"),
+                        ),
+                    singles = emptyList(),
+                )
+            val repo = FakeArtistRepository(initialArtist, emptyMap())
+            val albumRepo =
+                albumRepositoryWith(
+                    mapOf(
+                        "ALB_OLD" to listOf(track("v_old")),
+                        "ALB_NEW" to listOf(track("v_new")),
+                    ),
+                )
+            val vm = createViewModel(repo, albumRepo)
 
-        vm.load("UC_TEST", "Test Artist")
-        advanceUntilIdle()
-        assertEquals(listOf("v1", "v5", "v6"), vm.uiState.value.tracks.map { it.videoId })
-        assertFalse(vm.uiState.value.hasMore)
-        assertFalse(vm.uiState.value.isLoadingMore)
-    }
+            vm.load("UC_TEST", "Test Artist")
+            advanceUntilIdle()
 
-    @Test
-    fun fallsBackToReleasesAfterContinuationExhaustsPast100Songs() = runTest(testDispatcher) {
-        val first100 = (1..100).map { resultSong("v$it") }
-        val extraAlbumTracks = (98..125).map { track("v$it") }
-        val initialArtist = artistBrowse(
-            songs = Songs(browseId = "VL_POP", results = first100.take(50), continuation = "cont_1"),
-            albums = listOf(ResultAlbum(browseId = "ALB_1", isExplicit = false, thumbnails = emptyList(), title = "Alb 1", year = "2024")),
-            singles = emptyList(),
+            assertEquals(3, vm.uiState.value.tracks.size)
+
+            vm.setSortOption(DiscographySort.OLDEST)
+            assertEquals(
+                "v_old",
+                vm.uiState.value.tracks
+                    .first()
+                    .videoId,
+            )
+
+            vm.setSearchQuery("v_new")
+            assertEquals(
+                listOf("v_new"),
+                vm.uiState.value.tracks
+                    .map { it.videoId },
+            )
+
+            vm.setSearchQuery("")
+            vm.toggleFollowed()
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.isFollowed)
+            assertEquals("UC_TEST" to 1, repo.lastFollowedUpdate)
+        }
+
+    private fun createViewModel(
+        artistRepo: ArtistRepository,
+        albumRepo: AlbumRepository,
+    ): ArtistAllSongsViewModel {
+        val writer =
+            object : BrainSegmentWriter {
+                private val map = HashMap<String, String>()
+
+                override suspend fun appendLine(
+                    segment: String,
+                    line: String,
+                ): Long = 0L
+
+                override suspend fun writeSnapshot(
+                    segment: String,
+                    json: String,
+                ) {
+                    map[segment] = json
+                }
+
+                override suspend fun readSnapshot(segment: String): String? = map[segment]
+
+                override suspend fun readLines(segment: String): List<String> = emptyList()
+
+                override suspend fun clearSegment(segment: String) {
+                    map.remove(segment)
+                }
+
+                override suspend fun truncateLog(segment: String) = Unit
+            }
+        val engine =
+            ArtistDiscographyEngine(
+                artistRepository = artistRepo,
+                albumRepository = albumRepo,
+                cache = ArtistDiscographyCache(writer, clockMs = { 1_000_000L }),
+                clockMs = { 1_000_000L },
+                spacingDelayMs = { 0L },
+                backoffDelayMs = { 0L },
+            )
+        return ArtistAllSongsViewModel(
+            artistRepository = artistRepo,
+            albumRepository = albumRepo,
+            discographyEngine = engine,
         )
-        val pages = mapOf(
-            "cont_1" to ArtistSongsPage(
-                tracks = (51..100).map { track("v$it") },
-                continuation = null,
-            ),
-        )
-        val vm = ArtistAllSongsViewModel(
-            artistRepository = FakeArtistRepository(initialArtist, pages),
-            albumRepository = albumRepositoryWith(mapOf("ALB_1" to extraAlbumTracks)),
-        )
-
-        vm.load("UC_TEST", "Test Artist")
-        advanceUntilIdle()
-        assertEquals(50, vm.uiState.value.tracks.size)
-        assertTrue(vm.uiState.value.hasMore)
-
-        // Continuation page finishes at 100 tracks; pending releases keep hasMore = true
-        vm.loadMore()
-        advanceUntilIdle()
-        assertEquals(100, vm.uiState.value.tracks.size)
-        assertTrue(vm.uiState.value.hasMore)
-
-        // Next loadMore aggregates releases past 100 tracks without duplicates
-        vm.loadMore()
-        advanceUntilIdle()
-        assertEquals(125, vm.uiState.value.tracks.size)
-        assertFalse(vm.uiState.value.hasMore)
-    }
-
-    @Test
-    fun toggleFollowedUpdatesStateAndCallsRepository() = runTest(testDispatcher) {
-        val initialArtist = artistBrowse(
-            songs = Songs(browseId = "VL_POP", results = listOf(resultSong("v1")), continuation = null),
-            albums = emptyList(),
-            singles = emptyList(),
-        )
-        val repo = FakeArtistRepository(initialArtist, emptyMap())
-        val vm = ArtistAllSongsViewModel(
-            artistRepository = repo,
-            albumRepository = emptyAlbumRepository(),
-        )
-
-        vm.load("UC_TEST", "Test Artist")
-        advanceUntilIdle()
-        assertFalse(vm.uiState.value.isFollowed)
-
-        vm.toggleFollowed()
-        advanceUntilIdle()
-        assertTrue(vm.uiState.value.isFollowed)
-        assertEquals("UC_TEST" to 1, repo.lastFollowedUpdate)
     }
 
     private class FakeArtistRepository(
@@ -176,21 +183,47 @@ class ArtistAllSongsViewModelTest {
         private val pages: Map<String, ArtistSongsPage>,
     ) : ArtistRepository {
         var lastFollowedUpdate: Pair<String, Int>? = null
+
         override fun getAllArtists(limit: Int): Flow<List<ArtistEntity>> = flowOf(emptyList())
+
         override fun getArtistById(id: String): Flow<ArtistEntity?> = flowOf(null)
+
         override suspend fun insertArtist(artistEntity: ArtistEntity) = Unit
-        override suspend fun updateArtistImage(channelId: String, thumbnail: String) = Unit
-        override suspend fun updateArtistNameLogo(channelId: String, nameLogoUrl: String?, nameLogoColor: String?) = Unit
+
+        override suspend fun updateArtistImage(
+            channelId: String,
+            thumbnail: String,
+        ) = Unit
+
+        override suspend fun updateArtistNameLogo(
+            channelId: String,
+            nameLogoUrl: String?,
+            nameLogoColor: String?,
+        ) = Unit
+
         override suspend fun getArtistMotion(channelId: String): ArtistMotionEntity? = null
+
         override suspend fun upsertArtistMotion(entity: ArtistMotionEntity) = Unit
-        override suspend fun updateFollowedStatus(channelId: String, followedStatus: Int): Boolean? {
+
+        override suspend fun updateFollowedStatus(
+            channelId: String,
+            followedStatus: Int,
+        ): Boolean? {
             lastFollowedUpdate = channelId to followedStatus
             return true
         }
+
         override fun syncFollowedArtistsToYouTube(): Flow<Pair<Int, Int>> = flowOf(0 to 0)
+
         override fun getFollowedArtists(): Flow<List<ArtistEntity>> = flowOf(emptyList())
-        override suspend fun updateArtistInLibrary(inLibrary: LocalDateTime, channelId: String) = Unit
+
+        override suspend fun updateArtistInLibrary(
+            inLibrary: LocalDateTime,
+            channelId: String,
+        ) = Unit
+
         override fun getArtistData(channelId: String): Flow<Resource<ArtistBrowse>> = flowOf(Resource.Success(artist))
+
         override suspend fun getArtistSongsContinuation(continuation: String): Resource<ArtistSongsPage> =
             pages[continuation]?.let { Resource.Success(it) } ?: Resource.Error("Not found")
     }
@@ -250,33 +283,35 @@ class ArtistAllSongsViewModelTest {
         videoList = null,
     )
 
-    private fun resultSong(id: String) = ResultSong(
-        videoId = id,
-        title = "Song $id",
-        artists = emptyList(),
-        album = Album(id = "alb", name = "Alb"),
-        likeStatus = "INDIFFERENT",
-        thumbnails = emptyList(),
-        isAvailable = true,
-        isExplicit = false,
-        videoType = "MUSIC_VIDEO_TYPE_ATV",
-    )
+    private fun resultSong(id: String) =
+        ResultSong(
+            videoId = id,
+            title = "Song $id",
+            artists = emptyList(),
+            album = Album(id = "alb", name = "Alb"),
+            likeStatus = "INDIFFERENT",
+            thumbnails = emptyList(),
+            isAvailable = true,
+            isExplicit = false,
+            videoType = "MUSIC_VIDEO_TYPE_ATV",
+        )
 
-    private fun track(id: String) = Track(
-        album = null,
-        artists = emptyList(),
-        duration = "3:00",
-        durationSeconds = 180,
-        isAvailable = true,
-        isExplicit = false,
-        likeStatus = "INDIFFERENT",
-        thumbnails = emptyList(),
-        title = "Track $id",
-        videoId = id,
-        videoType = "MUSIC_VIDEO_TYPE_ATV",
-        category = null,
-        feedbackTokens = null,
-        resultType = null,
-        year = null,
-    )
+    private fun track(id: String) =
+        Track(
+            album = null,
+            artists = emptyList(),
+            duration = "3:00",
+            durationSeconds = 180,
+            isAvailable = true,
+            isExplicit = false,
+            likeStatus = "INDIFFERENT",
+            thumbnails = emptyList(),
+            title = "Track $id",
+            videoId = id,
+            videoType = "MUSIC_VIDEO_TYPE_ATV",
+            category = null,
+            feedbackTokens = null,
+            resultType = null,
+            year = null,
+        )
 }

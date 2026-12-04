@@ -23,6 +23,7 @@ tests: []
 ## Current truth
 
 - `server/ARCHITECTURE_PLAN.md` makes catalog a vertical slice of the monolith, not a separate service.
+- Artist "All Songs" (`ArtistAllSongsScreen` / `ArtistDiscographyEngine`) preserves `albumSection?.moreEndpoint` and `singleSection?.moreEndpoint` in `core.patch` (`ArtistParser.kt` + `ArtistRepository.browseArtistItemsPage`), paginates full discographies in parallel with `Semaphore(4)` pacing + `429/503` backoff, caches per-artist snapshots via `BrainSegmentWriter` (`ArtistDiscographyCache`, 72h TTL / 64-artist LRU), deduplicates studio editions via `DiscographyTrackMerger`, and shares `CollectionHeroHeader` (`CollectionHeroScaffold.kt`) with `PlaylistScreen`.
 
 ## Interfaces
 
