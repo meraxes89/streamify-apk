@@ -40,6 +40,10 @@ on:
         description: Build Vivo edition APK (:vivoAndroidApp).
         type: boolean
         default: true
+      raw_apk_artifacts:
+        description: Upload each APK uncompressed (archive=false) as a direct .apk artifact instead of zipping.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -226,7 +230,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload debug APK artifact
-        if: ${{ !inputs.release_mode }}
+        if: ${{ !inputs.release_mode && !inputs.raw_apk_artifacts }}
         uses: actions/upload-artifact@v7
         with:
           name: Streamify-Debug-APK
@@ -235,7 +239,45 @@ jobs:
             vivoAndroidApp/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
+      - name: Resolve debug APK paths for raw upload
+        id: debug_apks
+        if: ${{ !inputs.release_mode && inputs.raw_apk_artifacts }}
+        run: |
+          if [ "${{ inputs.build_standard }}" = "true" ]; then
+            STD_APK=$(find androidApp/build/outputs/apk/debug -name "*.apk" 2>/dev/null | head -n 1)
+            if [ -z "$STD_APK" ]; then
+              echo "FATAL: no standard debug APK produced!" >&2
+              exit 1
+            fi
+            echo "standard_apk=$STD_APK" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "${{ inputs.build_vivo }}" = "true" ]; then
+            VIVO_APK=$(find vivoAndroidApp/build/outputs/apk/debug -name "*.apk" 2>/dev/null | head -n 1)
+            if [ -z "$VIVO_APK" ]; then
+              echo "FATAL: no Vivo debug APK produced!" >&2
+              exit 1
+            fi
+            echo "vivo_apk=$VIVO_APK" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload raw standard debug APK
+        if: ${{ !inputs.release_mode && inputs.raw_apk_artifacts && inputs.build_standard }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.debug_apks.outputs.standard_apk }}
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload raw Vivo debug APK
+        if: ${{ !inputs.release_mode && inputs.raw_apk_artifacts && inputs.build_vivo }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.debug_apks.outputs.vivo_apk }}
+          archive: false
+          if-no-files-found: error
+
       - name: Stage release APKs as Streamify-v<tag>.apk and Streamify-vivo-v<tag>.apk
+        id: stage_release
         if: inputs.release_mode
         run: |
           # Determine version tag from gradle version catalog or ref
@@ -258,6 +300,7 @@ jobs:
               exit 1
             fi
             cp -v "$UNIV" "Streamify-${TAG_CLEAN}.apk"
+            echo "standard_apk=Streamify-${TAG_CLEAN}.apk" >> "$GITHUB_OUTPUT"
           fi
 
           if [ "${{ inputs.build_vivo }}" = "true" ]; then
@@ -270,14 +313,31 @@ jobs:
               exit 1
             fi
             cp -v "$VIVO_UNIV" "Streamify-vivo-${TAG_CLEAN}.apk"
+            echo "vivo_apk=Streamify-vivo-${TAG_CLEAN}.apk" >> "$GITHUB_OUTPUT"
           fi
 
           ls -la Streamify-*.apk
 
       - name: Upload release APK artifact
-        if: inputs.release_mode
+        if: ${{ inputs.release_mode && !inputs.raw_apk_artifacts }}
         uses: actions/upload-artifact@v7
         with:
           name: android-release-apk
           path: Streamify-*.apk
+          if-no-files-found: error
+
+      - name: Upload raw standard release APK
+        if: ${{ inputs.release_mode && inputs.raw_apk_artifacts && inputs.build_standard }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.stage_release.outputs.standard_apk }}
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload raw Vivo release APK
+        if: ${{ inputs.release_mode && inputs.raw_apk_artifacts && inputs.build_vivo }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.stage_release.outputs.vivo_apk }}
+          archive: false
           if-no-files-found: error

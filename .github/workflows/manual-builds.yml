@@ -53,6 +53,7 @@ jobs:
       release_mode: ${{ inputs.release_mode }}
       build_standard: ${{ inputs.build_android }}
       build_vivo: ${{ inputs.build_vivo }}
+      raw_apk_artifacts: true
     secrets: inherit
 
   desktop:
