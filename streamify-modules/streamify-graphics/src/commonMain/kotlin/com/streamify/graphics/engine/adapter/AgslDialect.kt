@@ -51,7 +51,7 @@ object AgslDialect {
 
     private val ENTRY_POINT = Regex("""half4\s+main\s*\(\s*float2\s+\w+\s*\)""")
 
-    private val HALF4_UNIFORM = Regex("""(?m)^(\s*uniform\s+)half4(\s+)""")
+    private val HALF_UNIFORM = Regex("""(?m)^(\s*uniform\s+)half([234]?)(\s+)""")
 
     /** SkSL-only fragment coordinate — AGSL exposes it as `fragCoord`. */
     private const val SKSL_ONLY_FRAGCOORD = "sk_FragCoord"
@@ -70,8 +70,8 @@ object AgslDialect {
     fun transpile(canonicalSksl: String): String {
         validateAgslCompatible(canonicalSksl)
         return canonicalSksl
-            .replace(HALF4_UNIFORM) { match ->
-                match.groupValues[1] + "float4" + match.groupValues[2]
+            .replace(HALF_UNIFORM) { match ->
+                match.groupValues[1] + "float" + match.groupValues[2] + match.groupValues[3]
             }
     }
 

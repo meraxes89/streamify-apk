@@ -202,10 +202,12 @@ class KyantParityGoldenTest {
         builder.child("backdrop", backdrop)
         val halfMin = minOf(WIDTH, HEIGHT) * 0.5f
         builder.uniform("uSize", WIDTH.toFloat(), HEIGHT.toFloat())
+        builder.uniform("uPadPx", 0f)
         builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
         builder.uniform("uRimWidthPx", 28f)
         builder.uniform("uRefractPx", 16f)
         builder.uniform("uDispersion", 0.18f)
+        builder.uniform("uInlineBlurPx", 0f)
         builder.uniform("uPressProgress", 0f)
         builder.uniform(
             "uTintColor",
@@ -215,7 +217,7 @@ class KyantParityGoldenTest {
             SemanticTokens.surfaceGlassMuted.alpha,
         )
         builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
-        builder.uniform("uDarkenAmount", darkenAmount)
+        builder.uniform("uAdaptiveDarkStrength", darkenAmount)
 
         val surface = Surface.makeRasterN32Premul(WIDTH, HEIGHT)
         val paint = Paint().apply { shader = builder.makeShader() }
@@ -305,23 +307,14 @@ class KyantParityGoldenTest {
             val refractPx = 16f
             val dispersion = 0.18f
 
-            val sd = sdRoundedBox(px, py, halfW, halfH, cornerR)
+            val sdg = sdgRoundedBox(px, py, halfW, halfH, cornerR)
+            val sd = sdg[0]
             val mask = (0.5f - sd).coerceIn(0f, 1f)
             if (mask <= 0.001f) return 0
 
             val edgeT = (1f + sd / max(rimWidthPx, 1f)).coerceIn(0f, 1f)
-            var nx = 0f
-            var ny = 0f
-            if (edgeT > 0.001f) {
-                val eps = 0.75f
-                val gx = sdRoundedBox(px + eps, py, halfW, halfH, cornerR) -
-                    sdRoundedBox(px - eps, py, halfW, halfH, cornerR)
-                val gy = sdRoundedBox(px, py + eps, halfW, halfH, cornerR) -
-                    sdRoundedBox(px, py - eps, halfW, halfH, cornerR)
-                val inv = 1f / sqrt(max(gx * gx + gy * gy, 1e-5f))
-                nx = gx * inv
-                ny = gy * inv
-            }
+            val nx = sdg[1]
+            val ny = sdg[2]
 
             val lensSlope = edgeT * edgeT * (3f - 2f * edgeT)
             val offX = -nx * (refractPx * lensSlope)
@@ -332,7 +325,7 @@ class KyantParityGoldenTest {
             val rC: Float
             val gC: Float
             val bC: Float
-            if (edgeT > 0.02f) {
+            if (edgeT > 0.04f) {
                 val offRX = offX * (1f + dispersion)
                 val offRY = offY * (1f + dispersion)
                 val offBX = offX * (1f - dispersion)
@@ -352,27 +345,45 @@ class KyantParityGoldenTest {
             val vg = (luma + (gC - luma) * vibrancy).coerceIn(0f, 1f)
             val vb = (luma + (bC - luma) * vibrancy).coerceIn(0f, 1f)
 
-            val fr = smoothstep(0.68f, 0.98f, edgeT)
-            val lightLen = sqrt(0.65f * 0.65f + 0.76f * 0.76f)
-            val lx = -0.65f / lightLen
-            val ly = -0.76f / lightLen
+            val adaptiveAlpha = (tintAlpha + luma * darkenAmount).coerceIn(0f, 0.84f)
+            val cr = vr + (tintRed - vr) * adaptiveAlpha
+            val cg = vg + (tintGreen - vg) * adaptiveAlpha
+            val cb = vb + (tintBlue - vb) * adaptiveAlpha
+
+            val fr = smoothstep(0.64f, 0.99f, edgeT)
+            val lx = -0.62f
+            val ly = -0.78f
             val dotTop = max(nx * lx + ny * ly, 0f)
             val dotBot = max(nx * -lx + ny * -ly, 0f)
-            val specTop = dotTop.toDouble().pow(2.5).toFloat()
-            val specBot = dotBot.toDouble().pow(3.5).toFloat() * 0.45f
-            val rim = fr * (0.14f + 0.42f * specTop + 0.25f * specBot)
+            val specTop = dotTop * dotTop * dotTop
+            val d2Sq = dotBot * dotBot
+            val specBot = d2Sq * d2Sq
+            val rim = fr * (0.14f + 0.46f * specTop + 0.26f * specBot)
 
-            val cr = vr + (tintRed - vr) * tintAlpha
-            val cg = vg + (tintGreen - vg) * tintAlpha
-            val cb = vb + (tintBlue - vb) * tintAlpha
-
-            val innerShadow = smoothstep(0.45f, 1f, edgeT) * 0.08f
-            val factor = (1f - innerShadow) * (1f - darkenAmount)
+            val innerShadow = smoothstep(0.42f, 1f, edgeT) * 0.07f
+            val factor = 1f - innerShadow
             val outR = ((cr + rim) * factor).coerceIn(0f, 1f)
             val outG = ((cg + rim) * factor).coerceIn(0f, 1f)
             val outB = ((cb + rim) * factor).coerceIn(0f, 1f)
 
             return (toByte(mask) shl 24) or (toByte(outR) shl 16) or (toByte(outG) shl 8) or toByte(outB)
+        }
+
+        private fun sdgRoundedBox(px: Float, py: Float, bx: Float, by: Float, r: Float): FloatArray {
+            val rad = minOf(r, minOf(bx, by))
+            val sx = if (px < 0f) -1f else 1f
+            val sy = if (py < 0f) -1f else 1f
+            val wx = abs(px) - (bx - rad)
+            val wy = abs(py) - (by - rad)
+            val qx = max(wx, 0f)
+            val qy = max(wy, 0f)
+            val m = max(wx, wy)
+            val lSq = qx * qx + qy * qy
+            val invL = 1f / sqrt(max(lSq, 1e-6f))
+            val sd = if (m > 0f) lSq * invL - rad else m - rad
+            val nAbsX = if (m > 0f) qx * invL else if (wx > wy) 1f else 0f
+            val nAbsY = if (m > 0f) qy * invL else if (wx > wy) 0f else 1f
+            return floatArrayOf(sd, sx * nAbsX, sy * nAbsY)
         }
 
         private fun toByte(v: Float): Int = (v * 255f).roundToInt().coerceIn(0, 255)

@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: f5d07d289121fd63af025094da2e053b07dd5fd5 -->
+<!-- doc-verified-against: 508b12e63a5546cfef043b66a69281b5ba027d54 -->
 
 ---
 
@@ -334,3 +334,20 @@ python3 scripts/verify_docs.py
   `SovereignEnvironmentMonitor.android.kt`, which also combines
   `DRAW + SYNC + COMMAND_ISSUE/GPU` metrics and emits a 5 s throttled
   `SovereignGPU` heartbeat).
+* **S24 v2 Achievable-Cadence Calibration & Analytical SDF / Inline Kawase (Phases 1–2):**
+  `TierGovernor.kt` adds 60-frame post-warmup cadence calibration (`DisplayCadenceClass`):
+  on `>= 90 Hz` panels where `calibrationGpuP50 > 6.0 ms` (e.g. Adreno 613 @ 120 Hz),
+  `STANDARD_60_ON_HRR` calibrates `T_target = 16.67 ms` (`promoteP90 = 9.67 ms`,
+  `demoteP90 = 14.33 ms`) while leaving list scrolling unlocked at display Hz.
+  `ShaderTierLadder.kt` adds `GlassRenderStrategy.RUNTIME_SHADER_KAWASE` (`Tier3_EcoGlass`)
+  so `RUNTIME_SHADER` devices at `Tier3_Legacy` keep full refraction, Fresnel rim,
+  vibrancy, and inline 4-tap rotated Kawase micro-blur (`uInlineBlurPx > 0`, 0 blur FBOs)
+  instead of dropping to flat `ACRYLIC_SCRIM`/`BLUR_RENDER_EFFECT`.
+  `LiquidGlassCore.sksl` and `LiquidGlassSource.kt` upgrade to the 12-uniform contract
+  (`uSize`, `uPadPx`, `uCornerRadii`, `uRimWidthPx`, `uRefractPx`, `uDispersion`,
+  `uInlineBlurPx`, `uPressProgress`, `uTintColor`, `uVibrancy`, `uAdaptiveDarkStrength`,
+  `backdrop`), replacing 4 finite-difference SDF evaluations with analytical `sdgRoundedBox`,
+  eliminating `pow()` with 4-MUL polynomial Fresnel, and adding `uPadPx` halo zeroing.
+  `AgslDialect.kt` promotes `uniform half[234]` to `uniform float[234]`, and
+  `ShaderProvider.android.kt` / `ShaderProvider.skiko.kt` bind all 12 uniforms across
+  `RUNTIME_SHADER_DISPERSION`, `RUNTIME_SHADER_SINGLE_TAP`, and `RUNTIME_SHADER_KAWASE`.

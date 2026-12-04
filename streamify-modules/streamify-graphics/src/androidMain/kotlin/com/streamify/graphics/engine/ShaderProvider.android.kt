@@ -218,10 +218,16 @@ actual object ShaderProvider {
             GlassRenderStrategy.SOLID_TINT -> LegacyRedirectGlassEngine
             GlassRenderStrategy.ACRYLIC_SCRIM -> AcrylicScrimGlassEngine
             GlassRenderStrategy.BLUR_RENDER_EFFECT -> blurEngine()
+            GlassRenderStrategy.RUNTIME_SHADER_KAWASE ->
+                agslEngine(chromaticSpread = 0f, tier = RenderTier.Tier3_Legacy, inlineKawase = true)
             GlassRenderStrategy.RUNTIME_SHADER_SINGLE_TAP ->
-                agslEngine(chromaticSpread = 0f, tier = RenderTier.Tier2_Balanced)
+                agslEngine(chromaticSpread = 0f, tier = RenderTier.Tier2_Balanced, inlineKawase = false)
             GlassRenderStrategy.RUNTIME_SHADER_DISPERSION ->
-                agslEngine(chromaticSpread = PrimitiveTokens.chromaticSpreadDefault, tier = RenderTier.Tier1_Ultra)
+                agslEngine(
+                    chromaticSpread = PrimitiveTokens.chromaticSpreadDefault,
+                    tier = RenderTier.Tier1_Ultra,
+                    inlineKawase = false,
+                )
         }
 
     /**
@@ -234,8 +240,12 @@ actual object ShaderProvider {
         else AcrylicScrimGlassEngine
 
     /** Double-gated AGSL lane (same reasoning as [blurEngine], for API 33+). */
-    private fun agslEngine(chromaticSpread: Float, tier: RenderTier): SovereignGraphicsEngine =
-        if (Build.VERSION.SDK_INT >= 33) Agsl33Isolated.createEngine(chromaticSpread, tier)
+    private fun agslEngine(
+        chromaticSpread: Float,
+        tier: RenderTier,
+        inlineKawase: Boolean,
+    ): SovereignGraphicsEngine =
+        if (Build.VERSION.SDK_INT >= 33) Agsl33Isolated.createEngine(chromaticSpread, tier, inlineKawase)
         else blurEngine()
 }
 
@@ -287,8 +297,12 @@ private object Agsl33Isolated {
 
     /** Constructs the AGSL engine; a source compile failure throws and the
      * provider's buildEngines degrades the lane to the scrim. */
-    fun createEngine(chromaticSpread: Float, tier: RenderTier): SovereignGraphicsEngine =
-        AgslRuntimeShaderEngine(chromaticSpread, tier)
+    fun createEngine(
+        chromaticSpread: Float,
+        tier: RenderTier,
+        inlineKawase: Boolean = false,
+    ): SovereignGraphicsEngine =
+        AgslRuntimeShaderEngine(chromaticSpread, tier, inlineKawase)
 }
 
 /** API 31-32 isolated lane — `RenderEffect.createBlurEffect`. */
@@ -341,6 +355,7 @@ private class AgslGlassSurfaceEntry(
 private class AgslRuntimeShaderEngine(
     private val chromaticSpread: Float,
     private val tier: RenderTier,
+    private val inlineKawase: Boolean = false,
 ) : SovereignGraphicsEngine {
 
     /** Lazy cache of compiled custom [GraphicsEffectRegistry] shaders; `null` marks compile failure. */
@@ -388,40 +403,51 @@ private class AgslRuntimeShaderEngine(
         val entry = surfaceFor(request)
         val surfaceShader = entry.shader
         val scopeSize = scope.size
-        val w = scopeSize.width.coerceAtLeast(1f)
-        val h = scopeSize.height.coerceAtLeast(1f)
+        val w = (scopeSize.width * request.cropScale).coerceAtLeast(1f)
+        val h = (scopeSize.height * request.cropScale).coerceAtLeast(1f)
+        val padPx = (request.padPx * request.cropScale).coerceAtLeast(0f)
         val outline = request.shape.createOutline(scopeSize, scope.layoutDirection, scope)
-        val maxR = minOf(w, h) * 0.5f
+        val maxR = minOf(scopeSize.width, scopeSize.height) * 0.5f
         val (tr, br, bl, tl) = when (outline) {
             is Outline.Rounded -> {
                 val rr = outline.roundRect
                 floatArrayOf(
-                    rr.topRightCornerRadius.x.coerceIn(0f, maxR),
-                    rr.bottomRightCornerRadius.x.coerceIn(0f, maxR),
-                    rr.bottomLeftCornerRadius.x.coerceIn(0f, maxR),
-                    rr.topLeftCornerRadius.x.coerceIn(0f, maxR),
+                    rr.topRightCornerRadius.x.coerceIn(0f, maxR) * request.cropScale,
+                    rr.bottomRightCornerRadius.x.coerceIn(0f, maxR) * request.cropScale,
+                    rr.bottomLeftCornerRadius.x.coerceIn(0f, maxR) * request.cropScale,
+                    rr.topLeftCornerRadius.x.coerceIn(0f, maxR) * request.cropScale,
                 )
             }
             else -> floatArrayOf(0f, 0f, 0f, 0f)
         }
-        val rimWidthPx = with(scope) { 14.dp.toPx() }.coerceAtLeast(1f)
-        val refractPx = with(scope) { request.refractDepthDp.dp.toPx() }.coerceAtLeast(0f)
+        val rimWidthPx = (with(scope) { 14.dp.toPx() } * request.cropScale).coerceAtLeast(1f)
+        val refractPx = (with(scope) { request.refractDepthDp.dp.toPx() } * request.cropScale).coerceAtLeast(0f)
+        val inlineBlurPx = when {
+            request.inlineBlurPx > 0f -> request.inlineBlurPx * request.cropScale
+            inlineKawase && !request.backdropPreBlurred ->
+                (with(scope) { 4.dp.toPx() } * request.cropScale * request.blurScale).coerceAtLeast(1f)
+            else -> 0f
+        }
 
         surfaceShader.setFloatUniform("uSize", w, h)
+        surfaceShader.setFloatUniform("uPadPx", padPx)
         surfaceShader.setFloatUniform("uCornerRadii", tr, br, bl, tl)
         surfaceShader.setFloatUniform("uRimWidthPx", rimWidthPx)
         surfaceShader.setFloatUniform("uRefractPx", refractPx)
         surfaceShader.setFloatUniform("uDispersion", if (chromaticSpread > 0f) 0.18f else 0f)
+        surfaceShader.setFloatUniform("uInlineBlurPx", inlineBlurPx)
         surfaceShader.setFloatUniform("uPressProgress", request.pressProgress().coerceIn(0f, 1f))
-        surfaceShader.setFloatUniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
-        surfaceShader.setFloatUniform(
-            "uDarkenAmount",
+        surfaceShader.setFloatUniform("uVibrancy", request.vibrancy)
+        val adaptiveStrength = if (request.adaptiveDarkStrength > 0f) {
+            request.adaptiveDarkStrength
+        } else {
             AdaptiveLuminanceScrim.alphaFor(
                 luminance = request.luminance(),
                 minScrim = request.minScrim,
                 maxScrim = request.maxScrim,
-            ),
-        )
+            )
+        }
+        surfaceShader.setFloatUniform("uAdaptiveDarkStrength", adaptiveStrength)
         val tint = if (request.tint == Color.Unspecified) {
             SemanticTokens.surfaceGlassMuted
         } else {
@@ -429,13 +455,12 @@ private class AgslRuntimeShaderEngine(
         }
         surfaceShader.setFloatUniform("uTintColor", tint.red, tint.green, tint.blue, tint.alpha)
 
-        val blurRadiusPx = if (request.backdropPreBlurred) {
-            // S24 Phase 1: shared L0/L1 pyramid already carries the Gaussian blur;
-            // skip per-widget RenderEffect.createBlurEffect completely.
+        val blurRadiusPx = if (request.backdropPreBlurred || inlineBlurPx > 0.01f) {
+            // S24 v2: skip RenderEffect.createBlurEffect when pre-blurred or running inline 4-tap Kawase.
             0f
         } else {
             with(scope) {
-                (PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale).coerceAtLeast(0f)
+                (PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale * request.cropScale).coerceAtLeast(0f)
             }
         }
         if (entry.renderEffect == null || entry.blurRadiusPx != blurRadiusPx) {
