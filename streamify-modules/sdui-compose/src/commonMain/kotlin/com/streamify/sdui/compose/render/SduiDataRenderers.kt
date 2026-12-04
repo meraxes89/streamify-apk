@@ -174,7 +174,7 @@ fun SduiLocalDataBoundList(
 
             else -> {
                 items.forEachIndexed { index, item ->
-                    val stableKey = (item["id"] as? SduiValue.Str)?.v ?: index
+                    val stableKey = (item["id"] as? SduiValue.Str)?.s ?: index
                     key(sectionId, sourceKey, stableKey) {
                         SduiNodeList(node.itemTemplate, context.withItem(item))
                     }

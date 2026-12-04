@@ -71,7 +71,7 @@ class SduiRenderContext(
 
     private fun textNeedsStateSubscription(text: SduiText): Boolean = when (text) {
         is SduiText.Plural ->
-            !(itemScope != null && text.countRef.startsWith(ITEM_REF_PREFIX)) || text.args.isNotEmpty()
+            !(itemScope != null && text.countRef.startsWith(ITEM_REF_PREFIX))
 
         is SduiText.ResKey -> text.args.isNotEmpty()
         is SduiText.TableRef -> text.args.isNotEmpty()

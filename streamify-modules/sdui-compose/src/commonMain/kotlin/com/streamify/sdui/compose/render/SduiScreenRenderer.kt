@@ -104,7 +104,7 @@ fun SduiOverlayHost(
     when (overlay.presentation) {
         SduiOverlayPresentation.BOTTOM_SHEET -> {
             val sheetState = rememberModalBottomSheetState(
-                skipPartiallyExpanded = overlay.initialDetent == SduiOverlayDetent.EXPANDED,
+                skipPartiallyExpanded = overlay.initialDetent == SduiOverlayDetent.FULL,
                 confirmValueChange = { target ->
                     overlay.dismissible || target != SheetValue.Hidden
                 },

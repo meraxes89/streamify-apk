@@ -58,7 +58,7 @@ internal fun SduiGlassCard(node: GlassCard, context: SduiRenderContext, modifier
     Box(
         modifier = Modifier
             .sduiNodeModifier(node.meta, modifier)
-            .clip(RoundedCornerShape(node.cornerRadiusDp.dp))
+            .clip(RoundedCornerShape((node.cornerRadiusDp ?: 16).dp))
             .sduiInteractive(node.meta.a11y, context, onClick),
     ) {
         context.ports.SduiGlassSurface(node) {
