@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 508b12e63a5546cfef043b66a69281b5ba027d54 -->
+<!-- doc-verified-against: e60dd880446e9a9b172a62ef86d041cfbc325d23 -->
 
 ---
 
@@ -351,3 +351,15 @@ python3 scripts/verify_docs.py
   `AgslDialect.kt` promotes `uniform half[234]` to `uniform float[234]`, and
   `ShaderProvider.android.kt` / `ShaderProvider.skiko.kt` bind all 12 uniforms across
   `RUNTIME_SHADER_DISPERSION`, `RUNTIME_SHADER_SINGLE_TAP`, and `RUNTIME_SHADER_KAWASE`.
+* **S24 v2 Single-FBO Padded Widget Crops & Shared Container Backdrop (Phase 3):**
+  `LiquidGlass.kt` deletes the full-screen `clearLayer` (`0.5×`) and `frostedLayer`
+  (`0.25×`) pyramid FBOs, keeping a single `sovereignLayer` `RenderNode` display list
+  with `sceneVersion` dirty tracking and per-frame `30 / 60 / 120 Hz` scroll pacing
+  (`SovereignPyramidPacer`). `LiquidGlassContainer.kt` (`drawSovereignInteractiveGlass`)
+  records one padded `widgetCropLayer` per widget (`P = min(max(blurRadiusPx, refractPx), 16.dp)`,
+  scale `S` from `BackdropResolutionPolicy.frostedCropScale` / `clearCropScale`), skips
+  re-recording when `sceneVersion`, window position, scale, and size are unchanged, and
+  draws a `0.5.dp` hairline outer bevel on the `1.0×` host canvas when `S < 0.70`.
+  `LiquidGlassTabBar.android.kt` provides `LocalParentGlassBackdrop` from the capsule's
+  single padded crop so the sliding TabBar blob reads directly from its parent crop using
+  draw-phase `localOffsetInParent` (`0` scene captures, `0` blur passes, and `0` drag lag).

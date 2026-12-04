@@ -482,11 +482,18 @@ private class AgslRuntimeShaderEngine(
         val previousEffect = request.backdrop.renderEffect
         request.backdrop.renderEffect = entry.renderEffect
         try {
-            // tintFill = false: the tint is already mixed inside the shader
-            // (mix(half4(c, a), tintColor, tintColor.a)) — drawing it again
-            // would double-apply. Same for the adaptive scrim and specular rim:
-            // LiquidGlassCore.sksl already computes both per-pixel.
-            drawGlassComposite(scope, request, tintFill = false, adaptiveScrim = false, rimStroke = false)
+            // tintFill = false: the tint is already mixed inside the shader.
+            // On S < 0.70 (EcoGlass / 0.55x crops), draw a crisp 0.5.dp outer bevel
+            // on the 1.0x host canvas so the perimeter stays razor-sharp at 400+ PPI.
+            val drawVectorBevel = request.cropScale in 0.01f..<0.70f
+            drawGlassComposite(
+                scope = scope,
+                request = request,
+                tintFill = false,
+                adaptiveScrim = false,
+                rimStroke = drawVectorBevel,
+                rimStrokeWidthDp = 0.5f,
+            )
         } finally {
             // Dedicated widget-owned layers keep renderEffect attached through HWUI
             // RenderThread sync; clearing to null immediately wipes the effect before
@@ -690,6 +697,7 @@ private fun drawGlassComposite(
     tintFill: Boolean,
     adaptiveScrim: Boolean,
     rimStroke: Boolean = true,
+    rimStrokeWidthDp: Float = -1f,
 ) {
     val outline = request.shape.createOutline(
         size = scope.size,
@@ -711,12 +719,18 @@ private fun drawGlassComposite(
     with(scope) {
         clipPath(outlinePath) {
             val offset = request.sourceOffset()
-            val invScale = if (request.backdropScale > 0f && request.backdropScale != 1f) {
-                1f / request.backdropScale
+            val padShift = if (request.ownsBackdropLayer) request.padPx else 0f
+            val effectiveScale = if (request.ownsBackdropLayer && request.cropScale > 0f && request.cropScale != 1f) {
+                request.cropScale
+            } else {
+                request.backdropScale
+            }
+            val invScale = if (effectiveScale > 0f && effectiveScale != 1f) {
+                1f / effectiveScale
             } else {
                 1f
             }
-            translate(-offset.x, -offset.y) {
+            translate(-(offset.x + padShift), -(offset.y + padShift)) {
                 if (invScale != 1f) {
                     scale(invScale, invScale, pivot = Offset.Zero) {
                         drawLayer(request.backdrop)
@@ -734,11 +748,15 @@ private fun drawGlassComposite(
         }
 
         if (rimStroke) {
-            // 1px optical highlight stroke along the glass rim.
+            val strokePx = if (rimStrokeWidthDp > 0f) {
+                rimStrokeWidthDp.dp.toPx()
+            } else {
+                PrimitiveTokens.specularStrokeWidth.toPx()
+            }
             drawOutline(
                 outline,
                 SolidColor(SemanticTokens.specularBorderHighlight),
-                style = Stroke(width = PrimitiveTokens.specularStrokeWidth.toPx()),
+                style = Stroke(width = strokePx),
             )
         }
     }

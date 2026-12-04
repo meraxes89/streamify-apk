@@ -61,6 +61,7 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
+import com.maxrave.simpmusic.expect.ui.LocalParentGlassBackdrop
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
@@ -188,11 +189,22 @@ fun LiquidGlassTabBar(
             }
     }
 
+    val parentBackdropHandle = if (LocalSovereignGraphicsBeta.current) {
+        rememberParentGlassBackdrop(
+            backdrop = backdrop,
+            backdropLevel = GlassBackdropLevel.FROSTED,
+            refractDepthDp = 6f,
+        )
+    } else {
+        null
+    }
+
     Box(
         modifier =
             modifier
                 .height(BarHeight)
                 .width(fullWidth)
+                .then(parentBackdropHandle?.captureModifier ?: Modifier)
                 // Press detection for the whole capsule lives on the outer Box — it's the common
                 // ancestor of the glass, blob and tab Row, so it sees the touch on the Initial pass
                 // before the children. The capsule glass sits underneath the Row and would never get
@@ -221,38 +233,46 @@ fun LiquidGlassTabBar(
         // above follows it. The blob and the tabs keep their full-width layout and are clipped to
         // the glass instead, so a growing glass uncovers them from the start edge. The clip is off
         // at rest, where the pressed blob has to bulge out of the capsule.
-        Box(Modifier.matchParentSize().unfoldingTabs(fullWidth, CapsuleShape)) {
-            Box(
-                Modifier
-                    .wrapContentSize(Alignment.CenterStart, unbounded = true)
-                    .size(fullWidth, BarHeight),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                // 2) Frosted blob selection indicator — slides behind the icons.
-                val sovereignBlobModifier = if (LocalSovereignGraphicsBeta.current) {
+        CompositionLocalProvider(LocalParentGlassBackdrop provides parentBackdropHandle?.backdrop) {
+            Box(Modifier.matchParentSize().unfoldingTabs(fullWidth, CapsuleShape)) {
+                Box(
                     Modifier
-                        .graphicsLayer {
-                            translationX =
-                                (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
-                                BarInset.toPx()
-                            scaleX = dampedDrag.scaleX
-                            scaleY = dampedDrag.scaleY
-                            val velocity = dampedDrag.velocity / 10f
-                            scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                            scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                        }.drawInteractiveGlass(
-                            isDark = isDark,
-                            backdrop = backdrop,
-                            layer = null,
-                            luminance = { luminance.value },
-                            shape = CapsuleShape,
-                            interaction = null,
-                            minScrim = if (isDark) 0.22f else 0.06f,
-                            maxScrim = if (isDark) 0.55f else 0.14f,
-                            backdropLevel = GlassBackdropLevel.CLEAR,
-                            refractDepthDp = 12f,
-                            pressProgressOverride = { dampedDrag.pressProgress },
-                        )
+                        .wrapContentSize(Alignment.CenterStart, unbounded = true)
+                        .size(fullWidth, BarHeight),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    // 2) Frosted blob selection indicator — slides behind the icons.
+                    val sovereignBlobModifier = if (LocalSovereignGraphicsBeta.current) {
+                        Modifier
+                            .graphicsLayer {
+                                translationX =
+                                    (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
+                                    BarInset.toPx()
+                                scaleX = dampedDrag.scaleX
+                                scaleY = dampedDrag.scaleY
+                                val velocity = dampedDrag.velocity / 10f
+                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                            }.drawInteractiveGlass(
+                                isDark = isDark,
+                                backdrop = backdrop,
+                                layer = null,
+                                luminance = { luminance.value },
+                                shape = CapsuleShape,
+                                interaction = null,
+                                minScrim = if (isDark) 0.22f else 0.06f,
+                                maxScrim = if (isDark) 0.55f else 0.14f,
+                                backdropLevel = GlassBackdropLevel.CLEAR,
+                                refractDepthDp = 12f,
+                                pressProgressOverride = { dampedDrag.pressProgress },
+                                localOffsetInParent = {
+                                    Offset(
+                                        (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
+                                            BarInset.toPx(),
+                                        0f,
+                                    )
+                                },
+                            )
                 } else {
                     Modifier
                         .graphicsLayer {
@@ -345,6 +365,7 @@ fun LiquidGlassTabBar(
                     }
                 }
             }
+        }
         }
 
         // 4) Folded into the circle, the bar shows [collapsedContent] in place of its tabs.

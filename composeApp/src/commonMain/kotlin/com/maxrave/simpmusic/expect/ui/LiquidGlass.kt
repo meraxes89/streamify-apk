@@ -5,22 +5,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.kyant.backdrop.backdrops.LayerBackdrop
@@ -39,6 +34,7 @@ import com.streamify.graphics.api.GlassBackdropLevel
 import com.streamify.graphics.api.GlassBackdropSnapshot
 import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.api.rememberGlassBackdrop
+import com.streamify.graphics.governor.BackdropResolutionPolicy
 import com.streamify.graphics.governor.RenderTier
 import com.streamify.graphics.telemetry.SovereignGpuLog
 import kotlin.math.roundToInt
@@ -70,7 +66,7 @@ internal class SovereignPyramidPacer(
         private set
     var lastPyramidVersion: Long = -1L
         private set
-    private var paceFlip: Boolean = false
+    private var paceCounter: Int = 0
     var skippedWhileDirty: Boolean = false
         private set
     var trailingFlushScheduled: Boolean = false
@@ -81,15 +77,23 @@ internal class SovereignPyramidPacer(
     }
 
     /**
-     * Returns `true` if the pyramid should re-record on this frame, or `false`
+     * Returns `true` if the crop should re-record on this frame, or `false`
      * if it is clean or paced-skipped (scheduling a single trailing vsync flush
      * so resting frames never stay 1 frame stale).
      */
-    fun shouldUpdatePyramid(paceAt60Hz: Boolean): Boolean {
+    fun shouldUpdatePyramid(
+        paceAt60Hz: Boolean,
+        scrollCaptureHz: Int = if (paceAt60Hz) 60 else 120,
+    ): Boolean {
         if (lastPyramidVersion == sceneVersion) return false
-        if (paceAt60Hz) {
-            paceFlip = !paceFlip
-            if (!paceFlip) {
+        val frameStride = when {
+            scrollCaptureHz <= 30 -> 3
+            paceAt60Hz || scrollCaptureHz <= 60 -> 2
+            else -> 1
+        }
+        if (frameStride > 1) {
+            paceCounter = (paceCounter + 1) % frameStride
+            if (paceCounter != 1) {
                 skippedWhileDirty = true
                 if (!trailingFlushScheduled) {
                     trailingFlushScheduled = true
@@ -111,14 +115,30 @@ internal class SovereignPyramidPacer(
 }
 
 /**
- * Beta-gated Sovereign backdrop capture & shared downsampled pyramid state
- * attached to a [PlatformBackdrop] only while [LocalSovereignGraphicsBeta] is `true`.
+ * Shared parent-container glass backdrop (S24 v2 Section 1C): lets child glass
+ * surfaces (e.g. the sliding TabBar blob) sample their parent capsule's frozen
+ * padded crop with 0 extra scene captures and 0 blur passes.
+ */
+internal data class ParentGlassBackdrop(
+    val layer: GraphicsLayer,
+    val capsuleWindowPos: () -> Offset,
+    val scale: Float,
+    val padPx: Float,
+)
+
+internal val LocalParentGlassBackdrop = staticCompositionLocalOf<ParentGlassBackdrop?> { null }
+
+/**
+ * Beta-gated Sovereign backdrop capture state attached to a [PlatformBackdrop]
+ * only while [LocalSovereignGraphicsBeta] is `true`.
+ *
+ * S24 v2 deletes the full-screen `clearLayer` / `frostedLayer` pyramid FBOs and
+ * keeps a single full-screen `RenderNode` display list ([layer]) consumed by
+ * per-widget padded crops (`widgetCropLayer`).
  */
 internal class SovereignBackdropState(
     var backgroundColor: Color,
     val layer: GraphicsLayer,
-    val clearLayer: GraphicsLayer?,
-    val frostedLayer: GraphicsLayer?,
     val snapshot: GlassBackdropSnapshot?,
     val pyramidSupported: Boolean,
 ) {
@@ -130,12 +150,24 @@ internal class SovereignBackdropState(
         private set
 
     private val flushTick: MutableIntState = mutableIntStateOf(0)
-    private var clearBlurRadiusPx: Float = -1f
-    private var frostedBlurRadiusPx: Float = -1f
 
     val pacer = SovereignPyramidPacer(
         onFlushRequested = { flushTick.intValue++ },
     )
+
+    val sceneVersion: Long
+        get() = pacer.sceneVersion
+
+    var captureAllowedThisFrame: Boolean = true
+        private set
+
+    fun evaluateFramePacing() {
+        val refreshHz = SovereignGraphicsRuntime.currentRefreshRateHz()
+        val currentTier = SovereignGraphicsRuntime.currentTier() ?: RenderTier.Tier2_Balanced
+        val paceAt60Hz = refreshHz >= 90.0 && currentTier != RenderTier.Tier1_Ultra
+        val scrollHz = BackdropResolutionPolicy.scrollCaptureHz(currentTier, refreshHz)
+        captureAllowedThisFrame = pacer.shouldUpdatePyramid(paceAt60Hz, scrollHz)
+    }
 
     fun hasConsumers(): Boolean = clearConsumerCount > 0 || frostedConsumerCount > 0
 
@@ -145,7 +177,7 @@ internal class SovereignBackdropState(
             GlassBackdropLevel.FROSTED -> frostedConsumerCount++
         }
         SovereignGpuLog.d(
-            "pyramid mount level=$level clear=$clearConsumerCount frosted=$frostedConsumerCount",
+            "crop mount level=$level clear=$clearConsumerCount frosted=$frostedConsumerCount",
         )
     }
 
@@ -155,71 +187,11 @@ internal class SovereignBackdropState(
             GlassBackdropLevel.FROSTED -> frostedConsumerCount = (frostedConsumerCount - 1).coerceAtLeast(0)
         }
         SovereignGpuLog.d(
-            "pyramid unmount level=$level clear=$clearConsumerCount frosted=$frostedConsumerCount",
+            "crop unmount level=$level clear=$clearConsumerCount frosted=$frostedConsumerCount",
         )
     }
 
     fun readFlushTick(): Int = flushTick.intValue
-
-    fun resolveLayerFor(level: GlassBackdropLevel): Pair<GraphicsLayer, Float> {
-        if (!pyramidSupported) return layer to 1f
-        return when (level) {
-            GlassBackdropLevel.CLEAR -> (clearLayer ?: layer) to if (clearLayer != null) 0.5f else 1f
-            GlassBackdropLevel.FROSTED -> (frostedLayer ?: layer) to if (frostedLayer != null) 0.25f else 1f
-        }
-    }
-
-    fun updatePyramidIfDirty(
-        density: Density,
-        layoutDirection: LayoutDirection,
-    ) {
-        if (!pyramidSupported || !hasConsumers()) return
-        val sceneSize = layer.size
-        if (sceneSize.width <= 0 || sceneSize.height <= 0) return
-
-        val refreshHz = SovereignGraphicsRuntime.currentRefreshRateHz()
-        val currentTier = SovereignGraphicsRuntime.currentTier()
-        val paceAt60Hz = refreshHz >= 90.0 && currentTier != RenderTier.Tier1_Ultra
-        if (!pacer.shouldUpdatePyramid(paceAt60Hz)) return
-
-        if (clearConsumerCount > 0 && clearLayer != null) {
-            val clearRadiusPx = with(density) { 5.dp.toPx() * 0.5f }
-            if (clearBlurRadiusPx != clearRadiusPx) {
-                clearBlurRadiusPx = clearRadiusPx
-                clearLayer.renderEffect = BlurEffect(clearRadiusPx, clearRadiusPx, TileMode.Clamp)
-            }
-            val w = (sceneSize.width * 0.5f).roundToInt().coerceAtLeast(1)
-            val h = (sceneSize.height * 0.5f).roundToInt().coerceAtLeast(1)
-            clearLayer.record(
-                density = density,
-                layoutDirection = layoutDirection,
-                size = IntSize(w, h),
-            ) {
-                scale(0.5f, 0.5f, Offset.Zero) {
-                    drawLayer(layer)
-                }
-            }
-        }
-
-        if (frostedConsumerCount > 0 && frostedLayer != null) {
-            val frostedRadiusPx = with(density) { 18.dp.toPx() * 0.25f }
-            if (frostedBlurRadiusPx != frostedRadiusPx) {
-                frostedBlurRadiusPx = frostedRadiusPx
-                frostedLayer.renderEffect = BlurEffect(frostedRadiusPx, frostedRadiusPx, TileMode.Clamp)
-            }
-            val w = (sceneSize.width * 0.25f).roundToInt().coerceAtLeast(1)
-            val h = (sceneSize.height * 0.25f).roundToInt().coerceAtLeast(1)
-            frostedLayer.record(
-                density = density,
-                layoutDirection = layoutDirection,
-                size = IntSize(w, h),
-            ) {
-                scale(0.25f, 0.25f, Offset.Zero) {
-                    drawLayer(layer)
-                }
-            }
-        }
-    }
 }
 
 /**
@@ -270,7 +242,7 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
                         this@drawWithContent.drawContent()
                     }
                     sovereignState.pacer.markSceneDirty()
-                    sovereignState.updatePyramidIfDirty(this, layoutDirection)
+                    sovereignState.evaluateFramePacing()
                     sovereignState.snapshot?.requestCapture()
                 } finally {
                     sovereignState.isRecording = false
@@ -291,8 +263,6 @@ fun rememberBackdrop(color: Color): PlatformBackdrop {
     }
     val pyramidSupported = remember { isSovereignPyramidSupported() }
     val sovereignLayer = rememberGraphicsLayer()
-    val clearLayer = if (pyramidSupported) rememberGraphicsLayer() else null
-    val frostedLayer = if (pyramidSupported) rememberGraphicsLayer() else null
     // Android AGSL / RenderEffect lanes consume GraphicsLayer directly on GPU;
     // only Skiko targets need the offscreen ImageBitmap snapshot bridge.
     val snapshot = if (getPlatform() != Platform.Android) {
@@ -301,12 +271,10 @@ fun rememberBackdrop(color: Color): PlatformBackdrop {
         null
     }
     // Never key on `color` (async palette updates would recreate state and wipe sourceCoordinates).
-    val state = remember(native, sovereignLayer, clearLayer, frostedLayer, snapshot, pyramidSupported) {
+    val state = remember(native, sovereignLayer, snapshot, pyramidSupported) {
         SovereignBackdropState(
             backgroundColor = color,
             layer = sovereignLayer,
-            clearLayer = clearLayer,
-            frostedLayer = frostedLayer,
             snapshot = snapshot,
             pyramidSupported = pyramidSupported,
         ).also { created ->
