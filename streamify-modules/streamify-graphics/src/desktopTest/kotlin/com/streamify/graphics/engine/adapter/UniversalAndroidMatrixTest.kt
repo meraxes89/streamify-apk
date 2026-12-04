@@ -39,8 +39,8 @@ class UniversalAndroidMatrixTest {
         // The explicit gate passes on the canonical source.
         AgslDialect.validatePrecisionContract(source)
         // Highp geometry: the SDF and normal chain stay float-typed end to end.
-        assertTrue("float2 p = fragCoord - halfSize;" in source)
-        assertTrue("float2 gradRoundedBox(" in source)
+        assertTrue("float2 p = fragCoord - (float2(uPadPx) + halfSize);" in source)
+        assertTrue("float3 sdgRoundedBox(" in source)
         // Mediump color path: half3 composite + half fr boundary.
         assertTrue("half3 c = half3(" in source)
         // The single highp -> mediump boundary: the Fresnel declaration.

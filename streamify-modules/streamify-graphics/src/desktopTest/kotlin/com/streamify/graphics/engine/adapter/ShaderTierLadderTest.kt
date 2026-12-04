@@ -145,7 +145,8 @@ class ShaderTierLadderTest {
                 val plan = ShaderTierLadder.planFor(tier, capability)
                 val runtimeShaderLane =
                     plan.strategy == GlassRenderStrategy.RUNTIME_SHADER_DISPERSION ||
-                        plan.strategy == GlassRenderStrategy.RUNTIME_SHADER_SINGLE_TAP
+                        plan.strategy == GlassRenderStrategy.RUNTIME_SHADER_SINGLE_TAP ||
+                        plan.strategy == GlassRenderStrategy.RUNTIME_SHADER_KAWASE
                 assertEquals(
                     if (runtimeShaderLane) 1 else 0,
                     plan.shaderProgramCount,
