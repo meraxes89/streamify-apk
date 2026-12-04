@@ -153,7 +153,7 @@ class ArtistDiscographyEngineTest {
                     arrayOf(AlbumRepository::class.java),
                 ) { _, method, args ->
                     if (method.name == "getAlbumData") {
-                        val browseId = args[0] as String
+                        val browseId = args?.firstOrNull() as? String ?: ""
                         flow<Resource<AlbumBrowse>> {
                             val cur = activeCalls.incrementAndGet()
                             maxConcurrent.updateAndGet { prev -> maxOf(prev, cur) }
@@ -197,7 +197,7 @@ class ArtistDiscographyEngineTest {
                     backoffDelayMs = { 0L },
                 )
 
-            engine.start(backgroundScope, "UC_FULL", "Prolific Artist")
+            engine.start(this, "UC_FULL", "Prolific Artist")
             advanceUntilIdle()
 
             assertEquals(31, engine.state.value.tracks.size)
@@ -215,7 +215,7 @@ class ArtistDiscographyEngineTest {
                     spacingDelayMs = { 0L },
                     backoffDelayMs = { 0L },
                 )
-            engine2.start(backgroundScope, "UC_FULL", "Prolific Artist")
+            engine2.start(this, "UC_FULL", "Prolific Artist")
             advanceUntilIdle()
 
             assertEquals(31, engine2.state.value.tracks.size)
