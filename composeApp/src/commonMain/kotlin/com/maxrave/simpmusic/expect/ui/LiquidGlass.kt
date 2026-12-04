@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.kyant.backdrop.backdrops.LayerBackdrop
@@ -168,7 +169,10 @@ internal class SovereignBackdropState(
         }
     }
 
-    fun updatePyramidIfDirty(density: Density) {
+    fun updatePyramidIfDirty(
+        density: Density,
+        layoutDirection: LayoutDirection,
+    ) {
         if (!pyramidSupported || !hasConsumers()) return
         val sceneSize = layer.size
         if (sceneSize.width <= 0 || sceneSize.height <= 0) return
@@ -186,7 +190,11 @@ internal class SovereignBackdropState(
             }
             val w = (sceneSize.width * 0.5f).roundToInt().coerceAtLeast(1)
             val h = (sceneSize.height * 0.5f).roundToInt().coerceAtLeast(1)
-            clearLayer.record(size = IntSize(w, h)) {
+            clearLayer.record(
+                density = density,
+                layoutDirection = layoutDirection,
+                size = IntSize(w, h),
+            ) {
                 scale(0.5f, 0.5f, Offset.Zero) {
                     drawLayer(layer)
                 }
@@ -201,7 +209,11 @@ internal class SovereignBackdropState(
             }
             val w = (sceneSize.width * 0.25f).roundToInt().coerceAtLeast(1)
             val h = (sceneSize.height * 0.25f).roundToInt().coerceAtLeast(1)
-            frostedLayer.record(size = IntSize(w, h)) {
+            frostedLayer.record(
+                density = density,
+                layoutDirection = layoutDirection,
+                size = IntSize(w, h),
+            ) {
                 scale(0.25f, 0.25f, Offset.Zero) {
                     drawLayer(layer)
                 }
@@ -258,7 +270,7 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
                         this@drawWithContent.drawContent()
                     }
                     sovereignState.pacer.markSceneDirty()
-                    sovereignState.updatePyramidIfDirty(this)
+                    sovereignState.updatePyramidIfDirty(this, layoutDirection)
                     sovereignState.snapshot?.requestCapture()
                 } finally {
                     sovereignState.isRecording = false

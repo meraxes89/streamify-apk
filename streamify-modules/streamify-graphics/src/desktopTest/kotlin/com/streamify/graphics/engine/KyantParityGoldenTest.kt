@@ -6,6 +6,7 @@ import com.streamify.graphics.tokens.SemanticTokens
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.test.Test
@@ -357,8 +358,8 @@ class KyantParityGoldenTest {
             val ly = -0.76f / lightLen
             val dotTop = max(nx * lx + ny * ly, 0f)
             val dotBot = max(nx * -lx + ny * -ly, 0f)
-            val specTop = kotlin.math.pow(dotTop.toDouble(), 2.5).toFloat()
-            val specBot = kotlin.math.pow(dotBot.toDouble(), 3.5).toFloat() * 0.45f
+            val specTop = dotTop.toDouble().pow(2.5).toFloat()
+            val specBot = dotBot.toDouble().pow(3.5).toFloat() * 0.45f
             val rim = fr * (0.14f + 0.42f * specTop + 0.25f * specBot)
 
             val cr = vr + (tintRed - vr) * tintAlpha
