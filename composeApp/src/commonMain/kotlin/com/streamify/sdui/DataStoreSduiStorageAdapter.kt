@@ -26,6 +26,9 @@ class DataStoreSduiStorageAdapter(
     }
 
     override suspend fun write(scope: SduiStateScope, key: String, value: String) {
+        require(value.encodeToByteArray().size <= MAX_SCOPED_VALUE_BYTES) {
+            "SDUI scoped value for '$key' exceeds $MAX_SCOPED_VALUE_BYTES bytes"
+        }
         mutex.withLock {
             val storageKey = scopedStorageKey(scope, key)
             writeRawLocked(storageKey, value)
@@ -56,6 +59,9 @@ class DataStoreSduiStorageAdapter(
     }
 
     override suspend fun writeBlob(key: String, value: String) {
+        require(value.encodeToByteArray().size <= MAX_BLOB_VALUE_BYTES) {
+            "SDUI blob '$key' exceeds $MAX_BLOB_VALUE_BYTES bytes"
+        }
         mutex.withLock {
             writeRawLocked(blobStorageKey(key), value)
             updateIndexLocked(BLOB_INDEX_KEY) { it + key }
@@ -131,6 +137,8 @@ class DataStoreSduiStorageAdapter(
 
     private companion object {
         const val BLOB_INDEX_KEY = "sdui_v1_blob_index"
+        const val MAX_SCOPED_VALUE_BYTES = 64 * 1024
+        const val MAX_BLOB_VALUE_BYTES = 512 * 1024
 
         fun scopedStorageKey(scope: SduiStateScope, key: String): String =
             "sdui_v1_${scope.name.lowercase()}_$key"

@@ -108,4 +108,31 @@ class SduiHomeFallbackTest {
         assertIs<SduiScreenUiState.Ready>(coordinator.loadScreen("home"))
         assertIs<SduiScreenUiState.Fallback>(coordinator.loadScreen("home"))
     }
+
+    @Test
+    fun createsDistinctRuntimesPerLocaleAndSubjectKey() = runTest {
+        val (coordinator, hotCache, _) = createCoordinator()
+        val doc = SduiScreenDocument(schemaVersion = 1, screenId = "home", revision = 2)
+        hotCache.put("home", SduiCacheEntry(doc, revision = 2, fetchedAtMs = 1L, etag = null))
+
+        val a = coordinator.loadScreen("home", locale = "en", subjectKey = "userA") as SduiScreenUiState.Ready
+        coordinator.markRenderHealthy("home", 2)
+        val b = coordinator.loadScreen("home", locale = "hi", subjectKey = "userB") as SduiScreenUiState.Ready
+        assertTrue(a.runtime !== b.runtime)
+    }
+
+    @Test
+    fun stagesNewRevisionWhenAllowHotSwapIsFalse() = runTest {
+        val (coordinator, hotCache, _) = createCoordinator()
+        val doc1 = SduiScreenDocument(schemaVersion = 1, screenId = "home", revision = 4)
+        hotCache.put("home", SduiCacheEntry(doc1, revision = 4, fetchedAtMs = 1L, etag = null))
+        val first = coordinator.loadScreen("home") as SduiScreenUiState.Ready
+        assertEquals(4, first.revision)
+        coordinator.markRenderHealthy("home", 4)
+
+        val doc2 = SduiScreenDocument(schemaVersion = 1, screenId = "home", revision = 5)
+        hotCache.put("home", SduiCacheEntry(doc2, revision = 5, fetchedAtMs = 2L, etag = null))
+        val staged = coordinator.loadScreen("home", allowHotSwap = false) as SduiScreenUiState.Ready
+        assertEquals(4, staged.revision)
+    }
 }

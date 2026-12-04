@@ -713,14 +713,24 @@ fun App(
             val koin = org.koin.mp.KoinPlatform.getKoin()
             val sduiDiagnostics = koin.getOrNull<com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector>()
             val sduiPreloader = koin.getOrNull<com.streamify.sdui.core.bundle.SduiPreloader>()
+            val sduiBundleStore = koin.getOrNull<com.streamify.sdui.core.bundle.SduiBundleStore>()
             val sduiCoordinator = koin.getOrNull<com.streamify.sdui.SduiScreenCoordinator>()
             sduiDiagnostics?.startPump(this)
             if (sduiPreloader != null) {
-                sduiPreloader.coldBoot(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES)
-                sduiCoordinator?.loadScreen(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
-                launch {
-                    sduiPreloader.warmRefresh(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES)
+                launch(Dispatchers.Default) {
+                    sduiPreloader.coldBoot(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES)
                     sduiCoordinator?.loadScreen(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
+                    val etags = buildMap {
+                        for (src in com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES) {
+                            val tag = sduiBundleStore?.cachedEtag(src.screenId)
+                            if (tag != null) put(src.screenId, tag)
+                        }
+                    }
+                    sduiPreloader.warmRefresh(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES, etags)
+                    sduiCoordinator?.loadScreen(
+                        com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID,
+                        allowHotSwap = false,
+                    )
                 }
             }
         }

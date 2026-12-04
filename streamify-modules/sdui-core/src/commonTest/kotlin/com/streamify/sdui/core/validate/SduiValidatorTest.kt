@@ -662,4 +662,44 @@ class SduiValidatorTest {
         assertEquals(issue, error.issue, "unexpected issue at '${error.path}': ${error.message}")
         assertEquals(path, error.path, "unexpected path for $issue")
     }
+
+    @Test
+    fun `rejects userinfo spoofing, dot-dot traversal, and admin routes`() {
+        val spoofed = baseDoc(
+            sections = listOf(
+                section(
+                    children = listOf(
+                        TokenButton(
+                            label = SduiText.Literal("Go"),
+                            action = SduiAction.OpenUrl("https://streamify.app@evil.com/phish"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertSingleIssue(validate(spoofed), SduiValidationIssue.INSECURE_URL, "sections[0].children[0].action.url")
+
+        val traversal = baseDoc(
+            sections = listOf(
+                section(
+                    children = listOf(
+                        TokenButton(
+                            label = SduiText.Literal("Go"),
+                            action = SduiAction.OpenUrl("https://streamify.app/a/../b"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertSingleIssue(validate(traversal), SduiValidationIssue.INSECURE_URL, "sections[0].children[0].action.url")
+
+        val adminRoute = baseDoc(
+            sections = listOf(section(children = listOf(navigateButton("admin")))),
+        )
+        assertSingleIssue(
+            validate(adminRoute, shell.copy(deepLinkAllowlist = listOf("admin", "home"))),
+            SduiValidationIssue.DISALLOWED_ROUTE,
+            "sections[0].children[0].action.route",
+        )
+    }
 }

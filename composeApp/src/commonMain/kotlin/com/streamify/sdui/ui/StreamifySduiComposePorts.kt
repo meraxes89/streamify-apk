@@ -437,7 +437,7 @@ class StreamifySduiComposePorts(
                 }
             }
             is SduiAction.OpenUrl -> {
-                if (action.url.startsWith("https://")) {
+                if (isStrictHttpsUrl(action.url)) {
                     onOpenUrl(action.url)
                 }
             }
@@ -461,5 +461,21 @@ class StreamifySduiComposePorts(
                 customHandlers[action.actionId]?.invoke(action.params, context)
             }
         }
+    }
+
+    private fun isStrictHttpsUrl(url: String): Boolean {
+        if (!url.startsWith("https://")) return false
+        if (url.any { it.isWhitespace() || it.code < 0x20 }) return false
+        val afterScheme = url.removePrefix("https://")
+        val slashIdx = afterScheme.indexOf('/')
+        val authority = if (slashIdx == -1) afterScheme else afterScheme.substring(0, slashIdx)
+        if (authority.isEmpty() || authority.contains('@')) return false
+        val host = authority.substringBefore(':').trim()
+        if (host.isEmpty() || host == "." || host == "..") return false
+        if (slashIdx != -1) {
+            val path = afterScheme.substring(slashIdx)
+            if (path.split('/').any { it == ".." }) return false
+        }
+        return true
     }
 }

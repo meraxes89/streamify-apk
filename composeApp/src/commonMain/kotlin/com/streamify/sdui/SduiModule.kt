@@ -40,6 +40,7 @@ private class LoggerSduiTelemetrySink : SduiTelemetryPort {
 val sduiModule = module {
     single(named("sdui")) {
         HttpClient {
+            followRedirects = false
             install(HttpTimeout) {
                 requestTimeoutMillis = 15_000L
                 connectTimeoutMillis = 5_000L

@@ -43,6 +43,9 @@ sealed interface SduiTriggerDecision {
 
         /** The last firing is still within minSessionGapMs. */
         SESSION_GAP,
+
+        /** Trigger cascade exceeded MAX_CASCADE_DEPTH hops. */
+        CASCADE_LIMIT,
     }
 }
 
@@ -87,7 +90,14 @@ class SduiTriggerEngine(
         trigger: SduiTriggerSpec,
         event: String,
         state: Map<String, SduiValue>,
+        cascadeDepth: Int = 0,
     ): SduiTriggerDecision {
+        if (cascadeDepth >= MAX_CASCADE_DEPTH) {
+            return SduiTriggerDecision.Suppressed(
+                SduiTriggerDecision.Reason.CASCADE_LIMIT,
+                cascadeDepth.toLong(),
+            )
+        }
         if (trigger.event != event) {
             return SduiTriggerDecision.Suppressed(SduiTriggerDecision.Reason.EVENT_MISMATCH, null)
         }
@@ -239,5 +249,6 @@ class SduiTriggerEngine(
 
     private companion object {
         const val WINDOW_MS: Long = 24L * 60L * 60L * 1000L
+        const val MAX_CASCADE_DEPTH: Int = 8
     }
 }

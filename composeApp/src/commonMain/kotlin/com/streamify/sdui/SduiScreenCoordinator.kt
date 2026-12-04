@@ -44,9 +44,17 @@ class SduiScreenCoordinator(
     private val shellConfig: ShellConfig = SduiRuntimeConfig.DEFAULT_SHELL_CONFIG,
     private val appVersionCode: Int = BuildKonfig.versionCode,
 ) {
+    private data class RuntimeKey(
+        val screenId: String,
+        val revision: Int,
+        val locale: String,
+        val subjectKey: String?,
+    )
+
     private val mutex = Mutex()
     private val states = mutableMapOf<String, MutableStateFlow<SduiScreenUiState>>()
-    private val runtimes = mutableMapOf<Pair<String, Int>, SduiRuntime>()
+    private val runtimes = mutableMapOf<String, Pair<RuntimeKey, SduiRuntime>>()
+    private var cacheEpoch: Long = 0L
 
     fun stateFor(screenId: String): StateFlow<SduiScreenUiState> {
         val existing = states[screenId]
@@ -60,8 +68,13 @@ class SduiScreenCoordinator(
         screenId: String,
         locale: String = "en",
         subjectKey: String? = null,
+        allowHotSwap: Boolean = true,
     ): SduiScreenUiState {
+        val epochAtStart = mutex.withLock { cacheEpoch }
         val flow = states.getOrPut(screenId) { MutableStateFlow(SduiScreenUiState.Fallback) }
+        if (!allowHotSwap && flow.value is SduiScreenUiState.Ready) {
+            return flow.value
+        }
         if (isKilled(screenId)) {
             flow.value = SduiScreenUiState.Fallback
             return SduiScreenUiState.Fallback
@@ -71,6 +84,10 @@ class SduiScreenCoordinator(
             ?: bundleStore.cachedDocument(screenId)?.first
         if (document == null) {
             flow.value = SduiScreenUiState.Fallback
+            return SduiScreenUiState.Fallback
+        }
+
+        if (mutex.withLock { cacheEpoch != epochAtStart }) {
             return SduiScreenUiState.Fallback
         }
 
@@ -119,6 +136,7 @@ class SduiScreenCoordinator(
 
     suspend fun resetCache() {
         mutex.withLock {
+            cacheEpoch++
             runtimes.clear()
         }
         storage.clearBlobs("sdui.bundle.")
@@ -142,9 +160,12 @@ class SduiScreenCoordinator(
         locale: String,
         subjectKey: String?,
     ): SduiRuntime {
-        val key = document.screenId to document.revision
+        val key = RuntimeKey(document.screenId, document.revision, locale, subjectKey)
         mutex.withLock {
-            runtimes[key]?.let { return it }
+            val existing = runtimes[document.screenId]
+            if (existing != null && existing.first == key) {
+                return existing.second
+            }
         }
         val created = SduiRuntime.create(
             document = document,
@@ -157,7 +178,13 @@ class SduiScreenCoordinator(
             subjectKey = subjectKey,
         )
         return mutex.withLock {
-            runtimes.getOrPut(key) { created }
+            val existing = runtimes[document.screenId]
+            if (existing != null && existing.first == key) {
+                existing.second
+            } else {
+                runtimes[document.screenId] = key to created
+                created
+            }
         }
     }
 }

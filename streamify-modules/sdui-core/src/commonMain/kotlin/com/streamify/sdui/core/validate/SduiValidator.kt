@@ -669,7 +669,7 @@ class SduiValidator {
                         "non-decorative ArtworkImage requires contentDescription",
                     )
                 }
-                if (ctx.httpsOnly && !node.artworkUri.startsWith(HTTPS_PREFIX)) {
+                if (ctx.httpsOnly && !isStrictHttpsUrl(node.artworkUri)) {
                     ctx.error(
                         SduiValidationIssue.NON_HTTPS_URL,
                         "$path.artworkUri",
@@ -693,7 +693,7 @@ class SduiValidator {
                 walkText(node.title, "$path.title", inItemScope, ctx)
                 node.subtitle?.let { walkText(it, "$path.subtitle", inItemScope, ctx) }
                 val artworkUri = node.artworkUri
-                if (ctx.httpsOnly && artworkUri != null && !artworkUri.startsWith(HTTPS_PREFIX)) {
+                if (ctx.httpsOnly && artworkUri != null && !isStrictHttpsUrl(artworkUri)) {
                     ctx.error(
                         SduiValidationIssue.NON_HTTPS_URL,
                         "$path.artworkUri",
@@ -828,7 +828,7 @@ class SduiValidator {
                 }
 
             is SduiAction.OpenUrl ->
-                if (ctx.httpsOnly && !action.url.startsWith(HTTPS_PREFIX)) {
+                if (ctx.httpsOnly && !isStrictHttpsUrl(action.url)) {
                     ctx.error(SduiValidationIssue.NON_HTTPS_URL, "$path.url", "url '${action.url}' is not https")
                 }
 
@@ -904,15 +904,34 @@ class SduiValidator {
      * An empty allowlist permits no route.
      */
     private fun routeAllowed(allowlist: List<String>, route: String): Boolean {
+        val normalized = route.trim()
+        if (normalized.isEmpty() || normalized.contains("..") || normalized.contains('\\')) return false
+        if (normalized == "admin" || normalized.startsWith("admin/") || normalized.contains("/admin")) return false
         for (index in allowlist.indices) {
             val entry = allowlist[index]
-            if (entry == route) return true
+            if (entry == normalized) return true
             if (entry.endsWith(STAR_SUFFIX)) {
                 val prefix = entry.removeSuffix(STAR_SUFFIX)
-                if (route == prefix || route.startsWith("$prefix/")) return true
+                if (normalized == prefix || normalized.startsWith("$prefix/")) return true
             }
         }
         return false
+    }
+
+    internal fun isStrictHttpsUrl(url: String): Boolean {
+        if (!url.startsWith(HTTPS_PREFIX)) return false
+        if (url.any { it.isWhitespace() || it.code < 0x20 }) return false
+        val afterScheme = url.removePrefix(HTTPS_PREFIX)
+        val slashIdx = afterScheme.indexOf('/')
+        val authority = if (slashIdx == -1) afterScheme else afterScheme.substring(0, slashIdx)
+        if (authority.isEmpty() || authority.contains('@')) return false
+        val host = authority.substringBefore(':').trim()
+        if (host.isEmpty() || host == "." || host == "..") return false
+        if (slashIdx != -1) {
+            val path = afterScheme.substring(slashIdx)
+            if (path.split('/').any { it == ".." }) return false
+        }
+        return true
     }
 
     /**

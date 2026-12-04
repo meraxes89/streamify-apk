@@ -67,6 +67,6 @@ class KtorSduiNetworkAdapter(
     }
 
     companion object {
-        const val DEFAULT_MAX_PAYLOAD_BYTES: Int = 2 * 1024 * 1024
+        const val DEFAULT_MAX_PAYLOAD_BYTES: Int = 512 * 1024
     }
 }
