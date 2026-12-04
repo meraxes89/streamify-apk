@@ -93,6 +93,9 @@ class SduiBundleStore(
             val fallbackUrl = source.fallbackUrl
             if (fallbackUrl != null) {
                 usedFallback = true
+                // Deterministic jittered backoff to avoid thundering-herd failover onto static origin
+                val jitterMs = (clock.nowMs() and 0xFFL) + 150L
+                kotlinx.coroutines.delay(jitterMs)
                 lane = callLane(fallbackUrl, etag)
             }
         }

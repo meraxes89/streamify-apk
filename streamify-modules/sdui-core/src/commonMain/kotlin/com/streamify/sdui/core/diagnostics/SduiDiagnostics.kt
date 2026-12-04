@@ -81,8 +81,36 @@ class SduiDiagnosticsCollector(
 
     /** Rate-limited forwarding plus ring buffering (drained by the pump or by [snapshot]). */
     override fun emit(event: SduiDiagnosticEvent) {
-        telemetry.emit(event)
-        pending.trySend(event)
+        val scrubbed = scrubEvent(event)
+        telemetry.emit(scrubbed)
+        pending.trySend(scrubbed)
+    }
+
+    private fun scrubEvent(event: SduiDiagnosticEvent): SduiDiagnosticEvent {
+        val scrubbedMessage = scrubQueryTokens(event.message)
+        val scrubbedDetails = if (event.details.isEmpty()) {
+            event.details
+        } else {
+            event.details.mapValues { (key, value) ->
+                if (key.contains("subject", ignoreCase = true) || key.contains("token", ignoreCase = true)) {
+                    "<redacted>"
+                } else {
+                    scrubQueryTokens(value)
+                }
+            }
+        }
+        return event.copy(message = scrubbedMessage, details = scrubbedDetails)
+    }
+
+    private fun scrubQueryTokens(text: String): String {
+        val qIdx = text.indexOf('?')
+        if (qIdx == -1) return text
+        val endIdx = text.indexOfAny(charArrayOf(' ', '\n', '\r', '"', '\''), startIndex = qIdx)
+        return if (endIdx == -1) {
+            text.substring(0, qIdx + 1) + "<redacted>"
+        } else {
+            text.substring(0, qIdx + 1) + "<redacted>" + text.substring(endIdx)
+        }
     }
 
     /**

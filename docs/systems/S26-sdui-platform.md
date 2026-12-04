@@ -33,8 +33,9 @@ tests: [streamify-modules/sdui-contract/src/commonTest/, streamify-modules/sdui-
 ## Current truth
 
 - All three runtime modules (`sdui-contract`, `sdui-core`, `sdui-compose`) target `android`, `jvm`, `wasmJs`, `iosArm64`, and `iosSimulatorArm64` in pure `commonMain`.
-- `SduiRuntimeConfig` uses Edge CDN (`https://sdui.streamify.app/v1/screens/<screenId>.json`) with GitHub raw static fallback and pinned Ed25519 release public key verification (`PinnedManifestSignatureVerifier.PINNED_STREAMIFY_RELEASE_PUBKEY_HEX`).
-- `PlatformSduiEd25519Verifier` uses `java.security` (`Ed25519`) on Android/JVM, `IosSduiCryptoBridge` (Swift CryptoKit, fail-closed) on iOS, and fail-closed `false` on WasmJS.
-- `HomeScreen` renders `SduiScreen` + `SduiOverlayHost` whenever a verified, non-poisoned, non-killed `"home"` bundle is ready, and falls back to the native `HomeScreen` feed on missing cache, verification failure, circuit-breaker poison, or kill-switch activation.
+- `SduiRuntimeConfig` uses Edge CDN (`https://sdui.streamify.app/v1/screens/<screenId>.json`) with GitHub raw static fallback (jittered backoff) and pinned Ed25519 release public key verification (`PinnedManifestSignatureVerifier.PINNED_STREAMIFY_RELEASE_PUBKEY_HEX`) over domain-separated `streamify-sdui-envelope-v2` transcripts (`screenId` + `revision` bound).
+- `SduiCryptoAdapter` uses `PureKotlinEd25519` (RFC 8032 + SHA-512) and pure-Kotlin SHA-256 across Android (API 26+), JVM, iOS, and WasmJS.
+- `SduiEnvelopeVerifier` separates `VerifyMode.NETWORK_INGEST` (expiry + monotonic revision anti-rollback) from `VerifyMode.LOCAL_CACHE_BOOT` (Ed25519 + SHA-256 + `screenId` without offline clock/TTL rejection).
+- `HomeScreen` renders `SduiScreen` + `SduiOverlayHost` via `SduiScreenCoordinator` (memoized per `(screenId, revision, locale, subjectKey)` with `cacheEpoch` reset guard, off-main `coldBoot`, staged `warmRefresh`, and pre-render `SduiCircuitBreaker.armRenderAttempt` / `withFrameNanos` `markRenderHealthy` crash protection), falling back to the native `HomeScreen` feed on missing cache, verification failure, circuit-breaker poison, or kill-switch activation.
 
 <!-- doc-verified-against: 79c143aa93465ebb1adff2e232b6c20575c1a723 -->
