@@ -1826,12 +1826,415 @@ index 0000000..aea0a2d
 +        outputBuffer.flip()
 +    }
 +}
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/DynamicLoudnessEngine.kt b/media/media3/src/main/java/com/maxrave/media3/audio/DynamicLoudnessEngine.kt
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/DynamicLoudnessEngine.kt
+@@ -0,0 +1,397 @@
++package com.maxrave.media3.audio
++
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.ceil
++import kotlin.math.cos
++import kotlin.math.exp
++import kotlin.math.ln
++import kotlin.math.log10
++import kotlin.math.max
++import kotlin.math.pow
++import kotlin.math.roundToInt
++import kotlin.math.sin
++
++/**
++ * Pure-Kotlin, zero-allocation Float32 4-stage dynamic loudness maximizer &
++ * zero-overshoot 5 ms lookahead true-peak brickwall limiter.
++ *
++ * Stages:
++ *  0. Per-sample 25 ms dB gain smoother + bit-transparent warm bypass at 100%.
++ *  1. 30 Hz 2nd-order Butterworth sub-sonic excursion HPF.
++ *  2. 220 Hz LR4 2-band split-band stereo-linked soft-knee compressor.
++ *  3. 5 ms lookahead true-peak limiter (-1.0 dBFS) with Catmull-Rom ISP + O(1) monotonic deque + FIR smoother.
++ *  4. 1-LSB TPDF dither (for PCM16 output) & denormal/NaN sanitization.
++ */
++class DynamicLoudnessEngine {
++    @Volatile
++    var targetBoostRatio: Float = 1.0f
++        set(value) {
++            field = if (value.isFinite()) value.coerceIn(1.0f, 3.0f) else 1.0f
++        }
++
++    var sampleRate: Int = 48_000
++        private set
++    var channelCount: Int = 2
++        private set
++    var lookaheadFrames: Int = 240
++        private set
++
++    private var currentDriveDb: Float = 0.0f
++    private var alphaRamp: Float = 0.0f
++    private var alphaLowAtk: Float = 0.0f
++    private var alphaLowRel: Float = 0.0f
++    private var alphaMidAtk: Float = 0.0f
++    private var alphaMidFastRel: Float = 0.0f
++    private var alphaMidSlowRel: Float = 0.0f
++    private var alphaLimRel: Float = 0.0f
++
++    private var lowEnv: Float = 0.0f
++    private var midFastEnv: Float = 0.0f
++    private var midSlowEnv: Float = 0.0f
++    private var limEnvGain: Float = 1.0f
++
++    // Stage 1: 30 Hz HPF coefficients & per-channel states (2 states per channel)
++    private var hpfB0 = 1f; private var hpfB1 = 0f; private var hpfB2 = 0f
++    private var hpfA1 = 0f; private var hpfA2 = 0f
++    private var hpfZ1 = FloatArray(0)
++    private var hpfZ2 = FloatArray(0)
++
++    // Stage 2: 220 Hz LR4 (2 cascaded Butterworth LPFs + 2 cascaded Butterworth HPFs per channel)
++    private var xoLpfB0 = 0f; private var xoLpfB1 = 0f; private var xoLpfB2 = 0f
++    private var xoHpfB0 = 1f; private var xoHpfB1 = 0f; private var xoHpfB2 = 0f
++    private var xoA1 = 0f; private var xoA2 = 0f
++    private var xoLpf1Z1 = FloatArray(0); private var xoLpf1Z2 = FloatArray(0)
++    private var xoLpf2Z1 = FloatArray(0); private var xoLpf2Z2 = FloatArray(0)
++    private var xoHpf1Z1 = FloatArray(0); private var xoHpf1Z2 = FloatArray(0)
++    private var xoHpf2Z1 = FloatArray(0); private var xoHpf2Z2 = FloatArray(0)
++
++    // Stage 3: Lookahead delay ring, Catmull-Rom 4-tap history, monotonic deque, FIR gain smoother
++    private var delayRing = FloatArray(0)
++    private var delayWritePos: Int = 0
++    private var ispHist0 = FloatArray(0)
++    private var ispHist1 = FloatArray(0)
++    private var ispHist2 = FloatArray(0)
++
++    private var dequeIdx = IntArray(0)
++    private var dequeVal = FloatArray(0)
++    private var dequeHead: Int = 0
++    private var dequeTail: Int = 0
++    private var dequeSize: Int = 0
++    private var frameCounter: Long = 0L
++    private var dequeLongIdx = LongArray(0)
++
++    private var firRing = FloatArray(0)
++    private var firIdx: Int = 0
++    private var firSum: Double = 0.0
++    private var invL: Double = 1.0
++
++    // Scratch per-frame channel buffers (zero heap allocation in process)
++    private var scratchIn = FloatArray(0)
++    private var scratchLow = FloatArray(0)
++    private var scratchMid = FloatArray(0)
++    private var scratchMixed = FloatArray(0)
++
++    private var rngState: Int = 0x12345678
++
++    init {
++        configure(48_000, 2)
++    }
++
++    fun configure(sampleRateHz: Int, channels: Int) {
++        val sr = sampleRateHz.coerceAtLeast(8_000)
++        val ch = channels.coerceAtLeast(1)
++        val newL = ceil(0.005 * sr).toInt().coerceAtLeast(1)
++        val needsAlloc = newL != lookaheadFrames || ch != channelCount || delayRing.isEmpty()
++
++        sampleRate = sr
++        channelCount = ch
++        lookaheadFrames = newL
++        invL = 1.0 / newL.toDouble()
++
++        val fs = sr.toFloat()
++        alphaRamp = 1f - exp(-1f / (0.025f * fs))
++        alphaLowAtk = 1f - exp(-1f / (0.012f * fs))
++        alphaLowRel = 1f - exp(-1f / (0.120f * fs))
++        alphaMidAtk = 1f - exp(-1f / (0.008f * fs))
++        alphaMidFastRel = 1f - exp(-1f / (0.050f * fs))
++        alphaMidSlowRel = 1f - exp(-1f / (0.220f * fs))
++        alphaLimRel = 1f - exp(-1f / (0.085f * fs))
++
++        computeBiquadCoeffs(sr.toDouble())
++
++        if (needsAlloc) {
++            hpfZ1 = FloatArray(ch); hpfZ2 = FloatArray(ch)
++            xoLpf1Z1 = FloatArray(ch); xoLpf1Z2 = FloatArray(ch)
++            xoLpf2Z1 = FloatArray(ch); xoLpf2Z2 = FloatArray(ch)
++            xoHpf1Z1 = FloatArray(ch); xoHpf1Z2 = FloatArray(ch)
++            xoHpf2Z1 = FloatArray(ch); xoHpf2Z2 = FloatArray(ch)
++
++            delayRing = FloatArray(newL * ch)
++            ispHist0 = FloatArray(ch)
++            ispHist1 = FloatArray(ch)
++            ispHist2 = FloatArray(ch)
++
++            val dqCap = newL + 2
++            dequeIdx = IntArray(dqCap)
++            dequeLongIdx = LongArray(dqCap)
++            dequeVal = FloatArray(dqCap)
++
++            firRing = FloatArray(newL)
++            scratchIn = FloatArray(ch)
++            scratchLow = FloatArray(ch)
++            scratchMid = FloatArray(ch)
++            scratchMixed = FloatArray(ch)
++        }
++        resetState(snapDrive = true)
++    }
++
++    fun resetState(snapDrive: Boolean = true) {
++        hpfZ1.fill(0f); hpfZ2.fill(0f)
++        xoLpf1Z1.fill(0f); xoLpf1Z2.fill(0f)
++        xoLpf2Z1.fill(0f); xoLpf2Z2.fill(0f)
++        xoHpf1Z1.fill(0f); xoHpf1Z2.fill(0f)
++        xoHpf2Z1.fill(0f); xoHpf2Z2.fill(0f)
++        delayRing.fill(0f)
++        delayWritePos = 0
++        ispHist0.fill(0f); ispHist1.fill(0f); ispHist2.fill(0f)
++        dequeHead = 0; dequeTail = 0; dequeSize = 0
++        frameCounter = 0L
++        lowEnv = 0f; midFastEnv = 0f; midSlowEnv = 0f
++        limEnvGain = 1.0f
++        firRing.fill(1.0f)
++        firIdx = 0
++        firSum = lookaheadFrames.toDouble()
++        if (snapDrive) {
++            currentDriveDb = targetDriveDb()
++        }
++    }
++
++    private fun targetDriveDb(): Float {
++        val r = targetBoostRatio.coerceIn(1.0f, 3.0f)
++        return if (r <= 1.0005f) 0.0f else (20.0 * log10(r.toDouble())).toFloat()
++    }
++
++    private fun computeBiquadCoeffs(fs: Double) {
++        val q = 0.7071067811865476
++        // 30 Hz Butterworth HPF
++        val w0Hpf = 2.0 * PI * 30.0 / fs
++        val cosHpf = cos(w0Hpf)
++        val alphaHpf = sin(w0Hpf) / (2.0 * q)
++        val a0Hpf = 1.0 + alphaHpf
++        hpfB0 = ((1.0 + cosHpf) * 0.5 / a0Hpf).toFloat()
++        hpfB1 = (-(1.0 + cosHpf) / a0Hpf).toFloat()
++        hpfB2 = hpfB0
++        hpfA1 = (-2.0 * cosHpf / a0Hpf).toFloat()
++        hpfA2 = ((1.0 - alphaHpf) / a0Hpf).toFloat()
++
++        // 220 Hz LR4 crossover (2nd-order Butterworth LPF & HPF)
++        val w0Xo = 2.0 * PI * 220.0 / fs
++        val cosXo = cos(w0Xo)
++        val alphaXo = sin(w0Xo) / (2.0 * q)
++        val a0Xo = 1.0 + alphaXo
++        xoLpfB0 = ((1.0 - cosXo) * 0.5 / a0Xo).toFloat()
++        xoLpfB1 = ((1.0 - cosXo) / a0Xo).toFloat()
++        xoLpfB2 = xoLpfB0
++        xoHpfB0 = ((1.0 + cosXo) * 0.5 / a0Xo).toFloat()
++        xoHpfB1 = (-(1.0 + cosXo) / a0Xo).toFloat()
++        xoHpfB2 = xoHpfB0
++        xoA1 = (-2.0 * cosXo / a0Xo).toFloat()
++        xoA2 = ((1.0 - alphaXo) / a0Xo).toFloat()
++    }
++
++    fun processFloatInterleaved(
++        input: FloatArray,
++        output: FloatArray,
++        frameCount: Int,
++    ) {
++        val ch = channelCount
++        val l = lookaheadFrames
++        val targetDb = targetDriveDb()
++        val dqCap = dequeVal.size
++
++        for (f in 0 until frameCount) {
++            currentDriveDb += alphaRamp * (targetDb - currentDriveDb)
++            val wetBlend = if (currentDriveDb < 0.005f && targetDb < 0.005f) {
++                0.0f
++            } else {
++                (currentDriveDb / 0.1f).coerceIn(0.0f, 1.0f)
++            }
++
++            val base = f * ch
++            var lowPeak = 0.0f
++            var midPeak = 0.0f
++            for (c in 0 until ch) {
++                val raw = input[base + c]
++                val x = if (raw.isFinite()) raw else 0.0f
++                scratchIn[c] = x
++                if (wetBlend > 0.0f) {
++                    // Stage 1: 30 Hz HPF
++                    val h = biquad(x, hpfB0, hpfB1, hpfB2, hpfA1, hpfA2, hpfZ1, hpfZ2, c)
++                    // Stage 2: 220 Hz LR4 split
++                    val l1 = biquad(h, xoLpfB0, xoLpfB1, xoLpfB2, xoA1, xoA2, xoLpf1Z1, xoLpf1Z2, c)
++                    val low = biquad(l1, xoLpfB0, xoLpfB1, xoLpfB2, xoA1, xoA2, xoLpf2Z1, xoLpf2Z2, c)
++                    val h1 = biquad(h, xoHpfB0, xoHpfB1, xoHpfB2, xoA1, xoA2, xoHpf1Z1, xoHpf1Z2, c)
++                    val mid = biquad(h1, xoHpfB0, xoHpfB1, xoHpfB2, xoA1, xoA2, xoHpf2Z1, xoHpf2Z2, c)
++                    scratchLow[c] = low
++                    scratchMid[c] = mid
++                    val al = abs(low)
++                    if (al > lowPeak) lowPeak = al
++                    val am = abs(mid)
++                    if (am > midPeak) midPeak = am
++                }
++            }
++
++            if (wetBlend > 0.0f) {
++                lowEnv += (if (lowPeak > lowEnv) alphaLowAtk else alphaLowRel) * (lowPeak - lowEnv)
++                midFastEnv += (if (midPeak > midFastEnv) alphaMidAtk else alphaMidFastRel) * (midPeak - midFastEnv)
++                midSlowEnv += (if (midPeak > midSlowEnv) alphaMidAtk else alphaMidSlowRel) * (midPeak - midSlowEnv)
++                val midEnv = max(midFastEnv, midSlowEnv)
++
++                val lowGain = softKneeBandGain(lowEnv, 0.60f * currentDriveDb, -12.0f, 4.0f, 6.0f)
++                val midGain = softKneeBandGain(midEnv, 1.00f * currentDriveDb, -14.0f, 3.5f, 6.0f)
++
++                for (c in 0 until ch) {
++                    val wet = scratchLow[c] * lowGain + scratchMid[c] * midGain
++                    val dry = scratchIn[c]
++                    scratchMixed[c] = dry + wetBlend * (wet - dry)
++                }
++            } else {
++                for (c in 0 until ch) {
++                    scratchMixed[c] = scratchIn[c]
++                }
++            }
++
++            // Stage 3: 4-tap Catmull-Rom ISP + O(1) monotonic deque lookahead true-peak limiter
++            var framePeak = 0.0f
++            for (c in 0 until ch) {
++                val x3 = scratchMixed[c]
++                val x0 = ispHist0[c]
++                val x1 = ispHist1[c]
++                val x2 = ispHist2[c]
++                ispHist0[c] = x1
++                ispHist1[c] = x2
++                ispHist2[c] = x3
++                val isp = (-0.0625f * x0 + 0.5625f * x1 + 0.5625f * x2 - 0.0625f * x3)
++                val p = max(abs(x3), abs(isp))
++                if (p > framePeak) framePeak = p
++            }
++
++            // Push (frameCounter, framePeak) into monotonic decreasing deque
++            while (dequeSize > 0) {
++                val backIdx = (dequeTail - 1 + dqCap) % dqCap
++                if (dequeVal[backIdx] <= framePeak) {
++                    dequeTail = backIdx
++                    dequeSize--
++                } else {
++                    break
++                }
++            }
++            dequeLongIdx[dequeTail] = frameCounter
++            dequeVal[dequeTail] = framePeak
++            dequeTail = (dequeTail + 1) % dqCap
++            dequeSize++
++
++            val minValidFrame = frameCounter - (l - 1).toLong()
++            while (dequeSize > 0 && dequeLongIdx[dequeHead] < minValidFrame) {
++                dequeHead = (dequeHead + 1) % dqCap
++                dequeSize--
++            }
++            val windowPeak = if (dequeSize > 0) dequeVal[dequeHead] else 0.0f
++
++            val rawGain = if (windowPeak > CEILING) CEILING / windowPeak else 1.0f
++            limEnvGain = if (rawGain < limEnvGain) {
++                rawGain
++            } else {
++                limEnvGain + alphaLimRel * (rawGain - limEnvGain)
++            }
++
++            // L-sample FIR moving-average smoother with Double accumulator & periodic resync
++            firSum += limEnvGain.toDouble() - firRing[firIdx].toDouble()
++            firRing[firIdx] = limEnvGain
++            firIdx = (firIdx + 1) % l
++            if ((frameCounter and 65_535L) == 0L && frameCounter > 0L) {
++                var exact = 0.0
++                for (k in 0 until l) exact += firRing[k].toDouble()
++                firSum = exact
++            }
++            val finalGain = (firSum * invL).toFloat().coerceIn(0.0f, 1.0f)
++
++            // Read delayed sample (L - 1 frames ago) and write current sample into ring
++            val readPos = (delayWritePos + 1) % l
++            val writeBase = delayWritePos * ch
++            val readBase = readPos * ch
++            val outGain = if (wetBlend == 0.0f) 1.0f else finalGain
++            for (c in 0 until ch) {
++                val curr = scratchMixed[c]
++                val delayed = if (l == 1) curr else delayRing[readBase + c]
++                delayRing[writeBase + c] = curr
++                output[base + c] = delayed * outGain
++            }
++            delayWritePos = readPos
++            frameCounter++
++        }
++    }
++
++    fun nextTpdfDither(): Float {
++        val r1 = (xorshift32() ushr 16) / 65536.0f
++        val r2 = (xorshift32() ushr 16) / 65536.0f
++        return (r1 - r2) * (1.0f / 32768.0f)
++    }
++
++    private fun xorshift32(): Int {
++        var x = rngState
++        x = x xor (x shl 13)
++        x = x xor (x ushr 17)
++        x = x xor (x shl 5)
++        rngState = x
++        return x
++    }
++
++    private fun softKneeBandGain(
++        env: Float,
++        driveDb: Float,
++        thresholdDb: Float,
++        ratio: Float,
++        kneeDb: Float,
++    ): Float {
++        val inputDb = if (env > 1e-6f) (20.0 * log10(env.toDouble())).toFloat() else -120.0f
++        val drivenDb = inputDb + driveDb
++        val diff = drivenDb - thresholdDb
++        val outDb = when {
++            2.0f * diff < -kneeDb -> drivenDb
++            2.0f * abs(diff) <= kneeDb -> {
++                val d = diff + kneeDb * 0.5f
++                drivenDb + (1.0f / ratio - 1.0f) * (d * d) / (2.0f * kneeDb)
++            }
++            else -> thresholdDb + diff / ratio
++        }
++        val totalGainDb = driveDb + (outDb - drivenDb)
++        return 10.0.pow((totalGainDb / 20.0f).toDouble()).toFloat()
++    }
++
++    private fun biquad(
++        x: Float,
++        b0: Float,
++        b1: Float,
++        b2: Float,
++        a1: Float,
++        a2: Float,
++        z1Arr: FloatArray,
++        z2Arr: FloatArray,
++        c: Int,
++    ): Float {
++        val y = b0 * x + z1Arr[c]
++        var nz1 = b1 * x - a1 * y + z2Arr[c]
++        var nz2 = b2 * x - a2 * y
++        if (abs(nz1) < 1e-20f) nz1 = 0.0f
++        if (abs(nz2) < 1e-20f) nz2 = 0.0f
++        z1Arr[c] = nz1
++        z2Arr[c] = nz2
++        return y
++    }
++
++    companion object {
++        const val CEILING = 0.89125f // -1.0 dBFS
++    }
++}
 diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/VolumeBoostAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/VolumeBoostAudioProcessor.kt
 new file mode 100644
 index 0000000..d9e89ba
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/audio/VolumeBoostAudioProcessor.kt
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,111 @@
 +package com.maxrave.media3.audio
 +
 +import androidx.media3.common.C
@@ -1841,64 +2244,106 @@ index 0000000..d9e89ba
 +import java.nio.ByteBuffer
 +import java.nio.ByteOrder
 +import kotlin.math.roundToInt
-+import kotlin.math.tanh
 +
 +/**
-+ * Media3 [AudioProcessor] applying opt-in software volume boost (`1.0f` to `3.0f` gain) with a
-+ * smooth `tanh` soft-clipping limiter so boosted peaks never overflow 16-bit PCM.
-+ *
-+ * Bypassed with zero allocation/copy when `gainMultiplier <= 1.001f`.
++ * Thin ExoPlayer [BaseAudioProcessor] wrapper delegating opt-in software volume boost
++ * (`1.0f..3.0f`) to [DynamicLoudnessEngine] in 32-bit float with warm bypass at 100%,
++ * 2-band LR4 split compression, and a 5 ms lookahead true-peak limiter.
 + */
 +@UnstableApi
 +class VolumeBoostAudioProcessor(
 +    private val gainSupplier: () -> Float,
 +) : BaseAudioProcessor() {
++    private val engine = DynamicLoudnessEngine()
++    private var floatIn = FloatArray(0)
++    private var floatOut = FloatArray(0)
++    private var pendingDrainFrames = 0
++
 +    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
++        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
++            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
++        ) {
 +            return AudioProcessor.AudioFormat.NOT_SET
 +        }
++        engine.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
 +        return inputAudioFormat
 +    }
 +
++    override fun onFlush() {
++        engine.targetBoostRatio = gainSupplier()
++        engine.resetState(snapDrive = true)
++        pendingDrainFrames = 0
++    }
++
++    override fun onReset() {
++        engine.resetState(snapDrive = true)
++        floatIn = FloatArray(0)
++        floatOut = FloatArray(0)
++        pendingDrainFrames = 0
++    }
++
 +    override fun queueInput(inputBuffer: ByteBuffer) {
-+        val gain = gainSupplier().coerceIn(1.0f, 3.0f)
++        engine.targetBoostRatio = gainSupplier()
 +        val remaining = inputBuffer.remaining()
 +        if (remaining == 0) return
 +
-+        val output = replaceOutputBuffer(remaining)
-+        if (gain <= 1.001f) {
-+            output.put(inputBuffer)
-+            output.flip()
-+            return
++        val ch = inputAudioFormat.channelCount.coerceAtLeast(1)
++        val isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
++        val bytesPerSample = if (isFloat) 4 else 2
++        val frameCount = remaining / (ch * bytesPerSample)
++        if (frameCount <= 0) return
++
++        val sampleCount = frameCount * ch
++        if (floatIn.size < sampleCount) {
++            floatIn = FloatArray(sampleCount)
++            floatOut = FloatArray(sampleCount)
 +        }
 +
 +        val inOrder = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-+        output.order(ByteOrder.LITTLE_ENDIAN)
-+        val sampleCount = remaining / 2
-+        for (i in 0 until sampleCount) {
-+            val sample = inOrder.getShort()
-+            output.putShort(applySoftClippedGain(sample, gain))
++        if (isFloat) {
++            for (i in 0 until sampleCount) floatIn[i] = inOrder.getFloat()
++        } else {
++            for (i in 0 until sampleCount) floatIn[i] = inOrder.getShort() / 32768.0f
 +        }
-+        inputBuffer.position(inputBuffer.position() + sampleCount * 2)
++        inputBuffer.position(inputBuffer.position() + sampleCount * bytesPerSample)
++
++        engine.processFloatInterleaved(floatIn, floatOut, frameCount)
++
++        val output = replaceOutputBuffer(sampleCount * bytesPerSample).order(ByteOrder.LITTLE_ENDIAN)
++        if (isFloat) {
++            for (i in 0 until sampleCount) output.putFloat(floatOut[i])
++        } else {
++            for (i in 0 until sampleCount) {
++                val dithered = (floatOut[i] + engine.nextTpdfDither()) * 32767.0f
++                output.putShort(dithered.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
++            }
++        }
 +        output.flip()
 +    }
 +
-+    companion object {
-+        private const val PCM16_MAX = 32_767.0
-+
-+        /**
-+         * Scales a 16-bit PCM sample by [gain] and soft-limits via `tanh` so output stays within
-+         * `Short.MIN_VALUE..Short.MAX_VALUE` without hard digital clipping.
-+         */
-+        fun applySoftClippedGain(
-+            sample: Short,
-+            gain: Float,
-+        ): Short {
-+            if (gain <= 1.001f) return sample
-+            val normalized = (sample.toDouble() * gain.toDouble()) / PCM16_MAX
-+            val limited = tanh(normalized) * PCM16_MAX
-+            return limited.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
++    override fun onQueueEndOfStream() {
++        val drain = (engine.lookaheadFrames - 1).coerceAtLeast(0)
++        if (drain == 0) return
++        val ch = inputAudioFormat.channelCount.coerceAtLeast(1)
++        val sampleCount = drain * ch
++        if (floatIn.size < sampleCount) {
++            floatIn = FloatArray(sampleCount)
++            floatOut = FloatArray(sampleCount)
 +        }
++        floatIn.fill(0f, 0, sampleCount)
++        engine.processFloatInterleaved(floatIn, floatOut, drain)
++        val isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
++        val bytesPerSample = if (isFloat) 4 else 2
++        val output = replaceOutputBuffer(sampleCount * bytesPerSample).order(ByteOrder.LITTLE_ENDIAN)
++        if (isFloat) {
++            for (i in 0 until sampleCount) output.putFloat(floatOut[i])
++        } else {
++            for (i in 0 until sampleCount) {
++                val dithered = (floatOut[i] + engine.nextTpdfDither()) * 32767.0f
++                output.putShort(dithered.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
++            }
++        }
++        output.flip()
 +    }
 +}
 diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
@@ -2083,11 +2528,10 @@ diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeEx
 index e88affc..ece61a0 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-@@ -48,8 +48,10 @@ import com.maxrave.media3.audio.CrossfadeFilterAudioProcessor
+@@ -48,8 +48,9 @@ import com.maxrave.media3.audio.CrossfadeFilterAudioProcessor
  import com.maxrave.media3.audio.EchoAudioProcessor
  import com.maxrave.media3.audio.EightDAudioProcessor
  import com.maxrave.media3.audio.EqualizerAudioProcessor
-+import com.maxrave.media3.audio.LimiterAudioProcessor
  import com.maxrave.media3.audio.EqualizerCurve
  import com.maxrave.media3.audio.SleepFadeAudioProcessor
 +import com.maxrave.media3.audio.VolumeBoostAudioProcessor
@@ -2154,7 +2598,7 @@ index e88affc..ece61a0 100644
                  }
              }
          }
-@@ -598,9 +607,11 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -598,9 +607,10 @@ internal class CrossfadeExoPlayerAdapter(
          val crossfadeFilter = CrossfadeFilterAudioProcessor()
          val sleepFade = SleepFadeAudioProcessor { internalSleepFadeFactor }
          val equalizer = EqualizerAudioProcessor { internalEqualizerCurve }
@@ -2162,25 +2606,15 @@ index e88affc..ece61a0 100644
          val echo = EchoAudioProcessor { internalAudioEffects }
          val reverb = ConvolutionReverbAudioProcessor { internalAudioEffects }
          val eightD = EightDAudioProcessor(eightDOrbit)
-+        val limiter = LimiterAudioProcessor()
  
          val perPlayerRenderers =
              object : DefaultRenderersFactory(context) {
-@@ -625,7 +636,7 @@ internal class CrossfadeExoPlayerAdapter(
-                                 // than the other way round. The sleep fade is the master
-                                 // attenuation; only the 8D pan, a gain matrix it commutes with,
-                                 // comes after it (see below).
--                                arrayOf(equalizer, echo, reverb, crossfadeFilter, sleepFade),
-+                                arrayOf(equalizer, volumeBoost, echo, reverb, crossfadeFilter, sleepFade),
-                                 SilenceSkippingAudioProcessor(
-                                     2_000_000,
-                                     (20_000 / 2_000_000).toFloat(),
-@@ -640,7 +651,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -640,7 +650,7 @@ internal class CrossfadeExoPlayerAdapter(
                                  // duration even when playback speed or DJ tempo changes.
                                  // DefaultAudioSink builds its pipeline from getAudioProcessors()
                                  // (media3 1.11.1 DefaultAudioSink.java:759).
 -                                private val processorsWithEightD = super.getAudioProcessors() + eightD
-+                                private val processorsWithEightD = super.getAudioProcessors() + eightD + limiter
++                                private val processorsWithEightD = super.getAudioProcessors() + eightD + volumeBoost
  
                                  override fun getAudioProcessors(): Array<AudioProcessor> = processorsWithEightD
                              },
@@ -2849,31 +3283,210 @@ new file mode 100644
 index 0000000..d051551
 --- /dev/null
 +++ b/media/media3/src/test/java/com/maxrave/media3/audio/VolumeBoostAudioProcessorTest.kt
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,205 @@
 +package com.maxrave.media3.audio
 +
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.cos
++import kotlin.math.log10
++import kotlin.math.max
++import kotlin.math.sin
++import kotlin.math.sqrt
 +import kotlin.test.Test
-+import kotlin.test.assertEquals
 +import kotlin.test.assertTrue
 +
 +class VolumeBoostAudioProcessorTest {
 +    @Test
-+    fun unityGainPassesSamplesThroughUnchanged() {
-+        val samples = shortArrayOf(-16_384, -1_000, 0, 1_000, 16_384, Short.MAX_VALUE)
-+        for (sample in samples) {
-+            assertEquals(sample, VolumeBoostAudioProcessor.applySoftClippedGain(sample, 1.0f))
++    fun zeroOvershootImpulseGate() {
++        val engine = DynamicLoudnessEngine()
++        engine.configure(48_000, 2)
++        engine.targetBoostRatio = 3.0f
++        engine.resetState(snapDrive = true)
++
++        val frames = 2_048
++        val input = FloatArray(frames * 2)
++        val output = FloatArray(frames * 2)
++        for (f in 0 until frames) {
++            val s = (0.5 * sin(2.0 * PI * 440.0 * f / 48_000.0)).toFloat()
++            input[f * 2] = s
++            input[f * 2 + 1] = s
 +        }
++        // Sudden +12 dB impulse (amplitude 3.98) mid-stream
++        input[1_000 * 2] = 3.98f
++        input[1_000 * 2 + 1] = -3.98f
++
++        engine.processFloatInterleaved(input, output, frames)
++        var maxOut = 0f
++        for (v in output) {
++            val a = abs(v)
++            if (a > maxOut) maxOut = a
++        }
++        assertTrue(maxOut <= 0.892f, "Overshoot detected: max(|out|)=$maxOut > 0.892")
 +    }
 +
 +    @Test
-+    fun boostedGainAmplifiesQuietSamplesAndNeverClipsLoudMasters() {
-+        val quiet = VolumeBoostAudioProcessor.applySoftClippedGain(2_000, 2.0f)
-+        assertTrue(quiet > 2_000, "Quiet sample should be amplified at 200%, got $quiet")
++    fun lowThdCleanlinessGate() {
++        val sr = 48_000
++        val engine = DynamicLoudnessEngine()
++        engine.configure(sr, 1)
++        engine.targetBoostRatio = 3.0f
++        engine.resetState(snapDrive = true)
 +
-+        val loudPositive = VolumeBoostAudioProcessor.applySoftClippedGain(Short.MAX_VALUE, 3.0f)
-+        val loudNegative = VolumeBoostAudioProcessor.applySoftClippedGain(Short.MIN_VALUE, 3.0f)
-+        assertTrue(loudPositive in 1..Short.MAX_VALUE.toInt(), "Positive peak clipped: $loudPositive")
-+        assertTrue(loudNegative in Short.MIN_VALUE.toInt()..-1, "Negative peak clipped: $loudNegative")
++        val frames = sr * 2 // 2 seconds
++        val input = FloatArray(frames) { f ->
++            (0.891f * sin(2.0 * PI * 1_000.0 * f / sr)).toFloat() // -1 dBFS 1 kHz
++        }
++        val output = FloatArray(frames)
++        engine.processFloatInterleaved(input, output, frames)
++
++        // Measure steady-state THD over 1 second after 500 ms settle using DFT at k=1..5 harmonics
++        val start = sr / 2
++        val n = sr
++        var fundPower = 0.0
++        var harmPower = 0.0
++        for (h in 1..5) {
++            var re = 0.0
++            var im = 0.0
++            val freq = 1_000.0 * h
++            for (i in 0 until n) {
++                val angle = 2.0 * PI * freq * i / sr
++                val s = output[start + i].toDouble()
++                re += s * cos(angle)
++                im -= s * sin(angle)
++            }
++            val p = re * re + im * im
++            if (h == 1) fundPower = p else harmPower += p
++        }
++        val thd = sqrt(harmPower / fundPower)
++        assertTrue(thd < 0.003, "Expected THD < 0.3%, got ${thd * 100.0}%")
++    }
++
++    @Test
++    fun zeroClickLiveToggleGate() {
++        val sr = 48_000
++        val engine = DynamicLoudnessEngine()
++        engine.configure(sr, 1)
++        engine.targetBoostRatio = 1.0f
++        engine.resetState(snapDrive = true)
++
++        val chunk = 4_800
++        val in1 = FloatArray(chunk) { f -> (0.25f * sin(2.0 * PI * 440.0 * f / sr)).toFloat() }
++        val out1 = FloatArray(chunk)
++        engine.processFloatInterleaved(in1, out1, chunk)
++
++        engine.targetBoostRatio = 3.0f
++        val in2 = FloatArray(chunk) { f -> (0.25f * sin(2.0 * PI * 440.0 * (f + chunk) / sr)).toFloat() }
++        val out2 = FloatArray(chunk)
++        engine.processFloatInterleaved(in2, out2, chunk)
++
++        engine.targetBoostRatio = 1.0f
++        val in3 = FloatArray(chunk) { f -> (0.25f * sin(2.0 * PI * 440.0 * (f + chunk * 2) / sr)).toFloat() }
++        val out3 = FloatArray(chunk)
++        engine.processFloatInterleaved(in3, out3, chunk)
++
++        val full = out1 + out2 + out3
++        var maxDeriv = 0f
++        for (i in 1 until full.size) {
++            val d = abs(full[i] - full[i - 1])
++            if (d > maxDeriv) maxDeriv = d
++        }
++        assertTrue(maxDeriv < 0.08f, "Step click detected on toggle: maxDeriv=$maxDeriv")
++    }
++
++    @Test
++    fun antiPumpingSplitBandGate() {
++        val sr = 48_000
++        val engine = DynamicLoudnessEngine()
++        engine.configure(sr, 1)
++        engine.targetBoostRatio = 3.0f
++        engine.resetState(snapDrive = true)
++
++        val frames = sr * 2
++        val input = FloatArray(frames)
++        for (f in 0 until frames) {
++            val t = f.toDouble() / sr
++            val kickEnv = if ((f % 24_000) < 4_800) 1.0 else 0.0
++            val kick = kickEnv * 0.707 * sin(2.0 * PI * 60.0 * t)
++            val vocal = 0.125 * sin(2.0 * PI * 2_000.0 * t)
++            input[f] = (kick + vocal).toFloat()
++        }
++        val output = FloatArray(frames)
++        engine.processFloatInterleaved(input, output, frames)
++
++        fun band2kMag(startSample: Int, len: Int): Double {
++            var re = 0.0
++            var im = 0.0
++            for (i in 0 until len) {
++                val angle = 2.0 * PI * 2_000.0 * (startSample + i) / sr
++                val s = output[startSample + i].toDouble()
++                re += s * cos(angle)
++                im -= s * sin(angle)
++            }
++            return sqrt(re * re + im * im) / len
++        }
++        val duringKick = band2kMag(24_240, 2_400)
++        val betweenKicks = band2kMag(36_000, 2_400)
++        val diffDb = abs(20.0 * log10(betweenKicks / duringKick))
++        assertTrue(diffDb < 1.5, "Split-band pumping exceeded 1.5 dB: diffDb=$diffDb")
++    }
++
++    @Test
++    fun intersamplePeakGate() {
++        val srIn = 44_100
++        val engine = DynamicLoudnessEngine()
++        engine.configure(srIn, 1)
++        engine.targetBoostRatio = 3.0f
++        engine.resetState(snapDrive = true)
++
++        val frames = 8_820
++        val input = FloatArray(frames) { f ->
++            (0.944f * sin(2.0 * PI * (srIn / 4.0) * f / srIn + PI / 4.0)).toFloat()
++        }
++        val output = FloatArray(frames)
++        engine.processFloatInterleaved(input, output, frames)
++
++        // Check Catmull-Rom interpolated 48 kHz peaks after lookahead settle
++        var maxIsp = 0f
++        for (i in (engine.lookaheadFrames + 10) until frames - 3) {
++            val isp = abs(-0.0625f * output[i] + 0.5625f * output[i + 1] + 0.5625f * output[i + 2] - 0.0625f * output[i + 3])
++            maxIsp = max(maxIsp, max(abs(output[i + 1]), isp))
++        }
++        assertTrue(maxIsp <= 0.99f, "Intersample peak exceeded 0.99f: $maxIsp")
++    }
++
++    @Test
++    fun bitTransparentBypassAndLongRunStabilityGate() {
++        val engine = DynamicLoudnessEngine()
++        engine.configure(48_000, 2)
++        engine.targetBoostRatio = 1.0f
++        engine.resetState(snapDrive = true)
++
++        val l = engine.lookaheadFrames
++        val frames = 2_000
++        val input = FloatArray(frames * 2) { idx ->
++            (0.6f * sin(2.0 * PI * 500.0 * (idx / 2) / 48_000.0)).toFloat()
++        }
++        val output = FloatArray(frames * 2)
++        engine.processFloatInterleaved(input, output, frames)
++
++        val shift = (l - 1) * 2
++        for (i in shift until frames * 2) {
++            assertTrue(abs(output[i] - input[i - shift]) < 1e-6f, "Bypass mismatch at $i")
++        }
++
++        // Long-run FIR stability across >75 periodic resync cycles (5M frames)
++        engine.targetBoostRatio = 3.0f
++        engine.resetState(snapDrive = true)
++        val block = 4_096
++        val bufIn = FloatArray(block * 2) { idx -> (0.2f * sin(2.0 * PI * 440.0 * (idx / 2) / 48_000.0)).toFloat() }
++        val bufOut = FloatArray(block * 2)
++        repeat(1_250) {
++            engine.processFloatInterleaved(bufIn, bufOut, block)
++        }
++        for (v in bufOut) {
++            assertTrue(v.isFinite() && abs(v) <= 0.892f, "Long-run drift/clip: $v")
++        }
 +    }
 +}
 diff --git a/service/discord/build.gradle.kts b/service/discord/build.gradle.kts

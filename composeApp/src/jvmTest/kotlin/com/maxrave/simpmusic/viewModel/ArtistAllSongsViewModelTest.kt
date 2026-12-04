@@ -110,10 +110,72 @@ class ArtistAllSongsViewModelTest {
         assertFalse(vm.uiState.value.isLoadingMore)
     }
 
+    @Test
+    fun fallsBackToReleasesAfterContinuationExhaustsPast100Songs() = runTest(testDispatcher) {
+        val first100 = (1..100).map { resultSong("v$it") }
+        val extraAlbumTracks = (98..125).map { track("v$it") }
+        val initialArtist = artistBrowse(
+            songs = Songs(browseId = "VL_POP", results = first100.take(50), continuation = "cont_1"),
+            albums = listOf(ResultAlbum(browseId = "ALB_1", isExplicit = false, thumbnails = emptyList(), title = "Alb 1", year = "2024")),
+            singles = emptyList(),
+        )
+        val pages = mapOf(
+            "cont_1" to ArtistSongsPage(
+                tracks = (51..100).map { track("v$it") },
+                continuation = null,
+            ),
+        )
+        val vm = ArtistAllSongsViewModel(
+            artistRepository = FakeArtistRepository(initialArtist, pages),
+            albumRepository = albumRepositoryWith(mapOf("ALB_1" to extraAlbumTracks)),
+        )
+
+        vm.load("UC_TEST", "Test Artist")
+        advanceUntilIdle()
+        assertEquals(50, vm.uiState.value.tracks.size)
+        assertTrue(vm.uiState.value.hasMore)
+
+        // Continuation page finishes at 100 tracks; pending releases keep hasMore = true
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(100, vm.uiState.value.tracks.size)
+        assertTrue(vm.uiState.value.hasMore)
+
+        // Next loadMore aggregates releases past 100 tracks without duplicates
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(125, vm.uiState.value.tracks.size)
+        assertFalse(vm.uiState.value.hasMore)
+    }
+
+    @Test
+    fun toggleFollowedUpdatesStateAndCallsRepository() = runTest(testDispatcher) {
+        val initialArtist = artistBrowse(
+            songs = Songs(browseId = "VL_POP", results = listOf(resultSong("v1")), continuation = null),
+            albums = emptyList(),
+            singles = emptyList(),
+        )
+        val repo = FakeArtistRepository(initialArtist, emptyMap())
+        val vm = ArtistAllSongsViewModel(
+            artistRepository = repo,
+            albumRepository = emptyAlbumRepository(),
+        )
+
+        vm.load("UC_TEST", "Test Artist")
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isFollowed)
+
+        vm.toggleFollowed()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isFollowed)
+        assertEquals("UC_TEST" to 1, repo.lastFollowedUpdate)
+    }
+
     private class FakeArtistRepository(
         private val artist: ArtistBrowse,
         private val pages: Map<String, ArtistSongsPage>,
     ) : ArtistRepository {
+        var lastFollowedUpdate: Pair<String, Int>? = null
         override fun getAllArtists(limit: Int): Flow<List<ArtistEntity>> = flowOf(emptyList())
         override fun getArtistById(id: String): Flow<ArtistEntity?> = flowOf(null)
         override suspend fun insertArtist(artistEntity: ArtistEntity) = Unit
@@ -121,7 +183,10 @@ class ArtistAllSongsViewModelTest {
         override suspend fun updateArtistNameLogo(channelId: String, nameLogoUrl: String?, nameLogoColor: String?) = Unit
         override suspend fun getArtistMotion(channelId: String): ArtistMotionEntity? = null
         override suspend fun upsertArtistMotion(entity: ArtistMotionEntity) = Unit
-        override suspend fun updateFollowedStatus(channelId: String, followedStatus: Int): Boolean? = null
+        override suspend fun updateFollowedStatus(channelId: String, followedStatus: Int): Boolean? {
+            lastFollowedUpdate = channelId to followedStatus
+            return true
+        }
         override fun syncFollowedArtistsToYouTube(): Flow<Pair<Int, Int>> = flowOf(0 to 0)
         override fun getFollowedArtists(): Flow<List<ArtistEntity>> = flowOf(emptyList())
         override suspend fun updateArtistInLibrary(inLibrary: LocalDateTime, channelId: String) = Unit

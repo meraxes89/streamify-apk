@@ -287,17 +287,7 @@ class UpdateResolver(
 
         val isNewer = when {
             isRecalled -> true
-            manifest.versionCode > 0 && installedCode > 0 -> {
-                if (manifest.versionCode > installedCode) {
-                    true
-                } else if (manifest.versionCode == installedCode) {
-                    // Tie-breaker: If version codes match but gitSha differs,
-                    // this is an authoritative re-spun build for the same release cycle.
-                    manifest.gitSha.isNotBlank() && installedSha.isNotBlank() && !shaMatches(manifest.gitSha, installedSha)
-                } else {
-                    false
-                }
-            }
+            manifest.versionCode > 0 && installedCode > 0 -> manifest.versionCode > installedCode
             else -> VersionManager.isBehind(manifest.version)
         }
         return if (isNewer) UpdateResult.Available(manifest, isPolicyVerified) else UpdateResult.UpToDate

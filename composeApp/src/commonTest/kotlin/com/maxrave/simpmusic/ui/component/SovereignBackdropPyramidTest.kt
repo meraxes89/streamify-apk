@@ -139,4 +139,10 @@ class SovereignBackdropPyramidTest {
     fun fullOpticsSurfaceCapIsPinnedToThree() {
         assertEquals(3, SovereignBackdropState.MAX_FULL_OPTICS_SURFACES)
     }
+
+    @Test
+    fun parentBackdropChildrenDoNotConsumeFullOpticsSlots() {
+        assertTrue(shouldConsumeFullOpticsSlot(hasParentBackdrop = false))
+        assertFalse(shouldConsumeFullOpticsSlot(hasParentBackdrop = true))
+    }
 }

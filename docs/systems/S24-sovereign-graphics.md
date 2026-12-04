@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 42d8173870359906b80c9e40b5a6509806b92be4 -->
+<!-- doc-verified-against: 848941160b21328f5cf1f75e1652a4e25b45a96b -->
 
 ---
 
@@ -366,7 +366,10 @@ python3 scripts/verify_docs.py
 * **S24 v2 Surface Budget Cap, Viewport Culling & Driver Guardrails (Phase 4):**
   `LiquidGlass.kt` and `LiquidGlassContainer.kt` cap simultaneous full-optics
   `LiquidGlassCore.sksl` crops to `MAX_FULL_OPTICS_SURFACES = 3` (preventing `frosted=6`
-  over-allocation) and cull off-screen/zero-alpha widgets via `boundsInWindow()` overlap
+  over-allocation; `LocalParentGlassBackdrop` child overlays are exempt because they
+  reuse the parent crop, and capped `ownsBackdropLayer == false` surfaces degrade on
+  API 33+ to `AcrylicScrimGlassEngine` instead of mutating `sourceLayer.renderEffect`)
+  and cull off-screen/zero-alpha widgets via `boundsInWindow()` overlap
   checks before `widgetCropLayer.record`. `UIExt.kt` (`sovereignBarBlurStyle`) adds an
   `isScrolled` gate so Haze TopBars skip blur when `scrollOffset == 0` while preserving
   `remember` stability. `SovereignEnvironmentMonitor.android.kt` raises the AGSL fault

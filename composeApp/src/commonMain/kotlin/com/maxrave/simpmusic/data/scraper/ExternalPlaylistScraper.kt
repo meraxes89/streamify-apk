@@ -183,10 +183,10 @@ class ExternalPlaylistScraper(
         }
         if (playlistId.isBlank()) throw IllegalArgumentException("Invalid Spotify URL")
 
-        val tracks = mutableListOf<ScrapedTrack>()
+        val embedTracks = mutableListOf<ScrapedTrack>()
         var playlistName = "Imported Spotify Playlist"
 
-        // Tier 1: Spotify Web Embed Scraper (Zero-Auth)
+        // Tier 1: Spotify Web Embed Scraper (Zero-Auth, capped at 100 tracks by Spotify)
         try {
             val embedUrl = "https://open.spotify.com/embed/$itemType/$playlistId"
             val html = client.get(embedUrl) {
@@ -225,7 +225,7 @@ class ExternalPlaylistScraper(
                             val durationSec = ((tObj["duration"]?.jsonPrimitive?.longOrNull ?: 0L) / 1000L).toInt()
 
                             if (title.isNotBlank()) {
-                                tracks.add(
+                                embedTracks.add(
                                     ScrapedTrack(
                                         title = title.trim(),
                                         artist = cleanArtist,
@@ -241,8 +241,10 @@ class ExternalPlaylistScraper(
             Logger.w(TAG, "Spotify embed scraping failed: ${e.message}")
         }
 
-        // Tier 2: Anonymous Web Token Fallback & Pagination
-        if (tracks.isEmpty()) {
+        // Tier 2: Anonymous Web Token & Paginated Web API
+        // Run when Tier 1 returned nothing OR hit Spotify's 100-track embed ceiling.
+        val apiTracks = mutableListOf<ScrapedTrack>()
+        if (shouldQuerySpotifyWebApi(embedTracks.size)) {
             try {
                 val tokenResponseText = client.get("https://open.spotify.com/get_access_token?reason=transport&productType=web_player") {
                     header("User-Agent", USER_AGENT)
@@ -254,7 +256,7 @@ class ExternalPlaylistScraper(
                 if (token.isNotBlank()) {
                     var nextUrl: String? = "https://api.spotify.com/v1/playlists/$playlistId?fields=name,tracks.items(track(name,artists(name),duration_ms)),tracks.next"
 
-                    while (!nextUrl.isNullOrBlank() && tracks.size < 500) {
+                    while (!nextUrl.isNullOrBlank() && apiTracks.size < MAX_SPOTIFY_API_TRACKS) {
                         val apiResponse = client.get(nextUrl) {
                             header("Authorization", "Bearer $token")
                             header("User-Agent", USER_AGENT)
@@ -276,7 +278,7 @@ class ExternalPlaylistScraper(
                                     val artist = artists?.firstOrNull()?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull ?: "Unknown Artist"
                                     val durMs = trackObj["duration_ms"]?.jsonPrimitive?.longOrNull ?: 0L
                                     if (title.isNotBlank()) {
-                                        tracks.add(
+                                        apiTracks.add(
                                             ScrapedTrack(
                                                 title = title,
                                                 artist = artist,
@@ -296,6 +298,8 @@ class ExternalPlaylistScraper(
                 Logger.w(TAG, "Spotify Web API scraping failed: ${e.message}")
             }
         }
+
+        val tracks = selectSpotifyTracks(embedTracks, apiTracks)
 
         if (tracks.isEmpty()) {
             throw IllegalStateException("Failed to extract tracks from Spotify link. Ensure the playlist is public.")
@@ -360,6 +364,16 @@ class ExternalPlaylistScraper(
 
     companion object {
         private const val TAG = "ExternalPlaylistScraper"
+        internal const val SPOTIFY_EMBED_CAP = 100
+        internal const val MAX_SPOTIFY_API_TRACKS = 5000
         private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+        internal fun shouldQuerySpotifyWebApi(embedCount: Int): Boolean =
+            embedCount == 0 || embedCount >= SPOTIFY_EMBED_CAP
+
+        internal fun selectSpotifyTracks(
+            embedTracks: List<ScrapedTrack>,
+            apiTracks: List<ScrapedTrack>,
+        ): List<ScrapedTrack> = if (apiTracks.size > embedTracks.size) apiTracks else embedTracks
     }
 }

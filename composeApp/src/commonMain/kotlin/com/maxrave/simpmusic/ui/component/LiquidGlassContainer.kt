@@ -403,6 +403,8 @@ private class SovereignCropCache {
     var lastSize: IntSize = IntSize.Zero
 }
 
+internal fun shouldConsumeFullOpticsSlot(hasParentBackdrop: Boolean): Boolean = !hasParentBackdrop
+
 @Composable
 private fun Modifier.drawSovereignInteractiveGlass(
     isDark: Boolean,
@@ -428,19 +430,24 @@ private fun Modifier.drawSovereignInteractiveGlass(
         GlassBackdropLevel.CLEAR -> BackdropResolutionPolicy.clearCropScale(activeTier)
     }
     val parentBackdrop = LocalParentGlassBackdrop.current
+    val consumesOpticsSlot = shouldConsumeFullOpticsSlot(parentBackdrop != null)
     val dedicatedSurfaceLayer = rememberGraphicsLayer()
     val offsetHolder = remember { SovereignOffsetHolder() }
     val cropCache = remember { SovereignCropCache() }
     val backdropState = SovereignBackdropRegistry.get(backdrop)
-    val hasFullOpticsSlot = remember(backdropState) {
-        backdropState?.tryAcquireFullOpticsSlot() ?: true
+    val hasFullOpticsSlot = remember(backdropState, consumesOpticsSlot) {
+        if (consumesOpticsSlot) {
+            backdropState?.tryAcquireFullOpticsSlot() ?: true
+        } else {
+            true
+        }
     }
 
-    DisposableEffect(backdropState, backdropLevel, hasFullOpticsSlot) {
+    DisposableEffect(backdropState, backdropLevel, consumesOpticsSlot, hasFullOpticsSlot) {
         backdropState?.acquireLevel(backdropLevel)
         onDispose {
             backdropState?.releaseLevel(backdropLevel)
-            if (hasFullOpticsSlot) {
+            if (consumesOpticsSlot && hasFullOpticsSlot) {
                 backdropState?.releaseFullOpticsSlot()
             }
         }
