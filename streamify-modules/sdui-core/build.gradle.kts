@@ -39,10 +39,7 @@ kotlin {
         commonTest {
             dependencies {
                 implementation(libs.kotlin.test)
-                // kotlinx-coroutines-test is absent from the root version catalog,
-                // which is frozen on this branch; pin it to the catalog's coroutines
-                // version (1.11.0) so the dependency set stays consistent.
-                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+                implementation(libs.kotlinx.coroutines.test)
             }
         }
     }
