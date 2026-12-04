@@ -44,6 +44,19 @@ fun isSovereignBlurAllowed(): Boolean {
 }
 
 /**
+ * Whether frosted UI surfaces (e.g. Haze top/bottom bars) should stay frosted
+ * under Sovereign GPU beta mode. Unlike [isSovereignBlurAllowed] (which gates
+ * heavy live shader/blur passes at `Tier2_Balanced+`), frosted Haze bars remain
+ * active through `Tier3_Legacy` and only disable on `Tier4_Safe`.
+ */
+@Composable
+fun isSovereignFrostedBlurAllowed(): Boolean {
+    if (!LocalSovereignGraphicsBeta.current) return true
+    val tier by SovereignGraphicsRuntime.tierFlow.collectAsState()
+    return (tier ?: SovereignGraphicsRuntime.currentTier()) != RenderTier.Tier4_Safe
+}
+
+/**
  * Returns `true` when Sovereign GPU beta mode has demoted rendering to [RenderTier.Tier4_Safe]
  * (software rasterizer), so expensive shared-element hero overlays can be gated cleanly.
  */

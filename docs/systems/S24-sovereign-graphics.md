@@ -305,3 +305,16 @@ python3 scripts/verify_docs.py
   `GlassBackdropLevel.FROSTED` (`refractDepthDp = 6f`) and the active tab blob
   to `GlassBackdropLevel.CLEAR` (`refractDepthDp = 12f`), and moves blob
   translation to subpixel `graphicsLayer { translationX }`.
+* **128×128 Now Playing Art Pre-Blur & Haze Decoupling (Phase 3):**
+  `SovereignArtBlurCache` (`composeApp/.../expect/ui/SovereignArtBlurCache.kt`,
+  backed by `argbPixelsToImageBitmap` in `Bitmap.*.kt`) downscales album artwork
+  to `128×128`, runs pure-KMP integer StackBlur (`radius = 20`) with a `1.18×`
+  saturation boost and `0.12..0.72` luminance clamp on `Dispatchers.Default`,
+  and stores up to 6 entries in an LRU cache (logging hit/miss + `elapsedMs`
+  under `SovereignGPU`). `NowPlayingContentAppleMusic.kt` renders the cached
+  bitmap with a `450 ms` `Crossfade` when `LocalSovereignGraphicsBeta` is
+  `true` across all tiers (including API 26–30 and `Tier4_Safe`).
+  `PlatformBlur.kt` adds `isSovereignFrostedBlurAllowed()` (true through
+  `Tier3_Legacy`, false only on `Tier4_Safe`), and `UIExt.kt`
+  (`sovereignBarBlurStyle`, `ultraThinBarStyle`) uses it so Haze bars stay
+  frosted on `Tier3_Legacy` without altering `allowsBlurEffects()`.

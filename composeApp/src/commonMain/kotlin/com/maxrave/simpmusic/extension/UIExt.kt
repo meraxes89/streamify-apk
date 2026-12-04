@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
+import com.maxrave.simpmusic.expect.ui.isSovereignFrostedBlurAllowed
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -778,7 +779,7 @@ fun barBlurStyle(
 
 /**
  * Beta-gated [barBlurStyle]: preserves full Haze blur parity when `LocalSovereignGraphicsBeta`
- * is `false` or on Tier 1/2, and falls back to opaque tinting when demoted to Tier 3/4.
+ * is `false` or on Tier 1/2/3, and falls back to opaque tinting only on Tier 4 (`Tier4_Safe`).
  */
 @Composable
 fun sovereignBarBlurStyle(
@@ -786,7 +787,7 @@ fun sovereignBarBlurStyle(
     tintAlpha: Float,
     allowBlur: Boolean = true,
 ): HazeBlurStyle {
-    val resolvedAllowBlur = allowBlur && isSovereignBlurAllowed()
+    val resolvedAllowBlur = allowBlur && isSovereignFrostedBlurAllowed()
     return remember(tint, tintAlpha, resolvedAllowBlur) {
         barBlurStyle(tint = tint, tintAlpha = tintAlpha, allowBlur = resolvedAllowBlur)
     }
@@ -796,7 +797,7 @@ fun sovereignBarBlurStyle(
 @Composable
 fun ultraThinBarStyle(): HazeBlurStyle {
     val surface = MaterialTheme.colorScheme.surface
-    return if (isSovereignBlurAllowed()) {
+    return if (isSovereignFrostedBlurAllowed()) {
         HazeMaterials.ultraThin(surface).then { fallbackColorEffect(HazeColorEffect.tint(surface)) }
     } else {
         barBlurStyle(surface, tintAlpha = 1f, allowBlur = false)
