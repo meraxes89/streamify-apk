@@ -205,6 +205,8 @@ val viewModelModule =
             ArtistAllSongsViewModel(
                 get(),
                 get(),
+                get(),
+                get(),
             )
         }
         viewModel {
