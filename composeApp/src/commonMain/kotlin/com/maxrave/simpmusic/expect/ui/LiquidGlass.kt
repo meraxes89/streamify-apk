@@ -148,6 +148,28 @@ internal class SovereignBackdropState(
         private set
     var frostedConsumerCount: Int = 0
         private set
+    var activeFullOpticsCount: Int = 0
+        private set
+
+    fun tryAcquireFullOpticsSlot(): Boolean {
+        if (activeFullOpticsCount >= MAX_FULL_OPTICS_SURFACES) {
+            SovereignGpuLog.d(
+                "optics cap_reached active=$activeFullOpticsCount max=$MAX_FULL_OPTICS_SURFACES",
+            )
+            return false
+        }
+        activeFullOpticsCount++
+        return true
+    }
+
+    fun releaseFullOpticsSlot() {
+        activeFullOpticsCount = (activeFullOpticsCount - 1).coerceAtLeast(0)
+    }
+
+    companion object {
+        /** S24 v2 Section 5: cap simultaneous full-optics shader crops to 3 surfaces. */
+        const val MAX_FULL_OPTICS_SURFACES = 3
+    }
 
     private val flushTick: MutableIntState = mutableIntStateOf(0)
 

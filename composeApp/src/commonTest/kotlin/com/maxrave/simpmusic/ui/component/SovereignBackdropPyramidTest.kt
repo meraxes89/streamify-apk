@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.component
 
+import com.maxrave.simpmusic.expect.ui.SovereignBackdropState
 import com.maxrave.simpmusic.expect.ui.SovereignPyramidPacer
 import com.streamify.graphics.api.GlassBackdropLevel
 import com.streamify.graphics.api.GlassRenderRequest
@@ -132,5 +133,10 @@ class SovereignBackdropPyramidTest {
         }
         assertTrue(flushCount >= 1)
         assertFalse(pacer.skippedWhileDirty)
+    }
+
+    @Test
+    fun fullOpticsSurfaceCapIsPinnedToThree() {
+        assertEquals(3, SovereignBackdropState.MAX_FULL_OPTICS_SURFACES)
     }
 }

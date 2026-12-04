@@ -786,8 +786,9 @@ fun sovereignBarBlurStyle(
     tint: Color,
     tintAlpha: Float,
     allowBlur: Boolean = true,
+    isScrolled: Boolean = true,
 ): HazeBlurStyle {
-    val resolvedAllowBlur = allowBlur && isSovereignFrostedBlurAllowed()
+    val resolvedAllowBlur = allowBlur && isScrolled && isSovereignFrostedBlurAllowed()
     return remember(tint, tintAlpha, resolvedAllowBlur) {
         barBlurStyle(tint = tint, tintAlpha = tintAlpha, allowBlur = resolvedAllowBlur)
     }

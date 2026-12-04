@@ -43,6 +43,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
@@ -392,6 +393,7 @@ internal fun rememberParentGlassBackdrop(
 
 private class SovereignOffsetHolder {
     var offset: Offset = Offset.Zero
+    var isInViewport: Boolean = true
 }
 
 private class SovereignCropCache {
@@ -430,10 +432,18 @@ private fun Modifier.drawSovereignInteractiveGlass(
     val offsetHolder = remember { SovereignOffsetHolder() }
     val cropCache = remember { SovereignCropCache() }
     val backdropState = SovereignBackdropRegistry.get(backdrop)
+    val hasFullOpticsSlot = remember(backdropState) {
+        backdropState?.tryAcquireFullOpticsSlot() ?: true
+    }
 
-    DisposableEffect(backdropState, backdropLevel) {
+    DisposableEffect(backdropState, backdropLevel, hasFullOpticsSlot) {
         backdropState?.acquireLevel(backdropLevel)
-        onDispose { backdropState?.releaseLevel(backdropLevel) }
+        onDispose {
+            backdropState?.releaseLevel(backdropLevel)
+            if (hasFullOpticsSlot) {
+                backdropState?.releaseFullOpticsSlot()
+            }
+        }
     }
 
     val density = LocalDensity.current
@@ -451,7 +461,10 @@ private fun Modifier.drawSovereignInteractiveGlass(
     }
 
     val sourceLayer = parentBackdrop?.layer ?: backdropState?.layer ?: layer ?: dedicatedSurfaceLayer
-    val useDedicatedAndroidLayer = isAndroid && activeTier != RenderTier.Tier4_Safe && cropScale > 0f
+    val useDedicatedAndroidLayer = isAndroid &&
+        activeTier != RenderTier.Tier4_Safe &&
+        cropScale > 0f &&
+        hasFullOpticsSlot
     val requestLayer = if (useDedicatedAndroidLayer) {
         dedicatedSurfaceLayer
     } else {
@@ -514,6 +527,11 @@ private fun Modifier.drawSovereignInteractiveGlass(
         if (srcCoords != null && srcCoords.isAttached && glassCoords.isAttached) {
             val halfSize = Offset(glassCoords.size.width / 2f, glassCoords.size.height / 2f)
             offsetHolder.offset = srcCoords.localPositionOf(glassCoords, halfSize) - halfSize
+            val widgetBounds = glassCoords.boundsInWindow()
+            val srcBounds = srcCoords.boundsInWindow()
+            offsetHolder.isInViewport = !widgetBounds.isEmpty && widgetBounds.overlaps(srcBounds)
+        } else {
+            offsetHolder.isInViewport = false
         }
     }
 
@@ -533,6 +551,7 @@ private fun Modifier.drawSovereignInteractiveGlass(
         layer !== dedicatedSurfaceLayer
     val prepared = if (useDedicatedAndroidLayer || needsSharedLayerRecord) {
         scaled.drawBehind {
+            if (!offsetHolder.isInViewport || size.width <= 0.5f || size.height <= 0.5f) return@drawBehind
             val state = SovereignBackdropRegistry.get(backdrop)
             if (state != null &&
                 !state.isRecording &&

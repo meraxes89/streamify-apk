@@ -151,13 +151,13 @@ private object Android24FrameMetricsBridge {
             val effectiveGpuNanos = if (rawGpuNanos != null && rawGpuNanos > 0L) rawGpuNanos else commandIssueNanos
             val cpuDrawPlusSyncNanos = drawNanos + syncNanos
 
-            // AGSL runtime fault latch: 3 consecutive >25ms GPU spikes on Tier 1/2
-            if (!isFirstDraw && effectiveGpuNanos > 25_000_000L) {
+            // AGSL runtime fault latch: 3 consecutive >35ms GPU spikes on Tier 1/2
+            if (!isFirstDraw && effectiveGpuNanos > 35_000_000L) {
                 consecutiveGpuSpikes++
                 if (consecutiveGpuSpikes >= 3) {
                     val tier = SovereignGraphicsRuntime.currentTier()
                     if (tier == RenderTier.Tier1_Ultra || tier == RenderTier.Tier2_Balanced) {
-                        SovereignGraphicsRuntime.reportAgslFault("3 consecutive GPU spikes >25ms")
+                        SovereignGraphicsRuntime.reportAgslFault("3 consecutive GPU spikes >35ms")
                     }
                     consecutiveGpuSpikes = 0
                 }
@@ -178,7 +178,8 @@ private object Android24FrameMetricsBridge {
                 val diag = SovereignGraphicsRuntime.diagnostics()
                 if (diag != null) {
                     SovereignGpuLog.d(
-                        "heartbeat tier=${diag.currentTier.name} cap=${diag.shaderCapability.name} " +
+                        "heartbeat tier=${diag.tierLabel} cadence=${diag.cadenceClass} " +
+                            "cap=${diag.shaderCapability.name} " +
                             "p99=${formatTenth(diag.p99FrameTimeMs)}ms gpuP99=${formatTenth(diag.gpuP99Ms)}ms " +
                             "cpuP99=${formatTenth(diag.cpuDrawP99Ms)}ms budget=${formatTenth(diag.p95FrameBudgetMs)}ms " +
                             "thermal=${diag.thermalStatus.name} renderer=\"${diag.rendererDescription.ifBlank { "pending" }}\"",
