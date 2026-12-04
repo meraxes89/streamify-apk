@@ -455,10 +455,15 @@ class SduiNodeJsonRoundTripTest {
         assertFailsWith<SerializationException> {
             json.decodeFromString(SduiNode.serializer(), """{"type":"spacer"} trailing""")
         }
-        // meta is non-nullable on the wire: a JSON null is not a valid SduiNodeMeta.
+        // meta expects a JSON object: a non-object type (e.g. integer) is rejected, while
+        // null coerces to the default SduiNodeMeta() under coerceInputValues = true.
         assertFailsWith<SerializationException> {
-            json.decodeFromString(SduiNode.serializer(), """{"type":"spacer","meta":null}""")
+            json.decodeFromString(SduiNode.serializer(), """{"type":"spacer","meta":123}""")
         }
+        assertEquals(
+            Spacer(),
+            json.decodeFromString(SduiNode.serializer(), """{"type":"spacer","meta":null}"""),
+        )
     }
 
     @Test

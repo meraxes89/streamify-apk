@@ -79,6 +79,7 @@ import com.streamify.navigation.navigateGuarded
 import com.streamify.sdui.compose.hero.heroArtworkRequestKey
 import com.streamify.sdui.compose.ports.SduiComposePorts
 import com.streamify.sdui.compose.render.SduiRenderContext
+import com.streamify.sdui.compose.render.stateOf
 import com.streamify.sdui.compose.tokens.color
 import com.streamify.sdui.compose.tokens.dp
 import com.streamify.sdui.compose.tokens.shape
@@ -192,7 +193,7 @@ class StreamifySduiComposePorts(
         val title = (context.stateOf("item.title") as? SduiValue.Str)?.s ?: node.trackRef
         val subtitle = (context.stateOf("item.subtitle") as? SduiValue.Str)?.s
         val artworkUri = (context.stateOf("item.artworkUri") as? SduiValue.Str)?.s
-        val indexLabel = (context.stateOf("item.index") as? SduiValue.Num)?.n?.toInt()
+        val indexLabel = (context.stateOf("item.index") as? SduiValue.IntNum)?.v?.toInt()
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -285,9 +286,6 @@ class StreamifySduiComposePorts(
             val platformContext = LocalPlatformContext.current
             val shape = RoundedCornerShape(12.dp)
             if (!artworkUri.isNullOrBlank()) {
-                LaunchedEffect(artworkUri) {
-                    ArtworkPaletteCache.shared.getOrExtract(platformContext, artworkUri)
-                }
                 AsyncImage(
                     model = ImageRequest.Builder(platformContext)
                         .data(artworkUri)
@@ -366,9 +364,6 @@ class StreamifySduiComposePorts(
         val platformContext = LocalPlatformContext.current
         val description = if (node.decorative) null else node.contentDescription?.let { context.resolveText(it) }
         val shape = node.shape.shape()
-        LaunchedEffect(node.artworkUri) {
-            ArtworkPaletteCache.shared.getOrExtract(platformContext, node.artworkUri)
-        }
         AsyncImage(
             model = ImageRequest.Builder(platformContext)
                 .data(node.artworkUri)
@@ -422,8 +417,9 @@ class StreamifySduiComposePorts(
             is SduiAction.Navigate -> {
                 val destination = SduiRouteMapper.resolve(action.route) ?: return
                 val seed = DestinationSeed(
+                    entityId = action.route,
                     title = action.route,
-                    heroKey = HeroKeys.playlistCard(action.route),
+                    heroKey = HeroKeys.of("sdui", action.route),
                 )
                 if (navigator != null) {
                     navigator.navigate(
@@ -450,7 +446,7 @@ class StreamifySduiComposePorts(
             }
             is SduiAction.SetState -> {
                 val evalScope = context.runtime.store().asEvalScope()
-                val evaluated = exprEvaluator.evaluateValue(action.value, evalScope)
+                val evaluated = exprEvaluator.evaluate(action.value, evalScope)
                 scope?.launch {
                     context.runtime.store().set(action.ref, evaluated)
                 }

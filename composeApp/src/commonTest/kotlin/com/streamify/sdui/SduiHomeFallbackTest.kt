@@ -57,7 +57,7 @@ class SduiHomeFallbackTest {
     @Test
     fun fallsBackWhenKillSwitchIsActive() = runTest {
         val (coordinator, hotCache, _) = createCoordinator(
-            shellConfig = ShellConfig(killSwitch = SduiKillSwitch(killAll = true)),
+            shellConfig = ShellConfig(killSwitch = SduiKillSwitch(active = true)),
         )
         hotCache.put(
             "home",
@@ -85,8 +85,8 @@ class SduiHomeFallbackTest {
         coordinator.resetCache()
         assertIs<SduiScreenUiState.Fallback>(coordinator.stateFor("home").value)
 
-        breaker.recordFailure("home", 4, 71)
-        breaker.recordFailure("home", 4, 71)
+        breaker.onFailure("home", 4, 71)
+        breaker.onFailure("home", 4, 71)
         hotCache.put("home", SduiCacheEntry(doc, revision = 4, fetchedAtMs = 2L, etag = null))
         assertIs<SduiScreenUiState.Fallback>(coordinator.loadScreen("home"))
     }

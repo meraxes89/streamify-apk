@@ -68,7 +68,7 @@ class SduiScreenCoordinator(
         }
 
         val document = hotCache.get(screenId)?.document
-            ?: bundleStore.cachedDocument(screenId)
+            ?: bundleStore.cachedDocument(screenId)?.first
         if (document == null) {
             flow.value = SduiScreenUiState.Fallback
             return SduiScreenUiState.Fallback
@@ -79,9 +79,9 @@ class SduiScreenCoordinator(
             return SduiScreenUiState.Fallback
         }
 
-        val validation = validator.validate(document, shellConfig)
+        val validation = validator.validateDocument(document, shellConfig)
         if (!validation.isValid) {
-            breaker.recordFailure(screenId, document.revision, appVersionCode)
+            breaker.onFailure(screenId, document.revision, appVersionCode)
             telemetry.emit(
                 SduiDiagnosticEvent(
                     type = SduiDiagnosticEventType.VALIDATION_FAILED,
@@ -118,7 +118,7 @@ class SduiScreenCoordinator(
     }
 
     private fun isKilled(screenId: String): Boolean =
-        shellConfig.killSwitch.killAll || screenId in shellConfig.killSwitch.disabledScreens
+        shellConfig.killSwitch.active
 
     private suspend fun getOrCreateRuntime(
         document: SduiScreenDocument,

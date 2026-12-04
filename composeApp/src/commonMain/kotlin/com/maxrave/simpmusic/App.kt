@@ -717,7 +717,7 @@ fun App(
             if (sduiPreloader != null) {
                 sduiPreloader.coldBoot(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES)
                 sduiCoordinator?.loadScreen(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
-                kotlinx.coroutines.launch {
+                launch {
                     sduiPreloader.warmRefresh(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES)
                     sduiCoordinator?.loadScreen(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
                 }
