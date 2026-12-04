@@ -18,13 +18,14 @@ object LiquidGlassEffect : GraphicsEffect {
 
     override val uniforms: List<EffectUniform> = listOf(
         EffectUniform("backdrop", UniformType.SHADER_CHILD, "Captured blurred backdrop texture"),
-        EffectUniform("resolution", UniformType.FLOAT2, "Surface resolution (width, height)"),
-        EffectUniform("lensRadius", UniformType.FLOAT, "Edge curvature lens boundary"),
-        EffectUniform("refractionIndex", UniformType.FLOAT, "Index of refraction (IOR)"),
-        EffectUniform("chromaticSpread", UniformType.FLOAT, "Chromatic dispersion delta (Tier 1 only)"),
-        EffectUniform("tintColor", UniformType.FLOAT4, "Surface tint overlay color"),
-        EffectUniform("vibrancy", UniformType.FLOAT, "Luminance-preserving saturation multiplier (Kyant parity: 1.5)"),
-        EffectUniform("darkenAmount", UniformType.FLOAT, "Adaptive luminance scrim alpha, 0..1 (Kyant parity ramp)"),
-        EffectUniform("specularIntensity", UniformType.FLOAT, "Directional 45° rim strength (Kyant parity: 0.35)"),
+        EffectUniform("uSize", UniformType.FLOAT2, "Surface dimensions in physical pixels"),
+        EffectUniform("uCornerRadii", UniformType.FLOAT4, "Per-corner radii (TR, BR, BL, TL) in px"),
+        EffectUniform("uRimWidthPx", UniformType.FLOAT, "Optical bevel width in px"),
+        EffectUniform("uRefractPx", UniformType.FLOAT, "Max inward lens displacement in px"),
+        EffectUniform("uDispersion", UniformType.FLOAT, "Chromatic dispersion delta (Tier 1 only)"),
+        EffectUniform("uPressProgress", UniformType.FLOAT, "Interactive press/drag depth 0..1"),
+        EffectUniform("uTintColor", UniformType.FLOAT4, "Surface tint overlay color"),
+        EffectUniform("uVibrancy", UniformType.FLOAT, "Luminance-preserving saturation multiplier (Kyant parity: 1.5)"),
+        EffectUniform("uDarkenAmount", UniformType.FLOAT, "Adaptive luminance scrim alpha, 0..1 (Kyant parity ramp)"),
     )
 }

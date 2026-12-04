@@ -23,8 +23,9 @@ tests: []
 ## Current truth
 
 - Doc integrity is part of Tier-1 preflight: `docs_ledger_check.py` and `verify_docs.py` both run there.
-- In `.github/workflows/_ci-desktop.yml`, non-release Windows packaging (`release_mode != true`) passes `-Pstreamify.windows.upgradeUuid=a8f3d2c1-4b5e-4f9a-8c1d-9f1f0000004c` and `-Pstreamify.windows.packageVersion=${MAJOR_MINOR}.${CI_BUILD}` (`<major>.<minor>.<10000 + versionCode % 55000>`) to `:desktopApp:packageReleaseDistributionForCurrentOS` so CI `.msi` artifacts use a separate Windows Installer product line (`ProductCode` + `UpgradeCode`) from `release.yml` / `nightly.yml` builds (#413).
+- In `.github/workflows/_ci-desktop.yml`, non-release Windows packaging (`release_mode != true`) passes `-Pstreamify.windows.upgradeUuid=a8f3d2c1-4b5e-4f9a-8c1d-9f1f0000004c` and `-Pstreamify.windows.packageVersion=${MAJOR_MINOR}.${CI_BUILD}` (`<major>.<minor>.<10000 + versionCode % 55000>`) to `:desktopApp:packageReleaseDistributionForCurrentOS` so CI `.msi` artifacts use a separate Windows Installer product line (`ProductCode` + `UpgradeCode`) from `release.yml` / `manual-builds.yml` builds (#413).
 - In `.github/workflows/_ci-android.yml`, release mode stages only the two universal Android APKs (`Streamify-v<tag>.apk` and `Streamify-vivo-v<tag>.apk`), which `scripts/make_version_json.py` maps to `android-universal`/`android` and `android-vivo-universal`/`android-vivo` and `scripts/generate_release_notes.py` renders in the `### Android` download table.
+- `.github/workflows/manual-builds.yml` (`Manual Test Builds`, replacing the retired `nightly.yml` rolling prerelease) is a `workflow_dispatch`-only, `contents: read` pipeline that builds only the selected targets (`build_vivo`, `build_android`, `build_desktop_linux`, `build_desktop_windows`, `build_desktop_macos`, `release_mode`) from the dispatched branch HEAD and uploads them solely to the run's Artifacts tab without creating tags or GitHub Releases.
 
 ## Interfaces
 
@@ -42,4 +43,4 @@ tests: []
 
 - Move pins forward as each doc's area is re-verified; do not bulk-bump without review.
 
-<!-- doc-verified-against: 736a5bf76b970e84dfbcde95347bef44105ff9a9 -->
+<!-- doc-verified-against: f5d07d289121fd63af025094da2e053b07dd5fd5 -->

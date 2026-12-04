@@ -76,7 +76,7 @@ class GovernorAdapterIntegrationTest {
     fun promotionDrivesTheProviderTier1Engine() {
         val governor = KoinPlatform.getKoin().get<TierGovernor>()
 
-        repeat(TierGovernor.PROMOTION_FRAME_COUNT) {
+        repeat(TierGovernor.WARMUP_FRAME_COUNT + TierGovernor.PROMOTION_WINDOW_FRAMES) {
             governor.onFrameRendered(FAST_FRAME_MS)
         }
         assertEquals(RenderTier.Tier1_Ultra, governor.currentTier)

@@ -74,14 +74,16 @@ class DialectTranspileTest {
         val effect = RuntimeEffect.makeForShader(loadCanonicalShader())
         val builder = RuntimeShaderBuilder(effect)
 
-        builder.uniform("resolution", WIDTH.toFloat(), HEIGHT.toFloat())
-        builder.uniform("lensRadius", LENS_RADIUS)
-        builder.uniform("refractionIndex", REFRACTIVE_INDEX)
-        builder.uniform("chromaticSpread", CHROMATIC_SPREAD_TIER1)
-        builder.uniform("tintColor", TINT_R, TINT_G, TINT_B, TINT_A)
-        builder.uniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-        builder.uniform("darkenAmount", DARKEN_AMOUNT)
-        builder.uniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
+        val halfMin = minOf(WIDTH, HEIGHT) * 0.5f
+        builder.uniform("uSize", WIDTH.toFloat(), HEIGHT.toFloat())
+        builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
+        builder.uniform("uRimWidthPx", 28f)
+        builder.uniform("uRefractPx", 16f)
+        builder.uniform("uDispersion", 0.18f)
+        builder.uniform("uPressProgress", 0.0f)
+        builder.uniform("uTintColor", TINT_R, TINT_G, TINT_B, TINT_A)
+        builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
+        builder.uniform("uDarkenAmount", DARKEN_AMOUNT)
         builder.child("backdrop", backdropGradient())
 
         // makeShader() runs the final uniform-layout validation pass.
@@ -128,14 +130,16 @@ class DialectTranspileTest {
         val effect = RuntimeEffect.makeForShader(loadCanonicalShader())
         val builder = RuntimeShaderBuilder(effect)
 
-        builder.uniform("resolution", WIDTH.toFloat(), HEIGHT.toFloat())
-        builder.uniform("lensRadius", LENS_RADIUS)
-        builder.uniform("refractionIndex", REFRACTIVE_INDEX)
-        builder.uniform("chromaticSpread", 0.0f)
-        builder.uniform("tintColor", TINT_R, TINT_G, TINT_B, TINT_A)
-        builder.uniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-        builder.uniform("darkenAmount", DARKEN_AMOUNT)
-        builder.uniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
+        val halfMin = minOf(WIDTH, HEIGHT) * 0.5f
+        builder.uniform("uSize", WIDTH.toFloat(), HEIGHT.toFloat())
+        builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
+        builder.uniform("uRimWidthPx", 28f)
+        builder.uniform("uRefractPx", 16f)
+        builder.uniform("uDispersion", 0.0f)
+        builder.uniform("uPressProgress", 0.0f)
+        builder.uniform("uTintColor", TINT_R, TINT_G, TINT_B, TINT_A)
+        builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
+        builder.uniform("uDarkenAmount", DARKEN_AMOUNT)
         builder.child("backdrop", backdropGradient())
 
         val surface = Surface.makeRasterN32Premul(WIDTH, HEIGHT)
@@ -178,14 +182,16 @@ class DialectTranspileTest {
         val effect = RuntimeEffect.makeForShader(loadCanonicalShader())
         val builder = RuntimeShaderBuilder(effect)
 
-        builder.uniform("resolution", WIDTH.toFloat(), HEIGHT.toFloat())
-        builder.uniform("lensRadius", LENS_RADIUS)
-        builder.uniform("refractionIndex", REFRACTIVE_INDEX)
-        builder.uniform("chromaticSpread", CHROMATIC_SPREAD_TIER1)
-        builder.uniform("tintColor", TINT_R, TINT_G, TINT_B, TINT_A)
-        builder.uniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-        builder.uniform("darkenAmount", DARKEN_AMOUNT)
-        builder.uniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
+        val halfMin = minOf(WIDTH, HEIGHT) * 0.5f
+        builder.uniform("uSize", WIDTH.toFloat(), HEIGHT.toFloat())
+        builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
+        builder.uniform("uRimWidthPx", 28f)
+        builder.uniform("uRefractPx", 16f)
+        builder.uniform("uDispersion", 0.18f)
+        builder.uniform("uPressProgress", 0.0f)
+        builder.uniform("uTintColor", TINT_R, TINT_G, TINT_B, TINT_A)
+        builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
+        builder.uniform("uDarkenAmount", DARKEN_AMOUNT)
         builder.child("backdrop", backdropGradient())
 
         val surface = Surface.makeRasterN32Premul(WIDTH, HEIGHT)
@@ -235,8 +241,8 @@ class DialectTranspileTest {
         /** Deterministic mid-ramp scrim for the binding gates. */
         private const val DARKEN_AMOUNT = 0.25f
 
-        /** Pixel roughly on the diagonal rim, well past the 0.38 falloff. */
-        private const val RIM_X = 12
-        private const val RIM_Y = 12
+        /** Pixel roughly on the rounded-corner rim where normal & refraction are active. */
+        private const val RIM_X = 38
+        private const val RIM_Y = 38
     }
 }

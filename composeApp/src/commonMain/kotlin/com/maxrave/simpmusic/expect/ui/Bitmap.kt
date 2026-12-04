@@ -27,3 +27,10 @@ expect fun ImageBitmap.toReadableBitmap(
     width: Int,
     height: Int,
 ): ImageBitmap
+
+/** Builds a Compose [ImageBitmap] from an ARGB_8888 [IntArray] of size `width * height`. */
+expect fun argbPixelsToImageBitmap(
+    pixels: IntArray,
+    width: Int,
+    height: Int,
+): ImageBitmap

@@ -127,7 +127,14 @@ object ShaderTierLadder {
                 AdapterExecutionPlan(tier, GlassRenderStrategy.SOLID_TINT, shaderProgramCount = 0)
 
             RenderTier.Tier3_Legacy ->
-                AdapterExecutionPlan(tier, GlassRenderStrategy.ACRYLIC_SCRIM, shaderProgramCount = 0)
+                when (capability) {
+                    ShaderCapability.RUNTIME_SHADER,
+                    ShaderCapability.RENDER_EFFECT,
+                    -> AdapterExecutionPlan(tier, GlassRenderStrategy.BLUR_RENDER_EFFECT, shaderProgramCount = 0)
+
+                    ShaderCapability.FIXED_FUNCTION ->
+                        AdapterExecutionPlan(tier, GlassRenderStrategy.ACRYLIC_SCRIM, shaderProgramCount = 0)
+                }
 
             RenderTier.Tier2_Balanced ->
                 when (capability) {

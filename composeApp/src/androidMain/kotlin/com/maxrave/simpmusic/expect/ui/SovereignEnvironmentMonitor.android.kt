@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
+import android.view.Choreographer
 import android.view.Display
 import android.view.FrameMetrics
 import android.view.Window
@@ -21,7 +22,9 @@ import androidx.core.content.ContextCompat
 import com.maxrave.simpmusic.extension.getActivityOrNull
 import com.maxrave.simpmusic.ui.theme.buildPlatformFrameMetricsSample
 import com.streamify.graphics.api.SovereignGraphicsRuntime
+import com.streamify.graphics.governor.RenderTier
 import com.streamify.graphics.governor.ThermalStatus
+import com.streamify.graphics.telemetry.SovereignGpuLog
 
 /**
  * Android actual of [BindSovereignGraphicsEnvironment]:
@@ -36,6 +39,15 @@ import com.streamify.graphics.governor.ThermalStatus
  *    and `DisplayManager` refresh rate changes while [enabled] is `true`.
  *  - Registers nothing when [enabled] is `false`.
  */
+internal actual fun isSovereignPyramidSupported(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+internal actual fun scheduleSovereignVsyncFlush(onVsync: () -> Unit) {
+    runCatching {
+        Choreographer.getInstance().postFrameCallback { onVsync() }
+    }
+}
+
 @Composable
 actual fun BindSovereignGraphicsEnvironment(enabled: Boolean) {
     if (!enabled) return
@@ -49,10 +61,13 @@ actual fun BindSovereignGraphicsEnvironment(enabled: Boolean) {
         val mainHandler = Handler(Looper.getMainLooper())
 
         fun syncDisplayRate() {
-            val hz = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate?.toDouble()
-            if (hz != null) {
-                SovereignGraphicsRuntime.reportDisplayRefreshRate(hz)
+            val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+            val peakHz = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                display.mode.refreshRate.toDouble()
+            } else {
+                display.refreshRate.toDouble()
             }
+            SovereignGraphicsRuntime.reportDisplayRefreshRate(peakHz)
         }
 
         // Sync initial Low Power Mode & display cadence immediately on opt-in.
@@ -119,22 +134,57 @@ private object Android24FrameMetricsBridge {
     fun attach(window: Window): () -> Unit {
         val thread = HandlerThread("SovereignFrameMetrics").apply { start() }
         val handler = Handler(thread.looper)
+        var consecutiveGpuSpikes = 0
+        var lastHeartbeatMs = 0L
         val listener = Window.OnFrameMetricsAvailableListener { _, frameMetrics, _ ->
             if (frameMetrics == null) return@OnFrameMetricsAvailableListener
             val isFirstDraw = frameMetrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L
             val totalNanos = frameMetrics.getMetric(FrameMetrics.TOTAL_DURATION)
-            val cpuDrawNanos = frameMetrics.getMetric(FrameMetrics.DRAW_DURATION)
-            val gpuNanos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val drawNanos = frameMetrics.getMetric(FrameMetrics.DRAW_DURATION).coerceAtLeast(0L)
+            val syncNanos = frameMetrics.getMetric(FrameMetrics.SYNC_DURATION).coerceAtLeast(0L)
+            val commandIssueNanos = frameMetrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION).coerceAtLeast(0L)
+            val rawGpuNanos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Android31GpuMetricReader.gpuDurationNanos(frameMetrics)
             } else {
                 null
             }
+            val effectiveGpuNanos = if (rawGpuNanos != null && rawGpuNanos > 0L) rawGpuNanos else commandIssueNanos
+            val cpuDrawPlusSyncNanos = drawNanos + syncNanos
+
+            // AGSL runtime fault latch: 3 consecutive >25ms GPU spikes on Tier 1/2
+            if (!isFirstDraw && effectiveGpuNanos > 25_000_000L) {
+                consecutiveGpuSpikes++
+                if (consecutiveGpuSpikes >= 3) {
+                    val tier = SovereignGraphicsRuntime.currentTier()
+                    if (tier == RenderTier.Tier1_Ultra || tier == RenderTier.Tier2_Balanced) {
+                        SovereignGraphicsRuntime.reportAgslFault("3 consecutive GPU spikes >25ms")
+                    }
+                    consecutiveGpuSpikes = 0
+                }
+            } else {
+                consecutiveGpuSpikes = 0
+            }
+
             buildPlatformFrameMetricsSample(
                 totalDurationNanos = totalNanos,
-                cpuDrawDurationNanos = cpuDrawNanos,
-                gpuDurationNanos = gpuNanos,
+                cpuDrawDurationNanos = cpuDrawPlusSyncNanos,
+                gpuDurationNanos = effectiveGpuNanos,
                 isFirstDrawFrame = isFirstDraw,
             )?.let(SovereignGraphicsRuntime::recordFramePacing)
+
+            val nowMs = android.os.SystemClock.uptimeMillis()
+            if (nowMs - lastHeartbeatMs >= 5_000L) {
+                lastHeartbeatMs = nowMs
+                val diag = SovereignGraphicsRuntime.diagnostics()
+                if (diag != null) {
+                    SovereignGpuLog.d(
+                        "heartbeat tier=${diag.currentTier.name} cap=${diag.shaderCapability.name} " +
+                            "p99=${formatTenth(diag.p99FrameTimeMs)}ms gpuP99=${formatTenth(diag.gpuP99Ms)}ms " +
+                            "cpuP99=${formatTenth(diag.cpuDrawP99Ms)}ms budget=${formatTenth(diag.p95FrameBudgetMs)}ms " +
+                            "thermal=${diag.thermalStatus.name} renderer=\"${diag.rendererDescription.ifBlank { "pending" }}\"",
+                    )
+                }
+            }
         }
         val attached = runCatching {
             window.addOnFrameMetricsAvailableListener(listener, handler)
@@ -149,6 +199,8 @@ private object Android24FrameMetricsBridge {
             runCatching { thread.quitSafely() }
         }
     }
+
+    private fun formatTenth(ms: Double): Double = (ms * 10.0).toInt() / 10.0
 }
 
 @RequiresApi(31)

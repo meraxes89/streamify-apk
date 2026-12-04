@@ -1,118 +1,87 @@
 // Streamify Sovereign Graphics — LiquidGlassCore
-// Canonical SkSL surface shader (Phase 1, Track B)
+// Canonical SkSL surface shader (S24 Phase 2 — Universal 4-Corner SDF Optics)
 //
-// Dialect notes: this file is canonical SkSL. AGSL variances (e.g.
-// uniform half4 promotion) and Skia runtime variances (e.g.
-// child("backdrop", ...)) are resolved inside the platform ShaderProvider
-// adapters, never by editing this file.
+// Dialect notes: canonical SkSL. AGSL variances (`uniform half4` -> `uniform float4`)
+// are resolved by AgslDialect.transpile; Skia child binding is resolved in
+// ShaderProvider.skiko.kt.
 //
-// Precision contract (Track A, docs/gpu/ARCHITECTURE.md §2a):
-//   float (highp) — the normal vector and the geometry feeding it (uv, p,
-//     d, e, off, and the Schlick exponent): 32-bit mantissas keep
-//     edge-curved normals smooth and the refraction offset sub-pixel
-//     accurate at any panel density. On a 2560px panel a mediump uv would
-//     quantize to ~1.25px steps — visible banding — so the geometric
-//     chain stays highp end to end.
-//   half (mediump) — every color-path value: the sampled backdrop
-//     channels (c, a), the Fresnel scalar fr once computed, the tint mix
-//     and the specular add. 8-bit output depth cannot resolve a 10-bit
-//     mantissa, so the downgrade is visually free; on unified-ALU mobile
-//     parts (Adreno 5xx, Mali Midgard/Bifrost) half-typed color math runs
-//     at 2x the highp ALU rate, and on modern GPUs it costs nothing.
-//   The highp -> mediump boundary is the `half fr =` declaration: the
-//   Schlick exponent is evaluated on the proven float overload (one
-//   highp scalar op) and stored onto the half path, after which every
-//   arithmetic op in the composite is half-typed.
-//
-// Kyant optical parity (S24): this shader implements the five optical
-// pillars of the io.github.kyant0:backdrop catalog look —
-//   1. Directional 45° specular rim: light from the top-left
-//      (L = normalize(float2(-1.0, -1.0))), cosine falloff on the lit
-//      boundary, subtle ambient rim on the opposite side.
-//   2. Vibrancy: luminance-preserving saturation matrix (1.5x) applied to
-//      the sampled backdrop BEFORE the tint mix, so the glass never washes
-//      out into milky white fog.
-//   3. Edge-only curvature: refraction engages strictly inside the
-//      lensRadius band along the boundary; the flat core keeps typography
-//      and icons perfectly crisp.
-//   4. Adaptive luminance scrim: the "đục đen" ramp — the platform
-//      adapters evaluate lerp(0.12, 0.50, clamp((luminance - 0.3) / 0.5))
-//      on the CPU and bind the result as `darkenAmount`.
-//   5. Fluid spring & touch-tracking glow: press swell (1.12x, spring
-//      damping 0.5 / stiffness 300) and the radial Plus-blend glow live in
-//      the Modifier.streamifyGlass facade, not in this shader.
-//
-// Tier semantics of `chromaticSpread`:
-//   Tier 1 (Premium)      > 0.0  → 3-tap chromatic dispersion (R/G/B offsets)
-//   Tier 2 (Balanced)    == 0.0  → single-tap refraction (offsets collapse)
-//   Tier 3 (Constrained)         → fallback acrylic/tint path (bypasses shader)
+// Precision contract (docs/gpu/ARCHITECTURE.md §2a):
+//   float (highp) — SDF geometry, normals, inward Snell refraction, tap clamping.
+//   half (mediump) — backdrop samples (`half3 c = half3(`), Fresnel/rim (`half fr =`),
+//     vibrancy, tint mix, inner shadow, and adaptive scrim.
 
 uniform shader backdrop;
-uniform float2 resolution;        // Surface dimensions in physical pixels
-uniform float  lensRadius;        // Edge refraction band thickness
-uniform float  refractionIndex;   // IOR (e.g. 1.25)
-uniform float  chromaticSpread;   // Dispersion delta (Tier 1 only)
-uniform half4  tintColor;
-uniform float  vibrancy;          // Luminance-preserving saturation multiplier (Kyant parity: 1.5)
-uniform float  darkenAmount;      // Adaptive luminance scrim, 0..1 ("đục đen" ramp)
-uniform float  specularIntensity; // Directional 45° rim strength (Kyant parity: 0.35)
+uniform float2 uSize;          // Surface dimensions in physical pixels
+uniform float4 uCornerRadii;   // (topRight, bottomRight, bottomLeft, topLeft) in px
+uniform float  uRimWidthPx;    // Optical bevel width in px
+uniform float  uRefractPx;     // Max inward lens displacement in px
+uniform float  uDispersion;    // 0.0 on Tier 2, > 0.0 on Tier 1 (chromatic)
+uniform float  uPressProgress; // 0.0..1.0 interactive press/drag depth
+uniform half4  uTintColor;     // Straight-alpha surface tint
+uniform float  uVibrancy;      // Luminance-preserving saturation multiplier (1.5)
+uniform float  uDarkenAmount;  // Adaptive luminance scrim ("đục đen"), 0..1
 
-half4 main(float2 coord) {
-    // Geometry: highp — normals and tap offsets must stay sub-pixel.
-    float2 uv = coord / resolution;
-    float2 p  = uv - 0.5;
-    float  d  = length(p);
+float sdRoundedBox(float2 p, float2 b, float4 r) {
+    float2 rr = (p.x > 0.0) ? r.xy : r.wz;
+    float rad = min((p.y > 0.0) ? rr.y : rr.x, min(b.x, b.y));
+    float2 q = abs(p) - b + float2(rad);
+    return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - rad;
+}
 
-    // Edge-normal calculation with smooth falloff toward center.
-    // Lens curvature band extends `lensRadius` inward from the boundary.
-    float  e = smoothstep(0.5 - lensRadius, 0.5, d);
-    float3 n  = float3(0.0, 0.0, 1.0);
-    if (d > 0.0) {
-        float2 radialDir = p / d;
-        n = normalize(float3(radialDir * e, 1.0 - e));
+float2 gradRoundedBox(float2 p, float2 b, float4 r) {
+    float2 e = float2(0.75, 0.0);
+    float2 g = float2(
+        sdRoundedBox(p + e.xy, b, r) - sdRoundedBox(p - e.xy, b, r),
+        sdRoundedBox(p + e.yx, b, r) - sdRoundedBox(p - e.yx, b, r)
+    );
+    return g * inversesqrt(max(dot(g, g), 1e-5));
+}
+
+half4 main(float2 fragCoord) {
+    float2 halfSize = uSize * 0.5;
+    float2 p = fragCoord - halfSize;
+
+    float sd = sdRoundedBox(p, halfSize, uCornerRadii);
+    half mask = half(clamp(0.5 - sd, 0.0, 1.0));
+    if (mask <= half(0.001)) return half4(0.0);
+
+    float edgeT = clamp(1.0 + sd / max(uRimWidthPx, 1.0), 0.0, 1.0);
+    float2 normal2D = (edgeT > 0.001) ? gradRoundedBox(p, halfSize, uCornerRadii) : float2(0.0);
+
+    // Convex inward Snell bend: sample coords stay strictly inside [0..uSize]
+    float lensSlope = edgeT * edgeT * (3.0 - 2.0 * edgeT);
+    float2 baseOffset = -normal2D * (uRefractPx * lensSlope);
+    float2 maxCoord = max(uSize - float2(0.5), float2(0.5));
+
+    half4 glass;
+    if (uDispersion > 0.001 && edgeT > 0.02) {
+        float2 offR = baseOffset * (1.0 + uDispersion);
+        float2 offB = baseOffset * (1.0 - uDispersion);
+        half rCh = backdrop.eval(clamp(fragCoord + offR, float2(0.5), maxCoord)).r;
+        half gCh = backdrop.eval(clamp(fragCoord + baseOffset, float2(0.5), maxCoord)).g;
+        half bCh = backdrop.eval(clamp(fragCoord + offB, float2(0.5), maxCoord)).b;
+        glass = half4(rCh, gCh, bCh, half(1.0));
+    } else {
+        glass = backdrop.eval(clamp(fragCoord + baseOffset, float2(0.5), maxCoord));
     }
 
-    float2 off = n.xy * (refractionIndex - 1.0) * 0.05 * resolution;
+    // Precision-contract boundary: half3 c + half fr
+    half3 c = half3(glass.rgb);
+    half luma = dot(c, half3(0.2126, 0.7152, 0.0722));
+    half3 vibrant = clamp(mix(half3(luma), c, half3(uVibrancy)), half3(0.0), half3(1.0));
 
-    // Tier 1: 3-tap chromatic dispersion
-    // Tier 2: Single-tap refraction (chromaticSpread set to 0.0)
-    half4 baseSample = backdrop.eval(coord + off);
-    half3 c = half3(
-        chromaticSpread > 0.0 ? backdrop.eval(coord + off * (1.0 + chromaticSpread)).r : baseSample.r,
-        baseSample.g,
-        chromaticSpread > 0.0 ? backdrop.eval(coord + off * (1.0 - chromaticSpread)).b : baseSample.b
-    );
-    half a = baseSample.a;
+    half hEdge = half(edgeT);
+    half fr = smoothstep(half(0.68), half(0.98), hEdge);
 
-    // Schlick Fresnel approximation — the highp -> mediump boundary.
-    half fr = half(pow(1.0 - max(n.z, 0.0), 3.0));
+    half2 hNorm = half2(normal2D);
+    half2 lightDir = half2(-0.65, -0.76);
+    half specTop = pow(max(dot(hNorm, lightDir), half(0.0)), half(2.5));
+    half specBot = pow(max(dot(hNorm, -lightDir), half(0.0)), half(3.5)) * half(0.45);
+    half3 rim = half3(1.0) * fr * (half(0.14) + half(0.42) * specTop + half(0.25) * specBot);
 
-    // Pillar 2 — vibrancy: the Kyant colorControls saturation pass, applied
-    // before the tint mix. c' = luma + (c - luma) * vibrancy preserves
-    // luminance while deepening chroma, so bright artwork reads through the
-    // glass instead of collapsing into milky white fog.
-    half  luma = dot(c, half3(0.2126, 0.7152, 0.0722));
-    half3 vibrant = clamp(mix(half3(luma), c, half3(vibrancy)), half3(0.0), half3(1.0));
+    half3 composite = mix(vibrant, uTintColor.rgb, uTintColor.a);
+    half innerShadow = smoothstep(half(0.45), half(1.0), hEdge) * (half(0.08) + half(0.18) * half(uPressProgress));
+    half3 darkened = clamp((composite + rim) * (half(1.0) - innerShadow) * half3(1.0 - uDarkenAmount), half3(0.0), half3(1.0));
 
-    // Pillar 1 — directional 45° specular rim. Light travels from the
-    // top-left: the boundary whose outward radial direction faces the light
-    // receives the full highlight with a cosine falloff (Kyant
-    // HighlightStyle.Default: angle 45°, falloff 1.0), while the opposite
-    // boundary keeps a subtle ambient rim (25% of the lit term). The Schlick
-    // Fresnel term stays as the grazing-angle envelope, so the rim still
-    // peaks exactly at the edge and never bleeds into the flat core.
-    float2 lightDir = normalize(float2(-1.0, -1.0));
-    float2 radial = p / max(d, 1e-6);
-    float  lit = clamp(dot(radial, lightDir), 0.0, 1.0);
-    half   rim = fr * half(lit + 0.25 * (1.0 - lit)) * half(specularIntensity);
-
-    half3 composite = mix(vibrant, tintColor.rgb, tintColor.a);
-
-    // Pillar 4 — adaptive luminance scrim: the "đục đen" darkening ramp,
-    // bound by the platform adapters from the backdrop luminance. Applied
-    // after the tint and the rim exactly like Kyant's onDrawSurface scrim
-    // rect, so over bright album art the surface deepens instead of washing
-    // out and overlaying typography stays legible.
-    half3 darkened = clamp((composite + half3(rim)) * half3(1.0 - darkenAmount), half3(0.0), half3(1.0));
-    return half4(darkened, a);
+    return half4(darkened * mask, mask);
 }

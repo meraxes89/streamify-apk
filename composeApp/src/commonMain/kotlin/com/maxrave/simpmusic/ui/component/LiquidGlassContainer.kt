@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -58,6 +60,7 @@ import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
+import com.streamify.graphics.api.GlassBackdropLevel
 import com.streamify.graphics.api.GlassRenderRequest
 import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.api.streamifyGlass
@@ -251,6 +254,9 @@ fun Modifier.drawInteractiveGlass(
     blurScale: Float = 1f,
     minScrim: Float = 0.12f,
     maxScrim: Float = 0.5f,
+    backdropLevel: GlassBackdropLevel = GlassBackdropLevel.FROSTED,
+    refractDepthDp: Float = 8f,
+    pressProgressOverride: (() -> Float)? = null,
 ): Modifier {
     if (!LocalSovereignGraphicsBeta.current) {
         return drawKyantInteractiveGlass(
@@ -278,6 +284,9 @@ fun Modifier.drawInteractiveGlass(
         blurScale = blurScale,
         minScrim = minScrim,
         maxScrim = maxScrim,
+        backdropLevel = backdropLevel,
+        refractDepthDp = refractDepthDp,
+        pressProgressOverride = pressProgressOverride,
     )
 }
 
@@ -297,6 +306,9 @@ private fun Modifier.drawSovereignInteractiveGlass(
     blurScale: Float,
     minScrim: Float,
     maxScrim: Float,
+    backdropLevel: GlassBackdropLevel,
+    refractDepthDp: Float,
+    pressProgressOverride: (() -> Float)?,
 ): Modifier {
     val isAndroid = getPlatform() == Platform.Android
     val currentTier by SovereignGraphicsRuntime.tierFlow.collectAsState()
@@ -304,15 +316,27 @@ private fun Modifier.drawSovereignInteractiveGlass(
     val dedicatedSurfaceLayer = rememberGraphicsLayer()
     val offsetHolder = remember { SovereignOffsetHolder() }
     val backdropState = SovereignBackdropRegistry.get(backdrop)
-    // Android AGSL / RenderEffect engines (Tier 1 & 2) attach RenderEffect directly to
-    // request.backdrop, so each widget uses its own dedicated surface layer only while a
-    // shader/blur pass is active. Once demoted to Tier 3/4, draw directly from the shared
-    // backdrop layer with sourceOffset to eliminate per-surface offscreen capture overhead.
+
+    DisposableEffect(backdropState, backdropLevel) {
+        backdropState?.acquireLevel(backdropLevel)
+        onDispose { backdropState?.releaseLevel(backdropLevel) }
+    }
+
+    val (pyramidLayer, pyramidScale) = backdropState?.resolveLayerFor(backdropLevel)
+        ?: ((layer ?: dedicatedSurfaceLayer) to 1f)
+    val isPreBlurred = backdropState != null &&
+        backdropState.pyramidSupported &&
+        pyramidLayer !== backdropState.layer
+
+    // Android AGSL (Tier 1 & 2) attaches RuntimeShader RenderEffect directly to
+    // request.backdrop at widget size, so each widget records only a single drawLayer
+    // of the pre-blurred shared pyramid into its dedicatedSurfaceLayer.
+    // Tier 3/4 and Skiko read directly from pyramidLayer with sourceOffset.
     val useDedicatedAndroidLayer = isAndroid && needsShaderLayer
     val requestLayer = if (useDedicatedAndroidLayer) {
         dedicatedSurfaceLayer
     } else {
-        backdropState?.layer ?: layer ?: dedicatedSurfaceLayer
+        pyramidLayer
     }
     val scrimColor = if (isDark) Color.Black else Color.White
     val snapshot = backdropState?.snapshot
@@ -327,6 +351,12 @@ private fun Modifier.drawSovereignInteractiveGlass(
         maxScrim,
         blurScale,
         useDedicatedAndroidLayer,
+        backdropLevel,
+        pyramidScale,
+        isPreBlurred,
+        refractDepthDp,
+        pressProgressOverride,
+        interaction,
     ) {
         GlassRenderRequest(
             backdrop = requestLayer,
@@ -338,12 +368,17 @@ private fun Modifier.drawSovereignInteractiveGlass(
             minScrim = minScrim,
             maxScrim = maxScrim,
             blurScale = blurScale,
-            sourceOffset = if (useDedicatedAndroidLayer || requestLayer !== backdropState?.layer) {
+            sourceOffset = if (useDedicatedAndroidLayer || requestLayer !== pyramidLayer) {
                 { Offset.Zero }
             } else {
                 { offsetHolder.offset }
             },
             ownsBackdropLayer = useDedicatedAndroidLayer,
+            backdropLevel = backdropLevel,
+            backdropScale = if (useDedicatedAndroidLayer) 1f else pyramidScale,
+            backdropPreBlurred = isPreBlurred,
+            pressProgress = { pressProgressOverride?.invoke() ?: interaction?.pressProgress ?: 0f },
+            refractDepthDp = refractDepthDp,
         )
     }
 
@@ -369,24 +404,31 @@ private fun Modifier.drawSovereignInteractiveGlass(
         positioned
     }
 
-    val needsSharedLayerRecord = !useDedicatedAndroidLayer && layer != null && layer !== backdropState?.layer && layer !== dedicatedSurfaceLayer
+    val needsSharedLayerRecord = !useDedicatedAndroidLayer &&
+        layer != null &&
+        layer !== pyramidLayer &&
+        layer !== dedicatedSurfaceLayer &&
+        !isPreBlurred
     val prepared = if (useDedicatedAndroidLayer || needsSharedLayerRecord) {
         scaled.drawBehind {
             val state = SovereignBackdropRegistry.get(backdrop)
             if (state != null &&
                 !state.isRecording &&
-                state.layer.size.width > 0 &&
-                state.layer.size.height > 0
+                pyramidLayer.size.width > 0 &&
+                pyramidLayer.size.height > 0
             ) {
                 val offset = offsetHolder.offset
                 val targetLayer = if (useDedicatedAndroidLayer) dedicatedSurfaceLayer else layer
-                if (targetLayer != null && targetLayer !== state.layer) {
+                val invScale = if (pyramidScale > 0f && pyramidScale != 1f) 1f / pyramidScale else 1f
+                if (targetLayer != null && targetLayer !== pyramidLayer) {
                     targetLayer.record {
-                        if (offset == Offset.Zero) {
-                            drawLayer(state.layer)
-                        } else {
-                            translate(-offset.x, -offset.y) {
-                                drawLayer(state.layer)
+                        translate(-offset.x, -offset.y) {
+                            if (invScale != 1f) {
+                                scale(invScale, invScale, pivot = Offset.Zero) {
+                                    drawLayer(pyramidLayer)
+                                }
+                            } else {
+                                drawLayer(pyramidLayer)
                             }
                         }
                     }

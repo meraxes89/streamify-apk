@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 3bcdbf14b35f3d037c4d19817929022fc23ae9a7 -->
+<!-- doc-verified-against: f5d07d289121fd63af025094da2e053b07dd5fd5 -->
 
 ---
 
@@ -276,3 +276,61 @@ python3 scripts/verify_docs.py
   state, separated frame/CPU/GPU P99s, active timing source/fallback, and retired
   `docs/gpu/PHASED_PLAN.md` comment references in `streamify-graphics` were
   updated to `docs/systems/S24-sovereign-graphics.md` / `docs/gpu/README.md`.
+* **Universal Android Shared Downsampled Pyramid & Read-Only Telemetry (Phase 1):**
+  `LiquidGlass.kt` (`SovereignBackdropState` + `SovereignPyramidPacer`) now
+  skips `.nativeBackdrop(backdrop)` when `LocalSovereignGraphicsBeta` is `true`
+  (mutually exclusive single capture), tracks mount-time glass consumer refcounts
+  (`acquireLevel` / `releaseLevel` for `GlassBackdropLevel.CLEAR` 0.5× and
+  `GlassBackdropLevel.FROSTED` 0.25×), skips `sceneLayer.record` on non-glass
+  screens, paces pyramid updates at 60 Hz on `>= 90 Hz` displays (non-Tier-1)
+  with a coalesced `Choreographer` trailing-edge vsync flush, and isolates all
+  pyramid allocation behind `isSovereignPyramidSupported()` (`SDK_INT >= 31` on
+  Android). `ShaderProvider.android.kt` skips per-widget `RenderEffect.createBlurEffect`
+  whenever `GlassRenderRequest.backdropPreBlurred` is `true` (both in
+  `AgslRuntimeShaderEngine` and `RenderEffectBlurEngine`), scaling the shared
+  pyramid layer via `GlassRenderRequest.backdropScale`. `SovereignGpuLog`
+  (`adb logcat -s SovereignGPU`) emits low-noise lifecycle diagnostics for
+  startup capability probe and pyramid mount/unmount transitions.
+* **Universal 4-Corner SDF Optics & Tab-Bar Subpixel Motion (Phase 2):**
+  `LiquidGlassCore.sksl` and `LiquidGlassSource.kt` now implement a unified
+  pixel-space 4-corner `sdRoundedBox` SDF (`uSize`, `uCornerRadii`,
+  `uRimWidthPx`, `uRefractPx`, `uDispersion`, `uPressProgress`, `uTintColor`,
+  `uVibrancy`, `uDarkenAmount`) with inward `-normal2D` Snell refraction
+  (clamped inside `[0..uSize]`), interior chromatic dispersion early-out,
+  single-pass directional specular rim, and press inner shadow while preserving
+  `AgslDialect.validatePrecisionContract`. `ShaderProvider.android.kt` and
+  `ShaderProvider.skiko.kt` extract exact 4-corner radii from `Outline.Rounded`
+  and bind `pressProgress`/`refractDepthDp`. `LiquidGlassTabBar.android.kt`
+  removes the nested `blurScale = 2.0f` double-blur, routes the bar capsule to
+  `GlassBackdropLevel.FROSTED` (`refractDepthDp = 6f`) and the active tab blob
+  to `GlassBackdropLevel.CLEAR` (`refractDepthDp = 12f`), and moves blob
+  translation to subpixel `graphicsLayer { translationX }`.
+* **128×128 Now Playing Art Pre-Blur & Haze Decoupling (Phase 3):**
+  `SovereignArtBlurCache` (`composeApp/.../expect/ui/SovereignArtBlurCache.kt`,
+  backed by `argbPixelsToImageBitmap` in `Bitmap.*.kt`) downscales album artwork
+  to `128×128`, runs pure-KMP integer StackBlur (`radius = 20`) with a `1.18×`
+  saturation boost and `0.12..0.72` luminance clamp on `Dispatchers.Default`,
+  and stores up to 6 entries in an LRU cache (logging hit/miss + `elapsedMs`
+  under `SovereignGPU`). `NowPlayingContentAppleMusic.kt` renders the cached
+  bitmap with a `450 ms` `Crossfade` when `LocalSovereignGraphicsBeta` is
+  `true` across all tiers (including API 26–30 and `Tier4_Safe`).
+  `PlatformBlur.kt` adds `isSovereignFrostedBlurAllowed()` (true through
+  `Tier3_Legacy`, false only on `Tier4_Safe`), and `UIExt.kt`
+  (`sovereignBarBlurStyle`, `ultraThinBarStyle`) uses it so Haze bars stay
+  frosted on `Tier3_Legacy` without altering `allowsBlurEffects()`.
+* **Universal Android Governance, EGL14 Quirk Probe & AGSL Fault Latch (Phase 4):**
+  `TierGovernor.kt` adds a 25-frame cold-start warmup shield (`WARMUP_FRAME_COUNT`),
+  replaces consecutive-frame streaks with rolling P90 `workMs` windows
+  (`90`-frame promotion tolerating single GC spikes, `2 × 60`-frame demotion,
+  max 2 promotions/session, idle/LTPO-sleep frame filtering), anchors LTPO
+  refresh budgets to `display.mode.refreshRate` with asymmetric hysteresis
+  (immediate tighten on upward shift, `15 s` sustained loosen), and routes
+  `isPowerSaveMode` directly to `Tier4_Safe`. `ShaderTierLadder.kt` maps
+  `Tier3_Legacy` on `RUNTIME_SHADER`/`RENDER_EFFECT` to `BLUR_RENDER_EFFECT`
+  (consuming the shared `L1` pyramid) while keeping `FIXED_FUNCTION` on
+  `ACRYLIC_SCRIM`. `ShaderProvider.android.kt` adds an async 1×1 `EGL14`
+  `GL_RENDERER` probe for diagnostics + software-rasterizer clamping and an AGSL
+  session fault latch (exception or 3 consecutive `> 25 ms` GPU spikes in
+  `SovereignEnvironmentMonitor.android.kt`, which also combines
+  `DRAW + SYNC + COMMAND_ISSUE/GPU` metrics and emits a 5 s throttled
+  `SovereignGPU` heartbeat).

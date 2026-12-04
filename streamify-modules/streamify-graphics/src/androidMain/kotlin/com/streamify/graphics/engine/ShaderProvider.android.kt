@@ -1,5 +1,8 @@
 package com.streamify.graphics.engine
 
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.GLES20
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.Offset
@@ -14,12 +17,15 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.unit.dp
 import com.streamify.graphics.api.EffectRenderRequest
 import com.streamify.graphics.api.EffectUniformSlot
 import com.streamify.graphics.api.GlassRenderRequest
 import com.streamify.graphics.api.SovereignGraphicsEngine
+import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.api.drawEffectFallback
 import com.streamify.graphics.effect.GraphicsEffectRegistry
 // All four adapter helpers (AgslDialect, GlassRenderStrategy,
@@ -28,10 +34,12 @@ import com.streamify.graphics.effect.GraphicsEffectRegistry
 import com.streamify.graphics.engine.adapter.*
 import com.streamify.graphics.governor.CapabilityProbe
 import com.streamify.graphics.governor.RenderTier
+import com.streamify.graphics.telemetry.SovereignGpuLog
 import com.streamify.graphics.tokens.PrimitiveTokens
 import com.streamify.graphics.tokens.SemanticTokens
 import com.streamify.graphics.visualizer.GpuDataTexture
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Android actual of the platform shader adapter
@@ -94,10 +102,82 @@ actual object ShaderProvider {
             rendererDescription = "",
             runtimeShaderCompileSupported = probeResult?.compiled ?: false,
             compileProbeFailureReason = probeResult?.failureReason,
-        )
+        ).also { probe ->
+            SovereignGpuLog.d(
+                "probe sdk=$sdk cap=${probe.shaderCapability.name} " +
+                    "agslCompiled=${probe.runtimeShaderCompileSupported} " +
+                    "reason=${probe.compileProbeFailureReason ?: "none"}",
+            )
+        }
     }
 
-    actual fun probe(): CapabilityProbe = cachedProbe
+    actual fun probe(): CapabilityProbe = cachedProbe.also {
+        scheduleAsyncRendererProbe()
+    }
+
+    private val rendererProbeStarted = AtomicBoolean(false)
+
+    /**
+     * One-shot, non-blocking background EGL14 1×1 pbuffer query for `GL_RENDERER`
+     * (S24 Phase 4). Populates Settings diagnostics and software-rasterizer
+     * blocklist without stalling Koin bootstrap on the main thread.
+     */
+    private fun scheduleAsyncRendererProbe() {
+        if (!rendererProbeStarted.compareAndSet(false, true)) return
+        Thread(
+            {
+                val renderer = queryEglRendererDescription()
+                if (!renderer.isNullOrBlank()) {
+                    SovereignGpuLog.d("egl14 renderer=\"$renderer\"")
+                    SovereignGraphicsRuntime.reportRendererDescription(renderer)
+                }
+            },
+            "SovereignEglProbe",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun queryEglRendererDescription(): String? = runCatching {
+        val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        if (display == EGL14.EGL_NO_DISPLAY) return null
+        val version = IntArray(2)
+        if (!EGL14.eglInitialize(display, version, 0, version, 1)) return null
+        var surface = EGL14.EGL_NO_SURFACE
+        var context = EGL14.EGL_NO_CONTEXT
+        try {
+            val configAttribs = intArrayOf(
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_NONE,
+            )
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val numConfigs = IntArray(1)
+            if (!EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1, numConfigs, 0) ||
+                numConfigs[0] <= 0 || configs[0] == null
+            ) {
+                return null
+            }
+            val pbufferAttribs = intArrayOf(
+                EGL14.EGL_WIDTH, 1,
+                EGL14.EGL_HEIGHT, 1,
+                EGL14.EGL_NONE,
+            )
+            surface = EGL14.eglCreatePbufferSurface(display, configs[0], pbufferAttribs, 0)
+            if (surface == EGL14.EGL_NO_SURFACE) return null
+            val contextAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
+            context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
+            if (context == EGL14.EGL_NO_CONTEXT) return null
+            if (!EGL14.eglMakeCurrent(display, surface, surface, context)) return null
+            GLES20.glGetString(GLES20.GL_RENDERER)
+        } finally {
+            EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
+            if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+            EGL14.eglTerminate(display)
+        }
+    }.getOrNull()
 
     /**
      * Cached per-tier engines — [engineFor] runs on **every draw pass**, so
@@ -292,43 +372,71 @@ private class AgslRuntimeShaderEngine(
     }
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
+        if (agslFaulted) {
+            RenderEffectBlurEngine.sharedFallback().applyGlass(scope, request)
+            return
+        }
+        try {
+            applyGlassInternal(scope, request)
+        } catch (t: Throwable) {
+            latchAgslFault("${t::class.simpleName ?: "Throwable"}: ${t.message}")
+            RenderEffectBlurEngine.sharedFallback().applyGlass(scope, request)
+        }
+    }
+
+    private fun applyGlassInternal(scope: DrawScope, request: GlassRenderRequest) {
         val entry = surfaceFor(request)
         val surfaceShader = entry.shader
-        // The effect applies in the backdrop layer's own coordinate space —
-        // resolution follows the layer size, not the glass clip size.
-        // GraphicsLayer.size is an IntSize; the shader takes float pixels.
-        val layerSize = request.backdrop.size
+        val scopeSize = scope.size
+        val w = scopeSize.width.coerceAtLeast(1f)
+        val h = scopeSize.height.coerceAtLeast(1f)
+        val outline = request.shape.createOutline(scopeSize, scope.layoutDirection, scope)
+        val maxR = minOf(w, h) * 0.5f
+        val (tr, br, bl, tl) = when (outline) {
+            is Outline.Rounded -> {
+                val rr = outline.roundRect
+                floatArrayOf(
+                    rr.topRightCornerRadius.x.coerceIn(0f, maxR),
+                    rr.bottomRightCornerRadius.x.coerceIn(0f, maxR),
+                    rr.bottomLeftCornerRadius.x.coerceIn(0f, maxR),
+                    rr.topLeftCornerRadius.x.coerceIn(0f, maxR),
+                )
+            }
+            else -> floatArrayOf(0f, 0f, 0f, 0f)
+        }
+        val rimWidthPx = with(scope) { 14.dp.toPx() }.coerceAtLeast(1f)
+        val refractPx = with(scope) { request.refractDepthDp.dp.toPx() }.coerceAtLeast(0f)
+
+        surfaceShader.setFloatUniform("uSize", w, h)
+        surfaceShader.setFloatUniform("uCornerRadii", tr, br, bl, tl)
+        surfaceShader.setFloatUniform("uRimWidthPx", rimWidthPx)
+        surfaceShader.setFloatUniform("uRefractPx", refractPx)
+        surfaceShader.setFloatUniform("uDispersion", if (chromaticSpread > 0f) 0.18f else 0f)
+        surfaceShader.setFloatUniform("uPressProgress", request.pressProgress().coerceIn(0f, 1f))
+        surfaceShader.setFloatUniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
         surfaceShader.setFloatUniform(
-            "resolution",
-            layerSize.width.toFloat(),
-            layerSize.height.toFloat(),
-        )
-        surfaceShader.setFloatUniform("lensRadius", PrimitiveTokens.lensCurvatureStandard)
-        surfaceShader.setFloatUniform("refractionIndex", PrimitiveTokens.refractionIndexDefault)
-        surfaceShader.setFloatUniform("chromaticSpread", chromaticSpread)
-        // Kyant optical parity (S24): vibrancy, the adaptive "đục đen" scrim
-        // and the directional 45° rim strength. The darkening ramp is
-        // evaluated here on the CPU (AdaptiveLuminanceScrim) and bound as a
-        // uniform so the shader folds it into the composite on the GPU.
-        surfaceShader.setFloatUniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-        surfaceShader.setFloatUniform(
-            "darkenAmount",
+            "uDarkenAmount",
             AdaptiveLuminanceScrim.alphaFor(
                 luminance = request.luminance(),
                 minScrim = request.minScrim,
                 maxScrim = request.maxScrim,
             ),
         )
-        surfaceShader.setFloatUniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
         val tint = if (request.tint == Color.Unspecified) {
             SemanticTokens.surfaceGlassMuted
         } else {
             request.tint
         }
-        surfaceShader.setFloatUniform("tintColor", tint.red, tint.green, tint.blue, tint.alpha)
+        surfaceShader.setFloatUniform("uTintColor", tint.red, tint.green, tint.blue, tint.alpha)
 
-        val blurRadiusPx = with(scope) {
-            (PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale).coerceAtLeast(0f)
+        val blurRadiusPx = if (request.backdropPreBlurred) {
+            // S24 Phase 1: shared L0/L1 pyramid already carries the Gaussian blur;
+            // skip per-widget RenderEffect.createBlurEffect completely.
+            0f
+        } else {
+            with(scope) {
+                (PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale).coerceAtLeast(0f)
+            }
         }
         if (entry.renderEffect == null || entry.blurRadiusPx != blurRadiusPx) {
             entry.blurRadiusPx = blurRadiusPx
@@ -465,6 +573,15 @@ private class AgslRuntimeShaderEngine(
     private companion object {
         private const val MAX_GLASS_SURFACES = 24
         private const val MAX_DATA_TEXTURES_PER_SLOT = 8
+
+        @Volatile
+        private var agslFaulted: Boolean = false
+
+        fun latchAgslFault(reason: String) {
+            if (agslFaulted) return
+            agslFaulted = true
+            SovereignGraphicsRuntime.reportAgslFault(reason)
+        }
     }
 }
 
@@ -484,6 +601,12 @@ private class RenderEffectBlurEngine : SovereignGraphicsEngine {
     private val cachedEffectsByRadiusBits = LinkedHashMap<Int, RenderEffect>()
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
+        if (request.backdropPreBlurred) {
+            // S24 Phase 1: shared pyramid layer already carries the blur effect;
+            // never overwrite its RenderEffect or run a second per-widget blur pass.
+            drawGlassComposite(scope, request, tintFill = true, adaptiveScrim = true)
+            return
+        }
         val radiusPx = with(scope) { PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale.coerceAtLeast(0f) }
         if (radiusPx <= 0f) {
             if (request.ownsBackdropLayer && request.backdrop.renderEffect != null) {
@@ -519,8 +642,10 @@ private class RenderEffectBlurEngine : SovereignGraphicsEngine {
         }
     }
 
-    private companion object {
+    companion object {
         private const val MAX_BLUR_EFFECTS = 16
+        private val fallbackInstance = RenderEffectBlurEngine()
+        fun sharedFallback(): SovereignGraphicsEngine = fallbackInstance
     }
 }
 
@@ -561,10 +686,17 @@ private fun drawGlassComposite(
     with(scope) {
         clipPath(outlinePath) {
             val offset = request.sourceOffset()
-            if (offset == Offset.Zero) {
-                drawLayer(request.backdrop)
+            val invScale = if (request.backdropScale > 0f && request.backdropScale != 1f) {
+                1f / request.backdropScale
             } else {
-                translate(-offset.x, -offset.y) {
+                1f
+            }
+            translate(-offset.x, -offset.y) {
+                if (invScale != 1f) {
+                    scale(invScale, invScale, pivot = Offset.Zero) {
+                        drawLayer(request.backdrop)
+                    }
+                } else {
                     drawLayer(request.backdrop)
                 }
             }
