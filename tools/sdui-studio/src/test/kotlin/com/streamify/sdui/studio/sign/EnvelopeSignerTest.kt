@@ -228,13 +228,13 @@ class EnvelopeSignerTest {
         val signer = EnvelopeSigner(keyPair.keyId, hex(keyPair.seedHex)) { clock.now }
         val envelope = signer.sign("p", nonce = "nonce-once")
         val verifier = verifierFor(keyPair, clock)
-        assertEquals(SduiEnvelopeVerifyResult.Valid, runSuspend { verifier.verify(envelope) })
-        val replay = runSuspend { verifier.verify(envelope) } as SduiEnvelopeVerifyResult.Invalid
+        assertEquals(SduiEnvelopeVerifyResult.Valid, runSuspend { verifier.verify(envelope, enforceNonceReplay = true) })
+        val replay = runSuspend { verifier.verify(envelope, enforceNonceReplay = true) } as SduiEnvelopeVerifyResult.Invalid
         assertEquals(SduiEnvelopeVerifyResult.Reason.REPLAY, replay.reason)
         assertEquals("${keyPair.keyId}|nonce-once", replay.detail)
         // a different nonce on the same key still verifies
         val fresh = signer.sign("p", nonce = "nonce-twice")
-        assertEquals(SduiEnvelopeVerifyResult.Valid, runSuspend { verifier.verify(fresh) })
+        assertEquals(SduiEnvelopeVerifyResult.Valid, runSuspend { verifier.verify(fresh, enforceNonceReplay = true) })
     }
 
     @Test
