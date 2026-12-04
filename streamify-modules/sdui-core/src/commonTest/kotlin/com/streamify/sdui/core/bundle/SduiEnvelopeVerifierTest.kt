@@ -142,9 +142,21 @@ class SduiEnvelopeVerifierTest {
         // acceptable for another skew window; only now - skew - 1 is past the window.
         assertEquals(
             SduiEnvelopeVerifyResult.Valid,
-            verifier().verify(envelope(expiresAtMs = clock.now - 1, nonce = "nonce-just-expired")),
+            verifier().verify(
+                envelope(
+                    timestampMs = clock.now - 60_000,
+                    expiresAtMs = clock.now - 1,
+                    nonce = "nonce-just-expired",
+                ),
+            ),
         )
-        val expired = verifier().verify(envelope(expiresAtMs = clock.now - skew - 1, nonce = "nonce-long-expired"))
+        val expired = verifier().verify(
+            envelope(
+                timestampMs = clock.now - skew - 60_000,
+                expiresAtMs = clock.now - skew - 1,
+                nonce = "nonce-long-expired",
+            ),
+        )
         assertEquals(SduiEnvelopeVerifyResult.Reason.EXPIRED, (expired as SduiEnvelopeVerifyResult.Invalid).reason)
         assertEquals(
             SduiEnvelopeVerifyResult.Valid,

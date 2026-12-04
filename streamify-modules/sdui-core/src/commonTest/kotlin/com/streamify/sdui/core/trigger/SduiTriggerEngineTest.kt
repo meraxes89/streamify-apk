@@ -206,7 +206,7 @@ class SduiTriggerEngineTest {
     }
 
     @Test
-    fun `reset clears the persisted bookkeeping of registered ids only`() = runTest {
+    fun `reset clears persisted bookkeeping for registered and recorded ids`() = runTest {
         val clock = FakeClock()
         val storage = FakeStoragePort()
         val engine = SduiTriggerEngine(clock, storage)
@@ -224,13 +224,13 @@ class SduiTriggerEngineTest {
             fresh.isEligible(registeredSpec, event = "screen_view:home", state = emptyMap()),
             "the registered id's persisted stats are wiped",
         )
-        val strayDecision = fresh.isEligible(unregisteredSpec, event = "screen_view:home", state = emptyMap())
         assertEquals(
-            SduiTriggerDecision.Reason.COOLDOWN,
-            (strayDecision as SduiTriggerDecision.Suppressed).reason,
-            "an unregistered id keeps its persisted stats",
+            SduiTriggerDecision.Eligible,
+            fresh.isEligible(unregisteredSpec, event = "screen_view:home", state = emptyMap()),
+            "recorded unregistered ids are also wiped on reset",
         )
         assertNull(storage.scoped[SduiStateScope.DEVICE_PERSISTED]?.get("sdui.trigger.registered.lastFiredAt"))
+        assertNull(storage.scoped[SduiStateScope.DEVICE_PERSISTED]?.get("sdui.trigger.stray.lastFiredAt"))
     }
 
     // ------------------------------------------------------------- disabled checks

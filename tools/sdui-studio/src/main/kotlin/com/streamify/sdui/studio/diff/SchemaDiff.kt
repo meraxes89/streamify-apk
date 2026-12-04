@@ -22,6 +22,7 @@ import com.streamify.sdui.contract.ProgressBar
 import com.streamify.sdui.contract.SduiContractJson
 import com.streamify.sdui.contract.SduiNode
 import com.streamify.sdui.contract.SduiScreenDocument
+import com.streamify.sdui.contract.SduiSection
 import com.streamify.sdui.contract.Spacer
 import com.streamify.sdui.contract.TokenButton
 import com.streamify.sdui.contract.TokenIcon
