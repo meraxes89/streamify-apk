@@ -69,6 +69,8 @@ class GlassRenderRequest(
     val backdropLevel: GlassBackdropLevel = GlassBackdropLevel.FROSTED,
     val backdropScale: Float = 1f,
     val backdropPreBlurred: Boolean = false,
+    val pressProgress: () -> Float = { 0f },
+    val refractDepthDp: Float = 8f,
 )
 
 /**

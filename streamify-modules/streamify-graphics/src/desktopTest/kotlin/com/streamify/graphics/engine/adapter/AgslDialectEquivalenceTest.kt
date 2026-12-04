@@ -165,16 +165,16 @@ class AgslDialectEquivalenceTest {
         val effect = RuntimeEffect.makeForShader(source)
         val builder = RuntimeShaderBuilder(effect)
 
-        builder.uniform("resolution", WIDTH.toFloat(), HEIGHT.toFloat())
-        builder.uniform("lensRadius", LENS_RADIUS)
-        builder.uniform("refractionIndex", REFRACTIVE_INDEX)
-        builder.uniform("chromaticSpread", chromaticSpread)
-        builder.uniform("tintColor", TINT_R, TINT_G, TINT_B, TINT_A)
-        // The S24 Kyant-parity uniforms — bound identically on both texts so
-        // the pixel comparison still exercises the full nine-uniform path.
-        builder.uniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-        builder.uniform("darkenAmount", DARKEN_AMOUNT)
-        builder.uniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
+        val halfMin = minOf(WIDTH, HEIGHT) * 0.5f
+        builder.uniform("uSize", WIDTH.toFloat(), HEIGHT.toFloat())
+        builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
+        builder.uniform("uRimWidthPx", 28f)
+        builder.uniform("uRefractPx", 16f)
+        builder.uniform("uDispersion", if (chromaticSpread > 0f) 0.18f else 0f)
+        builder.uniform("uPressProgress", 0f)
+        builder.uniform("uTintColor", TINT_R, TINT_G, TINT_B, TINT_A)
+        builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
+        builder.uniform("uDarkenAmount", DARKEN_AMOUNT)
         builder.child("backdrop", backdropGradient())
 
         val surface = Surface.makeRasterN32Premul(WIDTH, HEIGHT)

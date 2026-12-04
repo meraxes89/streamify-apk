@@ -255,6 +255,8 @@ fun Modifier.drawInteractiveGlass(
     minScrim: Float = 0.12f,
     maxScrim: Float = 0.5f,
     backdropLevel: GlassBackdropLevel = GlassBackdropLevel.FROSTED,
+    refractDepthDp: Float = 8f,
+    pressProgressOverride: (() -> Float)? = null,
 ): Modifier {
     if (!LocalSovereignGraphicsBeta.current) {
         return drawKyantInteractiveGlass(
@@ -283,6 +285,8 @@ fun Modifier.drawInteractiveGlass(
         minScrim = minScrim,
         maxScrim = maxScrim,
         backdropLevel = backdropLevel,
+        refractDepthDp = refractDepthDp,
+        pressProgressOverride = pressProgressOverride,
     )
 }
 
@@ -303,6 +307,8 @@ private fun Modifier.drawSovereignInteractiveGlass(
     minScrim: Float,
     maxScrim: Float,
     backdropLevel: GlassBackdropLevel,
+    refractDepthDp: Float,
+    pressProgressOverride: (() -> Float)?,
 ): Modifier {
     val isAndroid = getPlatform() == Platform.Android
     val currentTier by SovereignGraphicsRuntime.tierFlow.collectAsState()
@@ -348,6 +354,9 @@ private fun Modifier.drawSovereignInteractiveGlass(
         backdropLevel,
         pyramidScale,
         isPreBlurred,
+        refractDepthDp,
+        pressProgressOverride,
+        interaction,
     ) {
         GlassRenderRequest(
             backdrop = requestLayer,
@@ -368,6 +377,8 @@ private fun Modifier.drawSovereignInteractiveGlass(
             backdropLevel = backdropLevel,
             backdropScale = if (useDedicatedAndroidLayer) 1f else pyramidScale,
             backdropPreBlurred = isPreBlurred,
+            pressProgress = { pressProgressOverride?.invoke() ?: interaction?.pressProgress ?: 0f },
+            refractDepthDp = refractDepthDp,
         )
     }
 

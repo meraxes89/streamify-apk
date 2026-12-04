@@ -199,20 +199,22 @@ class KyantParityGoldenTest {
 
         val builder = RuntimeShaderBuilder(effect)
         builder.child("backdrop", backdrop)
-        builder.uniform("resolution", WIDTH.toFloat(), HEIGHT.toFloat())
-        builder.uniform("lensRadius", PrimitiveTokens.lensCurvatureStandard)
-        builder.uniform("refractionIndex", PrimitiveTokens.refractionIndexDefault)
-        builder.uniform("chromaticSpread", PrimitiveTokens.chromaticSpreadDefault)
+        val halfMin = minOf(WIDTH, HEIGHT) * 0.5f
+        builder.uniform("uSize", WIDTH.toFloat(), HEIGHT.toFloat())
+        builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
+        builder.uniform("uRimWidthPx", 28f)
+        builder.uniform("uRefractPx", 16f)
+        builder.uniform("uDispersion", 0.18f)
+        builder.uniform("uPressProgress", 0f)
         builder.uniform(
-            "tintColor",
+            "uTintColor",
             SemanticTokens.surfaceGlassMuted.red,
             SemanticTokens.surfaceGlassMuted.green,
             SemanticTokens.surfaceGlassMuted.blue,
             SemanticTokens.surfaceGlassMuted.alpha,
         )
-        builder.uniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-        builder.uniform("darkenAmount", darkenAmount)
-        builder.uniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
+        builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
+        builder.uniform("uDarkenAmount", darkenAmount)
 
         val surface = Surface.makeRasterN32Premul(WIDTH, HEIGHT)
         val paint = Paint().apply { shader = builder.makeShader() }
@@ -273,60 +275,103 @@ class KyantParityGoldenTest {
     ) {
         private val invSqrt2 = 1f / sqrt(2f)
 
+        private fun sdRoundedBox(px: Float, py: Float, bx: Float, by: Float, r: Float): Float {
+            val rad = minOf(r, minOf(bx, by))
+            val qx = abs(px) - bx + rad
+            val qy = abs(py) - by + rad
+            val maxQ = max(qx, qy)
+            val ox = max(qx, 0f)
+            val oy = max(qy, 0f)
+            return minOf(maxQ, 0f) + sqrt(ox * ox + oy * oy) - rad
+        }
+
+        private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+            val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
+        }
+
         fun argb(x: Int, y: Int): Int {
             val coordX = x + 0.5f
             val coordY = y + 0.5f
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val halfW = w * 0.5f
+            val halfH = h * 0.5f
+            val px = coordX - halfW
+            val py = coordY - halfH
+            val cornerR = minOf(halfW, halfH)
+            val rimWidthPx = 28f
+            val refractPx = 16f
+            val dispersion = 0.18f
 
-            // half4 main(float2 coord) — lens SDF, edge-only curvature.
-            val px = coordX / width - 0.5f
-            val py = coordY / height - 0.5f
-            val d = sqrt(px * px + py * py)
+            val sd = sdRoundedBox(px, py, halfW, halfH, cornerR)
+            val mask = (0.5f - sd).coerceIn(0f, 1f)
+            if (mask <= 0.001f) return 0
+
+            val edgeT = (1f + sd / max(rimWidthPx, 1f)).coerceIn(0f, 1f)
             var nx = 0f
             var ny = 0f
-            var nz = 1f
-            if (d > 0.5f - lensRadius) {
-                val e = (d - (0.5f - lensRadius)) / lensRadius
-                val vx = px * e
-                val vy = py * e
-                val vz = 1f - e
-                val inv = 1f / sqrt(vx * vx + vy * vy + vz * vz)
-                nx = vx * inv
-                ny = vy * inv
-                nz = vz * inv
+            if (edgeT > 0.001f) {
+                val eps = 0.75f
+                val gx = sdRoundedBox(px + eps, py, halfW, halfH, cornerR) -
+                    sdRoundedBox(px - eps, py, halfW, halfH, cornerR)
+                val gy = sdRoundedBox(px, py + eps, halfW, halfH, cornerR) -
+                    sdRoundedBox(px, py - eps, halfW, halfH, cornerR)
+                val inv = 1f / sqrt(max(gx * gx + gy * gy, 1e-5f))
+                nx = gx * inv
+                ny = gy * inv
             }
 
-            val offX = nx * (refractionIndex - 1f) * 0.05f * width
-            val offY = ny * (refractionIndex - 1f) * 0.05f * height
+            val lensSlope = edgeT * edgeT * (3f - 2f * edgeT)
+            val offX = -nx * (refractPx * lensSlope)
+            val offY = -ny * (refractPx * lensSlope)
+            val maxX = max(w - 0.5f, 0.5f)
+            val maxY = max(h - 0.5f, 0.5f)
 
-            // 3-tap chromatic dispersion (Tier 1 semantics).
-            val rC = backdrop(coordX + offX * (1f + chromaticSpread), coordY + offY * (1f + chromaticSpread))[0]
-            val gC = backdrop(coordX + offX, coordY + offY)[1]
-            val bC = backdrop(coordX + offX * (1f - chromaticSpread), coordY + offY * (1f - chromaticSpread))[2]
-            val aC = backdrop(coordX + offX, coordY + offY)[3]
+            val rC: Float
+            val gC: Float
+            val bC: Float
+            if (edgeT > 0.02f) {
+                val offRX = offX * (1f + dispersion)
+                val offRY = offY * (1f + dispersion)
+                val offBX = offX * (1f - dispersion)
+                val offBY = offY * (1f - dispersion)
+                rC = backdrop((coordX + offRX).coerceIn(0.5f, maxX), (coordY + offRY).coerceIn(0.5f, maxY))[0]
+                gC = backdrop((coordX + offX).coerceIn(0.5f, maxX), (coordY + offY).coerceIn(0.5f, maxY))[1]
+                bC = backdrop((coordX + offBX).coerceIn(0.5f, maxX), (coordY + offBY).coerceIn(0.5f, maxY))[2]
+            } else {
+                val base = backdrop((coordX + offX).coerceIn(0.5f, maxX), (coordY + offY).coerceIn(0.5f, maxY))
+                rC = base[0]
+                gC = base[1]
+                bC = base[2]
+            }
 
-            // Vibrancy — luminance-preserving saturation before the tint.
             val luma = LUMA_R * rC + LUMA_G * gC + LUMA_B * bC
             val vr = (luma + (rC - luma) * vibrancy).coerceIn(0f, 1f)
             val vg = (luma + (gC - luma) * vibrancy).coerceIn(0f, 1f)
             val vb = (luma + (bC - luma) * vibrancy).coerceIn(0f, 1f)
 
-            // Directional 45° specular rim: Schlick envelope x cosine falloff.
-            val fresnelBase = 1f - max(nz, 0f)
-            val fr = fresnelBase * fresnelBase * fresnelBase
-            val invD = 1f / max(d, 1e-6f)
-            val lit = (-invSqrt2 * (px * invD) - invSqrt2 * (py * invD)).coerceIn(0f, 1f)
-            val rim = fr * (lit + 0.25f * (1f - lit)) * specularIntensity
+            val fr = smoothstep(0.68f, 0.98f, edgeT)
+            val lightLen = sqrt(0.65f * 0.65f + 0.76f * 0.76f)
+            val lx = -0.65f / lightLen
+            val ly = -0.76f / lightLen
+            val dotTop = max(nx * lx + ny * ly, 0f)
+            val dotBot = max(nx * -lx + ny * -ly, 0f)
+            val specTop = kotlin.math.pow(dotTop.toDouble(), 2.5).toFloat()
+            val specBot = kotlin.math.pow(dotBot.toDouble(), 3.5).toFloat() * 0.45f
+            val rim = fr * (0.14f + 0.42f * specTop + 0.25f * specBot)
 
-            // Tint mix, then the adaptive scrim over the composite.
             val cr = vr + (tintRed - vr) * tintAlpha
             val cg = vg + (tintGreen - vg) * tintAlpha
             val cb = vb + (tintBlue - vb) * tintAlpha
 
-            val outR = ((cr + rim) * (1f - darkenAmount)).coerceIn(0f, 1f)
-            val outG = ((cg + rim) * (1f - darkenAmount)).coerceIn(0f, 1f)
-            val outB = ((cb + rim) * (1f - darkenAmount)).coerceIn(0f, 1f)
+            val innerShadow = smoothstep(0.45f, 1f, edgeT) * 0.08f
+            val factor = (1f - innerShadow) * (1f - darkenAmount)
+            val outR = ((cr + rim) * factor).coerceIn(0f, 1f) * mask
+            val outG = ((cg + rim) * factor).coerceIn(0f, 1f) * mask
+            val outB = ((cb + rim) * factor).coerceIn(0f, 1f) * mask
 
-            return (toByte(aC) shl 24) or (toByte(outR) shl 16) or (toByte(outG) shl 8) or toByte(outB)
+            return (toByte(mask) shl 24) or (toByte(outR) shl 16) or (toByte(outG) shl 8) or toByte(outB)
         }
 
         private fun toByte(v: Float): Int = (v * 255f).roundToInt().coerceIn(0, 255)

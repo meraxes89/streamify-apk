@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.unit.dp
 import com.streamify.graphics.api.EffectRenderRequest
 import com.streamify.graphics.api.EffectUniformSlot
 import com.streamify.graphics.api.GlassRenderRequest
@@ -302,38 +303,47 @@ private class AgslRuntimeShaderEngine(
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
         val entry = surfaceFor(request)
         val surfaceShader = entry.shader
-        // The effect applies in the backdrop layer's own coordinate space —
-        // resolution follows the layer size, not the glass clip size.
-        // GraphicsLayer.size is an IntSize; the shader takes float pixels.
-        val layerSize = request.backdrop.size
+        val scopeSize = scope.size
+        val w = scopeSize.width.coerceAtLeast(1f)
+        val h = scopeSize.height.coerceAtLeast(1f)
+        val outline = request.shape.createOutline(scopeSize, scope.layoutDirection, scope)
+        val maxR = minOf(w, h) * 0.5f
+        val (tr, br, bl, tl) = when (outline) {
+            is Outline.Rounded -> {
+                val rr = outline.roundRect
+                floatArrayOf(
+                    rr.topRightCornerRadius.x.coerceIn(0f, maxR),
+                    rr.bottomRightCornerRadius.x.coerceIn(0f, maxR),
+                    rr.bottomLeftCornerRadius.x.coerceIn(0f, maxR),
+                    rr.topLeftCornerRadius.x.coerceIn(0f, maxR),
+                )
+            }
+            else -> floatArrayOf(0f, 0f, 0f, 0f)
+        }
+        val rimWidthPx = with(scope) { 14.dp.toPx() }.coerceAtLeast(1f)
+        val refractPx = with(scope) { request.refractDepthDp.dp.toPx() }.coerceAtLeast(0f)
+
+        surfaceShader.setFloatUniform("uSize", w, h)
+        surfaceShader.setFloatUniform("uCornerRadii", tr, br, bl, tl)
+        surfaceShader.setFloatUniform("uRimWidthPx", rimWidthPx)
+        surfaceShader.setFloatUniform("uRefractPx", refractPx)
+        surfaceShader.setFloatUniform("uDispersion", if (chromaticSpread > 0f) 0.18f else 0f)
+        surfaceShader.setFloatUniform("uPressProgress", request.pressProgress().coerceIn(0f, 1f))
+        surfaceShader.setFloatUniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
         surfaceShader.setFloatUniform(
-            "resolution",
-            layerSize.width.toFloat(),
-            layerSize.height.toFloat(),
-        )
-        surfaceShader.setFloatUniform("lensRadius", PrimitiveTokens.lensCurvatureStandard)
-        surfaceShader.setFloatUniform("refractionIndex", PrimitiveTokens.refractionIndexDefault)
-        surfaceShader.setFloatUniform("chromaticSpread", chromaticSpread)
-        // Kyant optical parity (S24): vibrancy, the adaptive "đục đen" scrim
-        // and the directional 45° rim strength. The darkening ramp is
-        // evaluated here on the CPU (AdaptiveLuminanceScrim) and bound as a
-        // uniform so the shader folds it into the composite on the GPU.
-        surfaceShader.setFloatUniform("vibrancy", PrimitiveTokens.vibrancySaturation)
-        surfaceShader.setFloatUniform(
-            "darkenAmount",
+            "uDarkenAmount",
             AdaptiveLuminanceScrim.alphaFor(
                 luminance = request.luminance(),
                 minScrim = request.minScrim,
                 maxScrim = request.maxScrim,
             ),
         )
-        surfaceShader.setFloatUniform("specularIntensity", PrimitiveTokens.directionalSpecularIntensity)
         val tint = if (request.tint == Color.Unspecified) {
             SemanticTokens.surfaceGlassMuted
         } else {
             request.tint
         }
-        surfaceShader.setFloatUniform("tintColor", tint.red, tint.green, tint.blue, tint.alpha)
+        surfaceShader.setFloatUniform("uTintColor", tint.red, tint.green, tint.blue, tint.alpha)
 
         val blurRadiusPx = if (request.backdropPreBlurred) {
             // S24 Phase 1: shared L0/L1 pyramid already carries the Gaussian blur;

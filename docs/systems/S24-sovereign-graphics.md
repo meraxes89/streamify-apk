@@ -291,3 +291,17 @@ python3 scripts/verify_docs.py
   pyramid layer via `GlassRenderRequest.backdropScale`. `SovereignGpuLog`
   (`adb logcat -s SovereignGPU`) emits low-noise lifecycle diagnostics for
   startup capability probe and pyramid mount/unmount transitions.
+* **Universal 4-Corner SDF Optics & Tab-Bar Subpixel Motion (Phase 2):**
+  `LiquidGlassCore.sksl` and `LiquidGlassSource.kt` now implement a unified
+  pixel-space 4-corner `sdRoundedBox` SDF (`uSize`, `uCornerRadii`,
+  `uRimWidthPx`, `uRefractPx`, `uDispersion`, `uPressProgress`, `uTintColor`,
+  `uVibrancy`, `uDarkenAmount`) with inward `-normal2D` Snell refraction
+  (clamped inside `[0..uSize]`), interior chromatic dispersion early-out,
+  single-pass directional specular rim, and press inner shadow while preserving
+  `AgslDialect.validatePrecisionContract`. `ShaderProvider.android.kt` and
+  `ShaderProvider.skiko.kt` extract exact 4-corner radii from `Outline.Rounded`
+  and bind `pressProgress`/`refractDepthDp`. `LiquidGlassTabBar.android.kt`
+  removes the nested `blurScale = 2.0f` double-blur, routes the bar capsule to
+  `GlassBackdropLevel.FROSTED` (`refractDepthDp = 6f`) and the active tab blob
+  to `GlassBackdropLevel.CLEAR` (`refractDepthDp = 12f`), and moves blob
+  translation to subpixel `graphicsLayer { translationX }`.
