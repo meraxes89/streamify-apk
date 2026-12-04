@@ -103,8 +103,7 @@ class SduiHomeFallbackTest {
         val doc = SduiScreenDocument(schemaVersion = 1, screenId = "home", revision = 9)
         hotCache.put("home", SduiCacheEntry(doc, revision = 9, fetchedAtMs = 1L, etag = null))
 
-        // 2 crashed renders (never calling markRenderHealthy), 3rd load trips circuit breaker
-        assertIs<SduiScreenUiState.Ready>(coordinator.loadScreen("home"))
+        // 1 crashed render (never calling markRenderHealthy), 2nd load trips circuit breaker (threshold=2)
         assertIs<SduiScreenUiState.Ready>(coordinator.loadScreen("home"))
         assertIs<SduiScreenUiState.Fallback>(coordinator.loadScreen("home"))
     }
