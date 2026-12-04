@@ -242,12 +242,13 @@ fun LiquidGlassTabBar(
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     // 2) Frosted blob selection indicator — slides behind the icons.
+                    val barInsetPx = with(LocalDensity.current) { BarInset.toPx() }
                     val sovereignBlobModifier = if (LocalSovereignGraphicsBeta.current) {
                         Modifier
                             .graphicsLayer {
                                 translationX =
                                     (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
-                                    BarInset.toPx()
+                                    barInsetPx
                                 scaleX = dampedDrag.scaleX
                                 scaleY = dampedDrag.scaleY
                                 val velocity = dampedDrag.velocity / 10f
@@ -268,7 +269,7 @@ fun LiquidGlassTabBar(
                                 localOffsetInParent = {
                                     Offset(
                                         (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
-                                            BarInset.toPx(),
+                                            barInsetPx,
                                         0f,
                                     )
                                 },
