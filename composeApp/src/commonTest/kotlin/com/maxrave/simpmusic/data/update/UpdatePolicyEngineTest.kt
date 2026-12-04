@@ -105,14 +105,15 @@ class UpdatePolicyEngineTest {
     }
 
     @Test
-    fun nightlySameVersionCodeDifferentShaTriggersUpdate() {
+    fun nightlySameVersionCodeDifferentShaIsUpToDateUnlessRecalled() {
         val resolver = UpdateResolver()
-        val nightlyManifest = UpdateManifest(
-            version = "nightly",
-            versionCode = 104,
-            channel = "nightly",
-            gitSha = "newsha789",
-        )
+        val nightlyManifest =
+            UpdateManifest(
+                version = "nightly",
+                versionCode = 104,
+                channel = "nightly",
+                gitSha = "newsha789",
+            )
         val sameSha = resolver.compareAndReturn(nightlyManifest, installedCode = 104, installedSha = "newsha789")
         assertIs<UpdateResult.UpToDate>(sameSha)
 
@@ -120,8 +121,11 @@ class UpdatePolicyEngineTest {
         val shortPrefixMatch = resolver.compareAndReturn(fullShaManifest, installedCode = 104, installedSha = "0b1a7e09")
         assertIs<UpdateResult.UpToDate>(shortPrefixMatch)
 
-        val newerSha = resolver.compareAndReturn(nightlyManifest, installedCode = 104, installedSha = "oldsha123")
-        val available = assertIs<UpdateResult.Available>(newerSha)
+        val differentSha = resolver.compareAndReturn(nightlyManifest, installedCode = 104, installedSha = "oldsha123")
+        assertIs<UpdateResult.UpToDate>(differentSha)
+
+        val recalled = resolver.compareAndReturn(nightlyManifest.copy(isRecalled = true), installedCode = 104, installedSha = "oldsha123")
+        val available = assertIs<UpdateResult.Available>(recalled)
         assertEquals("nightly", available.manifest.channel)
     }
 
