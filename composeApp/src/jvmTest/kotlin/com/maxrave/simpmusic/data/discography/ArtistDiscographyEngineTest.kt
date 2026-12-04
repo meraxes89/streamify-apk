@@ -154,7 +154,7 @@ class ArtistDiscographyEngineTest {
                 ) { _, method, args ->
                     if (method.name == "getAlbumData") {
                         val browseId = args[0] as String
-                        flow {
+                        flow<Resource<AlbumBrowse>> {
                             val cur = activeCalls.incrementAndGet()
                             maxConcurrent.updateAndGet { prev -> maxOf(prev, cur) }
                             totalAlbumCalls.incrementAndGet()
