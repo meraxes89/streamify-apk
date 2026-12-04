@@ -419,10 +419,10 @@ class TierGovernorTest {
     @Test
     fun strugglingIgpuOnA144HzPanelDemotesPromptly() {
         val governor = TierGovernor.forRefreshRate(tier1CapableProbe(), 144.0)
-        // Calibrate as HIGH_REFRESH_GPU on fast frames first, then hit 7.0 ms (> 5.97 ms P90)
+        // Calibrate as HIGH_REFRESH_GPU on fast frames first
         feedFrames(governor, TierGovernor.WARMUP_FRAME_COUNT + TierGovernor.CALIBRATION_WINDOW_FRAMES, frameTimeMillis = 3.0)
-        val twoWindows = TierGovernor.P95_WINDOW_FRAMES * TierGovernor.DEMOTE_CONSECUTIVE_WINDOWS
-        feedFrames(governor, twoWindows - 1, frameTimeMillis = 7.0)
+        // 7th >5.97ms frame triggers bad window #1 (resets window); 59 more stay in Tier2
+        feedFrames(governor, TierGovernor.P95_TOLERATED_SPIKES + 1 + TierGovernor.P95_WINDOW_FRAMES - 1, frameTimeMillis = 7.0)
         assertEquals(RenderTier.Tier2_Balanced, governor.currentTier)
         governor.onFrameRendered(7.0)
         assertEquals(RenderTier.Tier3_Legacy, governor.currentTier)
