@@ -46,14 +46,22 @@ class SearchCorpusHarvester(
     private val perSourceDocs = HashMap<String, MutableMap<CorpusSource, SearchDocument>>()
     private val idsBySource = HashMap<CorpusSource, MutableSet<String>>()
 
-    @Volatile
     private var hydratedOnce = false
 
     fun hydrateIfNeeded() {
-        if (hydratedOnce) return
-        hydratedOnce = true
         scope.launch {
-            rebuildFromLocalSources()
+            val shouldHydrate =
+                stateMutex.withLock {
+                    if (hydratedOnce) {
+                        false
+                    } else {
+                        hydratedOnce = true
+                        true
+                    }
+                }
+            if (shouldHydrate) {
+                rebuildFromLocalSources()
+            }
         }
     }
 
@@ -221,12 +229,13 @@ class SearchCorpusHarvester(
 
     private fun SearchResultType.toHarvestedDocument(): SearchDocument? =
         when (this) {
-            is SongsResult ->
-                if (videoId.isBlank() || title.isBlank()) {
+            is SongsResult -> {
+                val vid = videoId
+                if (vid.isNullOrBlank() || title.isBlank()) {
                     null
                 } else {
                     SearchDocument(
-                        canonicalId = videoId,
+                        canonicalId = vid,
                         type = SearchEntityType.SONG,
                         title = title,
                         subtitle = artists?.joinToString(", ") { it.name }.orEmpty(),
@@ -235,6 +244,7 @@ class SearchCorpusHarvester(
                         thumbnailUrl = thumbnails?.lastOrNull()?.url,
                     )
                 }
+            }
 
             is ArtistsResult ->
                 if (browseId.isBlank() || artist.isBlank()) {

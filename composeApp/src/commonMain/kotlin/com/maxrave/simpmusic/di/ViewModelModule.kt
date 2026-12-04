@@ -98,9 +98,7 @@ val viewModelModule =
             com.maxrave.simpmusic.data.search.SearchQueryCache()
         }
         single {
-            getOrNull<com.maxrave.kotlinytmusicscraper.YouTube>()?.let { yt ->
-                com.maxrave.simpmusic.data.search.UnfilteredYtMusicSearchSource(yt)
-            }
+            com.maxrave.simpmusic.data.search.UnfilteredYtMusicSearchSource()
         }
         single {
             com.maxrave.simpmusic.data.search.ElasticSearchRepository(

@@ -10,7 +10,6 @@ import com.maxrave.domain.data.model.searchResult.songs.SongsResult
 import com.maxrave.domain.data.model.searchResult.videos.VideosResult
 import com.maxrave.domain.repository.SearchRepository
 import com.maxrave.domain.utils.Resource
-import com.maxrave.kotlinytmusicscraper.models.response.SearchResponse
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -19,6 +18,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -128,8 +128,8 @@ class UnfilteredSearchParserTest {
             }
             """.trimIndent()
 
-        val response = json.decodeFromString<SearchResponse>(rawPayload)
-        val bundle = UnfilteredYtMusicSearchSource.parseSearchResponse(response)
+        val root = json.parseToJsonElement(rawPayload).jsonObject
+        val bundle = UnfilteredYtMusicSearchSource.parseSearchResponseJson(root)
 
         assertEquals(1, bundle.artists.size)
         assertEquals("UC_daft_top", bundle.artists.first().browseId)
