@@ -37,4 +37,4 @@ tests: [streamify-modules/sdui-contract/src/commonTest/, streamify-modules/sdui-
 - `PlatformSduiEd25519Verifier` uses `java.security` (`Ed25519`) on Android/JVM, `IosSduiCryptoBridge` (Swift CryptoKit, fail-closed) on iOS, and fail-closed `false` on WasmJS.
 - `HomeScreen` renders `SduiScreen` + `SduiOverlayHost` whenever a verified, non-poisoned, non-killed `"home"` bundle is ready, and falls back to the native `HomeScreen` feed on missing cache, verification failure, circuit-breaker poison, or kill-switch activation.
 
-<!-- doc-verified-against: 2a698ae087e1c08adeaa8bb80e69bb0cc44a9c2a -->
+<!-- doc-verified-against: 79c143aa93465ebb1adff2e232b6c20575c1a723 -->
