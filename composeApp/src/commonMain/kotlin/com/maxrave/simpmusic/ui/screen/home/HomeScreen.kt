@@ -771,6 +771,13 @@ fun HomeScreen(
         ) {
             val readySdui = sduiState as? com.streamify.sdui.SduiScreenUiState.Ready
             if (readySdui != null) {
+                LaunchedEffect(readySdui.revision) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    sduiCoordinator?.markRenderHealthy(
+                        com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID,
+                        readySdui.revision,
+                    )
+                }
                 com.streamify.sdui.compose.render.SduiScreen(
                     runtime = readySdui.runtime,
                     ports = sduiPorts,

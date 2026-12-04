@@ -1,19 +1,22 @@
 package com.streamify.sdui
 
+import com.streamify.sdui.core.crypto.PureKotlinEd25519
 import com.streamify.sdui.core.ports.SduiCryptoPort
 
 /**
  * Platform-specific raw Ed25519 signature verifier (32-byte pubkey, 64-byte signature).
+ * Retained for source compatibility; [SduiCryptoAdapter] uses [PureKotlinEd25519] across all targets.
  */
 expect class PlatformSduiEd25519Verifier() {
     fun verifyRaw(publicKeyRaw: ByteArray, message: ByteArray, signatureRaw: ByteArray): Boolean
 }
 
 /**
- * KMP [SduiCryptoPort] combining platform Ed25519 verification with pure-Kotlin SHA-256.
+ * KMP [SduiCryptoPort] using pure-Kotlin RFC 8032 Ed25519 verification and FIPS 180-4 SHA-256
+ * so Android API 26–32+, JVM, iOS, and WasmJS behave identically without JCA/Conscrypt gaps.
  */
 class SduiCryptoAdapter(
-    private val verifier: PlatformSduiEd25519Verifier = PlatformSduiEd25519Verifier(),
+    private val verifier: PlatformSduiEd25519Verifier? = null,
 ) : SduiCryptoPort {
     override fun ed25519Verify(
         publicKeyRaw: ByteArray,
@@ -21,7 +24,7 @@ class SduiCryptoAdapter(
         signatureRaw: ByteArray,
     ): Boolean {
         if (publicKeyRaw.size != 32 || signatureRaw.size != 64) return false
-        return verifier.verifyRaw(publicKeyRaw, message, signatureRaw)
+        return PureKotlinEd25519.verify(publicKeyRaw, message, signatureRaw)
     }
 
     override fun sha256Hex(data: ByteArray): String = sha256Bytes(data).toLowerHex()

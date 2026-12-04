@@ -96,4 +96,16 @@ class SduiHomeFallbackTest {
         hotCache.put("home", SduiCacheEntry(doc, revision = 4, fetchedAtMs = 2L, etag = null))
         assertIs<SduiScreenUiState.Fallback>(coordinator.loadScreen("home"))
     }
+
+    @Test
+    fun poisonsCrashingRevisionAfterPreRenderStrikesWithoutMarkHealthy() = runTest {
+        val (coordinator, hotCache, _) = createCoordinator()
+        val doc = SduiScreenDocument(schemaVersion = 1, screenId = "home", revision = 9)
+        hotCache.put("home", SduiCacheEntry(doc, revision = 9, fetchedAtMs = 1L, etag = null))
+
+        // 2 crashed renders (never calling markRenderHealthy), 3rd load trips circuit breaker
+        assertIs<SduiScreenUiState.Ready>(coordinator.loadScreen("home"))
+        assertIs<SduiScreenUiState.Ready>(coordinator.loadScreen("home"))
+        assertIs<SduiScreenUiState.Fallback>(coordinator.loadScreen("home"))
+    }
 }

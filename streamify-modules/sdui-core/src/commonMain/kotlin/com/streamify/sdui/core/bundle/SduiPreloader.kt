@@ -60,9 +60,18 @@ class SduiPreloader(
                 skipCold(source.screenId, skipped, "malformed bundle blob")
                 continue
             }
-            if (!verifier.verifyFastIntegrity(blob.envelope)) {
-                skipCold(source.screenId, skipped, "payload hash mismatch")
-                continue
+            when (
+                val verdict = verifier.verify(
+                    envelope = blob.envelope,
+                    expectedScreenId = source.screenId,
+                    mode = VerifyMode.LOCAL_CACHE_BOOT,
+                )
+            ) {
+                is SduiEnvelopeVerifyResult.Invalid -> {
+                    skipCold(source.screenId, skipped, "cold-boot verify failed: ${verdict.reason}")
+                    continue
+                }
+                is SduiEnvelopeVerifyResult.Valid -> Unit
             }
             val document = try {
                 SduiContractJson.decodeScreen(blob.envelope.payload)

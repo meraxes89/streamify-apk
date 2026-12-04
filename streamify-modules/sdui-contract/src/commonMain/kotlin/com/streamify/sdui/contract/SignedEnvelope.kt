@@ -39,6 +39,8 @@ data class SignedEnvelope(
     val payloadSha256: String,
     val payload: String,
     val signature: String,
+    val screenId: String = "",
+    val revision: Int = 0,
 ) {
     /**
      * The exact string covered by the Ed25519 signature — the studio signs exactly this string
@@ -52,13 +54,17 @@ data class SignedEnvelope(
         expiresAtMs = expiresAtMs,
         nonce = nonce,
         payloadSha256 = payloadSha256,
+        screenId = screenId,
+        revision = revision,
     )
 
     companion object {
         /**
-         * Frozen signing-message framing (wire contract — never change in place):
-         * `sdui-envelope-v1|schemaVersion|keyId|algorithm|timestampMs|expiresAtMs|nonce|payloadSha256`
-         * with a null [SignedEnvelope.expiresAtMs] encoded as an empty segment.
+         * Frozen signing-message framing:
+         * - v1 (when [screenId] is empty and [revision] == 0):
+         *   `sdui-envelope-v1|schemaVersion|keyId|algorithm|timestampMs|expiresAtMs|nonce|payloadSha256`
+         * - v2 (domain-separated, binding [screenId] and [revision]):
+         *   `streamify-sdui-envelope-v2|schemaVersion|keyId|algorithm|screenId|revision|timestampMs|expiresAtMs|nonce|payloadSha256`
          */
         fun signingMessage(
             schemaVersion: Int,
@@ -68,13 +74,20 @@ data class SignedEnvelope(
             expiresAtMs: Long?,
             nonce: String,
             payloadSha256: String,
+            screenId: String = "",
+            revision: Int = 0,
         ): String {
             requireSafeSegment("keyId", keyId)
             requireSafeSegment("algorithm", algorithm)
             requireSafeSegment("nonce", nonce)
             requireSafeSegment("payloadSha256", payloadSha256)
-            return "sdui-envelope-v1|$schemaVersion|$keyId|$algorithm|$timestampMs|" +
-                "${expiresAtMs?.toString() ?: ""}|$nonce|$payloadSha256"
+            requireSafeSegment("screenId", screenId)
+            if (screenId.isEmpty() && revision == 0) {
+                return "sdui-envelope-v1|$schemaVersion|$keyId|$algorithm|$timestampMs|" +
+                    "${expiresAtMs?.toString() ?: ""}|$nonce|$payloadSha256"
+            }
+            return "streamify-sdui-envelope-v2|$schemaVersion|$keyId|$algorithm|$screenId|$revision|" +
+                "$timestampMs|${expiresAtMs?.toString() ?: ""}|$nonce|$payloadSha256"
         }
 
         private fun requireSafeSegment(name: String, value: String) {

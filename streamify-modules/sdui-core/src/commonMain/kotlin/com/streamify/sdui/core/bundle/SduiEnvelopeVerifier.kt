@@ -10,10 +10,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
+ * Verification mode separating network ingest (freshness + anti-rollback) from offline cold boot
+ * (cryptographic integrity + screen binding without clock-skew or TTL self-DoS).
+ */
+enum class VerifyMode {
+    NETWORK_INGEST,
+    LOCAL_CACHE_BOOT,
+}
+
+/**
  * Verdict of one envelope verification.
  */
 sealed interface SduiEnvelopeVerifyResult {
-    /** Signature, digest, window and nonce all check out. */
+    /** Signature, digest, window and screen binding all check out. */
     object Valid : SduiEnvelopeVerifyResult
 
     /** Rejected; [detail] carries human-readable context. */
@@ -41,6 +50,12 @@ sealed interface SduiEnvelopeVerifyResult {
 
         /** The keyId|nonce pair was already seen within its acceptance window. */
         REPLAY,
+
+        /** Envelope screenId does not match the requested screenId. */
+        SCREEN_MISMATCH,
+
+        /** Envelope revision is older than the persisted revision (downgrade rejected). */
+        ROLLBACK_REJECTED,
     }
 }
 
@@ -73,21 +88,32 @@ class SduiEnvelopeVerifier(
      * Full verification of [envelope]. Serialized: two concurrent verifications of the same
      * envelope cannot both miss the replay guard.
      */
-    suspend fun verify(envelope: SignedEnvelope): SduiEnvelopeVerifyResult = mutex.withLock {
-        verifyLocked(envelope)
+    suspend fun verify(
+        envelope: SignedEnvelope,
+        expectedScreenId: String? = null,
+        minRevision: Int = 0,
+        mode: VerifyMode = VerifyMode.NETWORK_INGEST,
+        enforceNonceReplay: Boolean = false,
+    ): SduiEnvelopeVerifyResult = mutex.withLock {
+        verifyLocked(envelope, expectedScreenId, minRevision, mode, enforceNonceReplay)
     }
 
     /**
      * Cold-boot SHA fast path: recomputes the payload digest via the crypto port and compares
-     * it to `payloadSha256` (case-insensitive). No Ed25519, no replay bookkeeping — used by the
-     * preloader for bundles already verified in a previous session.
+     * it to `payloadSha256` (case-insensitive).
      */
     fun verifyFastIntegrity(envelope: SignedEnvelope): Boolean =
         crypto.sha256Hex(envelope.payload.encodeToByteArray()).equals(envelope.payloadSha256, ignoreCase = true)
 
     // ------------------------------------------------------------------ private helpers
 
-    private fun verifyLocked(envelope: SignedEnvelope): SduiEnvelopeVerifyResult {
+    private fun verifyLocked(
+        envelope: SignedEnvelope,
+        expectedScreenId: String?,
+        minRevision: Int,
+        mode: VerifyMode,
+        enforceNonceReplay: Boolean,
+    ): SduiEnvelopeVerifyResult {
         if (envelope.schemaVersion != 1) {
             return SduiEnvelopeVerifyResult.Invalid(
                 SduiEnvelopeVerifyResult.Reason.BAD_SIGNATURE,
@@ -98,6 +124,12 @@ class SduiEnvelopeVerifier(
             return SduiEnvelopeVerifyResult.Invalid(
                 SduiEnvelopeVerifyResult.Reason.UNKNOWN_ALGORITHM,
                 "algorithm '${envelope.algorithm}'",
+            )
+        }
+        if (expectedScreenId != null && envelope.screenId.isNotEmpty() && envelope.screenId != expectedScreenId) {
+            return SduiEnvelopeVerifyResult.Invalid(
+                SduiEnvelopeVerifyResult.Reason.SCREEN_MISMATCH,
+                "expected screenId '$expectedScreenId', got '${envelope.screenId}'",
             )
         }
         val key = trustedKeys[envelope.keyId]
@@ -112,31 +144,41 @@ class SduiEnvelopeVerifier(
                 "expected ${envelope.payloadSha256}, computed $digest",
             )
         }
-        val expiresAt = envelope.expiresAtMs
-        if (expiresAt != null && expiresAt < envelope.timestampMs) {
-            return SduiEnvelopeVerifyResult.Invalid(
-                SduiEnvelopeVerifyResult.Reason.EXPIRED,
-                "expiresAtMs $expiresAt precedes timestampMs ${envelope.timestampMs}",
-            )
-        }
         val now = clock.nowMs()
-        val windowStart = envelope.timestampMs - maxClockSkewMs
         val windowEnd = (envelope.expiresAtMs ?: (envelope.timestampMs + defaultTtlMs)) + maxClockSkewMs
-        if (now < windowStart) {
-            return SduiEnvelopeVerifyResult.Invalid(
-                SduiEnvelopeVerifyResult.Reason.NOT_YET_VALID,
-                "now $now before window start $windowStart",
-            )
-        }
-        if (now > windowEnd) {
-            return SduiEnvelopeVerifyResult.Invalid(
-                SduiEnvelopeVerifyResult.Reason.EXPIRED,
-                "now $now past window end $windowEnd",
-            )
-        }
-        val nonceKey = "${envelope.keyId}|${envelope.nonce}"
-        if (recentNonces.containsKey(nonceKey)) {
-            return SduiEnvelopeVerifyResult.Invalid(SduiEnvelopeVerifyResult.Reason.REPLAY, nonceKey)
+        if (mode == VerifyMode.NETWORK_INGEST) {
+            val expiresAt = envelope.expiresAtMs
+            if (expiresAt != null && expiresAt < envelope.timestampMs) {
+                return SduiEnvelopeVerifyResult.Invalid(
+                    SduiEnvelopeVerifyResult.Reason.EXPIRED,
+                    "expiresAtMs $expiresAt precedes timestampMs ${envelope.timestampMs}",
+                )
+            }
+            val windowStart = envelope.timestampMs - maxClockSkewMs
+            if (now < windowStart) {
+                return SduiEnvelopeVerifyResult.Invalid(
+                    SduiEnvelopeVerifyResult.Reason.NOT_YET_VALID,
+                    "now $now before window start $windowStart",
+                )
+            }
+            if (now > windowEnd) {
+                return SduiEnvelopeVerifyResult.Invalid(
+                    SduiEnvelopeVerifyResult.Reason.EXPIRED,
+                    "now $now past window end $windowEnd",
+                )
+            }
+            if (minRevision > 0 && envelope.revision > 0 && envelope.revision < minRevision) {
+                return SduiEnvelopeVerifyResult.Invalid(
+                    SduiEnvelopeVerifyResult.Reason.ROLLBACK_REJECTED,
+                    "envelope revision ${envelope.revision} < persisted revision $minRevision",
+                )
+            }
+            if (enforceNonceReplay) {
+                val nonceKey = "${envelope.keyId}|${envelope.nonce}"
+                if (recentNonces.containsKey(nonceKey)) {
+                    return SduiEnvelopeVerifyResult.Invalid(SduiEnvelopeVerifyResult.Reason.REPLAY, nonceKey)
+                }
+            }
         }
         val signatureBytes = try {
             SignedEnvelope.decodeSignature(envelope.signature)
@@ -166,7 +208,9 @@ class SduiEnvelopeVerifier(
                 "signature does not verify for keyId '${envelope.keyId}'",
             )
         }
-        recordNonce(nonceKey, windowEnd, now)
+        if (mode == VerifyMode.NETWORK_INGEST && enforceNonceReplay) {
+            recordNonce("${envelope.keyId}|${envelope.nonce}", windowEnd, now)
+        }
         return SduiEnvelopeVerifyResult.Valid
     }
 

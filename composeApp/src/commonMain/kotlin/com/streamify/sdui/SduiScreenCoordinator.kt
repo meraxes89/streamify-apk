@@ -94,10 +94,27 @@ class SduiScreenCoordinator(
             return SduiScreenUiState.Fallback
         }
 
+        if (!breaker.armRenderAttempt(screenId, document.revision, appVersionCode)) {
+            telemetry.emit(
+                SduiDiagnosticEvent(
+                    type = SduiDiagnosticEventType.CIRCUIT_OPENED,
+                    severity = SduiDiagnosticSeverity.ERROR,
+                    screenId = screenId,
+                    message = "SDUI screen revision ${document.revision} poisoned by render-crash circuit breaker",
+                ),
+            )
+            flow.value = SduiScreenUiState.Fallback
+            return SduiScreenUiState.Fallback
+        }
+
         val runtime = getOrCreateRuntime(document, locale, subjectKey)
         val ready = SduiScreenUiState.Ready(runtime = runtime, revision = document.revision)
         flow.value = ready
         return ready
+    }
+
+    suspend fun markRenderHealthy(screenId: String, revision: Int) {
+        breaker.markRenderHealthy(screenId, revision, appVersionCode)
     }
 
     suspend fun resetCache() {

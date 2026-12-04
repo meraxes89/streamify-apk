@@ -183,11 +183,17 @@ class SduiEnvelopeVerifierTest {
         val verifier = verifier(replayCapacity = 3)
 
         repeat(3) { index ->
-            assertEquals(SduiEnvelopeVerifyResult.Valid, verifier.verify(envelope(nonce = "nonce-$index")))
+            assertEquals(
+                SduiEnvelopeVerifyResult.Valid,
+                verifier.verify(envelope(nonce = "nonce-$index"), enforceNonceReplay = true),
+            )
         }
         // inserting a 4th nonce drops the eldest (nonce-0) from the bounded set
-        assertEquals(SduiEnvelopeVerifyResult.Valid, verifier.verify(envelope(nonce = "nonce-4")))
-        val stillTracked = verifier.verify(envelope(nonce = "nonce-1"))
+        assertEquals(
+            SduiEnvelopeVerifyResult.Valid,
+            verifier.verify(envelope(nonce = "nonce-4"), enforceNonceReplay = true),
+        )
+        val stillTracked = verifier.verify(envelope(nonce = "nonce-1"), enforceNonceReplay = true)
         assertEquals(
             SduiEnvelopeVerifyResult.Reason.REPLAY,
             (stillTracked as SduiEnvelopeVerifyResult.Invalid).reason,
@@ -195,9 +201,40 @@ class SduiEnvelopeVerifierTest {
         )
         assertEquals(
             SduiEnvelopeVerifyResult.Valid,
-            verifier.verify(envelope(nonce = "nonce-0")),
+            verifier.verify(envelope(nonce = "nonce-0"), enforceNonceReplay = true),
             "the pruned eldest nonce verifies again",
         )
+    }
+
+    @Test
+    fun `LOCAL_CACHE_BOOT verifies signature and digest without rejecting expired envelopes`() = runTest {
+        val expired = envelope(
+            timestampMs = clock.now - 72 * 3_600_000L,
+            expiresAtMs = clock.now - 48 * 3_600_000L,
+            nonce = "nonce-offline-cache",
+        )
+        assertEquals(
+            SduiEnvelopeVerifyResult.Valid,
+            verifier().verify(expired, mode = VerifyMode.LOCAL_CACHE_BOOT),
+        )
+    }
+
+    @Test
+    fun `NETWORK_INGEST rejects cross-screen substitution and revision rollback`() = runTest {
+        val v = verifier()
+        val promo = envelope(nonce = "nonce-promo").copy(screenId = "promo", revision = 5)
+        val promoSigned = promo.copy(
+            signature = crypto.fakeSignature(signingKey, promo.signingMessage().encodeToByteArray()),
+        )
+        val mismatch = v.verify(promoSigned, expectedScreenId = "home", mode = VerifyMode.NETWORK_INGEST)
+        assertEquals(SduiEnvelopeVerifyResult.Reason.SCREEN_MISMATCH, (mismatch as SduiEnvelopeVerifyResult.Invalid).reason)
+
+        val homeOld = envelope(nonce = "nonce-old").copy(screenId = "home", revision = 2)
+        val homeOldSigned = homeOld.copy(
+            signature = crypto.fakeSignature(signingKey, homeOld.signingMessage().encodeToByteArray()),
+        )
+        val rollback = v.verify(homeOldSigned, expectedScreenId = "home", minRevision = 5, mode = VerifyMode.NETWORK_INGEST)
+        assertEquals(SduiEnvelopeVerifyResult.Reason.ROLLBACK_REJECTED, (rollback as SduiEnvelopeVerifyResult.Invalid).reason)
     }
 
     // ------------------------------------------------------------- fast integrity

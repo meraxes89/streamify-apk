@@ -192,7 +192,13 @@ class EnvelopeSigner(
      * Signs [payload] verbatim. [expiresAtMs] null leaves the envelope on the verifier's
      * default TTL window.
      */
-    fun sign(payload: String, nonce: String = randomNonce(), expiresAtMs: Long? = null): SignedEnvelope {
+    fun sign(
+        payload: String,
+        nonce: String = randomNonce(),
+        expiresAtMs: Long? = null,
+        screenId: String = "",
+        revision: Int = 0,
+    ): SignedEnvelope {
         require(nonce.isNotBlank()) { "nonce must not be blank" }
         val timestampMs = clockMs()
         val payloadSha256 = sha256Hex(payload.encodeToByteArray())
@@ -204,6 +210,8 @@ class EnvelopeSigner(
             expiresAtMs = expiresAtMs,
             nonce = nonce,
             payloadSha256 = payloadSha256,
+            screenId = screenId,
+            revision = revision,
         )
         val signature = Signature.getInstance(ALGORITHM).apply {
             initSign(privateKey())
@@ -219,6 +227,8 @@ class EnvelopeSigner(
             payloadSha256 = payloadSha256,
             payload = payload,
             signature = SignedEnvelope.encodeSignature(signature),
+            screenId = screenId,
+            revision = revision,
         )
     }
 

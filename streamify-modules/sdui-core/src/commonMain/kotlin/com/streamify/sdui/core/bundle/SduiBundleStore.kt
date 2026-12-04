@@ -117,6 +117,13 @@ class SduiBundleStore(
         }
     }
 
+    /** Returns the persisted ETag for [screenId], if any. */
+    suspend fun cachedEtag(screenId: String): String? {
+        hotCache.get(screenId)?.etag?.let { return it }
+        val raw = storage.readBlob(blobKey(screenId)) ?: return null
+        return parseBundleBlob(raw)?.etag
+    }
+
     /**
      * Returns the cached document for [screenId]: hot cache first, otherwise the persisted
      * blob (decode-only, see the class KDoc). Repopulates the hot cache on a blob hit. Returns
@@ -216,7 +223,19 @@ class SduiBundleStore(
         } catch (e: Exception) {
             return SduiBundleFetchOutcome.Failed("envelope decode failed: ${e.message ?: "malformed"}", usedFallback)
         }
-        when (val verdict = verifier.verify(envelope)) {
+        val minRevision = hotCache.get(source.screenId)?.revision
+            ?: storage.readBlob(blobKey(source.screenId))?.let { parseBundleBlob(it) }?.let { blob ->
+                blob.envelope.revision.takeIf { it > 0 }
+                    ?: runCatching { SduiContractJson.decodeScreen(blob.envelope.payload).revision }.getOrDefault(0)
+            } ?: 0
+        when (
+            val verdict = verifier.verify(
+                envelope = envelope,
+                expectedScreenId = source.screenId,
+                minRevision = minRevision,
+                mode = VerifyMode.NETWORK_INGEST,
+            )
+        ) {
             is SduiEnvelopeVerifyResult.Invalid ->
                 return SduiBundleFetchOutcome.Failed(
                     "envelope rejected: ${verdict.reason}${verdict.detail?.let { " ($it)" } ?: ""}",
@@ -232,6 +251,12 @@ class SduiBundleStore(
         if (document.screenId != source.screenId) {
             return SduiBundleFetchOutcome.Failed(
                 "screenId mismatch: expected '${source.screenId}', got '${document.screenId}'",
+                usedFallback,
+            )
+        }
+        if (minRevision > 0 && document.revision < minRevision) {
+            return SduiBundleFetchOutcome.Failed(
+                "envelope rejected: ROLLBACK_REJECTED (document revision ${document.revision} < $minRevision)",
                 usedFallback,
             )
         }

@@ -91,6 +91,24 @@ class SduiCircuitBreaker(
         if (removed) persistIndex()
     }
 
+    /**
+     * Pre-render crash breadcrumb: records a pending render strike before Compose renders
+     * `(screenId, revision, appVersionCode)`. Returns `false` if this attempt crosses or
+     * exceeds [failureThreshold] (poisoning the revision and forcing native fallback).
+     */
+    suspend fun armRenderAttempt(screenId: String, revision: Int, appVersionCode: Int): Boolean {
+        if (isPoisoned(screenId, revision, appVersionCode)) return false
+        val crossed = onFailure(screenId, revision, appVersionCode)
+        return !crossed
+    }
+
+    /**
+     * Clears the pre-render crash breadcrumb once Compose commits a frame without crashing.
+     */
+    suspend fun markRenderHealthy(screenId: String, revision: Int, appVersionCode: Int) {
+        onSuccess(screenId, revision, appVersionCode)
+    }
+
     /** True when the triple's failure count has reached [failureThreshold]. */
     suspend fun isPoisoned(screenId: String, revision: Int, appVersionCode: Int): Boolean {
         ensureHydrated()
