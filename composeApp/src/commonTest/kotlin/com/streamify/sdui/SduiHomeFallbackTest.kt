@@ -118,7 +118,7 @@ class SduiHomeFallbackTest {
         val a = coordinator.loadScreen("home", locale = "en", subjectKey = "userA") as SduiScreenUiState.Ready
         coordinator.markRenderHealthy("home", 2)
         val b = coordinator.loadScreen("home", locale = "hi", subjectKey = "userB") as SduiScreenUiState.Ready
-        assertTrue(a.runtime !== b.runtime)
+        kotlin.test.assertTrue(a.runtime !== b.runtime)
     }
 
     @Test
