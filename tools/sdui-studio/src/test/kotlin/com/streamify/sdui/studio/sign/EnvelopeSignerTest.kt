@@ -247,6 +247,9 @@ class EnvelopeSignerTest {
         val signer = EnvelopeSigner(keyPair.keyId, seed)
         seed.fill(0) // mutating caller array must not corrupt signer's key
         val envelope = signer.sign("p", nonce = "n-safe")
-        assertEquals(SduiEnvelopeVerifyResult.Valid, runSuspend { verifierFor(keyPair, TestClock()).verify(envelope) })
+        assertEquals(
+            SduiEnvelopeVerifyResult.Valid,
+            runSuspend { verifierFor(keyPair, TestClock(envelope.timestampMs)).verify(envelope) },
+        )
     }
 }
