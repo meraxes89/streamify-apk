@@ -124,7 +124,12 @@ class UpdatePolicyEngineTest {
         val differentSha = resolver.compareAndReturn(nightlyManifest, installedCode = 104, installedSha = "oldsha123")
         assertIs<UpdateResult.UpToDate>(differentSha)
 
-        val recalled = resolver.compareAndReturn(nightlyManifest.copy(isRecalled = true), installedCode = 104, installedSha = "oldsha123")
+        val recalled =
+            resolver.compareAndReturn(
+                nightlyManifest.copy(recalledShas = listOf("oldsha123")),
+                installedCode = 104,
+                installedSha = "oldsha123",
+            )
         val available = assertIs<UpdateResult.Available>(recalled)
         assertEquals("nightly", available.manifest.channel)
     }
