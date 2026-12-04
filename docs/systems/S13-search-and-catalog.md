@@ -4,8 +4,8 @@ title: Search & catalog
 tier: feature
 status: active
 owner: catalog
-sources: [server-rs/src/catalog/, core/service/spotify/]
-tests: []
+sources: [server-rs/src/catalog/, core/service/spotify/, streamify-modules/search-core/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/search/]
+tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search/SearchCoreTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/SearchCorpusHarvesterTest.kt]
 ---
 
 # S13 — Search & catalog
@@ -24,6 +24,7 @@ tests: []
 
 - `server/ARCHITECTURE_PLAN.md` makes catalog a vertical slice of the monolith, not a separate service.
 - Artist "All Songs" (`ArtistAllSongsScreen` / `ArtistDiscographyEngine`) preserves `albumSection?.moreEndpoint` and `singleSection?.moreEndpoint` in `core.patch` (`ArtistParser.kt` + `ArtistRepository.browseArtistItemsPage`), paginates full discographies in parallel with `Semaphore(4)` pacing + `429/503` backoff, caches per-artist snapshots via `BrainSegmentWriter` (`ArtistDiscographyCache`, 72h TTL / 64-artist LRU), deduplicates studio editions via `DiscographyTrackMerger`, and shares `CollectionHeroHeader` (`CollectionHeroScaffold.kt`) with `PlaylistScreen`.
+- On-device multiplatform search (`:streamify-search-core`) provides pure-`commonMain` lock-free `SearchIndexSnapshot` + `InMemoryLocalSearchEngine` (static Latin diacritic folding, acronym extraction, 1–4 char prefixes, 3-grams for spaced scripts / 2-grams for CJK, bounded Damerau-Levenshtein, `25,000`-doc / `12,000`-harvested hard LRU caps) with zero `core/` modifications. `SearchCorpusHarvester` feeds Room Library/History, `HomeBrain`/`TasteCore`, and passively harvested remote search results using per-source tracking to prevent delete-ghosts. `SearchViewModel` + `SearchScreen.kt` run `searchLocal()` at 0 ms debounce alongside 150 ms debounced remote suggestions, gated by the `localSearchEnabled` kill switch.
 
 ## Interfaces
 
@@ -41,4 +42,4 @@ tests: []
 
 - Track the V4 catalog/user-graph decoupling from RFC-002.
 
-<!-- doc-verified-against: d495ac701834dc32a68c5087e882297955cad641 -->
+<!-- doc-verified-against: fb6072133cb15c4e7e1201fa59058e7e6e44fde3 -->

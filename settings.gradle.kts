@@ -108,7 +108,8 @@ if (streamifyDir.exists()) {
         ":streamify-home-brain",
         ":streamify-navigation",
         ":streamify-motion",
-        ":streamify-notifications"
+        ":streamify-notifications",
+        ":streamify-search-core"
     )
     project(":streamify-media-hal").projectDir = File(streamifyDir, "media-hal")
     project(":streamify-lyrics-slyr").projectDir = File(streamifyDir, "lyrics-slyr")
@@ -122,4 +123,5 @@ if (streamifyDir.exists()) {
     project(":streamify-navigation").projectDir = File(streamifyDir, "navigation")
     project(":streamify-motion").projectDir = File(streamifyDir, "motion")
     project(":streamify-notifications").projectDir = File(streamifyDir, "notifications")
+    project(":streamify-search-core").projectDir = File(streamifyDir, "search-core")
 }
