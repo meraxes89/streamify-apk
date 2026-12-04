@@ -285,13 +285,14 @@ class TierGovernorTest {
         val governor = TierGovernor(tier1CapableProbe())
         feedFrames(governor, TierGovernor.WARMUP_FRAME_COUNT)
         // P90 over 60 frames tolerates up to 6 spikes; 7 spikes triggers a bad window.
+        // Use 9.5 ms (between 9.0 ms fast and 13.5 ms demote) so Tier2 neither promotes nor demotes.
         repeat(2) {
-            feedFrames(governor, 54)
+            feedFrames(governor, 54, frameTimeMillis = 9.5)
             feedFrames(governor, 6, frameTimeMillis = SLOW_FRAME_MS)
         }
         assertEquals(RenderTier.Tier2_Balanced, governor.currentTier)
         repeat(2) {
-            feedFrames(governor, 53)
+            feedFrames(governor, 53, frameTimeMillis = 9.5)
             feedFrames(governor, 7, frameTimeMillis = SLOW_FRAME_MS)
         }
         assertEquals(RenderTier.Tier3_Legacy, governor.currentTier)
@@ -317,8 +318,8 @@ class TierGovernorTest {
         feedFrames(governor, 149) // 299 frames since the demotion
         assertEquals(RenderTier.Tier3_Legacy, governor.currentTier)
 
-        governor.onFrameRendered(FAST_FRAME_MS) // 300th frame: cooldown reaches zero
-        assertEquals(RenderTier.Tier1_Ultra, governor.currentTier)
+        governor.onFrameRendered(FAST_FRAME_MS) // 300th frame: cooldown reaches zero -> steps up 1 tier
+        assertEquals(RenderTier.Tier2_Balanced, governor.currentTier)
     }
 
     @Test
@@ -329,8 +330,8 @@ class TierGovernorTest {
         assertEquals(RenderTier.Tier3_Legacy, governor.currentTier)
         feedFrames(governor, 299)
         assertEquals(RenderTier.Tier3_Legacy, governor.currentTier)
-        governor.onFrameRendered(FAST_FRAME_MS) // 300th frame after demotion
-        assertEquals(RenderTier.Tier1_Ultra, governor.currentTier)
+        governor.onFrameRendered(FAST_FRAME_MS) // 300th frame after demotion -> steps up 1 tier
+        assertEquals(RenderTier.Tier2_Balanced, governor.currentTier)
     }
 
     // ------------------------------------------------------------------
@@ -346,13 +347,13 @@ class TierGovernorTest {
         feedFrames(governor, TierGovernor.WARMUP_FRAME_COUNT + TierGovernor.PROMOTION_WINDOW_FRAMES) // Tier 2 -> Tier 1
         governor.onThermalStatusChanged(ThermalStatus.MODERATE) // Tier 1 -> Tier 3
         governor.onThermalStatusChanged(ThermalStatus.NOMINAL) // status only — no callback
-        feedFrames(governor, 300) // Tier 3 -> Tier 1 (cooldown elapsed)
+        feedFrames(governor, 300) // Tier 3 -> Tier 2 (stepped re-promotion after cooldown)
 
         assertEquals(
             listOf(
                 RenderTier.Tier2_Balanced to RenderTier.Tier1_Ultra,
                 RenderTier.Tier1_Ultra to RenderTier.Tier3_Legacy,
-                RenderTier.Tier3_Legacy to RenderTier.Tier1_Ultra,
+                RenderTier.Tier3_Legacy to RenderTier.Tier2_Balanced,
             ),
             transitions,
         )
@@ -389,8 +390,8 @@ class TierGovernorTest {
     fun refreshRateGovernorAdaptsBudgetCorrectly() {
         val probe = tier1CapableProbe()
         val gov60 = TierGovernor.forRefreshRate(probe, 60.0)
-        assertEquals(9.6, gov60.fastFrameBudgetMs, 0.05)
-        assertEquals(14.4, gov60.p95FrameBudgetMs, 0.05)
+        assertEquals(9.0, gov60.fastFrameBudgetMs, 0.05)
+        assertEquals(13.5, gov60.p95FrameBudgetMs, 0.05)
 
         val gov120 = TierGovernor.forRefreshRate(probe, 120.0)
         assertEquals(4.8, gov120.fastFrameBudgetMs, 0.05)
@@ -410,8 +411,8 @@ class TierGovernorTest {
         val probe = tier1CapableProbe()
         for (invalid in listOf(0.0, -60.0, Double.NaN)) {
             val governor = TierGovernor.forRefreshRate(probe, invalid)
-            assertEquals(9.6, governor.fastFrameBudgetMs, 0.05, "displayHz=$invalid")
-            assertEquals(14.4, governor.p95FrameBudgetMs, 0.05, "displayHz=$invalid")
+            assertEquals(9.0, governor.fastFrameBudgetMs, 0.05, "displayHz=$invalid")
+            assertEquals(13.5, governor.p95FrameBudgetMs, 0.05, "displayHz=$invalid")
         }
     }
 
@@ -474,18 +475,18 @@ class TierGovernorTest {
         // Low Power Mode (Battery Saver) clamps to Tier4_Safe and pins 60 Hz budgets.
         governor.onLowPowerModeEnabled(true)
         assertEquals(RenderTier.Tier4_Safe, governor.currentTier)
-        assertEquals(9.6, governor.fastFrameBudgetMs, 0.05)
-        assertEquals(14.4, governor.p95FrameBudgetMs, 0.05)
+        assertEquals(9.0, governor.fastFrameBudgetMs, 0.05)
+        assertEquals(13.5, governor.p95FrameBudgetMs, 0.05)
 
         feedFrames(governor, 1000, frameTimeMillis = FAST_FRAME_120_MS)
         assertEquals(RenderTier.Tier4_Safe, governor.currentTier)
 
-        // Low Power Mode clears: cadence budgets restore and re-promotion proceeds after cooldown.
+        // Low Power Mode clears: cadence budgets restore and stepped re-promotion proceeds after cooldown.
         governor.onLowPowerModeEnabled(false)
         assertEquals(4.8, governor.fastFrameBudgetMs, 0.05)
         assertEquals(7.2, governor.p95FrameBudgetMs, 0.05)
         feedFrames(governor, 300, frameTimeMillis = FAST_FRAME_120_MS)
-        assertEquals(RenderTier.Tier1_Ultra, governor.currentTier)
+        assertEquals(RenderTier.Tier3_Legacy, governor.currentTier)
     }
 
     @Test
@@ -506,8 +507,8 @@ class TierGovernorTest {
         // Low Power Mode pins the 60 Hz lane regardless of cadence reports.
         governor.onLowPowerModeEnabled(true)
         governor.onDisplayRefreshRateChanged(120.0)
-        assertEquals(9.6, governor.fastFrameBudgetMs, 0.05)
-        assertEquals(14.4, governor.p95FrameBudgetMs, 0.05)
+        assertEquals(9.0, governor.fastFrameBudgetMs, 0.05)
+        assertEquals(13.5, governor.p95FrameBudgetMs, 0.05)
 
         // Clearing Low Power Mode restores the active 120 Hz cadence.
         governor.onLowPowerModeEnabled(false)

@@ -113,9 +113,9 @@ class OffscreenRenderGoldenTest {
         val readSuccess = surface.readPixels(bitmap, 0, 0)
         assertTrue(readSuccess, "surface.readPixels must succeed on headless Skia")
 
-        // Sample center and edge pixels to verify non-zero render output
+        // Sample center and right-rim midpoint (inside the rounded shape)
         val centerPixel = bitmap.getColor(width / 2, height / 2)
-        val edgePixel = bitmap.getColor(width - 2, height - 2)
+        val edgePixel = bitmap.getColor(width - 2, height / 2)
 
         assertTrue(centerPixel != 0, "Center pixel must have evaluated color")
         assertTrue(edgePixel != 0, "Edge pixel must have evaluated color")

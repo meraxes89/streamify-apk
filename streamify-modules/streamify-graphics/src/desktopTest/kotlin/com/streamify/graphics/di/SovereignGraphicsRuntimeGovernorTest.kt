@@ -171,11 +171,11 @@ class SovereignGraphicsRuntimeGovernorTest {
         startDeterministicGraphicsKoin()
 
         SovereignGraphicsRuntime.reportDisplayRefreshRate(120.0)
-        // Low Power Mode pins budgets to the 60 Hz lane (9.6 ms fast, 14.4 ms P90) and caps at Tier4_Safe.
+        // Low Power Mode pins budgets to the 60 Hz lane (9.0 ms fast, 13.5 ms P90) and caps at Tier4_Safe.
         SovereignGraphicsRuntime.reportLowPowerMode(true)
         val lpmDiag = assertNotNull(SovereignGraphicsRuntime.diagnostics(isFallbackIfMissing = false))
-        assertTrue(lpmDiag.fastFrameBudgetMs >= 9.5, "LPM should pin 60 Hz fast budget (9.6 ms)")
-        assertTrue(lpmDiag.p95FrameBudgetMs >= 14.3, "LPM should pin 60 Hz P90 budget (14.4 ms)")
+        assertTrue(lpmDiag.fastFrameBudgetMs >= 8.9, "LPM should pin 60 Hz fast budget (9.0 ms)")
+        assertTrue(lpmDiag.p95FrameBudgetMs >= 13.4, "LPM should pin 60 Hz P90 budget (13.5 ms)")
 
         // Moderate thermal status demotes to Tier 3 Legacy and raises thermal alert telemetry.
         SovereignGraphicsRuntime.reportThermalStatus(ThermalStatus.MODERATE)

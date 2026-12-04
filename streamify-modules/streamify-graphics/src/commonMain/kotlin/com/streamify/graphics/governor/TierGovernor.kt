@@ -408,7 +408,7 @@ class TierGovernor(
                 if (nextTier == cur.tier &&
                     promotionCeiling > cur.tier &&
                     frameWindowCount >= PROMOTION_WINDOW_FRAMES &&
-                    !p90Exceeds(fastBudgetMs, PROMOTION_WINDOW_FRAMES) &&
+                    !p90Exceeds(fastBudgetMs, PROMOTION_WINDOW_FRAMES, inclusiveBudgetAsOver = true) &&
                     cur.thermalStatus == ThermalStatus.NOMINAL &&
                     nextCooldown == 0 &&
                     sessionPromotions < MAX_SESSION_PROMOTIONS
@@ -611,14 +611,19 @@ class TierGovernor(
      * three spikes per 60-frame window are tolerated, the fourth crosses
      * the P95 budget.
      */
-    private fun p90Exceeds(budgetMs: Double, windowLen: Int = P95_WINDOW_FRAMES): Boolean {
+    private fun p90Exceeds(
+        budgetMs: Double,
+        windowLen: Int = P95_WINDOW_FRAMES,
+        inclusiveBudgetAsOver: Boolean = false,
+    ): Boolean {
         val count = minOf(frameWindowCount, windowLen)
         if (count < windowLen) return false
         val toleratedSpikes = (windowLen * 0.10).toInt()
         var overBudget = 0
         for (i in 0 until windowLen) {
             val idx = (frameWindowHead - 1 - i + PROMOTION_WINDOW_FRAMES) % PROMOTION_WINDOW_FRAMES
-            if (frameWindow[idx] > budgetMs) {
+            val isOver = if (inclusiveBudgetAsOver) frameWindow[idx] >= budgetMs else frameWindow[idx] > budgetMs
+            if (isOver) {
                 overBudget++
                 if (overBudget > toleratedSpikes) return true
             }
