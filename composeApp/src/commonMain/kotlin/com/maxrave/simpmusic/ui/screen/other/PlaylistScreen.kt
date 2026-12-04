@@ -401,6 +401,7 @@ fun PlaylistScreen(
     ) { state ->
         Logger.w(tag, "State hash: ${state.hashCode()}")
         when (state) {
+            is PlaylistUIState.Error -> Unit
             is PlaylistUIState.Success -> {
                 val data = state.data
                 Logger.d(tag, "data: $data")
@@ -550,7 +551,6 @@ fun PlaylistScreen(
                                 }
                             }
                         }
-                    }
                     item(contentType = "search_spacer") {
                         AnimatedVisibility(
                             visible = showSearchBar,

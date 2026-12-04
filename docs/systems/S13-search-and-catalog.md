@@ -41,4 +41,4 @@ tests: []
 
 - Track the V4 catalog/user-graph decoupling from RFC-002.
 
-<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->
+<!-- doc-verified-against: d495ac701831f5cbf62678414944fe63e4f7790b -->

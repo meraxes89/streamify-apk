@@ -59,7 +59,6 @@ import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.extension.artworkScrimBrush
-import com.maxrave.simpmusic.extension.bouncingClickable
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.DownloadForOffline
 import com.maxrave.simpmusic.ui.icon.MoreVert
@@ -71,6 +70,7 @@ import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.navigation.HeroKey
 import com.streamify.navigation.sharedHero
 import org.jetbrains.compose.resources.painterResource
 import simpmusic.composeapp.generated.resources.Res
@@ -83,7 +83,7 @@ data class CollectionHeroState(
     val metaText: String = "",
     val artworkUrl: String? = null,
     val artworkCacheKey: String? = null,
-    val heroKey: String? = null,
+    val heroKey: HeroKey? = null,
     val mutedPaletteBg: Color,
     val isDark: Boolean,
     val isPortrait: Boolean,
@@ -496,7 +496,7 @@ private fun CollectionActionCluster(
                         .size(48.dp)
                         .clip(CircleShape)
                         .background(if (state.isDark) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerHighest)
-                        .bouncingClickable(onClick = onShuffleClick),
+                        .clickable(onClick = onShuffleClick),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -514,7 +514,7 @@ private fun CollectionActionCluster(
                     .widthIn(min = 110.dp)
                     .clip(CircleShape)
                     .background(if (state.isDark) Color.White else MaterialTheme.colorScheme.primary)
-                    .bouncingClickable(onClick = onPlayClick)
+                    .clickable(onClick = onPlayClick)
                     .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center,
         ) {

@@ -116,10 +116,7 @@ fun ArtistAllSongsScreen(
     val listState = rememberLazyListState()
     val hazeState = rememberHazeState()
 
-    val seedStore = LocalNavigationSeedStore.current
-    val navSeed = remember(channelId) { seedStore?.consume("artist_all_songs_$channelId") }
-
-    val resolvedArtUrl = normalizeArtworkUrl(uiState.artworkUrl ?: navSeed?.artworkUrl) ?: uiState.artworkUrl
+    val resolvedArtUrl = normalizeArtworkUrl(uiState.artworkUrl) ?: uiState.artworkUrl
     val paletteState = rememberPaletteState()
     var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
@@ -129,8 +126,9 @@ fun ArtistAllSongsScreen(
         resolvedArtUrl?.let { ArtworkPaletteCache.shared.getOrExtract(it, bmp) }
     }
 
-    val seededFallbackBg = seededBackgroundColor(navSeed?.dominantColorArgb, isDark = isDark)
+    val seededFallbackBg = MaterialTheme.colorScheme.surface
     val mutedPaletteBg = rememberPaletteColor(paletteState.palette, isDark = isDark, fallback = seededFallbackBg)
+    val allSongsLabel = stringResource(Res.string.all_songs)
 
     var sheetTrack by remember { mutableStateOf<SongEntity?>(null) }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -186,7 +184,7 @@ fun ArtistAllSongsScreen(
                     listTracks = ArrayList(queue),
                     firstPlayedTrack = first,
                     playlistId = "RDAMVM${first.videoId}",
-                    playlistName = "${uiState.artistName} — ${stringResource(Res.string.all_songs)}",
+                    playlistName = "${uiState.artistName} — $allSongsLabel",
                     playlistType = PlaylistType.RADIO,
                     continuation = null,
                 ),
@@ -256,8 +254,8 @@ fun ArtistAllSongsScreen(
                                     subtitle = null,
                                     metaText = metaText,
                                     artworkUrl = resolvedArtUrl,
-                                    artworkCacheKey = navSeed?.artworkCacheKey,
-                                    heroKey = navSeed?.heroKey,
+                                    artworkCacheKey = null,
+                                    heroKey = null,
                                     mutedPaletteBg = mutedPaletteBg,
                                     isDark = isDark,
                                     isPortrait = isPortrait,
@@ -343,7 +341,7 @@ fun ArtistAllSongsScreen(
                     ) { index, track ->
                         SongFullWidthItems(
                             track = track,
-                            isPlaying = track.videoId == playingTrack,
+                            isPlaying = track.videoId == playingTrack?.videoId,
                             modifier = Modifier.fillMaxWidth(),
                             onMoreClickListener = {
                                 sheetTrack = track.toSongEntity()
