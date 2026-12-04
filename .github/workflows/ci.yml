@@ -107,6 +107,7 @@ jobs:
               - 'composeApp/src/common*/**'
               - 'core/**'
               - 'streamify-modules/**'
+              - 'tools/sdui-studio/**'
               - 'conveyor.conf'
               - '.github/workflows/_ci-desktop.yml'
             wasm:

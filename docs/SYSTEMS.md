@@ -56,6 +56,7 @@ Read order:
 | S23 | CI, release & docs | engineering | active | 11 workflows, release gates, doc integrity scripts | `.github/workflows/`, `scripts/`, `docs/` | — | — |
 | S24 | Sovereign GPU engine | client | active | Skia/Metal runtime shaders, DRS, thermal/refresh governor | `streamify-modules/streamify-graphics/`, `docs/gpu/` | [ARCHITECTURE](gpu/ARCHITECTURE.md) | [ADR-012](adr/ADR-012-sovereign-gpu-engine.md), [ADR-013](adr/ADR-013-sovereign-gpu-beta-toggle.md) |
 | S25 | Navigation module | client | active | KMP spatial motion, pair-based `MotionResolver`, reactive chrome policy, `StreamifyNavHost`, hero scopes, `PlatformPredictiveBackHandler` | `streamify-modules/navigation/` | [RFC-006](rfc/RFC-006-kmp-navigation-module.md) | [ADR-016](adr/ADR-016-streamify-navigation-module.md) |
+| S26 | SDUI platform | client | active | Signed Ed25519 SDUI contract, core runtime, Compose Multiplatform renderer, Studio CLI, and `composeApp` host adapters | `streamify-modules/sdui-contract/`, `streamify-modules/sdui-core/`, `streamify-modules/sdui-compose/`, `tools/sdui-studio/` | — | [ADR-019](adr/ADR-019-server-driven-ui-platform.md) |
 
 ## Adding or retiring a subsystem
 
