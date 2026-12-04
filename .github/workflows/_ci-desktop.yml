@@ -26,6 +26,18 @@ on:
         description: Run full OS matrix (Linux, Windows, macOS). When false on PRs, only Linux runs.
         type: boolean
         default: false
+      run_linux:
+        description: Run the Linux desktop job.
+        type: boolean
+        default: true
+      run_windows:
+        description: Run the Windows desktop job (when matrix/release/non-PR conditions allow).
+        type: boolean
+        default: true
+      run_macos:
+        description: Run the macOS desktop job (when matrix/release/non-PR conditions allow).
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -34,6 +46,7 @@ jobs:
   # ── Linux Primary Leg (PR Fast Path & Full Matrix) ─────────────────────────
   desktop-linux:
     name: "Linux"
+    if: inputs.run_linux
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -135,7 +148,7 @@ jobs:
   # ── Windows Leg (Full Matrix / Packaging / Release) ────────────────────────
   desktop-windows:
     name: "Windows"
-    if: inputs.full_matrix || inputs.package_installers || inputs.release_mode || github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')
+    if: inputs.run_windows && (inputs.full_matrix || inputs.package_installers || inputs.release_mode || github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix'))
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -239,7 +252,7 @@ jobs:
   # ── macOS Leg (Full Matrix / Packaging / Release) ──────────────────────────
   desktop-macos:
     name: "macOS"
-    if: inputs.full_matrix || inputs.package_installers || inputs.release_mode || github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')
+    if: inputs.run_macos && (inputs.full_matrix || inputs.package_installers || inputs.release_mode || github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix'))
     runs-on: macos-latest
     timeout-minutes: 60
     steps:

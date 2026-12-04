@@ -32,6 +32,14 @@ on:
         description: Assemble a signed release APK (Streamify-v<tag>.apk) instead of the debug APK.
         type: boolean
         default: false
+      build_standard:
+        description: Build standard Android APK (:androidApp).
+        type: boolean
+        default: true
+      build_vivo:
+        description: Build Vivo edition APK (:vivoAndroidApp).
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -166,7 +174,11 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           set -o pipefail
-          ./gradlew :androidApp:assembleDebug \
+          TASKS=""
+          if [ "${{ inputs.build_standard }}" = "true" ]; then TASKS="$TASKS :androidApp:assembleDebug"; fi
+          if [ "${{ inputs.build_vivo }}" = "true" ]; then TASKS="$TASKS :vivoAndroidApp:assembleDebug"; fi
+          if [ -z "$TASKS" ]; then echo "No Android targets selected."; exit 0; fi
+          ./gradlew $TASKS \
             -PskipExternalNativeBuild=true \
             --build-cache --configuration-cache \
             --stacktrace 2>&1 | tee build.log
@@ -180,7 +192,11 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           set -o pipefail
-          ./gradlew :androidApp:assembleRelease :vivoAndroidApp:assembleRelease \
+          TASKS=""
+          if [ "${{ inputs.build_standard }}" = "true" ]; then TASKS="$TASKS :androidApp:assembleRelease"; fi
+          if [ "${{ inputs.build_vivo }}" = "true" ]; then TASKS="$TASKS :vivoAndroidApp:assembleRelease"; fi
+          if [ -z "$TASKS" ]; then echo "No Android targets selected."; exit 0; fi
+          ./gradlew $TASKS \
             -PskipExternalNativeBuild=true \
             --build-cache --configuration-cache \
             --stacktrace 2>&1 | tee build.log
@@ -188,9 +204,9 @@ jobs:
       # Verify the generated APK contains valid DEX bytecode and manifest
       - name: Verify APK integrity
         run: |
-          APK=$(find androidApp/build/outputs/apk -name "*universal*.apk" | head -n 1)
+          APK=$(find androidApp/build/outputs/apk vivoAndroidApp/build/outputs/apk -name "*universal*.apk" 2>/dev/null | head -n 1)
           if [ -z "$APK" ]; then
-            APK=$(find androidApp/build/outputs/apk -name "*.apk" | head -n 1)
+            APK=$(find androidApp/build/outputs/apk vivoAndroidApp/build/outputs/apk -name "*.apk" 2>/dev/null | head -n 1)
           fi
           if [ -z "$APK" ]; then
             echo "FATAL: no APK produced!" >&2
@@ -214,7 +230,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: Streamify-Debug-APK
-          path: androidApp/build/outputs/apk/debug/*.apk
+          path: |
+            androidApp/build/outputs/apk/debug/*.apk
+            vivoAndroidApp/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Stage release APKs as Streamify-v<tag>.apk and Streamify-vivo-v<tag>.apk
@@ -229,25 +247,28 @@ jobs:
             TAG_CLEAN="${TAG_OR_REF//\//-}"
           fi
 
-          # Stage only the two universal APKs (standard Android + Vivo edition)
-          UNIV=$(find androidApp/build/outputs/apk/release -name "*universal*.apk" | head -n 1)
-          if [ -z "$UNIV" ]; then
-            UNIV=$(find androidApp/build/outputs/apk/release -name "*.apk" | head -n 1)
+          # Stage the selected universal APKs (standard Android and/or Vivo edition)
+          if [ "${{ inputs.build_standard }}" = "true" ]; then
+            UNIV=$(find androidApp/build/outputs/apk/release -name "*universal*.apk" 2>/dev/null | head -n 1)
+            if [ -z "$UNIV" ]; then
+              UNIV=$(find androidApp/build/outputs/apk/release -name "*.apk" 2>/dev/null | head -n 1)
+            fi
+            if [ -z "$UNIV" ]; then
+              echo "FATAL: no standard release APK produced!" >&2
+              exit 1
+            fi
+            cp -v "$UNIV" "Streamify-${TAG_CLEAN}.apk"
           fi
-          if [ -z "$UNIV" ]; then
-            UNIV=$(find androidApp/build/outputs/apk -name "*.apk" | head -n 1)
-          fi
-          if [ -z "$UNIV" ]; then
-            echo "FATAL: no release APK produced!" >&2
-            exit 1
-          fi
-          cp -v "$UNIV" "Streamify-${TAG_CLEAN}.apk"
 
-          VIVO_UNIV=$(find vivoAndroidApp/build/outputs/apk/release -name "*universal*.apk" 2>/dev/null | head -n 1)
-          if [ -z "$VIVO_UNIV" ]; then
-            VIVO_UNIV=$(find vivoAndroidApp/build/outputs/apk/release -name "*.apk" 2>/dev/null | head -n 1)
-          fi
-          if [ -n "$VIVO_UNIV" ]; then
+          if [ "${{ inputs.build_vivo }}" = "true" ]; then
+            VIVO_UNIV=$(find vivoAndroidApp/build/outputs/apk/release -name "*universal*.apk" 2>/dev/null | head -n 1)
+            if [ -z "$VIVO_UNIV" ]; then
+              VIVO_UNIV=$(find vivoAndroidApp/build/outputs/apk/release -name "*.apk" 2>/dev/null | head -n 1)
+            fi
+            if [ -z "$VIVO_UNIV" ]; then
+              echo "FATAL: no Vivo release APK produced!" >&2
+              exit 1
+            fi
             cp -v "$VIVO_UNIV" "Streamify-vivo-${TAG_CLEAN}.apk"
           fi
 
