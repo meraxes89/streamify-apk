@@ -107,9 +107,9 @@ class ShaderTierLadderTest {
                 (GlassRenderStrategy.SOLID_TINT to 0),
             (RenderTier.Tier4_Safe to ShaderCapability.FIXED_FUNCTION) to
                 (GlassRenderStrategy.SOLID_TINT to 0),
-            // Tier 3 — shared pyramid blur on 31+, scrim below
+            // Tier 3 — EcoGlass inline Kawase on shader-capable, blur on 31-32, scrim below
             (RenderTier.Tier3_Legacy to ShaderCapability.RUNTIME_SHADER) to
-                (GlassRenderStrategy.BLUR_RENDER_EFFECT to 0),
+                (GlassRenderStrategy.RUNTIME_SHADER_KAWASE to 1),
             (RenderTier.Tier3_Legacy to ShaderCapability.RENDER_EFFECT) to
                 (GlassRenderStrategy.BLUR_RENDER_EFFECT to 0),
             (RenderTier.Tier3_Legacy to ShaderCapability.FIXED_FUNCTION) to

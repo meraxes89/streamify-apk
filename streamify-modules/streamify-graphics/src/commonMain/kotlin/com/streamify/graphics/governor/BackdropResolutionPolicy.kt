@@ -78,4 +78,37 @@ object BackdropResolutionPolicy {
             else -> (1f / density).coerceAtLeast(MIN_CAPTURE_SCALE)
         }
     }
+
+    /**
+     * S24 v2 cropped-FBO scale `S` for frosted glass surfaces (`blur > 6.dp`).
+     */
+    fun frostedCropScale(tier: RenderTier): Float =
+        when (tier) {
+            RenderTier.Tier1_Ultra -> 1.00f
+            RenderTier.Tier2_Balanced -> 0.55f
+            RenderTier.Tier3_Legacy -> 0.50f
+            RenderTier.Tier4_Safe -> 0f
+        }
+
+    /**
+     * S24 v2 cropped-FBO scale `S` for clear lens / TabBar blob surfaces.
+     */
+    fun clearCropScale(tier: RenderTier): Float =
+        when (tier) {
+            RenderTier.Tier1_Ultra -> 1.00f
+            RenderTier.Tier2_Balanced -> 0.75f
+            RenderTier.Tier3_Legacy -> 0.60f
+            RenderTier.Tier4_Safe -> 0f
+        }
+
+    /**
+     * S24 v2 scroll capture cadence (Hz) per tier (`0` = static / disabled).
+     */
+    fun scrollCaptureHz(tier: RenderTier, displayHz: Double): Int =
+        when (tier) {
+            RenderTier.Tier1_Ultra -> displayHz.toInt().coerceIn(30, 120)
+            RenderTier.Tier2_Balanced -> 60
+            RenderTier.Tier3_Legacy -> 30
+            RenderTier.Tier4_Safe -> 0
+        }
 }

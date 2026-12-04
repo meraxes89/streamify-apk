@@ -31,6 +31,15 @@ enum class GlassRenderStrategy {
     RUNTIME_SHADER_SINGLE_TAP,
 
     /**
+     * Tier 3 (`Tier3_EcoGlass`) on runtime-shader-capable targets: the same
+     * `LiquidGlassCore` program with inline 4-tap rotated Kawase micro-blur
+     * (`uInlineBlurPx > 0`, `chromaticSpread = 0.0`), eliminating all
+     * `createBlurEffect` FBOs while preserving full refraction, Fresnel rim,
+     * vibrancy, and adaptive dark scrim. Exactly **1** runtime shader program.
+     */
+    RUNTIME_SHADER_KAWASE,
+
+    /**
      * Tier 2 (Balanced) on the fixed-function-effect lane (Android API 31-32):
      * `RenderEffect.createBlurEffect()` — a GPU blur pass with **0** runtime
      * shader programs.
@@ -128,9 +137,11 @@ object ShaderTierLadder {
 
             RenderTier.Tier3_Legacy ->
                 when (capability) {
-                    ShaderCapability.RUNTIME_SHADER,
-                    ShaderCapability.RENDER_EFFECT,
-                    -> AdapterExecutionPlan(tier, GlassRenderStrategy.BLUR_RENDER_EFFECT, shaderProgramCount = 0)
+                    ShaderCapability.RUNTIME_SHADER ->
+                        AdapterExecutionPlan(tier, GlassRenderStrategy.RUNTIME_SHADER_KAWASE, shaderProgramCount = 1)
+
+                    ShaderCapability.RENDER_EFFECT ->
+                        AdapterExecutionPlan(tier, GlassRenderStrategy.BLUR_RENDER_EFFECT, shaderProgramCount = 0)
 
                     ShaderCapability.FIXED_FUNCTION ->
                         AdapterExecutionPlan(tier, GlassRenderStrategy.ACRYLIC_SCRIM, shaderProgramCount = 0)

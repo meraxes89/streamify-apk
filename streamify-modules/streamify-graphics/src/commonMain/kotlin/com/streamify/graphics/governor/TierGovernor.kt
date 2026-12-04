@@ -30,6 +30,36 @@ enum class RenderTier {
     Tier3_Legacy,
     Tier2_Balanced,
     Tier1_Ultra,
+    ;
+
+    /**
+     * Human-readable telemetry/log label. On `RUNTIME_SHADER` devices,
+     * [Tier3_Legacy] runs the optics-preserving inline-Kawase shader lane
+     * (`Tier3_EcoGlass`) rather than a flat scrim.
+     */
+    fun displayLabel(capability: ShaderCapability): String =
+        if (this == Tier3_Legacy && capability == ShaderCapability.RUNTIME_SHADER) {
+            "Tier3_EcoGlass"
+        } else {
+            name
+        }
+}
+
+/**
+ * Achievable display cadence classification calibrated from the first
+ * 60 post-warmup active frames on high-refresh-rate (`>= 90 Hz`) panels.
+ */
+enum class DisplayCadenceClass {
+    /** GPU sustains high-refresh frame times (`calibrationGpuP50 <= 6.0 ms` or `< 90 Hz` panel). */
+    HIGH_REFRESH_GPU,
+
+    /**
+     * 60 FPS-class GPU driving a `>= 90 Hz` panel (`calibrationGpuP50 > 6.0 ms`,
+     * e.g. Adreno 613 @ 120 Hz). Text scrolling stays unlocked at display Hz,
+     * while glass quality budgets calibrate to `16.67 ms` (`60 FPS`) to avoid
+     * a permanent demotion cliff.
+     */
+    STANDARD_60_ON_HRR,
 }
 
 /**
@@ -185,6 +215,10 @@ class TierGovernor(
     val refreshRateHz: Double
         get() = activeRefreshRateHz
 
+    /** Calibrated cadence classification (`HIGH_REFRESH_GPU` or `STANDARD_60_ON_HRR`). */
+    val cadenceClass: DisplayCadenceClass
+        get() = activeCadenceClass
+
     /**
      * Current timing fallback mode. Starts in
      * [TimingFallbackMode.CONSERVATIVE_HOLD] until real presentation /
@@ -250,6 +284,9 @@ class TierGovernor(
     private var activeFallbackMode: TimingFallbackMode = TimingFallbackMode.CONSERVATIVE_HOLD
 
     @Volatile
+    private var activeCadenceClass: DisplayCadenceClass = DisplayCadenceClass.HIGH_REFRESH_GPU
+
+    @Volatile
     private var activeBottleneck: WorkloadBottleneck = WorkloadBottleneck.NONE
 
     /** Single source of truth for all cross-thread state; CAS-transitioned. */
@@ -273,6 +310,9 @@ class TierGovernor(
     private var frameWindowHead = 0
     private var frameWindowCount = 0
     private var warmupFramesRemaining = WARMUP_FRAME_COUNT
+    private var cadenceCalibrated = false
+    private val calibrationSamples = DoubleArray(CALIBRATION_WINDOW_FRAMES)
+    private var calibrationCount = 0
     private var consecutiveBadWindows = 0
     private var sessionPromotions = 0
 
@@ -356,6 +396,29 @@ class TierGovernor(
             if (warmupFramesRemaining > 0) {
                 warmupFramesRemaining--
                 return@withStatsLock
+            }
+
+            // Achievable-cadence calibration: measure first 60 active frames once per display mode.
+            if (!cadenceCalibrated) {
+                calibrationSamples[calibrationCount++] = gpuMs ?: workMs
+                if (calibrationCount >= CALIBRATION_WINDOW_FRAMES) {
+                    val sorted = calibrationSamples.copyOf().apply { sort() }
+                    val gpuP50 = sorted[CALIBRATION_WINDOW_FRAMES / 2]
+                    activeCadenceClass = if (
+                        activeRefreshRateHz >= HRR_PANEL_MIN_HZ &&
+                        gpuP50 > HRR_GPU_P50_THRESHOLD_MS
+                    ) {
+                        DisplayCadenceClass.STANDARD_60_ON_HRR
+                    } else {
+                        DisplayCadenceClass.HIGH_REFRESH_GPU
+                    }
+                    cadenceCalibrated = true
+                    applyBudgetCalibration()
+                    SovereignGpuLog.d(
+                        "cadence=$activeCadenceClass gpuP50=${gpuP50}ms hz=$activeRefreshRateHz " +
+                            "fastBudget=${fastBudgetMs}ms p90Budget=${p95BudgetMs}ms",
+                    )
+                }
             }
 
             val effectiveTotalMs = if (gpuMs != null) maxOf(workMs, gpuMs) else pacingMs
@@ -551,6 +614,7 @@ class TierGovernor(
             if (targetHz > activeRefreshRateHz) {
                 // Immediate tighten on upward mode-ceiling shift; 500 ms debounce guards jitter.
                 activeRefreshRateHz = targetHz
+                resetCadenceCalibration()
                 applyBudgetCalibration()
             }
             return
@@ -559,22 +623,34 @@ class TierGovernor(
         val requiredMs = if (targetHz > activeRefreshRateHz) LTPO_TIGHTEN_DEBOUNCE_MS else LTPO_LOOSEN_SUSTAIN_MS
         if (elapsedMs >= requiredMs) {
             activeRefreshRateHz = targetHz
+            resetCadenceCalibration()
             applyBudgetCalibration()
         }
     }
 
+    private fun resetCadenceCalibration() {
+        withStatsLock {
+            cadenceCalibrated = false
+            calibrationCount = 0
+        }
+    }
+
     /**
-     * Recomputes the live budgets from [activeRefreshRateHz] and the Low
-     * Power Mode clamp.
+     * Recomputes the live budgets from [activeRefreshRateHz], [activeCadenceClass],
+     * and the Low Power Mode clamp.
      */
     private fun applyBudgetCalibration() {
         if (lowPowerModeEnabled) {
             fastBudgetMs = LOW_POWER_FAST_FRAME_BUDGET_MS
             p95BudgetMs = LOW_POWER_P95_FRAME_BUDGET_MS
+        } else if (activeRefreshRateHz >= HRR_PANEL_MIN_HZ && activeCadenceClass == DisplayCadenceClass.STANDARD_60_ON_HRR) {
+            val targetMs = 1000.0 / DEFAULT_REFRESH_RATE_HZ
+            fastBudgetMs = targetMs * PROMOTE_P90_BUDGET_RATIO
+            p95BudgetMs = targetMs * DEMOTE_P90_BUDGET_RATIO
         } else {
             val frameTimeMs = 1000.0 / activeRefreshRateHz
-            fastBudgetMs = minOf(PROMOTE_P90_60HZ_MS, frameTimeMs * 0.576)
-            p95BudgetMs = minOf(DEMOTE_P90_60HZ_MS, frameTimeMs * 0.864)
+            fastBudgetMs = minOf(PROMOTE_P90_60HZ_MS, frameTimeMs * PROMOTE_P90_BUDGET_RATIO)
+            p95BudgetMs = minOf(DEMOTE_P90_60HZ_MS, frameTimeMs * DEMOTE_P90_BUDGET_RATIO)
         }
     }
 
@@ -689,6 +765,21 @@ class TierGovernor(
         /** Cold-start warmup frames ignored by P90 demotion/promotion. */
         const val WARMUP_FRAME_COUNT = 25
 
+        /** Active frames sampled after warmup to classify GPU cadence (`HIGH_REFRESH_GPU` vs `STANDARD_60_ON_HRR`). */
+        const val CALIBRATION_WINDOW_FRAMES = 60
+
+        /** Minimum peak display refresh rate (Hz) considered a high-refresh-rate panel. */
+        const val HRR_PANEL_MIN_HZ = 90.0
+
+        /** Calibration GPU P50 threshold (ms) above which an HRR panel classifies as `STANDARD_60_ON_HRR`. */
+        const val HRR_GPU_P50_THRESHOLD_MS = 6.0
+
+        /** Promotion P90 fraction of `T_target`. */
+        const val PROMOTE_P90_BUDGET_RATIO = 0.58
+
+        /** Demotion P90 fraction of `T_target`. */
+        const val DEMOTE_P90_BUDGET_RATIO = 0.86
+
         /** Active work-time samples required for a promotion P90 evaluation. */
         const val PROMOTION_WINDOW_FRAMES = 90
 
@@ -761,8 +852,8 @@ class TierGovernor(
             val effectiveHz = if (displayHz != DEFAULT_REFRESH_RATE_HZ && refreshRateHz == DEFAULT_REFRESH_RATE_HZ) displayHz else refreshRateHz
             val safeHz = if (effectiveHz.isNaN() || effectiveHz <= 0.0) DEFAULT_REFRESH_RATE_HZ else effectiveHz
             val frameTimeMs = 1000.0 / safeHz
-            val fastBudget = minOf(PROMOTE_P90_60HZ_MS, frameTimeMs * 0.576)
-            val p95Budget = minOf(DEMOTE_P90_60HZ_MS, frameTimeMs * 0.864)
+            val fastBudget = minOf(PROMOTE_P90_60HZ_MS, frameTimeMs * PROMOTE_P90_BUDGET_RATIO)
+            val p95Budget = minOf(DEMOTE_P90_60HZ_MS, frameTimeMs * DEMOTE_P90_BUDGET_RATIO)
             return TierGovernor(
                 probe = probe,
                 initialFastFrameBudgetMs = fastBudget,
