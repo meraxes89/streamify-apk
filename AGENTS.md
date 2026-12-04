@@ -32,6 +32,12 @@ Keep backwards compatibility with prior releases in mind.
 - **Do not build to verify.** Write the tests and docs the change needs, but
   do not run Gradle, cargo, or a full build unless the user explicitly asks.
   Say "not run" instead of implying verification.
+- **Run lightweight local checks first; let CI do the heavy lifting.**
+  Before committing or pushing Kotlin/doc changes, run fast non-Gradle checks
+  locally when tools are available: `ktlint` on modified `.kt`/`.kts` files
+  for syntax/parse and lint checks (do not auto-format unrelated lines), and
+  `python3 scripts/verify_docs.py` after doc edits. Leave full Gradle
+  compilation, test suites, and packaging to CI.
 - **Tests and docs are part of the change.** New logic ships with a test;
   behaviour changes update the `Sxx` page and pin in the same PR. Irreversible
   choices need a new ADR; proposals need an RFC. Shipped behaviour gets a
