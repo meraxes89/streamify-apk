@@ -159,6 +159,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format
@@ -709,6 +710,19 @@ fun App(
             StreamifyAuthManager.init(platformContext)
             com.streamify.lyrics.slyr.BluetoothLatencyTracker.init(platformContext)
             com.maxrave.simpmusic.data.RemoteGreetingManager.syncRemoteConfig()
+            val koin = org.koin.mp.KoinPlatform.getKoin()
+            val sduiDiagnostics = koin.getOrNull<com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector>()
+            val sduiPreloader = koin.getOrNull<com.streamify.sdui.core.bundle.SduiPreloader>()
+            val sduiCoordinator = koin.getOrNull<com.streamify.sdui.SduiScreenCoordinator>()
+            sduiDiagnostics?.startPump(this)
+            if (sduiPreloader != null) {
+                sduiPreloader.coldBoot(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES)
+                sduiCoordinator?.loadScreen(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
+                launch {
+                    sduiPreloader.warmRefresh(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES)
+                    sduiCoordinator?.loadScreen(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
+                }
+            }
         }
         LaunchedEffect(streamifyAuthState) {
             val v5Coordinator = org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.sync.v5.SyncCoordinator>()

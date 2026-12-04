@@ -53,6 +53,7 @@ val viewModelModule =
             )
         }
         includes(com.streamify.notifications.notificationModule)
+        includes(com.streamify.sdui.sduiModule)
         single<com.streamify.sync.SyncOutboxRepository> {
             com.streamify.sync.createPlatformSyncOutboxRepository()
         }
