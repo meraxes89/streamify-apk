@@ -1,7 +1,9 @@
 # `:streamify-sdui-core`
 
 Pure-KMP runtime, validation, caching, pagination, and telemetry module (`com.streamify.sdui.core`).
-See [Engineer Instructions](../SDUI_ENGINEER_INSTRUCTIONS.md), [`reply10.md`](../../docs/nano/reply10.md), and [`reply10.1.md`](../../docs/nano/reply10.1.md).
+See [Engineer Instructions](../SDUI_ENGINEER_INSTRUCTIONS.md). The upstream architecture docs
+`docs/nano/reply10.md` / `docs/nano/reply10.1.md` are not committed on this branch; this README
+carries the distilled authoritative contract for this module.
 
 ## Allowed Dependencies
 - `:streamify-sdui-contract` + `kotlinx-coroutines-core` + `kotlinx-serialization-json`.

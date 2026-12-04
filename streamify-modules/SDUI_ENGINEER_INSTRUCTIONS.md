@@ -1,6 +1,8 @@
 # SDUI Engineer Instructions (`feat/sdui-foundation`)
 
-Read **[`docs/nano/reply10.md`](../docs/nano/reply10.md)** and **[`docs/nano/reply10.1.md`](../docs/nano/reply10.1.md)** in full before writing code. They are the authoritative architecture spec.
+Read **`docs/nano/reply10.md`** and **`docs/nano/reply10.1.md`** in full before writing code. They are the
+authoritative architecture spec (upstream docs, not yet committed on this branch — until they land,
+the per-module `README.md` files carry the distilled authoritative contract).
 
 ## 1. Strict Ownership Boundary
 

@@ -1,7 +1,9 @@
 # `:streamify-sdui-contract`
 
 Pure-KMP schema & contract module (`com.streamify.sdui.contract`).
-See [Engineer Instructions](../SDUI_ENGINEER_INSTRUCTIONS.md), [`reply10.md`](../../docs/nano/reply10.md), and [`reply10.1.md`](../../docs/nano/reply10.1.md).
+See [Engineer Instructions](../SDUI_ENGINEER_INSTRUCTIONS.md). The upstream architecture docs
+`docs/nano/reply10.md` / `docs/nano/reply10.1.md` are not committed on this branch; this README
+carries the distilled authoritative contract for this module.
 
 ## Allowed Dependencies
 - Kotlin stdlib + `kotlinx-serialization-json` only. Zero Compose, Coroutines, Android, or app dependencies.
