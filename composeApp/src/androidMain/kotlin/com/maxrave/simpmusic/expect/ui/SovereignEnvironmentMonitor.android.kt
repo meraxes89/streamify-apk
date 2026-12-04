@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
+import android.view.Choreographer
 import android.view.Display
 import android.view.FrameMetrics
 import android.view.Window
@@ -36,6 +37,15 @@ import com.streamify.graphics.governor.ThermalStatus
  *    and `DisplayManager` refresh rate changes while [enabled] is `true`.
  *  - Registers nothing when [enabled] is `false`.
  */
+internal actual fun isSovereignPyramidSupported(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+internal actual fun scheduleSovereignVsyncFlush(onVsync: () -> Unit) {
+    runCatching {
+        Choreographer.getInstance().postFrameCallback { onVsync() }
+    }
+}
+
 @Composable
 actual fun BindSovereignGraphicsEnvironment(enabled: Boolean) {
     if (!enabled) return

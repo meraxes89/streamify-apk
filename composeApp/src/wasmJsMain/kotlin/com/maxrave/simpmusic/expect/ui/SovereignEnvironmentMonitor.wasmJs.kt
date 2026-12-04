@@ -10,5 +10,9 @@ import androidx.compose.runtime.Composable
  * only and `TierGovernor` holds
  * [com.streamify.graphics.governor.TimingFallbackMode.CONSERVATIVE_HOLD].
  */
+internal actual fun isSovereignPyramidSupported(): Boolean = false
+
+internal actual fun scheduleSovereignVsyncFlush(onVsync: () -> Unit) = Unit
+
 @Composable
 actual fun BindSovereignGraphicsEnvironment(enabled: Boolean) = Unit

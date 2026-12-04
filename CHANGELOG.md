@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Sovereign GPU Engine — Shared Downsampled Backdrop Pyramid (Phase 1, `S24`)**: Eliminated duplicate full-screen backdrop recording when `LocalSovereignGraphicsBeta` is enabled (`LiquidGlass.kt` skips Kyant's `.nativeBackdrop` on the beta path), added mount-time refcounted shared `L0` (0.5×) / `L1` (0.25×) `BlurEffect` pyramid layers on Android API 31+ with 60 Hz pacing on `>= 90 Hz` displays and coalesced `Choreographer` trailing-edge vsync flush (`SovereignPyramidPacer`), removed per-widget `RenderEffect.createBlurEffect` from `AgslRuntimeShaderEngine` and `RenderEffectBlurEngine` when consuming pre-blurred pyramid layers (`ShaderProvider.android.kt`), and added read-only `SovereignGPU` logcat diagnostics (`SovereignGpuLog`) with unit coverage in `SovereignBackdropPyramidTest`.
+
 ## [1.0.7] — 2026-12-03: HomeBrain Discovery, Sovereign GPU Engine, Sync v5, Spatial Navigation & Notifications
 
 Streamify `v1.0.7` follows `v1.0.6` with on-device `HomeBrain` personalization, 3-layer adaptive policy learning, and Taste Calibration (`S16`), the `Sovereign GPU Engine` (`S24`), `Sync v5` Planes A–F (`S11`), the standalone `:streamify-navigation` and `:streamify-motion` KMP modules, `:streamify-notifications` (`S20`), the KMP `streamify-amazon-catalog` module, `SLYR` staged IR word-timing synthesis (`S14`), and PR-driven GitHub Release notes generation.

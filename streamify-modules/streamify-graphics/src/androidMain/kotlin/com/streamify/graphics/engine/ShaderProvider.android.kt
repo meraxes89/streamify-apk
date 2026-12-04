@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.streamify.graphics.api.EffectRenderRequest
@@ -28,6 +29,7 @@ import com.streamify.graphics.effect.GraphicsEffectRegistry
 import com.streamify.graphics.engine.adapter.*
 import com.streamify.graphics.governor.CapabilityProbe
 import com.streamify.graphics.governor.RenderTier
+import com.streamify.graphics.telemetry.SovereignGpuLog
 import com.streamify.graphics.tokens.PrimitiveTokens
 import com.streamify.graphics.tokens.SemanticTokens
 import com.streamify.graphics.visualizer.GpuDataTexture
@@ -94,7 +96,13 @@ actual object ShaderProvider {
             rendererDescription = "",
             runtimeShaderCompileSupported = probeResult?.compiled ?: false,
             compileProbeFailureReason = probeResult?.failureReason,
-        )
+        ).also { probe ->
+            SovereignGpuLog.d(
+                "probe sdk=$sdk cap=${probe.shaderCapability.name} " +
+                    "agslCompiled=${probe.runtimeShaderCompileSupported} " +
+                    "reason=${probe.compileProbeFailureReason ?: "none"}",
+            )
+        }
     }
 
     actual fun probe(): CapabilityProbe = cachedProbe
@@ -327,8 +335,14 @@ private class AgslRuntimeShaderEngine(
         }
         surfaceShader.setFloatUniform("tintColor", tint.red, tint.green, tint.blue, tint.alpha)
 
-        val blurRadiusPx = with(scope) {
-            (PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale).coerceAtLeast(0f)
+        val blurRadiusPx = if (request.backdropPreBlurred) {
+            // S24 Phase 1: shared L0/L1 pyramid already carries the Gaussian blur;
+            // skip per-widget RenderEffect.createBlurEffect completely.
+            0f
+        } else {
+            with(scope) {
+                (PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale).coerceAtLeast(0f)
+            }
         }
         if (entry.renderEffect == null || entry.blurRadiusPx != blurRadiusPx) {
             entry.blurRadiusPx = blurRadiusPx
@@ -484,6 +498,12 @@ private class RenderEffectBlurEngine : SovereignGraphicsEngine {
     private val cachedEffectsByRadiusBits = LinkedHashMap<Int, RenderEffect>()
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
+        if (request.backdropPreBlurred) {
+            // S24 Phase 1: shared pyramid layer already carries the blur effect;
+            // never overwrite its RenderEffect or run a second per-widget blur pass.
+            drawGlassComposite(scope, request, tintFill = true, adaptiveScrim = true)
+            return
+        }
         val radiusPx = with(scope) { PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale.coerceAtLeast(0f) }
         if (radiusPx <= 0f) {
             if (request.ownsBackdropLayer && request.backdrop.renderEffect != null) {
@@ -561,10 +581,17 @@ private fun drawGlassComposite(
     with(scope) {
         clipPath(outlinePath) {
             val offset = request.sourceOffset()
-            if (offset == Offset.Zero) {
-                drawLayer(request.backdrop)
+            val invScale = if (request.backdropScale > 0f && request.backdropScale != 1f) {
+                1f / request.backdropScale
             } else {
-                translate(-offset.x, -offset.y) {
+                1f
+            }
+            translate(-offset.x, -offset.y) {
+                if (invScale != 1f) {
+                    scale(invScale, invScale, pivot = Offset.Zero) {
+                        drawLayer(request.backdrop)
+                    }
+                } else {
                     drawLayer(request.backdrop)
                 }
             }

@@ -179,6 +179,10 @@ class TierGovernor(
     val timingSource: FrameTimingSource
         get() = activeTimingSource
 
+    /** Display-link refresh rate (Hz) currently governing frame budgets. */
+    val refreshRateHz: Double
+        get() = activeRefreshRateHz
+
     /**
      * Current timing fallback mode. Starts in
      * [TimingFallbackMode.CONSERVATIVE_HOLD] until real presentation /

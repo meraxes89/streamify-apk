@@ -13,5 +13,9 @@ import androidx.compose.runtime.Composable
  * [com.streamify.graphics.governor.TimingFallbackMode.CONSERVATIVE_HOLD]
  * (holding `Tier2_Balanced` or thermal/LPM clamp without CPU-only promotion).
  */
+internal actual fun isSovereignPyramidSupported(): Boolean = false
+
+internal actual fun scheduleSovereignVsyncFlush(onVsync: () -> Unit) = Unit
+
 @Composable
 actual fun BindSovereignGraphicsEnvironment(enabled: Boolean) = Unit

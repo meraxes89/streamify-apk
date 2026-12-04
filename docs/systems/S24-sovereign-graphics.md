@@ -276,3 +276,18 @@ python3 scripts/verify_docs.py
   state, separated frame/CPU/GPU P99s, active timing source/fallback, and retired
   `docs/gpu/PHASED_PLAN.md` comment references in `streamify-graphics` were
   updated to `docs/systems/S24-sovereign-graphics.md` / `docs/gpu/README.md`.
+* **Universal Android Shared Downsampled Pyramid & Read-Only Telemetry (Phase 1):**
+  `LiquidGlass.kt` (`SovereignBackdropState` + `SovereignPyramidPacer`) now
+  skips `.nativeBackdrop(backdrop)` when `LocalSovereignGraphicsBeta` is `true`
+  (mutually exclusive single capture), tracks mount-time glass consumer refcounts
+  (`acquireLevel` / `releaseLevel` for `GlassBackdropLevel.CLEAR` 0.5× and
+  `GlassBackdropLevel.FROSTED` 0.25×), skips `sceneLayer.record` on non-glass
+  screens, paces pyramid updates at 60 Hz on `>= 90 Hz` displays (non-Tier-1)
+  with a coalesced `Choreographer` trailing-edge vsync flush, and isolates all
+  pyramid allocation behind `isSovereignPyramidSupported()` (`SDK_INT >= 31` on
+  Android). `ShaderProvider.android.kt` skips per-widget `RenderEffect.createBlurEffect`
+  whenever `GlassRenderRequest.backdropPreBlurred` is `true` (both in
+  `AgslRuntimeShaderEngine` and `RenderEffectBlurEngine`), scaling the shared
+  pyramid layer via `GlassRenderRequest.backdropScale`. `SovereignGpuLog`
+  (`adb logcat -s SovereignGPU`) emits low-noise lifecycle diagnostics for
+  startup capability probe and pyramid mount/unmount transitions.

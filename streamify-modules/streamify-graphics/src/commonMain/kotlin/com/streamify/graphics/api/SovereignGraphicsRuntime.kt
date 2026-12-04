@@ -211,6 +211,10 @@ object SovereignGraphicsRuntime {
         }
     }
 
+    /** Live display refresh rate (Hz) reported to [TierGovernor], or 60.0 when unbound. */
+    fun currentRefreshRateHz(): Double =
+        runCatching { getKoin().getOrNull<TierGovernor>()?.refreshRateHz }.getOrNull() ?: TierGovernor.DEFAULT_REFRESH_RATE_HZ
+
     /**
      * Collects a point-in-time diagnostics snapshot from Koin (`streamifyGraphicsModule`),
      * returning `null` if Koin is not yet started or the graphics bindings are absent.
