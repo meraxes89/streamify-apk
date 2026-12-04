@@ -717,7 +717,7 @@ fun App(
             val sduiCoordinator = koin.getOrNull<com.streamify.sdui.SduiScreenCoordinator>()
             sduiDiagnostics?.startPump(this)
             if (sduiPreloader != null) {
-                launch(Dispatchers.Default) {
+                launch(kotlinx.coroutines.Dispatchers.Default) {
                     sduiPreloader.coldBoot(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES)
                     sduiCoordinator?.loadScreen(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
                     val etags = buildMap {
