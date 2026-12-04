@@ -665,7 +665,7 @@ class SduiValidatorTest {
 
     @Test
     fun `rejects userinfo spoofing, dot-dot traversal, and admin routes`() {
-        val spoofed = baseDoc(
+        val spoofed = doc(
             sections = listOf(
                 section(
                     children = listOf(
@@ -677,9 +677,9 @@ class SduiValidatorTest {
                 ),
             ),
         )
-        assertSingleIssue(validate(spoofed), SduiValidationIssue.INSECURE_URL, "sections[0].children[0].action.url")
+        assertSingleIssue(validate(spoofed), SduiValidationIssue.NON_HTTPS_URL, "sections[0].children[0].action.url")
 
-        val traversal = baseDoc(
+        val traversal = doc(
             sections = listOf(
                 section(
                     children = listOf(
@@ -691,14 +691,14 @@ class SduiValidatorTest {
                 ),
             ),
         )
-        assertSingleIssue(validate(traversal), SduiValidationIssue.INSECURE_URL, "sections[0].children[0].action.url")
+        assertSingleIssue(validate(traversal), SduiValidationIssue.NON_HTTPS_URL, "sections[0].children[0].action.url")
 
-        val adminRoute = baseDoc(
+        val adminRoute = doc(
             sections = listOf(section(children = listOf(navigateButton("admin")))),
         )
         assertSingleIssue(
             validate(adminRoute, shell.copy(deepLinkAllowlist = listOf("admin", "home"))),
-            SduiValidationIssue.DISALLOWED_ROUTE,
+            SduiValidationIssue.ROUTE_NOT_ALLOWED,
             "sections[0].children[0].action.route",
         )
     }

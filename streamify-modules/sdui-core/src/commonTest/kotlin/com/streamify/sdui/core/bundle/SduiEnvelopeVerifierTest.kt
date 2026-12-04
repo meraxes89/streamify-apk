@@ -222,16 +222,21 @@ class SduiEnvelopeVerifierTest {
     @Test
     fun `NETWORK_INGEST rejects cross-screen substitution and revision rollback`() = runTest {
         val v = verifier()
+        val signingKey = trustedKeys["k1"]!!
         val promo = envelope(nonce = "nonce-promo").copy(screenId = "promo", revision = 5)
         val promoSigned = promo.copy(
-            signature = crypto.fakeSignature(signingKey, promo.signingMessage().encodeToByteArray()),
+            signature = SignedEnvelope.encodeSignature(
+                crypto.fakeSignature(signingKey, promo.signingMessage().encodeToByteArray()),
+            ),
         )
         val mismatch = v.verify(promoSigned, expectedScreenId = "home", mode = VerifyMode.NETWORK_INGEST)
         assertEquals(SduiEnvelopeVerifyResult.Reason.SCREEN_MISMATCH, (mismatch as SduiEnvelopeVerifyResult.Invalid).reason)
 
         val homeOld = envelope(nonce = "nonce-old").copy(screenId = "home", revision = 2)
         val homeOldSigned = homeOld.copy(
-            signature = crypto.fakeSignature(signingKey, homeOld.signingMessage().encodeToByteArray()),
+            signature = SignedEnvelope.encodeSignature(
+                crypto.fakeSignature(signingKey, homeOld.signingMessage().encodeToByteArray()),
+            ),
         )
         val rollback = v.verify(homeOldSigned, expectedScreenId = "home", minRevision = 5, mode = VerifyMode.NETWORK_INGEST)
         assertEquals(SduiEnvelopeVerifyResult.Reason.ROLLBACK_REJECTED, (rollback as SduiEnvelopeVerifyResult.Invalid).reason)
