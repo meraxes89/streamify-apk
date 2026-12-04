@@ -43,6 +43,17 @@ import com.streamify.graphics.visualizer.GpuDataTexture
  * dark-theme glass, white for the light theme (Kyant's `isDark` branch).
  * (Additive S24 field.)
  */
+/**
+ * Shared backdrop pyramid level requested by a glass consumer (S24 Phase 1).
+ *
+ * - [CLEAR]: 0.5× downsampled, light blur (4–6.dp) for interactive lenses & tab blob.
+ * - [FROSTED]: 0.25× downsampled, medium blur (16–20.dp) for capsules, mini-player & bars.
+ */
+enum class GlassBackdropLevel {
+    CLEAR,
+    FROSTED,
+}
+
 class GlassRenderRequest(
     val backdrop: GraphicsLayer,
     val shape: Shape,
@@ -55,6 +66,11 @@ class GlassRenderRequest(
     val blurScale: Float = 1f,
     val sourceOffset: () -> Offset = { Offset.Zero },
     val ownsBackdropLayer: Boolean = false,
+    val backdropLevel: GlassBackdropLevel = GlassBackdropLevel.FROSTED,
+    val backdropScale: Float = 1f,
+    val backdropPreBlurred: Boolean = false,
+    val pressProgress: () -> Float = { 0f },
+    val refractDepthDp: Float = 8f,
 )
 
 /**

@@ -64,6 +64,7 @@ import com.kyant.backdrop.shadow.Shadow
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
+import com.streamify.graphics.api.GlassBackdropLevel
 import com.maxrave.simpmusic.ui.theme.typo
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -203,7 +204,18 @@ fun LiquidGlassTabBar(
         // bar and the mini player read as one material (drawInteractiveGlass, no white veil).
         // barInteraction makes the whole capsule respond to a press (scale + touch glow) like iOS;
         // it's observe-only, so tab taps and the blob drag keep working.
-        Box(Modifier.matchParentSize().drawInteractiveGlass(isDark, backdrop, layer, { luminance.value }, CapsuleShape, barInteraction))
+        Box(
+            Modifier.matchParentSize().drawInteractiveGlass(
+                isDark = isDark,
+                backdrop = backdrop,
+                layer = layer,
+                luminance = { luminance.value },
+                shape = CapsuleShape,
+                interaction = barInteraction,
+                backdropLevel = GlassBackdropLevel.FROSTED,
+                refractDepthDp = 6f,
+            ),
+        )
 
         // The bar may be handed any width from the folded circle up to its full width, and the glass
         // above follows it. The blob and the tabs keep their full-width layout and are clipped to
@@ -219,11 +231,10 @@ fun LiquidGlassTabBar(
                 // 2) Frosted blob selection indicator — slides behind the icons.
                 val sovereignBlobModifier = if (LocalSovereignGraphicsBeta.current) {
                     Modifier
-                        .offset {
-                            val x = (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
+                        .graphicsLayer {
+                            translationX =
+                                (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
                                 BarInset.toPx()
-                            IntOffset(x.roundToInt(), 0)
-                        }.graphicsLayer {
                             scaleX = dampedDrag.scaleX
                             scaleY = dampedDrag.scaleY
                             val velocity = dampedDrag.velocity / 10f
@@ -236,9 +247,11 @@ fun LiquidGlassTabBar(
                             luminance = { luminance.value },
                             shape = CapsuleShape,
                             interaction = null,
-                            blurScale = 2.0f,
                             minScrim = if (isDark) 0.22f else 0.06f,
                             maxScrim = if (isDark) 0.55f else 0.14f,
+                            backdropLevel = GlassBackdropLevel.CLEAR,
+                            refractDepthDp = 12f,
+                            pressProgressOverride = { dampedDrag.pressProgress },
                         )
                 } else {
                     Modifier

@@ -16,6 +16,10 @@ import com.streamify.graphics.engine.SkikoDesktopBackendConfig
  * explicitly holds [com.streamify.graphics.governor.TimingFallbackMode.CONSERVATIVE_HOLD]
  * (never promoting to `Tier1_Ultra` on CPU draw duration alone).
  */
+internal actual fun isSovereignPyramidSupported(): Boolean = false
+
+internal actual fun scheduleSovereignVsyncFlush(onVsync: () -> Unit) = Unit
+
 @Composable
 actual fun BindSovereignGraphicsEnvironment(enabled: Boolean) {
     if (!enabled) return

@@ -38,15 +38,13 @@ class UniversalAndroidMatrixTest {
         val source = LiquidGlassSource.SKSL
         // The explicit gate passes on the canonical source.
         AgslDialect.validatePrecisionContract(source)
-        // Highp geometry: the normal chain stays float-typed end to end.
-        assertTrue("float2 uv = coord / resolution;" in source)
-        assertTrue("float3 n  = float3(0.0, 0.0, 1.0);" in source)
-        // Mediump color path: single-tap baseSample + gated 3-tap chromatic dispersion.
-        assertTrue("half4 baseSample = backdrop.eval(coord + off);" in source)
+        // Highp geometry: the SDF and normal chain stay float-typed end to end.
+        assertTrue("float2 p = fragCoord - halfSize;" in source)
+        assertTrue("float2 gradRoundedBox(" in source)
+        // Mediump color path: half3 composite + half fr boundary.
         assertTrue("half3 c = half3(" in source)
-        assertTrue("half a = baseSample.a;" in source)
         // The single highp -> mediump boundary: the Fresnel declaration.
-        assertTrue("half fr = half(" in source)
+        assertTrue("half fr = smoothstep(" in source)
     }
 
     @Test
@@ -56,7 +54,7 @@ class UniversalAndroidMatrixTest {
         val transpiled = AgslDialect.transpile(LiquidGlassSource.SKSL)
         AgslDialect.validatePrecisionContract(transpiled)
         assertTrue("half3 c = half3(" in transpiled)
-        assertTrue("half fr = half(" in transpiled)
+        assertTrue("half fr = smoothstep(" in transpiled)
     }
 
     @Test
@@ -64,7 +62,7 @@ class UniversalAndroidMatrixTest {
         // A source that drops the mediump boundary (float-typed Fresnel)
         // must fail the contract gate with the named regression.
         val regressed = LiquidGlassSource.SKSL
-            .replace("half fr = half(", "float fr = float(")
+            .replace("half fr = smoothstep(", "float fr = smoothstep(")
         assertFailsWith<IllegalArgumentException> {
             AgslDialect.validatePrecisionContract(regressed)
         }

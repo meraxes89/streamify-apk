@@ -107,11 +107,11 @@ class ShaderTierLadderTest {
                 (GlassRenderStrategy.SOLID_TINT to 0),
             (RenderTier.Tier4_Safe to ShaderCapability.FIXED_FUNCTION) to
                 (GlassRenderStrategy.SOLID_TINT to 0),
-            // Tier 3 — scrim regardless of capability
+            // Tier 3 — shared pyramid blur on 31+, scrim below
             (RenderTier.Tier3_Legacy to ShaderCapability.RUNTIME_SHADER) to
-                (GlassRenderStrategy.ACRYLIC_SCRIM to 0),
+                (GlassRenderStrategy.BLUR_RENDER_EFFECT to 0),
             (RenderTier.Tier3_Legacy to ShaderCapability.RENDER_EFFECT) to
-                (GlassRenderStrategy.ACRYLIC_SCRIM to 0),
+                (GlassRenderStrategy.BLUR_RENDER_EFFECT to 0),
             (RenderTier.Tier3_Legacy to ShaderCapability.FIXED_FUNCTION) to
                 (GlassRenderStrategy.ACRYLIC_SCRIM to 0),
             // Tier 2 — single-tap on shader-capable, blur on 31-32, scrim below

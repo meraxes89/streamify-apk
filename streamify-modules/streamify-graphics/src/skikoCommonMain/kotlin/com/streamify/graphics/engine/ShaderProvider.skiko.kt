@@ -262,11 +262,15 @@ internal class SkikoLiquidGlassProgram internal constructor() {
                 ),
             ),
         )
-        builder.uniform("resolution", 1f, 1f)
-        builder.uniform("lensRadius", 0.25f)
-        builder.uniform("refractionIndex", 1.25f)
-        builder.uniform("chromaticSpread", 0f)
-        builder.uniform("tintColor", 1f, 1f, 1f, 1f)
+        bindUniforms(
+            width = 1f,
+            height = 1f,
+            chromaticSpread = 0f,
+            tintColorR = 1f,
+            tintColorG = 1f,
+            tintColorB = 1f,
+            tintColorA = 1f,
+        )
         builder.makeShader().close()
     }
 
@@ -310,8 +314,6 @@ internal class SkikoLiquidGlassProgram internal constructor() {
     fun bindUniforms(
         width: Float,
         height: Float,
-        lensRadius: Float = PrimitiveTokens.lensCurvatureStandard,
-        refractionIndex: Float = PrimitiveTokens.refractionIndexDefault,
         chromaticSpread: Float,
         tintColorR: Float,
         tintColorG: Float,
@@ -319,16 +321,29 @@ internal class SkikoLiquidGlassProgram internal constructor() {
         tintColorA: Float,
         vibrancy: Float = PrimitiveTokens.vibrancySaturation,
         darkenAmount: Float = 0f,
-        specularIntensity: Float = PrimitiveTokens.directionalSpecularIntensity,
+        cornerRadiusTopRight: Float = minOf(width, height) * 0.5f,
+        cornerRadiusBottomRight: Float = minOf(width, height) * 0.5f,
+        cornerRadiusBottomLeft: Float = minOf(width, height) * 0.5f,
+        cornerRadiusTopLeft: Float = minOf(width, height) * 0.5f,
+        rimWidthPx: Float = 28f,
+        refractPx: Float = 16f,
+        pressProgress: Float = 0f,
     ) {
-        builder.uniform("resolution", width, height)
-        builder.uniform("lensRadius", lensRadius)
-        builder.uniform("refractionIndex", refractionIndex)
-        builder.uniform("chromaticSpread", chromaticSpread)
-        builder.uniform("tintColor", tintColorR, tintColorG, tintColorB, tintColorA)
-        builder.uniform("vibrancy", vibrancy)
-        builder.uniform("darkenAmount", darkenAmount)
-        builder.uniform("specularIntensity", specularIntensity)
+        builder.uniform("uSize", width, height)
+        builder.uniform(
+            "uCornerRadii",
+            cornerRadiusTopRight,
+            cornerRadiusBottomRight,
+            cornerRadiusBottomLeft,
+            cornerRadiusTopLeft,
+        )
+        builder.uniform("uRimWidthPx", rimWidthPx.coerceAtLeast(1f))
+        builder.uniform("uRefractPx", refractPx.coerceAtLeast(0f))
+        builder.uniform("uDispersion", if (chromaticSpread > 0f) 0.18f else 0f)
+        builder.uniform("uPressProgress", pressProgress.coerceIn(0f, 1f))
+        builder.uniform("uTintColor", tintColorR, tintColorG, tintColorB, tintColorA)
+        builder.uniform("uVibrancy", vibrancy)
+        builder.uniform("uDarkenAmount", darkenAmount)
     }
 
     /** Runs the final uniform-layout validation and builds the shader. */

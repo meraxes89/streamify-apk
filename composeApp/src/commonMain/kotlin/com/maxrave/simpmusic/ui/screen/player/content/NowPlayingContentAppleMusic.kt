@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -56,6 +57,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
@@ -65,10 +67,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import coil3.request.crossfade
 import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.common.Config.MAIN_PLAYER
@@ -78,6 +82,7 @@ import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.DeviceVolumeController
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
 import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
+import com.maxrave.simpmusic.expect.ui.SovereignArtBlurCache
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
@@ -848,19 +853,53 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .build()
         }
-        AsyncImage(
-            model = backdropRequest,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            onSuccess = { actions.onArtworkBitmap(it.result.image.toImageBitmap()) },
-            // Same fallback the artwork pager carries: maxresdefault is missing for plenty of
-            // videos, and without this the page would simply stay black.
-            onError = {
-                val fallback = backdropUrl?.replace("maxresdefault", "hqdefault")
-                if (fallback != null && fallback != backdropUrl) backdropUrl = fallback
-            },
-            modifier = Modifier.fillMaxSize().sovereignBlur(BACKDROP_BLUR_RADIUS, BlurredEdgeTreatment.Unbounded),
-        )
+        if (LocalSovereignGraphicsBeta.current) {
+            var blurredArtwork by remember { mutableStateOf<ImageBitmap?>(null) }
+            LaunchedEffect(backdropUrl, backdropRequest) {
+                val url = backdropUrl ?: return@LaunchedEffect
+                when (val result = SingletonImageLoader.get(context).execute(backdropRequest)) {
+                    is SuccessResult -> {
+                        val bmp = result.image.toImageBitmap()
+                        actions.onArtworkBitmap(bmp)
+                        blurredArtwork = SovereignArtBlurCache.getOrBlur(url, bmp)
+                    }
+                    else -> {
+                        val fallback = url.replace("maxresdefault", "hqdefault")
+                        if (fallback != url) backdropUrl = fallback
+                    }
+                }
+            }
+            Crossfade(
+                targetState = blurredArtwork,
+                animationSpec = tween(durationMillis = 450),
+                label = "SovereignArtBlurCrossfade",
+                modifier = Modifier.fillMaxSize(),
+            ) { bmp ->
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.Low,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        } else {
+            AsyncImage(
+                model = backdropRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onSuccess = { actions.onArtworkBitmap(it.result.image.toImageBitmap()) },
+                // Same fallback the artwork pager carries: maxresdefault is missing for plenty of
+                // videos, and without this the page would simply stay black.
+                onError = {
+                    val fallback = backdropUrl?.replace("maxresdefault", "hqdefault")
+                    if (fallback != null && fallback != backdropUrl) backdropUrl = fallback
+                },
+                modifier = Modifier.fillMaxSize().sovereignBlur(BACKDROP_BLUR_RADIUS, BlurredEdgeTreatment.Unbounded),
+            )
+        }
     }
     // The tint still rides on top, but as a translucent wash rather than the whole background:
     // it keeps the vertical darkening that makes the controls readable at the bottom, while the

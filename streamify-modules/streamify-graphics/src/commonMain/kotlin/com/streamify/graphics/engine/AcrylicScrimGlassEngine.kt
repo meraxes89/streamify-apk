@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.streamify.graphics.api.GlassRenderRequest
@@ -100,10 +101,17 @@ internal object AcrylicScrimGlassEngine : SovereignGraphicsEngine {
                 // Un-refracted, un-blurred backdrop. An unrecorded layer
                 // (nothing captured yet) draws nothing — by design.
                 val offset = request.sourceOffset()
-                if (offset == Offset.Zero) {
-                    drawLayer(request.backdrop)
+                val invScale = if (request.backdropScale > 0f && request.backdropScale != 1f) {
+                    1f / request.backdropScale
                 } else {
-                    translate(-offset.x, -offset.y) {
+                    1f
+                }
+                translate(-offset.x, -offset.y) {
+                    if (invScale != 1f) {
+                        scale(invScale, invScale, pivot = Offset.Zero) {
+                            drawLayer(request.backdrop)
+                        }
+                    } else {
                         drawLayer(request.backdrop)
                     }
                 }

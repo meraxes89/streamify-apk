@@ -1,0 +1,69 @@
+# ============================================================================
+# manual-builds.yml — On-demand artifact-only test build pipeline.
+#
+# Replaces the retired nightly.yml rolling prerelease workflow.
+# Triggered strictly via workflow_dispatch on whichever branch/commit is
+# selected in the GitHub Actions UI. Uploads selected APKs / desktop
+# installers exclusively to the workflow run's Artifacts tab (no GitHub
+# Release, no tags, contents: read).
+# ============================================================================
+name: Manual Test Builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_vivo:
+        description: 'Build Vivo edition APK (:vivoAndroidApp)'
+        type: boolean
+        default: true
+      build_android:
+        description: 'Build standard Android APK (:androidApp)'
+        type: boolean
+        default: false
+      build_desktop_linux:
+        description: 'Build Desktop Linux installer'
+        type: boolean
+        default: false
+      build_desktop_windows:
+        description: 'Build Desktop Windows installer'
+        type: boolean
+        default: false
+      build_desktop_macos:
+        description: 'Build Desktop macOS installer'
+        type: boolean
+        default: false
+      release_mode:
+        description: 'Signed release build (uncheck for fast debug APK)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-builds-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: "Android Test APK(s)"
+    if: inputs.build_android || inputs.build_vivo
+    uses: ./.github/workflows/_ci-android.yml
+    with:
+      release_mode: ${{ inputs.release_mode }}
+      build_standard: ${{ inputs.build_android }}
+      build_vivo: ${{ inputs.build_vivo }}
+    secrets: inherit
+
+  desktop:
+    name: "Desktop Test Installers"
+    if: inputs.build_desktop_linux || inputs.build_desktop_windows || inputs.build_desktop_macos
+    uses: ./.github/workflows/_ci-desktop.yml
+    with:
+      package_installers: true
+      release_mode: ${{ inputs.release_mode }}
+      full_matrix: false
+      run_linux: ${{ inputs.build_desktop_linux }}
+      run_windows: ${{ inputs.build_desktop_windows }}
+      run_macos: ${{ inputs.build_desktop_macos }}
+    secrets: inherit
