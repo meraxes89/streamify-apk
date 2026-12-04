@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.component
 
+import com.maxrave.simpmusic.expect.ui.SovereignBackdropState
 import com.maxrave.simpmusic.expect.ui.SovereignPyramidPacer
 import com.streamify.graphics.api.GlassBackdropLevel
 import com.streamify.graphics.api.GlassRenderRequest
@@ -99,5 +100,43 @@ class SovereignBackdropPyramidTest {
             "GlassBackdropLevel",
             GlassRenderRequest::backdropLevel.returnType.toString().substringAfterLast('.'),
         )
+    }
+
+    @Test
+    fun pacer30HzEcoGlassCadenceSkipsTwoOfThreeDirtyFramesWithTrailingFlush() {
+        val pendingCallbacks = mutableListOf<() -> Unit>()
+        var flushCount = 0
+        val pacer = SovereignPyramidPacer(
+            scheduleVsync = { cb -> pendingCallbacks.add(cb) },
+            onFlushRequested = { flushCount++ },
+        )
+
+        pacer.markSceneDirty()
+        assertTrue(pacer.shouldUpdatePyramid(paceAt60Hz = true, scrollCaptureHz = 30))
+
+        pacer.markSceneDirty()
+        assertFalse(pacer.shouldUpdatePyramid(paceAt60Hz = true, scrollCaptureHz = 30))
+
+        pacer.markSceneDirty()
+        assertFalse(pacer.shouldUpdatePyramid(paceAt60Hz = true, scrollCaptureHz = 30))
+        assertTrue(pacer.skippedWhileDirty)
+
+        pacer.markSceneDirty()
+        assertTrue(pacer.shouldUpdatePyramid(paceAt60Hz = true, scrollCaptureHz = 30))
+        assertFalse(pacer.skippedWhileDirty)
+
+        // Skip and flush trailing edge
+        pacer.markSceneDirty()
+        assertFalse(pacer.shouldUpdatePyramid(paceAt60Hz = true, scrollCaptureHz = 30))
+        while (pendingCallbacks.isNotEmpty()) {
+            pendingCallbacks.removeAt(0).invoke()
+        }
+        assertTrue(flushCount >= 1)
+        assertFalse(pacer.skippedWhileDirty)
+    }
+
+    @Test
+    fun fullOpticsSurfaceCapIsPinnedToThree() {
+        assertEquals(3, SovereignBackdropState.MAX_FULL_OPTICS_SURFACES)
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import com.streamify.graphics.api.EffectRenderRequest
 import com.streamify.graphics.api.EffectUniformSlot
 import com.streamify.graphics.api.GlassRenderRequest
@@ -162,21 +163,30 @@ actual object ShaderProvider {
             // hand-fed plan maps it to the closest fixed-function degrade.
             GlassRenderStrategy.BLUR_RENDER_EFFECT -> AcrylicScrimGlassEngine
 
+            GlassRenderStrategy.RUNTIME_SHADER_KAWASE ->
+                programEngine(
+                    chromaticSpread = 0f,
+                    tier = RenderTier.Tier3_Legacy,
+                    inlineKawase = true,
+                )
             GlassRenderStrategy.RUNTIME_SHADER_SINGLE_TAP ->
                 programEngine(
                     chromaticSpread = 0f,
                     tier = RenderTier.Tier2_Balanced,
+                    inlineKawase = false,
                 )
             GlassRenderStrategy.RUNTIME_SHADER_DISPERSION ->
                 programEngine(
                     chromaticSpread = PrimitiveTokens.chromaticSpreadDefault,
                     tier = RenderTier.Tier1_Ultra,
+                    inlineKawase = false,
                 )
         }
 
     private fun programEngine(
         chromaticSpread: Float,
         tier: RenderTier,
+        inlineKawase: Boolean = false,
     ): SovereignGraphicsEngine {
         val program = liquidGlassProgram
             // Program failed validation on this host — degrade to the scrim.
@@ -193,6 +203,7 @@ actual object ShaderProvider {
             chromaticSpread = chromaticSpread,
             passScale = captureScale,
             tier = tier,
+            inlineKawase = inlineKawase,
         )
     }
 }
@@ -328,8 +339,12 @@ internal class SkikoLiquidGlassProgram internal constructor() {
         rimWidthPx: Float = 28f,
         refractPx: Float = 16f,
         pressProgress: Float = 0f,
+        padPx: Float = 0f,
+        inlineBlurPx: Float = 0f,
+        adaptiveDarkStrength: Float = PrimitiveTokens.adaptiveDarkStrength,
     ) {
         builder.uniform("uSize", width, height)
+        builder.uniform("uPadPx", padPx.coerceAtLeast(0f))
         builder.uniform(
             "uCornerRadii",
             cornerRadiusTopRight,
@@ -340,10 +355,14 @@ internal class SkikoLiquidGlassProgram internal constructor() {
         builder.uniform("uRimWidthPx", rimWidthPx.coerceAtLeast(1f))
         builder.uniform("uRefractPx", refractPx.coerceAtLeast(0f))
         builder.uniform("uDispersion", if (chromaticSpread > 0f) 0.18f else 0f)
+        builder.uniform("uInlineBlurPx", inlineBlurPx.coerceAtLeast(0f))
         builder.uniform("uPressProgress", pressProgress.coerceIn(0f, 1f))
         builder.uniform("uTintColor", tintColorR, tintColorG, tintColorB, tintColorA)
         builder.uniform("uVibrancy", vibrancy)
-        builder.uniform("uDarkenAmount", darkenAmount)
+        builder.uniform(
+            "uAdaptiveDarkStrength",
+            if (darkenAmount > 0f) darkenAmount else adaptiveDarkStrength,
+        )
     }
 
     /** Runs the final uniform-layout validation and builds the shader. */
@@ -396,6 +415,7 @@ internal class SkikoRuntimeShaderEngine(
     passScale: Float = 1.0f,
     backdropCaptureScale: Float = passScale,
     private val tier: RenderTier = RenderTier.Tier1_Ultra,
+    private val inlineKawase: Boolean = false,
 ) : SovereignGraphicsEngine {
 
     /** Lazy cache of compiled custom [GraphicsEffectRegistry] programs; `null` marks compile failure. */
@@ -465,20 +485,28 @@ internal class SkikoRuntimeShaderEngine(
             }
         }
 
+        val inlineBlurPx = when {
+            request.inlineBlurPx > 0f -> request.inlineBlurPx * request.cropScale
+            inlineKawase && !request.backdropPreBlurred ->
+                with(scope) { 4.dp.toPx() * request.cropScale * request.blurScale }.coerceAtLeast(1f)
+            else -> 0f
+        }
+
         runCatching {
             program.bindUniforms(
-                width = scope.size.width,
-                height = scope.size.height,
+                width = scope.size.width * request.cropScale,
+                height = scope.size.height * request.cropScale,
                 chromaticSpread = chromaticSpread,
                 tintColorR = tint.red,
                 tintColorG = tint.green,
                 tintColorB = tint.blue,
                 tintColorA = tint.alpha,
-                // Kyant optical parity (S24): the "đục đen" ramp evaluated on
-                // the CPU from the request's live luminance and bound as the
-                // shader's darkenAmount uniform (vibrancy and the directional
-                // 45° rim strength resolve from the token defaults above).
+                vibrancy = request.vibrancy,
                 darkenAmount = darkenAmount,
+                pressProgress = request.pressProgress(),
+                padPx = request.padPx * request.cropScale,
+                inlineBlurPx = inlineBlurPx,
+                adaptiveDarkStrength = request.adaptiveDarkStrength,
             )
         }
         drawGlassComposite(scope, request)

@@ -14,91 +14,131 @@ internal object LiquidGlassSource {
 
     val SKSL: String = """
 // Streamify Sovereign Graphics — LiquidGlassCore
-// Canonical SkSL surface shader (S24 Phase 2 — Universal 4-Corner SDF Optics)
+// Canonical SkSL surface shader (S24 v2 — Analytical SDF + Inline Kawase Cropped-Optics)
 //
-// Dialect notes: canonical SkSL. AGSL variances (`uniform half4` -> `uniform float4`)
+// Dialect notes: canonical SkSL. AGSL variances (`uniform half/half4` -> `uniform float/float4`)
 // are resolved by AgslDialect.transpile; Skia child binding is resolved in
 // ShaderProvider.skiko.kt.
 //
 // Precision contract (docs/gpu/ARCHITECTURE.md §2a):
 //   float (highp) — SDF geometry, normals, inward Snell refraction, tap clamping.
 //   half (mediump) — backdrop samples (`half3 c = half3(`), Fresnel/rim (`half fr =`),
-//     vibrancy, tint mix, inner shadow, and adaptive scrim.
+//     vibrancy, adaptive dark scrim, and inner press shadow.
 
 uniform shader backdrop;
-uniform float2 uSize;          // Surface dimensions in physical pixels
-uniform float4 uCornerRadii;   // (topRight, bottomRight, bottomLeft, topLeft) in px
-uniform float  uRimWidthPx;    // Optical bevel width in px
-uniform float  uRefractPx;     // Max inward lens displacement in px
-uniform float  uDispersion;    // 0.0 on Tier 2, > 0.0 on Tier 1 (chromatic)
-uniform float  uPressProgress; // 0.0..1.0 interactive press/drag depth
-uniform half4  uTintColor;     // Straight-alpha surface tint
-uniform float  uVibrancy;      // Luminance-preserving saturation multiplier (1.5)
-uniform float  uDarkenAmount;  // Adaptive luminance scrim ("đục đen"), 0..1
+uniform float2 uSize;                 // Scaled widget size (W * S, H * S) in FBO px
+uniform float  uPadPx;                // Scaled halo padding (P * S) in FBO px
+uniform float4 uCornerRadii;          // (TR, BR, BL, TL) * S in FBO px
+uniform float  uRimWidthPx;           // Optical bevel width * S
+uniform float  uRefractPx;            // Max lens displacement * S
+uniform float  uDispersion;           // 0.0 (1-tap) or 0.16..0.22 (3-tap rim chromatic)
+uniform float  uInlineBlurPx;         // 0.0 when RenderEffect blur ran; >0 for inline 4-tap Kawase
+uniform float  uPressProgress;        // 0.0..1.0 interactive press/drag depth
+uniform half4  uTintColor;            // Base glass tint (rgb, baseAlpha)
+uniform half   uVibrancy;             // 1.20..1.50 saturation boost (Apple vibrancy)
+uniform half   uAdaptiveDarkStrength; // 0.18..0.35 adaptive dark scrim ("đục đen") on bright content
 
-float sdRoundedBox(float2 p, float2 b, float4 r) {
+// Analytical rounded-box SDF + outward unit normal in ONE evaluation (zero finite diffs!)
+// Returns float3(signedDist, normal.x, normal.y)
+float3 sdgRoundedBox(float2 p, float2 b, float4 r) {
     float2 rr = (p.x > 0.0) ? r.xy : r.wz;
     float rad = min((p.y > 0.0) ? rr.y : rr.x, min(b.x, b.y));
-    float2 q = abs(p) - b + float2(rad);
-    return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - rad;
+
+    float2 s = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+    float2 w = abs(p) - (b - float2(rad));
+    float2 q = max(w, float2(0.0));
+    float  m = max(w.x, w.y);
+
+    float lSq = dot(q, q);
+    float invL = inversesqrt(max(lSq, 1e-6));
+    float sd = (m > 0.0) ? (lSq * invL - rad) : (m - rad);
+
+    float2 nAbs = (m > 0.0)
+        ? (q * invL)
+        : ((w.x > w.y) ? float2(1.0, 0.0) : float2(0.0, 1.0));
+
+    return float3(sd, s * nAbs);
 }
 
-float2 gradRoundedBox(float2 p, float2 b, float4 r) {
-    float2 e = float2(0.75, 0.0);
-    float2 g = float2(
-        sdRoundedBox(p + e.xy, b, r) - sdRoundedBox(p - e.xy, b, r),
-        sdRoundedBox(p + e.yx, b, r) - sdRoundedBox(p - e.yx, b, r)
-    );
-    return g * inversesqrt(max(dot(g, g), 1e-5));
+// Inline 4-tap rotated Kawase blur (0 extra FBOs; hardware bilinear turns 4 taps into 16 texels)
+half3 sampleGlass(float2 coord, float2 minC, float2 maxC) {
+    if (uInlineBlurPx <= 0.01) {
+        return backdrop.eval(clamp(coord, minC, maxC)).rgb;
+    }
+    float d1 = uInlineBlurPx;
+    float d2 = uInlineBlurPx * 0.5;
+    half3 acc = backdrop.eval(clamp(coord + float2( d1,  d2), minC, maxC)).rgb;
+    acc      += backdrop.eval(clamp(coord + float2(-d2,  d1), minC, maxC)).rgb;
+    acc      += backdrop.eval(clamp(coord + float2(-d1, -d2), minC, maxC)).rgb;
+    acc      += backdrop.eval(clamp(coord + float2( d2, -d1), minC, maxC)).rgb;
+    return acc * half(0.25);
 }
 
 half4 main(float2 fragCoord) {
     float2 halfSize = uSize * 0.5;
-    float2 p = fragCoord - halfSize;
+    float2 p = fragCoord - (float2(uPadPx) + halfSize);
 
-    float sd = sdRoundedBox(p, halfSize, uCornerRadii);
+    float3 sdg = sdgRoundedBox(p, halfSize, uCornerRadii);
+    float sd = sdg.x;
+
+    // Crisp antialiased SDF mask; zeroes out the padded halo cleanly
     half mask = half(clamp(0.5 - sd, 0.0, 1.0));
     if (mask <= half(0.001)) return half4(0.0);
 
+    // Normalized rim band: 1.0 at border, 0.0 in flat interior
     float edgeT = clamp(1.0 + sd / max(uRimWidthPx, 1.0), 0.0, 1.0);
-    float2 normal2D = (edgeT > 0.001) ? gradRoundedBox(p, halfSize, uCornerRadii) : float2(0.0);
+    float2 normal2D = sdg.yz;
 
-    // Convex inward Snell bend: sample coords stay strictly inside [0..uSize]
+    // Convex inward Snell lens displacement (amplified slightly on interactive press)
     float lensSlope = edgeT * edgeT * (3.0 - 2.0 * edgeT);
-    float2 baseOffset = -normal2D * (uRefractPx * lensSlope);
-    float2 maxCoord = max(uSize - float2(0.5), float2(0.5));
+    float pressBoost = 1.0 + 0.25 * uPressProgress;
+    float2 baseOffset = -normal2D * (uRefractPx * lensSlope * pressBoost);
 
-    half4 glass;
-    if (uDispersion > 0.001 && edgeT > 0.02) {
+    float2 minC = float2(0.5);
+    float2 maxC = max(uSize + float2(uPadPx * 2.0 - 0.5), float2(1.0));
+    float2 sampleCoord = fragCoord + baseOffset;
+
+    // 1. Refraction + rim-only chromatic dispersion (interior skips 3-tap automatically)
+    // Precision-contract boundary: half3 c = half3(
+    half3 sampled;
+    if (uDispersion > 0.001 && edgeT > 0.04) {
         float2 offR = baseOffset * (1.0 + uDispersion);
         float2 offB = baseOffset * (1.0 - uDispersion);
-        half rCh = backdrop.eval(clamp(fragCoord + offR, float2(0.5), maxCoord)).r;
-        half gCh = backdrop.eval(clamp(fragCoord + baseOffset, float2(0.5), maxCoord)).g;
-        half bCh = backdrop.eval(clamp(fragCoord + offB, float2(0.5), maxCoord)).b;
-        glass = half4(rCh, gCh, bCh, half(1.0));
+        half rCh = sampleGlass(fragCoord + offR, minC, maxC).r;
+        half gCh = sampleGlass(sampleCoord,      minC, maxC).g;
+        half bCh = sampleGlass(fragCoord + offB, minC, maxC).b;
+        sampled = half3(rCh, gCh, bCh);
     } else {
-        glass = backdrop.eval(clamp(fragCoord + baseOffset, float2(0.5), maxCoord));
+        sampled = sampleGlass(sampleCoord, minC, maxC);
     }
+    half3 c = half3(sampled);
 
-    // Precision-contract boundary: half3 c + half fr
-    half3 c = half3(glass.rgb);
+    // 2. Luminance-preserving vibrancy + adaptive dark scrim ("đục đen")
     half luma = dot(c, half3(0.2126, 0.7152, 0.0722));
-    half3 vibrant = clamp(mix(half3(luma), c, half3(uVibrancy)), half3(0.0), half3(1.0));
+    c = clamp(mix(half3(luma), c, uVibrancy), half3(0.0), half3(1.0));
+    half adaptiveAlpha = clamp(uTintColor.a + luma * uAdaptiveDarkStrength, half(0.0), half(0.84));
+    c = mix(c, uTintColor.rgb, adaptiveAlpha);
 
+    // 3. Zero-pow() Schlick/polynomial directional Fresnel specular rim (4 MULs total)
     half hEdge = half(edgeT);
-    half fr = smoothstep(half(0.68), half(0.98), hEdge);
-
+    half fr = smoothstep(half(0.64), half(0.99), hEdge);
     half2 hNorm = half2(normal2D);
-    half2 lightDir = half2(-0.65, -0.76);
-    half specTop = pow(max(dot(hNorm, lightDir), half(0.0)), half(2.5));
-    half specBot = pow(max(dot(hNorm, -lightDir), half(0.0)), half(3.5)) * half(0.45);
-    half3 rim = half3(1.0) * fr * (half(0.14) + half(0.42) * specTop + half(0.25) * specBot);
+    half2 lightDir = half2(-0.62, -0.78);
 
-    half3 composite = mix(vibrant, uTintColor.rgb, uTintColor.a);
-    half innerShadow = smoothstep(half(0.45), half(1.0), hEdge) * (half(0.08) + half(0.18) * half(uPressProgress));
-    half3 darkened = clamp((composite + rim) * (half(1.0) - innerShadow) * half3(1.0 - uDarkenAmount), half3(0.0), half3(1.0));
+    half d1 = max(dot(hNorm, lightDir), half(0.0));
+    half specTop = (d1 * d1) * d1;
+    half d2 = max(dot(hNorm, -lightDir), half(0.0));
+    half d2Sq = d2 * d2;
+    half specBot = d2Sq * d2Sq;
 
-    return half4(darkened * mask, mask);
+    half rimBoost = half(0.14) + half(0.46) * specTop + half(0.26) * specBot;
+    c += half3(1.0) * fr * rimBoost * (half(1.0) + half(0.20) * half(uPressProgress));
+
+    // 4. Single-pass press/drag inner depth shadow
+    half innerShadow = smoothstep(half(0.42), half(1.0), hEdge) * (half(0.07) + half(0.17) * half(uPressProgress));
+    c = clamp(c * (half(1.0) - innerShadow), half3(0.0), half3(1.0));
+
+    return half4(c * mask, mask);
 }
 """.trimIndent()
 }

@@ -167,14 +167,16 @@ class AgslDialectEquivalenceTest {
 
         val halfMin = minOf(WIDTH, HEIGHT) * 0.5f
         builder.uniform("uSize", WIDTH.toFloat(), HEIGHT.toFloat())
+        builder.uniform("uPadPx", 0f)
         builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
         builder.uniform("uRimWidthPx", 28f)
         builder.uniform("uRefractPx", 16f)
         builder.uniform("uDispersion", if (chromaticSpread > 0f) 0.18f else 0f)
+        builder.uniform("uInlineBlurPx", 0f)
         builder.uniform("uPressProgress", 0f)
         builder.uniform("uTintColor", TINT_R, TINT_G, TINT_B, TINT_A)
         builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
-        builder.uniform("uDarkenAmount", DARKEN_AMOUNT)
+        builder.uniform("uAdaptiveDarkStrength", DARKEN_AMOUNT)
         builder.child("backdrop", backdropGradient())
 
         val surface = Surface.makeRasterN32Premul(WIDTH, HEIGHT)

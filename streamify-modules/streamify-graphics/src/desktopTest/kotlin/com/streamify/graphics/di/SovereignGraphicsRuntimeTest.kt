@@ -57,7 +57,8 @@ class SovereignGraphicsRuntimeTest {
         governor.onThermalStatusChanged(ThermalStatus.MODERATE)
         val diag = assertNotNull(SovereignGraphicsRuntime.diagnostics())
         assertEquals(RenderTier.Tier3_Legacy, diag.currentTier)
-        assertTrue(diag.isFallbackActive, "Tier 3 demotion should surface fallback status")
+        assertEquals("Tier3_EcoGlass", diag.tierLabel)
+        assertFalse(diag.isFallbackActive, "RUNTIME_SHADER Tier3_EcoGlass still runs programmable optics")
         assertEquals(1L, diag.totalTierTransitions)
         assertEquals(1L, telemetry.snapshot().totalTierTransitions)
     }

@@ -92,14 +92,16 @@ class OffscreenRenderGoldenTest {
         builder.child("backdrop", backdropShader)
         val halfMin = minOf(width, height) * 0.5f
         builder.uniform("uSize", width.toFloat(), height.toFloat())
+        builder.uniform("uPadPx", 0f)
         builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
         builder.uniform("uRimWidthPx", 28f)
         builder.uniform("uRefractPx", 16f)
         builder.uniform("uDispersion", 0.18f)
+        builder.uniform("uInlineBlurPx", 0f)
         builder.uniform("uPressProgress", 0f)
         builder.uniform("uTintColor", 0f, 0f, 0f, 0f)
         builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
-        builder.uniform("uDarkenAmount", AdaptiveLuminanceScrim.alphaFor(PrimitiveTokens.defaultBackdropLuminance))
+        builder.uniform("uAdaptiveDarkStrength", AdaptiveLuminanceScrim.alphaFor(PrimitiveTokens.defaultBackdropLuminance))
 
         val paint = Paint().apply {
             shader = builder.makeShader()
@@ -146,28 +148,32 @@ class OffscreenRenderGoldenTest {
         val builderT1 = RuntimeShaderBuilder(effect).apply {
             child("backdrop", backdropShader)
             uniform("uSize", width.toFloat(), height.toFloat())
+            uniform("uPadPx", 0f)
             uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
             uniform("uRimWidthPx", 28f)
             uniform("uRefractPx", 16f)
             uniform("uDispersion", stressSpread)
+            uniform("uInlineBlurPx", 0f)
             uniform("uPressProgress", 0f)
             uniform("uTintColor", 0f, 0f, 0f, 0f)
             uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
-            uniform("uDarkenAmount", 0f)
+            uniform("uAdaptiveDarkStrength", 0f)
         }
 
         // Tier 2 (dispersion collapsed)
         val builderT2 = RuntimeShaderBuilder(effect).apply {
             child("backdrop", backdropShader)
             uniform("uSize", width.toFloat(), height.toFloat())
+            uniform("uPadPx", 0f)
             uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
             uniform("uRimWidthPx", 28f)
             uniform("uRefractPx", 16f)
             uniform("uDispersion", 0.0f) // No dispersion
+            uniform("uInlineBlurPx", 0f)
             uniform("uPressProgress", 0f)
             uniform("uTintColor", 0f, 0f, 0f, 0f)
             uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
-            uniform("uDarkenAmount", 0f)
+            uniform("uAdaptiveDarkStrength", 0f)
         }
 
         val surfaceT1 = Surface.makeRasterN32Premul(width, height)
@@ -383,10 +389,12 @@ class OffscreenRenderGoldenTest {
             )
             val halfMin = minOf(width, height) * 0.5f
             uniform("uSize", width.toFloat(), height.toFloat())
+            uniform("uPadPx", 0f)
             uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
             uniform("uRimWidthPx", 28f)
             uniform("uRefractPx", 16f)
             uniform("uDispersion", if (chromaticSpread > 0f) 0.18f else 0f)
+            uniform("uInlineBlurPx", 0f)
             uniform("uPressProgress", 0f)
             uniform(
                 "uTintColor",
@@ -396,7 +404,7 @@ class OffscreenRenderGoldenTest {
                 SemanticTokens.surfaceGlassMuted.alpha,
             )
             uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
-            uniform("uDarkenAmount", AdaptiveLuminanceScrim.alphaFor(PrimitiveTokens.defaultBackdropLuminance))
+            uniform("uAdaptiveDarkStrength", AdaptiveLuminanceScrim.alphaFor(PrimitiveTokens.defaultBackdropLuminance))
         }
         val surface = Surface.makeRasterN32Premul(width, height)
         surface.canvas.drawRect(

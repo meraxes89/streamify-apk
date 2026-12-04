@@ -75,4 +75,22 @@ class BackdropResolutionPolicyTest {
             1e-6f,
         )
     }
+
+    @Test
+    fun s24V2CroppedScalesAndScrollCadenceFollowTierContract() {
+        assertEquals(1.00f, BackdropResolutionPolicy.frostedCropScale(RenderTier.Tier1_Ultra), 1e-6f)
+        assertEquals(0.55f, BackdropResolutionPolicy.frostedCropScale(RenderTier.Tier2_Balanced), 1e-6f)
+        assertEquals(0.50f, BackdropResolutionPolicy.frostedCropScale(RenderTier.Tier3_Legacy), 1e-6f)
+        assertEquals(0.00f, BackdropResolutionPolicy.frostedCropScale(RenderTier.Tier4_Safe), 1e-6f)
+
+        assertEquals(1.00f, BackdropResolutionPolicy.clearCropScale(RenderTier.Tier1_Ultra), 1e-6f)
+        assertEquals(0.75f, BackdropResolutionPolicy.clearCropScale(RenderTier.Tier2_Balanced), 1e-6f)
+        assertEquals(0.60f, BackdropResolutionPolicy.clearCropScale(RenderTier.Tier3_Legacy), 1e-6f)
+        assertEquals(0.00f, BackdropResolutionPolicy.clearCropScale(RenderTier.Tier4_Safe), 1e-6f)
+
+        assertEquals(120, BackdropResolutionPolicy.scrollCaptureHz(RenderTier.Tier1_Ultra, 120.0))
+        assertEquals(60, BackdropResolutionPolicy.scrollCaptureHz(RenderTier.Tier2_Balanced, 120.0))
+        assertEquals(30, BackdropResolutionPolicy.scrollCaptureHz(RenderTier.Tier3_Legacy, 120.0))
+        assertEquals(0, BackdropResolutionPolicy.scrollCaptureHz(RenderTier.Tier4_Safe, 120.0))
+    }
 }

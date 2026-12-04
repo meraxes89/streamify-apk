@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: f5d07d289121fd63af025094da2e053b07dd5fd5 -->
+<!-- doc-verified-against: 42d8173870359906b80c9e40b5a6509806b92be4 -->
 
 ---
 
@@ -334,3 +334,41 @@ python3 scripts/verify_docs.py
   `SovereignEnvironmentMonitor.android.kt`, which also combines
   `DRAW + SYNC + COMMAND_ISSUE/GPU` metrics and emits a 5 s throttled
   `SovereignGPU` heartbeat).
+* **S24 v2 Achievable-Cadence Calibration & Analytical SDF / Inline Kawase (Phases 1–2):**
+  `TierGovernor.kt` adds 60-frame post-warmup cadence calibration (`DisplayCadenceClass`):
+  on `>= 90 Hz` panels where `calibrationGpuP50 > 6.0 ms` (e.g. Adreno 613 @ 120 Hz),
+  `STANDARD_60_ON_HRR` calibrates `T_target = 16.67 ms` (`promoteP90 = 9.67 ms`,
+  `demoteP90 = 14.33 ms`) while leaving list scrolling unlocked at display Hz.
+  `ShaderTierLadder.kt` adds `GlassRenderStrategy.RUNTIME_SHADER_KAWASE` (`Tier3_EcoGlass`)
+  so `RUNTIME_SHADER` devices at `Tier3_Legacy` keep full refraction, Fresnel rim,
+  vibrancy, and inline 4-tap rotated Kawase micro-blur (`uInlineBlurPx > 0`, 0 blur FBOs)
+  instead of dropping to flat `ACRYLIC_SCRIM`/`BLUR_RENDER_EFFECT`.
+  `LiquidGlassCore.sksl` and `LiquidGlassSource.kt` upgrade to the 12-uniform contract
+  (`uSize`, `uPadPx`, `uCornerRadii`, `uRimWidthPx`, `uRefractPx`, `uDispersion`,
+  `uInlineBlurPx`, `uPressProgress`, `uTintColor`, `uVibrancy`, `uAdaptiveDarkStrength`,
+  `backdrop`), replacing 4 finite-difference SDF evaluations with analytical `sdgRoundedBox`,
+  eliminating `pow()` with 4-MUL polynomial Fresnel, and adding `uPadPx` halo zeroing.
+  `AgslDialect.kt` promotes `uniform half[234]` to `uniform float[234]`, and
+  `ShaderProvider.android.kt` / `ShaderProvider.skiko.kt` bind all 12 uniforms across
+  `RUNTIME_SHADER_DISPERSION`, `RUNTIME_SHADER_SINGLE_TAP`, and `RUNTIME_SHADER_KAWASE`.
+* **S24 v2 Single-FBO Padded Widget Crops & Shared Container Backdrop (Phase 3):**
+  `LiquidGlass.kt` deletes the full-screen `clearLayer` (`0.5×`) and `frostedLayer`
+  (`0.25×`) pyramid FBOs, keeping a single `sovereignLayer` `RenderNode` display list
+  with `sceneVersion` dirty tracking and per-frame `30 / 60 / 120 Hz` scroll pacing
+  (`SovereignPyramidPacer`). `LiquidGlassContainer.kt` (`drawSovereignInteractiveGlass`)
+  records one padded `widgetCropLayer` per widget (`P = min(max(blurRadiusPx, refractPx), 16.dp)`,
+  scale `S` from `BackdropResolutionPolicy.frostedCropScale` / `clearCropScale`), skips
+  re-recording when `sceneVersion`, window position, scale, and size are unchanged, and
+  draws a `0.5.dp` hairline outer bevel on the `1.0×` host canvas when `S < 0.70`.
+  `LiquidGlassTabBar.android.kt` provides `LocalParentGlassBackdrop` from the capsule's
+  single padded crop so the sliding TabBar blob reads directly from its parent crop using
+  draw-phase `localOffsetInParent` (`0` scene captures, `0` blur passes, and `0` drag lag).
+* **S24 v2 Surface Budget Cap, Viewport Culling & Driver Guardrails (Phase 4):**
+  `LiquidGlass.kt` and `LiquidGlassContainer.kt` cap simultaneous full-optics
+  `LiquidGlassCore.sksl` crops to `MAX_FULL_OPTICS_SURFACES = 3` (preventing `frosted=6`
+  over-allocation) and cull off-screen/zero-alpha widgets via `boundsInWindow()` overlap
+  checks before `widgetCropLayer.record`. `UIExt.kt` (`sovereignBarBlurStyle`) adds an
+  `isScrolled` gate so Haze TopBars skip blur when `scrollOffset == 0` while preserving
+  `remember` stability. `SovereignEnvironmentMonitor.android.kt` raises the AGSL fault
+  latch to 3 consecutive `> 35 ms` GPU spikes and logs `tierLabel` + `cadenceClass` in
+  the 5 s `SovereignGPU` heartbeat.

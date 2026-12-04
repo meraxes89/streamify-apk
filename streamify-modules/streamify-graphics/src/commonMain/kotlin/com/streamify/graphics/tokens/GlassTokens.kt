@@ -116,6 +116,9 @@ object PrimitiveTokens {
      */
     const val vibrancySaturation: Float = 1.5f
 
+    /** Adaptive dark scrim strength ("đục đen") on bright content inside LiquidGlassCore. */
+    const val adaptiveDarkStrength: Float = 0.24f
+
     /** Darkening ramp floor — the scrim alpha over pitch-black content. */
     const val scrimDarkenMin: Float = 0.12f
 

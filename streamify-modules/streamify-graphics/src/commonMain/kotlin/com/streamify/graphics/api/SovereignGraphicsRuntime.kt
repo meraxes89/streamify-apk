@@ -1,6 +1,7 @@
 package com.streamify.graphics.api
 
 import com.streamify.graphics.governor.CapabilityProbe
+import com.streamify.graphics.governor.DisplayCadenceClass
 import com.streamify.graphics.governor.FrameTimingSample
 import com.streamify.graphics.governor.FrameTimingSource
 import com.streamify.graphics.governor.RenderTier
@@ -45,6 +46,8 @@ data class SovereignGraphicsDiagnostics(
     val cpuDrawP90Ms: Double = 0.0,
     val cpuDrawP99Ms: Double = 0.0,
     val gpuP99Ms: Double = 0.0,
+    val cadenceClass: DisplayCadenceClass = DisplayCadenceClass.HIGH_REFRESH_GPU,
+    val tierLabel: String = currentTier.name,
 )
 
 /**
@@ -282,8 +285,8 @@ object SovereignGraphicsRuntime {
         val tier = governor.currentTier
         val snapshot = telemetry?.snapshot()
         val fallback = !isEngineBound ||
-            tier == RenderTier.Tier3_Legacy ||
-            tier == RenderTier.Tier4_Safe
+            tier == RenderTier.Tier4_Safe ||
+            (tier == RenderTier.Tier3_Legacy && probe.shaderCapability != ShaderCapability.RUNTIME_SHADER)
         return SovereignGraphicsDiagnostics(
             currentTier = tier,
             hardwareCeiling = probe.hardwareCeiling,
@@ -308,6 +311,8 @@ object SovereignGraphicsRuntime {
             cpuDrawP90Ms = snapshot?.cpuDrawP90Millis ?: 0.0,
             cpuDrawP99Ms = snapshot?.cpuDrawP99Millis ?: 0.0,
             gpuP99Ms = snapshot?.gpuExecutionP99Millis ?: 0.0,
+            cadenceClass = governor.cadenceClass,
+            tierLabel = tier.displayLabel(probe.shaderCapability),
         )
     }
 }

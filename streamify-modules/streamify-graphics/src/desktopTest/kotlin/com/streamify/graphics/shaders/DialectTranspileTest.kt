@@ -76,14 +76,16 @@ class DialectTranspileTest {
 
         val halfMin = minOf(WIDTH, HEIGHT) * 0.5f
         builder.uniform("uSize", WIDTH.toFloat(), HEIGHT.toFloat())
+        builder.uniform("uPadPx", 0f)
         builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
         builder.uniform("uRimWidthPx", 28f)
         builder.uniform("uRefractPx", 16f)
         builder.uniform("uDispersion", 0.18f)
+        builder.uniform("uInlineBlurPx", 0f)
         builder.uniform("uPressProgress", 0.0f)
         builder.uniform("uTintColor", TINT_R, TINT_G, TINT_B, TINT_A)
         builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
-        builder.uniform("uDarkenAmount", DARKEN_AMOUNT)
+        builder.uniform("uAdaptiveDarkStrength", DARKEN_AMOUNT)
         builder.child("backdrop", backdropGradient())
 
         // makeShader() runs the final uniform-layout validation pass.
@@ -132,14 +134,16 @@ class DialectTranspileTest {
 
         val halfMin = minOf(WIDTH, HEIGHT) * 0.5f
         builder.uniform("uSize", WIDTH.toFloat(), HEIGHT.toFloat())
+        builder.uniform("uPadPx", 0f)
         builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
         builder.uniform("uRimWidthPx", 28f)
         builder.uniform("uRefractPx", 16f)
         builder.uniform("uDispersion", 0.0f)
+        builder.uniform("uInlineBlurPx", 4.0f)
         builder.uniform("uPressProgress", 0.0f)
         builder.uniform("uTintColor", TINT_R, TINT_G, TINT_B, TINT_A)
         builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
-        builder.uniform("uDarkenAmount", DARKEN_AMOUNT)
+        builder.uniform("uAdaptiveDarkStrength", DARKEN_AMOUNT)
         builder.child("backdrop", backdropGradient())
 
         val surface = Surface.makeRasterN32Premul(WIDTH, HEIGHT)
@@ -151,6 +155,38 @@ class DialectTranspileTest {
         val center = pixels.getColor(WIDTH / 2, HEIGHT / 2)
         val rim = pixels.getColor(RIM_X, RIM_Y)
         assertTrue(center != rim, "Tier 2 single-tap output lost its spatial variation")
+    }
+
+    @Test
+    fun paddedHaloZeroesAlphaOutsideWidgetBounds() {
+        val pad = 16f
+        val effect = RuntimeEffect.makeForShader(loadCanonicalShader())
+        val builder = RuntimeShaderBuilder(effect)
+        val halfMin = minOf(WIDTH, HEIGHT) * 0.5f
+        builder.uniform("uSize", WIDTH.toFloat(), HEIGHT.toFloat())
+        builder.uniform("uPadPx", pad)
+        builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
+        builder.uniform("uRimWidthPx", 28f)
+        builder.uniform("uRefractPx", 12f)
+        builder.uniform("uDispersion", 0.0f)
+        builder.uniform("uInlineBlurPx", 3.0f)
+        builder.uniform("uPressProgress", 0.0f)
+        builder.uniform("uTintColor", TINT_R, TINT_G, TINT_B, TINT_A)
+        builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
+        builder.uniform("uAdaptiveDarkStrength", DARKEN_AMOUNT)
+        builder.child("backdrop", backdropGradient())
+
+        val paddedW = WIDTH + (pad * 2).toInt()
+        val paddedH = HEIGHT + (pad * 2).toInt()
+        val surface = Surface.makeRasterN32Premul(paddedW, paddedH)
+        val paint = Paint().apply { shader = builder.makeShader() }
+        surface.canvas.drawRect(Rect.makeWH(paddedW.toFloat(), paddedH.toFloat()), paint)
+        val pixels = Bitmap.makeFromImage(surface.makeImageSnapshot())
+
+        val haloCorner = pixels.getColor(2, 2)
+        val center = pixels.getColor(paddedW / 2, paddedH / 2)
+        assertTrue((haloCorner ushr 24) == 0, "Padded halo corner must be 100% transparent")
+        assertTrue((center ushr 24) != 0, "Widget interior inside padded crop must remain opaque")
     }
 
     // -----------------------------------------------------------------------
@@ -184,14 +220,16 @@ class DialectTranspileTest {
 
         val halfMin = minOf(WIDTH, HEIGHT) * 0.5f
         builder.uniform("uSize", WIDTH.toFloat(), HEIGHT.toFloat())
+        builder.uniform("uPadPx", 0f)
         builder.uniform("uCornerRadii", halfMin, halfMin, halfMin, halfMin)
         builder.uniform("uRimWidthPx", 28f)
         builder.uniform("uRefractPx", 16f)
         builder.uniform("uDispersion", 0.18f)
+        builder.uniform("uInlineBlurPx", 0f)
         builder.uniform("uPressProgress", 0.0f)
         builder.uniform("uTintColor", TINT_R, TINT_G, TINT_B, TINT_A)
         builder.uniform("uVibrancy", PrimitiveTokens.vibrancySaturation)
-        builder.uniform("uDarkenAmount", DARKEN_AMOUNT)
+        builder.uniform("uAdaptiveDarkStrength", DARKEN_AMOUNT)
         builder.child("backdrop", backdropGradient())
 
         val surface = Surface.makeRasterN32Premul(WIDTH, HEIGHT)

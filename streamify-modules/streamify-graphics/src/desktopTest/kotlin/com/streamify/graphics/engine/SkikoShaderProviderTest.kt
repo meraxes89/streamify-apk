@@ -62,7 +62,7 @@ class SkikoShaderProviderTest {
     @Test
     fun engineForMapsTiersToTheSkikoLadderEngines() {
         assertEquals(LegacyRedirectGlassEngine, ShaderProvider.engineFor(RenderTier.Tier4_Safe))
-        assertEquals(AcrylicScrimGlassEngine, ShaderProvider.engineFor(RenderTier.Tier3_Legacy))
+        assertTrue(ShaderProvider.engineFor(RenderTier.Tier3_Legacy) is SkikoRuntimeShaderEngine)
         assertTrue(ShaderProvider.engineFor(RenderTier.Tier1_Ultra) is SkikoRuntimeShaderEngine)
         assertTrue(ShaderProvider.engineFor(RenderTier.Tier2_Balanced) is SkikoRuntimeShaderEngine)
     }

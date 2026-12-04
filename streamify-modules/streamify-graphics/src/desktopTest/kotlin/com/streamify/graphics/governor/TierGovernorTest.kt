@@ -419,8 +419,10 @@ class TierGovernorTest {
     @Test
     fun strugglingIgpuOnA144HzPanelDemotesPromptly() {
         val governor = TierGovernor.forRefreshRate(tier1CapableProbe(), 144.0)
-        val twoWindows = TierGovernor.P95_WINDOW_FRAMES * TierGovernor.DEMOTE_CONSECUTIVE_WINDOWS
-        feedFrames(governor, TierGovernor.WARMUP_FRAME_COUNT + twoWindows - 1, frameTimeMillis = 7.0)
+        // Calibrate as HIGH_REFRESH_GPU on fast frames first
+        feedFrames(governor, TierGovernor.WARMUP_FRAME_COUNT + TierGovernor.CALIBRATION_WINDOW_FRAMES, frameTimeMillis = 3.0)
+        // 7th >5.97ms frame triggers bad window #1 (resets window); 59 more stay in Tier2
+        feedFrames(governor, TierGovernor.P95_TOLERATED_SPIKES + 1 + TierGovernor.P95_WINDOW_FRAMES - 1, frameTimeMillis = 7.0)
         assertEquals(RenderTier.Tier2_Balanced, governor.currentTier)
         governor.onFrameRendered(7.0)
         assertEquals(RenderTier.Tier3_Legacy, governor.currentTier)
@@ -441,16 +443,13 @@ class TierGovernorTest {
 
     @Test
     fun slowIgpuFramesNeverPromoteOnA144HzPanel() {
-        // The same 7 ms frames that promote a 60 Hz device (7 < 8.3) must
-        // never promote on 144 Hz — the high-refresh budget is the tighter
-        // bar the panel actually demands. (The P95 gate also demotes the
-        // lane at the first full window; the invariant under test is that
-        // the settled tier is BELOW Tier 2, never at/above it.)
         val governor = TierGovernor.forRefreshRate(tier1CapableProbe(), 144.0)
+        // Calibrate as HIGH_REFRESH_GPU, then sustain 7.0 ms (> 5.97 ms demoteP90) -> settles at Tier 3
+        feedFrames(governor, TierGovernor.WARMUP_FRAME_COUNT + TierGovernor.CALIBRATION_WINDOW_FRAMES, frameTimeMillis = 3.0)
         feedFrames(governor, 1000, frameTimeMillis = 7.0)
         assertTrue(
             governor.currentTier < RenderTier.Tier2_Balanced,
-            "7 ms frames must never sustain Tier 2-or-above on a 144 Hz panel",
+            "7 ms frames must never sustain Tier 2-or-above on a calibrated 144 Hz HIGH_REFRESH_GPU panel",
         )
         assertEquals(RenderTier.Tier3_Legacy, governor.currentTier)
     }

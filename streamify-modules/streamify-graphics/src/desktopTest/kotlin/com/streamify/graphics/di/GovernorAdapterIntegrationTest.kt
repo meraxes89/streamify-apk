@@ -94,13 +94,12 @@ class GovernorAdapterIntegrationTest {
         // Populate the facade's cached engine binding.
         SovereignGraphicsEngineLocator.engine()
 
-        // Synchronous thermal demotion — Tier 3, from any thread.
+        // Synchronous thermal demotion — Tier 3 (EcoGlass Kawase on RUNTIME_SHADER), from any thread.
         governor.onThermalStatusChanged(ThermalStatus.MODERATE)
         assertEquals(RenderTier.Tier3_Legacy, governor.currentTier)
-        assertEquals(
-            AcrylicScrimGlassEngine,
-            ShaderProvider.engineFor(governor.currentTier),
-            "the demoted Tier 3 lane must be the acrylic scrim engine",
+        assertTrue(
+            ShaderProvider.engineFor(governor.currentTier) is SkikoRuntimeShaderEngine,
+            "the demoted Tier 3 lane on RUNTIME_SHADER must be the EcoGlass Kawase runtime shader engine",
         )
 
         // onTierChanged -> SovereignGraphicsEngineLocator.reset() fired on

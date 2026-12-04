@@ -71,6 +71,11 @@ class GlassRenderRequest(
     val backdropPreBlurred: Boolean = false,
     val pressProgress: () -> Float = { 0f },
     val refractDepthDp: Float = 8f,
+    val padPx: Float = 0f,
+    val inlineBlurPx: Float = 0f,
+    val vibrancy: Float = PrimitiveTokens.vibrancySaturation,
+    val adaptiveDarkStrength: Float = PrimitiveTokens.adaptiveDarkStrength,
+    val cropScale: Float = 1f,
 )
 
 /**

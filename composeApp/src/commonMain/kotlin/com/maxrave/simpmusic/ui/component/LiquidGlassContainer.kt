@@ -43,7 +43,10 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastFirstOrNull
 import androidx.compose.ui.util.lerp
@@ -54,6 +57,8 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.expect.ui.LocalParentGlassBackdrop
+import com.maxrave.simpmusic.expect.ui.ParentGlassBackdrop
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
 import com.maxrave.simpmusic.getPlatform
@@ -64,8 +69,12 @@ import com.streamify.graphics.api.GlassBackdropLevel
 import com.streamify.graphics.api.GlassRenderRequest
 import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.api.streamifyGlass
+import com.streamify.graphics.governor.BackdropResolutionPolicy
+import com.streamify.graphics.governor.RenderTier
+import com.streamify.graphics.tokens.PrimitiveTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
@@ -257,6 +266,7 @@ fun Modifier.drawInteractiveGlass(
     backdropLevel: GlassBackdropLevel = GlassBackdropLevel.FROSTED,
     refractDepthDp: Float = 8f,
     pressProgressOverride: (() -> Float)? = null,
+    localOffsetInParent: (() -> Offset)? = null,
 ): Modifier {
     if (!LocalSovereignGraphicsBeta.current) {
         return drawKyantInteractiveGlass(
@@ -287,11 +297,110 @@ fun Modifier.drawInteractiveGlass(
         backdropLevel = backdropLevel,
         refractDepthDp = refractDepthDp,
         pressProgressOverride = pressProgressOverride,
+        localOffsetInParent = localOffsetInParent,
     )
+}
+
+internal class SovereignParentBackdropHandle(
+    val backdrop: ParentGlassBackdrop,
+    val captureModifier: Modifier,
+)
+
+/**
+ * Captures one padded raw crop of `sovereignLayer` for a container (e.g. TabBar capsule)
+ * so child glass overlays (e.g. the sliding TabBar blob) can read [LocalParentGlassBackdrop]
+ * with 0 extra scene captures and 0 drag lag.
+ */
+@Composable
+internal fun rememberParentGlassBackdrop(
+    backdrop: PlatformBackdrop,
+    backdropLevel: GlassBackdropLevel = GlassBackdropLevel.FROSTED,
+    refractDepthDp: Float = 6f,
+    blurScale: Float = 1f,
+): SovereignParentBackdropHandle? {
+    val isAndroid = getPlatform() == Platform.Android
+    val backdropState = SovereignBackdropRegistry.get(backdrop) ?: return null
+    if (!isAndroid || !backdropState.pyramidSupported) return null
+
+    val currentTier by SovereignGraphicsRuntime.tierFlow.collectAsState()
+    val activeTier = currentTier ?: RenderTier.Tier2_Balanced
+    val cropScale = when (backdropLevel) {
+        GlassBackdropLevel.FROSTED -> BackdropResolutionPolicy.frostedCropScale(activeTier)
+        GlassBackdropLevel.CLEAR -> BackdropResolutionPolicy.clearCropScale(activeTier)
+    }
+    if (cropScale <= 0f) return null
+
+    val density = LocalDensity.current
+    val blurRadiusPx = with(density) { (PrimitiveTokens.blurRadiusMedium.toPx() * blurScale).coerceAtLeast(0f) }
+    val refractPx = with(density) { refractDepthDp.dp.toPx().coerceAtLeast(0f) }
+    val padPx = with(density) { minOf(maxOf(blurRadiusPx, refractPx), 16.dp.toPx()).coerceAtLeast(1f) }
+
+    val rawCropLayer = rememberGraphicsLayer()
+    val posHolder = remember { SovereignOffsetHolder() }
+    val cropCache = remember { SovereignCropCache() }
+
+    val parentBackdrop = remember(rawCropLayer, cropScale, padPx) {
+        ParentGlassBackdrop(
+            layer = rawCropLayer,
+            capsuleWindowPos = { posHolder.offset },
+            scale = cropScale,
+            padPx = padPx,
+        )
+    }
+
+    val captureMod = Modifier
+        .onGloballyPositioned { coords ->
+            val state = SovereignBackdropRegistry.get(backdrop) ?: return@onGloballyPositioned
+            val srcCoords = state.sourceCoordinates
+            if (srcCoords != null && srcCoords.isAttached && coords.isAttached) {
+                posHolder.offset = srcCoords.localPositionOf(coords, Offset.Zero)
+            }
+        }
+        .drawBehind {
+            val state = SovereignBackdropRegistry.get(backdrop) ?: return@drawBehind
+            if (state.isRecording || state.layer.size.width <= 0 || state.layer.size.height <= 0) return@drawBehind
+            val offset = posHolder.offset
+            val currentSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
+            val isClean = cropCache.lastCapturedVersion == state.sceneVersion &&
+                cropCache.lastWindowPos == offset &&
+                cropCache.lastCropScale == cropScale &&
+                cropCache.lastSize == currentSize
+            if (!isClean && (cropCache.lastCapturedVersion < 0L || state.captureAllowedThisFrame)) {
+                val cropW = ((size.width + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
+                val cropH = ((size.height + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
+                rawCropLayer.record(
+                    density = this,
+                    layoutDirection = layoutDirection,
+                    size = IntSize(cropW, cropH),
+                ) {
+                    scale(cropScale, cropScale, pivot = Offset.Zero) {
+                        translate(-offset.x + padPx, -offset.y + padPx) {
+                            drawLayer(state.layer)
+                        }
+                    }
+                }
+                cropCache.lastCapturedVersion = state.sceneVersion
+                cropCache.lastWindowPos = offset
+                cropCache.lastCropScale = cropScale
+                cropCache.lastSize = currentSize
+            }
+        }
+
+    return remember(parentBackdrop, captureMod) {
+        SovereignParentBackdropHandle(parentBackdrop, captureMod)
+    }
 }
 
 private class SovereignOffsetHolder {
     var offset: Offset = Offset.Zero
+    var isInViewport: Boolean = true
+}
+
+private class SovereignCropCache {
+    var lastCapturedVersion: Long = -1L
+    var lastWindowPos: Offset = Offset(Float.NaN, Float.NaN)
+    var lastCropScale: Float = -1f
+    var lastSize: IntSize = IntSize.Zero
 }
 
 @Composable
@@ -309,37 +418,60 @@ private fun Modifier.drawSovereignInteractiveGlass(
     backdropLevel: GlassBackdropLevel,
     refractDepthDp: Float,
     pressProgressOverride: (() -> Float)?,
+    localOffsetInParent: (() -> Offset)? = null,
 ): Modifier {
     val isAndroid = getPlatform() == Platform.Android
     val currentTier by SovereignGraphicsRuntime.tierFlow.collectAsState()
-    val needsShaderLayer = SovereignGraphicsRuntime.allowsBlurFor(currentTier)
+    val activeTier = currentTier ?: RenderTier.Tier2_Balanced
+    val cropScale = when (backdropLevel) {
+        GlassBackdropLevel.FROSTED -> BackdropResolutionPolicy.frostedCropScale(activeTier)
+        GlassBackdropLevel.CLEAR -> BackdropResolutionPolicy.clearCropScale(activeTier)
+    }
+    val parentBackdrop = LocalParentGlassBackdrop.current
     val dedicatedSurfaceLayer = rememberGraphicsLayer()
     val offsetHolder = remember { SovereignOffsetHolder() }
+    val cropCache = remember { SovereignCropCache() }
     val backdropState = SovereignBackdropRegistry.get(backdrop)
-
-    DisposableEffect(backdropState, backdropLevel) {
-        backdropState?.acquireLevel(backdropLevel)
-        onDispose { backdropState?.releaseLevel(backdropLevel) }
+    val hasFullOpticsSlot = remember(backdropState) {
+        backdropState?.tryAcquireFullOpticsSlot() ?: true
     }
 
-    val (pyramidLayer, pyramidScale) = backdropState?.resolveLayerFor(backdropLevel)
-        ?: ((layer ?: dedicatedSurfaceLayer) to 1f)
-    val isPreBlurred = backdropState != null &&
-        backdropState.pyramidSupported &&
-        pyramidLayer !== backdropState.layer
+    DisposableEffect(backdropState, backdropLevel, hasFullOpticsSlot) {
+        backdropState?.acquireLevel(backdropLevel)
+        onDispose {
+            backdropState?.releaseLevel(backdropLevel)
+            if (hasFullOpticsSlot) {
+                backdropState?.releaseFullOpticsSlot()
+            }
+        }
+    }
 
-    // Android AGSL (Tier 1 & 2) attaches RuntimeShader RenderEffect directly to
-    // request.backdrop at widget size, so each widget records only a single drawLayer
-    // of the pre-blurred shared pyramid into its dedicatedSurfaceLayer.
-    // Tier 3/4 and Skiko read directly from pyramidLayer with sourceOffset.
-    val useDedicatedAndroidLayer = isAndroid && needsShaderLayer
+    val density = LocalDensity.current
+    val blurRadiusPx = with(density) {
+        (PrimitiveTokens.blurRadiusMedium.toPx() * blurScale).coerceAtLeast(0f)
+    }
+    val refractPx = with(density) { refractDepthDp.dp.toPx().coerceAtLeast(0f) }
+    val padPx = with(density) {
+        minOf(maxOf(blurRadiusPx, refractPx), 16.dp.toPx()).coerceAtLeast(1f)
+    }
+    val inlineBlurPx = if (backdropLevel == GlassBackdropLevel.CLEAR || activeTier == RenderTier.Tier3_Legacy) {
+        with(density) { 4.dp.toPx() * blurScale }.coerceAtLeast(1f)
+    } else {
+        0f
+    }
+
+    val sourceLayer = parentBackdrop?.layer ?: backdropState?.layer ?: layer ?: dedicatedSurfaceLayer
+    val useDedicatedAndroidLayer = isAndroid &&
+        activeTier != RenderTier.Tier4_Safe &&
+        cropScale > 0f &&
+        hasFullOpticsSlot
     val requestLayer = if (useDedicatedAndroidLayer) {
         dedicatedSurfaceLayer
     } else {
-        pyramidLayer
+        sourceLayer
     }
     val scrimColor = if (isDark) Color.Black else Color.White
-    val snapshot = backdropState?.snapshot
+    val snapshot = if (parentBackdrop == null) backdropState?.snapshot else null
 
     val request = remember(
         requestLayer,
@@ -352,8 +484,9 @@ private fun Modifier.drawSovereignInteractiveGlass(
         blurScale,
         useDedicatedAndroidLayer,
         backdropLevel,
-        pyramidScale,
-        isPreBlurred,
+        cropScale,
+        padPx,
+        inlineBlurPx,
         refractDepthDp,
         pressProgressOverride,
         interaction,
@@ -368,17 +501,20 @@ private fun Modifier.drawSovereignInteractiveGlass(
             minScrim = minScrim,
             maxScrim = maxScrim,
             blurScale = blurScale,
-            sourceOffset = if (useDedicatedAndroidLayer || requestLayer !== pyramidLayer) {
+            sourceOffset = if (useDedicatedAndroidLayer || requestLayer !== sourceLayer) {
                 { Offset.Zero }
             } else {
                 { offsetHolder.offset }
             },
             ownsBackdropLayer = useDedicatedAndroidLayer,
             backdropLevel = backdropLevel,
-            backdropScale = if (useDedicatedAndroidLayer) 1f else pyramidScale,
-            backdropPreBlurred = isPreBlurred,
+            backdropScale = if (useDedicatedAndroidLayer) cropScale else 1f,
+            backdropPreBlurred = false,
             pressProgress = { pressProgressOverride?.invoke() ?: interaction?.pressProgress ?: 0f },
             refractDepthDp = refractDepthDp,
+            padPx = if (useDedicatedAndroidLayer) padPx else 0f,
+            inlineBlurPx = inlineBlurPx,
+            cropScale = if (useDedicatedAndroidLayer) cropScale else 1f,
         )
     }
 
@@ -391,6 +527,11 @@ private fun Modifier.drawSovereignInteractiveGlass(
         if (srcCoords != null && srcCoords.isAttached && glassCoords.isAttached) {
             val halfSize = Offset(glassCoords.size.width / 2f, glassCoords.size.height / 2f)
             offsetHolder.offset = srcCoords.localPositionOf(glassCoords, halfSize) - halfSize
+            val widgetBounds = glassCoords.boundsInWindow()
+            val srcBounds = srcCoords.boundsInWindow()
+            offsetHolder.isInViewport = !widgetBounds.isEmpty && widgetBounds.overlaps(srcBounds)
+        } else {
+            offsetHolder.isInViewport = false
         }
     }
 
@@ -406,29 +547,74 @@ private fun Modifier.drawSovereignInteractiveGlass(
 
     val needsSharedLayerRecord = !useDedicatedAndroidLayer &&
         layer != null &&
-        layer !== pyramidLayer &&
-        layer !== dedicatedSurfaceLayer &&
-        !isPreBlurred
+        layer !== sourceLayer &&
+        layer !== dedicatedSurfaceLayer
     val prepared = if (useDedicatedAndroidLayer || needsSharedLayerRecord) {
         scaled.drawBehind {
+            if (!offsetHolder.isInViewport || size.width <= 0.5f || size.height <= 0.5f) return@drawBehind
             val state = SovereignBackdropRegistry.get(backdrop)
             if (state != null &&
                 !state.isRecording &&
-                pyramidLayer.size.width > 0 &&
-                pyramidLayer.size.height > 0
+                sourceLayer.size.width > 0 &&
+                sourceLayer.size.height > 0
             ) {
                 val offset = offsetHolder.offset
                 val targetLayer = if (useDedicatedAndroidLayer) dedicatedSurfaceLayer else layer
-                val invScale = if (pyramidScale > 0f && pyramidScale != 1f) 1f / pyramidScale else 1f
-                if (targetLayer != null && targetLayer !== pyramidLayer) {
-                    targetLayer.record {
-                        translate(-offset.x, -offset.y) {
-                            if (invScale != 1f) {
-                                scale(invScale, invScale, pivot = Offset.Zero) {
-                                    drawLayer(pyramidLayer)
+                val wInt = size.width.roundToInt().coerceAtLeast(1)
+                val hInt = size.height.roundToInt().coerceAtLeast(1)
+                val currentSize = IntSize(wInt, hInt)
+                if (targetLayer != null && targetLayer !== sourceLayer) {
+                    if (parentBackdrop != null) {
+                        // Shared Container Backdrop (S24 v2 Section 1C): sample parent capsule's
+                        // frozen padded crop with 0 scene captures and 0 blur passes.
+                        val relOffset = localOffsetInParent?.invoke() ?: run {
+                            val parentPos = parentBackdrop.capsuleWindowPos()
+                            Offset(offset.x - parentPos.x, offset.y - parentPos.y)
+                        }
+                        val relX = relOffset.x
+                        val relY = relOffset.y
+                        val cropW = ((size.width + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
+                        val cropH = ((size.height + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
+                        val relScale = if (parentBackdrop.scale > 0f) cropScale / parentBackdrop.scale else cropScale
+                        targetLayer.record(
+                            density = this,
+                            layoutDirection = layoutDirection,
+                            size = IntSize(cropW, cropH),
+                        ) {
+                            scale(relScale, relScale, pivot = Offset.Zero) {
+                                translate(
+                                    -(relX + parentBackdrop.padPx - padPx) * parentBackdrop.scale,
+                                    -(relY + parentBackdrop.padPx - padPx) * parentBackdrop.scale,
+                                ) {
+                                    drawLayer(parentBackdrop.layer)
                                 }
-                            } else {
-                                drawLayer(pyramidLayer)
+                            }
+                        }
+                    } else {
+                        val isClean = cropCache.lastCapturedVersion == state.sceneVersion &&
+                            cropCache.lastWindowPos == offset &&
+                            cropCache.lastCropScale == cropScale &&
+                            cropCache.lastSize == currentSize
+                        if (!isClean) {
+                            val canUpdate = cropCache.lastCapturedVersion < 0L || state.captureAllowedThisFrame
+                            if (canUpdate) {
+                                val cropW = ((size.width + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
+                                val cropH = ((size.height + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
+                                targetLayer.record(
+                                    density = this,
+                                    layoutDirection = layoutDirection,
+                                    size = IntSize(cropW, cropH),
+                                ) {
+                                    scale(cropScale, cropScale, pivot = Offset.Zero) {
+                                        translate(-offset.x + padPx, -offset.y + padPx) {
+                                            drawLayer(sourceLayer)
+                                        }
+                                    }
+                                }
+                                cropCache.lastCapturedVersion = state.sceneVersion
+                                cropCache.lastWindowPos = offset
+                                cropCache.lastCropScale = cropScale
+                                cropCache.lastSize = currentSize
                             }
                         }
                     }
