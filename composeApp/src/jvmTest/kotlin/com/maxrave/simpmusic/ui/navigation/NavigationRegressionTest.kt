@@ -181,9 +181,12 @@ class NavigationRegressionTest {
         assertTrue(albumSource.contains("placeholderMemoryCacheKey("))
         assertTrue(albumSource.contains("allowBlur ="))
 
+        val heroScaffoldSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/CollectionHeroScaffold.kt")
+        assertTrue(heroScaffoldSource.contains("Modifier.sharedHero("))
+        assertTrue(heroScaffoldSource.contains("placeholderMemoryCacheKey("))
+
         val playlistSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/PlaylistScreen.kt")
-        assertTrue(playlistSource.contains("Modifier.sharedHero("))
-        assertTrue(playlistSource.contains("placeholderMemoryCacheKey("))
+        assertTrue(playlistSource.contains("CollectionHeroHeader("))
         assertTrue(playlistSource.contains("allowBlur ="))
     }
 

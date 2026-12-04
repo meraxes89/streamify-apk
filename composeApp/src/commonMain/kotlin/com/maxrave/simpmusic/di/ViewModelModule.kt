@@ -42,6 +42,9 @@ import com.maxrave.simpmusic.data.scraper.PlaylistImportManager
 import com.maxrave.simpmusic.viewModel.TasteCalibrationViewModel
 import com.maxrave.simpmusic.viewModel.TasteViewModel
 import com.maxrave.simpmusic.viewModel.WrappedViewModel
+import com.maxrave.simpmusic.data.discography.ArtistDiscographyCache
+import com.maxrave.simpmusic.data.discography.ArtistDiscographyEngine
+import com.streamify.brain.adapter.createPlatformBrainSegmentWriter
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
@@ -202,8 +205,19 @@ val viewModelModule =
                 get(),
             )
         }
+        single {
+            ArtistDiscographyCache(createPlatformBrainSegmentWriter())
+        }
+        factory {
+            ArtistDiscographyEngine(
+                get(),
+                get(),
+                get(),
+            )
+        }
         viewModel {
             ArtistAllSongsViewModel(
+                get(),
                 get(),
                 get(),
                 get(),
