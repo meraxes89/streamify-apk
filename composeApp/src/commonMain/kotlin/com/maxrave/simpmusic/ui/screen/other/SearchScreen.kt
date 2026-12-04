@@ -518,6 +518,10 @@ fun SearchScreen(
                                                         thumbnails = hit.doc.thumbnailUrl?.let { listOf(com.maxrave.domain.data.model.searchResult.songs.Thumbnail(544, it, 544)) },
                                                         title = hit.doc.title,
                                                         videoId = hit.doc.canonicalId,
+                                                        videoType = null,
+                                                        category = hit.doc.type.name,
+                                                        feedbackTokens = null,
+                                                        resultType = hit.doc.type.name,
                                                     )
                                                 searchViewModel.setLastPlayedSearchTrack(track)
                                                 searchViewModel.loadMediaItem(track, type = Config.SONG_CLICK)

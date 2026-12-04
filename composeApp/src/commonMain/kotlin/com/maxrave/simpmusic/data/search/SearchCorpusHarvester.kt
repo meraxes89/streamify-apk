@@ -230,14 +230,14 @@ class SearchCorpusHarvester(
     private fun SearchResultType.toHarvestedDocument(): SearchDocument? =
         when (this) {
             is SongsResult -> {
-                val vid = videoId
-                if (vid.isNullOrBlank() || title.isBlank()) {
+                val songTitle = title
+                if (videoId.isBlank() || songTitle.isNullOrBlank()) {
                     null
                 } else {
                     SearchDocument(
-                        canonicalId = vid,
+                        canonicalId = videoId,
                         type = SearchEntityType.SONG,
-                        title = title,
+                        title = songTitle,
                         subtitle = artists?.joinToString(", ") { it.name }.orEmpty(),
                         secondaryText = album?.name.orEmpty(),
                         source = CorpusSource.HARVESTED_CATALOG,

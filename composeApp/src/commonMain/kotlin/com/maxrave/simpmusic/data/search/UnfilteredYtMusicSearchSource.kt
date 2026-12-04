@@ -247,6 +247,7 @@ class UnfilteredYtMusicSearchSource(
                         videoId = videoId,
                         videoType = videoType,
                         views = "",
+                        year = "",
                     )
                 }
             }
@@ -389,6 +390,7 @@ class UnfilteredYtMusicSearchSource(
                         videoId = videoId,
                         videoType = videoType,
                         views = "",
+                        year = "",
                     )
                 }
             }
