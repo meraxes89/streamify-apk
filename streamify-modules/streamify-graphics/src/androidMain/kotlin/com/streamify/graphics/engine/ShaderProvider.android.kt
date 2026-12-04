@@ -1,5 +1,8 @@
 package com.streamify.graphics.engine
 
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.GLES20
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.Offset
@@ -22,6 +25,7 @@ import com.streamify.graphics.api.EffectRenderRequest
 import com.streamify.graphics.api.EffectUniformSlot
 import com.streamify.graphics.api.GlassRenderRequest
 import com.streamify.graphics.api.SovereignGraphicsEngine
+import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.api.drawEffectFallback
 import com.streamify.graphics.effect.GraphicsEffectRegistry
 // All four adapter helpers (AgslDialect, GlassRenderStrategy,
@@ -35,6 +39,7 @@ import com.streamify.graphics.tokens.PrimitiveTokens
 import com.streamify.graphics.tokens.SemanticTokens
 import com.streamify.graphics.visualizer.GpuDataTexture
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Android actual of the platform shader adapter
@@ -106,7 +111,73 @@ actual object ShaderProvider {
         }
     }
 
-    actual fun probe(): CapabilityProbe = cachedProbe
+    actual fun probe(): CapabilityProbe = cachedProbe.also {
+        scheduleAsyncRendererProbe()
+    }
+
+    private val rendererProbeStarted = AtomicBoolean(false)
+
+    /**
+     * One-shot, non-blocking background EGL14 1×1 pbuffer query for `GL_RENDERER`
+     * (S24 Phase 4). Populates Settings diagnostics and software-rasterizer
+     * blocklist without stalling Koin bootstrap on the main thread.
+     */
+    private fun scheduleAsyncRendererProbe() {
+        if (!rendererProbeStarted.compareAndSet(false, true)) return
+        Thread(
+            {
+                val renderer = queryEglRendererDescription()
+                if (!renderer.isNullOrBlank()) {
+                    SovereignGpuLog.d("egl14 renderer=\"$renderer\"")
+                    SovereignGraphicsRuntime.reportRendererDescription(renderer)
+                }
+            },
+            "SovereignEglProbe",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun queryEglRendererDescription(): String? = runCatching {
+        val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        if (display == EGL14.EGL_NO_DISPLAY) return null
+        val version = IntArray(2)
+        if (!EGL14.eglInitialize(display, version, 0, version, 1)) return null
+        var surface = EGL14.EGL_NO_SURFACE
+        var context = EGL14.EGL_NO_CONTEXT
+        try {
+            val configAttribs = intArrayOf(
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_NONE,
+            )
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val numConfigs = IntArray(1)
+            if (!EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1, numConfigs, 0) ||
+                numConfigs[0] <= 0 || configs[0] == null
+            ) {
+                return null
+            }
+            val pbufferAttribs = intArrayOf(
+                EGL14.EGL_WIDTH, 1,
+                EGL14.EGL_HEIGHT, 1,
+                EGL14.EGL_NONE,
+            )
+            surface = EGL14.eglCreatePbufferSurface(display, configs[0], pbufferAttribs, 0)
+            if (surface == EGL14.EGL_NO_SURFACE) return null
+            val contextAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
+            context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
+            if (context == EGL14.EGL_NO_CONTEXT) return null
+            if (!EGL14.eglMakeCurrent(display, surface, surface, context)) return null
+            GLES20.glGetString(GLES20.GL_RENDERER)
+        } finally {
+            EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
+            if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+            EGL14.eglTerminate(display)
+        }
+    }.getOrNull()
 
     /**
      * Cached per-tier engines — [engineFor] runs on **every draw pass**, so
@@ -301,6 +372,19 @@ private class AgslRuntimeShaderEngine(
     }
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
+        if (agslFaulted) {
+            RenderEffectBlurEngine.sharedFallback().applyGlass(scope, request)
+            return
+        }
+        try {
+            applyGlassInternal(scope, request)
+        } catch (t: Throwable) {
+            latchAgslFault("${t::class.simpleName ?: "Throwable"}: ${t.message}")
+            RenderEffectBlurEngine.sharedFallback().applyGlass(scope, request)
+        }
+    }
+
+    private fun applyGlassInternal(scope: DrawScope, request: GlassRenderRequest) {
         val entry = surfaceFor(request)
         val surfaceShader = entry.shader
         val scopeSize = scope.size
@@ -489,6 +573,15 @@ private class AgslRuntimeShaderEngine(
     private companion object {
         private const val MAX_GLASS_SURFACES = 24
         private const val MAX_DATA_TEXTURES_PER_SLOT = 8
+
+        @Volatile
+        private var agslFaulted: Boolean = false
+
+        fun latchAgslFault(reason: String) {
+            if (agslFaulted) return
+            agslFaulted = true
+            SovereignGraphicsRuntime.reportAgslFault(reason)
+        }
     }
 }
 
@@ -549,8 +642,10 @@ private class RenderEffectBlurEngine : SovereignGraphicsEngine {
         }
     }
 
-    private companion object {
+    companion object {
         private const val MAX_BLUR_EFFECTS = 16
+        private val fallbackInstance = RenderEffectBlurEngine()
+        fun sharedFallback(): SovereignGraphicsEngine = fallbackInstance
     }
 }
 

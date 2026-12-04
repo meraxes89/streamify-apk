@@ -13,6 +13,7 @@ import com.streamify.graphics.telemetry.GraphicsTelemetry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.concurrent.Volatile
 import org.koin.mp.KoinPlatform.getKoin
 
 /**
@@ -179,6 +180,43 @@ object SovereignGraphicsRuntime {
         )
     }
 
+    @Volatile
+    private var detectedRendererDescription: String = ""
+
+    /** Reports an AGSL runtime fault to latch [TierGovernor] at `Tier3_Legacy` (`BLUR_RENDER_EFFECT`). */
+    fun reportAgslFault(reason: String) {
+        runCatching {
+            val governor = getKoin().getOrNull<TierGovernor>()
+            governor?.onAgslFault(reason)
+            if (governor != null && governor.currentTier != _tierFlow.value) {
+                _tierFlow.value = governor.currentTier
+            }
+        }
+    }
+
+    /** Records the async-probed `GL_RENDERER` string for diagnostics and software-rasterizer clamping. */
+    fun reportRendererDescription(renderer: String) {
+        if (renderer.isBlank()) return
+        detectedRendererDescription = renderer
+        runCatching {
+            val governor = getKoin().getOrNull<TierGovernor>()
+            if (governor != null) {
+                val probe = CapabilityProbe(
+                    apiLevel = governor.probe.apiLevel,
+                    rendererDescription = renderer,
+                    runtimeShaderCompileSupported = governor.probe.runtimeShaderCompileSupported,
+                    compileProbeFailureReason = governor.probe.compileProbeFailureReason,
+                )
+                if (probe.isSoftwareRasterizer || probe.matchedDriverQuirk != null) {
+                    governor.onSoftwareRasterizerDetected(renderer)
+                    if (governor.currentTier != _tierFlow.value) {
+                        _tierFlow.value = governor.currentTier
+                    }
+                }
+            }
+        }
+    }
+
     /** Forwards a platform thermal update into [TierGovernor] and [GraphicsTelemetry]. */
     fun reportThermalStatus(status: ThermalStatus) {
         runCatching {
@@ -250,7 +288,7 @@ object SovereignGraphicsRuntime {
             currentTier = tier,
             hardwareCeiling = probe.hardwareCeiling,
             shaderCapability = probe.shaderCapability,
-            rendererDescription = probe.rendererDescription,
+            rendererDescription = probe.rendererDescription.ifBlank { detectedRendererDescription },
             runtimeShaderCompileSupported = probe.runtimeShaderCompileSupported,
             compileProbeFailureReason = probe.compileProbeFailureReason,
             isEngineBound = isEngineBound,

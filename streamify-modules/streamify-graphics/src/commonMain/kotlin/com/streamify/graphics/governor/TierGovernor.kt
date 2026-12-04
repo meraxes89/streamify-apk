@@ -1,9 +1,11 @@
 package com.streamify.graphics.governor
 
+import com.streamify.graphics.telemetry.SovereignGpuLog
 import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.time.TimeSource
 
 /**
  * The four render tiers of the Sovereign GPU Engine capability matrix
@@ -205,11 +207,18 @@ class TierGovernor(
 
     private val promotionCeiling: RenderTier
         get() =
-            if (lowPowerModeEnabled) {
-                minOf(hardwarePromotionCeiling, RenderTier.Tier2_Balanced)
-            } else {
-                hardwarePromotionCeiling
+            when {
+                softwareRasterizerLatched -> RenderTier.Tier4_Safe
+                lowPowerModeEnabled -> RenderTier.Tier4_Safe
+                agslFaultLatched -> minOf(hardwarePromotionCeiling, RenderTier.Tier3_Legacy)
+                else -> hardwarePromotionCeiling
             }
+
+    @Volatile
+    private var agslFaultLatched: Boolean = false
+
+    @Volatile
+    private var softwareRasterizerLatched: Boolean = probe.isSoftwareRasterizer
 
     private val initialTier: RenderTier = coldStartTier(probe)
 
@@ -259,13 +268,16 @@ class TierGovernor(
     /** Tier as last seen by the frame-timing evaluator; divergence = external transition. */
     private var lastObservedTier: RenderTier = initialTier
 
-    /** Ring buffer of the last [P95_WINDOW_FRAMES] actual frame-pacing times (ms). */
-    private val frameWindow = DoubleArray(P95_WINDOW_FRAMES)
+    /** Ring buffer of the last [PROMOTION_WINDOW_FRAMES] active work times (ms). */
+    private val frameWindow = DoubleArray(PROMOTION_WINDOW_FRAMES)
     private var frameWindowHead = 0
     private var frameWindowCount = 0
+    private var warmupFramesRemaining = WARMUP_FRAME_COUNT
+    private var consecutiveBadWindows = 0
+    private var sessionPromotions = 0
 
-    /** Consecutive frames rendered under [fastBudgetMs] with real pacing; capped to [PROMOTION_FRAME_COUNT]. */
-    private var consecutiveFastFrames = 0
+    private var pendingRefreshRateHz: Double = activeRefreshRateHz
+    private var pendingRefreshStartMark = TimeSource.Monotonic.markNow()
 
     /**
      * Reports one rendered frame using **actual presentation / frame-pacing
@@ -327,11 +339,26 @@ class TierGovernor(
             val gpuMs = sample.gpuExecutionMs?.takeIf { it.isFinite() && it > 0.0 }
             val cpuMs = sample.cpuDrawDurationMs?.takeIf { it.isFinite() && it > 0.0 }
 
+            // Filter idle/LTPO-sleep frames from real FrameMetrics so static screens
+            // never pollute P90 promotion or demotion windows.
+            val workMs = if (cpuMs != null && gpuMs != null) cpuMs + gpuMs else pacingMs
+            if (sample.source == FrameTimingSource.PLATFORM_FRAME_METRICS &&
+                (workMs < MIN_ACTIVE_WORK_MS || (gpuMs == null && pacingMs > MAX_ACTIVE_PACING_MS))
+            ) {
+                return@withStatsLock
+            }
+
             hasObservedReliablePacing = true
             activeTimingSource = sample.source
             activeFallbackMode = TimingFallbackMode.NONE
 
-            val effectiveTotalMs = if (gpuMs != null) maxOf(pacingMs, gpuMs) else pacingMs
+            // Warmup shield: ignore initial shader-compile / bitmap-decode frames.
+            if (warmupFramesRemaining > 0) {
+                warmupFramesRemaining--
+                return@withStatsLock
+            }
+
+            val effectiveTotalMs = if (gpuMs != null) maxOf(workMs, gpuMs) else pacingMs
             val isPureCpuDrawBottleneck =
                 gpuMs != null &&
                     gpuMs <= p95BudgetMs &&
@@ -345,11 +372,7 @@ class TierGovernor(
                 else -> WorkloadBottleneck.NONE
             }
 
-            // For Scenario B (CPU-heavy traversal with ample GPU headroom), do
-            // not demote GPU shaders for CPU-side Compose traversal, while still
-            // denying promotion since overall frame pacing exceeded fastBudgetMs.
-            val governorWindowSampleMs = if (isPureCpuDrawBottleneck) gpuMs!! else effectiveTotalMs
-            val countsAsFastFrame = !isPureCpuDrawBottleneck && effectiveTotalMs < fastBudgetMs
+            val governorWindowSampleMs = if (isPureCpuDrawBottleneck) gpuMs!! else workMs
 
             // Phase A — re-baseline local statistics if a thermal/LPM demotion landed.
             val tierNow = state.load().tier
@@ -357,7 +380,7 @@ class TierGovernor(
                 lastObservedTier = tierNow
                 resetLocalStats()
             }
-            recordFrame(governorWindowSampleMs, countsAsFastFrame)
+            recordWorkSample(governorWindowSampleMs)
 
             // Phase B — evaluate and atomically apply the state transition.
             while (true) {
@@ -368,17 +391,30 @@ class TierGovernor(
                     if (cur.cooldownFramesRemaining > 0) cur.cooldownFramesRemaining - 1 else 0
 
                 var nextTier = cur.tier
-                if (cur.tier > RenderTier.Tier3_Legacy &&
-                    frameWindowCount == P95_WINDOW_FRAMES &&
-                    p95ExceedsBudget()
-                ) {
-                    nextTier = RenderTier.entries[cur.tier.ordinal - 1]
-                } else if (promotionCeiling > cur.tier &&
-                    consecutiveFastFrames >= PROMOTION_FRAME_COUNT &&
+                val demoteWindowReady = frameWindowCount >= P95_WINDOW_FRAMES
+                if (demoteWindowReady && p90Exceeds(p95BudgetMs)) {
+                    consecutiveBadWindows++
+                    // Reset demote window so 2nd bad window requires 60 fresh frames
+                    frameWindowCount = 0
+                    frameWindowHead = 0
+                    if (cur.tier > RenderTier.Tier3_Legacy && consecutiveBadWindows >= DEMOTE_CONSECUTIVE_WINDOWS) {
+                        nextTier = RenderTier.entries[cur.tier.ordinal - 1]
+                        consecutiveBadWindows = 0
+                    }
+                } else if (demoteWindowReady) {
+                    consecutiveBadWindows = 0
+                }
+
+                if (nextTier == cur.tier &&
+                    promotionCeiling > cur.tier &&
+                    frameWindowCount >= PROMOTION_WINDOW_FRAMES &&
+                    !p90Exceeds(fastBudgetMs, PROMOTION_WINDOW_FRAMES) &&
                     cur.thermalStatus == ThermalStatus.NOMINAL &&
-                    nextCooldown == 0
+                    nextCooldown == 0 &&
+                    sessionPromotions < MAX_SESSION_PROMOTIONS
                 ) {
-                    nextTier = promotionCeiling
+                    nextTier = RenderTier.entries[cur.tier.ordinal + 1]
+                    sessionPromotions++
                 }
 
                 val isTransition = nextTier != cur.tier
@@ -471,34 +507,65 @@ class TierGovernor(
      * hardware promotion ceiling; re-promotion then follows the normal
      * streak + cooldown contract.
      */
+    /** Latches an AGSL runtime fault, capping the session at `Tier3_Legacy` (`BLUR_RENDER_EFFECT`). */
+    fun onAgslFault(reason: String) {
+        if (agslFaultLatched) return
+        agslFaultLatched = true
+        SovereignGpuLog.w("fault agsl_latched=true step_down=Tier3_Legacy reason=$reason")
+        demoteToTierAtMost(RenderTier.Tier3_Legacy)
+    }
+
+    /** Latches a detected software rasterizer (e.g. SwiftShader/llvmpipe) to `Tier4_Safe`. */
+    fun onSoftwareRasterizerDetected(rendererDescription: String) {
+        if (softwareRasterizerLatched) return
+        softwareRasterizerLatched = true
+        SovereignGpuLog.w("fault software_rasterizer=true lock=Tier4_Safe renderer=\"$rendererDescription\"")
+        demoteToTierAtMost(RenderTier.Tier4_Safe)
+    }
+
     fun onLowPowerModeEnabled(enabled: Boolean) {
         if (lowPowerModeEnabled == enabled) return
         lowPowerModeEnabled = enabled
         applyBudgetCalibration()
         if (enabled) {
-            demoteToTierAtMost(RenderTier.Tier2_Balanced)
+            demoteToTierAtMost(RenderTier.Tier4_Safe)
         }
     }
 
     /**
-     * Reports a display-link refresh-rate change (ProMotion 10–120 Hz
-     * cadence shifts, external-display plug events). Safe from any thread.
-     * Recalibrates both frame budgets to the new cadence — a 120 Hz
-     * ProMotion link budgets 4.16 ms fast / 8.33 ms P95, a 60 Hz link
-     * 8.3 ms / 16.66 ms — unless Low Power Mode is engaged, in which case
-     * the 60 Hz lane stays pinned. Non-positive rates fall back to 60 Hz.
+     * Reports a display-link refresh-rate change with asymmetric LTPO mode-peak
+     * hysteresis: tightening (e.g. 60 -> 120 Hz) applies after [LTPO_TIGHTEN_DEBOUNCE_MS]
+     * (500 ms), whereas loosening (e.g. 120 -> 60 Hz) requires [LTPO_LOOSEN_SUSTAIN_MS]
+     * (15 s) sustained at the lower mode ceiling.
      */
     fun onDisplayRefreshRateChanged(refreshRateHz: Double) {
-        activeRefreshRateHz =
-            if (refreshRateHz <= 0.0) DEFAULT_REFRESH_RATE_HZ else refreshRateHz
-        applyBudgetCalibration()
+        val targetHz = if (refreshRateHz <= 0.0 || refreshRateHz.isNaN()) DEFAULT_REFRESH_RATE_HZ else refreshRateHz
+        if (targetHz == activeRefreshRateHz) {
+            pendingRefreshRateHz = targetHz
+            return
+        }
+        val nowMark = TimeSource.Monotonic.markNow()
+        if (targetHz != pendingRefreshRateHz) {
+            pendingRefreshRateHz = targetHz
+            pendingRefreshStartMark = nowMark
+            if (targetHz > activeRefreshRateHz) {
+                // Immediate tighten on upward mode-ceiling shift; 500 ms debounce guards jitter.
+                activeRefreshRateHz = targetHz
+                applyBudgetCalibration()
+            }
+            return
+        }
+        val elapsedMs = pendingRefreshStartMark.elapsedNow().inWholeMilliseconds
+        val requiredMs = if (targetHz > activeRefreshRateHz) LTPO_TIGHTEN_DEBOUNCE_MS else LTPO_LOOSEN_SUSTAIN_MS
+        if (elapsedMs >= requiredMs) {
+            activeRefreshRateHz = targetHz
+            applyBudgetCalibration()
+        }
     }
 
     /**
      * Recomputes the live budgets from [activeRefreshRateHz] and the Low
-     * Power Mode clamp. Volatile writes only — the frame thread reads the
-     * budgets per frame; no CAS is needed because budgets are advisory
-     * inputs to frame decisions, not transitioned state.
+     * Power Mode clamp.
      */
     private fun applyBudgetCalibration() {
         if (lowPowerModeEnabled) {
@@ -506,8 +573,8 @@ class TierGovernor(
             p95BudgetMs = LOW_POWER_P95_FRAME_BUDGET_MS
         } else {
             val frameTimeMs = 1000.0 / activeRefreshRateHz
-            fastBudgetMs = minOf(FAST_FRAME_BUDGET_MS, frameTimeMs * 0.5)
-            p95BudgetMs = frameTimeMs
+            fastBudgetMs = minOf(PROMOTE_P90_60HZ_MS, frameTimeMs * 0.576)
+            p95BudgetMs = minOf(DEMOTE_P90_60HZ_MS, frameTimeMs * 0.864)
         }
     }
 
@@ -544,29 +611,25 @@ class TierGovernor(
      * three spikes per 60-frame window are tolerated, the fourth crosses
      * the P95 budget.
      */
-    private fun p95ExceedsBudget(): Boolean {
+    private fun p90Exceeds(budgetMs: Double, windowLen: Int = P95_WINDOW_FRAMES): Boolean {
+        val count = minOf(frameWindowCount, windowLen)
+        if (count < windowLen) return false
+        val toleratedSpikes = (windowLen * 0.10).toInt()
         var overBudget = 0
-        for (i in 0 until P95_WINDOW_FRAMES) {
-            if (frameWindow[i] > p95BudgetMs) {
+        for (i in 0 until windowLen) {
+            val idx = (frameWindowHead - 1 - i + PROMOTION_WINDOW_FRAMES) % PROMOTION_WINDOW_FRAMES
+            if (frameWindow[idx] > budgetMs) {
                 overBudget++
-                if (overBudget > P95_TOLERATED_SPIKES) return true
+                if (overBudget > toleratedSpikes) return true
             }
         }
         return false
     }
 
-    private fun recordFrame(frameTimeMillis: Double, countsAsFastFrame: Boolean) {
-        frameWindow[frameWindowHead] = frameTimeMillis
-        frameWindowHead = (frameWindowHead + 1) % P95_WINDOW_FRAMES
-        if (frameWindowCount < P95_WINDOW_FRAMES) frameWindowCount++
-        consecutiveFastFrames =
-            if (countsAsFastFrame) {
-                // Cap at the promotion threshold: once reached, ">= 120"
-                // holds forever without the counter ever overflowing Int.
-                minOf(consecutiveFastFrames + 1, PROMOTION_FRAME_COUNT)
-            } else {
-                0
-            }
+    private fun recordWorkSample(workMs: Double) {
+        frameWindow[frameWindowHead] = workMs
+        frameWindowHead = (frameWindowHead + 1) % PROMOTION_WINDOW_FRAMES
+        if (frameWindowCount < PROMOTION_WINDOW_FRAMES) frameWindowCount++
     }
 
     private inline fun <T> withStatsLock(block: () -> T): T {
@@ -581,10 +644,14 @@ class TierGovernor(
     private fun resetLocalStats() {
         frameWindowHead = 0
         frameWindowCount = 0
-        consecutiveFastFrames = 0
+        consecutiveBadWindows = 0
     }
 
     private fun notifyTierChanged(from: RenderTier, to: RenderTier) {
+        SovereignGpuLog.d(
+            "tier $from->$to thermal=${state.load().thermalStatus} lpm=$lowPowerModeEnabled " +
+                "hz=$activeRefreshRateHz fastBudget=${fastBudgetMs}ms p90Budget=${p95BudgetMs}ms",
+        )
         onTierChanged?.invoke(from, to)
     }
 
@@ -614,32 +681,62 @@ class TierGovernor(
     )
 
     companion object {
-        /** Consecutive sub-fast-budget frames required for promotion. */
-        const val PROMOTION_FRAME_COUNT = 120
+        /** Cold-start warmup frames ignored by P90 demotion/promotion. */
+        const val WARMUP_FRAME_COUNT = 25
 
-        /** 120 Hz frame budget (ms) — a frame at exactly this value is NOT fast. */
-        const val FAST_FRAME_BUDGET_MS = 8.3
+        /** Active work-time samples required for a promotion P90 evaluation. */
+        const val PROMOTION_WINDOW_FRAMES = 90
 
-        /** Rolling window (frames) over which the P95 demotion gate is evaluated. */
+        /** Consecutive bad 60-frame P90 windows required for a 1-tier demotion. */
+        const val DEMOTE_CONSECUTIVE_WINDOWS = 2
+
+        /** Maximum upward promotions per session to prevent ping-pong. */
+        const val MAX_SESSION_PROMOTIONS = 2
+
+        /** Legacy constant retained for source compatibility; promotion uses [PROMOTION_WINDOW_FRAMES]. */
+        const val PROMOTION_FRAME_COUNT = PROMOTION_WINDOW_FRAMES
+
+        /** 60 Hz promote P90 threshold (ms). */
+        const val PROMOTE_P90_60HZ_MS = 9.0
+
+        /** 60 Hz demote P90 threshold (ms). */
+        const val DEMOTE_P90_60HZ_MS = 13.5
+
+        /** 120 Hz fast-frame budget (ms) — retained for diagnostics compatibility. */
+        const val FAST_FRAME_BUDGET_MS = PROMOTE_P90_60HZ_MS
+
+        /** Rolling window (frames) over which the P90 demotion gate is evaluated. */
         const val P95_WINDOW_FRAMES = 60
 
-        /** 60 Hz frame budget (ms) — the P95 of the window must stay at or below it. */
-        const val P95_FRAME_BUDGET_MS = 16.6
+        /** 60 Hz P90 demote budget (ms). */
+        const val P95_FRAME_BUDGET_MS = DEMOTE_P90_60HZ_MS
 
         /** 60 Hz fast-frame budget (ms) — pinned while Low Power Mode is engaged. */
-        const val LOW_POWER_FAST_FRAME_BUDGET_MS = FAST_FRAME_BUDGET_MS
+        const val LOW_POWER_FAST_FRAME_BUDGET_MS = PROMOTE_P90_60HZ_MS
 
-        /** 60 Hz P95 budget (ms) — pinned while Low Power Mode is engaged. */
-        const val LOW_POWER_P95_FRAME_BUDGET_MS = P95_FRAME_BUDGET_MS
+        /** 60 Hz P90 budget (ms) — pinned while Low Power Mode is engaged. */
+        const val LOW_POWER_P95_FRAME_BUDGET_MS = DEMOTE_P90_60HZ_MS
 
         /** Display refresh rate (Hz) assumed when the real cadence is unknown. */
         const val DEFAULT_REFRESH_RATE_HZ = 60.0
 
+        /** LTPO upward mode-shift debounce (ms). */
+        const val LTPO_TIGHTEN_DEBOUNCE_MS = 500L
+
+        /** LTPO downward mode-shift sustained window (ms). */
+        const val LTPO_LOOSEN_SUSTAIN_MS = 15_000L
+
+        /** Minimum active work time (ms) to avoid counting idle/LTPO-sleep frames. */
+        const val MIN_ACTIVE_WORK_MS = 0.25
+
+        /** Maximum pacing duration (ms) when GPU duration is absent (filters LTPO idle drops). */
+        const val MAX_ACTIVE_PACING_MS = 50.0
+
         /**
-         * Spike frames per window tolerated by the nearest-rank P95:
-         * `P95_WINDOW_FRAMES - ceil(0.95 * P95_WINDOW_FRAMES)` = 60 - 57 = 3.
+         * Spike frames per window tolerated by the nearest-rank P90:
+         * `60 * 0.10 = 6`.
          */
-        const val P95_TOLERATED_SPIKES = 3
+        const val P95_TOLERATED_SPIKES = 6
 
         /** Frames after any transition during which no promotion is attempted. */
         const val HYSTERESIS_FRAME_COUNT = 300
@@ -649,31 +746,7 @@ class TierGovernor(
 
         /**
          * Factory producing a [TierGovernor] calibrated to a specific display
-         * refresh rate (S24 Track C — monitor refresh rate dynamic budgeting).
-         *
-         * Frame budgets scale proportionally with [displayHz] — the fast
-         * budget tracks half the frame time (the 120 Hz-class promotion
-         * bar), the P95 budget the full frame time (the demotion bar):
-         *
-         * | displayHz | Fast budget | P95 budget |
-         * |-----------|-------------|------------|
-         * | 60        | 8.3 ms      | 16.66 ms   |
-         * | 120       | 4.16 ms     | 8.33 ms    |
-         * | 144       | 3.47 ms     | 6.94 ms    |
-         * | 240       | 2.08 ms     | 4.16 ms    |
-         *
-         * At 60 Hz the fast budget keeps the module's conservative
-         * [FAST_FRAME_BUDGET_MS] floor (8.3 ms, marginally tighter than the
-         * nominal 8.33 ms) so existing 60 Hz behavior is bit-identical.
-         * High-refresh demotions trigger promptly: a struggling iGPU that
-         * misses its P95 window demotes on the same frame it would at
-         * 60 Hz, while a dGPU sustaining the sub-half-frame budget
-         * promotes to Tier 1 exactly as at 60 Hz. Non-positive or NaN
-         * inputs fall back to the 60 Hz calibration.
-         *
-         * @param probe Device capability probe.
-         * @param displayHz Display refresh rate in Hz (e.g. 60.0 standard,
-         * 120.0 ProMotion, 144.0 / 165.0 / 240.0 / 360.0 gaming panels).
+         * refresh rate.
          */
         fun forRefreshRate(
             probe: CapabilityProbe,
@@ -683,8 +756,8 @@ class TierGovernor(
             val effectiveHz = if (displayHz != DEFAULT_REFRESH_RATE_HZ && refreshRateHz == DEFAULT_REFRESH_RATE_HZ) displayHz else refreshRateHz
             val safeHz = if (effectiveHz.isNaN() || effectiveHz <= 0.0) DEFAULT_REFRESH_RATE_HZ else effectiveHz
             val frameTimeMs = 1000.0 / safeHz
-            val fastBudget = minOf(FAST_FRAME_BUDGET_MS, frameTimeMs * 0.5)
-            val p95Budget = frameTimeMs
+            val fastBudget = minOf(PROMOTE_P90_60HZ_MS, frameTimeMs * 0.576)
+            val p95Budget = minOf(DEMOTE_P90_60HZ_MS, frameTimeMs * 0.864)
             return TierGovernor(
                 probe = probe,
                 initialFastFrameBudgetMs = fastBudget,

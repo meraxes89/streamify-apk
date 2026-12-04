@@ -318,3 +318,19 @@ python3 scripts/verify_docs.py
   `Tier3_Legacy`, false only on `Tier4_Safe`), and `UIExt.kt`
   (`sovereignBarBlurStyle`, `ultraThinBarStyle`) uses it so Haze bars stay
   frosted on `Tier3_Legacy` without altering `allowsBlurEffects()`.
+* **Universal Android Governance, EGL14 Quirk Probe & AGSL Fault Latch (Phase 4):**
+  `TierGovernor.kt` adds a 25-frame cold-start warmup shield (`WARMUP_FRAME_COUNT`),
+  replaces consecutive-frame streaks with rolling P90 `workMs` windows
+  (`90`-frame promotion tolerating single GC spikes, `2 × 60`-frame demotion,
+  max 2 promotions/session, idle/LTPO-sleep frame filtering), anchors LTPO
+  refresh budgets to `display.mode.refreshRate` with asymmetric hysteresis
+  (immediate tighten on upward shift, `15 s` sustained loosen), and routes
+  `isPowerSaveMode` directly to `Tier4_Safe`. `ShaderTierLadder.kt` maps
+  `Tier3_Legacy` on `RUNTIME_SHADER`/`RENDER_EFFECT` to `BLUR_RENDER_EFFECT`
+  (consuming the shared `L1` pyramid) while keeping `FIXED_FUNCTION` on
+  `ACRYLIC_SCRIM`. `ShaderProvider.android.kt` adds an async 1×1 `EGL14`
+  `GL_RENDERER` probe for diagnostics + software-rasterizer clamping and an AGSL
+  session fault latch (exception or 3 consecutive `> 25 ms` GPU spikes in
+  `SovereignEnvironmentMonitor.android.kt`, which also combines
+  `DRAW + SYNC + COMMAND_ISSUE/GPU` metrics and emits a 5 s throttled
+  `SovereignGPU` heartbeat).
