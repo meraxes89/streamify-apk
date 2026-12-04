@@ -174,23 +174,22 @@ class UpdateManifestTest {
     }
 
     @Test
-    fun updateResolverDetectsTieBreakerShaWhenVersionCodeMatches() {
+    fun updateResolverTreatsNonRecalledEqualVersionCodeAsUpToDate() {
         val resolver = UpdateResolver()
         val manifest = UpdateManifest(
             version = "v1.0.3-beta",
             versionCode = 66,
-            gitSha = "new_sha_respin",
+            gitSha = "release_sha",
         )
 
-        // Same versionCode (66 == 66), but installedSha is old_sha_recalled -> should flag update
+        // Same versionCode (66 == 66) with a newer/different non-recalled gitSha (e.g. manual build) -> UpToDate
         val result = resolver.compareAndReturn(
             manifest = manifest,
             installedCode = 66,
-            installedSha = "old_sha_recalled",
+            installedSha = "manual_build_sha",
         )
 
-        assertTrue(result is UpdateResult.Available)
-        assertEquals("v1.0.3-beta", (result as UpdateResult.Available).manifest.version)
+        assertTrue(result is UpdateResult.UpToDate)
     }
 
     @Test
