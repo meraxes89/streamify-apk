@@ -120,4 +120,18 @@ val sduiModule = module {
             telemetry = get(),
         )
     }
+
+    single {
+        SduiScreenCoordinator(
+            bundleStore = get(),
+            hotCache = get(),
+            storage = get(),
+            stringRes = get(),
+            telemetry = get(),
+            clock = get(),
+            validator = get(),
+            breaker = get(),
+            triggerEngine = get(),
+        )
+    }
 }

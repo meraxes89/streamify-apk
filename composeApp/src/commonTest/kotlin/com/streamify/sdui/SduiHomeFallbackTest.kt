@@ -1,0 +1,93 @@
+package com.streamify.sdui
+
+import com.streamify.sdui.contract.SduiKillSwitch
+import com.streamify.sdui.contract.SduiScreenDocument
+import com.streamify.sdui.contract.ShellConfig
+import com.streamify.sdui.core.bundle.HotBundleMemoryCache
+import com.streamify.sdui.core.bundle.SduiBundleStore
+import com.streamify.sdui.core.bundle.SduiCacheEntry
+import com.streamify.sdui.core.bundle.SduiEnvelopeVerifier
+import com.streamify.sdui.core.circuit.SduiCircuitBreaker
+import com.streamify.sdui.core.ports.SduiFetchResult
+import com.streamify.sdui.core.ports.SduiNetworkPort
+import com.streamify.sdui.core.trigger.SduiTriggerEngine
+import com.streamify.sdui.core.validate.SduiValidator
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+
+class SduiHomeFallbackTest {
+
+    private fun createCoordinator(
+        shellConfig: ShellConfig = ShellConfig(),
+        hotCache: HotBundleMemoryCache = HotBundleMemoryCache(),
+        storage: DataStoreSduiStorageAdapter = DataStoreSduiStorageAdapter(),
+    ): Triple<SduiScreenCoordinator, HotBundleMemoryCache, SduiCircuitBreaker> {
+        val clock = SystemSduiClockAdapter()
+        val crypto = SduiCryptoAdapter()
+        val verifier = SduiEnvelopeVerifier(crypto, clock, emptyMap())
+        val network = SduiNetworkPort { _, _ -> SduiFetchResult(404, null, null) }
+        val bundleStore = SduiBundleStore(network, verifier, hotCache, storage, clock)
+        val breaker = SduiCircuitBreaker(storage, clock, failureThreshold = 2)
+        val triggerEngine = SduiTriggerEngine(storage, clock)
+        val coordinator = SduiScreenCoordinator(
+            bundleStore = bundleStore,
+            hotCache = hotCache,
+            storage = storage,
+            stringRes = ComposeStringResAdapter(),
+            telemetry = { },
+            clock = clock,
+            validator = SduiValidator(),
+            breaker = breaker,
+            triggerEngine = triggerEngine,
+            shellConfig = shellConfig,
+            appVersionCode = 71,
+        )
+        return Triple(coordinator, hotCache, breaker)
+    }
+
+    @Test
+    fun fallsBackWhenNoBundleIsCached() = runTest {
+        val (coordinator, _, _) = createCoordinator()
+        val state = coordinator.loadScreen("home")
+        assertIs<SduiScreenUiState.Fallback>(state)
+    }
+
+    @Test
+    fun fallsBackWhenKillSwitchIsActive() = runTest {
+        val (coordinator, hotCache, _) = createCoordinator(
+            shellConfig = ShellConfig(killSwitch = SduiKillSwitch(killAll = true)),
+        )
+        hotCache.put(
+            "home",
+            SduiCacheEntry(
+                document = SduiScreenDocument(schemaVersion = 1, screenId = "home", revision = 1),
+                revision = 1,
+                fetchedAtMs = 1L,
+                etag = null,
+            ),
+        )
+        val state = coordinator.loadScreen("home")
+        assertIs<SduiScreenUiState.Fallback>(state)
+    }
+
+    @Test
+    fun fallsBackWhenRevisionIsPoisonedAndResetsCleanly() = runTest {
+        val (coordinator, hotCache, breaker) = createCoordinator()
+        val doc = SduiScreenDocument(schemaVersion = 1, screenId = "home", revision = 4)
+        hotCache.put("home", SduiCacheEntry(doc, revision = 4, fetchedAtMs = 1L, etag = null))
+
+        val ready = coordinator.loadScreen("home")
+        assertIs<SduiScreenUiState.Ready>(ready)
+        assertEquals(4, ready.revision)
+
+        coordinator.resetCache()
+        assertIs<SduiScreenUiState.Fallback>(coordinator.stateFor("home").value)
+
+        breaker.recordFailure("home", 4, 71)
+        breaker.recordFailure("home", 4, 71)
+        hotCache.put("home", SduiCacheEntry(doc, revision = 4, fetchedAtMs = 2L, etag = null))
+        assertIs<SduiScreenUiState.Fallback>(coordinator.loadScreen("home"))
+    }
+}

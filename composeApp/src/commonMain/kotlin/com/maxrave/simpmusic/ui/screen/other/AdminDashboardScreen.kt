@@ -174,7 +174,7 @@ fun AdminDashboardScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            val tabs = listOf("Overview", "Top Songs", "Listeners", "Jam Rooms", "Comments", "Broadcasts")
+            val tabs = listOf("Overview", "Top Songs", "Listeners", "Jam Rooms", "Comments", "Broadcasts", "SDUI")
 
             ScrollableTabRow(
                 selectedTabIndex = selectedTab,
@@ -244,6 +244,7 @@ fun AdminDashboardScreen(
                         }
                     }
                 )
+                6 -> AdminSduiTab()
             }
         }
     }
@@ -992,6 +993,55 @@ private fun AdminBroadcastsTab(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminSduiTab() {
+    val scope = rememberCoroutineScope()
+    val koin = remember { org.koin.mp.KoinPlatform.getKoin() }
+    val collector = remember { koin.getOrNull<com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector>() }
+    val coordinator = remember { koin.getOrNull<com.streamify.sdui.SduiScreenCoordinator>() }
+    var snapshot by remember { mutableStateOf<com.streamify.sdui.core.diagnostics.SduiDiagnosticsSnapshot?>(null) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(collector, refreshTick) {
+        snapshot = collector?.snapshot()
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val current = snapshot
+        if (current != null) {
+            item(key = "sdui_diagnostics_card") {
+                com.streamify.sdui.compose.diagnostics.SduiDiagnosticsCard(
+                    snapshot = current,
+                    onResetSduiCache = {
+                        scope.launch {
+                            coordinator?.resetCache()
+                            refreshTick++
+                        }
+                    },
+                    onResetPromosAndNudges = {
+                        scope.launch {
+                            coordinator?.resetTriggers()
+                            refreshTick++
+                        }
+                    },
+                )
+            }
+        } else {
+            item(key = "sdui_diagnostics_unavailable") {
+                Text(
+                    text = "SDUI diagnostics unavailable.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
