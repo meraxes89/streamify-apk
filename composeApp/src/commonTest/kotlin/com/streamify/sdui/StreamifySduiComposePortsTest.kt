@@ -10,11 +10,13 @@ import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
 import com.streamify.sdui.contract.SduiAction
+import com.streamify.sdui.contract.SduiDiagnosticEvent
 import com.streamify.sdui.contract.SduiScreenDocument
 import com.streamify.sdui.contract.SduiText
 import com.streamify.sdui.contract.ShellConfig
 import com.streamify.sdui.core.expr.SduiValue
 import com.streamify.sdui.core.pagination.SduiPageResult
+import com.streamify.sdui.core.ports.SduiTelemetryPort
 import com.streamify.sdui.core.runtime.SduiRuntime
 import com.streamify.sdui.ui.SduiIconMapper
 import com.streamify.sdui.ui.SduiRouteMapper
@@ -77,16 +79,19 @@ class StreamifySduiComposePortsTest {
         )
 
         val storage = DataStoreSduiStorageAdapter()
+        val clock = SystemSduiClockAdapter()
         val runtime = SduiRuntime.create(
             document = SduiScreenDocument(schemaVersion = 1, screenId = "home", revision = 1),
             shell = ShellConfig(),
             storage = storage,
             stringRes = ComposeStringResAdapter(),
-            telemetry = { },
-            clock = SystemSduiClockAdapter(),
+            telemetry = object : SduiTelemetryPort {
+                override fun emit(event: SduiDiagnosticEvent) {}
+            },
+            clock = clock,
             locale = "en",
         )
-        val context = SduiRenderContext(runtime = runtime, ports = ports)
+        val context = SduiRenderContext(runtime = runtime, ports = ports, clock = clock)
 
         ports.onAction(SduiAction.OpenUrl("https://streamify.app"), context)
         ports.onAction(SduiAction.OpenUrl("http://insecure.example"), context)

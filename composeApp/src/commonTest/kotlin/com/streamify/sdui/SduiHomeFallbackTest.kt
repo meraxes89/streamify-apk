@@ -1,5 +1,6 @@
 package com.streamify.sdui
 
+import com.streamify.sdui.contract.SduiDiagnosticEvent
 import com.streamify.sdui.contract.SduiKillSwitch
 import com.streamify.sdui.contract.SduiScreenDocument
 import com.streamify.sdui.contract.ShellConfig
@@ -10,6 +11,7 @@ import com.streamify.sdui.core.bundle.SduiEnvelopeVerifier
 import com.streamify.sdui.core.circuit.SduiCircuitBreaker
 import com.streamify.sdui.core.ports.SduiFetchResult
 import com.streamify.sdui.core.ports.SduiNetworkPort
+import com.streamify.sdui.core.ports.SduiTelemetryPort
 import com.streamify.sdui.core.trigger.SduiTriggerEngine
 import com.streamify.sdui.core.validate.SduiValidator
 import kotlinx.coroutines.test.runTest
@@ -27,16 +29,20 @@ class SduiHomeFallbackTest {
         val clock = SystemSduiClockAdapter()
         val crypto = SduiCryptoAdapter()
         val verifier = SduiEnvelopeVerifier(crypto, clock, emptyMap())
-        val network = SduiNetworkPort { _, _ -> SduiFetchResult(404, null, null) }
+        val network = object : SduiNetworkPort {
+            override suspend fun fetch(url: String, etag: String?): SduiFetchResult = SduiFetchResult(404, null, null)
+        }
         val bundleStore = SduiBundleStore(network, verifier, hotCache, storage, clock)
         val breaker = SduiCircuitBreaker(storage, clock, failureThreshold = 2)
-        val triggerEngine = SduiTriggerEngine(storage, clock)
+        val triggerEngine = SduiTriggerEngine(clock, storage)
         val coordinator = SduiScreenCoordinator(
             bundleStore = bundleStore,
             hotCache = hotCache,
             storage = storage,
             stringRes = ComposeStringResAdapter(),
-            telemetry = { },
+            telemetry = object : SduiTelemetryPort {
+                override fun emit(event: SduiDiagnosticEvent) {}
+            },
             clock = clock,
             validator = SduiValidator(),
             breaker = breaker,
