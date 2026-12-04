@@ -457,7 +457,7 @@ def main() -> int:
                 f"content_type = {sql_literal(item.content_type)}, "
                 f"popularity_log_tier = COALESCE(popularity_log_tier, {pop_sql}), "
                 f"meta_tier = GREATEST(meta_tier, {tier_bump}::SMALLINT) "
-                f"WHERE track_id = {sql_literal(item.external_id)};"
+                f"WHERE external_id = {sql_literal(item.external_id)};"
             )
             statements.append(
                 f"DELETE FROM public.catalog_enrichment_queue "
