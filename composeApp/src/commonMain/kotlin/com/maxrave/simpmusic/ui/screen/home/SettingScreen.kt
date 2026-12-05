@@ -193,6 +193,8 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.base_url
+import simpmusic.composeapp.generated.resources.brain_affect_mood_aware_summary
+import simpmusic.composeapp.generated.resources.brain_affect_mood_aware_title
 import simpmusic.composeapp.generated.resources.brain_hidden_artists_header
 import simpmusic.composeapp.generated.resources.brain_hidden_items_dialog_empty
 import simpmusic.composeapp.generated.resources.brain_hidden_items_empty
@@ -748,6 +750,9 @@ fun SettingScreen(
     var showHiddenBrainItemsDialog by rememberSaveable { mutableStateOf(false) }
     val homeBrain = remember {
         runCatching { org.koin.mp.KoinPlatform.getKoin().getOrNull<HomeBrain>() }.getOrNull()
+    }
+    var moodAwareRanking by remember {
+        mutableStateOf(homeBrain?.currentConfig()?.affect?.moodAwareRankingEnabled ?: true)
     }
     val tasteSnapshotState = homeBrain?.tasteCore?.snapshot?.collectAsStateWithLifecycle()
     val tasteSnapshot: TasteSnapshot? = tasteSnapshotState?.value
@@ -3326,6 +3331,16 @@ fun SettingScreen(
                                     com.streamify.brain.adapter.HomeBrainPreferenceKeys.DEBUG_SCORE_INSPECTOR,
                                     if (enabled) DataStoreManager.TRUE else DataStoreManager.FALSE,
                                 )
+                            }
+                        },
+                    )
+                    SettingItem(
+                        title = stringResource(Res.string.brain_affect_mood_aware_title),
+                        subtitle = stringResource(Res.string.brain_affect_mood_aware_summary),
+                        switch = moodAwareRanking to { enabled ->
+                            moodAwareRanking = enabled
+                            homeBrain?.updateConfig { cfg ->
+                                cfg.copy(affect = cfg.affect.copy(moodAwareRankingEnabled = enabled))
                             }
                         },
                     )

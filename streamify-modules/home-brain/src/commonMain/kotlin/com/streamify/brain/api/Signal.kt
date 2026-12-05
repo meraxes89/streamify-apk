@@ -33,6 +33,13 @@ sealed interface Signal {
         val seekBackCount: Int = 0,
         val exitReason: ExitReason = ExitReason.FINISHED,
         val engagedLyrics: Boolean = false,
+        val isExplicitReplay: Boolean = false,
+        val savedOrQueued: Boolean = false,
+        val lyricsEngagedSec: Int = 0,
+        val seekBackTargetFraction: Float? = null,
+        val stableRouteVolumeDeltaDb: Float? = null,
+        val audioRouteClass: AudioRouteClass = AudioRouteClass.UNKNOWN,
+        val isPrivateSession: Boolean = false,
         val attribution: AttributionToken? = null,
     ) : Signal
 
@@ -55,6 +62,13 @@ sealed interface Signal {
         val seekBackCount: Int = 0,
         val exitReason: ExitReason = ExitReason.USER_SKIP,
         val engagedLyrics: Boolean = false,
+        val isExplicitReplay: Boolean = false,
+        val savedOrQueued: Boolean = false,
+        val lyricsEngagedSec: Int = 0,
+        val seekBackTargetFraction: Float? = null,
+        val stableRouteVolumeDeltaDb: Float? = null,
+        val audioRouteClass: AudioRouteClass = AudioRouteClass.UNKNOWN,
+        val isPrivateSession: Boolean = false,
         val attribution: AttributionToken? = null,
     ) : Signal
 
@@ -174,6 +188,6 @@ data class SignalEnvelope(
     val schemaVersion: Int = SIGNAL_SCHEMA_VERSION,
 ) {
     companion object {
-        const val SIGNAL_SCHEMA_VERSION: Int = 2
+        const val SIGNAL_SCHEMA_VERSION: Int = 3
     }
 }
