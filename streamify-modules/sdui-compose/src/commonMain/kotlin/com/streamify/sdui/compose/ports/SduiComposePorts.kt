@@ -31,8 +31,12 @@ import com.streamify.sdui.contract.LocalSlot
 import com.streamify.sdui.contract.MediaCard
 import com.streamify.sdui.contract.TrackRow
 import com.streamify.sdui.contract.SduiAction
+import com.streamify.sdui.contract.SduiGlassStyle
+import com.streamify.sdui.contract.SduiNowPlayingSummary
 import com.streamify.sdui.core.expr.SduiValue
 import com.streamify.sdui.core.pagination.SduiPageResult
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * App-provided rendering and data services. Every member has a working default (fallback
@@ -138,9 +142,18 @@ interface SduiComposePorts {
     suspend fun loadPage(sourceKey: String, page: Int): SduiPageResult<Map<String, SduiValue>>? = null
 
     /**
+     * Coarse-grained now-playing summary stream for O(1) active-track highlighting.
+     * Never emits seekbar ticks. Default: idle summary.
+     */
+    fun nowPlayingFlow(): StateFlow<SduiNowPlayingSummary> = DefaultIdleNowPlayingFlow
+
+    /**
      * Dispatches a wire [SduiAction] (StreamifyNavigator / NavigationSeedStore adapters in the
      * app). Called on the main thread from click handlers; long work must be launched
      * internally. Default: no-op (actions are dropped — previews/tests).
      */
     fun onAction(action: SduiAction, context: SduiRenderContext) = Unit
 }
+
+private val DefaultIdleNowPlayingFlow: StateFlow<SduiNowPlayingSummary> =
+    MutableStateFlow(SduiNowPlayingSummary())

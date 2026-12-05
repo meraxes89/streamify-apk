@@ -16,10 +16,21 @@ import kotlinx.serialization.Serializable
  * [SduiAction.Navigate] target a document may use (validator rule). [httpsOnly] restricts
  * [SduiAction.OpenUrl] targets to https URLs.
  */
+/**
+ * Parameterized route template for [ShellConfig.routeTemplates], e.g. `"artist/{id}"` or
+ * `"streamify://artist/{id}"`. Every `{param}` placeholder must match [paramPattern].
+ */
+@Serializable
+data class SduiRouteTemplate(
+    val pattern: String,
+    val paramPattern: String = """^[A-Za-z0-9_-]{1,64}$""",
+)
+
 @Serializable
 data class ShellConfig(
     val schemaVersion: Int = 1,
     val deepLinkAllowlist: List<String> = emptyList(),
+    val routeTemplates: List<SduiRouteTemplate> = emptyList(),
     val httpsOnly: Boolean = true,
     val killSwitch: SduiKillSwitch = SduiKillSwitch(),
     val circuitBreakerFailureThreshold: Int = 3,

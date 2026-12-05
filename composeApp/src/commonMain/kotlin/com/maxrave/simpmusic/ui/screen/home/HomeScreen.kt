@@ -339,10 +339,16 @@ fun HomeScreen(
         sduiCoordinator?.stateFor(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
             ?: remember { kotlinx.coroutines.flow.MutableStateFlow(com.streamify.sdui.SduiScreenUiState.Fallback) }
         ).collectAsStateWithLifecycle()
-    val sduiPorts = remember(navigator, navController, coroutineScope) {
+    val sduiPlaybackStatePort: com.streamify.sdui.SduiPlaybackStatePort? = remember {
+        org.koin.mp.KoinPlatform.getKoin().getOrNull()
+    }
+    val sduiMediaRegistry = remember { com.streamify.sdui.SduiMediaContextRegistry() }
+    val sduiPorts = remember(navigator, navController, coroutineScope, sduiPlaybackStatePort) {
         com.streamify.sdui.ui.StreamifySduiComposePorts(
             navigator = navigator,
             navController = navController,
+            mediaRegistry = sduiMediaRegistry,
+            playbackStatePort = sduiPlaybackStatePort,
             scope = coroutineScope,
         )
     }

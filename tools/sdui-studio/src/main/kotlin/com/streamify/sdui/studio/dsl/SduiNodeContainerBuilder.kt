@@ -19,6 +19,7 @@ import com.streamify.sdui.contract.ArtworkImage
 import com.streamify.sdui.contract.ArtworkShapeToken
 import com.streamify.sdui.contract.BadgePill
 import com.streamify.sdui.contract.BoxOverlay
+import com.streamify.sdui.contract.ChipRow
 import com.streamify.sdui.contract.ColorToken
 import com.streamify.sdui.contract.ElevationToken
 import com.streamify.sdui.contract.FilterChip
@@ -46,6 +47,7 @@ import com.streamify.sdui.contract.SduiPredicate
 import com.streamify.sdui.contract.SduiText
 import com.streamify.sdui.contract.SduiTextOverflow
 import com.streamify.sdui.contract.Spacer
+import com.streamify.sdui.contract.StickyActionBar
 import com.streamify.sdui.contract.TokenButton
 import com.streamify.sdui.contract.TokenIcon
 import com.streamify.sdui.contract.TokenText
@@ -336,6 +338,42 @@ open class SduiNodeContainerBuilder internal constructor() {
         )
     }
 
+    /** Horizontal scrolling row of filter/mood chips. */
+    fun chipRow(
+        spacing: Int? = null,
+        padding: SduiEdgeInsets? = null,
+        meta: SduiMetaBuilder.() -> Unit = {},
+        block: SduiNodeContainerBuilder.() -> Unit = {},
+    ) {
+        children += ChipRow(
+            children = buildChildNodes(block),
+            spacing = spacing,
+            padding = padding,
+            meta = buildNodeMeta(meta),
+        )
+    }
+
+    /** Sticky action bar for detail/entity headers (Play / Shuffle / Save). */
+    fun stickyActionBar(
+        primaryAction: SduiAction? = null,
+        primaryLabel: SduiText? = null,
+        secondaryAction: SduiAction? = null,
+        secondaryLabel: SduiText? = null,
+        saveAction: SduiAction? = null,
+        elevation: ElevationToken = ElevationToken.LEVEL_2,
+        meta: SduiMetaBuilder.() -> Unit = {},
+    ) {
+        children += StickyActionBar(
+            primaryAction = primaryAction,
+            primaryLabel = primaryLabel,
+            secondaryAction = secondaryAction,
+            secondaryLabel = secondaryLabel,
+            saveAction = saveAction,
+            elevation = elevation,
+            meta = buildNodeMeta(meta),
+        )
+    }
+
     // ------------------------------------------------------------------ domain widgets
 
     /** Native track row widget; [trackRef] is resolved by the app's renderer ports. */
@@ -344,6 +382,9 @@ open class SduiNodeContainerBuilder internal constructor() {
         showArtwork: Boolean = true,
         showIndex: Boolean = false,
         heroKey: String? = null,
+        onTap: SduiAction? = null,
+        onSecondaryAction: SduiAction? = null,
+        bindNowPlayingId: String? = null,
         meta: SduiMetaBuilder.() -> Unit = {},
     ) {
         children += TrackRow(
@@ -351,6 +392,9 @@ open class SduiNodeContainerBuilder internal constructor() {
             showArtwork = showArtwork,
             showIndex = showIndex,
             heroKey = heroKey,
+            onTap = onTap,
+            onSecondaryAction = onSecondaryAction,
+            bindNowPlayingId = bindNowPlayingId,
             meta = buildNodeMeta(meta),
         )
     }
@@ -360,12 +404,18 @@ open class SduiNodeContainerBuilder internal constructor() {
         mediaRef: String,
         variant: SduiMediaCardVariant = SduiMediaCardVariant.COMPACT,
         heroKey: String? = null,
+        onTap: SduiAction? = null,
+        onSecondaryAction: SduiAction? = null,
+        bindNowPlayingId: String? = null,
         meta: SduiMetaBuilder.() -> Unit = {},
     ) {
         children += MediaCard(
             mediaRef = mediaRef,
             variant = variant,
             heroKey = heroKey,
+            onTap = onTap,
+            onSecondaryAction = onSecondaryAction,
+            bindNowPlayingId = bindNowPlayingId,
             meta = buildNodeMeta(meta),
         )
     }

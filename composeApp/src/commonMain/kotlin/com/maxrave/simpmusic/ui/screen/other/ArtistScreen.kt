@@ -299,6 +299,15 @@ fun ArtistScreen(
         shouldHideTopBar = !firstItemVisible
     }
 
+    com.streamify.sdui.ui.SduiHostedScreen(
+        screenId = com.streamify.sdui.SduiRuntimeConfig.ARTIST_DETAIL_SCREEN_ID,
+        entityKey = channelId,
+        initialParams = remember(channelId) {
+            mapOf("entityId" to channelId, "entityType" to "artist")
+        },
+        navController = navController,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     Crossfade(artistScreenState) { state ->
         when (state) {
             is ArtistScreenState.Loading -> {
@@ -899,6 +908,7 @@ fun ArtistScreen(
                 navController.navigateUp()
             }
         }
+    }
     }
 }
 

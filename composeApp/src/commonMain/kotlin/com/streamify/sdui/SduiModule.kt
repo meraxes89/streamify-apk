@@ -52,6 +52,7 @@ val sduiModule = module {
     single<SduiCryptoPort> { SduiCryptoAdapter() }
     single<SduiClockPort> { SystemSduiClockAdapter() }
     single<SduiStringResPort> { ComposeStringResAdapter() }
+    single<SduiPlaybackStatePort> { DefaultSduiPlaybackStatePort() }
     single<SduiStoragePort> { DataStoreSduiStorageAdapter(dataStoreManager = getOrNull()) }
     single<SduiNetworkPort> { KtorSduiNetworkAdapter(httpClient = get(named("sdui"))) }
 

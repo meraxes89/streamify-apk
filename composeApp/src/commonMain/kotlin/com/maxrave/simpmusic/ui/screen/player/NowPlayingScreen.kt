@@ -217,6 +217,9 @@ fun NowPlayingScreen(
                 hideSheet()
             },
         )
+        com.streamify.sdui.ui.SduiPlayerOverlayHost(
+            navController = navController,
+        )
     }
 }
 

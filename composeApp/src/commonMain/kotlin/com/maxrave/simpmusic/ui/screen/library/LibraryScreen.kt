@@ -271,6 +271,11 @@ fun LibraryScreen(
     ) { filter ->
         when (filter) {
             LibraryChipType.YOUR_LIBRARY -> {
+                com.streamify.sdui.ui.SduiHostedScreen(
+                    screenId = com.streamify.sdui.SduiRuntimeConfig.LIBRARY_SCREEN_ID,
+                    navController = navController,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
                 val state = rememberLazyListState()
                 val isScrollingUp = state.isScrollingUp()
                 LaunchedEffect(state) {
@@ -464,6 +469,7 @@ fun LibraryScreen(
                         scrollState = state,
                         modifier = Modifier.padding(top = topAppBarHeight, bottom = DesktopMiniPlayerClearance),
                     )
+                }
                 }
             }
 

@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import com.streamify.sdui.contract.ArtworkImage
 import com.streamify.sdui.contract.BadgePill
 import com.streamify.sdui.contract.BoxOverlay
+import com.streamify.sdui.contract.ChipRow
 import com.streamify.sdui.contract.FilterChip
 import com.streamify.sdui.contract.GlassCard
 import com.streamify.sdui.contract.GradientBanner
@@ -26,6 +27,7 @@ import com.streamify.sdui.contract.ProgressBar
 import com.streamify.sdui.contract.SduiNode
 import com.streamify.sdui.contract.SduiNodeMeta
 import com.streamify.sdui.contract.Spacer
+import com.streamify.sdui.contract.StickyActionBar
 import com.streamify.sdui.contract.TokenButton
 import com.streamify.sdui.contract.TokenIcon
 import com.streamify.sdui.contract.TokenText
@@ -70,10 +72,17 @@ internal fun SduiNode(node: SduiNode, context: SduiRenderContext, modifier: Modi
         is GlassCard -> SduiGlassCard(node, context, modifier)
         is GradientBanner -> SduiGradientBanner(node, context, modifier)
         is HeroCollapseHeader -> SduiHeroCollapseHeaderNode(node, context, null, modifier)
+        is ChipRow -> SduiChipRow(node, context, modifier)
+        is StickyActionBar -> SduiStickyActionBar(node, context, modifier)
         is TrackRow -> Box(
             modifier = Modifier
                 .sduiNodeModifier(node.meta, modifier)
-                .sduiInteractive(node.meta.a11y, context),
+                .sduiInteractive(
+                    a11y = node.meta.a11y,
+                    context = context,
+                    onClick = node.onTap?.let { act -> { context.ports.onAction(act, context) } },
+                    onSecondaryClick = node.onSecondaryAction?.let { act -> { context.ports.onAction(act, context) } },
+                ),
         ) {
             context.ports.SduiTrackRow(node, context)
         }
@@ -81,7 +90,12 @@ internal fun SduiNode(node: SduiNode, context: SduiRenderContext, modifier: Modi
         is MediaCard -> Box(
             modifier = Modifier
                 .sduiNodeModifier(node.meta, modifier)
-                .sduiInteractive(node.meta.a11y, context),
+                .sduiInteractive(
+                    a11y = node.meta.a11y,
+                    context = context,
+                    onClick = node.onTap?.let { act -> { context.ports.onAction(act, context) } },
+                    onSecondaryClick = node.onSecondaryAction?.let { act -> { context.ports.onAction(act, context) } },
+                ),
         ) {
             context.ports.SduiMediaCard(node, context)
         }

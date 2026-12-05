@@ -6,11 +6,27 @@
  */
 package com.streamify.sdui.compose.render
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -21,6 +37,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import com.streamify.sdui.contract.SduiA11ySpec
 import com.streamify.sdui.contract.SduiLiveRegion
 import com.streamify.sdui.contract.SduiSemanticRole
@@ -42,12 +59,14 @@ import com.streamify.sdui.contract.SduiSemanticRole
  * Descriptions are resolved HERE (against [context]) so the semantics block carries final
  * strings — resolution happens once per composition, never per semantics query.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.sduiInteractive(
     a11y: SduiA11ySpec?,
     context: SduiRenderContext,
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
+    onSecondaryClick: (() -> Unit)? = null,
 ): Modifier {
     val plan = semanticsPlan(a11y)
     val role = plan.role?.toSemanticRole()
@@ -62,16 +81,54 @@ fun Modifier.sduiInteractive(
         null
     }
 
+    var isFocused by remember { mutableStateOf(false) }
     var modifier = this
-    if (onClick != null) {
+    if (onClick != null || onSecondaryClick != null) {
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clickable(
+            .onFocusChanged { isFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        if (onClick != null) {
+                            onClick()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    Key.Menu -> {
+                        if (onSecondaryClick != null) {
+                            onSecondaryClick()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
+                }
+            }
+            .then(
+                if (isFocused) {
+                    Modifier.border(
+                        width = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .focusable()
+            .combinedClickable(
                 onClickLabel = onClickLabel?.takeIf { it.isNotEmpty() },
                 role = role,
-            ) { onClick() }
+                onLongClick = onSecondaryClick,
+                onClick = { onClick?.invoke() },
+            )
     }
-    val merge = plan.mergeDescendants || onClick != null
+    val merge = plan.mergeDescendants || onClick != null || onSecondaryClick != null
     return modifier.semantics(mergeDescendants = merge) {
         if (plan.heading) heading()
         if (plan.liveRegion != null) {

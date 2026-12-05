@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -1005,10 +1006,12 @@ private fun AdminSduiTab() {
     val collector = remember { koin.getOrNull<com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector>() }
     val coordinator = remember { koin.getOrNull<com.streamify.sdui.SduiScreenCoordinator>() }
     var snapshot by remember { mutableStateOf<com.streamify.sdui.core.diagnostics.SduiDiagnosticsSnapshot?>(null) }
+    var activeRuntimes by remember { mutableIntStateOf(0) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(collector, refreshTick) {
+    LaunchedEffect(collector, coordinator, refreshTick) {
         snapshot = collector?.snapshot()
+        activeRuntimes = coordinator?.activeRuntimeCount() ?: 0
     }
 
     LazyColumn(
@@ -1042,6 +1045,48 @@ private fun AdminSduiTab() {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+        if (coordinator != null) {
+            item(key = "sdui_runtime_meta") {
+                Text(
+                    text = "Active LRU runtimes: $activeRuntimes / ${com.streamify.sdui.contract.SduiLimits.MAX_ACTIVE_RUNTIMES}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(
+                items = com.streamify.sdui.SduiRuntimeConfig.SCREEN_SPECS,
+                key = { it.screenId },
+            ) { spec ->
+                var enabled by remember(spec.screenId, refreshTick) {
+                    mutableStateOf(coordinator.isScreenEnabled(spec.screenId))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = spec.screenId,
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = "Preload tier: ${spec.preloadTier.name}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = { next ->
+                            enabled = next
+                            coordinator.setScreenEnabled(spec.screenId, next)
+                            refreshTick++
+                        },
+                    )
+                }
             }
         }
     }

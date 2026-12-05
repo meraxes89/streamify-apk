@@ -8,6 +8,7 @@ package com.streamify.sdui.core.validate
 import com.streamify.sdui.contract.ArtworkImage
 import com.streamify.sdui.contract.BadgePill
 import com.streamify.sdui.contract.BoxOverlay
+import com.streamify.sdui.contract.ChipRow
 import com.streamify.sdui.contract.FilterChip
 import com.streamify.sdui.contract.GlassCard
 import com.streamify.sdui.contract.GradientBanner
@@ -29,10 +30,12 @@ import com.streamify.sdui.contract.SduiPatch
 import com.streamify.sdui.contract.SduiPatchDocument
 import com.streamify.sdui.contract.SduiPaginationSpec
 import com.streamify.sdui.contract.SduiPredicate
+import com.streamify.sdui.contract.SduiRouteTemplate
 import com.streamify.sdui.contract.SduiScreenDocument
 import com.streamify.sdui.contract.SduiSection
 import com.streamify.sdui.contract.SduiText
 import com.streamify.sdui.contract.Spacer
+import com.streamify.sdui.contract.StickyActionBar
 import com.streamify.sdui.contract.TokenButton
 import com.streamify.sdui.contract.TokenIcon
 import com.streamify.sdui.contract.TokenText
@@ -529,6 +532,7 @@ class SduiValidator {
             declaredTriggerIds = triggerIds,
             httpsOnly = shell.httpsOnly,
             deepLinkAllowlist = shell.deepLinkAllowlist,
+            routeTemplates = shell.routeTemplates,
         )
     }
 
@@ -702,9 +706,32 @@ class SduiValidator {
                 }
             }
 
-            is TrackRow -> Unit
+            is ChipRow ->
+                deepest = deeperDeepest(deepest, walkChildren(node.children, "$path.children", depth, inItemScope, ctx))
 
-            is MediaCard -> Unit
+            is StickyActionBar -> {
+                walkText(node.primaryLabel, "$path.primaryLabel", inItemScope, ctx)
+                walkText(node.secondaryLabel, "$path.secondaryLabel", inItemScope, ctx)
+                node.primaryAction?.let { walkAction(it, "$path.primaryAction", inItemScope, ctx) }
+                node.secondaryAction?.let { walkAction(it, "$path.secondaryAction", inItemScope, ctx) }
+                node.saveAction?.let { walkAction(it, "$path.saveAction", inItemScope, ctx) }
+            }
+
+            is TrackRow -> {
+                node.onTap?.let { walkAction(it, "$path.onTap", inItemScope, ctx) }
+                node.onSecondaryAction?.let { walkAction(it, "$path.onSecondaryAction", inItemScope, ctx) }
+                node.bindNowPlayingId?.let { ref ->
+                    checkRef(ref, "$path.bindNowPlayingId", inItemScope, isWrite = false, ctx)
+                }
+            }
+
+            is MediaCard -> {
+                node.onTap?.let { walkAction(it, "$path.onTap", inItemScope, ctx) }
+                node.onSecondaryAction?.let { walkAction(it, "$path.onSecondaryAction", inItemScope, ctx) }
+                node.bindNowPlayingId?.let { ref ->
+                    checkRef(ref, "$path.bindNowPlayingId", inItemScope, isWrite = false, ctx)
+                }
+            }
 
             is LocalSlot -> {
                 if (!SduiIds.SLOT_KEY.matches(node.slotKey)) {
@@ -819,7 +846,7 @@ class SduiValidator {
     private fun walkAction(action: SduiAction, path: String, inItemScope: Boolean, ctx: ValidationContext) {
         when (action) {
             is SduiAction.Navigate ->
-                if (!routeAllowed(ctx.deepLinkAllowlist, action.route)) {
+                if (!routeAllowed(ctx.deepLinkAllowlist, ctx.routeTemplates, action.route)) {
                     ctx.error(
                         SduiValidationIssue.ROUTE_NOT_ALLOWED,
                         "$path.route",
@@ -839,7 +866,13 @@ class SduiValidator {
 
             is SduiAction.CopyToClipboard -> walkText(action.text, "$path.text", inItemScope, ctx)
 
-            is SduiAction.Emit, is SduiAction.Custom -> Unit
+            is SduiAction.Emit,
+            is SduiAction.Custom,
+            is SduiAction.PlayMedia,
+            is SduiAction.PlayCollection,
+            is SduiAction.EnqueueMedia,
+            is SduiAction.OpenMediaMenu,
+            is SduiAction.ToggleLibrarySave -> Unit
         }
     }
 
@@ -871,6 +904,16 @@ class SduiValidator {
             return
         }
         if (ref.startsWith(EXPERIMENT_PREFIX)) return
+        if (ref.startsWith(SYS_PREFIX) || ref.startsWith(PARAM_PREFIX)) {
+            if (isWrite) {
+                ctx.error(
+                    SduiValidationIssue.UNDECLARED_STATE_REF,
+                    path,
+                    "read-only ref '$ref' cannot be written via SetState",
+                )
+            }
+            return
+        }
         if (ref in ctx.declaredRefs) return
         ctx.error(SduiValidationIssue.UNDECLARED_STATE_REF, path, "state ref '$ref' is not declared in document state")
     }
@@ -903,10 +946,15 @@ class SduiValidator {
      * route under it ("playlist*" matches "playlist" and "playlist/42", not "playlistx").
      * An empty allowlist permits no route.
      */
-    private fun routeAllowed(allowlist: List<String>, route: String): Boolean {
+    private fun routeAllowed(
+        allowlist: List<String>,
+        routeTemplates: List<SduiRouteTemplate>,
+        route: String,
+    ): Boolean {
         val normalized = route.trim()
         if (normalized.isEmpty() || normalized.contains("..") || normalized.contains('\\')) return false
         if (normalized == "admin" || normalized.startsWith("admin/") || normalized.contains("/admin")) return false
+        if (normalized == "debug" || normalized.startsWith("debug/") || normalized.contains("/debug")) return false
         for (index in allowlist.indices) {
             val entry = allowlist[index]
             if (entry == normalized) return true
@@ -915,7 +963,27 @@ class SduiValidator {
                 if (normalized == prefix || normalized.startsWith("$prefix/")) return true
             }
         }
+        for (index in routeTemplates.indices) {
+            if (matchesRouteTemplate(routeTemplates[index], normalized)) return true
+        }
         return false
+    }
+
+    private fun matchesRouteTemplate(template: SduiRouteTemplate, route: String): Boolean {
+        val patternSegments = template.pattern.split('/')
+        val routeSegments = route.split('/')
+        if (patternSegments.size != routeSegments.size) return false
+        val paramRegex = Regex(template.paramPattern)
+        for (i in patternSegments.indices) {
+            val pat = patternSegments[i]
+            val seg = routeSegments[i]
+            if (pat.startsWith('{') && pat.endsWith('}') && pat.length > 2) {
+                if (!paramRegex.matches(seg)) return false
+            } else if (pat != seg) {
+                return false
+            }
+        }
+        return true
     }
 
     internal fun isStrictHttpsUrl(url: String): Boolean {
@@ -1045,6 +1113,7 @@ class SduiValidator {
         val declaredTriggerIds: Set<String>,
         val httpsOnly: Boolean,
         val deepLinkAllowlist: List<String>,
+        val routeTemplates: List<SduiRouteTemplate>,
     ) {
         val errors = mutableListOf<SduiValidationError>()
         val seenNodeIds = HashMap<String, String>()
@@ -1059,6 +1128,8 @@ class SduiValidator {
         const val HTTPS_PREFIX: String = "https://"
         const val ITEM_PREFIX: String = "item."
         const val EXPERIMENT_PREFIX: String = "exp."
+        const val SYS_PREFIX: String = "sys."
+        const val PARAM_PREFIX: String = "param."
         const val SECTION_PATH_PREFIX: String = "sections["
         const val STAR_SUFFIX: String = "*"
         const val MIN_PAGE_SIZE: Int = 1

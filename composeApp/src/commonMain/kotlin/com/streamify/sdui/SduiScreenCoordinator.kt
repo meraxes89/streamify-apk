@@ -4,6 +4,7 @@ import com.maxrave.simpmusic.BuildKonfig
 import com.streamify.sdui.contract.SduiDiagnosticEvent
 import com.streamify.sdui.contract.SduiDiagnosticEventType
 import com.streamify.sdui.contract.SduiDiagnosticSeverity
+import com.streamify.sdui.contract.SduiLimits
 import com.streamify.sdui.contract.SduiScreenDocument
 import com.streamify.sdui.contract.ShellConfig
 import com.streamify.sdui.core.bundle.HotBundleMemoryCache
@@ -49,12 +50,25 @@ class SduiScreenCoordinator(
         val revision: Int,
         val locale: String,
         val subjectKey: String?,
+        val entityKey: String?,
     )
 
     private val mutex = Mutex()
     private val states = mutableMapOf<String, MutableStateFlow<SduiScreenUiState>>()
-    private val runtimes = mutableMapOf<String, Pair<RuntimeKey, SduiRuntime>>()
+    private val runtimeLru = mutableListOf<Pair<RuntimeKey, SduiRuntime>>()
+    private val perScreenEnabled = mutableMapOf<String, Boolean>()
     private var cacheEpoch: Long = 0L
+
+    fun isScreenEnabled(screenId: String): Boolean = perScreenEnabled[screenId] ?: true
+
+    fun setScreenEnabled(screenId: String, enabled: Boolean) {
+        perScreenEnabled[screenId] = enabled
+        if (!enabled) {
+            states[screenId]?.value = SduiScreenUiState.Fallback
+        }
+    }
+
+    suspend fun activeRuntimeCount(): Int = mutex.withLock { runtimeLru.size }
 
     fun stateFor(screenId: String): StateFlow<SduiScreenUiState> {
         val existing = states[screenId]
@@ -69,6 +83,8 @@ class SduiScreenCoordinator(
         locale: String = "en",
         subjectKey: String? = null,
         allowHotSwap: Boolean = true,
+        entityKey: String? = null,
+        initialParams: Map<String, String> = emptyMap(),
     ): SduiScreenUiState {
         val epochAtStart = mutex.withLock { cacheEpoch }
         val flow = states.getOrPut(screenId) { MutableStateFlow(SduiScreenUiState.Fallback) }
@@ -124,7 +140,7 @@ class SduiScreenCoordinator(
             return SduiScreenUiState.Fallback
         }
 
-        val runtime = getOrCreateRuntime(document, locale, subjectKey)
+        val runtime = getOrCreateRuntime(document, locale, subjectKey, entityKey, initialParams)
         val ready = SduiScreenUiState.Ready(runtime = runtime, revision = document.revision)
         flow.value = ready
         return ready
@@ -137,7 +153,7 @@ class SduiScreenCoordinator(
     suspend fun resetCache() {
         mutex.withLock {
             cacheEpoch++
-            runtimes.clear()
+            runtimeLru.clear()
         }
         storage.clearBlobs("sdui.bundle.")
         for ((screenId, _) in hotCache.entries()) {
@@ -153,18 +169,22 @@ class SduiScreenCoordinator(
     }
 
     private fun isKilled(screenId: String): Boolean =
-        shellConfig.killSwitch.active
+        shellConfig.killSwitch.active || !isScreenEnabled(screenId)
 
     private suspend fun getOrCreateRuntime(
         document: SduiScreenDocument,
         locale: String,
         subjectKey: String?,
+        entityKey: String?,
+        initialParams: Map<String, String>,
     ): SduiRuntime {
-        val key = RuntimeKey(document.screenId, document.revision, locale, subjectKey)
+        val key = RuntimeKey(document.screenId, document.revision, locale, subjectKey, entityKey)
         mutex.withLock {
-            val existing = runtimes[document.screenId]
-            if (existing != null && existing.first == key) {
-                return existing.second
+            val idx = runtimeLru.indexOfFirst { it.first == key }
+            if (idx >= 0) {
+                val hit = runtimeLru.removeAt(idx)
+                runtimeLru.add(hit)
+                return hit.second
             }
         }
         val created = SduiRuntime.create(
@@ -177,12 +197,20 @@ class SduiScreenCoordinator(
             locale = locale,
             subjectKey = subjectKey,
         )
+        if (initialParams.isNotEmpty()) {
+            created.store().seedParams(initialParams)
+        }
         return mutex.withLock {
-            val existing = runtimes[document.screenId]
-            if (existing != null && existing.first == key) {
-                existing.second
+            val idx = runtimeLru.indexOfFirst { it.first == key }
+            if (idx >= 0) {
+                val hit = runtimeLru.removeAt(idx)
+                runtimeLru.add(hit)
+                hit.second
             } else {
-                runtimes[document.screenId] = key to created
+                if (runtimeLru.size >= SduiLimits.MAX_ACTIVE_RUNTIMES) {
+                    runtimeLru.removeAt(0)
+                }
+                runtimeLru.add(key to created)
                 created
             }
         }

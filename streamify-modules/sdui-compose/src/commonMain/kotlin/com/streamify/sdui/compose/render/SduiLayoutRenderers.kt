@@ -6,9 +6,11 @@
  */
 package com.streamify.sdui.compose.render
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -108,7 +110,23 @@ internal fun SduiBoxOverlay(node: BoxOverlay, context: SduiRenderContext, modifi
  */
 @Composable
 internal fun SduiGrid(node: Grid, context: SduiRenderContext, modifier: Modifier) {
-    val columns = node.columns.coerceAtLeast(1)
+    val responsive = node.responsiveColumns
+    if (responsive != null) {
+        BoxWithConstraints(modifier = modifier) {
+            val cols = when {
+                maxWidth < 600.dp -> responsive.compact
+                maxWidth < 840.dp -> responsive.medium
+                else -> responsive.expanded
+            }.coerceAtLeast(1)
+            SduiGridColumns(node, cols, context, Modifier)
+        }
+    } else {
+        SduiGridColumns(node, node.columns.coerceAtLeast(1), context, modifier)
+    }
+}
+
+@Composable
+private fun SduiGridColumns(node: Grid, columns: Int, context: SduiRenderContext, modifier: Modifier) {
     val chunked = remember(node.children, columns) { node.children.chunked(columns) }
     Column(
         modifier = Modifier
@@ -141,6 +159,7 @@ internal fun SduiHorizontalCarousel(node: HorizontalCarousel, context: SduiRende
     Row(
         modifier = Modifier
             .sduiNodeModifier(node.meta, modifier)
+            .focusGroup()
             .sduiInteractive(node.meta.a11y, context)
             .horizontalScroll(rememberScrollState())
             .padding(

@@ -76,6 +76,10 @@ import com.streamify.navigation.DestinationSeed
 import com.streamify.navigation.HeroKeys
 import com.streamify.navigation.StreamifyNavigator
 import com.streamify.navigation.navigateGuarded
+import com.streamify.sdui.GraphicsCapabilityTier
+import com.streamify.sdui.SduiMediaActionHandler
+import com.streamify.sdui.SduiMediaContextRegistry
+import com.streamify.sdui.SduiPlaybackStatePort
 import com.streamify.sdui.compose.hero.heroArtworkRequestKey
 import com.streamify.sdui.compose.ports.SduiComposePorts
 import com.streamify.sdui.compose.render.SduiRenderContext
@@ -91,11 +95,14 @@ import com.streamify.sdui.contract.LocalSlot
 import com.streamify.sdui.contract.MediaCard
 import com.streamify.sdui.contract.SduiAction
 import com.streamify.sdui.contract.SduiMediaCardVariant
+import com.streamify.sdui.contract.SduiNowPlayingSummary
 import com.streamify.sdui.contract.TrackRow
 import com.streamify.sdui.core.expr.SduiExprEvaluator
 import com.streamify.sdui.core.expr.SduiValue
 import com.streamify.sdui.core.pagination.SduiPageResult
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -180,6 +187,9 @@ class StreamifySduiComposePorts(
     private val slotContent: Map<String, @Composable (LocalSlot, SduiRenderContext) -> Unit> = emptyMap(),
     private val pageLoaders: Map<String, suspend (Int) -> SduiPageResult<Map<String, SduiValue>>?> = emptyMap(),
     private val customHandlers: Map<String, (JsonObject?, SduiRenderContext) -> Unit> = emptyMap(),
+    private val mediaRegistry: SduiMediaContextRegistry? = null,
+    private val mediaActionHandler: SduiMediaActionHandler? = null,
+    private val playbackStatePort: SduiPlaybackStatePort? = null,
     private val onOpenUrl: (String) -> Unit = { openUrl(it) },
     private val onCopyText: (String) -> Unit = {},
     private val onEmitEvent: (String, JsonObject?) -> Unit = { _, _ -> },
@@ -187,6 +197,10 @@ class StreamifySduiComposePorts(
 ) : SduiComposePorts {
 
     private val exprEvaluator = SduiExprEvaluator()
+    private val fallbackIdleNowPlaying = MutableStateFlow(SduiNowPlayingSummary())
+
+    override fun nowPlayingFlow(): StateFlow<SduiNowPlayingSummary> =
+        playbackStatePort?.summary ?: fallbackIdleNowPlaying
 
     @Composable
     override fun SduiTrackRow(node: TrackRow, context: SduiRenderContext) {
@@ -334,8 +348,12 @@ class StreamifySduiComposePorts(
     @Composable
     override fun SduiGlassSurface(node: GlassCard, content: @Composable () -> Unit) {
         val shape = RoundedCornerShape((node.cornerRadiusDp ?: 16).dp)
-        val useGlass = backdrop != null && LocalLiquidGlassEnabled.current && LocalSovereignGraphicsBeta.current
-        if (useGlass && backdrop != null) {
+        val tier = if (backdrop != null && LocalLiquidGlassEnabled.current && LocalSovereignGraphicsBeta.current) {
+            GraphicsCapabilityTier.FULL_LIQUID_GLASS
+        } else {
+            GraphicsCapabilityTier.TRANSLUCENT_FALLBACK
+        }
+        if (tier == GraphicsCapabilityTier.FULL_LIQUID_GLASS && backdrop != null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -459,6 +477,24 @@ class StreamifySduiComposePorts(
             }
             is SduiAction.Custom -> {
                 customHandlers[action.actionId]?.invoke(action.params, context)
+            }
+            is SduiAction.PlayMedia -> {
+                val resolved = mediaRegistry?.resolve(action.listKey, action.index, action.mediaId)
+                val queue = mediaRegistry?.listFor(action.listKey).orEmpty()
+                mediaActionHandler?.onPlayMedia(action, resolved, queue)
+            }
+            is SduiAction.PlayCollection -> {
+                mediaActionHandler?.onPlayCollection(action)
+            }
+            is SduiAction.EnqueueMedia -> {
+                mediaActionHandler?.onEnqueueMedia(action)
+            }
+            is SduiAction.OpenMediaMenu -> {
+                val resolved = mediaRegistry?.resolve(action.listKey, null, action.mediaId)
+                mediaActionHandler?.onOpenMediaMenu(action, resolved)
+            }
+            is SduiAction.ToggleLibrarySave -> {
+                mediaActionHandler?.onToggleLibrarySave(action)
             }
         }
     }

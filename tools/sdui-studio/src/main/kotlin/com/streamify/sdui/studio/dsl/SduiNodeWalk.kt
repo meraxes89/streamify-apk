@@ -12,6 +12,7 @@ package com.streamify.sdui.studio.dsl
 import com.streamify.sdui.contract.ArtworkImage
 import com.streamify.sdui.contract.BadgePill
 import com.streamify.sdui.contract.BoxOverlay
+import com.streamify.sdui.contract.ChipRow
 import com.streamify.sdui.contract.FilterChip
 import com.streamify.sdui.contract.GlassCard
 import com.streamify.sdui.contract.GradientBanner
@@ -26,6 +27,7 @@ import com.streamify.sdui.contract.ProgressBar
 import com.streamify.sdui.contract.SduiNode
 import com.streamify.sdui.contract.SduiScreenDocument
 import com.streamify.sdui.contract.Spacer
+import com.streamify.sdui.contract.StickyActionBar
 import com.streamify.sdui.contract.TokenButton
 import com.streamify.sdui.contract.TokenIcon
 import com.streamify.sdui.contract.TokenText
@@ -57,6 +59,8 @@ object SduiNodeWalk {
         is GlassCard -> listOf("children" to node.children)
         is GradientBanner -> listOf("children" to node.children)
         is HeroCollapseHeader -> emptyList()
+        is ChipRow -> listOf("children" to node.children)
+        is StickyActionBar -> emptyList()
         is TrackRow -> emptyList()
         is MediaCard -> emptyList()
         is LocalSlot -> listOf(

@@ -25,6 +25,7 @@ import com.streamify.sdui.contract.SduiA11ySpec
 import com.streamify.sdui.contract.SduiBinaryOp
 import com.streamify.sdui.contract.SduiChromeSpec
 import com.streamify.sdui.contract.SduiCompareOp
+import com.streamify.sdui.contract.SduiEnqueuePosition
 import com.streamify.sdui.contract.SduiEntryMode
 import com.streamify.sdui.contract.SduiExperimentSpec
 import com.streamify.sdui.contract.SduiExperimentVariant
@@ -37,6 +38,7 @@ import com.streamify.sdui.contract.SduiOverlayDetent
 import com.streamify.sdui.contract.SduiOverlayPresentation
 import com.streamify.sdui.contract.SduiOverlaySpec
 import com.streamify.sdui.contract.SduiPaginationSpec
+import com.streamify.sdui.contract.SduiPlayMode
 import com.streamify.sdui.contract.SduiPluralForms
 import com.streamify.sdui.contract.SduiPredicate
 import com.streamify.sdui.contract.SduiScreenDocument
@@ -776,3 +778,33 @@ fun copyText(text: SduiText): SduiAction.CopyToClipboard = SduiAction.CopyToClip
 /** App-registered custom action; [params] pass through verbatim to the host handler. */
 fun customAction(actionId: String, params: JsonObject? = null): SduiAction.Custom =
     SduiAction.Custom(actionId = actionId, params = params)
+
+/** Starts or queues playback for a single media item. */
+fun playMedia(
+    mediaId: String,
+    listKey: String? = null,
+    index: Int? = null,
+    mode: SduiPlayMode = SduiPlayMode.REPLACE_QUEUE,
+): SduiAction.PlayMedia = SduiAction.PlayMedia(mediaId = mediaId, listKey = listKey, index = index, mode = mode)
+
+/** Starts playback for a collection (album, playlist, artist, mix). */
+fun playCollection(
+    collectionId: String,
+    collectionType: String,
+    shuffle: Boolean = false,
+): SduiAction.PlayCollection =
+    SduiAction.PlayCollection(collectionId = collectionId, collectionType = collectionType, shuffle = shuffle)
+
+/** Enqueues a single media item. */
+fun enqueueMedia(
+    mediaId: String,
+    position: SduiEnqueuePosition = SduiEnqueuePosition.NEXT,
+): SduiAction.EnqueueMedia = SduiAction.EnqueueMedia(mediaId = mediaId, position = position)
+
+/** Opens the native media context menu. */
+fun openMediaMenu(mediaId: String, listKey: String? = null): SduiAction.OpenMediaMenu =
+    SduiAction.OpenMediaMenu(mediaId = mediaId, listKey = listKey)
+
+/** Toggles saved/liked library state for an entity. */
+fun toggleLibrarySave(entityId: String, entityType: String): SduiAction.ToggleLibrarySave =
+    SduiAction.ToggleLibrarySave(entityId = entityId, entityType = entityType)

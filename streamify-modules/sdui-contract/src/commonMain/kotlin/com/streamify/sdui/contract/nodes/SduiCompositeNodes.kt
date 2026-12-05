@@ -64,3 +64,30 @@ data class HeroCollapseHeader(
     val expandedHeightDp: Int = 280,
     override val meta: SduiNodeMeta = SduiNodeMeta(),
 ) : SduiCompositeNode
+
+/**
+ * Horizontal scrolling row of filter/mood chips.
+ */
+@Serializable
+@SerialName("chip_row")
+data class ChipRow(
+    val children: List<SduiNode> = emptyList(),
+    val spacing: Int? = null,
+    val padding: SduiEdgeInsets? = null,
+    override val meta: SduiNodeMeta = SduiNodeMeta(),
+) : SduiCompositeNode
+
+/**
+ * Sticky action bar for detail/entity headers (Play / Shuffle / Save).
+ */
+@Serializable
+@SerialName("sticky_action_bar")
+data class StickyActionBar(
+    val primaryAction: SduiAction? = null,
+    val primaryLabel: SduiText? = null,
+    val secondaryAction: SduiAction? = null,
+    val secondaryLabel: SduiText? = null,
+    val saveAction: SduiAction? = null,
+    val elevation: ElevationToken = ElevationToken.LEVEL_2,
+    override val meta: SduiNodeMeta = SduiNodeMeta(),
+) : SduiCompositeNode

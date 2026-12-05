@@ -123,6 +123,23 @@ class SduiRuntimeStore(private val storage: SduiStoragePort) {
     suspend fun setFromJson(ref: String, value: JsonElement): Boolean = set(ref, SduiValue.of(value))
 
     /**
+     * Seeds read-only ephemeral `param.<key>` bindings for parameterized screen templates
+     * (e.g. `artist_detail`, `playlist_detail`).
+     */
+    suspend fun seedParams(params: Map<String, String>) {
+        if (params.isEmpty()) return
+        require(hydrated) { "SduiRuntimeStore must be hydrated before use" }
+        mutex.withLock {
+            for ((k, v) in params) {
+                val ref = "param.$k"
+                values[ref] = SduiValue.Str(v) to SduiStateScope.EPHEMERAL_SCREEN
+                keyGen[ref] = ++nextGen
+            }
+            republishLocked()
+        }
+    }
+
+    /**
      * Applies a batch of raw JSON updates (patch engine `UpdateState` routing); returns the
      * number of refs actually written (undeclared non-exp refs are skipped and not counted).
      */
