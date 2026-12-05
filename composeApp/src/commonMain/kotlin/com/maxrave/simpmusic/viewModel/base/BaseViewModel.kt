@@ -94,6 +94,10 @@ abstract class BaseViewModel :
                 .getString(resId)
         }
 
+    protected suspend fun resolveString(resId: StringResource): String =
+        org.jetbrains.compose.resources
+            .getString(resId)
+
     // Loading dialog - initialized without runBlocking; UI renders localized fallback when message is empty
     private val _showLoadingDialog: MutableStateFlow<Pair<Boolean, String>> = MutableStateFlow(false to "")
     val showLoadingDialog: StateFlow<Pair<Boolean, String>> get() = _showLoadingDialog

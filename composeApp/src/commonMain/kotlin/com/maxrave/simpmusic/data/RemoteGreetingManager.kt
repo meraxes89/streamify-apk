@@ -133,22 +133,25 @@ object RemoteGreetingManager {
     }
 
     /**
-     * Asynchronously fetches the latest config from GitHub CDN.
+     * Asynchronously fetches the latest config from GitHub CDN, reusing [httpClient] when provided
+     * so cold start does not allocate a fresh CIO connection pool.
      */
-    suspend fun syncRemoteConfig() {
+    suspend fun syncRemoteConfig(httpClient: HttpClient? = null) {
         val currentTime = com.maxrave.simpmusic.ui.screen.other.nowEpochMillis()
         if (currentTime - lastFetchTimeMillis < FETCH_COOLDOWN_MS && activeConfig !== defaultFallbackConfig) {
             return
         }
 
         withContext(Dispatchers.IO) {
-            try {
-                val client = HttpClient(CIO) {
+            val ownsClient = httpClient == null
+            val client =
+                httpClient ?: HttpClient(CIO) {
                     install(HttpTimeout) {
                         requestTimeoutMillis = 6000
                         connectTimeoutMillis = 4000
                     }
                 }
+            try {
                 val response = client.get(REMOTE_CONFIG_URL)
                 if (response.status == HttpStatusCode.OK) {
                     val rawBody = response.bodyAsText()
@@ -165,9 +168,12 @@ object RemoteGreetingManager {
                         Logger.d(TAG, "Successfully updated remote greetings config (v${parsed.version})")
                     }
                 }
-                client.close()
             } catch (e: Exception) {
                 Logger.w(TAG, "Failed to sync remote greetings, retaining active cache: ${e.message}")
+            } finally {
+                if (ownsClient) {
+                    client.close()
+                }
             }
         }
     }

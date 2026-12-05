@@ -5,6 +5,8 @@ import com.maxrave.common.VIDEO_QUALITY
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.expect.ui.isWallpaperDynamicColorSupported
+import com.maxrave.simpmusic.startup.BootStage
+import com.maxrave.simpmusic.startup.ColdStartGate
 import com.maxrave.simpmusic.viewModel.YtAtvSlyrLyricsPipeline
 import kotlinx.coroutines.flow.first
 
@@ -21,10 +23,26 @@ object StreamifyDefaultsInitializer {
 
     private const val TAG = "StreamifyDefaults"
     private const val DEFAULTS_V2_KEY = "streamify_defaults_v2_applied"
+    private const val DEFAULTS_V3_ALL_APPLIED_KEY = "streamify_defaults_v3_all_applied"
     const val LIQUID_GLASS_DEFAULT_V1_KEY = "streamify_liquid_glass_default_v1_applied"
 
-    suspend fun initialize(dataStoreManager: DataStoreManager) {
+    suspend fun initialize(
+        dataStoreManager: DataStoreManager,
+        waitForInteractiveReady: Boolean = true,
+    ) {
         try {
+            if (waitForInteractiveReady &&
+                ColdStartGate.stage.value != BootStage.PRE_COMPOSE &&
+                ColdStartGate.stage.value != BootStage.INTERACTIVE_READY
+            ) {
+                ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
+            }
+
+            // Fast path: 1 read, 0 writes on every repeat launch after all defaults have been seeded.
+            if (dataStoreManager.getString(DEFAULTS_V3_ALL_APPLIED_KEY).first() == DataStoreManager.TRUE) {
+                return
+            }
+
             // 0. One-time defaults: system theme, wallpaper color (Android 12+), normalize volume on.
             // Guarded by a sentinel so explicit user overrides are preserved on subsequent launches.
             if (dataStoreManager.getString(DEFAULTS_V2_KEY).first() != DataStoreManager.TRUE) {
@@ -95,6 +113,8 @@ object StreamifyDefaultsInitializer {
                 dataStoreManager.setLocation("IN")
                 dataStoreManager.setChartKey("IN")
             }
+
+            dataStoreManager.putString(DEFAULTS_V3_ALL_APPLIED_KEY, DataStoreManager.TRUE)
         } catch (e: Exception) {
             Logger.e("Streamify: Failed to initialize defaults: ${e.message}", TAG)
         }

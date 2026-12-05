@@ -721,19 +721,39 @@ fun App(
             }
         }
         LaunchedEffect(platformContext) {
-            StreamifyAuthManager.initAsync(platformContext)
-            com.streamify.lyrics.slyr.BluetoothLatencyTracker.init(platformContext)
-            com.maxrave.simpmusic.data.RemoteGreetingManager.syncRemoteConfig()
             val koin = org.koin.mp.KoinPlatform.getKoin()
             val sduiDiagnostics = koin.getOrNull<com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector>()
             val sduiPreloader = koin.getOrNull<com.streamify.sdui.core.bundle.SduiPreloader>()
             val sduiBundleStore = koin.getOrNull<com.streamify.sdui.core.bundle.SduiBundleStore>()
             val sduiCoordinator = koin.getOrNull<com.streamify.sdui.SduiScreenCoordinator>()
-            sduiDiagnostics?.startPump(this)
+            val sharedSduiHttpClient =
+                koin.getOrNull<io.ktor.client.HttpClient>(
+                    org.koin.core.qualifier.named("sdui"),
+                )
+
+            // Fast parallel cold-path on IO: auth pre-warm and local SDUI cold boot do not block each other.
+            launch(kotlinx.coroutines.Dispatchers.IO) {
+                StreamifyAuthManager.initAsync(platformContext)
+            }
             if (sduiPreloader != null) {
                 launch(kotlinx.coroutines.Dispatchers.Default) {
                     sduiPreloader.coldBoot(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES)
-                    sduiCoordinator?.loadScreen(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
+                    sduiCoordinator?.ensureLoaded(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
+                }
+            }
+
+            // Defer non-visual network refreshes and audio/diagnostics setup until after splash settles.
+            ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
+
+            launch(kotlinx.coroutines.Dispatchers.IO) {
+                com.streamify.lyrics.slyr.BluetoothLatencyTracker.init(platformContext)
+            }
+            launch(kotlinx.coroutines.Dispatchers.IO) {
+                com.maxrave.simpmusic.data.RemoteGreetingManager.syncRemoteConfig(sharedSduiHttpClient)
+            }
+            sduiDiagnostics?.startPump(this)
+            if (sduiPreloader != null) {
+                launch(kotlinx.coroutines.Dispatchers.Default) {
                     val etags = buildMap {
                         for (src in com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES) {
                             val tag = sduiBundleStore?.cachedEtag(src.screenId)

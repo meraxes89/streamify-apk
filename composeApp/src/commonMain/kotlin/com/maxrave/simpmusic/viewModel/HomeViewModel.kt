@@ -166,7 +166,6 @@ class HomeViewModel(
                 ) {
                     ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
                 }
-                exploreChart(_regionCodeChart.value ?: "IN", refreshBrain = false)
                 language = dataStoreManager.getString(SELECTED_LANGUAGE).first()
                     ?: SUPPORTED_LANGUAGE.codes.first()
                 val loginSyncJob =
@@ -251,9 +250,9 @@ class HomeViewModel(
                     dataStoreManager.getString(SELECTED_LANGUAGE).first()
                         ?: SUPPORTED_LANGUAGE.codes.first()
                 regionCode = dataStoreManager.location.first()
-                val viewStr = getString(Res.string.view_count)
-                val songStr = getString(Res.string.song)
-                val quickPicksTitle = getString(Res.string.quick_picks)
+                val viewStr = resolveString(Res.string.view_count)
+                val songStr = resolveString(Res.string.song)
+                val quickPicksTitle = resolveString(Res.string.quick_picks)
                 combine(
                     homeRepository.getHomeData(
                         params,
@@ -263,8 +262,8 @@ class HomeViewModel(
                     homeRepository.getMoodAndMomentsData(),
                     homeRepository.getChartData(dataStoreManager.chartKey.first()),
                     homeRepository.getNewRelease(
-                        getString(Res.string.new_release),
-                        getString(Res.string.music_video),
+                        resolveString(Res.string.new_release),
+                        resolveString(Res.string.music_video),
                     ),
                 ) { home, exploreMood, exploreChart, newRelease ->
                     HomeDataCombine(home, exploreMood, exploreChart, newRelease)
@@ -384,14 +383,14 @@ class HomeViewModel(
                 homeRepository
                     .getHomeDataContinue(
                         continuation,
-                        getString(Res.string.view_count),
-                        getString(Res.string.song),
+                        resolveString(Res.string.view_count),
+                        resolveString(Res.string.song),
                     ).collect { home ->
                         when (home) {
                             is Resource.Success -> {
                                 _continuation.value = home.data?.first
                                 val newItems = home.data?.second ?: listOf()
-                                val quickPicksTitle = getString(Res.string.quick_picks)
+                                val quickPicksTitle = resolveString(Res.string.quick_picks)
                                 _homeItemList.update { (it + newItems).pinQuickPicksToTop(quickPicksTitle) }
                                 if (home.data?.first.isNullOrEmpty()) {
                                     _homeListState.value = ListState.PAGINATION_EXHAUST

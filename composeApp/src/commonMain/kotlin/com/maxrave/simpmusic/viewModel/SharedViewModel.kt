@@ -371,7 +371,7 @@ class SharedViewModel(
     val isDislikePending: StateFlow<Boolean> =
         combine(_dislikingVideoId, mediaPlayerHandler.nowPlaying) { pending, now ->
             pending != null && pending == now?.mediaId
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /**
      * Which body of the Apple Music player was open last — held by ENUM NAME so this class stays
@@ -1411,7 +1411,7 @@ class SharedViewModel(
         viewModelScope.launch {
             localPlaylistRepository.getAllDownloadingLocalPlaylists().collectLatest { playlists ->
                 playlists.forEach { playlist ->
-                    localPlaylistRepository.updateDownloadState(playlist.id, 0, successMessage = getString(Res.string.updated)).lastOrNull()
+                    localPlaylistRepository.updateDownloadState(playlist.id, 0, successMessage = resolveString(Res.string.updated)).lastOrNull()
                 }
             }
         }
