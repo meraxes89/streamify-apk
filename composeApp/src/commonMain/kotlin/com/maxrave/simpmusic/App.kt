@@ -137,7 +137,12 @@ import com.streamify.supabase.AuthState
 import com.streamify.supabase.StreamifyAuthManager
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreenContent
+import com.maxrave.simpmusic.startup.BootStage
+import com.maxrave.simpmusic.startup.ColdStartGate
+import com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady
+import com.maxrave.simpmusic.startup.StartupThemeSnapshot
 import com.maxrave.simpmusic.ui.theme.AppTheme
+import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController
 import com.maxrave.simpmusic.ui.theme.SovereignGraphicsFrameMonitor
 import com.maxrave.simpmusic.ui.theme.sovereignFrameTiming
@@ -158,6 +163,7 @@ import com.mikepenz.markdown.m3.markdownTypography
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDateTime
@@ -202,6 +208,7 @@ fun App(
     showDesktopNotificationPermissionDialog: Boolean = false,
     onDismissDesktopNotificationPermissionDialog: (doNotShowAgain: Boolean) -> Unit = {},
     onOpenDesktopNotificationSettings: (doNotShowAgain: Boolean) -> Unit = {},
+    initialThemeSnapshot: StartupThemeSnapshot = StartupThemeSnapshot.defaultForPlatform(),
 ) {
     val windowSize = currentWindowAdaptiveInfo().windowSizeClass
     val navController = rememberNavController()
@@ -218,7 +225,7 @@ fun App(
     val intentSeq by viewModel.intentSeq.collectAsStateWithLifecycle()
     val showNotificationPermissionDialog by viewModel.showNotificationPermissionDialog.collectAsStateWithLifecycle()
 
-    val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.FALSE)
+    val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(initialThemeSnapshot.enableLiquidGlass)
     val sovereignGraphicsBetaController: SovereignGraphicsBetaController = koinInject()
     LaunchedEffect(sovereignGraphicsBetaController) {
         sovereignGraphicsBetaController.observeDataStore()
@@ -233,15 +240,9 @@ fun App(
     val isYouTubeLoggedIn by viewModel.getYouTubeLoggedIn().collectAsStateWithLifecycle(DataStoreManager.FALSE)
     val showMixForYouTab = isYouTubeLoggedIn == TRUE
 
-    val themeMode by viewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_SYSTEM)
-    val themeColorSource by viewModel.getThemeColorSource().collectAsStateWithLifecycle(
-        if (com.maxrave.simpmusic.expect.ui.isWallpaperDynamicColorSupported()) {
-            DataStoreManager.THEME_COLOR_WALLPAPER
-        } else {
-            DataStoreManager.THEME_COLOR_DEFAULT
-        },
-    )
-    val customThemeColorHex by viewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
+    val themeMode by viewModel.getThemeMode().collectAsStateWithLifecycle(initialThemeSnapshot.themeMode)
+    val themeColorSource by viewModel.getThemeColorSource().collectAsStateWithLifecycle(initialThemeSnapshot.themeColorSource)
+    val customThemeColorHex by viewModel.getCustomThemeColor().collectAsStateWithLifecycle(initialThemeSnapshot.customThemeColorHex)
     val isOfficialBuild by viewModel.isOfficialBuild.collectAsStateWithLifecycle()
     // MiniPlayer visibility: derived, never stored.
     //
@@ -282,6 +283,12 @@ fun App(
 
     var isSplashVisible by rememberSaveable {
         mutableStateOf(true)
+    }
+    val bootStage by ColdStartGate.stage.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        ColdStartGate.advanceTo(BootStage.SPLASH_ACTIVE)
+        delay(1350L)
+        ColdStartGate.advanceTo(BootStage.SPLASH_PREMOUNT_SHELL)
     }
 
     val streamifyAuthState by StreamifyAuthManager.authState.collectAsStateWithLifecycle()
@@ -686,8 +693,6 @@ fun App(
         themeMode = themeMode,
         themeColorSource = themeColorSource,
         customThemeColor = parseThemeColorHex(customThemeColorHex),
-        // The setting governs Desktop too, the same as Android: off, every glass surface draws flat.
-        liquidGlassEnabled = isLiquidGlassEnabled == TRUE,
         sovereignGraphicsBeta = isSovereignGraphicsBeta,
     ) {
         SovereignGraphicsFrameMonitor(enabled = isSovereignGraphicsBeta)
@@ -705,9 +710,18 @@ fun App(
             },
             LocalMotionConfig provides platformMotionConfig,
             LocalIndication provides platformIndication,
+            // Decoupled from AppTheme so toggling liquid glass never rebuilds MaterialTheme color schemes.
+            LocalLiquidGlassEnabled provides (isLiquidGlassEnabled == TRUE),
+            LocalColdStartInteractiveReady provides (bootStage == BootStage.INTERACTIVE_READY),
         ) {
+        LaunchedEffect(isEntranceBlocking) {
+            if (!isEntranceBlocking) {
+                delay(320L)
+                ColdStartGate.advanceTo(BootStage.INTERACTIVE_READY)
+            }
+        }
         LaunchedEffect(platformContext) {
-            StreamifyAuthManager.init(platformContext)
+            StreamifyAuthManager.initAsync(platformContext)
             com.streamify.lyrics.slyr.BluetoothLatencyTracker.init(platformContext)
             com.maxrave.simpmusic.data.RemoteGreetingManager.syncRemoteConfig()
             val koin = org.koin.mp.KoinPlatform.getKoin()
@@ -746,26 +760,28 @@ fun App(
                 }
             }
         }
-        LaunchedEffect(streamifyAuthState) {
+        LaunchedEffect(streamifyAuthState, bootStage) {
             val v5Coordinator = org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.sync.v5.SyncCoordinator>()
             when (val auth = streamifyAuthState) {
                 is AuthState.Authenticated -> {
-                    com.streamify.sync.StreamifySyncEngine.onAuthenticatedUser(auth.user.id)
-                    com.streamify.sync.StreamifySyncEngine.triggerSync(auth.user.id)
-                    if (v5Coordinator != null) {
-                        val info = com.streamify.supabase.resolvePlatformDeviceInfo()
-                        val deviceId = com.streamify.sync.StreamifySyncEngine.getOrCreateDeviceId()
-                        v5Coordinator.onAccountAuthenticated(
-                            userId = auth.user.id,
-                            deviceMeta = com.streamify.sync.v5.planec.DeviceMetadata(
-                                deviceId = deviceId,
-                                deviceName = info.deviceModel,
-                                platform = info.platform,
-                                appVersion = com.maxrave.simpmusic.BuildKonfig.versionName,
-                                versionCode = 0,
-                            ),
-                        )
-                        v5Coordinator.triggerPlaneASync(deviceId)
+                    if (bootStage == BootStage.INTERACTIVE_READY) {
+                        com.streamify.sync.StreamifySyncEngine.onAuthenticatedUser(auth.user.id)
+                        com.streamify.sync.StreamifySyncEngine.triggerSync(auth.user.id)
+                        if (v5Coordinator != null) {
+                            val info = com.streamify.supabase.resolvePlatformDeviceInfo()
+                            val deviceId = com.streamify.sync.StreamifySyncEngine.getOrCreateDeviceId()
+                            v5Coordinator.onAccountAuthenticated(
+                                userId = auth.user.id,
+                                deviceMeta = com.streamify.sync.v5.planec.DeviceMetadata(
+                                    deviceId = deviceId,
+                                    deviceName = info.deviceModel,
+                                    platform = info.platform,
+                                    appVersion = com.maxrave.simpmusic.BuildKonfig.versionName,
+                                    versionCode = 0,
+                                ),
+                            )
+                            v5Coordinator.triggerPlaneASync(deviceId)
+                        }
                     }
                 }
                 is AuthState.Unauthenticated -> {
@@ -783,6 +799,14 @@ fun App(
                     .sovereignFrameTiming(isSovereignGraphicsBeta)
                     .background(Color(0xFF060608)),
         ) {
+            if (bootStage.ordinal < BootStage.SPLASH_PREMOUNT_SHELL.ordinal) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background),
+                )
+            } else {
             when (streamifyAuthState) {
                 is AuthState.Unauthenticated -> {
                     GoogleOnboardingAuthScreen(
@@ -1033,7 +1057,7 @@ fun App(
                                     .then(
                                         // The Desktop capsule player's glass refracts this. Off, the capsule
                                         // draws flat and nothing reads the recording, so skip it.
-                                        if (isLiquidGlassEnabled == TRUE && isDesktopShell && isTablet && !isInFullscreen) {
+                                        if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && isDesktopShell && isTablet && !isInFullscreen) {
                                             Modifier.layerBackdrop(backdrop)
                                         } else {
                                             Modifier
@@ -1089,12 +1113,18 @@ fun App(
                                                 // Box so `layerBackdrop(backdrop)` never migrates between two nodes
                                                 // when a phone rotates between Compact and Medium/Expanded widths;
                                                 // Desktop records it on the Row above, which includes the sidebar.
-                                                if (isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen) {
+                                                if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen) {
                                                     Modifier.layerBackdrop(backdrop)
                                                 } else {
                                                     Modifier
                                                 },
-                                            ).hazeSource(hazeState),
+                                            ).then(
+                                                if (bootStage == BootStage.INTERACTIVE_READY) {
+                                                    Modifier.hazeSource(hazeState)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
                                     ) {
                                         CompositionLocalProvider(
                                             LocalAppDialogOpen provides appDialogOpen,
@@ -1449,6 +1479,7 @@ fun App(
         }
     }
 }
+            }
 
         AnimatedVisibility(
             visible = needsTasteCalibration,

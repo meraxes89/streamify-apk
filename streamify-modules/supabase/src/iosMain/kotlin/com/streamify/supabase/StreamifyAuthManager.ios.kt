@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDefaults
 import platform.UIKit.UIApplication
@@ -30,6 +32,9 @@ actual object StreamifyAuthManager {
 
     actual fun clearAuthError() = flowCoordinator.clearError()
 
+    private val initMutex = Mutex()
+    private var initialized = false
+
     actual fun init(context: Any?) {
         PlatformTokenStore.init(context)
         val restored = SupabaseClient.restorePersistedSession()
@@ -46,6 +51,15 @@ actual object StreamifyAuthManager {
             _authState.value = if (user != null) AuthState.Authenticated(user) else AuthState.Unauthenticated
         } else {
             _authState.value = AuthState.Unauthenticated
+        }
+        initialized = true
+    }
+
+    actual suspend fun initAsync(context: Any?) {
+        if (initialized) return
+        initMutex.withLock {
+            if (initialized) return@withLock
+            init(context)
         }
     }
 

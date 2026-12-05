@@ -51,6 +51,14 @@ class ExpressiveCornerBackdropTest {
         assertEquals(2000, ExpressiveCornerBackdropTokens.ENTRANCE_DURATION_MS)
     }
 
+    @Test
+    fun skipsMorphPathRebuildWhenSettledWithinEpsilon() {
+        assertTrue(shouldRebuildMorphPath(lastProgress = Float.NaN, nextProgress = 0f))
+        assertTrue(shouldRebuildMorphPath(lastProgress = 0.50f, nextProgress = 0.51f))
+        assertFalse(shouldRebuildMorphPath(lastProgress = 1.0f, nextProgress = 1.0f))
+        assertFalse(shouldRebuildMorphPath(lastProgress = 0.75f, nextProgress = 0.7501f))
+    }
+
     private fun assertNear(
         expected: Float,
         actual: Float,

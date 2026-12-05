@@ -5,7 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.repeatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
@@ -14,11 +14,13 @@ import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -136,6 +138,13 @@ internal fun isBackdropMotionAllowed(
     motionDurationScale: Float,
 ): Boolean = lifecycleResumed && motionDurationScale > 0f
 
+/** Returns true when [nextProgress] differs enough from [lastProgress] to require re-tessellating the morph path. */
+internal fun shouldRebuildMorphPath(
+    lastProgress: Float,
+    nextProgress: Float,
+    epsilon: Float = 0.0005f,
+): Boolean = lastProgress.isNaN() || kotlin.math.abs(nextProgress - lastProgress) > epsilon
+
 /**
  * Drives normalized `0f..1f` progress for [ExpressiveCornerBackdrop].
  *
@@ -148,7 +157,23 @@ fun rememberCornerBackdropProgress(
     keepAliveWhileBusy: Boolean,
     runEntranceFirst: Boolean,
     entranceDurationMs: Int = ExpressiveCornerBackdropTokens.ENTRANCE_DURATION_MS,
-): Float {
+): Float =
+    rememberCornerBackdropProgressState(
+        keepAliveWhileBusy = keepAliveWhileBusy,
+        runEntranceFirst = runEntranceFirst,
+        entranceDurationMs = entranceDurationMs,
+    ).value
+
+/**
+ * Drives normalized `0f..1f` progress for [ExpressiveCornerBackdrop] as a [State] so callers can
+ * read `.value` strictly inside draw-phase modifiers without triggering recomposition per frame.
+ */
+@Composable
+fun rememberCornerBackdropProgressState(
+    keepAliveWhileBusy: Boolean,
+    runEntranceFirst: Boolean,
+    entranceDurationMs: Int = ExpressiveCornerBackdropTokens.ENTRANCE_DURATION_MS,
+): State<Float> {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val motionEnabled =
@@ -206,7 +231,7 @@ fun rememberCornerBackdropProgress(
         }
     }
 
-    return motion.value
+    return motion.asState()
 }
 
 /**
@@ -226,44 +251,89 @@ fun ExpressiveCornerBackdrop(
     accentColor: Color = MaterialTheme.colorScheme.primary,
     outlineColor: Color = MaterialTheme.colorScheme.outlineVariant,
 ) {
+    ExpressiveCornerBackdrop(
+        progressProvider = { progress },
+        modifier = modifier,
+        maskColor = maskColor,
+        accentColor = accentColor,
+        outlineColor = outlineColor,
+    )
+}
+
+/**
+ * Zero-allocation draw-phase overload of [ExpressiveCornerBackdrop] reading [progressProvider]
+ * strictly inside [drawWithCache] and skipping CPU `morph.toPath` tessellation on settled frames.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressiveCornerBackdrop(
+    progressProvider: () -> Float,
+    modifier: Modifier = Modifier,
+    maskColor: Color = MaterialTheme.colorScheme.background,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    outlineColor: Color = MaterialTheme.colorScheme.outlineVariant,
+) {
     val isDark = LocalIsDarkTheme.current && maskColor.luminance() <= 0.5f
     val morph = remember { Morph(MaterialShapes.Cookie7Sided, MaterialShapes.Cookie9Sided) }
-    val flowerPath = remember { Path() }
     val tintAlpha = ExpressiveCornerBackdropTokens.flowerTintAlpha(isDark)
+    val tintColor = remember(accentColor, tintAlpha) { accentColor.copy(alpha = tintAlpha) }
 
-    Canvas(modifier = modifier.fillMaxSize()) {
-        if (size.width <= 0f || size.height <= 0f) return@Canvas
-        val geometry = computeCornerBackdropGeometry(size.width, size.height, progress)
-        if (geometry.flowerDiameter <= 0f) return@Canvas
+    Spacer(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val flowerPath = Path()
+                    val strokePx = ExpressiveCornerBackdropTokens.StrokeWidth.toPx()
+                    val ovalStrokeStyle = Stroke(width = strokePx)
+                    var lastProgress = Float.NaN
+                    var cachedDiameter = -1f
+                    var flowerStrokeStyle = Stroke(width = strokePx)
 
-        val strokePx = ExpressiveCornerBackdropTokens.StrokeWidth.toPx()
+                    onDrawBehind {
+                        if (size.width <= 0f || size.height <= 0f) return@onDrawBehind
+                        val p = progressProvider().coerceIn(0f, 1f)
+                        val geometry = computeCornerBackdropGeometry(size.width, size.height, p)
+                        if (geometry.flowerDiameter <= 0f) return@onDrawBehind
 
-        rotate(
-            degrees = geometry.ovalRotationDegrees,
-            pivot = Offset(geometry.ovalPivotX, geometry.ovalPivotY),
-        ) {
-            drawOval(
-                color = outlineColor,
-                topLeft = Offset(geometry.ovalLeft, geometry.ovalTop),
-                size = Size(geometry.ovalWidth, geometry.ovalHeight),
-                style = Stroke(width = strokePx),
-            )
-        }
+                        if (geometry.flowerDiameter != cachedDiameter) {
+                            cachedDiameter = geometry.flowerDiameter
+                            flowerStrokeStyle = Stroke(width = strokePx / geometry.flowerDiameter)
+                        }
 
-        morph.toPath(progress.coerceIn(0f, 1f), flowerPath)
-        withTransform({
-            translate(left = geometry.flowerTranslateX, top = geometry.flowerTranslateY)
-            scale(scaleX = geometry.flowerDiameter, scaleY = geometry.flowerDiameter, pivot = Offset.Zero)
-            rotate(degrees = geometry.flowerRotationDegrees, pivot = Offset(0.5f, 0.5f))
-        }) {
-            // Opaque page fill keeps the underlying oval stroke from cutting through the translucent flower.
-            drawPath(path = flowerPath, color = maskColor)
-            drawPath(path = flowerPath, color = accentColor.copy(alpha = tintAlpha))
-            drawPath(
-                path = flowerPath,
-                color = outlineColor,
-                style = Stroke(width = strokePx / geometry.flowerDiameter),
-            )
-        }
-    }
+                        rotate(
+                            degrees = geometry.ovalRotationDegrees,
+                            pivot = Offset(geometry.ovalPivotX, geometry.ovalPivotY),
+                        ) {
+                            drawOval(
+                                color = outlineColor,
+                                topLeft = Offset(geometry.ovalLeft, geometry.ovalTop),
+                                size = Size(geometry.ovalWidth, geometry.ovalHeight),
+                                style = ovalStrokeStyle,
+                            )
+                        }
+
+                        if (shouldRebuildMorphPath(lastProgress, p)) {
+                            flowerPath.rewind()
+                            morph.toPath(p, flowerPath)
+                            lastProgress = p
+                        }
+
+                        withTransform({
+                            translate(left = geometry.flowerTranslateX, top = geometry.flowerTranslateY)
+                            scale(scaleX = geometry.flowerDiameter, scaleY = geometry.flowerDiameter, pivot = Offset.Zero)
+                            rotate(degrees = geometry.flowerRotationDegrees, pivot = Offset(0.5f, 0.5f))
+                        }) {
+                            // Opaque page fill keeps the underlying oval stroke from cutting through the translucent flower.
+                            drawPath(path = flowerPath, color = maskColor)
+                            drawPath(path = flowerPath, color = tintColor)
+                            drawPath(
+                                path = flowerPath,
+                                color = outlineColor,
+                                style = flowerStrokeStyle,
+                            )
+                        }
+                    }
+                },
+    )
 }
