@@ -3,6 +3,7 @@ package com.streamify.sdui
 import com.streamify.sdui.contract.SduiDiagnosticEvent
 import com.streamify.sdui.contract.SduiScreenDocument
 import com.streamify.sdui.contract.SduiSection
+import com.streamify.sdui.contract.SduiStateScope
 import com.streamify.sdui.contract.SduiText
 import com.streamify.sdui.contract.TokenText
 import com.streamify.sdui.core.bundle.HotBundleMemoryCache
@@ -32,9 +33,14 @@ class SduiScreenCoordinatorEnsureLoadedTest {
         var readCount = 0
         val delegate = DataStoreSduiStorageAdapter(null)
         val countingStorage = object : SduiStoragePort by delegate {
-            override suspend fun read(key: String): String? {
+            override suspend fun read(scope: SduiStateScope, key: String): String? {
                 readCount++
-                return delegate.read(key)
+                return delegate.read(scope, key)
+            }
+
+            override suspend fun readBlob(key: String): String? {
+                readCount++
+                return delegate.readBlob(key)
             }
         }
         val clock = object : SduiClockPort {
