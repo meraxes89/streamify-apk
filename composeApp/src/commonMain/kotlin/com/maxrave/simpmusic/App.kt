@@ -137,7 +137,9 @@ import com.streamify.supabase.AuthState
 import com.streamify.supabase.StreamifyAuthManager
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreenContent
+import com.maxrave.simpmusic.startup.StartupThemeSnapshot
 import com.maxrave.simpmusic.ui.theme.AppTheme
+import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController
 import com.maxrave.simpmusic.ui.theme.SovereignGraphicsFrameMonitor
 import com.maxrave.simpmusic.ui.theme.sovereignFrameTiming
@@ -201,6 +203,7 @@ fun App(
     showDesktopNotificationPermissionDialog: Boolean = false,
     onDismissDesktopNotificationPermissionDialog: (doNotShowAgain: Boolean) -> Unit = {},
     onOpenDesktopNotificationSettings: (doNotShowAgain: Boolean) -> Unit = {},
+    initialThemeSnapshot: StartupThemeSnapshot = StartupThemeSnapshot.defaultForPlatform(),
 ) {
     val windowSize = currentWindowAdaptiveInfo().windowSizeClass
     val navController = rememberNavController()
@@ -217,7 +220,7 @@ fun App(
     val intentSeq by viewModel.intentSeq.collectAsStateWithLifecycle()
     val showNotificationPermissionDialog by viewModel.showNotificationPermissionDialog.collectAsStateWithLifecycle()
 
-    val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.FALSE)
+    val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(initialThemeSnapshot.enableLiquidGlass)
     val sovereignGraphicsBetaController: SovereignGraphicsBetaController = koinInject()
     LaunchedEffect(sovereignGraphicsBetaController) {
         sovereignGraphicsBetaController.observeDataStore()
@@ -232,15 +235,9 @@ fun App(
     val isYouTubeLoggedIn by viewModel.getYouTubeLoggedIn().collectAsStateWithLifecycle(DataStoreManager.FALSE)
     val showMixForYouTab = isYouTubeLoggedIn == TRUE
 
-    val themeMode by viewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_SYSTEM)
-    val themeColorSource by viewModel.getThemeColorSource().collectAsStateWithLifecycle(
-        if (com.maxrave.simpmusic.expect.ui.isWallpaperDynamicColorSupported()) {
-            DataStoreManager.THEME_COLOR_WALLPAPER
-        } else {
-            DataStoreManager.THEME_COLOR_DEFAULT
-        },
-    )
-    val customThemeColorHex by viewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
+    val themeMode by viewModel.getThemeMode().collectAsStateWithLifecycle(initialThemeSnapshot.themeMode)
+    val themeColorSource by viewModel.getThemeColorSource().collectAsStateWithLifecycle(initialThemeSnapshot.themeColorSource)
+    val customThemeColorHex by viewModel.getCustomThemeColor().collectAsStateWithLifecycle(initialThemeSnapshot.customThemeColorHex)
     val isOfficialBuild by viewModel.isOfficialBuild.collectAsStateWithLifecycle()
     // MiniPlayer visibility: derived, never stored.
     //
@@ -685,8 +682,6 @@ fun App(
         themeMode = themeMode,
         themeColorSource = themeColorSource,
         customThemeColor = parseThemeColorHex(customThemeColorHex),
-        // The setting governs Desktop too, the same as Android: off, every glass surface draws flat.
-        liquidGlassEnabled = isLiquidGlassEnabled == TRUE,
         sovereignGraphicsBeta = isSovereignGraphicsBeta,
     ) {
         SovereignGraphicsFrameMonitor(enabled = isSovereignGraphicsBeta)
@@ -704,9 +699,11 @@ fun App(
             },
             LocalMotionConfig provides platformMotionConfig,
             LocalIndication provides platformIndication,
+            // Decoupled from AppTheme so toggling liquid glass never rebuilds MaterialTheme color schemes.
+            LocalLiquidGlassEnabled provides (isLiquidGlassEnabled == TRUE),
         ) {
         LaunchedEffect(platformContext) {
-            StreamifyAuthManager.init(platformContext)
+            StreamifyAuthManager.initAsync(platformContext)
             com.streamify.lyrics.slyr.BluetoothLatencyTracker.init(platformContext)
             com.maxrave.simpmusic.data.RemoteGreetingManager.syncRemoteConfig()
         }
