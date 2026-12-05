@@ -24,7 +24,7 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 ## Current truth
 
 - Vivo variant is a separate shell (S02). `androidApp/build.gradle.kts` declares the packaging excludes; native packaging was removed with the retired engine.
-- `DataStoreManagerImpl` (`core.patch`) defaults unset `THEME_MODE` to `THEME_MODE_DARK`, and `StreamifyDefaultsInitializer` applies one-time defaults (guarded by `streamify_defaults_v2_applied`) setting `THEME_MODE_SYSTEM`, `THEME_COLOR_WALLPAPER` (when `isWallpaperDynamicColorSupported()` is true), and `normalizeVolume = true` without overwriting subsequent user choices.
+- `DataStoreManagerImpl` (`core.patch`) defaults unset `THEME_MODE` to `THEME_MODE_DARK`, and `StreamifyDefaultsInitializer` applies one-time defaults (guarded by `streamify_defaults_v2_applied` and `streamify_liquid_glass_default_v1_applied`) setting `THEME_MODE_SYSTEM`, `THEME_COLOR_WALLPAPER` (when `isWallpaperDynamicColorSupported()` is true), `normalizeVolume = true`, and `enableLiquidGlass = true` (with matching `MainActivity` `StartupThemeSnapshot` cold-start fallback) without overwriting subsequent user choices.
 - Shared KMP Compose UI hoists playback timeline collection to leaf composables (`PlayerTimelineLeaf.kt`, `SharedViewModel.currentLyricLineIndex`), provides `LocalAppWindowSizeClass` (`Compact`/`Medium`/`Expanded`) from `App.kt`, attaches `contentDescription` / `Role.Button` semantics on shared interactive controls, and keeps `Modifier.layerBackdrop(backdrop)` anchored to a single content `Box` across `isTablet` orientation transitions on phones.
 - Navigation, spatial motion (`MotionResolver`), reactive shell chrome (`rememberChromePolicy`), and predictive back (`PlatformPredictiveBackHandler`) are driven by `:streamify-navigation` (S25, [ADR-016](../adr/ADR-016-streamify-navigation-module.md)) via `AppScreenPolicies` without imperative `hideNavBar`/`showNavBar` callbacks or feature flags.
 - `StreamifySplashScreen` and `GoogleOnboardingAuthScreen` share `ExpressiveCornerBackdrop` (`ExpressiveCornerBackdropTokens`, `MaterialShapes.Cookie7Sided` ↔ `Cookie9Sided` corner morph + sweeping oval derived from `MaterialTheme.colorScheme` and `LocalIsDarkTheme`, gated on `Lifecycle.State.RESUMED` and `MotionDurationScale`, and kept active while `AuthState.Loading` or Google sign-in is in progress).
@@ -42,7 +42,7 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 
 ## Current truth additions (ADR-013, S24)
 
-- `SimpMusicApplication` loads `streamifyGraphicsModule` alongside `viewModelModule`, which binds `SovereignGraphicsBetaController` (`sovereign_graphics_beta`, default off) and exposes `LocalSovereignGraphicsBeta` + diagnostics in Settings → Appearance (ADR-013, S24).
+- `SimpMusicApplication` loads `streamifyGraphicsModule` alongside `viewModelModule`, which binds `SovereignGraphicsBetaController` (`sovereign_graphics_beta`, default on) and exposes `LocalSovereignGraphicsBeta` + diagnostics in Settings → Appearance (ADR-013, S24).
 ## Known limits / debt
 
 - Manifest hygiene has prior audit findings (audit doc `docs/nano/PHASE_1_AUDIO_DSP_AUDIT.md`, historical).
@@ -51,4 +51,4 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 
 - Re-verify manifest permissions against current targetSdk.
 
-<!-- doc-verified-against: bef36ebc08541b2d62ef35dc78538a8dd09342ba -->
+<!-- doc-verified-against: 1190ebcc7d037be1ced79d346fca90fbe211aa1b -->

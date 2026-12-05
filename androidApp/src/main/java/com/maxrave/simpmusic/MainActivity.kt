@@ -146,11 +146,21 @@ class MainActivity : AppCompatActivity() {
             val defaultTheme = StartupThemeSnapshot.defaultForPlatform()
             val snapshot =
                 runCatching {
+                    val liquidGlassSeeded =
+                        dataStoreManager
+                            .getString(
+                                com.maxrave.simpmusic.utils.StreamifyDefaultsInitializer.LIQUID_GLASS_DEFAULT_V1_KEY,
+                            ).first() == DataStoreManager.TRUE
                     StartupThemeSnapshot(
                         themeMode = dataStoreManager.themeMode.first(),
                         themeColorSource = dataStoreManager.themeColorSource.first(),
                         customThemeColorHex = dataStoreManager.customThemeColor.first(),
-                        enableLiquidGlass = dataStoreManager.enableLiquidGlass.first(),
+                        enableLiquidGlass =
+                            if (liquidGlassSeeded) {
+                                dataStoreManager.enableLiquidGlass.first()
+                            } else {
+                                DataStoreManager.TRUE
+                            },
                     )
                 }.getOrDefault(defaultTheme)
             themeSnapshot.set(snapshot)

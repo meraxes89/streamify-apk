@@ -36,7 +36,7 @@ tests: []
 
 ## Current truth additions (ADR-013, S24)
 
-- Vivo shares `androidApp/src/main/java` (`SimpMusicApplication`) and `composeApp`, so it automatically loads `streamifyGraphicsModule` and `SovereignGraphicsBetaController` (`LocalSovereignGraphicsBeta`, default off; Tier 3 acrylic lane on API 26–30 / Vivo 1712, ADR-013, S24).
+- Vivo shares `androidApp/src/main/java` (`SimpMusicApplication`) and `composeApp`, so it automatically loads `streamifyGraphicsModule` and `SovereignGraphicsBetaController` (`LocalSovereignGraphicsBeta`, default on; Tier 3 acrylic lane on API 26–30 / Vivo 1712, ADR-013, S24).
 ## Known limits / debt
 
 - Store-specific QA is manual and not in the deep matrix.
@@ -45,4 +45,4 @@ tests: []
 
 - Document the Vivo release checklist in one place.
 
-<!-- doc-verified-against: 134964b0d1f8b5f952aade95452c3758e83fb60b -->
+<!-- doc-verified-against: 1190ebcc7d037be1ced79d346fca90fbe211aa1b -->

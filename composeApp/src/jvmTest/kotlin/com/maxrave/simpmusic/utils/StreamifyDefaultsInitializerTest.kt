@@ -21,6 +21,26 @@ class StreamifyDefaultsInitializerTest {
 
         assertEquals(YtAtvSlyrLyricsPipeline.PROVIDER_KEY, ds.lyricsProvider.first())
         assertEquals(DataStoreManager.TRUE, state.strings["streamify_defaults_v2_applied"])
+        assertEquals(DataStoreManager.TRUE, ds.enableLiquidGlass.first())
+        assertEquals(DataStoreManager.TRUE, state.strings[StreamifyDefaultsInitializer.LIQUID_GLASS_DEFAULT_V1_KEY])
+    }
+
+    @Test
+    fun existingExplicitLiquidGlassDisableSurvivesInitialization() = runBlocking {
+        val state =
+            FakePrefsState(
+                enableLiquidGlass = DataStoreManager.FALSE,
+                strings =
+                    mutableMapOf(
+                        "streamify_defaults_v2_applied" to DataStoreManager.TRUE,
+                        StreamifyDefaultsInitializer.LIQUID_GLASS_DEFAULT_V1_KEY to DataStoreManager.TRUE,
+                    ),
+            )
+        val ds = fakeDataStore(state)
+
+        StreamifyDefaultsInitializer.initialize(ds)
+
+        assertEquals(DataStoreManager.FALSE, ds.enableLiquidGlass.first())
     }
 
     @Test
@@ -43,6 +63,7 @@ class StreamifyDefaultsInitializerTest {
         var quality: String = QUALITY.items[0].toString(),
         var downloadQuality: String = QUALITY.items[0].toString(),
         var videoQuality: String = VIDEO_QUALITY.items[0].toString(),
+        var enableLiquidGlass: String = DataStoreManager.FALSE,
         val strings: MutableMap<String, String> = mutableMapOf(),
     )
 
@@ -76,6 +97,12 @@ class StreamifyDefaultsInitializerTest {
                 "getVideoQuality" -> flowOf(state.videoQuality)
                 "setVideoQuality" -> {
                     state.videoQuality = args[0] as String
+                    Unit
+                }
+                "getEnableLiquidGlass" -> flowOf(state.enableLiquidGlass)
+                "setEnableLiquidGlass" -> {
+                    state.enableLiquidGlass =
+                        if (args[0] as Boolean) DataStoreManager.TRUE else DataStoreManager.FALSE
                     Unit
                 }
                 "getString" -> flowOf(state.strings[args[0] as String])

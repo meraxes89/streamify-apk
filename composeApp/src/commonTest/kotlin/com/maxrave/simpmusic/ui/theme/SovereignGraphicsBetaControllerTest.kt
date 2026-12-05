@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
 class SovereignGraphicsBetaControllerTest {
 
     @Test
-    fun defaultsOffAndTogglesWithEngineCacheReset() = runBlocking {
+    fun defaultsOnAndTogglesWithEngineCacheReset() = runBlocking {
         val stored = MutableStateFlow<String?>(null)
         var resetCount = 0
         val controller = SovereignGraphicsBetaController(
@@ -23,21 +23,21 @@ class SovereignGraphicsBetaControllerTest {
             onToggleChanged = { resetCount++ },
         )
 
-        assertFalse(controller.sovereignGraphicsBeta.value)
-        assertEquals(0, resetCount)
-
-        controller.setEnabled(true)
         assertTrue(controller.sovereignGraphicsBeta.value)
-        assertEquals(DataStoreManager.TRUE, stored.value)
-        assertEquals(1, resetCount)
+        assertEquals(0, resetCount)
 
         // Setting the same state again does not fire spurious resets.
         controller.setEnabled(true)
-        assertEquals(1, resetCount)
+        assertEquals(0, resetCount)
 
         controller.setEnabled(false)
         assertFalse(controller.sovereignGraphicsBeta.value)
         assertEquals(DataStoreManager.FALSE, stored.value)
+        assertEquals(1, resetCount)
+
+        controller.setEnabled(true)
+        assertTrue(controller.sovereignGraphicsBeta.value)
+        assertEquals(DataStoreManager.TRUE, stored.value)
         assertEquals(2, resetCount)
     }
 
@@ -48,24 +48,23 @@ class SovereignGraphicsBetaControllerTest {
             onToggleChanged = { resetCount++ },
         )
 
-        controller.setEnabled(true)
         assertTrue(controller.sovereignGraphicsBeta.value)
-        assertEquals(1, resetCount)
+        assertEquals(0, resetCount)
 
         controller.setRemoteKillSwitch(true)
         assertTrue(controller.remoteKilled.value)
         assertFalse(controller.sovereignGraphicsBeta.value)
-        assertEquals(2, resetCount)
+        assertEquals(1, resetCount)
 
         controller.setRemoteKillSwitch(false)
         assertFalse(controller.remoteKilled.value)
         assertTrue(controller.sovereignGraphicsBeta.value)
-        assertEquals(3, resetCount)
+        assertEquals(2, resetCount)
     }
 
     @Test
-    fun hydrateReadsStoredTrueAndBooleanStrings() = runBlocking {
-        val stored = MutableStateFlow<String?>("true")
+    fun hydrateReadsStoredFalseAndBooleanStrings() = runBlocking {
+        val stored = MutableStateFlow<String?>("false")
         var resetCount = 0
         val controller = SovereignGraphicsBetaController(
             readFlag = { stored },
@@ -74,7 +73,7 @@ class SovereignGraphicsBetaControllerTest {
         )
 
         controller.hydrate()
-        assertTrue(controller.sovereignGraphicsBeta.value)
+        assertFalse(controller.sovereignGraphicsBeta.value)
         assertEquals(1, resetCount)
     }
 

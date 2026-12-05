@@ -47,6 +47,15 @@ import com.streamify.graphics.tokens.SemanticTokens
  * the surface with a two-stop acrylic veil built from
  * [SemanticTokens.surfaceGlassMuted] to [SemanticTokens.legacyAcrylicScrim].
  */
+internal fun acrylicBackdropTranslateOffset(
+    sourceOffset: Offset,
+    ownsBackdropLayer: Boolean,
+    padPx: Float,
+): Offset {
+    val padShift = if (ownsBackdropLayer) padPx else 0f
+    return Offset(-(sourceOffset.x + padShift), -(sourceOffset.y + padShift))
+}
+
 internal object AcrylicScrimGlassEngine : SovereignGraphicsEngine {
 
     /**
@@ -100,13 +109,17 @@ internal object AcrylicScrimGlassEngine : SovereignGraphicsEngine {
             clipPath(outlinePath) {
                 // Un-refracted, un-blurred backdrop. An unrecorded layer
                 // (nothing captured yet) draws nothing — by design.
-                val offset = request.sourceOffset()
+                val translateOffset = acrylicBackdropTranslateOffset(
+                    sourceOffset = request.sourceOffset(),
+                    ownsBackdropLayer = request.ownsBackdropLayer,
+                    padPx = request.padPx,
+                )
                 val invScale = if (request.backdropScale > 0f && request.backdropScale != 1f) {
                     1f / request.backdropScale
                 } else {
                     1f
                 }
-                translate(-offset.x, -offset.y) {
+                translate(translateOffset.x, translateOffset.y) {
                     if (invScale != 1f) {
                         scale(invScale, invScale, pivot = Offset.Zero) {
                             drawLayer(request.backdrop)

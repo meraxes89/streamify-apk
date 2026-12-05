@@ -230,7 +230,7 @@ fun App(
     LaunchedEffect(sovereignGraphicsBetaController) {
         sovereignGraphicsBetaController.observeDataStore()
     }
-    val isSovereignGraphicsBeta by sovereignGraphicsBetaController.sovereignGraphicsBeta.collectAsStateWithLifecycle(false)
+    val isSovereignGraphicsBeta by sovereignGraphicsBetaController.sovereignGraphicsBeta.collectAsStateWithLifecycle(true)
     val reduceMotion = rememberIsReducedMotionEnabled()
     // Analytics only makes sense with local tracking on, so its tab follows that setting (enabled by default).
     val isLocalTrackingEnabled by viewModel.getLocalTrackingEnabled().collectAsStateWithLifecycle(DataStoreManager.TRUE)
