@@ -25,6 +25,8 @@ decision requires a new ADR that links back.
 | [ADR-015](ADR-015-sovereign-notification-architecture.md) | Sovereign zero-Firebase notification architecture (RFC-007) | Proposed |
 | [ADR-016](ADR-016-streamify-navigation-module.md) | Reusable `:streamify-navigation` KMP module (RFC-006) | Accepted (supersedes ADR-010) |
 | [ADR-017](ADR-017-server-rust-port.md) | 1:1 Rust port of the relay server (`server-rs/`) | Accepted |
+| [ADR-018](ADR-018-spatial-navigation-polish.md) | Spatial navigation polish | Accepted |
+| [ADR-019](ADR-019-server-driven-ui-platform.md) | Four-module SDUI platform with Ed25519 verification and native fallback | Accepted |
 
 ## Format
 
@@ -62,4 +64,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: 14dc0b6d8d77420fe1091f24ac2b597043d3406e -->
+<!-- doc-verified-against: 79c143aa93465ebb1adff2e232b6c20575c1a723 -->

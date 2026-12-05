@@ -4,8 +4,8 @@ title: Search & catalog
 tier: feature
 status: active
 owner: catalog
-sources: [server-rs/src/catalog/, core/service/spotify/]
-tests: []
+sources: [server-rs/src/catalog/, core/service/spotify/, streamify-modules/search-core/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/search/]
+tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search/SearchCoreTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/SearchCorpusHarvesterTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/UnfilteredSearchParserTest.kt]
 ---
 
 # S13 — Search & catalog
@@ -24,6 +24,8 @@ tests: []
 
 - `server/ARCHITECTURE_PLAN.md` makes catalog a vertical slice of the monolith, not a separate service.
 - Artist "All Songs" (`ArtistAllSongsScreen` / `ArtistDiscographyEngine`) preserves `albumSection?.moreEndpoint` and `singleSection?.moreEndpoint` in `core.patch` (`ArtistParser.kt` + `ArtistRepository.browseArtistItemsPage`), paginates full discographies in parallel with `Semaphore(4)` pacing + `429/503` backoff, caches per-artist snapshots via `BrainSegmentWriter` (`ArtistDiscographyCache`, 72h TTL / 64-artist LRU), deduplicates studio editions via `DiscographyTrackMerger`, and shares `CollectionHeroHeader` (`CollectionHeroScaffold.kt`) with `PlaylistScreen`.
+- On-device multiplatform search (`:streamify-search-core`) provides pure-`commonMain` lock-free `SearchIndexSnapshot` + `InMemoryLocalSearchEngine` (static Latin diacritic folding, acronym extraction, 1–4 char prefixes, 3-grams for spaced scripts / 2-grams for CJK, bounded Damerau-Levenshtein, `25,000`-doc / `12,000`-harvested hard LRU caps) with zero `core/` modifications. `SearchCorpusHarvester` feeds Room Library/History, `HomeBrain`/`TasteCore`, and passively harvested remote search results using per-source tracking to prevent delete-ghosts. `SearchViewModel` + `SearchScreen.kt` run `searchLocal()` at 0 ms debounce alongside 150 ms debounced remote suggestions, gated by the `localSearchEnabled` kill switch.
+- Remote search fan-out surgery (`composeApp`): `UnfilteredYtMusicSearchSource` executes a single unfiltered `Ytmusic.search(WEB_REMIX, params = null)` call and structurally classifies `musicCardShelfRenderer` + multi-shelf `musicShelfRenderer` responses without modifying `core/`. `ElasticSearchRepository` decorates `SearchRepository` with `SearchQueryCache` (100-entry query LRU with 10 min fresh / 60 min SWR TTL, 200-entry 15 min suggestion cache, and in-flight request coalescing), collapsing `SearchViewModel.searchAll()` from up to 21 InnerTube requests down to 1.
 
 ## Interfaces
 
@@ -41,4 +43,4 @@ tests: []
 
 - Track the V4 catalog/user-graph decoupling from RFC-002.
 
-<!-- doc-verified-against: d495ac701834dc32a68c5087e882297955cad641 -->
+<!-- doc-verified-against: 1731fb278383ef2a12554d5be9883ff9df5d5513 -->
