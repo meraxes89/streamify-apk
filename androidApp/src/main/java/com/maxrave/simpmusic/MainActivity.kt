@@ -90,12 +90,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    private fun Intent?.isImmediateMediaOrNotificationLaunch(): Boolean {
+        if (this == null) return false
+        return action == Intent.ACTION_VIEW ||
+            action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH ||
+            getBooleanExtra("from_notification", false) ||
+            getBooleanExtra("from_widget", false) ||
+            data != null ||
+            hasExtra(Intent.EXTRA_TEXT)
+    }
+
     override fun onStart() {
         super.onStart()
-        startMusicService()
-        // Every return to the screen asks; the pass itself runs at most once a day.
-        viewModel.runSmartDownloadsIfDue()
-        syncLibraryIfDue()
+        if (intent.isImmediateMediaOrNotificationLaunch() || ColdStartGate.isAtLeast(BootStage.INTERACTIVE_READY)) {
+            startMusicService()
+            // Every return to the screen asks; the pass itself runs at most once a day.
+            viewModel.runSmartDownloadsIfDue()
+            syncLibraryIfDue()
+        }
     }
 
     // ponytail: a fixed 5-minute gap between app-open rounds, since a computer that is off costs a
@@ -171,11 +183,17 @@ class MainActivity : AppCompatActivity() {
             },
         )
         VersionManager.initialize()
-        checkForUpdate()
-        if (viewModel.recreateActivity.value || viewModel.isServiceRunning) {
-            viewModel.activityRecreateDone()
-        } else {
-            startMusicService()
+        val immediateMediaLaunch = intent.isImmediateMediaOrNotificationLaunch()
+        if (immediateMediaLaunch) {
+            (application as? SimpMusicApplication)?.apply {
+                ensureMediaHalInitialized()
+                ensureNotificationRuntimeInitialized()
+            }
+            if (viewModel.recreateActivity.value || viewModel.isServiceRunning) {
+                viewModel.activityRecreateDone()
+            } else {
+                startMusicService()
+            }
         }
         Logger.d("MainActivity", "onCreate: ")
         val data = (intent?.data ?: intent?.getStringExtra(Intent.EXTRA_TEXT)?.toUri())?.toKmpUriOrNull()
@@ -242,11 +260,27 @@ class MainActivity : AppCompatActivity() {
                     scrim = Color.Transparent.toArgb(),
                 ),
         )
-        viewModel.checkIsRestoring()
 
-        // Defer WorkManager periodic enqueueing past splash exit on IO so it never contends with cold-start frames.
+        // Defer service bind (for non-media cold launches), update check, download restore,
+        // smart downloads, LAN sync, and WorkManager enqueueing past splash exit.
         lifecycleScope.launch(Dispatchers.IO) {
             ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
+            launch(Dispatchers.Main) {
+                if (!immediateMediaLaunch) {
+                    if (viewModel.recreateActivity.value || viewModel.isServiceRunning) {
+                        viewModel.activityRecreateDone()
+                    } else {
+                        startMusicService()
+                    }
+                }
+            }
+            kotlinx.coroutines.delay(500L)
+            launch(Dispatchers.Main) {
+                checkForUpdate()
+                viewModel.checkIsRestoring()
+                viewModel.runSmartDownloadsIfDue()
+                syncLibraryIfDue()
+            }
             val request =
                 PeriodicWorkRequestBuilder<NotifyWork>(
                     12L,
@@ -267,14 +301,12 @@ class MainActivity : AppCompatActivity() {
             WorkManager.getInstance(applicationContext).cancelUniqueWork("Blog RSS Worker")
         }
 
-        viewModel.getLocation()
-
         setContent {
             SideEffect {
                 isReady = true
             }
             val initialTheme = remember { themeSnapshot.get() ?: StartupThemeSnapshot.defaultForPlatform() }
-            App(viewModel, initialThemeSnapshot = initialTheme)
+            App(initialThemeSnapshot = initialTheme)
         }
     }
 

@@ -60,6 +60,7 @@ fun StreamifySplashScreen(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     isAuthLoading: Boolean = false,
+    onEntranceSettled: () -> Unit = {},
 ) {
     val timeline = remember { Animatable(0f) }
     val appFontFamily = fontFamily()
@@ -84,6 +85,7 @@ fun StreamifySplashScreen(
                 easing = FastOutSlowInEasing,
             ),
         )
+        onEntranceSettled()
         onDismiss()
     }
 
@@ -94,6 +96,7 @@ fun StreamifySplashScreen(
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
+                        onEntranceSettled()
                         onDismiss()
                     }
                 )

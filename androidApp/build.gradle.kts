@@ -237,6 +237,7 @@ sentry {
         includeProguardMapping.set(true)
         // Pull requests from forks get no secrets: build without uploading instead of failing on a 401.
         autoUploadProguardMapping.set(!token.isNullOrBlank())
+        tracingInstrumentation.enabled.set(false)
     } else {
         includeProguardMapping.set(false)
         autoUploadProguardMapping.set(false)

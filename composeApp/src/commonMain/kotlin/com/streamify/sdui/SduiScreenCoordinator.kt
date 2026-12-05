@@ -57,6 +57,7 @@ class SduiScreenCoordinator(
     private val states = mutableMapOf<String, MutableStateFlow<SduiScreenUiState>>()
     private val runtimeLru = mutableListOf<Pair<RuntimeKey, SduiRuntime>>()
     private val perScreenEnabled = mutableMapOf<String, Boolean>()
+    private val fallbackEvaluatedEpoch = mutableMapOf<String, Long>()
     private var cacheEpoch: Long = 0L
 
     fun isScreenEnabled(screenId: String): Boolean = perScreenEnabled[screenId] ?: true
@@ -76,6 +77,45 @@ class SduiScreenCoordinator(
         return MutableStateFlow<SduiScreenUiState>(SduiScreenUiState.Fallback).also {
             states[screenId] = it
         }
+    }
+
+    /**
+     * Idempotently ensures [screenId] is loaded for the current cache epoch without repeating
+     * bundle-store reads or validation when already Ready or already resolved to Fallback.
+     */
+    suspend fun ensureLoaded(
+        screenId: String,
+        locale: String = "en",
+        subjectKey: String? = null,
+        entityKey: String? = null,
+        initialParams: Map<String, String> = emptyMap(),
+    ): SduiScreenUiState {
+        val currentState = mutex.withLock {
+            val existing = states[screenId]?.value
+            if (existing is SduiScreenUiState.Ready) return@withLock existing
+            if (fallbackEvaluatedEpoch[screenId] == cacheEpoch && existing != null) {
+                return@withLock existing
+            }
+            null
+        }
+        if (currentState != null) return currentState
+
+        val result = loadScreen(
+            screenId = screenId,
+            locale = locale,
+            subjectKey = subjectKey,
+            allowHotSwap = false,
+            entityKey = entityKey,
+            initialParams = initialParams,
+        )
+        mutex.withLock {
+            if (result is SduiScreenUiState.Ready) {
+                fallbackEvaluatedEpoch.remove(screenId)
+            } else {
+                fallbackEvaluatedEpoch[screenId] = cacheEpoch
+            }
+        }
+        return result
     }
 
     suspend fun loadScreen(
@@ -153,6 +193,7 @@ class SduiScreenCoordinator(
     suspend fun resetCache() {
         mutex.withLock {
             cacheEpoch++
+            fallbackEvaluatedEpoch.clear()
             runtimeLru.clear()
         }
         storage.clearBlobs("sdui.bundle.")

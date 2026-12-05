@@ -374,10 +374,6 @@ fun HomeScreen(
     }
     var sduiOverlayDismissed by remember(sduiState) { mutableStateOf(false) }
 
-    LaunchedEffect(sduiCoordinator) {
-        sduiCoordinator?.loadScreen(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
-    }
-
     LaunchedEffect(viewModel) {
         viewModel.showSnackBarErrorState.collect { errorMsg ->
             if (errorMsg.isNotBlank()) {

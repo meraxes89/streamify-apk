@@ -36,7 +36,7 @@ tests: []
 
 ## Current truth additions (ADR-013, S24)
 
-- Vivo shares `androidApp/src/main/java` (`SimpMusicApplication`) and `composeApp`, so it automatically loads `streamifyGraphicsModule` and `SovereignGraphicsBetaController` (`LocalSovereignGraphicsBeta`, default on; Tier 3 acrylic lane on API 26–30 / Vivo 1712, ADR-013, S24).
+- Vivo shares `androidApp/src/main/java` (`SimpMusicApplication`) and `composeApp`, so it automatically loads `streamifyGraphicsModule` and `SovereignGraphicsBetaController` (`LocalSovereignGraphicsBeta`, default on; Tier 3 acrylic lane on API 26–30 / Vivo 1712, ADR-013, S24), and `vivoAndroidApp/build.gradle.kts` disables Sentry Gradle `tracingInstrumentation` while retaining `SentryAndroid.init`.
 ## Known limits / debt
 
 - Store-specific QA is manual and not in the deep matrix.
@@ -45,4 +45,4 @@ tests: []
 
 - Document the Vivo release checklist in one place.
 
-<!-- doc-verified-against: 1190ebcc7d037be1ced79d346fca90fbe211aa1b -->
+<!-- doc-verified-against: e9524220da185eb8be4e72219c081b957de9c692 -->

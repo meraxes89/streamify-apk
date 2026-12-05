@@ -234,5 +234,6 @@ sentry {
         includeSourceContext.set(false)
         includeNativeSources.set(false)
     }
+    tracingInstrumentation.enabled.set(false)
     telemetry.set(false)
 }

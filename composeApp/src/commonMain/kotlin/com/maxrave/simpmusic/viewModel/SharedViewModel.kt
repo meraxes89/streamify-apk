@@ -371,7 +371,7 @@ class SharedViewModel(
     val isDislikePending: StateFlow<Boolean> =
         combine(_dislikingVideoId, mediaPlayerHandler.nowPlaying) { pending, now ->
             pending != null && pending == now?.mediaId
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /**
      * Which body of the Apple Music player was open last — held by ENUM NAME so this class stays
@@ -801,10 +801,19 @@ class SharedViewModel(
             playlistNameJob.join()
             liveStreamJob.join()
         }
-        // Reset downloading songs & playlists to not downloaded
-        checkAllDownloadingSongs()
-        checkAllDownloadingPlaylists()
-        checkAllDownloadingLocalPlaylists()
+        // Reset downloading songs & playlists to not downloaded (deferred past splash exit)
+        viewModelScope.launch {
+            if (com.maxrave.simpmusic.startup.ColdStartGate.stage.value != com.maxrave.simpmusic.startup.BootStage.PRE_COMPOSE &&
+                com.maxrave.simpmusic.startup.ColdStartGate.stage.value != com.maxrave.simpmusic.startup.BootStage.INTERACTIVE_READY
+            ) {
+                com.maxrave.simpmusic.startup.ColdStartGate.stage.first {
+                    it == com.maxrave.simpmusic.startup.BootStage.INTERACTIVE_READY
+                }
+            }
+            checkAllDownloadingSongs()
+            checkAllDownloadingPlaylists()
+            checkAllDownloadingLocalPlaylists()
+        }
     }
 
     fun setIntent(intent: GenericIntent?) {
@@ -1411,7 +1420,7 @@ class SharedViewModel(
         viewModelScope.launch {
             localPlaylistRepository.getAllDownloadingLocalPlaylists().collectLatest { playlists ->
                 playlists.forEach { playlist ->
-                    localPlaylistRepository.updateDownloadState(playlist.id, 0, successMessage = getString(Res.string.updated)).lastOrNull()
+                    localPlaylistRepository.updateDownloadState(playlist.id, 0, successMessage = resolveString(Res.string.updated)).lastOrNull()
                 }
             }
         }

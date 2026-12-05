@@ -52,9 +52,25 @@ class StreamifyDefaultsInitializerTest {
             )
         val ds = fakeDataStore(state)
 
-        StreamifyDefaultsInitializer.initialize(ds)
+        StreamifyDefaultsInitializer.initialize(ds, waitForInteractiveReady = false)
 
         assertEquals(DataStoreManager.SIMPMUSIC, ds.lyricsProvider.first())
+    }
+
+    @Test
+    fun repeatLaunchWithV3SentinelPerformsZeroWrites() = runBlocking {
+        val state =
+            FakePrefsState(
+                lyricsProvider = DataStoreManager.SIMPMUSIC,
+                strings = mutableMapOf("streamify_defaults_v3_all_applied" to DataStoreManager.TRUE),
+            )
+        val ds = fakeDataStore(state)
+
+        StreamifyDefaultsInitializer.initialize(ds, waitForInteractiveReady = false)
+
+        // With the v3 sentinel set, none of the legacy keys or lyricsProvider are overwritten.
+        assertEquals(DataStoreManager.SIMPMUSIC, ds.lyricsProvider.first())
+        assertEquals(DataStoreManager.FALSE, ds.enableLiquidGlass.first())
     }
 
     private class FakePrefsState(
