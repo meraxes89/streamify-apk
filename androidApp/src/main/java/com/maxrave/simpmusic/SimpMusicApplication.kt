@@ -60,6 +60,7 @@ class SimpMusicApplication :
     private val coldStartIoDispatcher = Dispatchers.IO.limitedParallelism(2)
     private val dataStoreManager: DataStoreManager by inject()
     private val mediaHalInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val mediaCachesWarmed = java.util.concurrent.atomic.AtomicBoolean(false)
     private val notificationRuntimeInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
 
     override val workManagerConfiguration: Configuration
@@ -72,6 +73,19 @@ class SimpMusicApplication :
     fun ensureMediaHalInitialized() {
         if (mediaHalInitialized.compareAndSet(false, true)) {
             com.streamify.media.hal.StreamifyMedia3Module.init(this)
+        }
+    }
+
+    /**
+     * Pre-warms Media3 SimpleCache instances on an IO dispatcher so PLAYER_CACHE's
+     * maxSongCacheSize read and SQLite cache scans never execute on the main thread.
+     */
+    fun ensureMediaCachesWarmedOnIo() {
+        if (mediaCachesWarmed.compareAndSet(false, true)) {
+            val koin = getKoin()
+            koin.getOrNull<Any>(org.koin.core.qualifier.named(com.maxrave.common.Config.PLAYER_CACHE))
+            koin.getOrNull<Any>(org.koin.core.qualifier.named(com.maxrave.common.Config.DOWNLOAD_CACHE))
+            koin.getOrNull<Any>(org.koin.core.qualifier.named(com.maxrave.common.Config.CANVAS_CACHE))
         }
     }
 
@@ -112,31 +126,33 @@ class SimpMusicApplication :
         configLastfm(BuildKonfig.lastfmApiKey, BuildKonfig.lastfmSecret)
         // Before Koin: DiscordRepository is created at start and reads which login this build uses.
         configDiscord(BuildKonfig.discordClientId)
+        // Finish startKoin with zero modules so Koin's end-of-block createEagerInstances() does not
+        // instantiate 40+ createdAtStart=true core/ singletons (SimpleCache, YouTube, Spotify) on Main.
         startKoin {
             androidLogger(level = if (BuildConfig.DEBUG) Level.DEBUG else Level.ERROR)
             androidContext(this@SimpMusicApplication)
-            loadAllModules(
-                AppIdentity(
-                    applicationId = BuildConfig.APPLICATION_ID,
-                    versionName = BuildConfig.VERSION_NAME,
-                    platform = "Android ${Build.VERSION.RELEASE}",
-                    isDevBuild = BuildConfig.DEBUG,
-                ),
-            )
-            loadKoinModules(viewModelModule)
-            loadKoinModules(
-                listOf(
-                    com.streamify.media.hal.di.mediaHalModule,
-                    com.streamify.lyrics.slyr.di.slyrModule,
-                    com.streamify.supabase.di.supabaseModule,
-                ),
-            )
-            loadKoinModules(com.streamify.graphics.di.streamifyGraphicsModule)
-            loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
-            loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
-            loadKoinModules(com.streamify.brain.di.homeBrainModule)
-            loadKoinModules(com.streamify.analytics.di.analyticsModule)
         }
+        loadAllModules(
+            AppIdentity(
+                applicationId = BuildConfig.APPLICATION_ID,
+                versionName = BuildConfig.VERSION_NAME,
+                platform = "Android ${Build.VERSION.RELEASE}",
+                isDevBuild = BuildConfig.DEBUG,
+            ),
+        )
+        loadKoinModules(viewModelModule)
+        loadKoinModules(
+            listOf(
+                com.streamify.media.hal.di.mediaHalModule,
+                com.streamify.lyrics.slyr.di.slyrModule,
+                com.streamify.supabase.di.supabaseModule,
+            ),
+        )
+        loadKoinModules(com.streamify.graphics.di.streamifyGraphicsModule)
+        loadKoinModules(com.streamify.amazon.catalog.di.amazonCatalogModule)
+        loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
+        loadKoinModules(com.streamify.brain.di.homeBrainModule)
+        loadKoinModules(com.streamify.analytics.di.analyticsModule)
         com.maxrave.common.PlaybackTelemetryBridge.attach(get<com.streamify.analytics.StreamifyTelemetryMultiplexer>())
 
         CaocConfig.Builder
@@ -161,6 +177,7 @@ class SimpMusicApplication :
             // past splash exit so RenderThread and ART JIT have uncontended CPU cores during cold start.
             ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
             launch {
+                ensureMediaCachesWarmedOnIo()
                 ensureMediaHalInitialized()
             }
             launch {
