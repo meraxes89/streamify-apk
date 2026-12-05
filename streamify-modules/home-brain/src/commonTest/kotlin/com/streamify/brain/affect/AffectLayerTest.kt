@@ -2,7 +2,6 @@ package com.streamify.brain.affect
 
 import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.CandidateItem
-import com.streamify.brain.api.ExposureKind
 import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.Reason
@@ -13,6 +12,7 @@ import com.streamify.brain.api.TrackKey
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
 import com.streamify.brain.spi.AffectStorePort
+import com.streamify.brain.spi.ExposureKind
 import com.streamify.brain.spi.ExposureRecord
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
