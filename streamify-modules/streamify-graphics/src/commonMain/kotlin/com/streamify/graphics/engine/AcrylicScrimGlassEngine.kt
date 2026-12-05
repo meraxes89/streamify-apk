@@ -56,6 +56,22 @@ internal fun acrylicBackdropTranslateOffset(
     return Offset(-(sourceOffset.x + padShift), -(sourceOffset.y + padShift))
 }
 
+/**
+ * Returns `true` when AGSL must degrade to [AcrylicScrimGlassEngine] instead of
+ * running `LiquidGlassCore.sksl`: either the surface does not own its backdrop
+ * crop (slot cap reached) or its dedicated crop layer has not been recorded yet
+ * (`0x0`), which would otherwise sample transparent black and render solid black.
+ */
+internal fun shouldDegradeToAcrylicScrim(
+    ownsBackdropLayer: Boolean,
+    backdropPreBlurred: Boolean,
+    backdropWidth: Int,
+    backdropHeight: Int,
+): Boolean {
+    if (!ownsBackdropLayer && !backdropPreBlurred) return true
+    return ownsBackdropLayer && (backdropWidth <= 0 || backdropHeight <= 0)
+}
+
 internal object AcrylicScrimGlassEngine : SovereignGraphicsEngine {
 
     /**

@@ -400,9 +400,16 @@ private class AgslRuntimeShaderEngine(
     }
 
     private fun applyGlassInternal(scope: DrawScope, request: GlassRenderRequest) {
-        if (!request.ownsBackdropLayer && !request.backdropPreBlurred) {
-            // Capped surface (slot cap reached): render frosted acrylic + directional rim
-            // rather than mutating the shared full-screen sourceLayer.renderEffect.
+        val backdropSize = request.backdrop.size
+        if (shouldDegradeToAcrylicScrim(
+                ownsBackdropLayer = request.ownsBackdropLayer,
+                backdropPreBlurred = request.backdropPreBlurred,
+                backdropWidth = backdropSize.width,
+                backdropHeight = backdropSize.height,
+            )
+        ) {
+            // Capped surface or unrecorded dedicated crop: render frosted acrylic + directional rim
+            // rather than mutating sourceLayer.renderEffect or feeding a 0x0 layer into AGSL.
             AcrylicScrimGlassEngine.applyGlass(scope, request)
             return
         }

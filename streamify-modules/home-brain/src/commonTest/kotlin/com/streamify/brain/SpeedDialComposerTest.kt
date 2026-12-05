@@ -412,4 +412,65 @@ class SpeedDialComposerTest {
         assertEquals(3, items.size)
         assertNull(items.firstOrNull { it.id == "p2" })
     }
+
+    @Test
+    fun rankedTracksSeedSpeedDialAndArtistShareIsCapped() {
+        val tracks = (1..10).map { rankedTrack("rt$it", score = 2.0) }
+        val artists = (1..10).map {
+            ArtistNode(
+                artistId = ArtistId("art$it"),
+                name = "Artist $it",
+                thumbnailUrl = "https://img/art_$it.jpg",
+            )
+        }
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = tracks,
+                history = emptyList(),
+                playlists = (1..4).map { playlist("p$it") },
+                artists = artists,
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+            )
+        val trackCount = items.count { it.kind == SpeedDialKind.TRACK }
+        val artistCount = items.count { it.kind == SpeedDialKind.ARTIST }
+        assertTrue(trackCount > artistCount, "Expected more tracks ($trackCount) than artists ($artistCount)")
+        val artistCap = kotlin.math.max(1, (items.size * SpeedDialSpec().maxArtistShare.toDouble()).toInt())
+        assertTrue(artistCount <= artistCap, "Artist count $artistCount exceeded cap $artistCap")
+    }
+
+    @Test
+    fun historyArtistsHydrateThumbnailsFromKnownArtistPool() {
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = emptyList(),
+                history =
+                    listOf(
+                        playRecord(
+                            videoId = "t1",
+                            artistIds = listOf(ArtistId("hist_art_1")),
+                            artistNames = listOf("History Artist"),
+                        ),
+                        playRecord(
+                            videoId = "t2",
+                            artistIds = emptyList(),
+                            artistNames = emptyList(),
+                        ),
+                        playRecord(
+                            videoId = "t3",
+                            artistIds = emptyList(),
+                            artistNames = emptyList(),
+                        ),
+                    ),
+                playlists = emptyList(),
+                artists = emptyList(),
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+                knownArtistThumbnails = mapOf(ArtistId("hist_art_1") to "https://img/hist_art_1.jpg"),
+            )
+        val artist = items.firstOrNull { it.kind == SpeedDialKind.ARTIST && it.id == "hist_art_1" }
+        assertEquals("https://img/hist_art_1.jpg", artist?.thumbnailUrl)
+    }
 }
