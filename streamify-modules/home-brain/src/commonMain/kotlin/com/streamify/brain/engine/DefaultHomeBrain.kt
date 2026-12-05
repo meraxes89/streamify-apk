@@ -126,8 +126,6 @@ class DefaultHomeBrain(
     )
     @Volatile
     private var affectFeatureCache: Map<TrackKey, AudioFeatures> = emptyMap()
-    @Volatile
-    private var lastSessionContext: SessionContext? = null
     private val shelfComposer = ShelfComposer()
     private val viewportMerger = ViewportLockMerger()
     private val attributionLedger = AttributionLedger()
