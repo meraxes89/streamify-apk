@@ -15,11 +15,13 @@ import kotlinx.coroutines.flow.first
  * 3. YouTube Music (SLYR) is the default main lyrics provider (one-time).
  * 4. Analytics page is default landing destination and local tracking is enabled.
  * 5. All sound and video qualities are maxed out by default (256kbps Opus/AAC, 1080p video).
+ * 6. Liquid Glass effect enabled by default (one-time).
  */
 object StreamifyDefaultsInitializer {
 
     private const val TAG = "StreamifyDefaults"
     private const val DEFAULTS_V2_KEY = "streamify_defaults_v2_applied"
+    internal const val LIQUID_GLASS_DEFAULT_V1_KEY = "streamify_liquid_glass_default_v1_applied"
 
     suspend fun initialize(dataStoreManager: DataStoreManager) {
         try {
@@ -34,6 +36,11 @@ object StreamifyDefaultsInitializer {
                 dataStoreManager.setNormalizeVolume(true)
                 dataStoreManager.setLyricsProvider(YtAtvSlyrLyricsPipeline.PROVIDER_KEY)
                 dataStoreManager.putString(DEFAULTS_V2_KEY, DataStoreManager.TRUE)
+            }
+            if (dataStoreManager.getString(LIQUID_GLASS_DEFAULT_V1_KEY).first() != DataStoreManager.TRUE) {
+                Logger.d("Streamify: Enabling Liquid Glass by default", TAG)
+                dataStoreManager.setEnableLiquidGlass(true)
+                dataStoreManager.putString(LIQUID_GLASS_DEFAULT_V1_KEY, DataStoreManager.TRUE)
             }
             // 1. Enable local tracking so Analytics page and Wrapped function out-of-the-box
             val isTracking = dataStoreManager.localTrackingEnabled.first()

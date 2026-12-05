@@ -1,5 +1,7 @@
 package com.maxrave.simpmusic.ui.component
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import com.maxrave.simpmusic.expect.ui.SovereignBackdropState
 import com.maxrave.simpmusic.expect.ui.SovereignPyramidPacer
 import com.streamify.graphics.api.GlassBackdropLevel
@@ -144,5 +146,84 @@ class SovereignBackdropPyramidTest {
     fun parentBackdropChildrenDoNotConsumeFullOpticsSlots() {
         assertTrue(shouldConsumeFullOpticsSlot(hasParentBackdrop = false))
         assertFalse(shouldConsumeFullOpticsSlot(hasParentBackdrop = true))
+    }
+
+    @Test
+    fun dedicatedCropBypassPacerWhenMorphGeometryChanges() {
+        val basePos = Offset(24f, 800f)
+        val baseSize = IntSize(600, 120)
+
+        // Initial capture always runs even if pacer skips
+        assertTrue(
+            shouldCaptureDedicatedCrop(
+                lastCapturedVersion = -1L,
+                lastWindowPos = Offset.Zero,
+                lastCropScale = -1f,
+                lastSize = IntSize.Zero,
+                sceneVersion = 1L,
+                offset = basePos,
+                cropScale = 0.55f,
+                currentSize = baseSize,
+                captureAllowedThisFrame = false,
+            ),
+        )
+
+        // Clean state does not recapture
+        assertFalse(
+            shouldCaptureDedicatedCrop(
+                lastCapturedVersion = 1L,
+                lastWindowPos = basePos,
+                lastCropScale = 0.55f,
+                lastSize = baseSize,
+                sceneVersion = 1L,
+                offset = basePos,
+                cropScale = 0.55f,
+                currentSize = baseSize,
+                captureAllowedThisFrame = true,
+            ),
+        )
+
+        // Fold morph size change MUST recapture even when pacer denies content capture
+        assertTrue(
+            shouldCaptureDedicatedCrop(
+                lastCapturedVersion = 1L,
+                lastWindowPos = basePos,
+                lastCropScale = 0.55f,
+                lastSize = baseSize,
+                sceneVersion = 1L,
+                offset = basePos,
+                cropScale = 0.55f,
+                currentSize = IntSize(128, 128),
+                captureAllowedThisFrame = false,
+            ),
+        )
+
+        // Content-only change still obeys pacer
+        assertFalse(
+            shouldCaptureDedicatedCrop(
+                lastCapturedVersion = 1L,
+                lastWindowPos = basePos,
+                lastCropScale = 0.55f,
+                lastSize = baseSize,
+                sceneVersion = 2L,
+                offset = basePos,
+                cropScale = 0.55f,
+                currentSize = baseSize,
+                captureAllowedThisFrame = false,
+            ),
+        )
+        assertTrue(
+            shouldCaptureDedicatedCrop(
+                lastCapturedVersion = 1L,
+                lastWindowPos = basePos,
+                lastCropScale = 0.55f,
+                lastSize = baseSize,
+                sceneVersion = 2L,
+                offset = basePos,
+                cropScale = 0.55f,
+                currentSize = baseSize,
+                captureAllowedThisFrame = true,
+            ),
+        )
     }
 }

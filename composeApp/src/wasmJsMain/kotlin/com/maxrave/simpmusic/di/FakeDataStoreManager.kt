@@ -432,7 +432,7 @@ class FakeDataStoreManager : DataStoreManager {
     override val backupDownloaded: Flow<String> get() = getOrInitBool("backupDownloaded", false)
     override suspend fun setBackupDownloaded(backupDownloaded: Boolean) { setStoredBool("backupDownloaded", backupDownloaded) }
 
-    override val enableLiquidGlass: Flow<String> get() = getOrInitBool("enableLiquidGlass", false)
+    override val enableLiquidGlass: Flow<String> get() = getOrInitBool("enableLiquidGlass", true)
     override suspend fun setEnableLiquidGlass(enable: Boolean) { setStoredBool("enableLiquidGlass", enable) }
 
     override val themeMode: Flow<String> get() = getOrInitString("themeMode", DataStoreManager.THEME_MODE_SYSTEM)

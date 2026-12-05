@@ -16,7 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Owns the `sovereignGraphicsBeta` opt-in state (default **off**) backed by
+ * Owns the `sovereignGraphicsBeta` opt-in state (default **on**) backed by
  * [DataStoreManager] generic key-value storage so `core/` remains untouched.
  *
  * Combines the persisted user toggle with an in-memory [remoteKilled] override:
@@ -42,9 +42,9 @@ class SovereignGraphicsBetaController(
     )
 
     private val writeMutex = Mutex()
-    private val _userEnabled = MutableStateFlow(false)
+    private val _userEnabled = MutableStateFlow(true)
     private val _remoteKilled = MutableStateFlow(false)
-    private val _sovereignGraphicsBeta = MutableStateFlow(false)
+    private val _sovereignGraphicsBeta = MutableStateFlow(true)
 
     /** Effective beta flag: true only when user opted in AND remote kill-switch is false. */
     val sovereignGraphicsBeta: StateFlow<Boolean> = _sovereignGraphicsBeta.asStateFlow()

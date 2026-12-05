@@ -150,6 +150,9 @@ internal class SovereignBackdropState(
         private set
     var activeFullOpticsCount: Int = 0
         private set
+    private val opticsSlotTick: MutableIntState = mutableIntStateOf(0)
+
+    fun readOpticsSlotTick(): Int = opticsSlotTick.intValue
 
     fun tryAcquireFullOpticsSlot(): Boolean {
         if (activeFullOpticsCount >= MAX_FULL_OPTICS_SURFACES) {
@@ -163,7 +166,11 @@ internal class SovereignBackdropState(
     }
 
     fun releaseFullOpticsSlot() {
-        activeFullOpticsCount = (activeFullOpticsCount - 1).coerceAtLeast(0)
+        val prev = activeFullOpticsCount
+        activeFullOpticsCount = (prev - 1).coerceAtLeast(0)
+        if (activeFullOpticsCount < prev) {
+            opticsSlotTick.intValue++
+        }
     }
 
     companion object {
