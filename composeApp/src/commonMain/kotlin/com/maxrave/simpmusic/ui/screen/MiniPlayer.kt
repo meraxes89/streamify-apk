@@ -1098,7 +1098,7 @@ private fun CapsuleProgress(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun MiniPlayerWavyProgressRing(
+internal fun MiniPlayerWavyProgressRing(
     timelineFlow: kotlinx.coroutines.flow.StateFlow<com.maxrave.domain.data.model.streams.TimeLine>,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,

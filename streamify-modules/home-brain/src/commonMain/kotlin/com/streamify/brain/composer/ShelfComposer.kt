@@ -371,23 +371,26 @@ internal class ShelfComposer {
                 )
             }
 
-        // Include HomeBrain-ranked tracks not already represented as history tracks so
-        // Speed Dial surfaces personalized songs instead of filling up with artists.
-        rankedTracks.forEach { ranked ->
-            val trackKey = ranked.candidate.trackKey
-            if (trackKey !in seenTrackKeys) {
-                seenTrackKeys.add(trackKey)
-                items.add(
-                    SpeedDialItem(
-                        kind = SpeedDialKind.TRACK,
-                        id = trackKey.value,
-                        title = ranked.candidate.title,
-                        subtitle = ranked.candidate.artistNames.firstOrNull()?.takeIf { it.isNotBlank() },
-                        thumbnailUrl = ranked.candidate.thumbnailUrl,
-                        seedTrack = ranked,
-                        tasteScore = maxOf(ranked.score, taste.trackScores[trackKey] ?: 0.0).coerceAtLeast(0.0),
-                    ),
-                )
+        // Include HomeBrain-ranked tracks not already represented as history tracks when the user
+        // has Speed Dial activity (history/playlists/followed artists), so Speed Dial surfaces
+        // personalized songs instead of filling up with artists.
+        if (history.isNotEmpty() || playlists.isNotEmpty() || artists.isNotEmpty()) {
+            rankedTracks.forEach { ranked ->
+                val trackKey = ranked.candidate.trackKey
+                if (trackKey !in seenTrackKeys) {
+                    seenTrackKeys.add(trackKey)
+                    items.add(
+                        SpeedDialItem(
+                            kind = SpeedDialKind.TRACK,
+                            id = trackKey.value,
+                            title = ranked.candidate.title,
+                            subtitle = ranked.candidate.artistNames.firstOrNull()?.takeIf { it.isNotBlank() },
+                            thumbnailUrl = ranked.candidate.thumbnailUrl,
+                            seedTrack = ranked,
+                            tasteScore = maxOf(ranked.score, taste.trackScores[trackKey] ?: 0.0).coerceAtLeast(0.0),
+                        ),
+                    )
+                }
             }
         }
 
@@ -485,6 +488,28 @@ internal class ShelfComposer {
             val capForKind = if (item.kind == SpeedDialKind.ARTIST) artistCap else kindCap
             if ((perKind[item.kind] ?: 0) >= capForKind) continue
             take(item)
+        }
+        // Trim lowest-ranked excess items when filtering/artist-capping shrank selected.size
+        // below target so no kind exceeds its share cap relative to the final shelf size.
+        if (selected.map { it.kind }.distinct().size >= 2) {
+            while (selected.size > spec.minItemsToDisplay) {
+                val maxArtists = max(1, (selected.size * spec.maxArtistShare.toDouble()).toInt())
+                val maxOther = max(1, (selected.size * spec.maxKindShare.toDouble()).toInt())
+                val overArtist = (perKind[SpeedDialKind.ARTIST] ?: 0) > maxArtists
+                val overKind =
+                    if (overArtist) {
+                        SpeedDialKind.ARTIST
+                    } else {
+                        SpeedDialKind.entries.firstOrNull { kind ->
+                            kind != SpeedDialKind.ARTIST && (perKind[kind] ?: 0) > maxOther
+                        }
+                    }
+                if (overKind == null) break
+                val idx = selected.indexOfLast { it.kind == overKind }
+                if (idx < 0) break
+                selected.removeAt(idx)
+                perKind[overKind] = ((perKind[overKind] ?: 1) - 1).coerceAtLeast(0)
+            }
         }
         // The kind cap must never starve the shelf below the minimum: a tiny mixed pool
         // (e.g. 1 track + 2 artists) would otherwise disappear entirely.
