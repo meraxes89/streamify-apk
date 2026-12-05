@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -952,24 +953,30 @@ private fun MainAppContent(
                         Box(
                             contentAlignment = Alignment.BottomCenter,
                         ) {
-                            // Under-scrim bottom dissolve: softly fades feed items before they slide behind the player bar
-                            if (isLiquidGlassEnabled != TRUE) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .matchParentSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(
-                                                        Color.Transparent,
-                                                        MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
-                                                        MaterialTheme.colorScheme.background.copy(alpha = 0.95f),
-                                                    ),
-                                                ),
-                                            ),
+                            // Calibrated bottom edge vignette: strong opaque dissolve in flat mode;
+                            // receding soft vignette in liquid glass so scrolling feeds don't blend edge-to-edge.
+                            val isGlassOn = isLiquidGlassEnabled == TRUE
+                            val isDarkBg = MaterialTheme.colorScheme.background.luminance() <= 0.5f
+                            val bottomVignettePeakAlpha = when {
+                                !isGlassOn -> 0.92f
+                                isDarkBg -> 0.44f
+                                else -> 0.34f
+                            }
+                            val vignetteBg = MaterialTheme.colorScheme.background
+                            val vignetteBrush = remember(vignetteBg, bottomVignettePeakAlpha) {
+                                Brush.verticalGradient(
+                                    0.00f to Color.Transparent,
+                                    0.45f to vignetteBg.copy(alpha = bottomVignettePeakAlpha * 0.45f),
+                                    1.00f to vignetteBg.copy(alpha = bottomVignettePeakAlpha),
                                 )
                             }
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .matchParentSize()
+                                        .drawBehind { drawRect(vignetteBrush) },
+                            )
                             Column {
                                 AnimatedVisibility(
                                     isShowMiniPlayer && !useFoldingBar && isLiquidGlassEnabled == DataStoreManager.FALSE,

@@ -66,6 +66,7 @@ import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
 import com.streamify.graphics.api.GlassBackdropLevel
+import com.streamify.graphics.material.GlassRole
 import com.maxrave.simpmusic.ui.theme.typo
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -226,6 +227,7 @@ fun LiquidGlassTabBar(
                 interaction = barInteraction,
                 backdropLevel = GlassBackdropLevel.FROSTED,
                 refractDepthDp = 6f,
+                glassRole = GlassRole.CHROME_BAR,
             ),
         )
 
@@ -273,6 +275,7 @@ fun LiquidGlassTabBar(
                                         0f,
                                     )
                                 },
+                                glassRole = GlassRole.ACTIVE_PILL,
                             )
                 } else {
                     Modifier
@@ -402,7 +405,11 @@ private fun LiquidGlassTab(
     width: Dp,
     onClick: () -> Unit,
 ) {
-    val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    val color = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+    }
     Column(
         Modifier
             .width(width)

@@ -60,18 +60,23 @@ float3 sdgRoundedBox(float2 p, float2 b, float4 r) {
     return float3(sd, s * nAbs);
 }
 
-// Inline 4-tap rotated Kawase blur (0 extra FBOs; hardware bilinear turns 4 taps into 16 texels)
+// Inline 8-tap dual-ring rotated Kawase blur (0 extra FBOs; dissolves sharp text on Tier 3)
 half3 sampleGlass(float2 coord, float2 minC, float2 maxC) {
     if (uInlineBlurPx <= 0.01) {
         return backdrop.eval(clamp(coord, minC, maxC)).rgb;
     }
-    float d1 = uInlineBlurPx;
-    float d2 = uInlineBlurPx * 0.5;
-    half3 acc = backdrop.eval(clamp(coord + float2( d1,  d2), minC, maxC)).rgb;
-    acc      += backdrop.eval(clamp(coord + float2(-d2,  d1), minC, maxC)).rgb;
-    acc      += backdrop.eval(clamp(coord + float2(-d1, -d2), minC, maxC)).rgb;
-    acc      += backdrop.eval(clamp(coord + float2( d2, -d1), minC, maxC)).rgb;
-    return acc * half(0.25);
+    float r1 = uInlineBlurPx * 0.45;
+    float r2 = uInlineBlurPx;
+    half3 acc = backdrop.eval(clamp(coord, minC, maxC)).rgb * half(0.20);
+    acc      += backdrop.eval(clamp(coord + float2( r1,  r1), minC, maxC)).rgb * half(0.12);
+    acc      += backdrop.eval(clamp(coord + float2(-r1,  r1), minC, maxC)).rgb * half(0.12);
+    acc      += backdrop.eval(clamp(coord + float2( r1, -r1), minC, maxC)).rgb * half(0.12);
+    acc      += backdrop.eval(clamp(coord + float2(-r1, -r1), minC, maxC)).rgb * half(0.12);
+    acc      += backdrop.eval(clamp(coord + float2( r2,  0.0), minC, maxC)).rgb * half(0.08);
+    acc      += backdrop.eval(clamp(coord + float2(-r2,  0.0), minC, maxC)).rgb * half(0.08);
+    acc      += backdrop.eval(clamp(coord + float2( 0.0,  r2), minC, maxC)).rgb * half(0.08);
+    acc      += backdrop.eval(clamp(coord + float2( 0.0, -r2), minC, maxC)).rgb * half(0.08);
+    return acc;
 }
 
 half4 main(float2 fragCoord) {
@@ -116,7 +121,7 @@ half4 main(float2 fragCoord) {
     // 2. Luminance-preserving vibrancy + adaptive dark scrim ("đục đen")
     half luma = dot(c, half3(0.2126, 0.7152, 0.0722));
     c = clamp(mix(half3(luma), c, uVibrancy), half3(0.0), half3(1.0));
-    half adaptiveAlpha = clamp(uTintColor.a + luma * uAdaptiveDarkStrength, half(0.0), half(0.84));
+    half adaptiveAlpha = clamp(uTintColor.a + luma * uAdaptiveDarkStrength, half(0.0), half(0.96));
     c = mix(c, uTintColor.rgb, adaptiveAlpha);
 
     // 3. Zero-pow() Schlick/polynomial directional Fresnel specular rim (4 MULs total)
