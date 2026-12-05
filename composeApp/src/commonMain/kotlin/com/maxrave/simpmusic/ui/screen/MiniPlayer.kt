@@ -266,8 +266,8 @@ fun MiniPlayer(
     if (getPlatform() == Platform.Android) {
         // One shape for both the Card and the clip below. They must not diverge: the clip wraps
         // the Card's own background draw, so the larger radius wins and silently becomes the
-        // visible one.
-        val miniPlayerShape = CircleShape
+        // visible one. 16.dp leaves clean clearance around the 8.dp-inset 40.dp thumbnail.
+        val miniPlayerShape = RoundedCornerShape(16.dp)
         // Without glass the card follows the theme, not the playing artwork.
         // Elevated to surfaceContainerHigh to guarantee physical separation from the page canvas and cards.
         val cardColor =

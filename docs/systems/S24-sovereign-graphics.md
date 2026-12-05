@@ -375,7 +375,8 @@ python3 scripts/verify_docs.py
   with changing size/position during `slideInVertically` and fold/unfold transitions,
   `shouldDegradeToAcrylicScrim` degrades unrecorded `0x0` dedicated crops to
   `AcrylicScrimGlassEngine` instead of feeding empty layers into `LiquidGlassCore.sksl`,
-  `MiniPlayer` aligns its `liquidGlass` shape to `CircleShape`, and
+  `MiniPlayer` aligns its `liquidGlass` and `Card` shape to `RoundedCornerShape(16.dp)`
+  so the `8.dp`-inset thumbnail clears the corner curve, and
   `acrylicBackdropTranslateOffset` subtracts `padPx` when `ownsBackdropLayer == true`)
   and cull off-screen/zero-alpha widgets via `boundsInWindow()` overlap
   checks before `widgetCropLayer.record`. `UIExt.kt` (`sovereignBarBlurStyle`) adds an
