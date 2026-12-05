@@ -96,10 +96,39 @@ val viewModelModule =
             )
         }
         single {
+            com.maxrave.simpmusic.data.search.SearchQueryCache()
+        }
+        single {
+            com.maxrave.simpmusic.data.search.UnfilteredYtMusicSearchSource()
+        }
+        single {
+            com.maxrave.simpmusic.data.search.ElasticSearchRepository(
+                delegate = get(),
+                unfilteredSource = getOrNull(),
+                cache = get(),
+            )
+        }
+        single<com.streamify.search.LocalSearchEngine> {
+            com.streamify.search.InMemoryLocalSearchEngine()
+        }
+        single {
+            com.maxrave.simpmusic.data.search.SearchCorpusHarvester(
+                engine = get(),
+                songRepository = getOrNull(),
+                artistRepository = getOrNull(),
+                albumRepository = getOrNull(),
+                searchRepository = getOrNull(),
+                homeBrain = getOrNull(),
+            )
+        }
+        single {
             SearchViewModel(
                 get(),
                 get(),
                 get(),
+                getOrNull(),
+                getOrNull(),
+                getOrNull(),
                 getOrNull(),
             )
         }

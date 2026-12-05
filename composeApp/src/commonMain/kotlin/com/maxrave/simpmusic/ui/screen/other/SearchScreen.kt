@@ -158,6 +158,8 @@ import com.maxrave.simpmusic.ui.screen.home.ArtistCircleBrainCard
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.SearchScreenUIState
+import com.streamify.search.LocalSearchHit
+import com.streamify.search.SearchEntityType
 import com.maxrave.simpmusic.viewModel.SearchType
 import com.maxrave.simpmusic.viewModel.SearchViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
@@ -209,6 +211,8 @@ fun SearchScreen(
     val moodArtwork by searchViewModel.moodArtwork.collectAsStateWithLifecycle()
     val lastPlayedSearchTracks by searchViewModel.lastPlayedSearchTracks.collectAsStateWithLifecycle()
     val suggestedArtists by searchViewModel.suggestedArtists.collectAsStateWithLifecycle()
+    val localSearchHits by searchViewModel.localSearchHits.collectAsStateWithLifecycle()
+    val localSearchEnabled by searchViewModel.localSearchEnabled.collectAsStateWithLifecycle()
 
     var searchUIType by rememberSaveable { mutableStateOf(SearchUIType.EMPTY) }
     var searchText by rememberSaveable { mutableStateOf("") }
@@ -330,8 +334,11 @@ fun SearchScreen(
             isExpanded = true
         }
         if (searchText.isNotEmpty() && isFocused) {
+            searchViewModel.searchLocal(searchText)
             delay(150L)
             searchViewModel.suggestQuery(searchText)
+        } else {
+            searchViewModel.searchLocal("")
         }
     }
 
@@ -467,6 +474,63 @@ fun SearchScreen(
                         state = suggestionsState,
                         contentPadding = PaddingValues(top = searchBarHeight, bottom = 10.dp),
                     ) {
+                        if (localSearchEnabled && localSearchHits.isNotEmpty()) {
+                            items(
+                                localSearchHits.take(5),
+                                key = { "local_${it.doc.type}_${it.doc.canonicalId}" },
+                            ) { hit ->
+                                LocalInstantHitRow(
+                                    hit = hit,
+                                    onClick = {
+                                        when (hit.doc.type) {
+                                            SearchEntityType.ARTIST -> {
+                                                focusManager.clearFocus()
+                                                searchViewModel.recordSearchArtistSelected(hit.doc.canonicalId)
+                                                navController.navigate(ArtistDestination(hit.doc.canonicalId))
+                                            }
+                                            SearchEntityType.ALBUM -> {
+                                                focusManager.clearFocus()
+                                                navController.navigate(AlbumDestination(hit.doc.canonicalId))
+                                            }
+                                            SearchEntityType.PLAYLIST, SearchEntityType.PODCAST -> {
+                                                focusManager.clearFocus()
+                                                navController.navigate(PlaylistDestination(hit.doc.canonicalId))
+                                            }
+                                            SearchEntityType.QUERY_HISTORY -> {
+                                                val q = hit.doc.title
+                                                searchText = q
+                                                focusManager.clearFocus()
+                                                isSearchSubmitted = true
+                                                searchViewModel.insertSearchHistory(q)
+                                                searchViewModel.searchAll(q)
+                                            }
+                                            SearchEntityType.SONG, SearchEntityType.VIDEO -> {
+                                                focusManager.clearFocus()
+                                                val track =
+                                                    Track(
+                                                        album = null,
+                                                        artists = listOf(com.maxrave.domain.data.model.searchResult.songs.Artist(id = null, name = hit.doc.subtitle)),
+                                                        duration = null,
+                                                        durationSeconds = null,
+                                                        isAvailable = true,
+                                                        isExplicit = false,
+                                                        likeStatus = null,
+                                                        thumbnails = hit.doc.thumbnailUrl?.let { listOf(com.maxrave.domain.data.model.searchResult.songs.Thumbnail(544, it, 544)) },
+                                                        title = hit.doc.title,
+                                                        videoId = hit.doc.canonicalId,
+                                                        videoType = null,
+                                                        category = hit.doc.type.name,
+                                                        feedbackTokens = null,
+                                                        resultType = hit.doc.type.name,
+                                                    )
+                                                searchViewModel.setLastPlayedSearchTrack(track)
+                                                searchViewModel.loadMediaItem(track, type = Config.SONG_CLICK)
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
                         items(searchScreenState.suggestYTItems, key = { it.stableKey() }) { item ->
                             SuggestItemRow(
                                 searchResult = item,
@@ -2174,4 +2238,49 @@ private fun SearchResultType.stableKey(): String = when (this) {
     is ArtistsResult -> "artist_${browseId}"
     is PlaylistsResult -> "playlist_${browseId}"
     else -> "${this::class.simpleName}_${hashCode()}"
+}
+
+@Composable
+private fun LocalInstantHitRow(
+    hit: LocalSearchHit,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(),
+                    onClick = onClick,
+                ).padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = hit.doc.title,
+                style = typo().bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            val meta =
+                buildString {
+                    append(hit.doc.type.name.lowercase().replaceFirstChar { it.uppercase() })
+                    if (hit.doc.subtitle.isNotBlank()) {
+                        append(" • ")
+                        append(hit.doc.subtitle)
+                    }
+                }
+            Text(
+                text = meta,
+                style = typo().bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }

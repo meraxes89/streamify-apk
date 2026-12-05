@@ -151,6 +151,7 @@ kotlin {
             api(projects.streamifyAmazonCatalog)
             api(projects.streamifyHomeBrain)
             api(projects.streamifyNavigation)
+            api(projects.streamifySearchCore)
             api(projects.streamifyMotion)
             api(projects.streamifyNotifications)
             api(projects.streamifySduiContract)
