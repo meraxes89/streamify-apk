@@ -359,14 +359,22 @@ internal fun rememberParentGlassBackdrop(
         }
         .drawBehind {
             val state = SovereignBackdropRegistry.get(backdrop) ?: return@drawBehind
+            state.readFlushTick()
             if (state.isRecording || state.layer.size.width <= 0 || state.layer.size.height <= 0) return@drawBehind
             val offset = posHolder.offset
             val currentSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
-            val isClean = cropCache.lastCapturedVersion == state.sceneVersion &&
-                cropCache.lastWindowPos == offset &&
-                cropCache.lastCropScale == cropScale &&
-                cropCache.lastSize == currentSize
-            if (!isClean && (cropCache.lastCapturedVersion < 0L || state.captureAllowedThisFrame)) {
+            val shouldCapture = shouldCaptureDedicatedCrop(
+                lastCapturedVersion = cropCache.lastCapturedVersion,
+                lastWindowPos = cropCache.lastWindowPos,
+                lastCropScale = cropCache.lastCropScale,
+                lastSize = cropCache.lastSize,
+                sceneVersion = state.sceneVersion,
+                offset = offset,
+                cropScale = cropScale,
+                currentSize = currentSize,
+                captureAllowedThisFrame = state.captureAllowedThisFrame,
+            )
+            if (shouldCapture) {
                 val cropW = ((size.width + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
                 val cropH = ((size.height + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
                 rawCropLayer.record(

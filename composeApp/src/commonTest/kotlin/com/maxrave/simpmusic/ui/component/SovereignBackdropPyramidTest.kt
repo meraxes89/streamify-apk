@@ -226,4 +226,26 @@ class SovereignBackdropPyramidTest {
             ),
         )
     }
+
+    @Test
+    fun dedicatedCropBypassPacerWhenWindowPositionShiftsDuringSlideIn() {
+        val midSlidePos = Offset(24f, 840f)
+        val restingPos = Offset(24f, 800f)
+        val barSize = IntSize(600, 120)
+
+        // Slide-in / AnimatedVisibility position change MUST recapture even when pacer denies capture
+        assertTrue(
+            shouldCaptureDedicatedCrop(
+                lastCapturedVersion = 1L,
+                lastWindowPos = midSlidePos,
+                lastCropScale = 0.55f,
+                lastSize = barSize,
+                sceneVersion = 1L,
+                offset = restingPos,
+                cropScale = 0.55f,
+                currentSize = barSize,
+                captureAllowedThisFrame = false,
+            ),
+        )
+    }
 }
