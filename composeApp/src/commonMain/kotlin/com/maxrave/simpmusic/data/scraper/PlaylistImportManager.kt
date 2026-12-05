@@ -161,7 +161,15 @@ class PlaylistImportManager(
             return@withContext
         }
 
-        channel.send(PlaylistImportProgress(stage = ImportStage.RESOLVING, totalTracks = total, resolvedTracks = 0))
+        channel.send(
+            PlaylistImportProgress(
+                stage = ImportStage.RESOLVING,
+                totalTracks = total,
+                resolvedTracks = 0,
+                expectedTracks = scraped.expectedTrackCount,
+                isPartial = scraped.isPartial,
+            ),
+        )
 
         val searchSemaphore = Semaphore(3)
         val resolvedVideoIds = arrayOfNulls<String>(total)
@@ -180,6 +188,8 @@ class PlaylistImportManager(
                                     totalTracks = total,
                                     resolvedTracks = resolvedCount,
                                     currentTrackTitle = "${track.title} - ${track.artist}",
+                                    expectedTracks = scraped.expectedTrackCount,
+                                    isPartial = scraped.isPartial,
                                 ),
                             )
 
@@ -208,6 +218,8 @@ class PlaylistImportManager(
                 stage = ImportStage.SAVING,
                 totalTracks = total,
                 resolvedTracks = nonNullVideoIds.size,
+                expectedTracks = scraped.expectedTrackCount,
+                isPartial = scraped.isPartial,
             ),
         )
 

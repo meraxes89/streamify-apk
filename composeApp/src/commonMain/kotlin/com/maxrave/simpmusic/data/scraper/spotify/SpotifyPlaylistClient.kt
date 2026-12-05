@@ -15,8 +15,10 @@ import io.ktor.http.contentType
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -107,7 +109,7 @@ internal class SpotifyAnonymousPlaylistClient(
         var active = ensureSession()
         var response = requestPage(playlistId, offset, limit, active)
         if (response.status == 401) {
-            session = null
+            invalidateSession(active)
             active = ensureSession()
             response = requestPage(playlistId, offset, limit, active)
         }
@@ -166,20 +168,29 @@ internal class SpotifyAnonymousPlaylistClient(
                     setBody(payload.toString())
                 }
             val body = response.bodyAsText()
-            val status = response.status.value
-            last = PageResponse(status, body)
-            if (status !in 200..299) return last
-            val persistedQueryRejected =
-                runCatching {
-                    Json.parseToJsonElement(body).jsonObject["errors"]?.jsonArray?.any { error ->
-                        error.jsonObject["message"]?.jsonPrimitive?.contentOrNull
-                            ?.contains("persisted", ignoreCase = true) == true
-                    } == true
-                }.getOrDefault(false)
-            if (!persistedQueryRejected) return last
+            val current = PageResponse(response.status.value, body)
+            last = current
+            if (!isPersistedQueryRejected(body)) return current
         }
         return last ?: PageResponse(0, "")
     }
+
+    private fun isPersistedQueryRejected(body: String): Boolean =
+        runCatching {
+            Json.parseToJsonElement(body).jsonObject["errors"]?.jsonArray?.any { error ->
+                val errorObject = error as? JsonObject ?: return@any false
+                val message = errorObject["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val code =
+                    (errorObject["extensions"] as? JsonObject)
+                        ?.get("code")
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                        .orEmpty()
+                message.contains("persisted", ignoreCase = true) ||
+                    message.contains("sha256", ignoreCase = true) ||
+                    code.contains("persisted", ignoreCase = true)
+            } == true
+        }.getOrDefault(false)
 
     private suspend fun ensureSession(): WebSession =
         sessionMutex.withLock {
@@ -190,6 +201,12 @@ internal class SpotifyAnonymousPlaylistClient(
             val clientToken = fetchClientToken()
             WebSession(token.accessToken, clientToken, token.expiresAt).also { session = it }
         }
+
+    private suspend fun invalidateSession(expected: WebSession) {
+        sessionMutex.withLock {
+            if (session === expected) session = null
+        }
+    }
 
     private suspend fun fetchAnonymousToken(): AnonymousToken {
         val (version, cipher) = latestTotpSecret()
@@ -272,8 +289,9 @@ internal const val SPOTIFY_MAX_TRACKS = 5000
 
 /**
  * Pages a playlist through [fetchPage] until the reported total is reached, a page comes
- * back empty, or [maxTracks] is hit. Duplicate URIs are collapsed. A failure after some
- * pages were already collected returns what was collected with `isPartial = true`.
+ * back empty, or [maxTracks] is hit. Entries keep playlist order, including repeated tracks.
+ * A failure after some pages were already collected returns what was collected with
+ * `isPartial = true`.
  */
 internal suspend fun collectSpotifyPlaylist(
     pageSize: Int = SPOTIFY_PAGE_SIZE,
@@ -284,14 +302,14 @@ internal suspend fun collectSpotifyPlaylist(
     var totalCount: Int? = null
     var offset = 0
     var error: String? = null
-    val seen = LinkedHashMap<String, SpotifyPlaylistItem>()
+    val collected = mutableListOf<SpotifyPlaylistItem>()
     try {
-        // The offset guard also stops an all-episodes playlist, where `seen` never grows.
-        while (seen.size < maxTracks && offset < maxTracks * 2) {
+        // The offset guard also stops an all-episodes playlist, where `collected` never grows.
+        while (collected.size < maxTracks && offset < maxTracks * 2) {
             val page = fetchPage(offset, pageSize)
             name = page.name ?: name
             totalCount = page.totalCount ?: totalCount
-            for (item in page.items) seen.putIfAbsent(item.uri, item)
+            collected.addAll(page.items)
             offset += page.rawItemCount
             if (page.rawItemCount == 0) break
             if (totalCount != null && offset >= totalCount) break
@@ -300,10 +318,12 @@ internal suspend fun collectSpotifyPlaylist(
         error = e.message ?: e::class.simpleName
     }
     val complete = totalCount == null || offset >= totalCount
-    val capped = seen.size > maxTracks
+    val capped =
+        collected.size > maxTracks ||
+            (collected.size >= maxTracks && (totalCount == null || offset < totalCount))
     return SpotifyPlaylistCollection(
         name = name,
-        items = seen.values.take(maxTracks).toList(),
+        items = collected.take(maxTracks),
         totalCount = totalCount,
         isPartial = error != null || !complete || capped,
         error = error,
@@ -328,17 +348,20 @@ internal fun parseSpotifyPlaylistPage(root: JsonObject): SpotifyPlaylistPage {
 }
 
 private fun parseSpotifyPlaylistItem(element: JsonElement): SpotifyPlaylistItem? {
-    val data = element.jsonObject["itemV2"]?.jsonObject?.get("data")?.jsonObject ?: return null
-    if (data["__typename"]?.jsonPrimitive?.contentOrNull != "Track") return null
-    val title = data["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+    val data =
+        ((element as? JsonObject)?.get("itemV2") as? JsonObject)?.get("data") as? JsonObject
+            ?: return null
+    if ((data["__typename"] as? JsonPrimitive)?.contentOrNull != "Track") return null
+    val title = (data["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
     if (title.isBlank()) return null
-    val artist =
-        data["artists"]?.jsonObject?.get("items")?.jsonArray
-            ?.mapNotNull { it.jsonObject["profile"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull }
-            ?.joinToString(", ")
-            ?.ifBlank { "Unknown Artist" }
-            ?: "Unknown Artist"
-    val durationMs = data["trackDuration"]?.jsonObject?.get("totalMilliseconds")?.jsonPrimitive?.longOrNull ?: 0L
-    val uri = data["uri"]?.jsonPrimitive?.contentOrNull ?: "$title|$artist"
+    val artistNames =
+        ((data["artists"] as? JsonObject)?.get("items") as? JsonArray).orEmpty().mapNotNull { artist ->
+            val profile = (artist as? JsonObject)?.get("profile") as? JsonObject
+            (profile?.get("name") as? JsonPrimitive)?.contentOrNull
+        }
+    val artist = artistNames.joinToString(", ").ifBlank { "Unknown Artist" }
+    val durationMs =
+        (((data["trackDuration"] as? JsonObject)?.get("totalMilliseconds")) as? JsonPrimitive)?.longOrNull ?: 0L
+    val uri = (data["uri"] as? JsonPrimitive)?.contentOrNull ?: "$title|$artist"
     return SpotifyPlaylistItem(uri = uri, title = title, artist = artist, durationSec = (durationMs / 1000L).toInt())
 }

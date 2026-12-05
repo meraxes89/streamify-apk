@@ -129,8 +129,8 @@ rotating TOTP secret -> GET open.spotify.com/api/token (no Cookie)
 
 The embed (`/embed/{type}/{id}`) is still read for album/track links and as a fallback, but it is
 server-capped at 100 tracks. The importer advances `offset` by the raw item count of each page,
-deduplicates by track URI, stops at the reported `totalCount` or the 5000-track cap, and marks the
-result partial when it could not retrieve the whole playlist.
+preserves playlist order including repeated tracks, stops at the reported `totalCount` or the
+5000-track cap, and marks the result partial when it could not retrieve the whole playlist.
 
 ---
 

@@ -52,7 +52,8 @@ submodule.
    Try the current bundle hash first and the previous hash as a rotation fallback.
 5. **Pagination.** Page size 100. Advance `offset` by the number of returned content items
    (including skipped episodes/local files), stop when the reported `totalCount` is reached, a
-   page is empty, or the 5000-track safety cap is hit. Deduplicate by track URI.
+   page is empty, or the 5000-track safety cap is hit. Preserve playlist order, including
+   repeated tracks.
 6. **Mapping.** `data.playlistV2.content.items[].itemV2.data`; keep entries with
    `__typename == "Track"`; title `name`, artists `artists.items[].profile.name`,
    duration `trackDuration.totalMilliseconds`, identity `uri`. Skip anything else.
@@ -78,8 +79,8 @@ submodule.
 
 ## Compliance
 
-- `SpotifyPlaylistClientTest` pins TOTP output, pathfinder parsing, offset paging, deduplication,
-  the 100+ expansion and partial-failure behaviour.
+- `SpotifyPlaylistClientTest` pins TOTP output, pathfinder parsing, offset paging,
+  repeated-track preservation, the 100+ expansion and partial-failure behaviour.
 - `ExternalPlaylistScraperSpotifyTest` pins that a pathfinder result wins over the embed and that
   partial results are propagated.
 - No credential, cookie or token is written to disk or logs.

@@ -48,7 +48,7 @@ class SpotifyPlaylistClientTest {
     }
 
     @Test
-    fun advancesOffsetByRawItemCountAndDeduplicates() = runTest {
+    fun advancesOffsetByRawItemCountAndPreservesRepeatedTracks() = runTest {
         val offsets = mutableListOf<Int>()
 
         val result =
@@ -62,7 +62,7 @@ class SpotifyPlaylistClientTest {
             }
 
         assertEquals(listOf(0, 100), offsets)
-        assertEquals(listOf("uri:1", "uri:2", "uri:3"), result.items.map { it.uri })
+        assertEquals(listOf("uri:1", "uri:2", "uri:2", "uri:3"), result.items.map { it.uri })
         assertFalse(result.isPartial)
     }
 
