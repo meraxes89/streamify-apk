@@ -513,6 +513,16 @@ class HomeViewModel(
         )
     }
 
+    /** K6 lock for container shelves (Speed Dial), keyed by `SpeedDialItem.slotKey`. */
+    fun onViewportLockedSlots(shelfId: String, lockedSlotKeys: List<String>) {
+        homeBrain.onEvent(
+            HomeEvent.ViewportLockedSlots(
+                shelfId = shelfId,
+                lockedSlotKeys = lockedSlotKeys,
+            ),
+        )
+    }
+
     fun onShelfSkipped(shelfId: String) {
         homeBrain.onEvent(HomeEvent.ShelfSkipped(shelfId = shelfId))
     }
