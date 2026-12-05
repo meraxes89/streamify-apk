@@ -197,6 +197,7 @@ data class SpeedDialSpec(
     val maxItems: Int = 27,
     val recencyHalfLifeHours: Double = 48.0,
     val maxKindShare: Float = 0.45f,
+    val maxArtistShare: Float = 0.20f,
     val placement: SpeedDialPlacement = SpeedDialPlacement.AFTER_QUICK_PICKS,
     val ytmTitleSuppressionAliases: Set<String> = DEFAULT_SPEED_DIAL_ALIASES,
 )

@@ -352,9 +352,10 @@ fun HomeScreen(
                 val feed = latestHomeFeed.value
                 val speedDial = feed.shelves.filterIsInstance<HomeShelf.SpeedDialShelf>().firstOrNull()
                 if (speedDial != null) {
+                    val hasQuickPicks = feed.shelves.any { it is HomeShelf.QuickPicksShelf }
                     SpeedDialBrainShelf(
                         shelf = speedDial,
-                        hasStagedRefresh = feed.hasStagedRefresh,
+                        hasStagedRefresh = feed.hasStagedRefresh && !hasQuickPicks,
                         navController = navController,
                         viewModel = viewModel,
                     )
@@ -927,9 +928,12 @@ fun HomeScreen(
                                             )
                                         }
                                         if (getPlatform() != Platform.Android) Spacer(modifier = Modifier.height(8.dp))
+                                        val showStagedRefresh =
+                                            homeFeed.hasStagedRefresh &&
+                                                (shelf !is HomeShelf.SpeedDialShelf || homeFeed.shelves.none { it is HomeShelf.QuickPicksShelf })
                                         HomeBrainShelfRow(
                                             shelf = shelf,
-                                            hasStagedRefresh = homeFeed.hasStagedRefresh,
+                                            hasStagedRefresh = showStagedRefresh,
                                             showDebugScores = showDebugScores,
                                             regionChart = regionChart,
                                             navController = navController,

@@ -31,7 +31,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -384,7 +386,7 @@ private fun SpeedDialOverlayTile(
         )
         Text(
             text = item.title,
-            style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            style = typo().bodySmall.copy(fontWeight = FontWeight.SemiBold),
             color = Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -451,14 +453,22 @@ private fun SpeedDialArtwork(
     modifier: Modifier = Modifier,
 ) {
     val url = item.thumbnailUrl?.takeIf { it.isNotBlank() }
-    if (url != null && sizePx > 0) {
+    var imageFailed by remember(url) { mutableStateOf(false) }
+    if (url != null && !imageFailed && sizePx > 0) {
         val context = LocalPlatformContext.current
+        val isArtist = item.kind == SpeedDialKind.ARTIST
         val request =
-            remember(url, sizePx) {
+            remember(url, sizePx, isArtist) {
                 ImageRequest
                     .Builder(context)
                     .data(url)
-                    .size(sizePx, sizePx)
+                    .apply {
+                        // Match ArtistCircleBrainCard: avoid forcing square decode size on
+                        // artist avatars/photos so Coil doesn't upscale or over-crop them.
+                        if (!isArtist) {
+                            size(sizePx, sizePx)
+                        }
+                    }
                     .crossfade(300)
                     .build()
             }
@@ -466,6 +476,7 @@ private fun SpeedDialArtwork(
             model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            onError = { imageFailed = true },
             modifier = modifier,
         )
     } else {

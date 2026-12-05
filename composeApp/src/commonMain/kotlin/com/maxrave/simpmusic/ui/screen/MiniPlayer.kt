@@ -74,6 +74,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -178,6 +179,7 @@ fun MiniPlayer(
 ) {
     val isLiquidGlassEnabled by sharedViewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.TRUE)
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
+    val queueData by sharedViewModel.getQueueDataState().collectAsStateWithLifecycle()
     // The Desktop capsule's quality line between its timestamps — see toAudioQualityLabel.
     val formatState by sharedViewModel.format.collectAsStateWithLifecycle(initialValue = null)
 
@@ -185,6 +187,7 @@ fun MiniPlayer(
         remember {
             mutableStateOf<SongEntity?>(null)
         }
+    var trackEpoch by remember { mutableLongStateOf(0L) }
 
     val layer = rememberGraphicsLayer()
 
@@ -192,7 +195,15 @@ fun MiniPlayer(
     // colour; without the loop the glass sits at luminance 0, a 2dp blur and a 0.12 darken, which
     // reads as a smear. The setting governs the Android card and the Desktop capsule alike.
     val useGlassSurface = isLiquidGlassEnabled == DataStoreManager.TRUE
-    val luminance = rememberGlassLuminance(layer, enabled = useGlassSurface && isVisible, trigger = songEntity?.videoId)
+    var isSwipeSettled by remember { mutableStateOf(true) }
+    var settledTrackId by remember { mutableStateOf(songEntity?.videoId) }
+    LaunchedEffect(songEntity?.videoId, isSwipeSettled) {
+        if (isSwipeSettled && songEntity?.videoId != settledTrackId) {
+            delay(80L)
+            settledTrackId = songEntity?.videoId
+        }
+    }
+    val luminance = rememberGlassLuminance(layer, enabled = useGlassSurface && isVisible, trigger = settledTrackId)
 
     val isDarkTheme = LocalIsDarkTheme.current
     val textColor by animateColorAsState(
@@ -223,9 +234,7 @@ fun MiniPlayer(
 
     val coroutineScope = rememberCoroutineScope()
 
-    val offsetX = remember { Animatable(initialValue = 0f) }
     val offsetY = remember { Animatable(0f) }
-    var isSwipeNext by remember { mutableStateOf(true) }
     val density = LocalDensity.current
 
     var loading by rememberSaveable {
@@ -238,6 +247,7 @@ fun MiniPlayer(
                 sharedViewModel.nowPlayingState.collect { item ->
                     if (item != null) {
                         setSongEntity(item.songEntity)
+                        trackEpoch++
                     }
                 }
             }
@@ -266,8 +276,8 @@ fun MiniPlayer(
     if (getPlatform() == Platform.Android) {
         // One shape for both the Card and the clip below. They must not diverge: the clip wraps
         // the Card's own background draw, so the larger radius wins and silently becomes the
-        // visible one.
-        val miniPlayerShape = CircleShape
+        // visible one. 16.dp leaves clean clearance around the 8.dp-inset 40.dp thumbnail.
+        val miniPlayerShape = RoundedCornerShape(16.dp)
         // Without glass the card follows the theme, not the playing artwork.
         // Elevated to surfaceContainerHigh to guarantee physical separation from the page canvas and cards.
         val cardColor =
@@ -368,203 +378,33 @@ fun MiniPlayer(
                             .fillMaxSize(),
                 ) {
                     Spacer(modifier = Modifier.size(8.dp))
-                    Box(modifier = Modifier.weight(1F)) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .offset { IntOffset(offsetX.value.roundToInt(), 0) }
-                                    .pointerInput(Unit) {
-                                        var dragVelocity = 0f
-                                        var lastDragTime = 0L
-
-                                        detectHorizontalDragGestures(
-                                            onDragStart = {
-                                                dragVelocity = 0f
-                                                lastDragTime = 0L
-                                            },
-                                            onHorizontalDrag = { change: PointerInputChange, dragAmount: Float ->
-                                                change.consume()
-                                                val now = change.uptimeMillis
-                                                if (lastDragTime > 0L) {
-                                                    val dt = (now - lastDragTime).coerceAtLeast(1L)
-                                                    val currentVelocity = (dragAmount / dt) * 1000f
-                                                    dragVelocity = dragVelocity * 0.6f + currentVelocity * 0.4f
-                                                }
-                                                lastDragTime = now
-                                                coroutineScope.launch {
-                                                    offsetX.snapTo(offsetX.value + dragAmount)
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                coroutineScope.launch {
-                                                    offsetX.animateTo(
-                                                        targetValue = 0f,
-                                                        animationSpec = spring(
-                                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                            stiffness = Spring.StiffnessMediumLow,
-                                                        ),
-                                                    )
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                val currentOffset = offsetX.value
-                                                val thresholdPx = with(density) { 48.dp.toPx() }
-                                                val velocityThresholdPx = with(density) { 300.dp.toPx() }
-
-                                                val isFlickNext = (currentOffset < -thresholdPx * 0.35f) && (dragVelocity < -velocityThresholdPx)
-                                                val isDragNext = currentOffset < -thresholdPx
-
-                                                val isFlickPrev = (currentOffset > thresholdPx * 0.35f) && (dragVelocity > velocityThresholdPx)
-                                                val isDragPrev = currentOffset > thresholdPx
-
-                                                coroutineScope.launch {
-                                                    if (isFlickNext || isDragNext) {
-                                                        isSwipeNext = true
-                                                        sharedViewModel.onUIEvent(UIEvent.Next)
-                                                    } else if (isFlickPrev || isDragPrev) {
-                                                        isSwipeNext = false
-                                                        sharedViewModel.onUIEvent(UIEvent.Previous)
-                                                    }
-                                                    offsetX.animateTo(
-                                                        targetValue = 0f,
-                                                        animationSpec = spring(
-                                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                            stiffness = Spring.StiffnessMediumLow,
-                                                        ),
-                                                    )
-                                                }
-                                            },
-                                        )
-                                    },
+                    val swipeModel =
+                        remember(
+                            songEntity,
+                            queueData?.data?.listTracks,
+                            controllerState.isPreviousAvailable,
+                            controllerState.isNextAvailable,
+                            trackEpoch,
                         ) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(40.dp)
-                                        .align(Alignment.CenterVertically),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (isFlat) {
-                                    // Progress rides a ring around the artwork: wavy while playing, flat when paused.
-                                    MiniPlayerWavyProgressRing(
-                                        timelineFlow = sharedViewModel.timeline,
-                                        isPlaying = isPlaying,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                                AsyncImage(
-                                    model =
-                                        ImageRequest
-                                            .Builder(LocalPlatformContext.current)
-                                            .data(songEntity?.thumbnails)
-                                            .crossfade(550)
-                                            .build(),
-                                    placeholder = rememberHolderPainter(),
-                                    error = rememberHolderPainter(),
-                                    contentDescription = null,
-                                    // Crop in both circle and square: FillWidth leaves bands around 16:9 video thumbnails.
-                                    contentScale = ContentScale.Crop,
-                                    modifier =
-                                        Modifier
-                                            .size(if (isFlat) 26.dp else 40.dp)
-                                            .clip(if (isFlat) CircleShape else ArtworkShape),
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            AnimatedContent(
-                                targetState = songEntity,
-                                modifier = Modifier.weight(1F).fillMaxHeight(),
-                                contentAlignment = Alignment.CenterStart,
-                                transitionSpec = {
-                                    if (isSwipeNext) {
-                                        (
-                                            slideInHorizontally(
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow,
-                                                ),
-                                            ) { width -> width } + fadeIn(animationSpec = tween(220))
-                                        ).togetherWith(
-                                            slideOutHorizontally(
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow,
-                                                ),
-                                            ) { width -> -width } + fadeOut(animationSpec = tween(220)),
-                                        )
-                                    } else {
-                                        (
-                                            slideInHorizontally(
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow,
-                                                ),
-                                            ) { width -> -width } + fadeIn(animationSpec = tween(220))
-                                        ).togetherWith(
-                                            slideOutHorizontally(
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow,
-                                                ),
-                                            ) { width -> width } + fadeOut(animationSpec = tween(220)),
-                                        )
-                                    }.using(
-                                        SizeTransform(clip = false),
-                                    )
-                                },
-                            ) { target ->
-                                if (target != null) {
-                                    Column(
-                                        Modifier
-                                            .wrapContentHeight()
-                                            .align(Alignment.CenterVertically),
-                                    ) {
-                                        Text(
-                                            text = (songEntity?.title ?: "").toString(),
-                                            style = if (isFlat) typo().titleSmall else typo().labelSmall,
-                                            color = textColor,
-                                            maxLines = 1,
-                                            modifier =
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .wrapContentHeight(
-                                                        align = Alignment.CenterVertically,
-                                                    ).basicMarquee(
-                                                        iterations = Int.MAX_VALUE,
-                                                        animationMode = MarqueeAnimationMode.Immediately,
-                                                    ).focusable(),
-                                        )
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            androidx.compose.animation.AnimatedVisibility(visible = songEntity?.isExplicit == true) {
-                                                ExplicitBadge(
-                                                    modifier =
-                                                        Modifier
-                                                            .size(20.dp)
-                                                            .padding(end = 4.dp)
-                                                            .weight(1f),
-                                                )
-                                            }
-                                            Text(
-                                                text = (songEntity?.artistName?.connectArtists() ?: ""),
-                                                style = if (isFlat) typo().bodySmall.copy(fontSize = 10.sp) else typo().bodySmall,
-                                                maxLines = 1,
-                                                color = if (isFlat) MaterialTheme.colorScheme.onSurfaceVariant else textColor,
-                                                modifier =
-                                                    Modifier
-                                                        .weight(1f)
-                                                        .wrapContentHeight(
-                                                            align = Alignment.CenterVertically,
-                                                        ).basicMarquee(
-                                                            iterations = Int.MAX_VALUE,
-                                                            animationMode = MarqueeAnimationMode.Immediately,
-                                                        ).focusable(),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            buildMiniPlayerSwipeModel(
+                                currentSong = songEntity,
+                                queueTracks = queueData?.data?.listTracks.orEmpty(),
+                                canSkipPrev = controllerState.isPreviousAvailable,
+                                canSkipNext = controllerState.isNextAvailable,
+                                trackEpoch = trackEpoch,
+                            )
                         }
-                    }
+                    MiniPlayerSwipeTrackViewport(
+                        model = swipeModel,
+                        isFlat = isFlat,
+                        textColor = textColor,
+                        timelineFlow = sharedViewModel.timeline,
+                        isPlaying = isPlaying,
+                        onSkipNext = { sharedViewModel.onUIEvent(UIEvent.Next) },
+                        onSkipPrev = { sharedViewModel.onUIEvent(UIEvent.SkipToPrevious) },
+                        onSettledStateChanged = { settled -> isSwipeSettled = settled },
+                        modifier = Modifier.weight(1F).fillMaxHeight(),
+                    )
                     // Flat: 40dp in the 56dp pill leaves an even 8dp ring.
                     val controlSize = if (isFlat) 40.dp else 48.dp
                     val playColor = if (isFlat) MaterialTheme.colorScheme.onPrimary else textColor
@@ -1258,7 +1098,7 @@ private fun CapsuleProgress(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun MiniPlayerWavyProgressRing(
+internal fun MiniPlayerWavyProgressRing(
     timelineFlow: kotlinx.coroutines.flow.StateFlow<com.maxrave.domain.data.model.streams.TimeLine>,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,

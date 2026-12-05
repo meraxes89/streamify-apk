@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 1190ebcc7d037be1ced79d346fca90fbe211aa1b -->
+<!-- doc-verified-against: 8edad44608cc277bfabd8b05226e640d69f68bca -->
 
 ---
 
@@ -371,9 +371,13 @@ python3 scripts/verify_docs.py
   API 33+ to `AcrylicScrimGlassEngine` instead of mutating `sourceLayer.renderEffect`,
   `opticsSlotTick` lets overlapping `AnimatedVisibility` surfaces re-acquire freed
   slots once exiting bars dispose, `shouldCaptureDedicatedCrop` + `readFlushTick()` keep
-  Tier 2/3 fold-morph crops aligned with changing size/position, `MiniPlayer` aligns
-  its `liquidGlass` shape to `CircleShape`, and `acrylicBackdropTranslateOffset`
-  subtracts `padPx` when `ownsBackdropLayer == true`)
+  both Tier 2/3 fold-morph crops and `rememberParentGlassBackdrop` parent crops aligned
+  with changing size/position during `slideInVertically` and fold/unfold transitions,
+  `shouldDegradeToAcrylicScrim` degrades unrecorded `0x0` dedicated crops to
+  `AcrylicScrimGlassEngine` instead of feeding empty layers into `LiquidGlassCore.sksl`,
+  `MiniPlayer` aligns its `liquidGlass` and `Card` shape to `RoundedCornerShape(16.dp)`
+  so the `8.dp`-inset thumbnail clears the corner curve, and
+  `acrylicBackdropTranslateOffset` subtracts `padPx` when `ownsBackdropLayer == true`)
   and cull off-screen/zero-alpha widgets via `boundsInWindow()` overlap
   checks before `widgetCropLayer.record`. `UIExt.kt` (`sovereignBarBlurStyle`) adds an
   `isScrolled` gate so Haze TopBars skip blur when `scrollOffset == 0` while preserving
