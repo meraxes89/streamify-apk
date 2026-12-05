@@ -63,6 +63,7 @@ internal class ShelfComposer {
         followedArtists: List<ArtistNode> = emptyList(),
         speedDialSpec: SpeedDialSpec = config.speedDialShelf,
         nowEpochMs: Long = 0L,
+        speedDialRotationSeed: Long = 0L,
     ): List<HomeShelf> {
         val shelves = ArrayList<HomeShelf>()
         val secondaryShelves = ArrayList<HomeShelf>()
@@ -81,6 +82,7 @@ internal class ShelfComposer {
             spec = speedDialSpec,
             nowEpochMs = nowEpochMs,
             knownArtistThumbnails = knownArtistThumbnails,
+            rotationSeed = speedDialRotationSeed,
         )
         val speedDialIds = speedDialItems.mapTo(HashSet()) { it.id }
         val suppressionAliases = speedDialSpec.ytmTitleSuppressionAliases
@@ -321,6 +323,7 @@ internal class ShelfComposer {
         spec: SpeedDialSpec,
         nowEpochMs: Long,
         knownArtistThumbnails: Map<ArtistId, String> = emptyMap(),
+        rotationSeed: Long = 0L,
     ): List<SpeedDialItem> {
         if (!spec.enabled) return emptyList()
         val byTrack = rankedTracks.associateBy { it.candidate.trackKey }
@@ -388,6 +391,7 @@ internal class ShelfComposer {
                             thumbnailUrl = ranked.candidate.thumbnailUrl,
                             seedTrack = ranked,
                             tasteScore = maxOf(ranked.score, taste.trackScores[trackKey] ?: 0.0).coerceAtLeast(0.0),
+                            lastPlayedEpochMs = ranked.candidate.recencyEpochMs ?: 0L,
                         ),
                     )
                 }
@@ -455,7 +459,12 @@ internal class ShelfComposer {
                 SpeedDialKind.TRACK -> 0.22
                 SpeedDialKind.ARTIST -> 0.08
             }
-            return item.tasteScore.coerceAtMost(10.0) * 0.5 + recency * 1.2 + kindPrior
+            val rotationBoost = if (rotationSeed != 0L) {
+                deterministicUnitHash(rotationSeed, item.slotKey) * 0.45
+            } else {
+                0.0
+            }
+            return item.tasteScore.coerceAtMost(10.0) * 0.5 + recency * 1.2 + kindPrior + rotationBoost
         }
 
         val ranked = items
@@ -531,6 +540,18 @@ internal class ShelfComposer {
             }
         }
         return if (selected.size < spec.minItemsToDisplay) emptyList() else selected
+    }
+
+    private fun deterministicUnitHash(seed: Long, key: String): Double {
+        var h = seed xor -7046029254386353131L
+        for (ch in key) {
+            h = (h * 1099511628211L) xor ch.code.toLong()
+        }
+        h = h xor (h ushr 33)
+        h *= -49064778989728563L
+        h = h xor (h ushr 33)
+        val positive = (h ushr 11) and 0x1FFFFFL
+        return positive.toDouble() / 0x1FFFFFL.toDouble()
     }
 
     private fun normalizeShelfTitle(value: String): String = buildString {

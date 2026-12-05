@@ -473,4 +473,59 @@ class SpeedDialComposerTest {
         val artist = items.firstOrNull { it.kind == SpeedDialKind.ARTIST && it.id == "hist_art_1" }
         assertEquals("https://img/hist_art_1.jpg", artist?.thumbnailUrl)
     }
+
+    @Test
+    fun rotationSeedRotatesSpeedDialOrderingAcrossRefreshes() {
+        val history =
+            (1..9).map { idx ->
+                playRecord(
+                    videoId = "sd_t$idx",
+                    albumId = "MPRE_alb_$idx",
+                    albumName = "Album $idx",
+                    playedAt = now - 60_000L,
+                )
+            }
+        val baseline =
+            composer
+                .composeSpeedDial(
+                    rankedTracks = emptyList(),
+                    history = history,
+                    playlists = emptyList(),
+                    artists = emptyList(),
+                    taste = TasteSnapshot(),
+                    spec = SpeedDialSpec(maxItems = 6),
+                    nowEpochMs = now,
+                    rotationSeed = 0L,
+                ).map { it.slotKey }
+
+        val rotated1 =
+            composer
+                .composeSpeedDial(
+                    rankedTracks = emptyList(),
+                    history = history,
+                    playlists = emptyList(),
+                    artists = emptyList(),
+                    taste = TasteSnapshot(),
+                    spec = SpeedDialSpec(maxItems = 6),
+                    nowEpochMs = now,
+                    rotationSeed = 1L,
+                ).map { it.slotKey }
+
+        val rotated2 =
+            composer
+                .composeSpeedDial(
+                    rankedTracks = emptyList(),
+                    history = history,
+                    playlists = emptyList(),
+                    artists = emptyList(),
+                    taste = TasteSnapshot(),
+                    spec = SpeedDialSpec(maxItems = 6),
+                    nowEpochMs = now,
+                    rotationSeed = 2L,
+                ).map { it.slotKey }
+
+        assertEquals(6, baseline.size)
+        assertTrue(rotated1 != baseline || rotated2 != baseline, "Rotation seeds should vary Speed Dial selection/order")
+        assertTrue(rotated1 != rotated2, "Distinct rotation seeds should yield distinct Speed Dial orders")
+    }
 }
