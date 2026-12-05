@@ -386,7 +386,9 @@ internal class ShelfComposer {
         for (rec in history) {
             for ((index, artistId) in rec.artistIds.withIndex()) {
                 if (artistId !in artistSeeds) {
-                    artistSeeds[artistId] = (rec.artistNames.getOrNull(index) ?: artistId.value) to rec.thumbnailUrl
+                    // No artist artwork in history: keep the thumbnail null rather than reusing the
+                    // track's cover, which would be deduped away (and is the wrong image for a person).
+                    artistSeeds[artistId] = (rec.artistNames.getOrNull(index) ?: artistId.value) to null
                 }
             }
         }
