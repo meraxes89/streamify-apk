@@ -52,13 +52,55 @@ import java.io.File
 class SimpMusicApplication :
     Application(),
     KoinComponent,
-    SingletonImageLoader.Factory {
+    SingletonImageLoader.Factory,
+    Configuration.Provider {
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @OptIn(ExperimentalCoroutinesApi::class)
     private val coldStartIoDispatcher = Dispatchers.IO.limitedParallelism(2)
     private val dataStoreManager: DataStoreManager by inject()
-    private lateinit var autoBackupScheduler: AutoBackupScheduler
+    private val mediaHalInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val notificationRuntimeInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    override val workManagerConfiguration: Configuration
+        get() =
+            Configuration
+                .Builder()
+                .setMinimumLoggingLevel(Log.INFO)
+                .build()
+
+    fun ensureMediaHalInitialized() {
+        if (mediaHalInitialized.compareAndSet(false, true)) {
+            com.streamify.media.hal.StreamifyMedia3Module.init(this)
+        }
+    }
+
+    fun ensureNotificationRuntimeInitialized(): com.streamify.notifications.NotificationStore {
+        val notifStore = get<com.streamify.notifications.NotificationStore>()
+        if (notificationRuntimeInitialized.compareAndSet(false, true)) {
+            com.streamify.notifications.AndroidNotificationContextHolder.appContext = applicationContext
+            com.streamify.notifications.NotificationRuntimeRegistry.runtime =
+                com.streamify.notifications.NotificationRuntime(
+                    client = get<com.streamify.notifications.SignedManifestClient>(),
+                    store = notifStore,
+                    httpClient = get(org.koin.core.qualifier.named("notifications")),
+                    deviceContextProvider = {
+                        val installId = android.provider.Settings.Secure.getString(
+                            contentResolver,
+                            android.provider.Settings.Secure.ANDROID_ID,
+                        ).orEmpty().ifBlank { "android-install" }
+                        com.streamify.notifications.NotificationRuntimeConfig.buildDeviceContext(
+                            installId = installId,
+                            platform = "android",
+                            locale = java.util.Locale.getDefault().toLanguageTag(),
+                            appVersion = BuildConfig.VERSION_NAME,
+                        )
+                    },
+                    smallIconResId = R.drawable.mono,
+                )
+        }
+        return notifStore
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -96,23 +138,6 @@ class SimpMusicApplication :
             loadKoinModules(com.streamify.analytics.di.analyticsModule)
         }
         com.maxrave.common.PlaybackTelemetryBridge.attach(get<com.streamify.analytics.StreamifyTelemetryMultiplexer>())
-        com.streamify.media.hal.StreamifyMedia3Module.init(this)
-        applicationScope.launch(coldStartIoDispatcher) {
-            com.maxrave.simpmusic.utils.StreamifyDefaultsInitializer.initialize(dataStoreManager)
-        }
-        // provide custom configuration
-        val workConfig =
-            Configuration
-                .Builder()
-                .setMinimumLoggingLevel(Log.INFO)
-                .build()
-
-        // initialize WorkManager
-        WorkManager.initialize(this, workConfig)
-
-        // Initialize and start AutoBackupScheduler
-        autoBackupScheduler = AutoBackupScheduler(this, dataStoreManager)
-        val librarySyncScheduler = LibrarySyncScheduler(this, get<LibrarySyncPhoneRepository>())
 
         CaocConfig.Builder
             .create()
@@ -131,32 +156,16 @@ class SimpMusicApplication :
             set(applicationContext)
         }
 
-        // Sovereign Notifications (RFC-007): initialize runtime, health context, and WorkManager schedule
-        com.streamify.notifications.AndroidNotificationContextHolder.appContext = applicationContext
-        val notifStore = get<com.streamify.notifications.NotificationStore>()
-        com.streamify.notifications.NotificationRuntimeRegistry.runtime =
-            com.streamify.notifications.NotificationRuntime(
-                client = get<com.streamify.notifications.SignedManifestClient>(),
-                store = notifStore,
-                httpClient = get(org.koin.core.qualifier.named("notifications")),
-                deviceContextProvider = {
-                    val installId = android.provider.Settings.Secure.getString(
-                        contentResolver,
-                        android.provider.Settings.Secure.ANDROID_ID,
-                    ).orEmpty().ifBlank { "android-install" }
-                    com.streamify.notifications.NotificationRuntimeConfig.buildDeviceContext(
-                        installId = installId,
-                        platform = "android",
-                        locale = java.util.Locale.getDefault().toLanguageTag(),
-                        appVersion = BuildConfig.VERSION_NAME,
-                    )
-                },
-                smallIconResId = R.drawable.mono,
-            )
         applicationScope.launch(coldStartIoDispatcher) {
-            // Defer non-critical WAL maintenance, schedulers, and notification sync past splash exit
-            // so RenderThread and ART JIT have uncontended CPU cores during cold start.
+            // Defer non-critical WAL maintenance, HAL/notification setup, defaults, and schedulers
+            // past splash exit so RenderThread and ART JIT have uncontended CPU cores during cold start.
             ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
+            launch {
+                ensureMediaHalInitialized()
+            }
+            launch {
+                com.maxrave.simpmusic.utils.StreamifyDefaultsInitializer.initialize(dataStoreManager)
+            }
             launch {
                 get<com.streamify.analytics.PlaybackAnalyticsRecorder>().recoverPendingWal()
                 runCatching {
@@ -165,12 +174,13 @@ class SimpMusicApplication :
                 }
             }
             launch {
-                autoBackupScheduler.observeAndSchedule()
+                AutoBackupScheduler(this@SimpMusicApplication, dataStoreManager).observeAndSchedule()
             }
             launch {
-                librarySyncScheduler.observeAndSchedule()
+                LibrarySyncScheduler(this@SimpMusicApplication, get<LibrarySyncPhoneRepository>()).observeAndSchedule()
             }
             launch {
+                val notifStore = ensureNotificationRuntimeInitialized()
                 val pollHours = notifStore.getPollIntervalHours()
                 com.streamify.notifications.NotificationWorkScheduler.syncPeriodicSchedule(
                     this@SimpMusicApplication,

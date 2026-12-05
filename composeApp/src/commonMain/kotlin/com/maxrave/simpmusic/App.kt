@@ -204,11 +204,134 @@ internal fun shouldShowTasteCalibrationGate(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class)
 @Composable
 fun App(
-    viewModel: SharedViewModel = koinInject(),
+    viewModel: SharedViewModel? = null,
     showDesktopNotificationPermissionDialog: Boolean = false,
     onDismissDesktopNotificationPermissionDialog: (doNotShowAgain: Boolean) -> Unit = {},
     onOpenDesktopNotificationSettings: (doNotShowAgain: Boolean) -> Unit = {},
     initialThemeSnapshot: StartupThemeSnapshot = StartupThemeSnapshot.defaultForPlatform(),
+) {
+    val platformContext = rememberPlatformContext()
+    var isSplashVisible by rememberSaveable {
+        mutableStateOf(true)
+    }
+    val bootStage by ColdStartGate.stage.collectAsStateWithLifecycle()
+    val streamifyAuthState by StreamifyAuthManager.authState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        ColdStartGate.advanceTo(BootStage.SPLASH_ACTIVE)
+        // Safety ceiling: StreamifySplashScreen.onEntranceSettled normally advances earlier.
+        delay(1350L)
+        ColdStartGate.advanceTo(BootStage.SPLASH_PREMOUNT_SHELL)
+    }
+
+    LaunchedEffect(platformContext) {
+        val koin = org.koin.mp.KoinPlatform.getKoin()
+        val sduiDiagnostics = koin.getOrNull<com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector>()
+        val sduiPreloader = koin.getOrNull<com.streamify.sdui.core.bundle.SduiPreloader>()
+        val sduiBundleStore = koin.getOrNull<com.streamify.sdui.core.bundle.SduiBundleStore>()
+        val sduiCoordinator = koin.getOrNull<com.streamify.sdui.SduiScreenCoordinator>()
+        val sharedSduiHttpClient =
+            koin.getOrNull<io.ktor.client.HttpClient>(
+                org.koin.core.qualifier.named("sdui"),
+            )
+
+        // Fast parallel cold-path on IO: auth pre-warm and local SDUI cold boot do not block each other.
+        launch(kotlinx.coroutines.Dispatchers.IO) {
+            StreamifyAuthManager.initAsync(platformContext)
+        }
+        if (sduiPreloader != null) {
+            launch(kotlinx.coroutines.Dispatchers.Default) {
+                sduiPreloader.coldBoot(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES)
+                sduiCoordinator?.ensureLoaded(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
+            }
+        }
+
+        // Defer non-visual network refreshes and audio/diagnostics setup until after splash settles.
+        ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
+
+        launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.streamify.lyrics.slyr.BluetoothLatencyTracker.init(platformContext)
+        }
+        launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.maxrave.simpmusic.data.RemoteGreetingManager.syncRemoteConfig(sharedSduiHttpClient)
+        }
+        sduiDiagnostics?.startPump(this)
+        if (sduiPreloader != null) {
+            launch(kotlinx.coroutines.Dispatchers.Default) {
+                val etags = buildMap {
+                    for (src in com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES) {
+                        val tag = sduiBundleStore?.cachedEtag(src.screenId)
+                        if (tag != null) put(src.screenId, tag)
+                    }
+                }
+                sduiPreloader.warmRefresh(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES, etags)
+                sduiCoordinator?.loadScreen(
+                    com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID,
+                    allowHotSwap = false,
+                )
+                // Idle-prefetch secondary SDUI screens 3s post-startup without blocking launch.
+                kotlinx.coroutines.delay(3_000L)
+                val idleSources = com.streamify.sdui.SduiRuntimeConfig.IDLE_SOURCES
+                if (idleSources.isNotEmpty()) {
+                    val idleEtags = buildMap {
+                        for (src in idleSources) {
+                            val tag = sduiBundleStore?.cachedEtag(src.screenId)
+                            if (tag != null) put(src.screenId, tag)
+                        }
+                    }
+                    sduiPreloader.warmRefresh(idleSources, idleEtags)
+                }
+            }
+        }
+    }
+
+    if (bootStage.ordinal < BootStage.SPLASH_PREMOUNT_SHELL.ordinal) {
+        AppTheme(
+            themeMode = initialThemeSnapshot.themeMode,
+            themeColorSource = initialThemeSnapshot.themeColorSource,
+            customThemeColor = parseThemeColorHex(initialThemeSnapshot.customThemeColorHex),
+            sovereignGraphicsBeta = false,
+        ) {
+            StreamifySplashScreen(
+                onDismiss = {
+                    ColdStartGate.advanceTo(BootStage.SPLASH_PREMOUNT_SHELL)
+                    isSplashVisible = false
+                },
+                onEntranceSettled = {
+                    ColdStartGate.advanceTo(BootStage.SPLASH_PREMOUNT_SHELL)
+                },
+                isAuthLoading = streamifyAuthState is AuthState.Loading,
+            )
+        }
+        return
+    }
+
+    MainAppContent(
+        viewModel = viewModel ?: koinInject(),
+        platformContext = platformContext,
+        bootStage = bootStage,
+        streamifyAuthState = streamifyAuthState,
+        isSplashVisible = isSplashVisible,
+        onDismissSplash = { isSplashVisible = false },
+        showDesktopNotificationPermissionDialog = showDesktopNotificationPermissionDialog,
+        onDismissDesktopNotificationPermissionDialog = onDismissDesktopNotificationPermissionDialog,
+        onOpenDesktopNotificationSettings = onOpenDesktopNotificationSettings,
+        initialThemeSnapshot = initialThemeSnapshot,
+    )
+}
+
+@Composable
+private fun MainAppContent(
+    viewModel: SharedViewModel,
+    platformContext: PlatformContext,
+    bootStage: BootStage,
+    streamifyAuthState: AuthState,
+    isSplashVisible: Boolean,
+    onDismissSplash: () -> Unit,
+    showDesktopNotificationPermissionDialog: Boolean,
+    onDismissDesktopNotificationPermissionDialog: (doNotShowAgain: Boolean) -> Unit,
+    onOpenDesktopNotificationSettings: (doNotShowAgain: Boolean) -> Unit,
+    initialThemeSnapshot: StartupThemeSnapshot,
 ) {
     val windowSize = currentWindowAdaptiveInfo().windowSizeClass
     val navController = rememberNavController()
@@ -216,7 +339,6 @@ fun App(
     val seedStore = LocalNavigationSeedStore.current
     BindNavigationBackHandler(navController)
     val isDesktopShell = getPlatform() == Platform.Desktop
-    val platformContext = rememberPlatformContext()
 
     val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
     val nowPlayingData by viewModel.nowPlayingState.collectAsStateWithLifecycle()
@@ -281,17 +403,6 @@ fun App(
         mutableStateOf(false)
     }
 
-    var isSplashVisible by rememberSaveable {
-        mutableStateOf(true)
-    }
-    val bootStage by ColdStartGate.stage.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) {
-        ColdStartGate.advanceTo(BootStage.SPLASH_ACTIVE)
-        delay(1350L)
-        ColdStartGate.advanceTo(BootStage.SPLASH_PREMOUNT_SHELL)
-    }
-
-    val streamifyAuthState by StreamifyAuthManager.authState.collectAsStateWithLifecycle()
     val brainConfigSource: DataStoreBrainConfigSource = koinInject()
     val hasCompletedTasteCalibration by brainConfigSource.hasCompletedCalibration.collectAsStateWithLifecycle(initialValue = null)
     var hasDismissedTasteCalibration by rememberSaveable {
@@ -718,66 +829,6 @@ fun App(
             if (!isEntranceBlocking) {
                 delay(320L)
                 ColdStartGate.advanceTo(BootStage.INTERACTIVE_READY)
-            }
-        }
-        LaunchedEffect(platformContext) {
-            val koin = org.koin.mp.KoinPlatform.getKoin()
-            val sduiDiagnostics = koin.getOrNull<com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector>()
-            val sduiPreloader = koin.getOrNull<com.streamify.sdui.core.bundle.SduiPreloader>()
-            val sduiBundleStore = koin.getOrNull<com.streamify.sdui.core.bundle.SduiBundleStore>()
-            val sduiCoordinator = koin.getOrNull<com.streamify.sdui.SduiScreenCoordinator>()
-            val sharedSduiHttpClient =
-                koin.getOrNull<io.ktor.client.HttpClient>(
-                    org.koin.core.qualifier.named("sdui"),
-                )
-
-            // Fast parallel cold-path on IO: auth pre-warm and local SDUI cold boot do not block each other.
-            launch(kotlinx.coroutines.Dispatchers.IO) {
-                StreamifyAuthManager.initAsync(platformContext)
-            }
-            if (sduiPreloader != null) {
-                launch(kotlinx.coroutines.Dispatchers.Default) {
-                    sduiPreloader.coldBoot(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES)
-                    sduiCoordinator?.ensureLoaded(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
-                }
-            }
-
-            // Defer non-visual network refreshes and audio/diagnostics setup until after splash settles.
-            ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
-
-            launch(kotlinx.coroutines.Dispatchers.IO) {
-                com.streamify.lyrics.slyr.BluetoothLatencyTracker.init(platformContext)
-            }
-            launch(kotlinx.coroutines.Dispatchers.IO) {
-                com.maxrave.simpmusic.data.RemoteGreetingManager.syncRemoteConfig(sharedSduiHttpClient)
-            }
-            sduiDiagnostics?.startPump(this)
-            if (sduiPreloader != null) {
-                launch(kotlinx.coroutines.Dispatchers.Default) {
-                    val etags = buildMap {
-                        for (src in com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES) {
-                            val tag = sduiBundleStore?.cachedEtag(src.screenId)
-                            if (tag != null) put(src.screenId, tag)
-                        }
-                    }
-                    sduiPreloader.warmRefresh(com.streamify.sdui.SduiRuntimeConfig.DEFAULT_SOURCES, etags)
-                    sduiCoordinator?.loadScreen(
-                        com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID,
-                        allowHotSwap = false,
-                    )
-                    // Idle-prefetch secondary SDUI screens 3s post-startup without blocking launch.
-                    kotlinx.coroutines.delay(3_000L)
-                    val idleSources = com.streamify.sdui.SduiRuntimeConfig.IDLE_SOURCES
-                    if (idleSources.isNotEmpty()) {
-                        val idleEtags = buildMap {
-                            for (src in idleSources) {
-                                val tag = sduiBundleStore?.cachedEtag(src.screenId)
-                                if (tag != null) put(src.screenId, tag)
-                            }
-                        }
-                        sduiPreloader.warmRefresh(idleSources, idleEtags)
-                    }
-                }
             }
         }
         LaunchedEffect(streamifyAuthState, bootStage) {
@@ -1525,9 +1576,7 @@ fun App(
             exit = fadeOut(animationSpec = motionSpec(tween(500))),
         ) {
             StreamifySplashScreen(
-                onDismiss = {
-                    isSplashVisible = false
-                },
+                onDismiss = onDismissSplash,
                 isAuthLoading = streamifyAuthState is AuthState.Loading,
             )
         }

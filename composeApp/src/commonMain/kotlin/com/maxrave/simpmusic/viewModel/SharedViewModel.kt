@@ -801,10 +801,19 @@ class SharedViewModel(
             playlistNameJob.join()
             liveStreamJob.join()
         }
-        // Reset downloading songs & playlists to not downloaded
-        checkAllDownloadingSongs()
-        checkAllDownloadingPlaylists()
-        checkAllDownloadingLocalPlaylists()
+        // Reset downloading songs & playlists to not downloaded (deferred past splash exit)
+        viewModelScope.launch {
+            if (com.maxrave.simpmusic.startup.ColdStartGate.stage.value != com.maxrave.simpmusic.startup.BootStage.PRE_COMPOSE &&
+                com.maxrave.simpmusic.startup.ColdStartGate.stage.value != com.maxrave.simpmusic.startup.BootStage.INTERACTIVE_READY
+            ) {
+                com.maxrave.simpmusic.startup.ColdStartGate.stage.first {
+                    it == com.maxrave.simpmusic.startup.BootStage.INTERACTIVE_READY
+                }
+            }
+            checkAllDownloadingSongs()
+            checkAllDownloadingPlaylists()
+            checkAllDownloadingLocalPlaylists()
+        }
     }
 
     fun setIntent(intent: GenericIntent?) {
