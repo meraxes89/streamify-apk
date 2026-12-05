@@ -176,6 +176,32 @@ data class ShelfSpec(
 }
 
 @Serializable
+enum class SpeedDialPlacement {
+    BEFORE_QUICK_PICKS,
+    AFTER_QUICK_PICKS,
+}
+
+/** Normalized (alphanumeric-only, lowercase) YouTube Music titles for the Speed Dial shelf. */
+val DEFAULT_SPEED_DIAL_ALIASES: Set<String> = setOf("speed dial", "speeddial")
+
+/**
+ * Speed Dial configuration. Unlike [ShelfSpec] this shelf mixes containers and tracks, so it
+ * carries its own ranking knobs instead of slot-pool rules.
+ */
+@Serializable
+data class SpeedDialSpec(
+    val enabled: Boolean = true,
+    val id: String = "home_speed_dial",
+    val title: String = "Speed dial",
+    val minItemsToDisplay: Int = 3,
+    val maxItems: Int = 18,
+    val recencyHalfLifeHours: Double = 48.0,
+    val maxKindShare: Float = 0.45f,
+    val placement: SpeedDialPlacement = SpeedDialPlacement.AFTER_QUICK_PICKS,
+    val ytmTitleSuppressionAliases: Set<String> = DEFAULT_SPEED_DIAL_ALIASES,
+)
+
+@Serializable
 data class ProviderTimeouts(
     val localBudgetMs: Long = 1_000L,
     val artistTopTracksMs: Long = 2_500L,
@@ -286,6 +312,7 @@ data class HomeBrainConfig(
         maxPerArtist = 2,
         mmrLambda = 0.82,
     ),
+    val speedDialShelf: SpeedDialSpec = SpeedDialSpec(),
 ) {
     fun validated(): HomeBrainConfig {
         val defaults = HomeBrainConfig()
@@ -356,6 +383,14 @@ data class HomeBrainConfig(
             mixGridShelf = mixGridShelf.validated(defaults.mixGridShelf),
             chartShelf = chartShelf.validated(defaults.chartShelf),
             playlistShelf = playlistShelf.validated(defaults.playlistShelf),
+            speedDialShelf = speedDialShelf.copy(
+                minItemsToDisplay = speedDialShelf.minItemsToDisplay.coerceIn(1, 27),
+                maxItems = speedDialShelf.maxItems.coerceIn(1, 60),
+                recencyHalfLifeHours = speedDialShelf.recencyHalfLifeHours
+                    .takeIf { it.isFinite() && it > 0.0 } ?: defaults.speedDialShelf.recencyHalfLifeHours,
+                maxKindShare = speedDialShelf.maxKindShare
+                    .takeIf { it.isFinite() }?.coerceIn(0.0f, 1.0f) ?: defaults.speedDialShelf.maxKindShare,
+            ),
         )
     }
 

@@ -34,6 +34,7 @@ import simpmusic.composeapp.generated.resources.brain_shelf_personal_playlists
 import simpmusic.composeapp.generated.resources.brain_shelf_regional_charts
 import simpmusic.composeapp.generated.resources.brain_shelf_top_related_artists
 import simpmusic.composeapp.generated.resources.quick_picks
+import simpmusic.composeapp.generated.resources.speed_dial
 import kotlin.math.roundToInt
 
 fun CandidateItem.toDomainContent(): Content {
@@ -142,6 +143,7 @@ fun localizedBrainShelfTitle(
     fallbackTitle: String,
 ): String = when (shelfId) {
     "quick_picks" -> stringResource(Res.string.quick_picks)
+    "home_speed_dial" -> stringResource(Res.string.speed_dial)
     "top_and_related_artists" -> stringResource(Res.string.brain_shelf_top_related_artists)
     "new_releases_for_you" -> stringResource(Res.string.brain_shelf_new_releases)
     "genre_mixes" -> stringResource(Res.string.brain_shelf_genre_mixes)

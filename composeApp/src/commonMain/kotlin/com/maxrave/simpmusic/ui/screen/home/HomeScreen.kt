@@ -343,12 +343,31 @@ fun HomeScreen(
         org.koin.mp.KoinPlatform.getKoin().getOrNull()
     }
     val sduiMediaRegistry = remember { com.streamify.sdui.SduiMediaContextRegistry() }
-    val sduiPorts = remember(navigator, navController, coroutineScope, sduiPlaybackStatePort) {
+    // SDUI Home mounts the same native Speed Dial renderer through a LocalSlot; the feed is read
+    // through rememberUpdatedState so the remembered ports never capture a stale snapshot.
+    val latestHomeFeed = rememberUpdatedState(homeFeed)
+    val speedDialSlot: @Composable (com.streamify.sdui.contract.LocalSlot, com.streamify.sdui.compose.render.SduiRenderContext) -> Unit =
+        remember {
+            { _, _ ->
+                val feed = latestHomeFeed.value
+                val speedDial = feed.shelves.filterIsInstance<HomeShelf.SpeedDialShelf>().firstOrNull()
+                if (speedDial != null) {
+                    SpeedDialBrainShelf(
+                        shelf = speedDial,
+                        hasStagedRefresh = feed.hasStagedRefresh,
+                        navController = navController,
+                        viewModel = viewModel,
+                    )
+                }
+            }
+        }
+    val sduiPorts = remember(navigator, navController, coroutineScope, sduiPlaybackStatePort, speedDialSlot) {
         com.streamify.sdui.ui.StreamifySduiComposePorts(
             navigator = navigator,
             navController = navController,
             mediaRegistry = sduiMediaRegistry,
             playbackStatePort = sduiPlaybackStatePort,
+            slotContent = mapOf(HOME_SPEED_DIAL_SLOT_KEY to speedDialSlot),
             scope = coroutineScope,
         )
     }

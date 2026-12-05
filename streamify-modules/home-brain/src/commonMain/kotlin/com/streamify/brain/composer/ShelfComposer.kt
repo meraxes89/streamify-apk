@@ -1,6 +1,8 @@
 package com.streamify.brain.composer
 
+import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.ArtistNode
+import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.ChartSummary
 import com.streamify.brain.api.DayType
 import com.streamify.brain.api.GenreId
@@ -8,13 +10,17 @@ import com.streamify.brain.api.GenreMixItem
 import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.OutputRoute
+import com.streamify.brain.api.PlayRecord
 import com.streamify.brain.api.PlaylistSummary
 import com.streamify.brain.api.RankedArtistItem
 import com.streamify.brain.api.RankedMixItem
 import com.streamify.brain.api.RankedPlaylistItem
 import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.Reason
+import com.streamify.brain.api.ScoreBreakdown
 import com.streamify.brain.api.SlotPool
+import com.streamify.brain.api.SpeedDialItem
+import com.streamify.brain.api.SpeedDialKind
 import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TasteSnapshot
 import com.streamify.brain.api.TrackKey
@@ -23,10 +29,15 @@ import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.config.ShelfSpec
 import com.streamify.brain.config.SimilarityPolicy
 import com.streamify.brain.config.SlotRule
+import com.streamify.brain.config.SpeedDialPlacement
+import com.streamify.brain.config.SpeedDialSpec
 import com.streamify.brain.spi.IdentityResolver
 import com.streamify.brain.taste.SessionContext
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
+
+private const val MS_PER_HOUR = 3_600_000.0
 
 internal class ShelfComposer {
     fun compose(
@@ -48,9 +59,48 @@ internal class ShelfComposer {
         dayType: DayType = DayType.WEEKDAY,
         shelfAffinityScores: Map<String, Double> = emptyMap(),
         quickPicksSpec: ShelfSpec = config.quickPicksShelf,
+        history: List<PlayRecord> = emptyList(),
+        followedArtists: List<ArtistNode> = emptyList(),
+        speedDialSpec: SpeedDialSpec = config.speedDialShelf,
+        nowEpochMs: Long = 0L,
     ): List<HomeShelf> {
         val shelves = ArrayList<HomeShelf>()
         val secondaryShelves = ArrayList<HomeShelf>()
+
+        val speedDialItems = composeSpeedDial(
+            rankedTracks = rankedTracks,
+            history = history,
+            playlists = playlists,
+            artists = followedArtists,
+            taste = taste,
+            spec = speedDialSpec,
+            nowEpochMs = nowEpochMs,
+        )
+        val speedDialIds = speedDialItems.mapTo(HashSet()) { it.id }
+        val suppressionAliases = speedDialSpec.ytmTitleSuppressionAliases
+            .map { normalizeShelfTitle(it) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val suppressedYtmSections = if (isYouTubeLoggedIn) {
+            ytmSections.filter { isSpeedDialDuplicate(it, speedDialIds, suppressionAliases) }
+        } else {
+            emptyList()
+        }
+
+        fun addSpeedDial() {
+            if (speedDialItems.isNotEmpty()) {
+                shelves.add(
+                    HomeShelf.SpeedDialShelf(
+                        id = speedDialSpec.id,
+                        title = speedDialSpec.title,
+                        items = speedDialItems,
+                        suppressedYtmDuplicate = suppressedYtmSections.isNotEmpty(),
+                    ),
+                )
+            }
+        }
+
+        if (speedDialSpec.placement == SpeedDialPlacement.BEFORE_QUICK_PICKS) addSpeedDial()
 
         val quickPicksItems = composeQuickPicks(
             ranked = rankedTracks.filter { it.breakdown.fatigueMultiplier > 0.0 },
@@ -74,12 +124,16 @@ internal class ShelfComposer {
             )
         }
 
+        if (speedDialSpec.placement == SpeedDialPlacement.AFTER_QUICK_PICKS) addSpeedDial()
+
         // When signed into YouTube, YTM's personalized shelves follow immediately after Quick Picks,
-        // suppressing YTM's duplicate "Quick picks" shelf and tracks already promoted above.
+        // suppressing YTM's duplicate "Quick picks" and "Speed dial" shelves plus tracks already
+        // promoted above.
         if (isYouTubeLoggedIn && ytmSections.isNotEmpty()) {
             val quickPickTrackKeys = quickPicksItems.mapTo(HashSet()) { it.candidate.trackKey.value }
             var ytmIdx = 0
             for (sec in ytmSections) {
+                if (sec in suppressedYtmSections) continue
                 val isDuplicateQuickPicks =
                     sec.title.equals(config.quickPicksShelf.title, ignoreCase = true) ||
                         sec.title.equals("Quick picks", ignoreCase = true)
@@ -226,6 +280,7 @@ internal class ShelfComposer {
             is HomeShelf.ChartShelf -> 2.0
             is HomeShelf.PlaylistShelf -> 1.0
             is HomeShelf.QuickPicksShelf,
+            is HomeShelf.SpeedDialShelf,
             is HomeShelf.YtmPassthroughShelf,
             -> 10.0
         }
@@ -244,6 +299,216 @@ internal class ShelfComposer {
         val ctrScore = (shelfAffinityScores[shelf.id] ?: 0.0).coerceIn(-4.0, 4.0)
         return basePriority + contextBoost + ctrScore
     }
+
+    /**
+     * Mixed-kind "jump back in" shelf: albums grouped from history (only when the album has a
+     * structurally valid YTM browse id), direct tracks otherwise, plus personal playlists and
+     * followed artists. Every candidate is ranked by taste affinity and recency, then deduped by
+     * `(kind, id)` and artwork before the kind-share cap and the item cap are applied.
+     */
+    internal fun composeSpeedDial(
+        rankedTracks: List<RankedTrackItem>,
+        history: List<PlayRecord>,
+        playlists: List<PlaylistSummary>,
+        artists: List<ArtistNode>,
+        taste: TasteSnapshot,
+        spec: SpeedDialSpec,
+        nowEpochMs: Long,
+    ): List<SpeedDialItem> {
+        if (!spec.enabled) return emptyList()
+        val byTrack = rankedTracks.associateBy { it.candidate.trackKey }
+        val items = ArrayList<SpeedDialItem>()
+
+        // Albums: promote a history group only when albumId is a real YTM album browse id;
+        // anything else falls through to a direct TRACK tile so a tap never dead-ends.
+        history
+            .filter { isValidAlbumBrowseId(it.albumId) }
+            .groupBy { it.albumId.orEmpty() }
+            .forEach { (albumId, rows) ->
+                val latest = rows.maxByOrNull { it.playedAtEpochMs } ?: return@forEach
+                val seed = rows.asSequence()
+                    .map { byTrack[it.trackKey] ?: it.toFallbackRankedTrack() }
+                    .maxByOrNull { it.score }
+                items.add(
+                    SpeedDialItem(
+                        kind = SpeedDialKind.ALBUM,
+                        id = albumId,
+                        title = latest.albumName?.takeIf { it.isNotBlank() } ?: latest.title,
+                        subtitle = latest.artistNames.firstOrNull()?.takeIf { it.isNotBlank() },
+                        thumbnailUrl = latest.thumbnailUrl ?: seed?.candidate?.thumbnailUrl,
+                        seedTrack = seed,
+                        tasteScore = rows.sumOf { (taste.trackScores[it.trackKey] ?: 0.0).coerceAtLeast(0.0) },
+                        lastPlayedEpochMs = latest.playedAtEpochMs,
+                    ),
+                )
+            }
+
+        history
+            .filter { !isValidAlbumBrowseId(it.albumId) }
+            .groupBy { it.trackKey }
+            .forEach { (trackKey, rows) ->
+                val latest = rows.maxByOrNull { it.playedAtEpochMs } ?: return@forEach
+                items.add(
+                    SpeedDialItem(
+                        kind = SpeedDialKind.TRACK,
+                        id = trackKey.value,
+                        title = latest.title,
+                        subtitle = latest.artistNames.firstOrNull()?.takeIf { it.isNotBlank() },
+                        thumbnailUrl = latest.thumbnailUrl ?: byTrack[trackKey]?.candidate?.thumbnailUrl,
+                        seedTrack = byTrack[trackKey] ?: latest.toFallbackRankedTrack(),
+                        tasteScore = (taste.trackScores[trackKey] ?: 0.0).coerceAtLeast(0.0),
+                        lastPlayedEpochMs = latest.playedAtEpochMs,
+                    ),
+                )
+            }
+
+        playlists
+            .distinctBy { it.playlistId }
+            .forEach { pl ->
+                items.add(
+                    SpeedDialItem(
+                        kind = SpeedDialKind.PLAYLIST,
+                        id = pl.playlistId.value,
+                        title = pl.title,
+                        thumbnailUrl = pl.thumbnailUrl,
+                        tasteScore = pl.trackKeys.sumOf { (taste.trackScores[it] ?: 0.0).coerceAtLeast(0.0) },
+                        lastPlayedEpochMs = pl.updatedAtEpochMs,
+                    ),
+                )
+            }
+
+        // Artists: followed artists first, then artists seen in history (never the whole
+        // related-artist pool, which is discovery, not "jump back in").
+        val artistSeeds = LinkedHashMap<ArtistId, Pair<String, String?>>()
+        for (node in artists) {
+            artistSeeds[node.artistId] = node.name to node.thumbnailUrl
+        }
+        for (rec in history) {
+            for ((index, artistId) in rec.artistIds.withIndex()) {
+                if (artistId !in artistSeeds) {
+                    artistSeeds[artistId] = (rec.artistNames.getOrNull(index) ?: artistId.value) to rec.thumbnailUrl
+                }
+            }
+        }
+        artistSeeds.forEach { (artistId, seed) ->
+            items.add(
+                SpeedDialItem(
+                    kind = SpeedDialKind.ARTIST,
+                    id = artistId.value,
+                    title = seed.first,
+                    thumbnailUrl = seed.second,
+                    tasteScore = (taste.artistScores[artistId] ?: 0.0).coerceAtLeast(0.0),
+                ),
+            )
+        }
+
+        val now = nowEpochMs.takeIf { it > 0L }
+            ?: items.maxOfOrNull { it.lastPlayedEpochMs }?.takeIf { it > 0L }
+            ?: 0L
+        val halfLifeMs = (spec.recencyHalfLifeHours * MS_PER_HOUR).coerceAtLeast(1.0)
+        fun rankScore(item: SpeedDialItem): Double {
+            val recency = if (item.lastPlayedEpochMs > 0L && now > 0L) {
+                val ageMs = (now - item.lastPlayedEpochMs).coerceAtLeast(0L).toDouble()
+                exp(-ageMs / halfLifeMs)
+            } else {
+                0.0
+            }
+            val kindPrior = when (item.kind) {
+                SpeedDialKind.ALBUM -> 0.30
+                SpeedDialKind.PLAYLIST -> 0.24
+                SpeedDialKind.ARTIST -> 0.16
+                SpeedDialKind.TRACK -> 0.10
+            }
+            return item.tasteScore.coerceAtMost(10.0) * 0.5 + recency * 1.2 + kindPrior
+        }
+
+        val ranked = items
+            .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+            .distinctBy { it.kind to it.id }
+            .sortedWith(compareByDescending<SpeedDialItem> { rankScore(it) }.thenBy { it.slotKey })
+        if (ranked.isEmpty()) return emptyList()
+
+        val target = minOf(spec.maxItems, ranked.size)
+        val kindCap = max(1, (target * spec.maxKindShare.toDouble()).toInt())
+        val selected = ArrayList<SpeedDialItem>(target)
+        val seenThumbnails = HashSet<String>()
+        val perKind = HashMap<SpeedDialKind, Int>()
+
+        fun thumbnailAvailable(item: SpeedDialItem): Boolean {
+            val thumb = item.thumbnailUrl?.takeIf { it.isNotBlank() } ?: return true
+            return thumb !in seenThumbnails
+        }
+
+        fun take(item: SpeedDialItem) {
+            selected.add(item)
+            perKind[item.kind] = (perKind[item.kind] ?: 0) + 1
+            item.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { seenThumbnails.add(it) }
+        }
+
+        for (item in ranked) {
+            if (selected.size >= target) break
+            if (!thumbnailAvailable(item)) continue
+            if ((perKind[item.kind] ?: 0) >= kindCap) continue
+            take(item)
+        }
+        // Relax the kind cap only for single-kind libraries, where the cap would starve the shelf.
+        if (selected.size < target && ranked.map { it.kind }.distinct().size < 2) {
+            for (item in ranked) {
+                if (selected.size >= target) break
+                if (item in selected) continue
+                if (!thumbnailAvailable(item)) continue
+                take(item)
+            }
+        }
+        return if (selected.size < spec.minItemsToDisplay) emptyList() else selected
+    }
+
+    private fun normalizeShelfTitle(value: String): String = buildString {
+        for (c in value) if (c.isLetterOrDigit()) append(c.lowercaseChar())
+    }
+
+    private fun isValidAlbumBrowseId(albumId: String?): Boolean =
+        albumId?.trim()?.startsWith("MPRE") == true
+
+    private fun isSpeedDialDuplicate(
+        section: YtmPassthroughSection,
+        speedDialIds: Set<String>,
+        normalizedAliases: Set<String>,
+    ): Boolean {
+        val normalizedTitle = normalizeShelfTitle(section.title)
+        if (normalizedTitle.isNotEmpty() && normalizedTitle in normalizedAliases) return true
+        val ids = section.items.map { it.id }.filter { it.isNotBlank() }
+        if (ids.isEmpty() || speedDialIds.isEmpty()) return false
+        return ids.count { it in speedDialIds }.toDouble() / ids.size >= 0.5
+    }
+
+    private fun PlayRecord.toFallbackRankedTrack(): RankedTrackItem = RankedTrackItem(
+        candidate = CandidateItem(
+            trackKey = trackKey,
+            videoId = videoId,
+            title = title,
+            artistIds = artistIds,
+            artistNames = artistNames,
+            albumId = albumId,
+            albumName = albumName,
+            thumbnailUrl = thumbnailUrl,
+            durationSeconds = durationSeconds,
+            genres = genres,
+            videoType = videoType,
+            isLive = isLive,
+            sourcePool = SlotPool.FAMILIAR,
+            originTag = OriginTag.LISTENING_HISTORY,
+            recencyEpochMs = playedAtEpochMs,
+        ),
+        score = 0.0,
+        breakdown = ScoreBreakdown(
+            total = 0.0,
+            components = emptyMap(),
+            fatigueMultiplier = 1.0,
+            dominantReason = Reason.RecentlyPlayed,
+        ),
+        reason = Reason.RecentlyPlayed,
+    )
 
     internal fun composeQuickPicks(
         ranked: List<RankedTrackItem>,

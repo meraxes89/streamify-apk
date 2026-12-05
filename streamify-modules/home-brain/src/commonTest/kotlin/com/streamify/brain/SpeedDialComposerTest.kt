@@ -1,0 +1,385 @@
+package com.streamify.brain
+
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.ArtistNode
+import com.streamify.brain.api.CandidateItem
+import com.streamify.brain.api.HomeShelf
+import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.PlayRecord
+import com.streamify.brain.api.PlaylistId
+import com.streamify.brain.api.PlaylistSummary
+import com.streamify.brain.api.RankedTrackItem
+import com.streamify.brain.api.Reason
+import com.streamify.brain.api.ScoreBreakdown
+import com.streamify.brain.api.SlotPool
+import com.streamify.brain.api.SpeedDialKind
+import com.streamify.brain.api.TasteSnapshot
+import com.streamify.brain.api.TrackKey
+import com.streamify.brain.api.YtmPassthroughItem
+import com.streamify.brain.api.YtmPassthroughSection
+import com.streamify.brain.composer.ShelfComposer
+import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.config.SpeedDialPlacement
+import com.streamify.brain.config.SpeedDialSpec
+import com.streamify.brain.taste.DefaultTasteCore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SpeedDialComposerTest {
+    private val composer = ShelfComposer()
+    private val config = HomeBrainConfig()
+    private val now = 1_764_400_000_000L
+
+    private fun rankedTrack(
+        id: String,
+        score: Double = 2.0,
+    ): RankedTrackItem =
+        RankedTrackItem(
+            candidate =
+                CandidateItem(
+                    trackKey = TrackKey(id),
+                    videoId = id,
+                    title = "Track $id",
+                    artistIds = listOf(ArtistId("art_$id")),
+                    artistNames = listOf("Artist $id"),
+                    thumbnailUrl = "https://img/$id.jpg",
+                    sourcePool = SlotPool.FAMILIAR,
+                    originTag = OriginTag.LISTENING_HISTORY,
+                ),
+            score = score,
+            breakdown =
+                ScoreBreakdown(
+                    total = score,
+                    components = emptyMap(),
+                    fatigueMultiplier = 1.0,
+                    dominantReason = Reason.RecentlyPlayed,
+                ),
+            reason = Reason.RecentlyPlayed,
+        )
+
+    private fun playRecord(
+        videoId: String,
+        albumId: String? = null,
+        albumName: String? = null,
+        playedAt: Long = now - 1_000L,
+        thumbnail: String? = "https://img/$videoId.jpg",
+    ): PlayRecord =
+        PlayRecord(
+            trackKey = TrackKey(videoId),
+            videoId = videoId,
+            title = "Track $videoId",
+            artistIds = listOf(ArtistId("art_$videoId")),
+            artistNames = listOf("Artist $videoId"),
+            albumId = albumId,
+            albumName = albumName,
+            thumbnailUrl = thumbnail,
+            playedAtEpochMs = playedAt,
+        )
+
+    private fun playlist(
+        id: String,
+        thumbnail: String? = "https://img/pl_$id.jpg",
+    ): PlaylistSummary =
+        PlaylistSummary(
+            playlistId = PlaylistId(id),
+            title = "Playlist $id",
+            thumbnailUrl = thumbnail,
+            trackCount = 10,
+            trackKeys = listOf(TrackKey("${id}_t1")),
+        )
+
+    private fun tasteCore(): DefaultTasteCore =
+        DefaultTasteCore(
+            signalLog = FakeSignalLogPort(),
+            tasteStore = FakeTasteStorePort(),
+            clock = TestClock(),
+        )
+
+    @Test
+    fun lessThanThreeCandidatesOmitsSpeedDial() {
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = emptyList(),
+                history = listOf(playRecord("t1"), playRecord("t2")),
+                playlists = emptyList(),
+                artists = emptyList(),
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+            )
+        assertTrue(items.isEmpty())
+    }
+
+    @Test
+    fun mixedCandidatesAppearAfterQuickPicksWithCapsAndDedupe() {
+        val history = (1..10).map { playRecord("t$it", albumId = "MPREb_$it", albumName = "Album $it") }
+        val playlists = (1..4).map { playlist("p$it") }
+        val shelves =
+            composer.compose(
+                rankedTracks = listOf(rankedTrack("qp1")),
+                artists = emptyList(),
+                mixes = emptyList(),
+                chart = null,
+                playlists = playlists,
+                ytmSections = emptyList(),
+                taste = TasteSnapshot(),
+                tasteCore = tasteCore(),
+                localHourOfDay = 12,
+                regionCode = "US",
+                isYouTubeLoggedIn = false,
+                config = config,
+                history = history,
+                nowEpochMs = now,
+            )
+
+        assertIs<HomeShelf.QuickPicksShelf>(shelves[0])
+        val speedDial = assertIs<HomeShelf.SpeedDialShelf>(shelves[1])
+        assertEquals("home_speed_dial", speedDial.id)
+        assertTrue(speedDial.items.size >= 3)
+        assertEquals(speedDial.items.size, speedDial.items.distinctBy { it.kind to it.id }.size)
+        assertEquals(
+            speedDial.items.size,
+            speedDial.items
+                .mapNotNull { it.thumbnailUrl }
+                .distinct()
+                .size + speedDial.items.count { it.thumbnailUrl == null },
+        )
+        val albumCount = speedDial.items.count { it.kind == SpeedDialKind.ALBUM }
+        val target = minOf(config.speedDialShelf.maxItems, 14)
+        val cap = maxOf(1, (target * config.speedDialShelf.maxKindShare).toInt())
+        assertTrue(albumCount <= cap, "album share $albumCount exceeds cap $cap")
+    }
+
+    @Test
+    fun nonEnglishYtmShelfWithHalfIdOverlapIsSuppressed() {
+        val ytm =
+            YtmPassthroughSection(
+                title = "Marcación rápida",
+                items =
+                    listOf(
+                        YtmPassthroughItem(itemType = YtmPassthroughItem.Kind.PLAYLIST, id = "p1", title = "Mine"),
+                        YtmPassthroughItem(itemType = YtmPassthroughItem.Kind.PLAYLIST, id = "other", title = "Other"),
+                    ),
+            )
+        val shelves =
+            composer.compose(
+                rankedTracks = listOf(rankedTrack("qp1")),
+                artists = emptyList(),
+                mixes = emptyList(),
+                chart = null,
+                playlists = listOf(playlist("p1"), playlist("p2"), playlist("p3")),
+                ytmSections = listOf(ytm),
+                taste = TasteSnapshot(),
+                tasteCore = tasteCore(),
+                localHourOfDay = 12,
+                regionCode = "US",
+                isYouTubeLoggedIn = true,
+                config = config,
+                nowEpochMs = now,
+            )
+
+        val speedDial = shelves.filterIsInstance<HomeShelf.SpeedDialShelf>().first()
+        assertTrue(speedDial.suppressedYtmDuplicate)
+        assertTrue(shelves.none { it is HomeShelf.YtmPassthroughShelf })
+    }
+
+    @Test
+    fun englishAliasTitleIsSuppressedEvenWithoutOverlap() {
+        val ytm =
+            YtmPassthroughSection(
+                title = "Speed Dial",
+                items =
+                    listOf(
+                        YtmPassthroughItem(itemType = YtmPassthroughItem.Kind.PLAYLIST, id = "unrelated", title = "Other"),
+                    ),
+            )
+        val shelves =
+            composer.compose(
+                rankedTracks = listOf(rankedTrack("qp1")),
+                artists = emptyList(),
+                mixes = emptyList(),
+                chart = null,
+                playlists = listOf(playlist("p1"), playlist("p2"), playlist("p3")),
+                ytmSections = listOf(ytm),
+                taste = TasteSnapshot(),
+                tasteCore = tasteCore(),
+                localHourOfDay = 12,
+                regionCode = "US",
+                isYouTubeLoggedIn = true,
+                config = config,
+                nowEpochMs = now,
+            )
+
+        assertTrue(shelves.filterIsInstance<HomeShelf.SpeedDialShelf>().first().suppressedYtmDuplicate)
+        assertTrue(shelves.none { it is HomeShelf.YtmPassthroughShelf })
+    }
+
+    @Test
+    fun historyWithoutValidAlbumBrowseIdFallsBackToTrack() {
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = emptyList(),
+                history =
+                    listOf(
+                        playRecord("t1", albumId = "local-9", albumName = "Local Album"),
+                        playRecord("t2", albumId = "local-10", albumName = "Local Album 2"),
+                        playRecord("t3", albumId = null),
+                    ),
+                playlists = emptyList(),
+                artists = emptyList(),
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+            )
+
+        val track = items.first { it.kind == SpeedDialKind.TRACK }
+        assertEquals("t1", track.id)
+        assertEquals(TrackKey("t1"), track.seedTrack?.candidate?.trackKey)
+    }
+
+    @Test
+    fun albumPromotedOnlyForValidBrowseId() {
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = emptyList(),
+                history =
+                    listOf(
+                        playRecord("t1", albumId = "MPREb_abc", albumName = "Real Album"),
+                        playRecord("t2", albumId = "MPREb_def", albumName = "Real Album 2"),
+                        playRecord("t3", albumId = "MPREb_ghi", albumName = "Real Album 3"),
+                    ),
+                playlists = emptyList(),
+                artists = emptyList(),
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+            )
+
+        val album = items.first { it.kind == SpeedDialKind.ALBUM }
+        assertEquals("MPREb_abc", album.id)
+        assertEquals("Real Album", album.title)
+        assertTrue(items.none { it.kind == SpeedDialKind.TRACK })
+    }
+
+    @Test
+    fun itemCapHoldsForLargeHistory() {
+        val history = (1..30).map { playRecord("t$it", albumId = "MPREb_$it", albumName = "Album $it") }
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = emptyList(),
+                history = history,
+                playlists = emptyList(),
+                artists = emptyList(),
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+            )
+        assertEquals(18, items.size)
+    }
+
+    @Test
+    fun placementBeforeQuickPicksIsConfigOnly() {
+        val shelves =
+            composer.compose(
+                rankedTracks = listOf(rankedTrack("qp1")),
+                artists = emptyList(),
+                mixes = emptyList(),
+                chart = null,
+                playlists = listOf(playlist("p1"), playlist("p2"), playlist("p3")),
+                ytmSections = emptyList(),
+                taste = TasteSnapshot(),
+                tasteCore = tasteCore(),
+                localHourOfDay = 12,
+                regionCode = "US",
+                isYouTubeLoggedIn = false,
+                config = config.copy(speedDialShelf = SpeedDialSpec(placement = SpeedDialPlacement.BEFORE_QUICK_PICKS)),
+                nowEpochMs = now,
+            )
+
+        assertIs<HomeShelf.SpeedDialShelf>(shelves[0])
+        assertIs<HomeShelf.QuickPicksShelf>(shelves[1])
+    }
+
+    @Test
+    fun disabledSpecProducesNoShelf() {
+        val shelves =
+            composer.compose(
+                rankedTracks = listOf(rankedTrack("qp1")),
+                artists = emptyList(),
+                mixes = emptyList(),
+                chart = null,
+                playlists = listOf(playlist("p1")),
+                ytmSections = emptyList(),
+                taste = TasteSnapshot(),
+                tasteCore = tasteCore(),
+                localHourOfDay = 12,
+                regionCode = "US",
+                isYouTubeLoggedIn = false,
+                config = config.copy(speedDialShelf = SpeedDialSpec(enabled = false)),
+                nowEpochMs = now,
+            )
+
+        assertTrue(shelves.none { it is HomeShelf.SpeedDialShelf })
+    }
+
+    @Test
+    fun artistTilesComeFromFollowedArtists() {
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = emptyList(),
+                history = listOf(playRecord("t1")),
+                playlists = emptyList(),
+                artists =
+                    listOf(
+                        ArtistNode(artistId = ArtistId("uc1"), name = "Followed", thumbnailUrl = "https://img/a1.jpg"),
+                        ArtistNode(artistId = ArtistId("uc2"), name = "Followed 2", thumbnailUrl = "https://img/a2.jpg"),
+                    ),
+                taste = TasteSnapshot(artistScores = mapOf(ArtistId("uc1") to 4.0)),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+            )
+        val artist = items.first { it.kind == SpeedDialKind.ARTIST }
+        assertEquals("uc1", artist.id)
+        assertEquals("Followed", artist.title)
+    }
+
+    @Test
+    fun missingTitleOrIdIsDropped() {
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = emptyList(),
+                history = listOf(playRecord("t1")),
+                playlists = listOf(playlist("").copy(title = "")),
+                artists = emptyList(),
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+            )
+        assertTrue(items.all { it.id.isNotBlank() && it.title.isNotBlank() })
+    }
+
+    @Test
+    fun duplicateThumbnailsKeepOnlyTheTopItem() {
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = emptyList(),
+                history = emptyList(),
+                playlists =
+                    listOf(
+                        playlist("p1", thumbnail = "https://img/same.jpg"),
+                        playlist("p2", thumbnail = "https://img/same.jpg"),
+                        playlist("p3", thumbnail = "https://img/p3.jpg"),
+                        playlist("p4", thumbnail = "https://img/p4.jpg"),
+                    ),
+                artists = emptyList(),
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+            )
+        assertEquals(3, items.size)
+        assertNull(items.firstOrNull { it.id == "p2" })
+    }
+}

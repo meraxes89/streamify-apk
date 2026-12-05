@@ -170,6 +170,10 @@ class DefaultHomeBrain(
                 viewportMerger.setLockedSlots(event.shelfId, event.lockedTrackKeys)
                 return
             }
+            is HomeEvent.ViewportLockedSlots -> {
+                viewportMerger.setLockedSlotKeys(event.shelfId, event.lockedSlotKeys)
+                return
+            }
             is HomeEvent.TrackVetoed -> {
                 inFlightVetoedTracks.update { it + event.trackKey }
                 _feed.update { cur ->
@@ -783,6 +787,7 @@ class DefaultHomeBrain(
             }
 
             is HomeEvent.ViewportLocked,
+            is HomeEvent.ViewportLockedSlots,
             is HomeEvent.MoodFilterChanged,
             is HomeEvent.RegionChanged,
             is HomeEvent.YouTubeLoginChanged,
@@ -1001,6 +1006,10 @@ class DefaultHomeBrain(
             dayType = DayType.fromDayOfWeek(dayOfWeek),
             shelfAffinityScores = shelfAffinityScores,
             quickPicksSpec = effectivePolicy.quickPicksShelf,
+            history = pool.historyRecords,
+            followedArtists = pool.followedArtists,
+            speedDialSpec = effectiveConfig.speedDialShelf,
+            nowEpochMs = now,
         )
 
         val attributedShelves = attachAttribution(shelves, effectivePolicy.policyHash)
@@ -1056,6 +1065,7 @@ class DefaultHomeBrain(
                 current = current,
                 incoming = sanitized,
                 quickPicksShelfId = config.quickPicksShelf.id,
+                speedDialShelfId = config.speedDialShelf.id.takeIf { config.speedDialShelf.enabled },
                 bypassLock = bypassLock,
             )
             applyPendingVetoes(merged)
