@@ -323,7 +323,7 @@ fun App(
 @Composable
 private fun MainAppContent(
     viewModel: SharedViewModel,
-    platformContext: PlatformContext,
+    platformContext: Any?,
     bootStage: BootStage,
     streamifyAuthState: AuthState,
     isSplashVisible: Boolean,
