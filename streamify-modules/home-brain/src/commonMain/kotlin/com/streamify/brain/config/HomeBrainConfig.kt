@@ -194,7 +194,7 @@ data class SpeedDialSpec(
     val id: String = "home_speed_dial",
     val title: String = "Speed dial",
     val minItemsToDisplay: Int = 3,
-    val maxItems: Int = 18,
+    val maxItems: Int = 27,
     val recencyHalfLifeHours: Double = 48.0,
     val maxKindShare: Float = 0.45f,
     val placement: SpeedDialPlacement = SpeedDialPlacement.AFTER_QUICK_PICKS,

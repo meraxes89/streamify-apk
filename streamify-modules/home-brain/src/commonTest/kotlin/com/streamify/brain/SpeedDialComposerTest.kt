@@ -277,7 +277,7 @@ class SpeedDialComposerTest {
                 spec = SpeedDialSpec(),
                 nowEpochMs = now,
             )
-        assertEquals(18, items.size)
+        assertEquals(27, items.size)
     }
 
     @Test
