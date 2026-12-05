@@ -485,6 +485,7 @@ class SpeedDialComposerTest {
                     playedAt = now - 60_000L,
                 )
             }
+        val spec = SpeedDialSpec(maxItems = 6, maxKindShare = 1.0f)
         val baseline =
             composer
                 .composeSpeedDial(
@@ -493,7 +494,7 @@ class SpeedDialComposerTest {
                     playlists = emptyList(),
                     artists = emptyList(),
                     taste = TasteSnapshot(),
-                    spec = SpeedDialSpec(maxItems = 6),
+                    spec = spec,
                     nowEpochMs = now,
                     rotationSeed = 0L,
                 ).map { it.slotKey }
@@ -506,7 +507,7 @@ class SpeedDialComposerTest {
                     playlists = emptyList(),
                     artists = emptyList(),
                     taste = TasteSnapshot(),
-                    spec = SpeedDialSpec(maxItems = 6),
+                    spec = spec,
                     nowEpochMs = now,
                     rotationSeed = 1L,
                 ).map { it.slotKey }
@@ -519,7 +520,7 @@ class SpeedDialComposerTest {
                     playlists = emptyList(),
                     artists = emptyList(),
                     taste = TasteSnapshot(),
-                    spec = SpeedDialSpec(maxItems = 6),
+                    spec = spec,
                     nowEpochMs = now,
                     rotationSeed = 2L,
                 ).map { it.slotKey }
