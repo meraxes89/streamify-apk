@@ -1257,7 +1257,6 @@
     <string name="brain_reason_energize">Punchy picks to lift the pace</string>
     <string name="brain_affect_mood_aware_title">Mood-aware ranking</string>
     <string name="brain_affect_mood_aware_summary">Let HomeBrain shape shelves around the likely mood goal of a session. Uses on-device listening signals only.</string>
-    <string name="brain_affect_admin_title">Brain affect</string>
     <string name="brain_not_interested_song">Not interested in this song</string>
     <string name="brain_hide_artist_from_home">Hide %1$s from Home</string>
     <string name="brain_refine_taste_title">Refine Taste Profile</string>
