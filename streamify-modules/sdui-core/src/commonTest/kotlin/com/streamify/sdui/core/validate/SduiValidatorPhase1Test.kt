@@ -124,7 +124,9 @@ class SduiValidatorPhase1Test {
             resolver.resolve(
                 text = SduiText.ResKey("sdui.missing.key", fallback = "Fallback Title"),
                 locale = "en",
-                scope = SduiEvalScope { SduiValue.Null },
+                scope = object : SduiEvalScope {
+                override fun read(ref: String): SduiValue = SduiValue.Null
+            },
                 evaluator = SduiExprEvaluator(),
                 tables = emptyMap(),
             )
