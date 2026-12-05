@@ -130,3 +130,53 @@ fun SduiHostedScreen(
         nativeFallback()
     }
 }
+
+/**
+ * Low-frequency overlay host for [com.streamify.sdui.SduiRuntimeConfig.PLAYER_OVERLAYS_SCREEN_ID].
+ * Renders only [SduiOverlayHost] (sheets/banners) and never replaces the 60 Hz native player.
+ */
+@Composable
+fun SduiPlayerOverlayHost(
+    screenId: String = com.streamify.sdui.SduiRuntimeConfig.PLAYER_OVERLAYS_SCREEN_ID,
+    navigator: StreamifyNavigator? = null,
+    navController: NavController? = null,
+    bindings: SduiScreenBindings = SduiScreenBindings(),
+) {
+    val coordinator: SduiScreenCoordinator? = koinInject<SduiScreenCoordinator?>()
+    val clock: SduiClockPort? = koinInject<SduiClockPort?>()
+    val playbackStatePort: SduiPlaybackStatePort? = koinInject<SduiPlaybackStatePort?>()
+    val coroutineScope = rememberCoroutineScope()
+
+    if (coordinator == null || clock == null) return
+    val sduiState by coordinator.stateFor(screenId).collectAsState()
+    LaunchedEffect(coordinator, screenId) {
+        coordinator.loadScreen(screenId = screenId, allowHotSwap = false)
+    }
+    val ready = sduiState as? SduiScreenUiState.Ready ?: return
+    var overlayDismissed by remember(ready.revision) { mutableStateOf(false) }
+    if (!overlayDismissed) {
+        val ports = remember(navigator, navController, bindings, playbackStatePort, coroutineScope) {
+            StreamifySduiComposePorts(
+                navigator = navigator,
+                navController = navController,
+                slotContent = bindings.slotContent,
+                pageLoaders = bindings.pageLoaders,
+                customHandlers = bindings.customHandlers,
+                mediaRegistry = bindings.mediaRegistry,
+                mediaActionHandler = bindings.mediaActionHandler,
+                playbackStatePort = playbackStatePort,
+                scope = coroutineScope,
+            )
+        }
+        SduiOverlayHost(
+            runtime = ready.runtime,
+            ports = ports,
+            clock = clock,
+            onDismiss = { overlayDismissed = true },
+        )
+        LaunchedEffect(ready.revision) {
+            withFrameNanos { }
+            coordinator.markRenderHealthy(screenId, ready.revision)
+        }
+    }
+}

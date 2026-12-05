@@ -395,6 +395,15 @@ fun PlaylistScreen(
         )
     }
 //    Box {
+    com.streamify.sdui.ui.SduiHostedScreen(
+        screenId = com.streamify.sdui.SduiRuntimeConfig.PLAYLIST_DETAIL_SCREEN_ID,
+        entityKey = id,
+        initialParams = remember(id) {
+            mapOf("entityId" to id, "entityType" to "playlist")
+        },
+        navController = navController,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     Crossfade(
         targetState = uiState,
         animationSpec = tween(150),
@@ -979,6 +988,7 @@ fun PlaylistScreen(
                 navController.navigateUp()
             }
         }
+    }
     }
 }
 

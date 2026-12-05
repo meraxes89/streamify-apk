@@ -72,12 +72,18 @@ object SduiRuntimeConfig {
     const val HOME_SCREEN_ID: String = "home"
     const val SEARCH_EXPLORE_SCREEN_ID: String = "search_explore"
     const val LIBRARY_SCREEN_ID: String = "library"
+    const val ARTIST_DETAIL_SCREEN_ID: String = "artist_detail"
+    const val PLAYLIST_DETAIL_SCREEN_ID: String = "playlist_detail"
+    const val PLAYER_OVERLAYS_SCREEN_ID: String = "player_overlays"
     const val DEFAULT_KEY_ID: String = "sdui-2026-primary"
 
     val SCREEN_SPECS: List<SduiScreenSpec> = listOf(
         SduiScreenSpec(HOME_SCREEN_ID, SduiPreloadTier.BOOT_CRITICAL),
         SduiScreenSpec(SEARCH_EXPLORE_SCREEN_ID, SduiPreloadTier.IDLE_PREFETCH),
         SduiScreenSpec(LIBRARY_SCREEN_ID, SduiPreloadTier.IDLE_PREFETCH),
+        SduiScreenSpec(ARTIST_DETAIL_SCREEN_ID, SduiPreloadTier.ON_DEMAND_CACHED, supportsEntityParams = true),
+        SduiScreenSpec(PLAYLIST_DETAIL_SCREEN_ID, SduiPreloadTier.ON_DEMAND_CACHED, supportsEntityParams = true),
+        SduiScreenSpec(PLAYER_OVERLAYS_SCREEN_ID, SduiPreloadTier.ON_DEMAND_CACHED),
     )
 
     val DEFAULT_TRUSTED_KEYS: Map<String, ByteArray> by lazy {
