@@ -198,9 +198,7 @@ class SduiScreenCoordinator(
             subjectKey = subjectKey,
         )
         if (initialParams.isNotEmpty()) {
-            for ((k, v) in initialParams) {
-                created.store().set("param.$k", com.streamify.sdui.core.expr.SduiValue.Str(v))
-            }
+            created.store().seedParams(initialParams)
         }
         return mutex.withLock {
             val idx = runtimeLru.indexOfFirst { it.first == key }
