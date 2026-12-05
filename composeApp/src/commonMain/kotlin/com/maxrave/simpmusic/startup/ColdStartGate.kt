@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.startup
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.simpmusic.expect.ui.isWallpaperDynamicColorSupported
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +51,13 @@ object ColdStartGate {
         _stage.value = initial
     }
 }
+
+/**
+ * CompositionLocal indicating whether the cold-start entrance has finished and heavy GPU backdrop
+ * layers (`hazeSource`, `layerBackdrop`) and artwork palette extraction may run.
+ * Defaults to `true` so previews, tests, and secondary hosts behave normally.
+ */
+val LocalColdStartInteractiveReady = staticCompositionLocalOf { true }
 
 /**
  * Pre-loaded theme preferences snapshot read before root Compose composition so [AppTheme]

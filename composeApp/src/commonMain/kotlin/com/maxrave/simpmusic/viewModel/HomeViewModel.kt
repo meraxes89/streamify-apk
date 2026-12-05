@@ -19,6 +19,8 @@ import com.maxrave.domain.utils.Resource
 import com.maxrave.simpmusic.utils.isExactQuickPicksShelf
 import com.maxrave.simpmusic.utils.pinQuickPicksToTop
 import com.maxrave.logger.Logger
+import com.maxrave.simpmusic.startup.BootStage
+import com.maxrave.simpmusic.startup.ColdStartGate
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import com.streamify.brain.adapter.HomeBrainPreferenceKeys
 import com.streamify.brain.adapter.PlaybackBrainObserver
@@ -159,6 +161,11 @@ class HomeViewModel(
                 homeBrain.onEvent(HomeEvent.RegionChanged(_regionCodeChart.value ?: "IN"))
                 homeBrain.onEvent(HomeEvent.YouTubeLoginChanged(dataStoreManager.loggedIn.first() == TRUE))
                 refreshHomeBrain(forceRemote = false)
+                if (ColdStartGate.stage.value != BootStage.PRE_COMPOSE &&
+                    ColdStartGate.stage.value != BootStage.INTERACTIVE_READY
+                ) {
+                    ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
+                }
                 exploreChart(_regionCodeChart.value ?: "IN", refreshBrain = false)
                 language = dataStoreManager.getString(SELECTED_LANGUAGE).first()
                     ?: SUPPORTED_LANGUAGE.codes.first()

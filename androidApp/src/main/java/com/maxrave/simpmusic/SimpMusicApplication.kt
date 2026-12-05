@@ -24,10 +24,14 @@ import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.di.viewModelModule
 import com.maxrave.simpmusic.service.backup.AutoBackupScheduler
 import com.maxrave.simpmusic.service.sync.LibrarySyncScheduler
+import com.maxrave.simpmusic.startup.BootStage
+import com.maxrave.simpmusic.startup.ColdStartGate
 import com.maxrave.simpmusic.utils.NetworkFirstInterceptor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import multiplatform.network.cmptoast.AppContext
 import okhttp3.OkHttpClient
@@ -51,6 +55,8 @@ class SimpMusicApplication :
     SingletonImageLoader.Factory {
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val coldStartIoDispatcher = Dispatchers.IO.limitedParallelism(2)
     private val dataStoreManager: DataStoreManager by inject()
     private lateinit var autoBackupScheduler: AutoBackupScheduler
 
@@ -90,15 +96,8 @@ class SimpMusicApplication :
             loadKoinModules(com.streamify.analytics.di.analyticsModule)
         }
         com.maxrave.common.PlaybackTelemetryBridge.attach(get<com.streamify.analytics.StreamifyTelemetryMultiplexer>())
-        applicationScope.launch {
-            get<com.streamify.analytics.PlaybackAnalyticsRecorder>().recoverPendingWal()
-            runCatching {
-                get<com.streamify.telemetry.ListeningTelemetrySpine>()
-                    .seedFirstSeenFromRoomIfNeeded(get())
-            }
-        }
         com.streamify.media.hal.StreamifyMedia3Module.init(this)
-        applicationScope.launch {
+        applicationScope.launch(coldStartIoDispatcher) {
             com.maxrave.simpmusic.utils.StreamifyDefaultsInitializer.initialize(dataStoreManager)
         }
         // provide custom configuration
@@ -113,14 +112,7 @@ class SimpMusicApplication :
 
         // Initialize and start AutoBackupScheduler
         autoBackupScheduler = AutoBackupScheduler(this, dataStoreManager)
-        applicationScope.launch {
-            autoBackupScheduler.observeAndSchedule()
-        }
-
         val librarySyncScheduler = LibrarySyncScheduler(this, get<LibrarySyncPhoneRepository>())
-        applicationScope.launch {
-            librarySyncScheduler.observeAndSchedule()
-        }
 
         CaocConfig.Builder
             .create()
@@ -161,16 +153,34 @@ class SimpMusicApplication :
                 },
                 smallIconResId = R.drawable.mono,
             )
-        applicationScope.launch {
-            val pollHours = notifStore.getPollIntervalHours()
-            com.streamify.notifications.NotificationWorkScheduler.syncPeriodicSchedule(
-                this@SimpMusicApplication,
-                pollHours,
-            )
-            com.streamify.notifications.NotificationWorkScheduler.triggerForegroundSyncIfDue(
-                this@SimpMusicApplication,
-                System.currentTimeMillis(),
-            )
+        applicationScope.launch(coldStartIoDispatcher) {
+            // Defer non-critical WAL maintenance, schedulers, and notification sync past splash exit
+            // so RenderThread and ART JIT have uncontended CPU cores during cold start.
+            ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
+            launch {
+                get<com.streamify.analytics.PlaybackAnalyticsRecorder>().recoverPendingWal()
+                runCatching {
+                    get<com.streamify.telemetry.ListeningTelemetrySpine>()
+                        .seedFirstSeenFromRoomIfNeeded(get())
+                }
+            }
+            launch {
+                autoBackupScheduler.observeAndSchedule()
+            }
+            launch {
+                librarySyncScheduler.observeAndSchedule()
+            }
+            launch {
+                val pollHours = notifStore.getPollIntervalHours()
+                com.streamify.notifications.NotificationWorkScheduler.syncPeriodicSchedule(
+                    this@SimpMusicApplication,
+                    pollHours,
+                )
+                com.streamify.notifications.NotificationWorkScheduler.triggerForegroundSyncIfDue(
+                    this@SimpMusicApplication,
+                    System.currentTimeMillis(),
+                )
+            }
         }
     }
 

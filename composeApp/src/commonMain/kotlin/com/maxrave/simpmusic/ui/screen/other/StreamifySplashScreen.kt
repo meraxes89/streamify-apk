@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.maxrave.simpmusic.ui.component.ExpressiveCornerBackdrop
 import com.maxrave.simpmusic.ui.component.ExpressiveCornerBackdropTokens
 import com.maxrave.simpmusic.ui.component.SireenBrandingBadge
-import com.maxrave.simpmusic.ui.component.rememberCornerBackdropProgress
+import com.maxrave.simpmusic.ui.component.rememberCornerBackdropProgressState
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.fontFamily
 import org.jetbrains.compose.resources.painterResource
@@ -69,8 +69,8 @@ fun StreamifySplashScreen(
     val bgColor = colorScheme.background
     val wordmarkColor = colorScheme.onBackground
     val accentColor = colorScheme.primary
-    val backdropProgress =
-        rememberCornerBackdropProgress(
+    val backdropProgressState =
+        rememberCornerBackdropProgressState(
             keepAliveWhileBusy = isAuthLoading,
             runEntranceFirst = true,
             entranceDurationMs = ExpressiveCornerBackdropTokens.ENTRANCE_DURATION_MS,
@@ -141,7 +141,7 @@ fun StreamifySplashScreen(
 
         // 1b. Morphing Expressive Corner Flower & Sweeping Oval (Draw-Phase GPU only)
         ExpressiveCornerBackdrop(
-            progress = backdropProgress,
+            progressProvider = { backdropProgressState.value },
             maskColor = bgColor,
             accentColor = accentColor,
             outlineColor = colorScheme.outlineVariant,

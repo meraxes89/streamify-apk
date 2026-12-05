@@ -42,6 +42,8 @@ import com.maxrave.domain.repository.LibrarySyncPhoneRepository
 import com.maxrave.logger.Logger
 import com.maxrave.media3.di.setServiceActivitySession
 import com.maxrave.simpmusic.service.test.notification.NotifyWork
+import com.maxrave.simpmusic.startup.BootStage
+import com.maxrave.simpmusic.startup.ColdStartGate
 import com.maxrave.simpmusic.startup.StartupThemeSnapshot
 import com.maxrave.simpmusic.utils.ComposeResUtils
 import com.maxrave.simpmusic.utils.VersionManager
@@ -232,8 +234,9 @@ class MainActivity : AppCompatActivity() {
         )
         viewModel.checkIsRestoring()
 
-        // Offload WorkManager initialization and unique work enqueueing to background thread
+        // Defer WorkManager periodic enqueueing past splash exit on IO so it never contends with cold-start frames.
         lifecycleScope.launch(Dispatchers.IO) {
+            ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
             val request =
                 PeriodicWorkRequestBuilder<NotifyWork>(
                     12L,
