@@ -401,12 +401,15 @@ internal class ShelfComposer {
         playlists
             .distinctBy { it.playlistId }
             .forEach { pl ->
+                val resolvedThumb =
+                    pl.thumbnailUrl?.takeIf { it.isNotBlank() }
+                        ?: pl.previewTracks.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
                 items.add(
                     SpeedDialItem(
                         kind = SpeedDialKind.PLAYLIST,
                         id = pl.playlistId.value,
                         title = pl.title,
-                        thumbnailUrl = pl.thumbnailUrl,
+                        thumbnailUrl = resolvedThumb,
                         tasteScore = pl.trackKeys.sumOf { (taste.trackScores[it] ?: 0.0).coerceAtLeast(0.0) },
                         lastPlayedEpochMs = pl.updatedAtEpochMs,
                     ),
@@ -464,7 +467,8 @@ internal class ShelfComposer {
             } else {
                 0.0
             }
-            return item.tasteScore.coerceAtMost(10.0) * 0.5 + recency * 1.2 + kindPrior + rotationBoost
+            val missingThumbPenalty = if (item.thumbnailUrl.isNullOrBlank()) -0.25 else 0.0
+            return item.tasteScore.coerceAtMost(10.0) * 0.5 + recency * 1.2 + kindPrior + rotationBoost + missingThumbPenalty
         }
 
         val ranked = items

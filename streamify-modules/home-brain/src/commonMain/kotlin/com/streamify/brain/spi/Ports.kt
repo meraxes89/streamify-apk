@@ -45,6 +45,8 @@ interface LibraryPort {
 
     suspend fun followedArtists(): List<ArtistNode>
 
+    suspend fun knownArtists(limit: Int = 200): List<ArtistNode> = emptyList()
+
     suspend fun audioFeatures(trackIds: List<TrackKey>): Map<TrackKey, AudioFeatures>
 }
 

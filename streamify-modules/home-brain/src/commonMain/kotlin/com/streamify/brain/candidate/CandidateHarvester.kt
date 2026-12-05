@@ -63,6 +63,7 @@ internal class CandidateHarvester(
         val topDef = async { runSafeLocal("library.analyticsTop", budget) { library.analyticsTopTracks(50) } }
         val plDef = async { runSafeLocal("library.playlists", budget) { library.playlists() } }
         val artDef = async { runSafeLocal("library.followedArtists", budget) { library.followedArtists() } }
+        val knownArtDef = async { runSafeLocal("library.knownArtists", budget) { library.knownArtists() } }
         val cacheDef = if (includeCachedRemote) {
             async {
                 runSafeLocal("candidateCache.read", budget) {
@@ -78,6 +79,7 @@ internal class CandidateHarvester(
         val analyticsTop = topDef.await().unwrap(degraded).orEmpty()
         val playlists = plDef.await().unwrap(degraded).orEmpty()
         val followed = artDef.await().unwrap(degraded).orEmpty()
+        val knownArtists = knownArtDef.await().unwrap(degraded).orEmpty()
         val cachedPool = cacheDef?.await()?.unwrap(degraded)
 
         val candidates = ArrayList<CandidateItem>()
@@ -181,6 +183,7 @@ internal class CandidateHarvester(
                 )
             }
             addAll(followed)
+            addAll(knownArtists)
             if (cachedPool != null) addAll(cachedPool.artists)
         }
 

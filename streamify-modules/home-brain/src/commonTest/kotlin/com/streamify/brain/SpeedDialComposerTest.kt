@@ -528,4 +528,29 @@ class SpeedDialComposerTest {
         assertTrue(rotated1 != baseline || rotated2 != baseline, "Rotation seeds should vary Speed Dial selection/order")
         assertTrue(rotated1 != rotated2, "Distinct rotation seeds should yield distinct Speed Dial orders")
     }
+
+    @Test
+    fun playlistWithoutCoverFallsBackToPreviewTrackThumbnail() {
+        val pl =
+            PlaylistSummary(
+                playlistId = PlaylistId("local_pl_1"),
+                title = "My Local Mix",
+                thumbnailUrl = null,
+                trackCount = 1,
+                trackKeys = listOf(TrackKey("t1")),
+                previewTracks = listOf(rankedTrack("t1").candidate),
+            )
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = emptyList(),
+                history = listOf(playRecord("t2"), playRecord("t3")),
+                playlists = listOf(pl),
+                artists = emptyList(),
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+            )
+        val playlistTile = items.firstOrNull { it.kind == SpeedDialKind.PLAYLIST && it.id == "local_pl_1" }
+        assertEquals("https://img/t1.jpg", playlistTile?.thumbnailUrl)
+    }
 }
