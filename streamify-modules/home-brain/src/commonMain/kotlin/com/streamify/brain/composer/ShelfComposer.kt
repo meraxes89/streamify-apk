@@ -68,9 +68,9 @@ internal class ShelfComposer {
         val secondaryShelves = ArrayList<HomeShelf>()
 
         val knownArtistThumbnails = HashMap<ArtistId, String>(artists.size)
-        for (rankedArtist in artists) {
-            val thumb = rankedArtist.artist.thumbnailUrl?.takeIf { it.isNotBlank() } ?: continue
-            knownArtistThumbnails[rankedArtist.artist.artistId] = thumb
+        for (artistNode in artists) {
+            val thumb = artistNode.thumbnailUrl?.takeIf { it.isNotBlank() } ?: continue
+            knownArtistThumbnails[artistNode.artistId] = thumb
         }
         val speedDialItems = composeSpeedDial(
             rankedTracks = rankedTracks,
