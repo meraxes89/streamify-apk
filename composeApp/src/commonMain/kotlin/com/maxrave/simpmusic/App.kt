@@ -320,6 +320,7 @@ fun App(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class)
 @Composable
 private fun MainAppContent(
     viewModel: SharedViewModel,
