@@ -16,6 +16,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.net.toUri
@@ -41,9 +42,13 @@ import com.maxrave.domain.repository.LibrarySyncPhoneRepository
 import com.maxrave.logger.Logger
 import com.maxrave.media3.di.setServiceActivitySession
 import com.maxrave.simpmusic.service.test.notification.NotifyWork
+import com.maxrave.simpmusic.startup.BootStage
+import com.maxrave.simpmusic.startup.ColdStartGate
+import com.maxrave.simpmusic.startup.StartupThemeSnapshot
 import com.maxrave.simpmusic.utils.ComposeResUtils
 import com.maxrave.simpmusic.utils.VersionManager
 import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.streamify.supabase.StreamifyAuthManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -53,6 +58,7 @@ import org.koin.dsl.module
 import org.simpmusic.crashlytics.pushPlayerError
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 // Process-wide, so a recreated activity (rotation, theme change) does not count as opening the app.
 private var lastLibrarySyncAt = 0L
@@ -124,9 +130,31 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         var isReady = false
-        splashScreen.setKeepOnScreenCondition { !isReady }
+        val themeSnapshot = AtomicReference<StartupThemeSnapshot?>(null)
+        val bootStartMs = SystemClock.elapsedRealtime()
+        splashScreen.setKeepOnScreenCondition {
+            !isReady ||
+                (themeSnapshot.get() == null && (SystemClock.elapsedRealtime() - bootStartMs) < 120L)
+        }
 
         super.onCreate(savedInstanceState)
+
+        // Pre-warm auth KeyStore decryption and 4-key theme snapshot on IO before setContent
+        // so StreamifySplashScreen starts with the persisted theme and zero main-thread I/O stalls.
+        lifecycleScope.launch(Dispatchers.IO) {
+            launch { StreamifyAuthManager.initAsync(applicationContext) }
+            val defaultTheme = StartupThemeSnapshot.defaultForPlatform()
+            val snapshot =
+                runCatching {
+                    StartupThemeSnapshot(
+                        themeMode = dataStoreManager.themeMode.first(),
+                        themeColorSource = dataStoreManager.themeColorSource.first(),
+                        customThemeColorHex = dataStoreManager.customThemeColor.first(),
+                        enableLiquidGlass = dataStoreManager.enableLiquidGlass.first(),
+                    )
+                }.getOrDefault(defaultTheme)
+            themeSnapshot.set(snapshot)
+        }
         loadKoinModules(
             module {
                 single<AppCompatActivity> { this@MainActivity }
@@ -206,8 +234,9 @@ class MainActivity : AppCompatActivity() {
         )
         viewModel.checkIsRestoring()
 
-        // Offload WorkManager initialization and unique work enqueueing to background thread
+        // Defer WorkManager periodic enqueueing past splash exit on IO so it never contends with cold-start frames.
         lifecycleScope.launch(Dispatchers.IO) {
+            ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
             val request =
                 PeriodicWorkRequestBuilder<NotifyWork>(
                     12L,
@@ -234,7 +263,8 @@ class MainActivity : AppCompatActivity() {
             SideEffect {
                 isReady = true
             }
-            App(viewModel)
+            val initialTheme = remember { themeSnapshot.get() ?: StartupThemeSnapshot.defaultForPlatform() }
+            App(viewModel, initialThemeSnapshot = initialTheme)
         }
     }
 

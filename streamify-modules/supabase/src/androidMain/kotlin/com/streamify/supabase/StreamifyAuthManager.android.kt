@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 actual object StreamifyAuthManager {
@@ -49,9 +51,14 @@ actual object StreamifyAuthManager {
         return null
     }
 
+    private val initMutex = Mutex()
+    @Volatile
+    private var initialized = false
+
     actual fun init(context: Any?) {
         val ctx = context as? Context ?: return
-        PlatformTokenStore.init(ctx)
+        val appCtx = ctx.applicationContext ?: ctx
+        PlatformTokenStore.init(appCtx)
         val restored = SupabaseClient.restorePersistedSession()
         if (restored != null) {
             _authState.value = AuthState.Authenticated(restored.user)
@@ -63,6 +70,32 @@ actual object StreamifyAuthManager {
             }
         } else {
             _authState.value = AuthState.Unauthenticated
+        }
+        initialized = true
+    }
+
+    actual suspend fun initAsync(context: Any?) {
+        if (initialized) return
+        val ctx = context as? Context ?: return
+        val appCtx = ctx.applicationContext ?: ctx
+        withContext(Dispatchers.IO) {
+            initMutex.withLock {
+                if (initialized) return@withLock
+                PlatformTokenStore.init(appCtx)
+                val restored = SupabaseClient.restorePersistedSession()
+                if (restored != null) {
+                    _authState.value = AuthState.Authenticated(restored.user)
+                    val refreshToken = restored.refreshToken
+                    if (!refreshToken.isNullOrBlank()) {
+                        backgroundScope.launch {
+                            SupabaseClient.refreshSession(refreshToken)
+                        }
+                    }
+                } else {
+                    _authState.value = AuthState.Unauthenticated
+                }
+                initialized = true
+            }
         }
     }
 

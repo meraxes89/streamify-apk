@@ -4,8 +4,8 @@ title: Android shell
 tier: shell
 status: active
 owner: platform-android
-sources: [androidApp/]
-tests: []
+sources: [androidApp/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/startup/]
+tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStartGateTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/component/ExpressiveCornerBackdropTest.kt]
 ---
 
 # S01 — Android shell
@@ -28,6 +28,8 @@ tests: []
 - Shared KMP Compose UI hoists playback timeline collection to leaf composables (`PlayerTimelineLeaf.kt`, `SharedViewModel.currentLyricLineIndex`), provides `LocalAppWindowSizeClass` (`Compact`/`Medium`/`Expanded`) from `App.kt`, attaches `contentDescription` / `Role.Button` semantics on shared interactive controls, and keeps `Modifier.layerBackdrop(backdrop)` anchored to a single content `Box` across `isTablet` orientation transitions on phones.
 - Navigation, spatial motion (`MotionResolver`), reactive shell chrome (`rememberChromePolicy`), and predictive back (`PlatformPredictiveBackHandler`) are driven by `:streamify-navigation` (S25, [ADR-016](../adr/ADR-016-streamify-navigation-module.md)) via `AppScreenPolicies` without imperative `hideNavBar`/`showNavBar` callbacks or feature flags.
 - `StreamifySplashScreen` and `GoogleOnboardingAuthScreen` share `ExpressiveCornerBackdrop` (`ExpressiveCornerBackdropTokens`, `MaterialShapes.Cookie7Sided` ↔ `Cookie9Sided` corner morph + sweeping oval derived from `MaterialTheme.colorScheme` and `LocalIsDarkTheme`, gated on `Lifecycle.State.RESUMED` and `MotionDurationScale`, and kept active while `AuthState.Loading` or Google sign-in is in progress).
+- Cold-start coordination (Phase 1) uses the monotonic `ColdStartGate` (`BootStage`: `PRE_COMPOSE` → `SPLASH_ACTIVE` → `SPLASH_PREMOUNT_SHELL` → `INTERACTIVE_READY`), pre-warms `StreamifyAuthManager.initAsync` (with in-memory `SecretKey` caching in `AndroidTokenCipher`) and the 4-key `StartupThemeSnapshot` on `Dispatchers.IO` during `MainActivity.onCreate()` (capped at 120 ms on `installSplashScreen()`), and decouples `LocalLiquidGlassEnabled` from `AppTheme` so DataStore emissions do not recompose the root color scheme mid-splash.
+- Cold-start staging (Phase 2) holds `Scaffold`/`HomeScreen` mounting until `SPLASH_PREMOUNT_SHELL` (`1350 ms`), gates `hazeSource`/`layerBackdrop`, `ArtworkPaletteCache` extraction, `HomeViewModel` chart fetches, `StreamifySyncEngine`/`SyncCoordinator` triggers, and `SimpMusicApplication`/`MainActivity` background maintenance (on `Dispatchers.IO.limitedParallelism(2)`) until `INTERACTIVE_READY`, and moves `ExpressiveCornerBackdrop` + `SireenBrandingBadge` into zero-allocation `drawWithCache` paths with `shouldRebuildMorphPath` dirty-checking.
 - `AnalyticsScreen` uses `MaterialTheme.colorScheme.background` for its page ground and header scrim (`#434`), keeping top-track header artwork and `ShareReceiptSheet`'s artwork-derived `receiptSeed` intact. Playback recording and period computation run in `composeApp` (`PlaybackAnalyticsRecorder` 3-state `loadedTrack`/`activeSession` FSM, multi-entry keyed crash WAL + sequential commit channel, 30-min idle expiry, `AnalyticsEventLedger` semantic invalidation routing `PLAYBACK_RECORDED` → `syncDelta()`, `CATALOG_HYDRATED` → metadata-only refresh, `SYNC_APPLIED`/`HISTORY_DELETED`/`FULL_RESET` → `reset()`, `StreamifyAnalyticsEngine` with 3-tier artist fallback, and `AnalyticsViewModel` stale-while-revalidate `flatMapLatest` pipeline including `showRange()`) fed by `core.patch`'s minimal `PlaybackTelemetryBridge` seam (`DatabaseDao.kt` and `playback_event` schema remain untouched). Alongside qualified Room commits, `ListeningTelemetrySpine` captures lossless monthly NDJSON shards (`MonthlyTelemetryLedger`: `WrappedPlaybackEvent` with `SCRUB_PASS` `<1.5s` drop + `BOUNCE_SKIP`/`MID_SKIP` sidecar logging, `WrappedInteractionEvent`, `sessionId`/`sessionSeq`, `consecutiveLoopIndex`, directional seeks, lyrics dwell, `ListenTogether` jam state), Stage-0 birth-time `FrozenCatalogStore`, monotonic `FirstSeenIndex`, and `MonthlyRollupEngine` (sealing closed months into `telemetry-rollup-YYYY-MM` and computing `AnnualWrappedMetrics` with utility/podcast quarantine) over `BrainSegmentWriter`, while `CatalogHydrationCoordinator` and `scripts/enrich_catalog_queue.py` (`track_index` Phase 2 migration) upgrade snapshots monotonically. `TelemetrySyncCoordinator` syncs batched 50-event deltas (`playback_telemetry_v5`) and sealed rollups (`wrapped_snapshots`) over any active network (no Wi-Fi-only gate), and `.backup` export/restore (`isExportableHomeBrainEntry` + `TelemetryBackupArchive`) merges restored shards, catalog tiers, and first-seen timestamps non-destructively.
 
 ## Interfaces
@@ -49,4 +51,4 @@ tests: []
 
 - Re-verify manifest permissions against current targetSdk.
 
-<!-- doc-verified-against: 1626fd68c1c56186661906be2c5ff47ce8250fc7 -->
+<!-- doc-verified-against: bef36ebc08541b2d62ef35dc78538a8dd09342ba -->

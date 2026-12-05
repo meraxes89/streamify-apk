@@ -12,28 +12,39 @@ internal object AndroidTokenCipher {
     private const val GCM_TAG_BITS = 128
     private const val GCM_IV_BYTES = 12
 
+    @Volatile
+    private var cachedSecretKey: java.security.Key? = null
+    private val keyLock = Any()
+
     private fun getOrCreateKey(): java.security.Key? {
-        return try {
-            val keyStore = java.security.KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-            keyStore.getKey(KEY_ALIAS, null) ?: run {
-                val keyGen = javax.crypto.KeyGenerator.getInstance(
-                    android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
-                    KEYSTORE_PROVIDER,
-                )
-                val spec = android.security.keystore.KeyGenParameterSpec.Builder(
-                    KEY_ALIAS,
-                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
-                        android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
-                )
-                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build()
-                keyGen.init(spec)
-                keyGen.generateKey()
+        cachedSecretKey?.let { return it }
+        return synchronized(keyLock) {
+            cachedSecretKey?.let { return it }
+            try {
+                val keyStore = java.security.KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+                val resolved =
+                    keyStore.getKey(KEY_ALIAS, null) ?: run {
+                        val keyGen = javax.crypto.KeyGenerator.getInstance(
+                            android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+                            KEYSTORE_PROVIDER,
+                        )
+                        val spec = android.security.keystore.KeyGenParameterSpec.Builder(
+                            KEY_ALIAS,
+                            android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                                android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+                        )
+                            .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                            .setKeySize(256)
+                            .build()
+                        keyGen.init(spec)
+                        keyGen.generateKey()
+                    }
+                cachedSecretKey = resolved
+                resolved
+            } catch (_: Exception) {
+                null
             }
-        } catch (_: Exception) {
-            null
         }
     }
 

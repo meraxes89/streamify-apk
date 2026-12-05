@@ -13,6 +13,7 @@ expect object StreamifyAuthManager {
     val isAuthenticating: StateFlow<Boolean>
     val authError: StateFlow<String?>
     fun init(context: Any? = null)
+    suspend fun initAsync(context: Any? = null)
     suspend fun signInWithGoogle(context: Any? = null): Result<UserProfile>
     suspend fun handleAuthCallback(callbackUri: String, context: Any? = null): Result<UserProfile>
     fun submitAuthCallback(callbackUri: String, context: Any? = null)

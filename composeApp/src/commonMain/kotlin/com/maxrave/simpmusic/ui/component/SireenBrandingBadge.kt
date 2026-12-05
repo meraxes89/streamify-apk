@@ -8,8 +8,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -156,34 +155,42 @@ fun SireenBrandingBadge(
             ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 1. Micro-Spectrum Acoustic Beacon (3 translucent rounded bars over the glass pill)
-            Canvas(modifier = Modifier.size(width = 8.dp, height = 8.5.dp)) {
-                val bar1Phase = bar1State.value
-                val bar2Phase = bar2State.value
-                val bar3Phase = bar3State.value
-                val barW = 1.5.dp.toPx()
-                val gap = 1.3.dp.toPx()
-                val maxH = size.height
+            // 1. Micro-Spectrum Acoustic Beacon (3 translucent rounded bars over the glass pill, draw-phase only)
+            Spacer(
+                modifier =
+                    Modifier
+                        .size(width = 8.dp, height = 8.5.dp)
+                        .drawWithCache {
+                            val barW = 1.5.dp.toPx()
+                            val gap = 1.3.dp.toPx()
+                            val maxH = size.height
+                            val radius = CornerRadius(1.dp.toPx())
+                            onDrawBehind {
+                                val bar1Phase = bar1State.value
+                                val bar2Phase = bar2State.value
+                                val bar3Phase = bar3State.value
 
-                drawRoundRect(
-                    color = beaconColor1,
-                    topLeft = Offset(0f, maxH * (1f - bar1Phase)),
-                    size = Size(barW, maxH * bar1Phase),
-                    cornerRadius = CornerRadius(1.dp.toPx()),
-                )
-                drawRoundRect(
-                    color = beaconColor2,
-                    topLeft = Offset(barW + gap, maxH * (1f - bar2Phase)),
-                    size = Size(barW, maxH * bar2Phase),
-                    cornerRadius = CornerRadius(1.dp.toPx()),
-                )
-                drawRoundRect(
-                    color = beaconColor1,
-                    topLeft = Offset((barW + gap) * 2, maxH * (1f - bar3Phase)),
-                    size = Size(barW, maxH * bar3Phase),
-                    cornerRadius = CornerRadius(1.dp.toPx()),
-                )
-            }
+                                drawRoundRect(
+                                    color = beaconColor1,
+                                    topLeft = Offset(0f, maxH * (1f - bar1Phase)),
+                                    size = Size(barW, maxH * bar1Phase),
+                                    cornerRadius = radius,
+                                )
+                                drawRoundRect(
+                                    color = beaconColor2,
+                                    topLeft = Offset(barW + gap, maxH * (1f - bar2Phase)),
+                                    size = Size(barW, maxH * bar2Phase),
+                                    cornerRadius = radius,
+                                )
+                                drawRoundRect(
+                                    color = beaconColor1,
+                                    topLeft = Offset((barW + gap) * 2, maxH * (1f - bar3Phase)),
+                                    size = Size(barW, maxH * bar3Phase),
+                                    cornerRadius = radius,
+                                )
+                            }
+                        },
+            )
 
             Spacer(modifier = Modifier.width(if (compact) 4.5.dp else 5.dp))
 

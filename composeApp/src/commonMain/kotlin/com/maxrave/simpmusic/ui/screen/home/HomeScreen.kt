@@ -191,6 +191,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.login.LoginDestination
 import com.maxrave.simpmusic.ui.screen.library.LibraryDynamicPlaylistType
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
+import com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.desktopPanelDark
 import com.maxrave.simpmusic.ui.theme.typo
@@ -415,7 +416,9 @@ fun HomeScreen(
     val animatedColor by animateColorAsState(topHeaderColor, tween(500))
 
     val platformContext = LocalPlatformContext.current
-    LaunchedEffect(heroThumbnailFallback, isLightTheme) {
+    val isInteractiveReady = LocalColdStartInteractiveReady.current
+    LaunchedEffect(heroThumbnailFallback, isLightTheme, isInteractiveReady) {
+        if (!isInteractiveReady) return@LaunchedEffect
         val url = heroThumbnailFallback ?: return@LaunchedEffect
         val cached = ArtworkPaletteCache.shared.peek(url)
         if (cached != null) {
@@ -746,7 +749,7 @@ fun HomeScreen(
         PullToRefreshBox(
             modifier =
                 Modifier
-                    .then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier),
+                    .then(if (LocalLiquidGlassEnabled.current && isInteractiveReady) Modifier.layerBackdrop(chipBackdrop) else Modifier),
             state = pullToRefreshState,
             onRefresh = onRefresh,
             isRefreshing = isRefreshing,
