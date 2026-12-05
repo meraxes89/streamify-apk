@@ -452,7 +452,7 @@ fun CreateLocalPlaylistSheet(
                         value = importUrl,
                         onValueChange = { s -> importUrl = s },
                         label = {
-                            Text(text = "Spotify, YouTube, or Apple Music link")
+                            Text(text = "Spotify, Apple Music, Amazon Music, or YouTube link")
                         },
                         singleLine = true,
                         enabled = !isImporting,
@@ -470,7 +470,17 @@ fun CreateLocalPlaylistSheet(
                             ImportStage.SCRAPING -> "Scraping playlist metadata..."
                             ImportStage.RESOLVING -> "Matching audio (${progress.resolvedTracks}/${progress.totalTracks}): ${progress.currentTrackTitle}"
                             ImportStage.SAVING -> "Saving playlist to library..."
-                            ImportStage.COMPLETED -> "Import complete! (${progress.resolvedTracks} tracks added)"
+                            ImportStage.COMPLETED ->
+                                if (progress.isPartial) {
+                                    val expected = progress.expectedTracks
+                                    if (expected != null) {
+                                        "Imported ${progress.resolvedTracks} of $expected tracks. The playlist was truncated."
+                                    } else {
+                                        "Imported ${progress.resolvedTracks} tracks. The playlist may be incomplete."
+                                    }
+                                } else {
+                                    "Import complete! (${progress.resolvedTracks} tracks added)"
+                                }
                             ImportStage.ERROR -> progress.errorMessage ?: "Import failed"
                         }
 
@@ -491,7 +501,11 @@ fun CreateLocalPlaylistSheet(
                             Text(
                                 text = statusText,
                                 style = typo().bodySmall,
-                                color = if (progress.stage == ImportStage.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = when {
+                                    progress.stage == ImportStage.ERROR -> MaterialTheme.colorScheme.error
+                                    progress.isPartial -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             )
                         }
                     }
@@ -510,10 +524,20 @@ fun CreateLocalPlaylistSheet(
                                     importProgress = update
                                     if (update.stage == ImportStage.COMPLETED) {
                                         isImporting = false
-                                        sharedViewModel.makeToast("Playlist imported to library")
-                                        delay(1000)
-                                        sheetState.hide()
-                                        onDismiss()
+                                        val toast =
+                                            if (update.isPartial) {
+                                                update.expectedTracks?.let { "Imported ${update.resolvedTracks} of $it tracks" }
+                                                    ?: "Imported ${update.resolvedTracks} tracks (may be incomplete)"
+                                            } else {
+                                                "Playlist imported to library"
+                                            }
+                                        sharedViewModel.makeToast(toast)
+                                        // Keep a truncated import on screen until the user acknowledges it.
+                                        if (!update.isPartial) {
+                                            delay(1000)
+                                            sheetState.hide()
+                                            onDismiss()
+                                        }
                                     } else if (update.stage == ImportStage.ERROR) {
                                         isImporting = false
                                     }

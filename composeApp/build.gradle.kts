@@ -142,6 +142,7 @@ kotlin {
             api(projects.common)
             api(projects.domain)
             implementation(projects.data)
+            implementation(projects.spotify)
 
             // Streamify Sovereign Modules
             api(projects.streamifyMediaHal)
@@ -1028,6 +1029,7 @@ configurations.matching { it.name.contains("wasmJs", ignoreCase = true) || it.na
 configurations.matching { it.name.contains("wasmJs", ignoreCase = true) }.configureEach {
     resolutionStrategy.dependencySubstitution {
         substitute(project(":data")).using(project(":room-wasm-stub"))
+        substitute(project(":spotify")).using(project(":room-wasm-stub"))
         substitute(module("co.touchlab:kermit-io")).using(project(":room-wasm-stub"))
         substitute(module("androidx.room:room-runtime")).using(project(":room-wasm-stub"))
         substitute(module("com.kmpalette:kmpalette-core")).using(project(":room-wasm-stub"))

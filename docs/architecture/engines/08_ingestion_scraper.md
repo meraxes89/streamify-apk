@@ -113,6 +113,25 @@ if !refresh_bytes.is_empty() {
 }
 ```
 
+### Anonymous link import (no user login)
+
+Public Spotify playlist links do not use the PKCE flow above. `ExternalPlaylistScraper`
+(`composeApp/data/scraper/spotify/SpotifyPlaylistClient.kt`) mints the web player's anonymous
+session and pages its own GraphQL query. No user cookie, token or account is involved; the
+session is memory-only. See [ADR-021](../../adr/ADR-021-anonymous-spotify-playlist-import.md).
+
+```
+rotating TOTP secret -> GET open.spotify.com/api/token (no Cookie)
+  -> POST clienttoken.spotify.com/v1/clienttoken
+  -> POST api-partner.spotify.com/pathfinder/v1/query
+       operation fetchPlaylist { uri, offset, limit, enableWatchFeedEntrypoint }
+```
+
+The embed (`/embed/{type}/{id}`) is still read for album/track links and as a fallback, but it is
+server-capped at 100 tracks. The importer advances `offset` by the raw item count of each page,
+preserves playlist order including repeated tracks, stops at the reported `totalCount` or the
+5000-track cap, and marks the result partial when it could not retrieve the whole playlist.
+
 ---
 
 ## 4. InnerTube AST Zero-Copy Playlist Parser
@@ -253,6 +272,10 @@ $$\Delta t_{\text{sleep}} = 2^{\text{Attempt}} \times 500\text{ ms} + \text{Unif
 | `SPOTIFY_LIKED_URL` | `https://api.spotify.com/v1/me/tracks` | `spotify_ingest.rs` | Liked songs library pagination endpoint |
 | `MAX_RETRY_ATTEMPTS`| `5` attempts | `spotify_ingest.rs` | Rate limit retry limit |
 | `MAX_PLAYLIST_PAGES`| `3` pages ($60\text{ playlists}$) | `spotify_ingest.rs` | Rapid bootstrap sync ceiling |
+| `SPOTIFY_ANON_TOKEN_URL` | `https://open.spotify.com/api/token` | `SpotifyPlaylistClient.kt` | Anonymous web-player token (TOTP, no cookie) |
+| `SPOTIFY_PATHFINDER_URL` | `https://api-partner.spotify.com/pathfinder/v1/query` | `SpotifyPlaylistClient.kt` | Web-player GraphQL endpoint |
+| `SPOTIFY_PAGE_SIZE` | `100` | `SpotifyPlaylistClient.kt` | Playlist items per pathfinder page |
+| `SPOTIFY_MAX_TRACKS` | `5000` | `SpotifyPlaylistClient.kt` | Import safety cap |
 
 ---
 
