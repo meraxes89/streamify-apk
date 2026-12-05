@@ -33,6 +33,10 @@ data class PlaylistImportProgress(
     val currentTrackTitle: String = "",
     val playlistId: Long? = null,
     val errorMessage: String? = null,
+    /** Track count the source reports, when it reports one. */
+    val expectedTracks: Int? = null,
+    /** True when the source could not return the whole playlist. */
+    val isPartial: Boolean = false,
 )
 
 enum class ImportStage {
@@ -238,6 +242,8 @@ class PlaylistImportManager(
                 totalTracks = total,
                 resolvedTracks = nonNullVideoIds.size,
                 playlistId = createdId,
+                expectedTracks = scraped.expectedTrackCount,
+                isPartial = scraped.isPartial,
             ),
         )
     }

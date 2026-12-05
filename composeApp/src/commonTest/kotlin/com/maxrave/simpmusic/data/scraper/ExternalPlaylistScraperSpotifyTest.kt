@@ -1,30 +1,71 @@
 package com.maxrave.simpmusic.data.scraper
 
+import com.maxrave.simpmusic.data.scraper.spotify.SpotifyPlaylistFetch
+import com.maxrave.simpmusic.data.scraper.spotify.SpotifyPlaylistGateway
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ExternalPlaylistScraperSpotifyTest {
     @Test
-    fun queriesWebApiWhenEmbedHits100TrackCeilingOrIsEmpty() {
-        assertTrue(ExternalPlaylistScraper.shouldQuerySpotifyWebApi(0))
-        assertFalse(ExternalPlaylistScraper.shouldQuerySpotifyWebApi(42))
-        assertFalse(ExternalPlaylistScraper.shouldQuerySpotifyWebApi(99))
-        assertTrue(ExternalPlaylistScraper.shouldQuerySpotifyWebApi(100))
-        assertTrue(ExternalPlaylistScraper.shouldQuerySpotifyWebApi(120))
+    fun returnsEveryPathfinderTrackInsteadOfTheEmbedPage() = runTest {
+        val scraper =
+            ExternalPlaylistScraper(
+                spotifyPlaylistGateway =
+                    FakeSpotifyGateway(
+                        SpotifyPlaylistFetch(
+                            name = "Big Playlist",
+                            tracks = (1..250).map { ScrapedTrack(title = "Track $it", artist = "Artist") },
+                            totalCount = 250,
+                            isPartial = false,
+                        ),
+                    ),
+            )
+
+        val result = scraper.scrapeSpotify("https://open.spotify.com/playlist/abc")
+
+        assertEquals("Big Playlist", result.name)
+        assertEquals(250, result.tracks.size)
+        assertEquals(250, result.expectedTrackCount)
+        assertFalse(result.isPartial)
     }
 
     @Test
-    fun selectsPaginatedApiTracksWhenLargerThanEmbedAndFallsBackOnFailure() {
-        val embed100 = (1..100).map { ScrapedTrack(title = "Track $it", artist = "Artist", durationSec = 180) }
-        val api150 = (1..150).map { ScrapedTrack(title = "Track $it", artist = "Artist", durationSec = 180) }
+    fun propagatesAPartialPathfinderResult() = runTest {
+        val scraper =
+            ExternalPlaylistScraper(
+                spotifyPlaylistGateway =
+                    FakeSpotifyGateway(
+                        SpotifyPlaylistFetch(
+                            name = "Half",
+                            tracks = (1..100).map { ScrapedTrack(title = "Track $it", artist = "Artist") },
+                            totalCount = 200,
+                            isPartial = true,
+                        ),
+                    ),
+            )
 
-        val expanded = ExternalPlaylistScraper.selectSpotifyTracks(embed100, api150)
-        assertEquals(150, expanded.size)
+        val result = scraper.scrapeSpotify("spotify:playlist:abc")
 
-        // If Tier 2 failed and returned empty, keep Tier 1's 100 tracks
-        val fallback = ExternalPlaylistScraper.selectSpotifyTracks(embed100, emptyList())
-        assertEquals(100, fallback.size)
+        assertEquals(100, result.tracks.size)
+        assertEquals(200, result.expectedTrackCount)
+        assertTrue(result.isPartial)
+    }
+
+    @Test
+    fun rejectsAnEmptySpotifyId() = runTest {
+        val scraper = ExternalPlaylistScraper(spotifyPlaylistGateway = FakeSpotifyGateway(null))
+
+        assertFailsWith<IllegalArgumentException> {
+            scraper.scrapeSpotify("https://example.com/not-spotify")
+        }
+    }
+
+    private class FakeSpotifyGateway(private val result: SpotifyPlaylistFetch?) : SpotifyPlaylistGateway {
+        override suspend fun fetchPlaylist(playlistId: String): SpotifyPlaylistFetch =
+            result ?: SpotifyPlaylistFetch(null, emptyList(), null, isPartial = true)
     }
 }

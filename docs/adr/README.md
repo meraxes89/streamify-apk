@@ -28,6 +28,7 @@ decision requires a new ADR that links back.
 | [ADR-018](ADR-018-spatial-navigation-polish.md) | Spatial navigation polish | Accepted |
 | [ADR-019](ADR-019-server-driven-ui-platform.md) | Four-module SDUI platform with Ed25519 verification and native fallback | Accepted |
 | [ADR-020](ADR-020-home-brain-affect-layer.md) | On-device HomeBrain affect layer with shadow-gated hedonic memory, session Peak-End, and Iso trajectory | Accepted |
+| [ADR-021](ADR-021-anonymous-spotify-playlist-import.md) | Anonymous Spotify web-player retrieval for link import | Accepted |
 
 ## Format
 
