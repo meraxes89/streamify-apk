@@ -81,7 +81,7 @@ data class StartupThemeSnapshot(
                         DataStoreManager.THEME_COLOR_DEFAULT
                     },
                 customThemeColorHex = DataStoreManager.DEFAULT_THEME_COLOR_HEX,
-                enableLiquidGlass = DataStoreManager.FALSE,
+                enableLiquidGlass = DataStoreManager.TRUE,
             )
     }
 }

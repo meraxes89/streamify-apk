@@ -721,7 +721,7 @@ fun SettingScreen(
     val autoInstallUpdates by viewModel.autoInstallUpdates.collectAsStateWithLifecycle()
     val enableLiquidGlass by viewModel.enableLiquidGlass.collectAsStateWithLifecycle()
     val sovereignGraphicsBetaController: SovereignGraphicsBetaController = koinInject()
-    val sovereignGraphicsBeta by sovereignGraphicsBetaController.sovereignGraphicsBeta.collectAsStateWithLifecycle(false)
+    val sovereignGraphicsBeta by sovereignGraphicsBetaController.sovereignGraphicsBeta.collectAsStateWithLifecycle(true)
     val sovereignGraphicsRemoteKilled by sovereignGraphicsBetaController.remoteKilled.collectAsStateWithLifecycle(false)
     val sovereignGraphicsLiveTier by SovereignGraphicsRuntime.tierFlow.collectAsStateWithLifecycle()
     val sovereignGraphicsDiagnostics = remember(sovereignGraphicsBeta, sovereignGraphicsRemoteKilled, sovereignGraphicsLiveTier) {

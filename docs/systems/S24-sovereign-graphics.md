@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 848941160b21328f5cf1f75e1652a4e25b45a96b -->
+<!-- doc-verified-against: 1190ebcc7d037be1ced79d346fca90fbe211aa1b -->
 
 ---
 
@@ -199,7 +199,7 @@ python3 scripts/verify_docs.py
   CI offscreen gates.
 * **Beta toggle & diagnostics (Phase 1, ADR-013):** `SovereignGraphicsBetaController`
   (`composeApp/.../ui/theme/SovereignGraphicsBetaController.kt`) owns the
-  default-off `sovereign_graphics_beta` flag over `DataStoreManager.getString` /
+  default-on `sovereign_graphics_beta` flag over `DataStoreManager.getString` /
   `putString` plus the `RemoteGreetingManager` remote kill-switch
   (`sovereign_graphics_beta_killed`), exposing `LocalSovereignGraphicsBeta`
   through `AppTheme`. `streamifyGraphicsModule` remains bound lazily on Android,
@@ -367,8 +367,13 @@ python3 scripts/verify_docs.py
   `LiquidGlass.kt` and `LiquidGlassContainer.kt` cap simultaneous full-optics
   `LiquidGlassCore.sksl` crops to `MAX_FULL_OPTICS_SURFACES = 3` (preventing `frosted=6`
   over-allocation; `LocalParentGlassBackdrop` child overlays are exempt because they
-  reuse the parent crop, and capped `ownsBackdropLayer == false` surfaces degrade on
-  API 33+ to `AcrylicScrimGlassEngine` instead of mutating `sourceLayer.renderEffect`)
+  reuse the parent crop, capped `ownsBackdropLayer == false` surfaces degrade on
+  API 33+ to `AcrylicScrimGlassEngine` instead of mutating `sourceLayer.renderEffect`,
+  `opticsSlotTick` lets overlapping `AnimatedVisibility` surfaces re-acquire freed
+  slots once exiting bars dispose, `shouldCaptureDedicatedCrop` + `readFlushTick()` keep
+  Tier 2/3 fold-morph crops aligned with changing size/position, `MiniPlayer` aligns
+  its `liquidGlass` shape to `CircleShape`, and `acrylicBackdropTranslateOffset`
+  subtracts `padPx` when `ownsBackdropLayer == true`)
   and cull off-screen/zero-alpha widgets via `boundsInWindow()` overlap
   checks before `widgetCropLayer.record`. `UIExt.kt` (`sovereignBarBlurStyle`) adds an
   `isScrolled` gate so Haze TopBars skip blur when `scrollOffset == 0` while preserving

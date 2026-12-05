@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -405,6 +406,29 @@ private class SovereignCropCache {
 
 internal fun shouldConsumeFullOpticsSlot(hasParentBackdrop: Boolean): Boolean = !hasParentBackdrop
 
+/**
+ * Pure decision helper for whether a dedicated widget backdrop crop must be re-recorded.
+ * Geometry changes (morphing size, position, or crop scale) bypass pacer throttling so
+ * animated surfaces like the folding tab bar never render shifted or stretched crops.
+ */
+internal fun shouldCaptureDedicatedCrop(
+    lastCapturedVersion: Long,
+    lastWindowPos: Offset,
+    lastCropScale: Float,
+    lastSize: IntSize,
+    sceneVersion: Long,
+    offset: Offset,
+    cropScale: Float,
+    currentSize: IntSize,
+    captureAllowedThisFrame: Boolean,
+): Boolean {
+    if (lastCapturedVersion < 0L) return true
+    if (lastWindowPos != offset || lastCropScale != cropScale || lastSize != currentSize) {
+        return true
+    }
+    return lastCapturedVersion != sceneVersion && captureAllowedThisFrame
+}
+
 @Composable
 private fun Modifier.drawSovereignInteractiveGlass(
     isDark: Boolean,
@@ -435,19 +459,34 @@ private fun Modifier.drawSovereignInteractiveGlass(
     val offsetHolder = remember { SovereignOffsetHolder() }
     val cropCache = remember { SovereignCropCache() }
     val backdropState = SovereignBackdropRegistry.get(backdrop)
-    val hasFullOpticsSlot = remember(backdropState, consumesOpticsSlot) {
-        if (consumesOpticsSlot) {
-            backdropState?.tryAcquireFullOpticsSlot() ?: true
-        } else {
-            true
+    var hasFullOpticsSlot by remember(backdropState, consumesOpticsSlot) {
+        mutableStateOf(!consumesOpticsSlot || backdropState == null)
+    }
+    val slotRetryTick = if (consumesOpticsSlot && !hasFullOpticsSlot) {
+        backdropState?.readOpticsSlotTick() ?: 0
+    } else {
+        0
+    }
+
+    LaunchedEffect(backdropState, consumesOpticsSlot, slotRetryTick) {
+        if (consumesOpticsSlot && backdropState != null && !hasFullOpticsSlot) {
+            if (backdropState.tryAcquireFullOpticsSlot()) {
+                hasFullOpticsSlot = true
+            }
         }
     }
 
-    DisposableEffect(backdropState, backdropLevel, consumesOpticsSlot, hasFullOpticsSlot) {
+    DisposableEffect(backdropState, consumesOpticsSlot, backdropLevel) {
+        if (consumesOpticsSlot && backdropState != null && !hasFullOpticsSlot) {
+            if (backdropState.tryAcquireFullOpticsSlot()) {
+                hasFullOpticsSlot = true
+            }
+        }
         backdropState?.acquireLevel(backdropLevel)
         onDispose {
             backdropState?.releaseLevel(backdropLevel)
             if (consumesOpticsSlot && hasFullOpticsSlot) {
+                hasFullOpticsSlot = false
                 backdropState?.releaseFullOpticsSlot()
             }
         }
@@ -560,6 +599,8 @@ private fun Modifier.drawSovereignInteractiveGlass(
         scaled.drawBehind {
             if (!offsetHolder.isInViewport || size.width <= 0.5f || size.height <= 0.5f) return@drawBehind
             val state = SovereignBackdropRegistry.get(backdrop)
+            // Read flushTick in draw phase so trailing-edge vsync flushes invalidate widget crops too.
+            state?.readFlushTick()
             if (state != null &&
                 !state.isRecording &&
                 sourceLayer.size.width > 0 &&
@@ -598,31 +639,35 @@ private fun Modifier.drawSovereignInteractiveGlass(
                             }
                         }
                     } else {
-                        val isClean = cropCache.lastCapturedVersion == state.sceneVersion &&
-                            cropCache.lastWindowPos == offset &&
-                            cropCache.lastCropScale == cropScale &&
-                            cropCache.lastSize == currentSize
-                        if (!isClean) {
-                            val canUpdate = cropCache.lastCapturedVersion < 0L || state.captureAllowedThisFrame
-                            if (canUpdate) {
-                                val cropW = ((size.width + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
-                                val cropH = ((size.height + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
-                                targetLayer.record(
-                                    density = this,
-                                    layoutDirection = layoutDirection,
-                                    size = IntSize(cropW, cropH),
-                                ) {
-                                    scale(cropScale, cropScale, pivot = Offset.Zero) {
-                                        translate(-offset.x + padPx, -offset.y + padPx) {
-                                            drawLayer(sourceLayer)
-                                        }
+                        val shouldCapture = shouldCaptureDedicatedCrop(
+                            lastCapturedVersion = cropCache.lastCapturedVersion,
+                            lastWindowPos = cropCache.lastWindowPos,
+                            lastCropScale = cropCache.lastCropScale,
+                            lastSize = cropCache.lastSize,
+                            sceneVersion = state.sceneVersion,
+                            offset = offset,
+                            cropScale = cropScale,
+                            currentSize = currentSize,
+                            captureAllowedThisFrame = state.captureAllowedThisFrame,
+                        )
+                        if (shouldCapture) {
+                            val cropW = ((size.width + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
+                            val cropH = ((size.height + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
+                            targetLayer.record(
+                                density = this,
+                                layoutDirection = layoutDirection,
+                                size = IntSize(cropW, cropH),
+                            ) {
+                                scale(cropScale, cropScale, pivot = Offset.Zero) {
+                                    translate(-offset.x + padPx, -offset.y + padPx) {
+                                        drawLayer(sourceLayer)
                                     }
                                 }
-                                cropCache.lastCapturedVersion = state.sceneVersion
-                                cropCache.lastWindowPos = offset
-                                cropCache.lastCropScale = cropScale
-                                cropCache.lastSize = currentSize
                             }
+                            cropCache.lastCapturedVersion = state.sceneVersion
+                            cropCache.lastWindowPos = offset
+                            cropCache.lastCropScale = cropScale
+                            cropCache.lastSize = currentSize
                         }
                     }
                 }
