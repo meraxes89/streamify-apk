@@ -138,7 +138,7 @@ class UnfilteredSearchParserTest {
         assertEquals(1, bundle.songs.size)
         assertEquals("vid_instant_crush", bundle.songs.first().videoId)
         assertEquals("Instant Crush", bundle.songs.first().title)
-        assertTrue(bundle.songs.first().thumbnails.first().url.contains("w544"))
+        assertTrue(bundle.songs.first().thumbnails?.firstOrNull()?.url?.contains("w544") == true)
         assertEquals("PARAMS_SONGS", bundle.tabParams["SONG"])
     }
 
