@@ -70,8 +70,9 @@ internal object BrainSegments {
     const val TASTE = "taste"
     const val CANDIDATES = "candidates"
     const val RESTORE_PENDING = "restore_pending"
+    const val AFFECT = "affect"
 
-    val EXPORTABLE_SEGMENTS: Set<String> = setOf(SIGNALS, EXPOSURES, TASTE)
+    val EXPORTABLE_SEGMENTS: Set<String> = setOf(SIGNALS, EXPOSURES, TASTE, AFFECT)
 
     fun scoped(baseSegment: String, profileScopeKey: String?): String {
         val clean = profileScopeKey?.trim()?.lowercase()?.replace(Regex("[^a-z0-9_-]"), "_")
@@ -118,6 +119,7 @@ suspend fun prepareHomeBrainAfterBackupRestore(
         writer.clearSegment(BrainSegments.SIGNALS)
         writer.clearSegment(BrainSegments.EXPOSURES)
         writer.clearSegment(BrainSegments.TASTE)
+        writer.clearSegment(BrainSegments.AFFECT)
         writer.clearSegment(BrainSegments.CANDIDATES)
         writer.writeSnapshot(BrainSegments.RESTORE_PENDING, "room")
     }

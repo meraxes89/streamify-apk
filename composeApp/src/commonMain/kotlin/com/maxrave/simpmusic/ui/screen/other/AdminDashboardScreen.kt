@@ -175,7 +175,7 @@ fun AdminDashboardScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            val tabs = listOf("Overview", "Top Songs", "Listeners", "Jam Rooms", "Comments", "Broadcasts", "SDUI")
+            val tabs = listOf("Overview", "Top Songs", "Listeners", "Jam Rooms", "Comments", "Broadcasts", "SDUI", "Brain")
 
             ScrollableTabRow(
                 selectedTabIndex = selectedTab,
@@ -246,6 +246,7 @@ fun AdminDashboardScreen(
                     }
                 )
                 6 -> AdminSduiTab()
+                7 -> AdminBrainAffectTab()
             }
         }
     }
@@ -1087,6 +1088,111 @@ private fun AdminSduiTab() {
                         },
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminBrainAffectTab() {
+    val koin = remember { org.koin.mp.KoinPlatform.getKoin() }
+    val homeBrain = remember { koin.getOrNull<com.streamify.brain.api.HomeBrain>() }
+    var snapshot by remember { mutableStateOf<com.streamify.brain.affect.AffectDiagnosticsSnapshot?>(null) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(homeBrain, refreshTick) {
+        snapshot = homeBrain?.affectDiagnostics()
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "brain_affect_header") {
+            Text(
+                text = "HomeBrain affect layer (on-device, shadow by default)",
+                style = MaterialTheme.typography.titleSmall,
+            )
+        }
+        val current = snapshot
+        if (current == null) {
+            item(key = "brain_affect_unavailable") {
+                Text(
+                    text = "Affect diagnostics unavailable.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            item(key = "brain_affect_weights") {
+                Text(
+                    text = "Psychology weight: ${current.psychologyWeight} · " +
+                        "mood-aware: ${current.moodAwareRankingEnabled} · " +
+                        "anti-rumination: ${current.antiRuminationActive}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            item(key = "brain_affect_goals") {
+                val goals = current.goalPosterior.distribution.entries
+                    .sortedByDescending { it.value }
+                    .joinToString { "${it.key}=${(it.value * 100).toInt()}%" }
+                Text(
+                    text = "Goal posterior: $goals " +
+                        "(confidence ${(current.goalPosterior.confidence * 100).toInt()}%)",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            item(key = "brain_affect_iso") {
+                Text(
+                    text = "Iso phase: ${current.isoPhase} · dormant nostalgia: ${current.dormantNostalgiaCount}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            item(key = "brain_affect_session") {
+                val session = current.lastSession
+                Text(
+                    text = if (session == null) {
+                        "No session appraisal yet."
+                    } else {
+                        "Last session: peak-end ${(session.peakEndScore * 100).toInt()}% · " +
+                            "tracks ${session.trackCount} · goal ${session.dominantGoal} · " +
+                            "skip-storm ${session.endedInSkipStorm}"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            item(key = "brain_affect_traps") {
+                Text(
+                    text = "Craving traps: ${current.cravingTraps.joinToString { it.trackKey.value }}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            item(key = "brain_affect_safe") {
+                Text(
+                    text = "Safe harbors: ${current.safeHarbors.joinToString { it.trackKey.value }}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        item(key = "brain_affect_kill") {
+            ElevatedButton(onClick = {
+                homeBrain?.updateConfig { cfg ->
+                    cfg.copy(affect = cfg.affect.copy(psychologyWeight = 0.0, moodAwareRankingEnabled = false))
+                }
+                refreshTick++
+            }) {
+                Text("Kill switch (λ = 0, mood-aware off)")
+            }
+        }
+        item(key = "brain_affect_enable") {
+            ElevatedButton(onClick = {
+                homeBrain?.updateConfig { cfg ->
+                    cfg.copy(affect = cfg.affect.copy(psychologyWeight = cfg.affect.maxPsychologyWeight))
+                }
+                refreshTick++
+            }) {
+                Text("Enable affect scoring (λ = max)")
             }
         }
     }

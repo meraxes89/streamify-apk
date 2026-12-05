@@ -1,6 +1,7 @@
 package com.streamify.brain.adapter
 
 import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.AudioRouteClass
 import com.streamify.brain.api.ExitReason
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
@@ -15,6 +16,7 @@ import com.streamify.brain.spi.BrainClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlin.math.ln
 
 /**
  * Observes active playback transitions, accumulated active listening time (immune to seeks),
@@ -45,6 +47,10 @@ class PlaybackBrainObserver(
         val seekBackCount: Int = 0,
         val pausedAtMs: Long? = null,
         val engagedLyrics: Boolean = false,
+        val lyricsEngagedSec: Int = 0,
+        val seekBackTargetFraction: Float? = null,
+        val stableRouteVolumeDeltaDb: Float? = null,
+        val savedOrQueued: Boolean = false,
         val hasRenderedProgress: Boolean = false,
         val endedWithError: Boolean = false,
     ) {
@@ -63,6 +69,9 @@ class PlaybackBrainObserver(
     private val pendingInitiations = MutableStateFlow<Map<String, InitiationSource>>(emptyMap())
     private var lastCompletedVideoId: String? = null
     private var lastCompletedAtMs: Long = 0L
+    private var lastVolume: Float? = null
+    private var lastVolumeAtMs: Long = 0L
+    private var lastVolumeRoute: OutputRoute? = null
 
     @kotlin.concurrent.Volatile
     var pauseTasteLearning: Boolean = false
@@ -208,12 +217,46 @@ class PlaybackBrainObserver(
         active.update { s -> s?.copy(pausedAtMs = s.pausedAtMs ?: now) }
     }
 
-    fun onSeekBackward(videoId: String) {
+    fun onSeekBackward(videoId: String, targetPositionMs: Long = 0L) {
         if (videoId.isBlank()) return
         active.update { s ->
-            if (s == null || s.videoId != videoId) s
-            else s.copy(seekBackCount = s.seekBackCount + 1)
+            if (s == null || s.videoId != videoId) {
+                s
+            } else {
+                val fraction = if (s.durationMs > 0L && targetPositionMs > 0L) {
+                    (targetPositionMs.toDouble() / s.durationMs.toDouble()).toFloat().coerceIn(0f, 1f)
+                } else {
+                    s.seekBackTargetFraction
+                }
+                s.copy(seekBackCount = s.seekBackCount + 1, seekBackTargetFraction = fraction)
+            }
         }
+    }
+
+    /**
+     * Records a volume change only when the output route has been stable for
+     * [ROUTE_STABLE_MS]; environmental volume changes (bus, earbuds, someone entering the room)
+     * are ignored rather than corrupting hedonic weights.
+     */
+    fun onVolumeChanged(volume: Float) {
+        if (pauseTasteLearning || volume < 0f) return
+        val now = clock.nowEpochMs()
+        val session = active.value ?: return
+        val previous = lastVolume
+        val route = session.outputRoute
+        if (
+            previous != null && previous > 0f && volume > 0f &&
+            route == lastVolumeRoute && now - lastVolumeAtMs >= ROUTE_STABLE_MS
+        ) {
+            val deltaDb = (20.0 * ln(volume / previous) / ln(10.0)).toFloat()
+            active.update { s ->
+                if (s == null || s.videoId != session.videoId) s
+                else s.copy(stableRouteVolumeDeltaDb = deltaDb)
+            }
+        }
+        lastVolume = volume
+        lastVolumeAtMs = now
+        lastVolumeRoute = route
     }
 
     fun onQueuePromoted(
@@ -225,6 +268,7 @@ class PlaybackBrainObserver(
         if (pauseTasteLearning) return
         if (videoId.isBlank() || videoId.startsWith("trk_")) return
         rememberTrackInitiation(videoId, InitiationSource.QUEUE_MANUAL)
+        active.update { s -> if (s != null && s.videoId == videoId) s.copy(savedOrQueued = true) else s }
         val parsedArtists = parseArtistIds(artistIds)
         homeBrain.onEvent(
             HomeEvent.QueuePromoted(
@@ -261,7 +305,14 @@ class PlaybackBrainObserver(
         if (videoId.isBlank() || videoId.startsWith("trk_")) return
         if (!scrubbed && dwellMs < LYRICS_MIN_DWELL_MS) return
         active.update { s ->
-            if (s != null && s.videoId == videoId) s.copy(engagedLyrics = true) else s
+            if (s != null && s.videoId == videoId) {
+                s.copy(
+                    engagedLyrics = true,
+                    lyricsEngagedSec = s.lyricsEngagedSec + (dwellMs / 1_000L).toInt().coerceAtLeast(0),
+                )
+            } else {
+                s
+            }
         }
     }
 
@@ -284,6 +335,9 @@ class PlaybackBrainObserver(
         genres: List<String> = emptyList(),
     ) {
         if (pauseTasteLearning || videoId.isBlank() || videoId.startsWith("trk_")) return
+        if (isLiked) {
+            active.update { s -> if (s != null && s.videoId == videoId) s.copy(savedOrQueued = true) else s }
+        }
         val parsedArtists = parseArtistIds(artistIds)
         val resolvedGenres = resolveGenres(videoId, parsedArtists, genres)
         homeBrain.onEvent(
@@ -397,6 +451,13 @@ class PlaybackBrainObserver(
                     seekBackCount = session.seekBackCount,
                     exitReason = ExitReason.FINISHED,
                     engagedLyrics = session.engagedLyrics,
+                    isExplicitReplay = session.initiationSource == InitiationSource.REPEAT,
+                    savedOrQueued = session.savedOrQueued,
+                    lyricsEngagedSec = session.lyricsEngagedSec,
+                    seekBackTargetFraction = session.seekBackTargetFraction,
+                    stableRouteVolumeDeltaDb = session.stableRouteVolumeDeltaDb,
+                    audioRouteClass = AudioRouteClass.fromOutputRoute(session.outputRoute),
+                    isPrivateSession = pauseTasteLearning,
                 ),
             )
         } else {
@@ -418,6 +479,13 @@ class PlaybackBrainObserver(
                     seekBackCount = session.seekBackCount,
                     exitReason = exitReason,
                     engagedLyrics = session.engagedLyrics,
+                    isExplicitReplay = session.initiationSource == InitiationSource.REPEAT,
+                    savedOrQueued = session.savedOrQueued,
+                    lyricsEngagedSec = session.lyricsEngagedSec,
+                    seekBackTargetFraction = session.seekBackTargetFraction,
+                    stableRouteVolumeDeltaDb = session.stableRouteVolumeDeltaDb,
+                    audioRouteClass = AudioRouteClass.fromOutputRoute(session.outputRoute),
+                    isPrivateSession = pauseTasteLearning,
                 ),
             )
         }
@@ -463,5 +531,6 @@ class PlaybackBrainObserver(
         private const val MAX_CONTEXT_ENTRIES = 128
         private const val IMMEDIATE_REPEAT_WINDOW_MS = 5_000L
         private const val LYRICS_MIN_DWELL_MS = 8_000L
+        private const val ROUTE_STABLE_MS = 15_000L
     }
 }

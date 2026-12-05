@@ -291,6 +291,18 @@ interface TasteStorePort {
     suspend fun clear()
 }
 
+/**
+ * Durable, on-device storage for the affect layer. Implementations must never send this data
+ * off the device; it is hedonic memory, not telemetry.
+ */
+interface AffectStorePort {
+    suspend fun read(): com.streamify.brain.affect.PersistedAffectState?
+
+    suspend fun write(state: com.streamify.brain.affect.PersistedAffectState)
+
+    suspend fun clear()
+}
+
 interface BrainClock {
     fun nowEpochMs(): Long
 

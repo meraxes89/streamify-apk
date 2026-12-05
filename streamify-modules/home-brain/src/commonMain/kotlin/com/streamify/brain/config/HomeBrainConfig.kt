@@ -235,6 +235,35 @@ data class PolicyAdaptationConfig(
     val regretDropThreshold: Double = 0.20,
 )
 
+/**
+ * Knobs for the affect layer. Every behavioural effect is gated by [psychologyWeight] (shadow
+ * default `0.0`) and [moodAwareRankingEnabled], so the layer can be evaluated without changing
+ * a single ranking until the counterfactual gate passes.
+ */
+@Serializable
+data class AffectConfig(
+    val enabled: Boolean = true,
+    val moodAwareRankingEnabled: Boolean = true,
+    val psychologyWeight: Double = 0.0,
+    val maxPsychologyWeight: Double = 0.45,
+    val antiRuminationMaxLowValenceShare: Double = 0.65,
+    val lowValenceThreshold: Double = 0.35,
+    val nostalgiaMinDays: Int = 60,
+    val nostalgiaMaxPerShelf: Int = 2,
+    val entityCap: Int = 15_000,
+    val routeStableWindowSec: Int = 15,
+    val maxVolumeDeltaLiking: Double = 0.08,
+    val minAffectiveConfidence: Double = 0.6,
+    val goalPriorAlpha: Double = 2.0,
+    val minPosteriorProb: Double = 0.05,
+    val diversityReserve: Double = 0.15,
+    val sessionIdleGapMinutes: Int = 25,
+    val cravingDampening: Double = 0.35,
+    val hookBonusCap: Double = 0.25,
+    val persistEveryNSignals: Int = 8,
+    val maxSessionHistory: Int = 7,
+)
+
 @Serializable
 data class HomeBrainConfig(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
@@ -246,6 +275,7 @@ data class HomeBrainConfig(
     val similarity: SimilarityPolicy = SimilarityPolicy(),
     val timeouts: ProviderTimeouts = ProviderTimeouts(),
     val adaptation: PolicyAdaptationConfig = PolicyAdaptationConfig(),
+    val affect: AffectConfig = AffectConfig(),
     val remoteCandidateCacheTtlMs: Long = 12L * 60L * 60L * 1000L,
     val minCalibrationArtists: Int = 5,
     val minCalibrationGenres: Int = 5,
@@ -373,6 +403,38 @@ data class HomeBrainConfig(
                     ?: defaults.adaptation.rankingMultiplierMin,
                 rankingMultiplierMax = adaptation.rankingMultiplierMax.takeIf { it.isFinite() }?.coerceIn(1.0, 4.0)
                     ?: defaults.adaptation.rankingMultiplierMax,
+            ),
+            affect = affect.copy(
+                maxPsychologyWeight = affect.maxPsychologyWeight.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+                    ?: defaults.affect.maxPsychologyWeight,
+                psychologyWeight = affect.psychologyWeight.takeIf { it.isFinite() }
+                    ?.coerceIn(0.0, affect.maxPsychologyWeight.coerceIn(0.0, 1.0))
+                    ?: defaults.affect.psychologyWeight,
+                antiRuminationMaxLowValenceShare = affect.antiRuminationMaxLowValenceShare
+                    .takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: defaults.affect.antiRuminationMaxLowValenceShare,
+                lowValenceThreshold = affect.lowValenceThreshold.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+                    ?: defaults.affect.lowValenceThreshold,
+                nostalgiaMinDays = affect.nostalgiaMinDays.coerceIn(1, 3_650),
+                nostalgiaMaxPerShelf = affect.nostalgiaMaxPerShelf.coerceIn(0, 20),
+                entityCap = affect.entityCap.coerceIn(100, 100_000),
+                routeStableWindowSec = affect.routeStableWindowSec.coerceIn(0, 120),
+                maxVolumeDeltaLiking = affect.maxVolumeDeltaLiking.takeIf { it.isFinite() }
+                    ?.coerceIn(0.0, 1.0) ?: defaults.affect.maxVolumeDeltaLiking,
+                minAffectiveConfidence = affect.minAffectiveConfidence.takeIf { it.isFinite() }
+                    ?.coerceIn(0.0, 1.0) ?: defaults.affect.minAffectiveConfidence,
+                goalPriorAlpha = affect.goalPriorAlpha.takeIf { it.isFinite() && it > 0.0 }
+                    ?: defaults.affect.goalPriorAlpha,
+                minPosteriorProb = affect.minPosteriorProb.takeIf { it.isFinite() }?.coerceIn(0.01, 0.5)
+                    ?: defaults.affect.minPosteriorProb,
+                diversityReserve = affect.diversityReserve.takeIf { it.isFinite() }?.coerceIn(0.0, 0.5)
+                    ?: defaults.affect.diversityReserve,
+                sessionIdleGapMinutes = affect.sessionIdleGapMinutes.coerceIn(5, 240),
+                cravingDampening = affect.cravingDampening.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+                    ?: defaults.affect.cravingDampening,
+                hookBonusCap = affect.hookBonusCap.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+                    ?: defaults.affect.hookBonusCap,
+                persistEveryNSignals = affect.persistEveryNSignals.coerceIn(1, 100),
+                maxSessionHistory = affect.maxSessionHistory.coerceIn(1, 50),
             ),
             remoteCandidateCacheTtlMs = remoteCandidateCacheTtlMs.coerceAtLeast(60_000L),
             minCalibrationArtists = minCalibrationArtists.coerceIn(1, 50),

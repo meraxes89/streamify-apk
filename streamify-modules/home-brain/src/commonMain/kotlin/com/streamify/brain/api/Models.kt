@@ -72,6 +72,24 @@ enum class SlotPool {
 }
 
 @Serializable
+enum class TempoBand {
+    UNKNOWN,
+    SLOW,
+    MID,
+    FAST,
+    ;
+
+    companion object {
+        fun fromBpm(bpm: Int?): TempoBand = when {
+            bpm == null || bpm !in 20..300 -> UNKNOWN
+            bpm < 90 -> SLOW
+            bpm < 130 -> MID
+            else -> FAST
+        }
+    }
+}
+
+@Serializable
 data class AudioFeatures(
     val trackKey: TrackKey,
     val bpm: Int? = null,
@@ -80,6 +98,16 @@ data class AudioFeatures(
     val loudnessDb: Float? = null,
     val videoType: String? = null,
     val isLive: Boolean = false,
+    /** Normalized arousal estimate in `0..1`, null when unavailable. */
+    val energy: Float? = null,
+    /** Normalized pleasantness estimate in `0..1`, null when unavailable. */
+    val valence: Float? = null,
+    val tempoBand: TempoBand = TempoBand.fromBpm(bpm),
+    /**
+     * Provenance of [energy]/[valence]: `0` missing, `0.3` acoustic heuristic,
+     * `0.8+` catalog-enriched. Consumers must gate affective goals on this.
+     */
+    val affectiveConfidence: Float = 0f,
 )
 
 @Serializable
@@ -206,6 +234,26 @@ sealed interface Reason {
 
     @Serializable
     data object RecommendedForYou : Reason
+
+    // Affect-layer reasons. Deliberately non-clinical: they describe the music, never the
+    // listener's inferred mood or mental state.
+    @Serializable
+    data object EasyFavorite : Reason
+
+    @Serializable
+    data object Rediscover : Reason
+
+    @Serializable
+    data object SteadyFlow : Reason
+
+    @Serializable
+    data object FreshPicks : Reason
+
+    @Serializable
+    data object DeepSlowBurn : Reason
+
+    @Serializable
+    data object Energize : Reason
 }
 
 @Serializable
@@ -453,6 +501,33 @@ enum class OutputRoute {
     CAST,
 }
 
+/**
+ * Coarse output classification used to decide whether a volume change is hedonic or
+ * environmental. Deliberately separate from [OutputRoute] so the affect layer can evolve
+ * without changing the playback routing contract.
+ */
+@Serializable
+enum class AudioRouteClass {
+    UNKNOWN,
+    PHONE_SPEAKER,
+    WIRED_OR_BT_HEADPHONES,
+    EXTERNAL_SPEAKER_OR_CAST,
+    CAR,
+    DESKTOP,
+    ;
+
+    companion object {
+        fun fromOutputRoute(route: OutputRoute): AudioRouteClass = when (route) {
+            OutputRoute.UNKNOWN -> UNKNOWN
+            OutputRoute.PHONE_SPEAKER -> PHONE_SPEAKER
+            OutputRoute.HEADPHONES -> WIRED_OR_BT_HEADPHONES
+            OutputRoute.CAR_BT -> CAR
+            OutputRoute.DESKTOP -> DESKTOP
+            OutputRoute.CAST -> EXTERNAL_SPEAKER_OR_CAST
+        }
+    }
+}
+
 @Serializable
 enum class ExitReason {
     UNKNOWN,
@@ -501,6 +576,13 @@ sealed interface HomeEvent {
         val seekBackCount: Int = 0,
         val exitReason: ExitReason = ExitReason.FINISHED,
         val engagedLyrics: Boolean = false,
+        val isExplicitReplay: Boolean = false,
+        val savedOrQueued: Boolean = false,
+        val lyricsEngagedSec: Int = 0,
+        val seekBackTargetFraction: Float? = null,
+        val stableRouteVolumeDeltaDb: Float? = null,
+        val audioRouteClass: AudioRouteClass = AudioRouteClass.UNKNOWN,
+        val isPrivateSession: Boolean = false,
     ) : HomeEvent
 
     data class TrackSkipped(
@@ -515,6 +597,13 @@ sealed interface HomeEvent {
         val seekBackCount: Int = 0,
         val exitReason: ExitReason = ExitReason.USER_SKIP,
         val engagedLyrics: Boolean = false,
+        val isExplicitReplay: Boolean = false,
+        val savedOrQueued: Boolean = false,
+        val lyricsEngagedSec: Int = 0,
+        val seekBackTargetFraction: Float? = null,
+        val stableRouteVolumeDeltaDb: Float? = null,
+        val audioRouteClass: AudioRouteClass = AudioRouteClass.UNKNOWN,
+        val isPrivateSession: Boolean = false,
     ) : HomeEvent
 
     data class QueuePromoted(

@@ -16,6 +16,7 @@ import com.streamify.brain.adapter.PlatformBrainClock
 import com.streamify.brain.adapter.PlaybackBrainObserver
 import com.streamify.brain.adapter.RoomBrainBootstrapMiner
 import com.streamify.brain.adapter.RoomLibraryAdapter
+import com.streamify.brain.adapter.SegmentedAffectStoreAdapter
 import com.streamify.brain.adapter.SegmentedCandidateCacheAdapter
 import com.streamify.brain.adapter.SegmentedSignalLogAdapter
 import com.streamify.brain.adapter.SegmentedTasteStoreAdapter
@@ -25,6 +26,7 @@ import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.TasteCore
 import com.streamify.brain.candidate.DefaultIdentityResolver
 import com.streamify.brain.engine.DefaultHomeBrain
+import com.streamify.brain.spi.AffectStorePort
 import com.streamify.brain.spi.BrainClock
 import com.streamify.brain.spi.CandidateCachePort
 import com.streamify.brain.spi.CatalogPort
@@ -119,6 +121,9 @@ val homeBrainModule =
         single<TasteStorePort> {
             SegmentedTasteStoreAdapter(createPlatformBrainSegmentWriter())
         }
+        single<AffectStorePort> {
+            SegmentedAffectStoreAdapter(createPlatformBrainSegmentWriter())
+        }
         single<IdentityResolver> {
             DefaultIdentityResolver()
         }
@@ -137,6 +142,7 @@ val homeBrainModule =
                 computeDispatcher = get(HOME_BRAIN_COMPUTE_DISPATCHER),
                 configLoader = { configSource.loadConfig() },
                 configSaver = { cfg -> configSource.saveConfig(cfg) },
+                affectStore = get<AffectStorePort>(),
             )
         } onClose { brain ->
             brain?.close()

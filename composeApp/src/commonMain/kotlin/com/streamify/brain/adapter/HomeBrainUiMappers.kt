@@ -17,15 +17,21 @@ import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.brain_reason_because_picked
 import simpmusic.composeapp.generated.resources.brain_reason_current_vibe
+import simpmusic.composeapp.generated.resources.brain_reason_deep_slow_burn
+import simpmusic.composeapp.generated.resources.brain_reason_easy_favorite
+import simpmusic.composeapp.generated.resources.brain_reason_energize
 import simpmusic.composeapp.generated.resources.brain_reason_for_you
+import simpmusic.composeapp.generated.resources.brain_reason_fresh_picks
 import simpmusic.composeapp.generated.resources.brain_reason_from_favorites
 import simpmusic.composeapp.generated.resources.brain_reason_from_playlist
 import simpmusic.composeapp.generated.resources.brain_reason_genre_mix
 import simpmusic.composeapp.generated.resources.brain_reason_late_night
 import simpmusic.composeapp.generated.resources.brain_reason_on_repeat
 import simpmusic.composeapp.generated.resources.brain_reason_recently_played
+import simpmusic.composeapp.generated.resources.brain_reason_rediscover
 import simpmusic.composeapp.generated.resources.brain_reason_rested_favorite
 import simpmusic.composeapp.generated.resources.brain_reason_similar_to
+import simpmusic.composeapp.generated.resources.brain_reason_steady_flow
 import simpmusic.composeapp.generated.resources.brain_reason_top_song
 import simpmusic.composeapp.generated.resources.brain_reason_trending_in
 import simpmusic.composeapp.generated.resources.brain_shelf_genre_mixes
@@ -135,6 +141,12 @@ fun Reason.localizedDisplayLabel(): String = when (this) {
     Reason.CurrentVibeMatch -> stringResource(Res.string.brain_reason_current_vibe)
     Reason.LateNightCluster -> stringResource(Res.string.brain_reason_late_night)
     Reason.RecommendedForYou -> stringResource(Res.string.brain_reason_for_you)
+    Reason.EasyFavorite -> stringResource(Res.string.brain_reason_easy_favorite)
+    Reason.Rediscover -> stringResource(Res.string.brain_reason_rediscover)
+    Reason.SteadyFlow -> stringResource(Res.string.brain_reason_steady_flow)
+    Reason.FreshPicks -> stringResource(Res.string.brain_reason_fresh_picks)
+    Reason.DeepSlowBurn -> stringResource(Res.string.brain_reason_deep_slow_burn)
+    Reason.Energize -> stringResource(Res.string.brain_reason_energize)
 }
 
 @Composable

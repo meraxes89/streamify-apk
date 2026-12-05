@@ -1275,7 +1275,7 @@ class SharedViewModel(
             when (uiEvent) {
                 UIEvent.Backward -> {
                     _nowPlayingState.value?.songEntity?.let { track ->
-                        playbackBrainObserver?.onSeekBackward(track.videoId)
+                        playbackBrainObserver?.onSeekBackward(track.videoId, _timeline.value.current)
                     }
                     telemetrySpine?.contextTracker?.recordSeek(forward = false)
                     mediaPlayerHandler.onPlayerEvent(
@@ -1323,7 +1323,7 @@ class SharedViewModel(
                         val targetMs = (uiEvent.newProgress / 100f * prev.total).toLong()
                         if (prev.current - targetMs >= 5_000L) {
                             _nowPlayingState.value?.songEntity?.let { track ->
-                                playbackBrainObserver?.onSeekBackward(track.videoId)
+                                playbackBrainObserver?.onSeekBackward(track.videoId, targetMs)
                             }
                             telemetrySpine?.contextTracker?.recordSeek(forward = false)
                         } else if (targetMs - prev.current >= 5_000L) {
@@ -1381,6 +1381,7 @@ class SharedViewModel(
 
                 is UIEvent.UpdateVolume -> {
                     val newVolume = uiEvent.newVolume
+                    playbackBrainObserver?.onVolumeChanged(newVolume)
                     // Apply to the player first: persisting to DataStore is a suspending disk write
                     // and must not sit between the user's gesture and the audible change.
                     mediaPlayerHandler.onPlayerEvent(PlayerEvent.UpdateVolume(newVolume))

@@ -1,5 +1,6 @@
 package com.streamify.brain.api
 
+import com.streamify.brain.affect.AffectDiagnosticsSnapshot
 import com.streamify.brain.config.HomeBrainConfig
 import kotlinx.coroutines.flow.StateFlow
 
@@ -22,6 +23,9 @@ interface HomeBrain {
     )
 
     fun updateConfig(transform: (HomeBrainConfig) -> HomeBrainConfig)
+
+    /** Read-only affect diagnostics for the admin panel; null when the layer is unavailable. */
+    fun affectDiagnostics(): AffectDiagnosticsSnapshot? = null
 
     fun close() {}
 }
