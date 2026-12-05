@@ -21,7 +21,7 @@ object StreamifyDefaultsInitializer {
 
     private const val TAG = "StreamifyDefaults"
     private const val DEFAULTS_V2_KEY = "streamify_defaults_v2_applied"
-    internal const val LIQUID_GLASS_DEFAULT_V1_KEY = "streamify_liquid_glass_default_v1_applied"
+    const val LIQUID_GLASS_DEFAULT_V1_KEY = "streamify_liquid_glass_default_v1_applied"
 
     suspend fun initialize(dataStoreManager: DataStoreManager) {
         try {
