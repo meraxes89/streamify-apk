@@ -384,7 +384,7 @@ private fun SpeedDialOverlayTile(
         )
         Text(
             text = item.title,
-            style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            style = typo().bodySmall.copy(fontWeight = FontWeight.SemiBold),
             color = Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

@@ -343,11 +343,13 @@ internal class ShelfComposer {
                 )
             }
 
+        val seenTrackKeys = HashSet<TrackKey>()
         history
             .filter { !isValidAlbumBrowseId(it.albumId) }
             .groupBy { it.trackKey }
             .forEach { (trackKey, rows) ->
                 val latest = rows.maxByOrNull { it.playedAtEpochMs } ?: return@forEach
+                seenTrackKeys.add(trackKey)
                 items.add(
                     SpeedDialItem(
                         kind = SpeedDialKind.TRACK,
@@ -361,6 +363,26 @@ internal class ShelfComposer {
                     ),
                 )
             }
+
+        // Include HomeBrain-ranked tracks not already represented as history tracks so
+        // Speed Dial surfaces personalized songs instead of filling up with artists.
+        rankedTracks.forEach { ranked ->
+            val trackKey = ranked.candidate.trackKey
+            if (trackKey !in seenTrackKeys) {
+                seenTrackKeys.add(trackKey)
+                items.add(
+                    SpeedDialItem(
+                        kind = SpeedDialKind.TRACK,
+                        id = trackKey.value,
+                        title = ranked.candidate.title,
+                        subtitle = ranked.candidate.artistNames.firstOrNull()?.takeIf { it.isNotBlank() },
+                        thumbnailUrl = ranked.candidate.thumbnailUrl,
+                        seedTrack = ranked,
+                        tasteScore = maxOf(ranked.score, taste.trackScores[trackKey] ?: 0.0).coerceAtLeast(0.0),
+                    ),
+                )
+            }
+        }
 
         playlists
             .distinctBy { it.playlistId }
@@ -418,8 +440,8 @@ internal class ShelfComposer {
             val kindPrior = when (item.kind) {
                 SpeedDialKind.ALBUM -> 0.30
                 SpeedDialKind.PLAYLIST -> 0.24
-                SpeedDialKind.ARTIST -> 0.16
-                SpeedDialKind.TRACK -> 0.10
+                SpeedDialKind.TRACK -> 0.22
+                SpeedDialKind.ARTIST -> 0.08
             }
             return item.tasteScore.coerceAtMost(10.0) * 0.5 + recency * 1.2 + kindPrior
         }
@@ -432,6 +454,7 @@ internal class ShelfComposer {
 
         val target = minOf(spec.maxItems, ranked.size)
         val kindCap = max(1, (target * spec.maxKindShare.toDouble()).toInt())
+        val artistCap = max(1, (target * spec.maxArtistShare.toDouble()).toInt())
         val selected = ArrayList<SpeedDialItem>(target)
         val seenThumbnails = HashSet<String>()
         val perKind = HashMap<SpeedDialKind, Int>()
@@ -450,7 +473,8 @@ internal class ShelfComposer {
         for (item in ranked) {
             if (selected.size >= target) break
             if (!thumbnailAvailable(item)) continue
-            if ((perKind[item.kind] ?: 0) >= kindCap) continue
+            val capForKind = if (item.kind == SpeedDialKind.ARTIST) artistCap else kindCap
+            if ((perKind[item.kind] ?: 0) >= capForKind) continue
             take(item)
         }
         // The kind cap must never starve the shelf below the minimum: a tiny mixed pool

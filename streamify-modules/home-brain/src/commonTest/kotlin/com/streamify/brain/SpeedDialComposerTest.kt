@@ -412,4 +412,31 @@ class SpeedDialComposerTest {
         assertEquals(3, items.size)
         assertNull(items.firstOrNull { it.id == "p2" })
     }
+
+    @Test
+    fun rankedTracksSeedSpeedDialAndArtistShareIsCapped() {
+        val tracks = (1..10).map { rankedTrack("rt$it", score = 2.0) }
+        val artists = (1..10).map {
+            ArtistNode(
+                artistId = ArtistId("art$it"),
+                name = "Artist $it",
+                thumbnailUrl = "https://img/art_$it.jpg",
+            )
+        }
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = tracks,
+                history = emptyList(),
+                playlists = (1..4).map { playlist("p$it") },
+                artists = artists,
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+            )
+        val trackCount = items.count { it.kind == SpeedDialKind.TRACK }
+        val artistCount = items.count { it.kind == SpeedDialKind.ARTIST }
+        assertTrue(trackCount > artistCount, "Expected more tracks ($trackCount) than artists ($artistCount)")
+        val artistCap = kotlin.math.max(1, (items.size * SpeedDialSpec().maxArtistShare.toDouble()).toInt())
+        assertTrue(artistCount <= artistCap, "Artist count $artistCount exceeded cap $artistCap")
+    }
 }
