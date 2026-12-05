@@ -13,30 +13,27 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.streamify.graphics.api.GlassRenderRequest
 import com.streamify.graphics.api.SovereignGraphicsEngine
+import com.streamify.graphics.material.SovereignGlassTier
 import com.streamify.graphics.tokens.PrimitiveTokens
 import com.streamify.graphics.tokens.SemanticTokens
 
 /**
  * Fallback stub / legacy redirect of the Sovereign Graphics Engine.
  *
- * Phase 1 stand-in (and permanent failover) that guarantees the frozen
- * `Modifier.streamifyGlass` facade can never break a composable:
- *
- *  * Renders the Tier-3-style approximation from docs/gpu/ARCHITECTURE.md
- *    section 3 — zero blur passes, zero shader programs, zero GPU uploads:
- *    the caller-captured backdrop drawn as-is inside the clip, an optional
- *    tint fill, and the 1px optical specular rim stroke.
- *  * Used until the Phase 2 platform adapters (AGSL / RenderEffect / Skia
- *    RuntimeShaderBuilder) are registered in Koin, whenever Koin has no
- *    binding, and as the Tier 4 (Safe) terminal fallback after any shader
- *    failure.
- *
- * Internal on purpose: it is a wiring detail of the port, not part of the
- * frozen public API. `di/GraphicsModule.kt` binds it for Phase 1.
+ * TECH DEBT (S24 Phase 3): Retained as the `Tier4_Safe` / `SOLID_TINT` fallback
+ * object for backwards compatibility (`SkikoShaderProviderTest` / `SoftwareRasterFallbackGateTest`).
+ * When [GlassRenderRequest.useMaterialResolver] is `true`, delegates to
+ * [AcrylicScrimGlassEngine] at [SovereignGlassTier.TIER_4_SOLID_TINT] so Tier 4
+ * renders with WCAG 4.5:1 parity instead of the legacy unblurred `0.12..0.50` redirect.
+ * Remove the legacy branch below once all callers use `GlassMaterialResolver`.
  */
 internal object LegacyRedirectGlassEngine : SovereignGraphicsEngine {
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
+        if (request.useMaterialResolver) {
+            AcrylicScrimGlassEngine.applyGlass(scope, request, SovereignGlassTier.TIER_4_SOLID_TINT)
+            return
+        }
         if (request.ownsBackdropLayer && request.backdrop.renderEffect != null) {
             request.backdrop.renderEffect = null
         }

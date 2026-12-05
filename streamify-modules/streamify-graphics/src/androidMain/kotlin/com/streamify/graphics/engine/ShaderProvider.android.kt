@@ -34,6 +34,9 @@ import com.streamify.graphics.effect.GraphicsEffectRegistry
 import com.streamify.graphics.engine.adapter.*
 import com.streamify.graphics.governor.CapabilityProbe
 import com.streamify.graphics.governor.RenderTier
+import com.streamify.graphics.material.GlassMaterialResolver
+import com.streamify.graphics.material.GlassRole
+import com.streamify.graphics.material.SovereignGlassTier
 import com.streamify.graphics.telemetry.SovereignGpuLog
 import com.streamify.graphics.tokens.PrimitiveTokens
 import com.streamify.graphics.tokens.SemanticTokens
@@ -400,6 +403,32 @@ private class AgslRuntimeShaderEngine(
     }
 
     private fun applyGlassInternal(scope: DrawScope, request: GlassRenderRequest) {
+        val baseGlassTier = when {
+            tier == RenderTier.Tier1_Ultra -> SovereignGlassTier.TIER_1_FULL_GAUSSIAN
+            tier == RenderTier.Tier2_Balanced -> SovereignGlassTier.TIER_2_SCALED_GAUSSIAN
+            else -> SovereignGlassTier.TIER_3_KAWASE_INLINE
+        }
+        val effectiveGlassTier = SovereignGraphicsRuntime.effectiveGlassTier(baseGlassTier)
+        val resolvedMaterial = if (request.useMaterialResolver) {
+            GlassMaterialResolver.resolve(
+                role = request.glassRole,
+                isDarkTheme = request.isDarkTheme,
+                surfaceAnchor = request.surfaceAnchor,
+                backdropLuma = request.luminance(),
+                tier = effectiveGlassTier,
+            )
+        } else {
+            null
+        }
+        if (resolvedMaterial != null &&
+            (
+                request.glassRole == GlassRole.ACTIVE_PILL ||
+                    effectiveGlassTier >= SovereignGlassTier.TIER_3_ACRYLIC_SCRIM
+                )
+        ) {
+            AcrylicScrimGlassEngine.applyGlass(scope, request, effectiveGlassTier)
+            return
+        }
         val backdropSize = request.backdrop.size
         if (shouldDegradeToAcrylicScrim(
                 ownsBackdropLayer = request.ownsBackdropLayer,
@@ -410,7 +439,7 @@ private class AgslRuntimeShaderEngine(
         ) {
             // Capped surface or unrecorded dedicated crop: render frosted acrylic + directional rim
             // rather than mutating sourceLayer.renderEffect or feeding a 0x0 layer into AGSL.
-            AcrylicScrimGlassEngine.applyGlass(scope, request)
+            AcrylicScrimGlassEngine.applyGlass(scope, request, effectiveGlassTier)
             return
         }
         val entry = surfaceFor(request)
@@ -436,6 +465,9 @@ private class AgslRuntimeShaderEngine(
         val rimWidthPx = (with(scope) { 14.dp.toPx() } * request.cropScale).coerceAtLeast(1f)
         val refractPx = (with(scope) { request.refractDepthDp.dp.toPx() } * request.cropScale).coerceAtLeast(0f)
         val inlineBlurPx = when {
+            resolvedMaterial != null && resolvedMaterial.inlineKawaseRadiusDp > 0f ->
+                with(scope) { resolvedMaterial.inlineKawaseRadiusDp.dp.toPx() * request.cropScale }.coerceAtLeast(1f)
+            resolvedMaterial != null -> 0f
             request.inlineBlurPx > 0f -> request.inlineBlurPx * request.cropScale
             inlineKawase && !request.backdropPreBlurred ->
                 (with(scope) { 4.dp.toPx() } * request.cropScale * request.blurScale).coerceAtLeast(1f)
@@ -447,26 +479,43 @@ private class AgslRuntimeShaderEngine(
         surfaceShader.setFloatUniform("uCornerRadii", tr, br, bl, tl)
         surfaceShader.setFloatUniform("uRimWidthPx", rimWidthPx)
         surfaceShader.setFloatUniform("uRefractPx", refractPx)
-        surfaceShader.setFloatUniform("uDispersion", if (chromaticSpread > 0f) 0.18f else 0f)
+        val effectiveDispersion = if (effectiveGlassTier == SovereignGlassTier.TIER_1_FULL_GAUSSIAN && chromaticSpread > 0f) {
+            0.18f
+        } else {
+            0f
+        }
+        surfaceShader.setFloatUniform("uDispersion", effectiveDispersion)
         surfaceShader.setFloatUniform("uInlineBlurPx", inlineBlurPx)
         surfaceShader.setFloatUniform("uPressProgress", request.pressProgress().coerceIn(0f, 1f))
         surfaceShader.setFloatUniform("uVibrancy", request.vibrancy)
-        val adaptiveStrength = if (request.adaptiveDarkStrength > 0f) {
-            request.adaptiveDarkStrength
-        } else {
-            AdaptiveLuminanceScrim.alphaFor(
-                luminance = request.luminance(),
-                minScrim = request.minScrim,
-                maxScrim = request.maxScrim,
+        if (resolvedMaterial != null) {
+            // GlassMaterialResolver already computed the theme-correct WCAG-safe scrim color & alpha.
+            surfaceShader.setFloatUniform("uAdaptiveDarkStrength", 0f)
+            surfaceShader.setFloatUniform(
+                "uTintColor",
+                resolvedMaterial.scrimColor.red,
+                resolvedMaterial.scrimColor.green,
+                resolvedMaterial.scrimColor.blue,
+                resolvedMaterial.scrimAlpha,
             )
-        }
-        surfaceShader.setFloatUniform("uAdaptiveDarkStrength", adaptiveStrength)
-        val tint = if (request.tint == Color.Unspecified) {
-            SemanticTokens.surfaceGlassMuted
         } else {
-            request.tint
+            val adaptiveStrength = if (request.adaptiveDarkStrength > 0f) {
+                request.adaptiveDarkStrength
+            } else {
+                AdaptiveLuminanceScrim.alphaFor(
+                    luminance = request.luminance(),
+                    minScrim = request.minScrim,
+                    maxScrim = request.maxScrim,
+                )
+            }
+            surfaceShader.setFloatUniform("uAdaptiveDarkStrength", adaptiveStrength)
+            val tint = if (request.tint == Color.Unspecified) {
+                SemanticTokens.surfaceGlassMuted
+            } else {
+                request.tint
+            }
+            surfaceShader.setFloatUniform("uTintColor", tint.red, tint.green, tint.blue, tint.alpha)
         }
-        surfaceShader.setFloatUniform("uTintColor", tint.red, tint.green, tint.blue, tint.alpha)
 
         val blurRadiusPx = if (request.backdropPreBlurred || inlineBlurPx > 0.01f) {
             // S24 v2: skip RenderEffect.createBlurEffect when pre-blurred or running inline 4-tap Kawase.

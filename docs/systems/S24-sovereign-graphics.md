@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 8edad44608cc277bfabd8b05226e640d69f68bca -->
+<!-- doc-verified-against: 4403b4464cbca793e8bfbdb9072e7e247c3bf7bc -->
 
 ---
 
@@ -384,3 +384,19 @@ python3 scripts/verify_docs.py
   `remember` stability. `SovereignEnvironmentMonitor.android.kt` raises the AGSL fault
   latch to 3 consecutive `> 35 ms` GPU spikes and logs `tierLabel` + `cadenceClass` in
   the 5 s `SovereignGPU` heartbeat.
+* **Unified `GlassMaterialResolver` & Multi-Tier Contrast Parity:**
+  `GlassMaterialResolver.kt` (`:streamify-graphics` `commonMain`) owns the Blur-to-Opacity
+  Compensation Law (`TIER_1_FULL_GAUSSIAN` `0.30..0.62` dark / `0.62..0.82` light through
+  `TIER_4_SOLID_TINT` `0.84..0.92` dark / `0.90..0.95` light), theme-inverted luminance
+  curves (`smoothstep(0.12, 0.85, luma)` in Dark Mode vs. `smoothstep(0.88, 0.15, luma)`
+  in Light Mode), and role polarity (`CHROME_BAR`, `FLOATING_FAB`, zero-FBO `ACTIVE_PILL`
+  with luminous white elevation in Dark Mode, and `SHEET_SURFACE`). `LiquidGlassCore.sksl`
+  and `LiquidGlassSource.kt` upgrade Tier 3 inline Kawase to 8-tap dual-ring (`7.5.dp`)
+  and raise the scrim clamp ceiling to `0.96`; `ShaderProvider.android.kt`,
+  `ShaderProvider.skiko.kt`, `AcrylicScrimGlassEngine.kt`, and `LegacyRedirectGlassEngine.kt`
+  (retained as Tier 4 fallback with explicit tech-debt marker) consume `ResolvedGlassMaterial`
+  uniformly. `LiquidGlassContainer.kt` smooths `backdropLuma` via draw-phase EMA, adds
+  stationary `8.dp` `sovereignShadow`, and skips nested FBO capture for `ACTIVE_PILL` in
+  `LiquidGlassTabBar.android.kt`; `App.kt` keeps a calibrated bottom edge vignette (`0.44f`
+  dark / `0.34f` light); and `SettingScreen.kt` + `SovereignGraphicsRuntime` expose a
+  live `ManualGlassTierOverride` preview selector (`GlassMaterialResolverTest`).

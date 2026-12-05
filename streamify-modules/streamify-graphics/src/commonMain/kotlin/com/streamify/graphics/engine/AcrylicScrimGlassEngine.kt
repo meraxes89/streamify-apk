@@ -14,6 +14,10 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.streamify.graphics.api.GlassRenderRequest
 import com.streamify.graphics.api.SovereignGraphicsEngine
+import com.streamify.graphics.api.SovereignGraphicsRuntime
+import com.streamify.graphics.material.GlassMaterialResolver
+import com.streamify.graphics.material.GlassRole
+import com.streamify.graphics.material.SovereignGlassTier
 import com.streamify.graphics.tokens.PrimitiveTokens
 import com.streamify.graphics.tokens.SemanticTokens
 
@@ -100,7 +104,11 @@ internal object AcrylicScrimGlassEngine : SovereignGraphicsEngine {
         ),
     )
 
-    override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
+    fun applyGlass(
+        scope: DrawScope,
+        request: GlassRenderRequest,
+        tier: SovereignGlassTier = SovereignGlassTier.TIER_3_ACRYLIC_SCRIM,
+    ) {
         if (request.ownsBackdropLayer && request.backdrop.renderEffect != null) {
             request.backdrop.renderEffect = null
         }
@@ -121,48 +129,80 @@ internal object AcrylicScrimGlassEngine : SovereignGraphicsEngine {
             }
         }
 
+        val resolvedMaterial = if (request.useMaterialResolver) {
+            GlassMaterialResolver.resolve(
+                role = request.glassRole,
+                isDarkTheme = request.isDarkTheme,
+                surfaceAnchor = request.surfaceAnchor,
+                backdropLuma = request.luminance(),
+                tier = SovereignGraphicsRuntime.effectiveGlassTier(tier),
+            )
+        } else {
+            null
+        }
+
         with(scope) {
             clipPath(outlinePath) {
-                // Un-refracted, un-blurred backdrop. An unrecorded layer
-                // (nothing captured yet) draws nothing — by design.
-                val translateOffset = acrylicBackdropTranslateOffset(
-                    sourceOffset = request.sourceOffset(),
-                    ownsBackdropLayer = request.ownsBackdropLayer,
-                    padPx = request.padPx,
-                )
-                val invScale = if (request.backdropScale > 0f && request.backdropScale != 1f) {
-                    1f / request.backdropScale
-                } else {
-                    1f
-                }
-                translate(translateOffset.x, translateOffset.y) {
-                    if (invScale != 1f) {
-                        scale(invScale, invScale, pivot = Offset.Zero) {
+                if (resolvedMaterial == null || request.glassRole != GlassRole.ACTIVE_PILL) {
+                    // Un-refracted, un-blurred backdrop. An unrecorded layer
+                    // (nothing captured yet) draws nothing — by design.
+                    val translateOffset = acrylicBackdropTranslateOffset(
+                        sourceOffset = request.sourceOffset(),
+                        ownsBackdropLayer = request.ownsBackdropLayer,
+                        padPx = request.padPx,
+                    )
+                    val invScale = if (request.backdropScale > 0f && request.backdropScale != 1f) {
+                        1f / request.backdropScale
+                    } else {
+                        1f
+                    }
+                    translate(translateOffset.x, translateOffset.y) {
+                        if (invScale != 1f) {
+                            scale(invScale, invScale, pivot = Offset.Zero) {
+                                drawLayer(request.backdrop)
+                            }
+                        } else {
                             drawLayer(request.backdrop)
                         }
-                    } else {
-                        drawLayer(request.backdrop)
                     }
                 }
-                drawRect(brush = scrimBrush)
-                if (request.tint != Color.Unspecified) {
-                    drawRect(color = request.tint)
+                if (resolvedMaterial != null) {
+                    drawRect(color = resolvedMaterial.scrimColor.copy(alpha = resolvedMaterial.scrimAlpha))
+                    if (resolvedMaterial.innerGlowAlpha > 0f) {
+                        drawRect(color = Color.White.copy(alpha = resolvedMaterial.innerGlowAlpha))
+                    }
+                } else {
+                    drawRect(brush = scrimBrush)
+                    if (request.tint != Color.Unspecified) {
+                        drawRect(color = request.tint)
+                    }
+                    // Kyant parity (S24 Track D): the identical luminance-adaptive
+                    // "đục đen" floor the shader lanes bind as darkenAmount —
+                    // a plain rect here, evaluated from the request's live
+                    // backdrop luminance.
+                    drawAdaptiveScrim(request)
                 }
-                // Kyant parity (S24 Track D): the identical luminance-adaptive
-                // "đục đen" floor the shader lanes bind as darkenAmount —
-                // a plain rect here, evaluated from the request's live
-                // backdrop luminance.
-                drawAdaptiveScrim(request)
             }
 
             // 1px optical highlight stroke along the glass rim — the
             // dual-stop directional 45° sweep (lit top-left, ambient
             // bottom-right) instead of a flat uniform rim.
+            val rimBrush = if (resolvedMaterial != null) {
+                Brush.verticalGradient(
+                    colors = listOf(resolvedMaterial.topRimColor, resolvedMaterial.bottomRimColor),
+                )
+            } else {
+                directionalRimBrush
+            }
             drawOutline(
                 outline,
-                directionalRimBrush,
+                rimBrush,
                 style = Stroke(width = PrimitiveTokens.specularStrokeWidth.toPx()),
             )
         }
+    }
+
+    override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
+        applyGlass(scope, request, SovereignGlassTier.TIER_3_ACRYLIC_SCRIM)
     }
 }
