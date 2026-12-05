@@ -11,6 +11,7 @@ import com.streamify.brain.api.ScoreBreakdown
 import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TasteSnapshot
 import com.streamify.brain.api.TrackKey
+import com.streamify.brain.affect.AffectScoringView
 import com.streamify.brain.candidate.DefaultIdentityResolver
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
@@ -43,6 +44,7 @@ internal data class ScoringContext(
     val dayOfWeek: Int = 1,
     val sessionContext: SessionContext? = null,
     val isOffline: Boolean = false,
+    val affect: AffectScoringView? = null,
 )
 
 internal fun interface ScoringFeature {
@@ -244,6 +246,21 @@ internal class ScoringKernel(
                 genreMatch -> 0.45
                 else -> 0.0
             }
+        },
+        WeightedFeature("psychologyMatch", { it.affect.psychologyWeight }) { ctx, item ->
+            val affect = ctx.affect ?: return@WeightedFeature 0.0
+            val satiation = fatigueEngine.satiation(
+                trackKey = item.primary.trackKey,
+                artistIds = item.primary.artistIds,
+                exposures = ctx.exposures,
+                nowEpochMs = ctx.nowEpochMs,
+                policy = ctx.config.fatigue,
+                artistKeysResolver = ctx.artistIdentity?.let { identity ->
+                    { identity.resolver.canonicalArtistKeys(item.primary.artistIds, item.primary.artistNames) }
+                },
+                obsessionProtectedTracks = ctx.sessionContext?.obsessionProtectedTracks ?: emptySet(),
+            )
+            affect.score(item.primary, satiation)
         },
         WeightedFeature("restedRevival", { it.ranking.restedRevival }) { ctx, item ->
             val t = item.primary
@@ -491,6 +508,13 @@ internal class ScoringKernel(
         val restedScore = components["restedRevival"] ?: 0.0
         if (restedScore >= dominanceThreshold && restedScore > 0.0) {
             candidates.add(restedScore to Reason.RestedFavorite)
+        }
+
+        val psychologyScore = components["psychologyMatch"] ?: 0.0
+        if (psychologyScore >= dominanceThreshold && psychologyScore > 0.0) {
+            candidates.add(
+                psychologyScore to (ctx.affect?.reasonFor(t.trackKey) ?: Reason.RecommendedForYou),
+            )
         }
 
         val acousticScore = components["acousticFit"] ?: 0.0

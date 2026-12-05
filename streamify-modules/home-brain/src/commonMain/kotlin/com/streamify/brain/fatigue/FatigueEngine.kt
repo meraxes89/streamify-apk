@@ -44,6 +44,29 @@ internal class FatigueEngine {
     }
 
     /**
+     * Short-term satiation `S` in `0..1`, the single source consumed by the affect layer's
+     * optimal-arousal utility. Derived from [multiplier] so recency, overplay and ignored
+     * impressions are never modelled twice.
+     */
+    fun satiation(
+        trackKey: TrackKey,
+        artistIds: List<ArtistId>,
+        exposures: List<ExposureRecord>,
+        nowEpochMs: Long,
+        policy: FatiguePolicy,
+        artistKeysResolver: (() -> Set<String>)? = null,
+        obsessionProtectedTracks: Set<TrackKey> = emptySet(),
+    ): Double = (1.0 - multiplier(
+        trackKey = trackKey,
+        artistIds = artistIds,
+        exposures = exposures,
+        nowEpochMs = nowEpochMs,
+        policy = policy,
+        artistKeysResolver = artistKeysResolver,
+        obsessionProtectedTracks = obsessionProtectedTracks,
+    )).coerceIn(0.0, 1.0)
+
+    /**
      * Rested-favorite revival bonus (`B_rested`): tracks with strong lifetime affinity that
      * haven't been played in [FatiguePolicy.restedMinDaysSincePlay]..[FatiguePolicy.restedMaxDaysSincePlay]
      * days sit at peak emotional revival utility rather than being decayed away.

@@ -1,7 +1,11 @@
 package com.streamify.brain.engine
 
+import com.streamify.brain.affect.AffectDiagnosticsSnapshot
+import com.streamify.brain.affect.AffectEngine
 import com.streamify.brain.api.AnchorArtist
 import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.AudioFeatures
+import com.streamify.brain.api.AudioRouteClass
 import com.streamify.brain.api.DayType
 import com.streamify.brain.api.FeedPhase
 import com.streamify.brain.api.GenreId
@@ -31,6 +35,7 @@ import com.streamify.brain.policy.SessionModeDistribution
 import com.streamify.brain.ranking.ArtistIdentityIndex
 import com.streamify.brain.ranking.ScoringContext
 import com.streamify.brain.ranking.ScoringKernel
+import com.streamify.brain.spi.AffectStorePort
 import com.streamify.brain.spi.BrainClock
 import com.streamify.brain.spi.CandidateCachePort
 import com.streamify.brain.spi.CatalogPort
@@ -83,6 +88,7 @@ class DefaultHomeBrain(
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val configLoader: (suspend () -> HomeBrainConfig)? = null,
     private val configSaver: (suspend (HomeBrainConfig) -> Unit)? = null,
+    private val affectStore: AffectStorePort? = null,
 ) : HomeBrain {
 
     private val initialValidatedConfig = initialConfig.validated()
@@ -113,6 +119,13 @@ class DefaultHomeBrain(
     private val resolveAndVeto = ResolveAndVetoKernel(identityResolver)
     private val fatigueEngine = FatigueEngine()
     private val scoringKernel = ScoringKernel(fatigueEngine)
+    private val affectEngine = AffectEngine(
+        configProvider = { config },
+        nowProvider = { clock.nowEpochMs() },
+        store = affectStore,
+    )
+    @Volatile
+    private var affectFeatureCache: Map<TrackKey, AudioFeatures> = emptyMap()
     private val shelfComposer = ShelfComposer()
     private val viewportMerger = ViewportLockMerger()
     private val attributionLedger = AttributionLedger()
@@ -256,6 +269,7 @@ class DefaultHomeBrain(
                 }
                 configLoaded = true
             }
+            affectEngine.flush()
             val ctx = currentCoroutineContext()
             val now = clock.nowEpochMs()
             val hour = clock.localHourOfDay()
@@ -411,7 +425,7 @@ class DefaultHomeBrain(
             val now = clock.nowEpochMs()
             val hour = clock.localHourOfDay()
             calibrationCounter++
-            defaultTasteCore.ingest(
+            ingestSignal(
                 Signal.Anchor(
                     id = nextSignalId("anchor", now),
                     atEpochMs = now,
@@ -432,8 +446,12 @@ class DefaultHomeBrain(
         }
     }
 
+    override fun affectDiagnostics(): AffectDiagnosticsSnapshot? =
+        affectEngine.diagnostics(clock.nowEpochMs())
+
     override fun updateConfig(transform: (HomeBrainConfig) -> HomeBrainConfig) {
         configState.updateAndGet { current -> transform(current).validated() }
+        affectEngine.trim()
         configLoaded = true
         val saver = configSaver ?: return
         if (!closed) {
@@ -487,7 +505,7 @@ class DefaultHomeBrain(
                     ),
                 )
                 if (event.dwellMs >= config.weights.impressionDwellMinMs) {
-                    defaultTasteCore.ingest(
+                    ingestSignal(
                         Signal.Impressed(
                             id = nextSignalId("imp", now),
                             atEpochMs = now,
@@ -516,7 +534,7 @@ class DefaultHomeBrain(
                         kind = ExposureKind.PLAYED,
                     ),
                 )
-                defaultTasteCore.ingest(
+                ingestSignal(
                     Signal.Played(
                         id = nextSignalId("play", now),
                         atEpochMs = now,
@@ -559,7 +577,7 @@ class DefaultHomeBrain(
                         ),
                     )
                 }
-                defaultTasteCore.ingest(
+                ingestSignal(
                     Signal.Skipped(
                         id = nextSignalId("skip", now),
                         atEpochMs = now,
@@ -582,7 +600,7 @@ class DefaultHomeBrain(
             }
 
             is HomeEvent.QueuePromoted -> {
-                defaultTasteCore.ingest(
+                ingestSignal(
                     Signal.QueuePromoted(
                         id = nextSignalId("q_prom", now),
                         atEpochMs = now,
@@ -597,7 +615,7 @@ class DefaultHomeBrain(
             }
 
             is HomeEvent.QueueEvicted -> {
-                defaultTasteCore.ingest(
+                ingestSignal(
                     Signal.QueueEvicted(
                         id = nextSignalId("q_evict", now),
                         atEpochMs = now,
@@ -622,7 +640,7 @@ class DefaultHomeBrain(
             }
 
             is HomeEvent.TrackLiked -> {
-                defaultTasteCore.ingest(
+                ingestSignal(
                     Signal.Liked(
                         id = nextSignalId("like", now),
                         atEpochMs = now,
@@ -636,7 +654,7 @@ class DefaultHomeBrain(
             }
 
             is HomeEvent.PlaylistAdded -> {
-                defaultTasteCore.ingest(
+                ingestSignal(
                     Signal.PlaylistAdded(
                         id = nextSignalId("pl_add", now),
                         atEpochMs = now,
@@ -650,7 +668,7 @@ class DefaultHomeBrain(
             }
 
             is HomeEvent.PlaylistRemoved -> {
-                defaultTasteCore.ingest(
+                ingestSignal(
                     Signal.PlaylistRemoved(
                         id = nextSignalId("pl_rem", now),
                         atEpochMs = now,
@@ -664,7 +682,7 @@ class DefaultHomeBrain(
             }
 
             is HomeEvent.GenreVetoed -> {
-                defaultTasteCore.ingest(
+                ingestSignal(
                     Signal.Vetoed(
                         id = nextSignalId("veto_genre", now),
                         atEpochMs = now,
@@ -678,7 +696,7 @@ class DefaultHomeBrain(
 
             is HomeEvent.SearchResultSelected -> {
                 if (event.trackKey != null || event.artistIds.isNotEmpty() || event.genres.isNotEmpty()) {
-                    defaultTasteCore.ingest(
+                    ingestSignal(
                         Signal.SearchIntent(
                             id = nextSignalId("search", now),
                             atEpochMs = now,
@@ -703,7 +721,7 @@ class DefaultHomeBrain(
                         ),
                     )
                 }.onFailure { if (it is CancellationException) throw it }
-                defaultTasteCore.ingest(
+                ingestSignal(
                     Signal.Vetoed(
                         id = nextSignalId("veto_track", now),
                         atEpochMs = now,
@@ -735,7 +753,7 @@ class DefaultHomeBrain(
                         ),
                     )
                 }.onFailure { if (it is CancellationException) throw it }
-                defaultTasteCore.ingest(
+                ingestSignal(
                     Signal.Vetoed(
                         id = nextSignalId("veto_artist", now),
                         atEpochMs = now,
@@ -751,7 +769,7 @@ class DefaultHomeBrain(
                 runCatching {
                     exposureStore.clearDismissed(trackKey = event.trackKey)
                 }.onFailure { if (it is CancellationException) throw it }
-                defaultTasteCore.ingest(
+                ingestSignal(
                     Signal.Unvetoed(
                         id = nextSignalId("unveto_track", now),
                         atEpochMs = now,
@@ -772,7 +790,7 @@ class DefaultHomeBrain(
                 runCatching {
                     exposureStore.clearDismissed(artistIds = restoredIds)
                 }.onFailure { if (it is CancellationException) throw it }
-                defaultTasteCore.ingest(
+                ingestSignal(
                     Signal.Unvetoed(
                         id = nextSignalId("unveto_artist", now),
                         atEpochMs = now,
@@ -923,6 +941,17 @@ class DefaultHomeBrain(
             nowEpochMs = now,
             fatiguePolicy = effectiveConfig.fatigue,
         )
+        val updatedFeatureCache = LinkedHashMap(affectFeatureCache)
+        for (merged in mergedTracks) {
+            val features = merged.primary.audioFeatures ?: continue
+            updatedFeatureCache.remove(features.trackKey)
+            updatedFeatureCache[features.trackKey] = features
+        }
+        while (updatedFeatureCache.size > AFFECT_FEATURE_CACHE_SIZE) {
+            val eldest = updatedFeatureCache.keys.firstOrNull() ?: break
+            updatedFeatureCache.remove(eldest)
+        }
+        affectFeatureCache = updatedFeatureCache
         val filteredArtists = resolveAndVeto.filterArtists(
             artists = pool.artists,
             taste = taste,
@@ -979,6 +1008,7 @@ class DefaultHomeBrain(
             dayOfWeek = dayOfWeek,
             sessionContext = sessionContext,
             isOffline = isOfflineOverride,
+            affect = affectEngine.scoringView(now, affectContextKey()),
         )
         val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
 
@@ -1003,7 +1033,22 @@ class DefaultHomeBrain(
             quickPicksSpec = effectivePolicy.quickPicksShelf,
         )
 
-        val attributedShelves = attachAttribution(shelves, effectivePolicy.policyHash)
+        val guardedShelves = if (
+            config.affect.enabled &&
+            config.affect.moodAwareRankingEnabled &&
+            config.affect.psychologyWeight > 0.0
+        ) {
+            shelves.map { shelf ->
+                if (shelf is HomeShelf.QuickPicksShelf) {
+                    shelf.copy(items = affectEngine.antiRumination(shelf.items, now))
+                } else {
+                    shelf
+                }
+            }
+        } else {
+            shelves
+        }
+        val attributedShelves = attachAttribution(guardedShelves, effectivePolicy.policyHash)
 
         return HomeFeedSnapshot(
             sessionId = sessionId,
@@ -1089,6 +1134,32 @@ class DefaultHomeBrain(
         }
     }
 
+    private suspend fun ingestSignal(signal: Signal) {
+        defaultTasteCore.ingest(signal)
+        val trackKey = when (signal) {
+            is Signal.Played -> signal.trackKey
+            is Signal.Skipped -> signal.trackKey
+            is Signal.QueuePromoted -> signal.trackKey
+            is Signal.QueueEvicted -> signal.trackKey
+            is Signal.Liked -> signal.trackKey
+            is Signal.PlaylistAdded -> signal.trackKey
+            is Signal.PlaylistRemoved -> signal.trackKey
+            else -> null
+        }
+        affectEngine.ingest(
+            signal = signal,
+            features = trackKey?.let { affectFeatureCache[it] },
+            contextKey = affectContextKey(),
+            sessionContext = lastSessionContext,
+        )
+    }
+
+    private fun affectContextKey(): String {
+        val dayType = DayType.fromDayOfWeek(clock.localDayOfWeek())
+        val route = AudioRouteClass.fromOutputRoute(activeOutputRoute ?: clock.outputRoute())
+        return affectEngine.contextKey(dayType, clock.localHourOfDay(), route)
+    }
+
     private fun nextRevision(): Long = revisionCounter.updateAndGet { it + 1L }
 
     private fun nextSignalId(prefix: String, nowMs: Long): String {
@@ -1099,5 +1170,6 @@ class DefaultHomeBrain(
     companion object {
         private const val MS_PER_DAY = 86_400_000L
         private const val PENDING_EVENT_CAPACITY = 256
+        private const val AFFECT_FEATURE_CACHE_SIZE = 512
     }
 }

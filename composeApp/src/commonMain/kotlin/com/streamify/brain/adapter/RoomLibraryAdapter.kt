@@ -9,6 +9,7 @@ import com.maxrave.domain.repository.StreamRepository
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.ArtistNode
 import com.streamify.brain.api.AudioFeatures
+import com.streamify.brain.api.TempoBand
 import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.PlayRecord
@@ -53,6 +54,22 @@ class RoomLibraryAdapter(
 
         private const val FEATURE_CACHE_MAX_ENTRIES = 512
         private const val FEATURE_FETCH_PARALLELISM = 16
+        private const val ACOUSTIC_HEURISTIC_CONFIDENCE = 0.3f
+    }
+
+    /**
+     * Arousal only, from tempo and loudness. Valence is intentionally left null: guessing
+     * pleasantness from BPM/loudness is how a brain starts labelling calm music as sad.
+     */
+    private fun acousticEnergy(bpm: Int?, loudnessDb: Float?): Float? {
+        val tempo = bpm?.takeIf { it in 40..220 }?.let { ((it - 60) / 120.0).coerceIn(0.0, 1.0) }
+        val loud = loudnessDb?.let { ((it + 20.0) / 20.0).coerceIn(0.0, 1.0) }
+        return when {
+            tempo != null && loud != null -> (tempo * 0.6 + loud * 0.4).toFloat()
+            tempo != null -> tempo.toFloat()
+            loud != null -> loud.toFloat()
+            else -> null
+        }
     }
 
     override suspend fun favorites(): List<CandidateItem> = safeList {
@@ -210,12 +227,18 @@ class RoomLibraryAdapter(
                             .onFailure { if (it is CancellationException) throw it }
                             .getOrNull()
                         if (fmt != null && (fmt.bpm != null || fmt.loudnessDb != null || !fmt.musicKey.isNullOrBlank())) {
+                            val energy = acousticEnergy(fmt.bpm, fmt.loudnessDb)
                             AudioFeatures(
                                 trackKey = key,
                                 bpm = fmt.bpm,
                                 musicKey = fmt.musicKey,
                                 keyScale = fmt.keyScale,
                                 loudnessDb = fmt.loudnessDb,
+                                energy = energy,
+                                // Valence cannot be inferred honestly from BPM/loudness alone.
+                                valence = null,
+                                tempoBand = TempoBand.fromBpm(fmt.bpm),
+                                affectiveConfidence = if (energy != null) ACOUSTIC_HEURISTIC_CONFIDENCE else 0f,
                             )
                         } else {
                             null

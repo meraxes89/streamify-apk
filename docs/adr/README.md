@@ -27,6 +27,7 @@ decision requires a new ADR that links back.
 | [ADR-017](ADR-017-server-rust-port.md) | 1:1 Rust port of the relay server (`server-rs/`) | Accepted |
 | [ADR-018](ADR-018-spatial-navigation-polish.md) | Spatial navigation polish | Accepted |
 | [ADR-019](ADR-019-server-driven-ui-platform.md) | Four-module SDUI platform with Ed25519 verification and native fallback | Accepted |
+| [ADR-020](ADR-020-home-brain-affect-layer.md) | On-device HomeBrain affect layer with shadow-gated hedonic memory, session Peak-End, and Iso trajectory | Accepted |
 
 ## Format
 
@@ -64,4 +65,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: 79c143aa93465ebb1adff2e232b6c20575c1a723 -->
+<!-- doc-verified-against: 1190ebcc7d037be1ced79d346fca90fbe211aa1b -->

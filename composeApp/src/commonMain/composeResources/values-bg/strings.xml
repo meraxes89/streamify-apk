@@ -512,4 +512,12 @@
     <string name="brain_restore">Restore</string>
     <string name="brain_score_inspector_title">HomeBrain Score Inspector</string>
     <string name="brain_score_inspector_subtitle">Show ranking score badges and breakdown dialog on Home Quick Picks</string>
+    <string name="brain_reason_easy_favorite">Easy favorites you always finish</string>
+    <string name="brain_reason_rediscover">Loved a while ago, ready for a return</string>
+    <string name="brain_reason_steady_flow">Steady background flow</string>
+    <string name="brain_reason_fresh_picks">Fresh picks close to your sound</string>
+    <string name="brain_reason_deep_slow_burn">Deep, slow-burning tracks</string>
+    <string name="brain_reason_energize">Punchy picks to lift the pace</string>
+    <string name="brain_affect_mood_aware_title">Mood-aware ranking</string>
+    <string name="brain_affect_mood_aware_summary">Let HomeBrain shape shelves around the likely mood goal of a session. Uses on-device listening signals only.</string>
 </resources>
