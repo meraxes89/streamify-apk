@@ -451,6 +451,16 @@ internal class ShelfComposer {
             if ((perKind[item.kind] ?: 0) >= kindCap) continue
             take(item)
         }
+        // The kind cap must never starve the shelf below the minimum: a tiny mixed pool
+        // (e.g. 1 track + 2 artists) would otherwise disappear entirely.
+        if (selected.size < spec.minItemsToDisplay) {
+            for (item in ranked) {
+                if (selected.size >= spec.minItemsToDisplay) break
+                if (item in selected) continue
+                if (!thumbnailAvailable(item)) continue
+                take(item)
+            }
+        }
         // Relax the kind cap only for single-kind libraries, where the cap would starve the shelf.
         if (selected.size < target && ranked.map { it.kind }.distinct().size < 2) {
             for (item in ranked) {

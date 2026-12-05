@@ -66,13 +66,15 @@ class SpeedDialComposerTest {
         albumName: String? = null,
         playedAt: Long = now - 1_000L,
         thumbnail: String? = "https://img/$videoId.jpg",
+        artistIds: List<ArtistId> = listOf(ArtistId("art_$videoId")),
+        artistNames: List<String> = listOf("Artist $videoId"),
     ): PlayRecord =
         PlayRecord(
             trackKey = TrackKey(videoId),
             videoId = videoId,
             title = "Track $videoId",
-            artistIds = listOf(ArtistId("art_$videoId")),
-            artistNames = listOf("Artist $videoId"),
+            artistIds = artistIds,
+            artistNames = artistNames,
             albumId = albumId,
             albumName = albumName,
             thumbnailUrl = thumbnail,
@@ -114,6 +116,25 @@ class SpeedDialComposerTest {
     }
 
     @Test
+    fun kindShareCapNeverHidesShelfBelowMinimum() {
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = emptyList(),
+                history = listOf(playRecord("t1")),
+                playlists = emptyList(),
+                artists =
+                    listOf(
+                        ArtistNode(artistId = ArtistId("uc1"), name = "A1", thumbnailUrl = "https://img/a1.jpg"),
+                        ArtistNode(artistId = ArtistId("uc2"), name = "A2", thumbnailUrl = "https://img/a2.jpg"),
+                    ),
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+            )
+        assertEquals(3, items.size)
+    }
+
+    @Test
     fun mixedCandidatesAppearAfterQuickPicksWithCapsAndDedupe() {
         val history = (1..10).map { playRecord("t$it", albumId = "MPREb_$it", albumName = "Album $it") }
         val playlists = (1..4).map { playlist("p$it") }
@@ -148,9 +169,11 @@ class SpeedDialComposerTest {
                 .size + speedDial.items.count { it.thumbnailUrl == null },
         )
         val albumCount = speedDial.items.count { it.kind == SpeedDialKind.ALBUM }
-        val target = minOf(config.speedDialShelf.maxItems, 14)
-        val cap = maxOf(1, (target * config.speedDialShelf.maxKindShare).toInt())
-        assertTrue(albumCount <= cap, "album share $albumCount exceeds cap $cap")
+        val albumShare = albumCount.toDouble() / speedDial.items.size
+        assertTrue(
+            albumShare <= config.speedDialShelf.maxKindShare.toDouble() + 1e-6,
+            "album share $albumShare exceeds cap ${config.speedDialShelf.maxKindShare}",
+        )
     }
 
     @Test
@@ -266,7 +289,11 @@ class SpeedDialComposerTest {
 
     @Test
     fun itemCapHoldsForLargeHistory() {
-        val history = (1..30).map { playRecord("t$it", albumId = "MPREb_$it", albumName = "Album $it") }
+        // No artists, so this is the single-kind path where the cap is relaxed up to maxItems.
+        val history =
+            (1..30).map {
+                playRecord("t$it", albumId = "MPREb_$it", albumName = "Album $it", artistIds = emptyList(), artistNames = emptyList())
+            }
         val items =
             composer.composeSpeedDial(
                 rankedTracks = emptyList(),
