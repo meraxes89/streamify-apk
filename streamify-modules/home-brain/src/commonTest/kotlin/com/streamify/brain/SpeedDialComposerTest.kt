@@ -105,7 +105,10 @@ class SpeedDialComposerTest {
         val items =
             composer.composeSpeedDial(
                 rankedTracks = emptyList(),
-                history = listOf(playRecord("t1"), playRecord("t2")),
+                history = listOf(
+                    playRecord("t1", artistIds = emptyList(), artistNames = emptyList()),
+                    playRecord("t2", artistIds = emptyList(), artistNames = emptyList()),
+                ),
                 playlists = emptyList(),
                 artists = emptyList(),
                 taste = TasteSnapshot(),
