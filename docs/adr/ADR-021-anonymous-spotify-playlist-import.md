@@ -3,7 +3,7 @@ id: ADR-021
 title: Anonymous Spotify web-player retrieval for link import
 status: Accepted
 date: 2026-12-05
-verified: e734962c242fd7e6b7c2178799d7c2b7bf264649
+verified: a37feb7ca7d4b11ebfe1916f74210aaea54f91bf
 ---
 
 # ADR-021: Anonymous Spotify web-player retrieval for link import
@@ -88,4 +88,4 @@ submodule.
 
 ---
 
-<!-- doc-verified-against: e734962c242fd7e6b7c2178799d7c2b7bf264649 -->
+<!-- doc-verified-against: a37feb7ca7d4b11ebfe1916f74210aaea54f91bf -->
