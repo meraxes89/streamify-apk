@@ -439,4 +439,38 @@ class SpeedDialComposerTest {
         val artistCap = kotlin.math.max(1, (items.size * SpeedDialSpec().maxArtistShare.toDouble()).toInt())
         assertTrue(artistCount <= artistCap, "Artist count $artistCount exceeded cap $artistCap")
     }
+
+    @Test
+    fun historyArtistsHydrateThumbnailsFromKnownArtistPool() {
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = emptyList(),
+                history =
+                    listOf(
+                        playRecord(
+                            videoId = "t1",
+                            artistIds = listOf(ArtistId("hist_art_1")),
+                            artistNames = listOf("History Artist"),
+                        ),
+                        playRecord(
+                            videoId = "t2",
+                            artistIds = emptyList(),
+                            artistNames = emptyList(),
+                        ),
+                        playRecord(
+                            videoId = "t3",
+                            artistIds = emptyList(),
+                            artistNames = emptyList(),
+                        ),
+                    ),
+                playlists = emptyList(),
+                artists = emptyList(),
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+                knownArtistThumbnails = mapOf(ArtistId("hist_art_1") to "https://img/hist_art_1.jpg"),
+            )
+        val artist = items.firstOrNull { it.kind == SpeedDialKind.ARTIST && it.id == "hist_art_1" }
+        assertEquals("https://img/hist_art_1.jpg", artist?.thumbnailUrl)
+    }
 }

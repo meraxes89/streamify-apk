@@ -67,6 +67,11 @@ internal class ShelfComposer {
         val shelves = ArrayList<HomeShelf>()
         val secondaryShelves = ArrayList<HomeShelf>()
 
+        val knownArtistThumbnails = HashMap<ArtistId, String>(artists.size)
+        for (rankedArtist in artists) {
+            val thumb = rankedArtist.artist.thumbnailUrl?.takeIf { it.isNotBlank() } ?: continue
+            knownArtistThumbnails[rankedArtist.artist.artistId] = thumb
+        }
         val speedDialItems = composeSpeedDial(
             rankedTracks = rankedTracks,
             history = history,
@@ -75,6 +80,7 @@ internal class ShelfComposer {
             taste = taste,
             spec = speedDialSpec,
             nowEpochMs = nowEpochMs,
+            knownArtistThumbnails = knownArtistThumbnails,
         )
         val speedDialIds = speedDialItems.mapTo(HashSet()) { it.id }
         val suppressionAliases = speedDialSpec.ytmTitleSuppressionAliases
@@ -314,6 +320,7 @@ internal class ShelfComposer {
         taste: TasteSnapshot,
         spec: SpeedDialSpec,
         nowEpochMs: Long,
+        knownArtistThumbnails: Map<ArtistId, String> = emptyMap(),
     ): List<SpeedDialItem> {
         if (!spec.enabled) return emptyList()
         val byTrack = rankedTracks.associateBy { it.candidate.trackKey }
@@ -403,14 +410,16 @@ internal class ShelfComposer {
         // related-artist pool, which is discovery, not "jump back in").
         val artistSeeds = LinkedHashMap<ArtistId, Pair<String, String?>>()
         for (node in artists) {
-            artistSeeds[node.artistId] = node.name to node.thumbnailUrl
+            val thumb = node.thumbnailUrl?.takeIf { it.isNotBlank() } ?: knownArtistThumbnails[node.artistId]
+            artistSeeds[node.artistId] = node.name to thumb
         }
         for (rec in history) {
             for ((index, artistId) in rec.artistIds.withIndex()) {
                 if (artistId !in artistSeeds) {
-                    // No artist artwork in history: keep the thumbnail null rather than reusing the
-                    // track's cover, which would be deduped away (and is the wrong image for a person).
-                    artistSeeds[artistId] = (rec.artistNames.getOrNull(index) ?: artistId.value) to null
+                    // Hydrate from HomeBrain's catalog/artist pool when available; otherwise keep
+                    // null rather than reusing the track's cover.
+                    artistSeeds[artistId] =
+                        (rec.artistNames.getOrNull(index) ?: artistId.value) to knownArtistThumbnails[artistId]
                 }
             }
         }
