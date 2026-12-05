@@ -157,20 +157,25 @@ class SearchCorpusHarvester(
     fun harvestRemoteResultsAsync(items: List<SearchResultType>) {
         if (items.isEmpty()) return
         scope.launch {
-            val docs = items.mapNotNull { it.toHarvestedDocument() }
-            if (docs.isEmpty()) return@launch
-            val toUpsert = ArrayList<SearchDocument>(docs.size)
-            stateMutex.withLock {
-                val harvestedIds = idsBySource.getOrPut(CorpusSource.HARVESTED_CATALOG) { HashSet() }
-                for (doc in docs) {
-                    harvestedIds.add(doc.canonicalId)
-                    val sourceMap = perSourceDocs.getOrPut(doc.canonicalId) { HashMap(2) }
-                    sourceMap[CorpusSource.HARVESTED_CATALOG] = doc
-                    selectBestProjection(sourceMap)?.let(toUpsert::add)
-                }
-            }
-            if (toUpsert.isNotEmpty()) engine.upsertBatch(toUpsert)
+            harvestRemoteResults(items)
         }
+    }
+
+    suspend fun harvestRemoteResults(items: List<SearchResultType>) {
+        if (items.isEmpty()) return
+        val docs = items.mapNotNull { it.toHarvestedDocument() }
+        if (docs.isEmpty()) return
+        val toUpsert = ArrayList<SearchDocument>(docs.size)
+        stateMutex.withLock {
+            val harvestedIds = idsBySource.getOrPut(CorpusSource.HARVESTED_CATALOG) { HashSet() }
+            for (doc in docs) {
+                harvestedIds.add(doc.canonicalId)
+                val sourceMap = perSourceDocs.getOrPut(doc.canonicalId) { HashMap(2) }
+                sourceMap[CorpusSource.HARVESTED_CATALOG] = doc
+                selectBestProjection(sourceMap)?.let(toUpsert::add)
+            }
+        }
+        if (toUpsert.isNotEmpty()) engine.upsertBatch(toUpsert)
     }
 
     private fun selectBestProjection(sourceMap: Map<CorpusSource, SearchDocument>): SearchDocument? {

@@ -8,7 +8,6 @@ import com.streamify.search.CorpusSource
 import com.streamify.search.InMemoryLocalSearchEngine
 import com.streamify.search.SearchDocument
 import com.streamify.search.SearchEntityType
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -71,7 +70,7 @@ class SearchCorpusHarvesterTest {
             val engine = InMemoryLocalSearchEngine()
             val harvester = SearchCorpusHarvester(engine = engine)
 
-            harvester.harvestRemoteResultsAsync(
+            harvester.harvestRemoteResults(
                 listOf(
                     ArtistsResult(
                         artist = "Daft Punk",
@@ -111,13 +110,6 @@ class SearchCorpusHarvesterTest {
                     ),
                 ),
             )
-
-            // Wait briefly for Dispatchers.Default write-through
-            var attempts = 0
-            while (engine.stats.value.documentCount < 3 && attempts < 50) {
-                delay(20)
-                attempts++
-            }
 
             assertEquals(3, engine.stats.value.documentCount)
             assertTrue(engine.search("daft pnk").isNotEmpty())
