@@ -4,6 +4,7 @@ import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.FeedPhase
 import com.streamify.brain.api.HomeFeedSnapshot
 import com.streamify.brain.api.HomeShelf
+import com.streamify.brain.api.SpeedDialKind
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.YtmPassthroughItem
 import com.streamify.brain.spi.IdentityResolver
@@ -22,18 +23,23 @@ import kotlinx.coroutines.flow.update
  */
 internal class ViewportLockMerger {
     private data class LockState(
-        val lockedSlotsByShelf: Map<String, List<TrackKey>> = emptyMap(),
+        val lockedSlotsByShelf: Map<String, List<String>> = emptyMap(),
         val stagedSnapshot: HomeFeedSnapshot? = null,
     )
 
     private val state = MutableStateFlow(LockState())
 
     fun setLockedSlots(shelfId: String, trackKeys: List<TrackKey>) {
+        setLockedSlotKeys(shelfId, trackKeys.map { it.value })
+    }
+
+    /** Generic K6 lock for container shelves: slot ids are [HomeShelf.SpeedDialShelf] slot keys. */
+    fun setLockedSlotKeys(shelfId: String, slotKeys: List<String>) {
         state.update { s ->
-            val next = if (trackKeys.isEmpty()) {
+            val next = if (slotKeys.isEmpty()) {
                 s.lockedSlotsByShelf - shelfId
             } else {
-                s.lockedSlotsByShelf + (shelfId to trackKeys.distinct())
+                s.lockedSlotsByShelf + (shelfId to slotKeys.distinct())
             }
             s.copy(lockedSlotsByShelf = next)
         }
@@ -47,62 +53,99 @@ internal class ViewportLockMerger {
         current: HomeFeedSnapshot,
         incoming: HomeFeedSnapshot,
         quickPicksShelfId: String,
+        speedDialShelfId: String? = null,
         bypassLock: Boolean = false,
     ): HomeFeedSnapshot {
         var result = incoming.copy(hasStagedRefresh = false)
         state.update { s ->
+            if (bypassLock || current.phase == FeedPhase.INITIAL) {
+                result = incoming.copy(hasStagedRefresh = false)
+                return@update s.copy(stagedSnapshot = null)
+            }
+            var staged: HomeFeedSnapshot? = s.stagedSnapshot
+
+            // Quick Picks: track-keyed prefix lock.
             val lockedKeys = s.lockedSlotsByShelf[quickPicksShelfId].orEmpty()
-            if (bypassLock || current.phase == FeedPhase.INITIAL || lockedKeys.isEmpty()) {
-                result = incoming.copy(hasStagedRefresh = false)
-                return@update s.copy(stagedSnapshot = null)
+            if (lockedKeys.isNotEmpty()) {
+                val currentQuick = current.shelves
+                    .filterIsInstance<HomeShelf.QuickPicksShelf>()
+                    .firstOrNull { it.id == quickPicksShelfId }
+                val incomingQuick = incoming.shelves
+                    .filterIsInstance<HomeShelf.QuickPicksShelf>()
+                    .firstOrNull { it.id == quickPicksShelfId }
+
+                if (currentQuick != null && incomingQuick != null) {
+                    // Lock all slots from index 0 up through the furthest currently visible item so
+                    // scrolled cards stay at their exact grid indices instead of jumping left to 0.
+                    val lockedKeySet = lockedKeys.toSet()
+                    val lastVisibleIdx = currentQuick.items.indexOfLast { it.candidate.trackKey.value in lockedKeySet }
+                    val frozenPrefixCount = if (lastVisibleIdx >= 0) {
+                        (lastVisibleIdx + 1).coerceAtMost(currentQuick.items.size)
+                    } else {
+                        lockedKeys.size.coerceAtMost(currentQuick.items.size)
+                    }
+
+                    val frozenPrefix = currentQuick.items.take(frozenPrefixCount)
+                    val currentLockedIds = frozenPrefix.map { it.candidate.trackKey }
+                    val incomingLockedIds = incomingQuick.items.take(frozenPrefixCount).map { it.candidate.trackKey }
+
+                    if (currentLockedIds != incomingLockedIds) {
+                        val frozenKeySet = currentLockedIds.toSet()
+                        val tailReplacements = incomingQuick.items.filter { it.candidate.trackKey !in frozenKeySet }
+                        val mergedQuickItems = (frozenPrefix + tailReplacements)
+                            .take(maxOf(currentQuick.items.size, incomingQuick.items.size))
+                        val mergedQuick = currentQuick.copy(items = mergedQuickItems)
+
+                        result = incoming.copy(
+                            shelves = incoming.shelves.map { shelf ->
+                                if (shelf is HomeShelf.QuickPicksShelf && shelf.id == quickPicksShelfId) mergedQuick else shelf
+                            },
+                            hasStagedRefresh = true,
+                        )
+                        staged = incoming.copy(hasStagedRefresh = false)
+                    }
+                }
             }
 
-            val currentQuick = current.shelves
-                .filterIsInstance<HomeShelf.QuickPicksShelf>()
-                .firstOrNull { it.id == quickPicksShelfId }
-            val incomingQuick = incoming.shelves
-                .filterIsInstance<HomeShelf.QuickPicksShelf>()
-                .firstOrNull { it.id == quickPicksShelfId }
+            // Speed Dial: container-keyed prefix lock (muscle memory for mixed-kind tiles).
+            if (speedDialShelfId != null) {
+                val sdLocked = s.lockedSlotsByShelf[speedDialShelfId].orEmpty()
+                val currentSd = current.shelves
+                    .filterIsInstance<HomeShelf.SpeedDialShelf>()
+                    .firstOrNull { it.id == speedDialShelfId }
+                val incomingSd = incoming.shelves
+                    .filterIsInstance<HomeShelf.SpeedDialShelf>()
+                    .firstOrNull { it.id == speedDialShelfId }
+                if (sdLocked.isNotEmpty() && currentSd != null && incomingSd != null) {
+                    val lockedKeySet = sdLocked.toSet()
+                    val lastVisibleIdx = currentSd.items.indexOfLast { it.slotKey in lockedKeySet }
+                    val frozenPrefixCount = if (lastVisibleIdx >= 0) {
+                        (lastVisibleIdx + 1).coerceAtMost(currentSd.items.size)
+                    } else {
+                        sdLocked.size.coerceAtMost(currentSd.items.size)
+                    }
+                    val frozenPrefix = currentSd.items.take(frozenPrefixCount)
+                    val frozenKeySet = frozenPrefix.mapTo(HashSet()) { it.slotKey }
+                    val mergedItems = (frozenPrefix + incomingSd.items.filter { it.slotKey !in frozenKeySet })
+                        .take(maxOf(currentSd.items.size, incomingSd.items.size))
 
-            if (currentQuick == null || incomingQuick == null) {
-                result = incoming.copy(hasStagedRefresh = false)
-                return@update s.copy(stagedSnapshot = null)
+                    if (mergedItems.map { it.slotKey } != incomingSd.items.map { it.slotKey }) {
+                        result = result.copy(
+                            shelves = result.shelves.map { shelf ->
+                                if (shelf is HomeShelf.SpeedDialShelf && shelf.id == speedDialShelfId) {
+                                    shelf.copy(items = mergedItems)
+                                } else {
+                                    shelf
+                                }
+                            },
+                            hasStagedRefresh = true,
+                        )
+                        if (staged == null) staged = incoming.copy(hasStagedRefresh = false)
+                    }
+                }
             }
 
-            // Lock all slots from index 0 up through the furthest currently visible item so
-            // scrolled cards stay at their exact grid indices instead of jumping left to 0.
-            val lockedKeySet = lockedKeys.toSet()
-            val lastVisibleIdx = currentQuick.items.indexOfLast { it.candidate.trackKey in lockedKeySet }
-            val frozenPrefixCount = if (lastVisibleIdx >= 0) {
-                (lastVisibleIdx + 1).coerceAtMost(currentQuick.items.size)
-            } else {
-                lockedKeys.size.coerceAtMost(currentQuick.items.size)
-            }
-
-            val frozenPrefix = currentQuick.items.take(frozenPrefixCount)
-            val currentLockedIds = frozenPrefix.map { it.candidate.trackKey }
-            val incomingLockedIds = incomingQuick.items.take(frozenPrefixCount).map { it.candidate.trackKey }
-
-            if (currentLockedIds == incomingLockedIds) {
-                result = incoming.copy(hasStagedRefresh = false)
-                return@update s.copy(stagedSnapshot = null)
-            }
-
-            val frozenKeySet = currentLockedIds.toSet()
-            val tailReplacements = incomingQuick.items.filter { it.candidate.trackKey !in frozenKeySet }
-            val mergedQuickItems = (frozenPrefix + tailReplacements)
-                .take(maxOf(currentQuick.items.size, incomingQuick.items.size))
-            val mergedQuick = currentQuick.copy(items = mergedQuickItems)
-
-            val updatedShelves = incoming.shelves.map { shelf ->
-                if (shelf is HomeShelf.QuickPicksShelf && shelf.id == quickPicksShelfId) mergedQuick else shelf
-            }
-
-            result = incoming.copy(
-                shelves = updatedShelves,
-                hasStagedRefresh = true,
-            )
-            s.copy(stagedSnapshot = incoming.copy(hasStagedRefresh = false))
+            s.copy(stagedSnapshot = staged)
         }
         return result
     }
@@ -158,6 +201,12 @@ internal class ViewportLockMerger {
                 }
                 is HomeShelf.NewReleasesShelf -> {
                     val items = shelf.items.filterNot { it.candidate.trackKey == trackKey }
+                    if (items.isEmpty()) null else shelf.copy(items = items)
+                }
+                is HomeShelf.SpeedDialShelf -> {
+                    val items = shelf.items.filterNot {
+                        it.kind == SpeedDialKind.TRACK && it.id == trackKey.value
+                    }
                     if (items.isEmpty()) null else shelf.copy(items = items)
                 }
                 is HomeShelf.ArtistCarouselShelf,
@@ -226,6 +275,12 @@ internal class ViewportLockMerger {
                 is HomeShelf.NewReleasesShelf -> {
                     val items = shelf.items.filterNot {
                         matchesArtist(it.candidate.artistIds, it.candidate.artistNames)
+                    }
+                    if (items.isEmpty()) null else shelf.copy(items = items)
+                }
+                is HomeShelf.SpeedDialShelf -> {
+                    val items = shelf.items.filterNot {
+                        it.kind == SpeedDialKind.ARTIST && matchesArtist(listOf(ArtistId(it.id)), listOf(it.title))
                     }
                     if (items.isEmpty()) null else shelf.copy(items = items)
                 }

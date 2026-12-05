@@ -228,6 +228,13 @@ fun HomeBrainShelfRow(
             viewModel = viewModel,
         )
 
+        is HomeShelf.SpeedDialShelf -> SpeedDialBrainShelf(
+            shelf = shelf,
+            hasStagedRefresh = hasStagedRefresh,
+            navController = navController,
+            viewModel = viewModel,
+        )
+
         is HomeShelf.YtmPassthroughShelf -> {
             val mapped = remember(shelf) { shelf.toDomainHomeItem() }
             if (mapped.isSongCardShelf()) {
@@ -443,7 +450,7 @@ fun QuickPicksBrainShelf(
 }
 
 @Composable
-private fun StagedRefreshBadge(onApply: () -> Unit) {
+internal fun StagedRefreshBadge(onApply: () -> Unit) {
     val applyLabel = stringResource(Res.string.brain_apply_new_picks)
     Box(
         contentAlignment = Alignment.Center,

@@ -321,6 +321,39 @@ data class YtmPassthroughItem(
     }
 }
 
+/**
+ * What a Speed Dial tile stands for. Container kinds open their detail screen; [TRACK] is the
+ * fallback for history rows whose album cannot be resolved to a valid browse id, and plays directly.
+ */
+@Serializable
+enum class SpeedDialKind {
+    ALBUM,
+    PLAYLIST,
+    ARTIST,
+    TRACK,
+}
+
+/**
+ * One shortcut tile in [HomeShelf.SpeedDialShelf]. [id] is the album browse id, playlist id,
+ * artist channel id or video id for the [kind]. [seedTrack] is the best ranked track behind the
+ * tile, used for direct playback of [SpeedDialKind.TRACK] and for future instant-play affordances.
+ */
+@Serializable
+data class SpeedDialItem(
+    val kind: SpeedDialKind,
+    val id: String,
+    val title: String,
+    val subtitle: String? = null,
+    val thumbnailUrl: String? = null,
+    val seedTrack: RankedTrackItem? = null,
+    val tasteScore: Double = 0.0,
+    val lastPlayedEpochMs: Long = 0L,
+) {
+    /** Stable per-slot key used by the K6 viewport lock. */
+    val slotKey: String
+        get() = "${kind.name.lowercase()}:$id"
+}
+
 @Serializable
 data class YtmPassthroughSection(
     val title: String,
@@ -395,6 +428,14 @@ sealed interface HomeShelf {
         override val title: String,
         val items: List<RankedTrackItem>,
         val subtitleReason: Reason? = null,
+    ) : HomeShelf
+
+    @Serializable
+    data class SpeedDialShelf(
+        override val id: String,
+        override val title: String,
+        val items: List<SpeedDialItem>,
+        val suppressedYtmDuplicate: Boolean = false,
     ) : HomeShelf
 }
 
@@ -509,6 +550,15 @@ sealed interface HomeEvent {
     data class ViewportLocked(
         val shelfId: String,
         val lockedTrackKeys: List<TrackKey>,
+    ) : HomeEvent
+
+    /**
+     * Generic K6 lock for container shelves (Speed Dial): freezes the visible prefix identified by
+     * [SpeedDialItem.slotKey] instead of track keys.
+     */
+    data class ViewportLockedSlots(
+        val shelfId: String,
+        val lockedSlotKeys: List<String>,
     ) : HomeEvent
 
     data class PlayFinished(
