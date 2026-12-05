@@ -65,6 +65,7 @@ the report is explicit, not silent. If commit order cannot be determined
 | [ARCHITECTURE.md](architecture/ARCHITECTURE.md) | Master layer map; includes historical notes on the retired native core |
 | [gpu/](gpu/README.md) | GPU engine capability tiers, phased plan, CI spec |
 | [JAM_ENGINE_SPEC.md](architecture/JAM_ENGINE_SPEC.md) | CRDT jam engine, Merkle sync, wire protocols |
+| [SDUI_PLATFORM_GUIDE.md](architecture/SDUI_PLATFORM_GUIDE.md) | SDUI capabilities, 20-node schema, screen hosting, security, and Studio CLI |
 | [CRYPTO_SPEC.md](architecture/CRYPTO_SPEC.md) | ChaCha20-Poly1305 vault and cache cipher |
 | [acoustic_embedding_contract_v1.md](architecture/acoustic_embedding_contract_v1.md) | Acoustic embedding contract |
 | [engines/](architecture/engines/) | 13 numbered engine deep-dives (L2). Several were written against the retired native core — check the tree before trusting a claim. |
@@ -98,4 +99,4 @@ authoritative. Retired roadmaps, status ledgers, external reviews, the
 pre-multiplatform Rust analysis, the `universal_migration/` plan/ledger, and
 the KMP data-layer audit live there.
 
-<!-- doc-verified-against: dd58e0b3b60e16bed71200d58c9b204431562349 -->
+<!-- doc-verified-against: 27c45a70e071c90abd4ebcfdbfc97cd38cfb28e1 -->

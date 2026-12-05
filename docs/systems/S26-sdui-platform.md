@@ -10,7 +10,7 @@ tests: [streamify-modules/sdui-contract/src/commonTest/, streamify-modules/sdui-
 
 # S26 — SDUI platform
 
-> Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md](../README.md).
+> Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md](../README.md). Detailed capability & hosting guide: [SDUI_PLATFORM_GUIDE.md](../architecture/SDUI_PLATFORM_GUIDE.md).
 
 ## Owns
 
@@ -38,4 +38,4 @@ tests: [streamify-modules/sdui-contract/src/commonTest/, streamify-modules/sdui-
 - `SduiEnvelopeVerifier` separates `VerifyMode.NETWORK_INGEST` (expiry + monotonic revision anti-rollback) from `VerifyMode.LOCAL_CACHE_BOOT` (Ed25519 + SHA-256 + `screenId` without offline clock/TTL rejection).
 - `HomeScreen` renders `SduiScreen` + `SduiOverlayHost` via `SduiScreenCoordinator` (memoized per `(screenId, revision, locale, subjectKey)` with `cacheEpoch` reset guard, off-main `coldBoot`, staged `warmRefresh`, and pre-render `SduiCircuitBreaker.armRenderAttempt` / `withFrameNanos` `markRenderHealthy` crash protection), falling back to the native `HomeScreen` feed on missing cache, verification failure, circuit-breaker poison, or kill-switch activation.
 
-<!-- doc-verified-against: 79c143aa93465ebb1adff2e232b6c20575c1a723 -->
+<!-- doc-verified-against: 27c45a70e071c90abd4ebcfdbfc97cd38cfb28e1 -->
