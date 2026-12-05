@@ -74,7 +74,8 @@ class SduiScreenCoordinatorEnsureLoadedTest {
         assertIs<SduiScreenUiState.Fallback>(second)
         assertEquals(readsAfterFirst, readCount)
 
-        // 2. Reset cache epoch and populate hotCache -> Ready, subsequent ensureLoaded skips disk/validation.
+        // 2. Reset cache epoch, then populate hotCache -> Ready; subsequent ensureLoaded skips disk/validation.
+        coordinator.resetCache()
         hotCache.put(
             "home",
             SduiCacheEntry(
@@ -89,7 +90,6 @@ class SduiScreenCoordinatorEnsureLoadedTest {
                 etag = null,
             ),
         )
-        coordinator.resetCache()
         val third = coordinator.ensureLoaded("home")
         assertIs<SduiScreenUiState.Ready>(third)
         val readsAfterThird = readCount
