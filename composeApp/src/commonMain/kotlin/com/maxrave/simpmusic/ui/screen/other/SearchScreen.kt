@@ -806,6 +806,11 @@ fun SearchScreen(
                 }
 
                 SearchUIType.EMPTY -> {
+                    com.streamify.sdui.ui.SduiHostedScreen(
+                        screenId = com.streamify.sdui.SduiRuntimeConfig.SEARCH_EXPLORE_SCREEN_ID,
+                        navController = navController,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
                     val mood = moodAndGenres
                     if (mood == null) {
                         // First run only: the repository serves its cached copy before hitting the
@@ -1004,6 +1009,7 @@ fun SearchScreen(
                         )
                         }
                         }
+                    }
                     }
                 }
 

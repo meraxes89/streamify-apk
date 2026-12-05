@@ -8,6 +8,7 @@ package com.streamify.sdui.studio.diff
 import com.streamify.sdui.contract.ArtworkImage
 import com.streamify.sdui.contract.BadgePill
 import com.streamify.sdui.contract.BoxOverlay
+import com.streamify.sdui.contract.ChipRow
 import com.streamify.sdui.contract.FilterChip
 import com.streamify.sdui.contract.GlassCard
 import com.streamify.sdui.contract.GradientBanner
@@ -24,6 +25,7 @@ import com.streamify.sdui.contract.SduiNode
 import com.streamify.sdui.contract.SduiScreenDocument
 import com.streamify.sdui.contract.SduiSection
 import com.streamify.sdui.contract.Spacer
+import com.streamify.sdui.contract.StickyActionBar
 import com.streamify.sdui.contract.TokenButton
 import com.streamify.sdui.contract.TokenIcon
 import com.streamify.sdui.contract.TokenText
@@ -332,6 +334,8 @@ object SduiSchemaCatalog {
         "glass_card",
         "gradient_banner",
         "hero_collapse_header",
+        "chip_row",
+        "sticky_action_bar",
         "track_row",
         "media_card",
         "local_slot",
@@ -341,8 +345,11 @@ object SduiSchemaCatalog {
     /** All 5 [com.streamify.sdui.contract.SduiText] discriminators. */
     val TEXT_DISCRIMINATORS: List<String> = listOf("res", "map", "table", "plural", "literal")
 
-    /** All 6 [com.streamify.sdui.contract.SduiAction] discriminators. */
-    val ACTION_DISCRIMINATORS: List<String> = listOf("navigate", "open_url", "emit", "set_state", "copy", "custom")
+    /** All [com.streamify.sdui.contract.SduiAction] discriminators. */
+    val ACTION_DISCRIMINATORS: List<String> = listOf(
+        "navigate", "open_url", "emit", "set_state", "copy", "custom",
+        "play_media", "play_collection", "enqueue_media", "open_media_menu", "toggle_library_save",
+    )
 
     /** All 10 [com.streamify.sdui.contract.SduiExpr] discriminators. */
     val EXPR_DISCRIMINATORS: List<String> =
@@ -421,6 +428,8 @@ object SduiSchemaCatalog {
         is GlassCard -> "glass_card"
         is GradientBanner -> "gradient_banner"
         is HeroCollapseHeader -> "hero_collapse_header"
+        is ChipRow -> "chip_row"
+        is StickyActionBar -> "sticky_action_bar"
         is TrackRow -> "track_row"
         is MediaCard -> "media_card"
         is LocalSlot -> "local_slot"

@@ -33,6 +33,9 @@ data class TrackRow(
     val showArtwork: Boolean = true,
     val showIndex: Boolean = false,
     val heroKey: String? = null,
+    val onTap: SduiAction? = null,
+    val onSecondaryAction: SduiAction? = null,
+    val bindNowPlayingId: String? = null,
     override val meta: SduiNodeMeta = SduiNodeMeta(),
 ) : SduiDomainNode
 
@@ -49,5 +52,8 @@ data class MediaCard(
     val mediaRef: String,
     val variant: SduiMediaCardVariant = SduiMediaCardVariant.COMPACT,
     val heroKey: String? = null,
+    val onTap: SduiAction? = null,
+    val onSecondaryAction: SduiAction? = null,
+    val bindNowPlayingId: String? = null,
     override val meta: SduiNodeMeta = SduiNodeMeta(),
 ) : SduiDomainNode

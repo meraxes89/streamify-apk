@@ -63,4 +63,10 @@ object SduiLimits {
 
     /** Maximum number of sections a single [SduiPatchDocument] may insert. */
     const val MAX_SECTIONS_PER_PATCH: Int = 10
+
+    /** Maximum items per bound page in [LocalDataBoundList]. */
+    const val MAX_BOUND_PAGE_ITEMS: Int = 200
+
+    /** Maximum number of active [SduiRuntime] instances kept in coordinator LRU. */
+    const val MAX_ACTIVE_RUNTIMES: Int = 3
 }

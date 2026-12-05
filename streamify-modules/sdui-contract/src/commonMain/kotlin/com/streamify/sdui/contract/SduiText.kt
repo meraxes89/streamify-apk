@@ -37,6 +37,7 @@ sealed interface SduiText {
     data class ResKey(
         val key: String,
         val args: List<SduiExpr> = emptyList(),
+        val fallback: String? = null,
     ) : SduiText
 
     /**

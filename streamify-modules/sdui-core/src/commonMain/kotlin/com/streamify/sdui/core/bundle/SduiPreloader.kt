@@ -14,6 +14,20 @@ import com.streamify.sdui.core.ports.SduiStoragePort
 import com.streamify.sdui.core.ports.SduiTelemetryPort
 
 /**
+ * Preload priority tier for a registered SDUI screen.
+ */
+enum class SduiPreloadTier {
+    /** Cold-booted and warm-refreshed on app launch ("home" only). */
+    BOOT_CRITICAL,
+
+    /** Warm-refreshed after an idle delay post-first-frame. */
+    IDLE_PREFETCH,
+
+    /** Loaded from cache on first visit and refreshed on demand. */
+    ON_DEMAND_CACHED,
+}
+
+/**
  * Outcome stats of one preload pass.
  */
 data class SduiPreloadStats(

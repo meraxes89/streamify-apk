@@ -731,6 +731,18 @@ fun App(
                         com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID,
                         allowHotSwap = false,
                     )
+                    // Idle-prefetch secondary SDUI screens 3s post-startup without blocking launch.
+                    kotlinx.coroutines.delay(3_000L)
+                    val idleSources = com.streamify.sdui.SduiRuntimeConfig.IDLE_SOURCES
+                    if (idleSources.isNotEmpty()) {
+                        val idleEtags = buildMap {
+                            for (src in idleSources) {
+                                val tag = sduiBundleStore?.cachedEtag(src.screenId)
+                                if (tag != null) put(src.screenId, tag)
+                            }
+                        }
+                        sduiPreloader.warmRefresh(idleSources, idleEtags)
+                    }
                 }
             }
         }

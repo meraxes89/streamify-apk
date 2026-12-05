@@ -69,7 +69,11 @@ class SduiTextResolver(private val stringRes: SduiStringResPort) {
             is SduiText.ResKey -> {
                 val args = text.args.map { arg -> evaluatedArg(arg, scope, evaluator) }
                 val resolved = stringRes.resolve(text.key, locale, args)
-                if (resolved == null) SduiResolvedText(null, text.key) else SduiResolvedText(resolved)
+                when {
+                    resolved != null -> SduiResolvedText(resolved)
+                    !text.fallback.isNullOrEmpty() -> SduiResolvedText(substitutePositional(text.fallback!!, args))
+                    else -> SduiResolvedText(null, text.key)
+                }
             }
 
             is SduiText.LocalizedMap -> {

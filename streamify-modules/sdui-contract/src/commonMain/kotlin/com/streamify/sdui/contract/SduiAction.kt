@@ -91,4 +91,76 @@ sealed interface SduiAction {
         val actionId: String,
         val params: JsonObject? = null,
     ) : SduiAction
+
+    /**
+     * Starts or queues playback for a single media item, optionally within a contextual list.
+     */
+    @Serializable
+    @SerialName("play_media")
+    data class PlayMedia(
+        val mediaId: String,
+        val listKey: String? = null,
+        val index: Int? = null,
+        val mode: SduiPlayMode = SduiPlayMode.REPLACE_QUEUE,
+    ) : SduiAction
+
+    /**
+     * Starts playback for an album, playlist, artist, or mix collection.
+     */
+    @Serializable
+    @SerialName("play_collection")
+    data class PlayCollection(
+        val collectionId: String,
+        val collectionType: String,
+        val shuffle: Boolean = false,
+    ) : SduiAction
+
+    /**
+     * Enqueues a single media item into the active queue.
+     */
+    @Serializable
+    @SerialName("enqueue_media")
+    data class EnqueueMedia(
+        val mediaId: String,
+        val position: SduiEnqueuePosition = SduiEnqueuePosition.NEXT,
+    ) : SduiAction
+
+    /**
+     * Opens the native context menu / bottom sheet for a media item.
+     */
+    @Serializable
+    @SerialName("open_media_menu")
+    data class OpenMediaMenu(
+        val mediaId: String,
+        val listKey: String? = null,
+    ) : SduiAction
+
+    /**
+     * Toggles saved/liked library state for an entity.
+     */
+    @Serializable
+    @SerialName("toggle_library_save")
+    data class ToggleLibrarySave(
+        val entityId: String,
+        val entityType: String,
+    ) : SduiAction
+}
+
+/**
+ * Queue replacement strategy for [SduiAction.PlayMedia].
+ */
+@Serializable
+enum class SduiPlayMode {
+    @SerialName("replace_queue") REPLACE_QUEUE,
+    @SerialName("play_next") PLAY_NEXT,
+    @SerialName("append") APPEND,
+}
+
+/**
+ * Queue insertion position for [SduiAction.EnqueueMedia].
+ */
+@Serializable
+enum class SduiEnqueuePosition {
+    @SerialName("next") NEXT,
+    @SerialName("end") END,
 }

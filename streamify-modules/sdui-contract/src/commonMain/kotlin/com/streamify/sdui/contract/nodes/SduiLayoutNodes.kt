@@ -46,9 +46,21 @@ data class BoxOverlay(
 ) : SduiLayoutNode
 
 /**
- * Fixed-column grid.
+ * Responsive column counts per viewport/form-factor class for [Grid].
+ */
+@Serializable
+data class ResponsiveColumns(
+    val compact: Int = 2,
+    val medium: Int = 3,
+    val expanded: Int = 4,
+    val tv: Int = 5,
+)
+
+/**
+ * Fixed-column or responsive grid.
  *
  * @property columns fixed column count, 2..6 (validator rule).
+ * @property responsiveColumns optional form-factor column overrides.
  */
 @Serializable
 @SerialName("grid")
@@ -58,6 +70,7 @@ data class Grid(
     val verticalSpacing: Int? = null,
     val horizontalSpacing: Int? = null,
     val padding: SduiEdgeInsets? = null,
+    val responsiveColumns: ResponsiveColumns? = null,
     override val meta: SduiNodeMeta = SduiNodeMeta(),
 ) : SduiLayoutNode
 

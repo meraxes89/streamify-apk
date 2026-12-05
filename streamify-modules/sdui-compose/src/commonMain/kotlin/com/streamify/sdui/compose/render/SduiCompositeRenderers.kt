@@ -6,16 +6,24 @@
 package com.streamify.sdui.compose.render
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -33,14 +41,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.streamify.sdui.compose.hero.heroTestTag
 import com.streamify.sdui.compose.tokens.color
+import com.streamify.sdui.compose.tokens.dp
 import com.streamify.sdui.compose.tokens.toPaddingValues
 import com.streamify.sdui.contract.ArtworkImage
 import com.streamify.sdui.contract.ArtworkShapeToken
+import com.streamify.sdui.contract.ChipRow
 import com.streamify.sdui.contract.GlassCard
 import com.streamify.sdui.contract.GradientBanner
 import com.streamify.sdui.contract.HeroCollapseHeader
 import com.streamify.sdui.contract.SduiContentScale
 import com.streamify.sdui.contract.SduiGradientDirection
+import com.streamify.sdui.contract.StickyActionBar
 
 /**
  * Frosted-glass card: the app's glass surface (or the module fallback) hosts the server tree;
@@ -264,3 +275,54 @@ fun collapseFraction(
  */
 internal fun lerp(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction
+
+@Composable
+internal fun SduiChipRow(node: ChipRow, context: SduiRenderContext, modifier: Modifier) {
+    Row(
+        modifier = Modifier
+            .sduiNodeModifier(node.meta, modifier)
+            .sduiInteractive(node.meta.a11y, context)
+            .horizontalScroll(rememberScrollState())
+            .then(node.padding?.let { Modifier.padding(it.toPaddingValues()) } ?: Modifier),
+        horizontalArrangement = Arrangement.spacedBy((node.spacing ?: 8).dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SduiNodeList(node.children, context)
+    }
+}
+
+@Composable
+internal fun SduiStickyActionBar(node: StickyActionBar, context: SduiRenderContext, modifier: Modifier) {
+    Surface(
+        modifier = Modifier
+            .sduiNodeModifier(node.meta, modifier)
+            .fillMaxWidth(),
+        tonalElevation = node.elevation.dp(),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            node.primaryAction?.let { action ->
+                Button(onClick = { context.ports.onAction(action, context) }) {
+                    Text(context.resolveText(node.primaryLabel).ifEmpty { "Play" })
+                }
+            }
+            node.secondaryAction?.let { action ->
+                FilledTonalButton(onClick = { context.ports.onAction(action, context) }) {
+                    Text(context.resolveText(node.secondaryLabel).ifEmpty { "Shuffle" })
+                }
+            }
+            node.saveAction?.let { action ->
+                Spacer(Modifier.weight(1f))
+                FilledTonalButton(onClick = { context.ports.onAction(action, context) }) {
+                    Text("Save")
+                }
+            }
+        }
+    }
+}
