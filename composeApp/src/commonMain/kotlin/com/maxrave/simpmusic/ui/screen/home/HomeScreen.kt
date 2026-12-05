@@ -328,6 +328,28 @@ fun HomeScreen(
 
     val openAppTime by sharedViewModel.openAppTime.collectAsStateWithLifecycle()
     val shareLyricsPermissions by sharedViewModel.shareSavedLyrics.collectAsStateWithLifecycle()
+    val sduiCoordinator: com.streamify.sdui.SduiScreenCoordinator? = remember {
+        org.koin.mp.KoinPlatform.getKoin().getOrNull()
+    }
+    val sduiClock: com.streamify.sdui.core.ports.SduiClockPort = remember {
+        org.koin.mp.KoinPlatform.getKoin().getOrNull() ?: com.streamify.sdui.SystemSduiClockAdapter()
+    }
+    val sduiState by (
+        sduiCoordinator?.stateFor(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
+            ?: remember { kotlinx.coroutines.flow.MutableStateFlow(com.streamify.sdui.SduiScreenUiState.Fallback) }
+        ).collectAsStateWithLifecycle()
+    val sduiPorts = remember(navigator, navController, coroutineScope) {
+        com.streamify.sdui.ui.StreamifySduiComposePorts(
+            navigator = navigator,
+            navController = navController,
+            scope = coroutineScope,
+        )
+    }
+    var sduiOverlayDismissed by remember(sduiState) { mutableStateOf(false) }
+
+    LaunchedEffect(sduiCoordinator) {
+        sduiCoordinator?.loadScreen(com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID)
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.showSnackBarErrorState.collect { errorMsg ->
@@ -747,6 +769,30 @@ fun HomeScreen(
                 )
             },
         ) {
+            val readySdui = sduiState as? com.streamify.sdui.SduiScreenUiState.Ready
+            if (readySdui != null) {
+                LaunchedEffect(readySdui.revision) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    sduiCoordinator?.markRenderHealthy(
+                        com.streamify.sdui.SduiRuntimeConfig.HOME_SCREEN_ID,
+                        readySdui.revision,
+                    )
+                }
+                com.streamify.sdui.compose.render.SduiScreen(
+                    runtime = readySdui.runtime,
+                    ports = sduiPorts,
+                    clock = sduiClock,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (!sduiOverlayDismissed) {
+                    com.streamify.sdui.compose.render.SduiOverlayHost(
+                        runtime = readySdui.runtime,
+                        ports = sduiPorts,
+                        clock = sduiClock,
+                        onDismiss = { sduiOverlayDismissed = true },
+                    )
+                }
+            } else {
             val hasBrainShelves = homeFeed.shelves.isNotEmpty()
             val effectiveLoading = loading && !hasBrainShelves
             Crossfade(
@@ -1132,6 +1178,7 @@ fun HomeScreen(
                         HomeShimmer()
                     }
                 }
+            }
             }
         }
         // Spotify / Apple Music flagship translucent top bar:
