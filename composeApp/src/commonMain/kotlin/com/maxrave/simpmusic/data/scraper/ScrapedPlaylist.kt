@@ -12,6 +12,10 @@ data class ScrapedPlaylist(
     val name: String,
     val tracks: List<ScrapedTrack>,
     val source: PlaylistSource = PlaylistSource.UNKNOWN,
+    /** Track count the source reports, when it reports one. */
+    val expectedTrackCount: Int? = null,
+    /** True when the source could not return the whole playlist. */
+    val isPartial: Boolean = false,
 )
 
 enum class PlaylistSource {

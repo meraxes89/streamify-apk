@@ -2,6 +2,8 @@ package com.maxrave.simpmusic.data.scraper
 
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.data.scraper.spotify.SpotifyAnonymousPlaylistClient
+import com.maxrave.simpmusic.data.scraper.spotify.SpotifyPlaylistGateway
 import com.maxrave.simpmusic.getPlatform
 import com.streamify.amazon.catalog.AmazonCatalogApi
 import com.streamify.amazon.catalog.AmazonTrack
@@ -31,6 +33,7 @@ class ExternalPlaylistScraper(
         }
     },
     private val amazonCatalog: AmazonCatalogApi? = null,
+    private val spotifyPlaylistGateway: SpotifyPlaylistGateway = SpotifyAnonymousPlaylistClient(client),
 ) {
     private val jsonParser = Json {
         ignoreUnknownKeys = true
@@ -183,6 +186,27 @@ class ExternalPlaylistScraper(
         }
         if (playlistId.isBlank()) throw IllegalArgumentException("Invalid Spotify URL")
 
+        // Playlists go through the anonymous web-player session first: the embed below is
+        // server-capped at 100 tracks. Albums and single tracks have no such paging surface.
+        if (itemType == "playlist") {
+            val fetch =
+                runCatching { spotifyPlaylistGateway.fetchPlaylist(playlistId) }
+                    .onFailure { Logger.w(TAG, "Spotify web player scraping failed: ${it.message}") }
+                    .getOrNull()
+            if (fetch != null && fetch.tracks.isNotEmpty()) {
+                return ScrapedPlaylist(
+                    name = fetch.name ?: "Imported Spotify Playlist",
+                    tracks = fetch.tracks,
+                    source = PlaylistSource.SPOTIFY,
+                    expectedTrackCount = fetch.totalCount,
+                    isPartial = fetch.isPartial,
+                )
+            }
+            if (fetch != null) {
+                Logger.w(TAG, "Spotify web player returned no tracks${fetch.error?.let { ": $it" }.orEmpty()}; falling back to embed")
+            }
+        }
+
         val embedTracks = mutableListOf<ScrapedTrack>()
         var playlistName = "Imported Spotify Playlist"
 
@@ -241,71 +265,17 @@ class ExternalPlaylistScraper(
             Logger.w(TAG, "Spotify embed scraping failed: ${e.message}")
         }
 
-        // Tier 2: Anonymous Web Token & Paginated Web API
-        // Run when Tier 1 returned nothing OR hit Spotify's 100-track embed ceiling.
-        val apiTracks = mutableListOf<ScrapedTrack>()
-        if (shouldQuerySpotifyWebApi(embedTracks.size)) {
-            try {
-                val tokenResponseText = client.get("https://open.spotify.com/get_access_token?reason=transport&productType=web_player") {
-                    header("User-Agent", USER_AGENT)
-                    header("Accept", "application/json")
-                }.bodyAsText()
-
-                val tokenJson = jsonParser.parseToJsonElement(tokenResponseText).jsonObject
-                val token = tokenJson["accessToken"]?.jsonPrimitive?.contentOrNull ?: ""
-                if (token.isNotBlank()) {
-                    var nextUrl: String? = "https://api.spotify.com/v1/playlists/$playlistId?fields=name,tracks.items(track(name,artists(name),duration_ms)),tracks.next"
-
-                    while (!nextUrl.isNullOrBlank() && apiTracks.size < MAX_SPOTIFY_API_TRACKS) {
-                        val apiResponse = client.get(nextUrl) {
-                            header("Authorization", "Bearer $token")
-                            header("User-Agent", USER_AGENT)
-                        }
-                        if (apiResponse.status.value in 200..299) {
-                            val root = jsonParser.parseToJsonElement(apiResponse.bodyAsText()).jsonObject
-                            root["name"]?.jsonPrimitive?.contentOrNull?.let {
-                                if (it.isNotBlank()) playlistName = it
-                            }
-
-                            val tracksObj = root["tracks"]?.jsonObject ?: root
-                            val items = tracksObj["items"]?.jsonArray
-                            if (items != null) {
-                                for (item in items) {
-                                    val itemObj = item.jsonObject
-                                    val trackObj = itemObj["track"]?.jsonObject ?: itemObj
-                                    val title = trackObj["name"]?.jsonPrimitive?.contentOrNull ?: ""
-                                    val artists = trackObj["artists"]?.jsonArray
-                                    val artist = artists?.firstOrNull()?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull ?: "Unknown Artist"
-                                    val durMs = trackObj["duration_ms"]?.jsonPrimitive?.longOrNull ?: 0L
-                                    if (title.isNotBlank()) {
-                                        apiTracks.add(
-                                            ScrapedTrack(
-                                                title = title,
-                                                artist = artist,
-                                                durationSec = (durMs / 1000L).toInt(),
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
-                            nextUrl = tracksObj["next"]?.jsonPrimitive?.contentOrNull
-                        } else {
-                            nextUrl = null
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Logger.w(TAG, "Spotify Web API scraping failed: ${e.message}")
-            }
-        }
-
-        val tracks = selectSpotifyTracks(embedTracks, apiTracks)
-
-        if (tracks.isEmpty()) {
+        if (embedTracks.isEmpty()) {
             throw IllegalStateException("Failed to extract tracks from Spotify link. Ensure the playlist is public.")
         }
 
-        return ScrapedPlaylist(name = playlistName, tracks = tracks, source = PlaylistSource.SPOTIFY)
+        return ScrapedPlaylist(
+            name = playlistName,
+            tracks = embedTracks,
+            source = PlaylistSource.SPOTIFY,
+            // The embed is capped at 100, so a full page means there is probably more.
+            isPartial = embedTracks.size >= SPOTIFY_EMBED_CAP,
+        )
     }
 
     suspend fun scrapeAppleMusic(url: String): ScrapedPlaylist {
@@ -365,15 +335,6 @@ class ExternalPlaylistScraper(
     companion object {
         private const val TAG = "ExternalPlaylistScraper"
         internal const val SPOTIFY_EMBED_CAP = 100
-        internal const val MAX_SPOTIFY_API_TRACKS = 5000
         private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-
-        internal fun shouldQuerySpotifyWebApi(embedCount: Int): Boolean =
-            embedCount == 0 || embedCount >= SPOTIFY_EMBED_CAP
-
-        internal fun selectSpotifyTracks(
-            embedTracks: List<ScrapedTrack>,
-            apiTracks: List<ScrapedTrack>,
-        ): List<ScrapedTrack> = if (apiTracks.size > embedTracks.size) apiTracks else embedTracks
     }
 }
