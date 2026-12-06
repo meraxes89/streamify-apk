@@ -67,7 +67,33 @@ actual fun BindSovereignGraphicsEnvironment(enabled: Boolean) {
             } else {
                 display.refreshRate.toDouble()
             }
-            SovereignGraphicsRuntime.reportDisplayRefreshRate(peakHz)
+            val pixelCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                display.mode.physicalWidth.toLong() * display.mode.physicalHeight.toLong()
+            } else {
+                val dm = appContext.resources.displayMetrics
+                dm.widthPixels.toLong() * dm.heightPixels.toLong()
+            }
+            SovereignGraphicsRuntime.reportDisplayMetrics(pixelCount, peakHz)
+        }
+
+        // Fast-boot GL_RENDERER cache keyed by Build.FINGERPRINT (~0.05 ms) so
+        // bandwidth-constrained GPUs clamp before the first scroll frame.
+        runCatching {
+            val prefs = appContext.getSharedPreferences("sovereign_gpu_probe", Context.MODE_PRIVATE)
+            if (prefs.getString("fingerprint", null) == Build.FINGERPRINT) {
+                val cachedRenderer = prefs.getString("renderer", null)
+                if (!cachedRenderer.isNullOrBlank()) {
+                    SovereignGraphicsRuntime.reportRendererDescription(cachedRenderer)
+                }
+            } else {
+                val liveRenderer = SovereignGraphicsRuntime.diagnostics()?.rendererDescription
+                if (!liveRenderer.isNullOrBlank()) {
+                    prefs.edit()
+                        .putString("fingerprint", Build.FINGERPRINT)
+                        .putString("renderer", liveRenderer)
+                        .apply()
+                }
+            }
         }
 
         // Sync initial Low Power Mode & display cadence immediately on opt-in.

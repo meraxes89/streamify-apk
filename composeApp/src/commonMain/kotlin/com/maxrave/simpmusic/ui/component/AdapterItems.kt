@@ -260,15 +260,21 @@ fun HomeSectionHeader(
             visible = (data.thumbnail?.lastOrNull() != null),
             modifier = Modifier.align(Alignment.CenterVertically),
         ) {
+            val platformContext = LocalPlatformContext.current
+            val iconSizePx = with(androidx.compose.ui.platform.LocalDensity.current) { 36.dp.roundToPx() }
+            val thumbUrl = data.thumbnail?.lastOrNull()?.url
+            val thumbRequest = remember(thumbUrl, iconSizePx, platformContext) {
+                ImageRequest
+                    .Builder(platformContext)
+                    .data(thumbUrl)
+                    .size(iconSizePx, iconSizePx)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .diskCacheKey(thumbUrl)
+                    .crossfade(550)
+                    .build()
+            }
             AsyncImage(
-                model =
-                    ImageRequest
-                        .Builder(LocalPlatformContext.current)
-                        .data(data.thumbnail?.lastOrNull()?.url)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .diskCacheKey(data.thumbnail?.lastOrNull()?.url)
-                        .crossfade(550)
-                        .build(),
+                model = thumbRequest,
                 contentDescription = "",
                 placeholder = rememberHolderPainter(),
                 error = rememberHolderPainter(),

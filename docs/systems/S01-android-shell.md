@@ -43,6 +43,7 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 ## Current truth additions (ADR-013, S24)
 
 - `SimpMusicApplication` loads `streamifyGraphicsModule` alongside `viewModelModule`, which binds `SovereignGraphicsBetaController` (`sovereign_graphics_beta`, default on) and exposes `LocalSovereignGraphicsBeta` + diagnostics in Settings → Appearance (ADR-013, S24).
+- `SovereignEnvironmentMonitor.android.kt` reports physical `pixelCount` + `refreshRateHz` (`SovereignGraphicsRuntime.reportDisplayMetrics`) and caches `GL_RENDERER` per `Build.FINGERPRINT` (`sovereign_gpu_probe` prefs); `HomeScreen.kt`, `HomeSectionStyles.kt`, and `AdapterItems.kt` pass explicit `.size(px, px)` and `remember`ed `ImageRequest`s on Home thumbnails/avatars to prevent oversized hardware bitmap allocations.
 ## Known limits / debt
 
 - Manifest hygiene has prior audit findings (audit doc `docs/nano/PHASE_1_AUDIO_DSP_AUDIT.md`, historical).
@@ -51,4 +52,4 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 
 - Re-verify manifest permissions against current targetSdk.
 
-<!-- doc-verified-against: 8c873d66cb927aea35fea4a3d533cf61588ee395 -->
+<!-- doc-verified-against: 477ae4d43c1206c46da223380cd5a9fe8b0694ee -->

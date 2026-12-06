@@ -245,9 +245,11 @@ object SovereignGraphicsRuntime {
                 )
                 if (probe.isSoftwareRasterizer || probe.matchedDriverQuirk != null) {
                     governor.onSoftwareRasterizerDetected(renderer)
-                    if (governor.currentTier != _tierFlow.value) {
-                        _tierFlow.value = governor.currentTier
-                    }
+                } else {
+                    governor.onGpuRendererDetected(renderer)
+                }
+                if (governor.currentTier != _tierFlow.value) {
+                    _tierFlow.value = governor.currentTier
                 }
             }
         }
@@ -276,6 +278,22 @@ object SovereignGraphicsRuntime {
             }
         }
     }
+
+    /** Forwards display pixel count and refresh rate (Hz) into [TierGovernor]. */
+    fun reportDisplayMetrics(pixelCount: Long, refreshRateHz: Double) {
+        if (!refreshRateHz.isFinite() || refreshRateHz < 1.0) return
+        runCatching {
+            val governor = getKoin().getOrNull<TierGovernor>()
+            governor?.onDisplayWorkloadChanged(pixelCount, refreshRateHz)
+            if (governor != null && governor.currentTier != _tierFlow.value) {
+                _tierFlow.value = governor.currentTier
+            }
+        }
+    }
+
+    /** True when the GPU/display profile recommends throttling or simplifying live glass during scroll. */
+    fun preferScrollFastPath(): Boolean =
+        runCatching { getKoin().getOrNull<TierGovernor>()?.preferScrollFastPath }.getOrNull() ?: false
 
     /** Forwards a display refresh rate update (Hz) into [TierGovernor]. */
     fun reportDisplayRefreshRate(refreshRateHz: Double) {
