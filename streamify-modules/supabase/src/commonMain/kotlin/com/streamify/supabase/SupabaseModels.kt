@@ -34,9 +34,9 @@ data class UserProfile(
 
 @Serializable
 data class CloudTrack(
-    val id: String,
-    val title: String,
-    val artist: String,
+    val id: String = "",
+    val title: String? = null,
+    val artist: String? = null,
     val album: String? = null,
     @SerialName("duration_sec")
     val durationSec: Int = 0,
@@ -53,7 +53,10 @@ data class CloudTrack(
     val likeCount: Int = 0,
     @SerialName("created_at")
     val createdAt: String? = null
-)
+) {
+    fun hasUsableTitle(): Boolean =
+        id.isNotBlank() && !MetadataSanitizer.isPlaceholderTitle(title)
+}
 
 @Serializable
 data class CloudUserLike(

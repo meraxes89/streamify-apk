@@ -4,6 +4,7 @@ import com.maxrave.common.Config
 import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.simpmusic.utils.normalizeArtworkUrl
+import com.streamify.supabase.MetadataSanitizer
 import com.streamify.supabase.v5.CatalogTrackDto
 import com.streamify.supabase.v5.SupabaseRpcExecutor
 import kotlinx.coroutines.flow.firstOrNull
@@ -87,6 +88,35 @@ class RoomBackedSongCatalogStore(
                 )
             ).lastOrNull()
         } else {
+            val needsTitleRepair = MetadataSanitizer.isPlaceholderTitle(existing.title)
+            val needsArtistRepair = MetadataSanitizer.isPlaceholderArtist(existing.artistName?.firstOrNull()) &&
+                !MetadataSanitizer.isPlaceholderArtist(cleanRecord.artistName)
+            val needsAlbumRepair = existing.albumName.isNullOrBlank() && !cleanRecord.albumName.isNullOrBlank()
+            if (needsTitleRepair || needsArtistRepair || needsAlbumRepair) {
+                val artists = MetadataSanitizer.cleanArtistOrNull(cleanRecord.artistName)
+                    ?.let { listOf(it) }
+                    ?: existing.artistName
+                    ?: listOf("Unknown Artist")
+                repo.insertSong(
+                    SongEntity(
+                        videoId = rawId,
+                        title = cleanRecord.title,
+                        artistName = artists,
+                        albumName = cleanRecord.albumName ?: existing.albumName ?: "Streamify",
+                        duration = "",
+                        durationSeconds = cleanRecord.durationSec,
+                        thumbnails = normalizedThumb,
+                        isAvailable = true,
+                        isExplicit = false,
+                        likeStatus = existing.likeStatus,
+                        liked = existing.liked,
+                        inLibrary = existing.inLibrary,
+                        videoType = existing.videoType,
+                        category = existing.category,
+                        resultType = existing.resultType,
+                    ),
+                ).lastOrNull()
+            }
             if (existing.thumbnails.isNullOrBlank() && !normalizedThumb.isNullOrBlank()) {
                 repo.updateThumbnailsSongEntity(normalizedThumb, rawId).firstOrNull()
             }
