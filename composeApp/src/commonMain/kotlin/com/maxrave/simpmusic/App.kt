@@ -286,39 +286,47 @@ fun App(
         }
     }
 
-    if (bootStage.ordinal < BootStage.SPLASH_PREMOUNT_SHELL.ordinal) {
-        AppTheme(
-            themeMode = initialThemeSnapshot.themeMode,
-            themeColorSource = initialThemeSnapshot.themeColorSource,
-            customThemeColor = parseThemeColorHex(initialThemeSnapshot.customThemeColorHex),
-            sovereignGraphicsBeta = false,
-        ) {
-            StreamifySplashScreen(
-                onDismiss = {
-                    ColdStartGate.advanceTo(BootStage.SPLASH_PREMOUNT_SHELL)
-                    isSplashVisible = false
-                },
-                onEntranceSettled = {
-                    ColdStartGate.advanceTo(BootStage.SPLASH_PREMOUNT_SHELL)
-                },
-                isAuthLoading = streamifyAuthState is AuthState.Loading,
+    val isEntranceBlocking = isSplashVisible || streamifyAuthState is AuthState.Loading
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (bootStage.ordinal >= BootStage.SPLASH_PREMOUNT_SHELL.ordinal) {
+            MainAppContent(
+                viewModel = viewModel ?: koinInject(),
+                platformContext = platformContext,
+                bootStage = bootStage,
+                streamifyAuthState = streamifyAuthState,
+                isSplashVisible = isSplashVisible,
+                showDesktopNotificationPermissionDialog = showDesktopNotificationPermissionDialog,
+                onDismissDesktopNotificationPermissionDialog = onDismissDesktopNotificationPermissionDialog,
+                onOpenDesktopNotificationSettings = onOpenDesktopNotificationSettings,
+                initialThemeSnapshot = initialThemeSnapshot,
             )
         }
-        return
-    }
 
-    MainAppContent(
-        viewModel = viewModel ?: koinInject(),
-        platformContext = platformContext,
-        bootStage = bootStage,
-        streamifyAuthState = streamifyAuthState,
-        isSplashVisible = isSplashVisible,
-        onDismissSplash = { isSplashVisible = false },
-        showDesktopNotificationPermissionDialog = showDesktopNotificationPermissionDialog,
-        onDismissDesktopNotificationPermissionDialog = onDismissDesktopNotificationPermissionDialog,
-        onOpenDesktopNotificationSettings = onOpenDesktopNotificationSettings,
-        initialThemeSnapshot = initialThemeSnapshot,
-    )
+        AnimatedVisibility(
+            visible = isEntranceBlocking,
+            enter = EnterTransition.None,
+            exit = fadeOut(animationSpec = motionSpec(tween(500))),
+        ) {
+            AppTheme(
+                themeMode = initialThemeSnapshot.themeMode,
+                themeColorSource = initialThemeSnapshot.themeColorSource,
+                customThemeColor = parseThemeColorHex(initialThemeSnapshot.customThemeColorHex),
+                sovereignGraphicsBeta = false,
+            ) {
+                StreamifySplashScreen(
+                    onDismiss = {
+                        ColdStartGate.advanceTo(BootStage.SPLASH_PREMOUNT_SHELL)
+                        isSplashVisible = false
+                    },
+                    onEntranceSettled = {
+                        ColdStartGate.advanceTo(BootStage.SPLASH_PREMOUNT_SHELL)
+                    },
+                    isAuthLoading = streamifyAuthState is AuthState.Loading,
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class)
@@ -329,7 +337,6 @@ private fun MainAppContent(
     bootStage: BootStage,
     streamifyAuthState: AuthState,
     isSplashVisible: Boolean,
-    onDismissSplash: () -> Unit,
     showDesktopNotificationPermissionDialog: Boolean,
     onDismissDesktopNotificationPermissionDialog: (doNotShowAgain: Boolean) -> Unit,
     onOpenDesktopNotificationSettings: (doNotShowAgain: Boolean) -> Unit,
@@ -1576,17 +1583,6 @@ private fun MainAppContent(
                     },
                 )
             }
-        }
-
-        AnimatedVisibility(
-            visible = isEntranceBlocking,
-            enter = EnterTransition.None,
-            exit = fadeOut(animationSpec = motionSpec(tween(500))),
-        ) {
-            StreamifySplashScreen(
-                onDismiss = onDismissSplash,
-                isAuthLoading = streamifyAuthState is AuthState.Loading,
-            )
         }
     }
 }

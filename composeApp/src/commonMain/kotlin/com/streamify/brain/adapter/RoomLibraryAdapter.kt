@@ -150,10 +150,13 @@ class RoomLibraryAdapter(
                     recencyMs = pl.inLibrary.toEpochMs(),
                 )
             }
+            val resolvedThumbnail =
+                pl.thumbnail?.takeIf { it.isNotBlank() }
+                    ?: previews.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
             PlaylistSummary(
                 playlistId = PlaylistId(pl.id.toString()),
                 title = pl.title,
-                thumbnailUrl = pl.thumbnail,
+                thumbnailUrl = resolvedThumbnail,
                 trackCount = trackIds.size,
                 trackKeys = trackIds.map { TrackKey(it) },
                 previewTracks = previews,
@@ -171,6 +174,19 @@ class RoomLibraryAdapter(
                 thumbnailUrl = artist.thumbnails,
                 originTag = OriginTag.FAVORITES,
                 popularityHint = 0.5,
+            )
+        }
+    }
+
+    override suspend fun knownArtists(limit: Int): List<ArtistNode> = safeList {
+        artistRepository.getAllArtists(limit).firstOrNull().orEmpty().mapNotNull { artist ->
+            if (artist.channelId.isBlank()) return@mapNotNull null
+            ArtistNode(
+                artistId = ArtistId(artist.channelId),
+                name = artist.name,
+                thumbnailUrl = artist.thumbnails,
+                originTag = OriginTag.LISTENING_HISTORY,
+                popularityHint = 0.3,
             )
         }
     }

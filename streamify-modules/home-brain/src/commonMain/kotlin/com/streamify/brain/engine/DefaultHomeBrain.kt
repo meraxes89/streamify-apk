@@ -144,6 +144,7 @@ class DefaultHomeBrain(
     private val sessionId = "hb_${clock.nowEpochMs()}"
     private val revisionCounter = MutableStateFlow(0L)
     private var calibrationCounter = 0
+    private var manualRefreshCounter = 0L
     private val signalSeq = MutableStateFlow(0L)
     private val inFlightVetoedTracks = MutableStateFlow<Set<TrackKey>>(emptySet())
     private val inFlightVetoedArtists = MutableStateFlow<Map<ArtistId, String?>>(emptyMap())
@@ -261,6 +262,11 @@ class DefaultHomeBrain(
         refreshMutex.withLock {
             ensureActive()
             if (closed) return@withLock
+            if (forceRemote) {
+                manualRefreshCounter++
+            }
+            val localSpeedDialSeed = manualRefreshCounter * 2L
+            val hydratedSpeedDialSeed = manualRefreshCounter * 2L + 1L
             if (!configLoaded) {
                 val loader = configLoader
                 if (loader != null) {
@@ -342,6 +348,7 @@ class DefaultHomeBrain(
                 dayOfWeek = dayOfWeek,
                 sessionContext = sessionContext,
                 shelfAffinityScores = shelfAffinityScores,
+                speedDialRotationSeed = localSpeedDialSeed,
                 coroutineContext = ctx,
             )
             ensureActive()
@@ -397,6 +404,7 @@ class DefaultHomeBrain(
                 dayOfWeek = clock.localDayOfWeek(),
                 sessionContext = hydratedSessionContext,
                 shelfAffinityScores = computeShelfAffinityScores(phase1Exposures, clock.nowEpochMs()),
+                speedDialRotationSeed = hydratedSpeedDialSeed,
                 coroutineContext = ctx,
             )
             ensureActive()
@@ -928,6 +936,7 @@ class DefaultHomeBrain(
         dayOfWeek: Int = 1,
         sessionContext: SessionContext? = null,
         shelfAffinityScores: Map<String, Double> = emptyMap(),
+        speedDialRotationSeed: Long = 0L,
         coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): HomeFeedSnapshot {
         val sessionModes = sessionContext?.modeDistribution ?: SessionModeDistribution()
@@ -1040,6 +1049,7 @@ class DefaultHomeBrain(
             followedArtists = pool.followedArtists,
             speedDialSpec = effectiveConfig.speedDialShelf,
             nowEpochMs = now,
+            speedDialRotationSeed = speedDialRotationSeed,
         )
 
         val guardedShelves = if (
