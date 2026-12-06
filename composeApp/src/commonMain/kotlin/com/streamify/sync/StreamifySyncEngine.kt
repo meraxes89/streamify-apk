@@ -24,6 +24,7 @@ import com.streamify.supabase.CloudEpisodeState
 import com.streamify.supabase.CloudLibraryTrack
 import com.streamify.supabase.CloudPresence
 import com.streamify.supabase.CloudTrack
+import com.streamify.supabase.MetadataSanitizer
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.SupabaseConfig
 import com.streamify.supabase.SupabaseLibrarySync
@@ -841,14 +842,15 @@ object StreamifySyncEngine : KoinComponent {
                 .filter { tid ->
                     tid.isNotBlank() && !tid.startsWith("trk_") && (
                         tid !in localById ||
-                            localById[tid]?.title == "Synced Track" ||
+                            MetadataSanitizer.isPlaceholderTitle(localById[tid]?.title) ||
+                            MetadataSanitizer.isPlaceholderArtist(localById[tid]?.artistName?.firstOrNull()) ||
                             localById[tid]?.thumbnails.isNullOrBlank()
                         )
                 }
                 .distinct()
                 .toList()
             val cloudMetaById = if (idsNeedingMetadata.isNotEmpty()) {
-                SupabaseLibrarySync.fetchTracksByIds(idsNeedingMetadata).getOrDefault(emptyMap())
+                SupabaseLibrarySync.fetchTracksByIdsResilient(idsNeedingMetadata).resolved
             } else {
                 emptyMap()
             }
@@ -989,22 +991,20 @@ object StreamifySyncEngine : KoinComponent {
                             for (item in cloudTracksWithMeta) {
                                 val tid = item.trackId
                                 val meta = item.tracks
-                                val song = songRepository.getSongById(tid).firstOrNull() ?: SongEntity(
-                                    videoId = tid,
-                                    title = meta?.title ?: "Synced Track",
-                                    artistName = listOf(meta?.artist ?: "Unknown Artist"),
-                                    albumName = meta?.album ?: "Streamify",
-                                    duration = formatDuration(meta?.durationSec ?: 0),
-                                    durationSeconds = meta?.durationSec ?: 0,
-                                    thumbnails = meta?.coverUrl?.ifBlank { null },
-                                    isAvailable = true,
-                                    isExplicit = false,
-                                    likeStatus = "INDIFFERENT",
-                                    videoType = "MUSIC_VIDEO_TYPE_ATV",
-                                    category = null,
-                                    resultType = null
-                                ).also {
-                                    songRepository.insertSong(it).lastOrNull()
+                                val existingSong = songRepository.getSongById(tid).firstOrNull()
+                                val song = if (existingSong != null) {
+                                    upgradeExistingPlaceholderIfNeeded(existingSong, meta, null)
+                                    existingSong
+                                } else {
+                                    buildHydratedSongEntity(
+                                        videoId = tid,
+                                        cloudTrack = meta,
+                                        inlineMeta = null,
+                                        likeStatus = "INDIFFERENT",
+                                        liked = false,
+                                    ).also {
+                                        songRepository.insertSong(it).lastOrNull()
+                                    }
                                 }
                                 localPlaylistRepository.addTrackToLocalPlaylist(
                                     id = matched.id,
@@ -2379,16 +2379,21 @@ object StreamifySyncEngine : KoinComponent {
         favoriteAt: LocalDateTime? = null,
         downloadedAt: LocalDateTime = now(),
     ): SongEntity {
-        val inlineTitle = inlineMeta?.get("title")?.jsonPrimitive?.contentOrNull
-            ?.takeIf { it.isNotBlank() && it != "Synced Track" }
-        val cloudTitle = cloudTrack?.title?.takeIf { it.isNotBlank() && it != "Synced Track" }
+        val inlineTitle = MetadataSanitizer.cleanTitleOrNull(
+            inlineMeta?.get("title")?.jsonPrimitive?.contentOrNull,
+        )
+        val cloudTitle = MetadataSanitizer.cleanTitleOrNull(cloudTrack?.title)
         val title = inlineTitle ?: cloudTitle ?: "Synced Track"
 
-        val artist = inlineMeta?.get("artist")?.jsonPrimitive?.contentOrNull?.ifBlank { null }
-            ?: cloudTrack?.artist?.ifBlank { null }
+        val artist = MetadataSanitizer.cleanArtistOrNull(
+            inlineMeta?.get("artist")?.jsonPrimitive?.contentOrNull,
+        )
+            ?: MetadataSanitizer.cleanArtistOrNull(cloudTrack?.artist)
             ?: "Unknown Artist"
-        val album = inlineMeta?.get("album")?.jsonPrimitive?.contentOrNull?.ifBlank { null }
-            ?: cloudTrack?.album?.ifBlank { null }
+        val album = MetadataSanitizer.cleanAlbumOrNull(
+            inlineMeta?.get("album")?.jsonPrimitive?.contentOrNull,
+        )
+            ?: MetadataSanitizer.cleanAlbumOrNull(cloudTrack?.album)
             ?: "Streamify"
         val durationSec = inlineMeta?.get("duration_sec")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
             ?: cloudTrack?.durationSec
@@ -2430,6 +2435,29 @@ object StreamifySyncEngine : KoinComponent {
         cloudTrack: CloudTrack?,
         inlineMeta: JsonObject?,
     ) {
+        val cleanTitle = MetadataSanitizer.cleanTitleOrNull(
+            inlineMeta?.get("title")?.jsonPrimitive?.contentOrNull,
+        ) ?: MetadataSanitizer.cleanTitleOrNull(cloudTrack?.title)
+        val cleanArtist = MetadataSanitizer.cleanArtistOrNull(
+            inlineMeta?.get("artist")?.jsonPrimitive?.contentOrNull,
+        ) ?: MetadataSanitizer.cleanArtistOrNull(cloudTrack?.artist)
+        val cleanAlbum = MetadataSanitizer.cleanAlbumOrNull(
+            inlineMeta?.get("album")?.jsonPrimitive?.contentOrNull,
+        ) ?: MetadataSanitizer.cleanAlbumOrNull(cloudTrack?.album)
+
+        val needsTitleRepair = cleanTitle != null && MetadataSanitizer.isPlaceholderTitle(existing.title)
+        val needsArtistRepair = cleanArtist != null && MetadataSanitizer.isPlaceholderArtist(existing.artistName?.firstOrNull())
+        val needsAlbumRepair = cleanAlbum != null && existing.albumName.isNullOrBlank()
+        if (needsTitleRepair || needsArtistRepair || needsAlbumRepair) {
+            songRepository.insertSong(
+                existing.copy(
+                    title = if (needsTitleRepair) cleanTitle!! else existing.title,
+                    artistName = if (needsArtistRepair) listOf(cleanArtist!!) else existing.artistName,
+                    albumName = if (needsAlbumRepair) cleanAlbum else existing.albumName,
+                ),
+            ).lastOrNull()
+        }
+
         if (existing.thumbnails.isNullOrBlank()) {
             val rawThumb = inlineMeta?.get("cover_url")?.jsonPrimitive?.contentOrNull
                 ?: inlineMeta?.get("thumb")?.jsonPrimitive?.contentOrNull

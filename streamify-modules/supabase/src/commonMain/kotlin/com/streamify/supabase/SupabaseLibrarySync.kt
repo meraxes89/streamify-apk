@@ -33,8 +33,10 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -207,25 +209,27 @@ object SupabaseLibrarySync {
         } else {
             track.coverUrl
         }
-        val hasValidMeta = track.title.isNotBlank() && track.title != "Synced Track"
+        val cleanTitle = MetadataSanitizer.cleanTitleOrNull(track.title)
+        val cleanArtist = MetadataSanitizer.cleanArtistOrNull(track.artist)
+        val hasValidMeta = cleanTitle != null
         val data = buildJsonObject {
             if (!track.createdAt.isNullOrBlank()) {
                 put("created_at", track.createdAt)
             }
-            put("meta", buildJsonObject {
-                put("title", track.title)
-                put("artist", track.artist)
-                put("album", track.album ?: "Streamify")
-                put("duration_sec", track.durationSec)
-                put("thumb_url", normalizedCover)
-            })
-            if (hasValidMeta) {
+            if (cleanTitle != null) {
+                put("meta", buildJsonObject {
+                    put("title", cleanTitle)
+                    put("artist", cleanArtist ?: "Unknown Artist")
+                    put("album", track.album ?: "Streamify")
+                    put("duration_sec", track.durationSec)
+                    put("thumb_url", normalizedCover)
+                })
                 put("catalog", buildJsonObject {
                     put("id", track.id)
                     put("source", "youtube")
                     put("external_id", track.id)
-                    put("title", track.title)
-                    put("artist_name", track.artist)
+                    put("title", cleanTitle)
+                    put("artist_name", cleanArtist ?: "Unknown Artist")
                     put("album_name", track.album ?: "Streamify")
                     put("duration_sec", track.durationSec)
                     put("thumb_url", normalizedCover)
@@ -298,36 +302,98 @@ object SupabaseLibrarySync {
         return Result.success(allItems)
     }
 
+    data class BatchFetchOutcome<T>(
+        val resolved: Map<String, T>,
+        val missingOrPlaceholderIds: Set<String>,
+        val failedChunkCount: Int,
+        val malformedRowCount: Int,
+    )
+
+    /**
+     * Fetches CloudTrack metadata for a list of track IDs from the `tracks` view (`track_index`),
+     * isolating per-chunk HTTP errors and per-row JSON/placeholder failures so one bad row
+     * never drops the remaining tracks in a 40-ID chunk or across the entire library.
+     */
+    suspend fun fetchTracksByIdsResilient(trackIds: List<String>): BatchFetchOutcome<CloudTrack> = withContext(ioDispatcher) {
+        val cleanIds = trackIds.asSequence()
+            .map { it.trim() }
+            .filter { isSafePostgrestFilterId(it) }
+            .distinct()
+            .toList()
+        if (cleanIds.isEmpty()) {
+            return@withContext BatchFetchOutcome(
+                resolved = emptyMap(),
+                missingOrPlaceholderIds = emptySet(),
+                failedChunkCount = 0,
+                malformedRowCount = 0,
+            )
+        }
+
+        val resultMap = linkedMapOf<String, CloudTrack>()
+        val missingIds = linkedSetOf<String>()
+        var failedChunkCount = 0
+        var malformedRowCount = 0
+
+        for (chunk in cleanIds.chunked(40)) {
+            try {
+                val inClause = chunk.joinToString(",") { "\"$it\"" }
+                val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/tracks") {
+                    parameter("id", "in.($inClause)")
+                }
+                if (!resp.status.isSuccess()) {
+                    failedChunkCount++
+                    missingIds.addAll(chunk)
+                    continue
+                }
+                val array = runCatching { json.parseToJsonElement(resp.bodyAsText()).jsonArray }.getOrNull()
+                if (array == null) {
+                    failedChunkCount++
+                    missingIds.addAll(chunk)
+                    continue
+                }
+                val chunkResolvedIds = hashSetOf<String>()
+                for (elem in array) {
+                    val track = runCatching { json.decodeFromJsonElement<CloudTrack>(elem) }.getOrNull()
+                    if (track == null) {
+                        malformedRowCount++
+                        continue
+                    }
+                    if (track.hasUsableTitle()) {
+                        resultMap[track.id] = track
+                        chunkResolvedIds.add(track.id)
+                    }
+                }
+                for (id in chunk) {
+                    if (id !in chunkResolvedIds) {
+                        missingIds.add(id)
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                failedChunkCount++
+                missingIds.addAll(chunk)
+            }
+        }
+
+        BatchFetchOutcome(
+            resolved = resultMap,
+            missingOrPlaceholderIds = missingIds,
+            failedChunkCount = failedChunkCount,
+            malformedRowCount = malformedRowCount,
+        )
+    }
+
     /**
      * Fetches CloudTrack metadata for a list of track IDs from the `tracks` view (`track_index`).
      * Batches requests in chunks of 40 IDs to avoid query string truncation and validates IDs
      * to prevent PostgREST filter injection.
      */
     suspend fun fetchTracksByIds(trackIds: List<String>): Result<Map<String, CloudTrack>> = withContext(ioDispatcher) {
-        try {
-            val cleanIds = trackIds.asSequence()
-                .map { it.trim() }
-                .filter { isSafePostgrestFilterId(it) }
-                .distinct()
-                .toList()
-            if (cleanIds.isEmpty()) return@withContext Result.success(emptyMap())
-
-            val resultMap = mutableMapOf<String, CloudTrack>()
-            for (chunk in cleanIds.chunked(40)) {
-                val inClause = chunk.joinToString(",") { "\"$it\"" }
-                val resp = getWithAuthRetry("${SupabaseConfig.SUPABASE_URL}/rest/v1/tracks") {
-                    parameter("id", "in.($inClause)")
-                }
-                if (!resp.status.isSuccess()) {
-                    return@withContext Result.failure(Exception("HTTP ${resp.status.value} fetching tracks"))
-                }
-                val tracks = json.decodeFromString<List<CloudTrack>>(resp.bodyAsText())
-                tracks.forEach { resultMap[it.id] = it }
-            }
-            Result.success(resultMap)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Result.failure(e)
+        val outcome = fetchTracksByIdsResilient(trackIds)
+        if (outcome.resolved.isEmpty() && outcome.failedChunkCount > 0) {
+            Result.failure(Exception("Failed fetching ${outcome.failedChunkCount} track batch chunk(s)"))
+        } else {
+            Result.success(outcome.resolved)
         }
     }
 
