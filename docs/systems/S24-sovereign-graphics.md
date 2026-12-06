@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 7d655e38ba52d0d625a8549cee5bf163458a52af -->
+<!-- doc-verified-against: cc53c2338a6e1b68ec48070c43adf62281163036 -->
 
 ---
 
@@ -401,6 +401,11 @@ python3 scripts/verify_docs.py
   `LiquidGlassTabBar.android.kt`; `App.kt` keeps a calibrated bottom edge vignette (`0.44f`
   dark / `0.34f` light); and `SettingScreen.kt` + `SovereignGraphicsRuntime` expose a
   live `ManualGlassTierOverride` preview selector (`GlassMaterialResolverTest`).
+* **Atomic Tier Pinning on `GlassRenderRequest`:** `GlassRenderRequest.renderTier`
+  carries the composition-time `activeTier` alongside its recorded `cropScale`
+  from `LiquidGlassContainer.kt` into `ShaderProvider.android.kt`
+  (`resolveEffectiveRenderTier`), preventing mixed-tier rendering when
+  `TierGovernor` switches tiers before recomposition completes.
 * **Pre-Blurred `AppleMusicMeshBackdrop` (Zero Full-Screen Blur Pass):**
   `AppleMusicMeshBackdrop.kt` replaces the `32×32` + full-screen
   `.sovereignBlur(44.dp)` pass with an aspect-matched `48×96` (portrait) /
