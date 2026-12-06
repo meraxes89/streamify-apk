@@ -2668,7 +2668,7 @@ new file mode 100644
 index 0000000..ee137f7
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/AutoAdvanceCoordinator.kt
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,192 @@
 +package com.maxrave.media3.exoplayer
 +
 +import kotlin.math.abs
@@ -4355,7 +4355,7 @@ new file mode 100644
 index 0000000..0263789
 --- /dev/null
 +++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/AutoAdvanceCoordinatorTest.kt
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,213 @@
 +package com.maxrave.media3.exoplayer
 +
 +import kotlin.test.Test
