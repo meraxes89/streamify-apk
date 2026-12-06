@@ -888,7 +888,17 @@ object StreamifySyncEngine : KoinComponent {
             }
             if (pendingUploads.isNotEmpty()) {
                 for (batch in pendingUploads.chunked(500)) {
-                    SupabaseLibrarySync.uploadLibraryTracksBatch(batch.map { it.videoId }, targetUserId)
+                    val cloudBatch = batch.map { localSong ->
+                        CloudTrack(
+                            id = localSong.videoId,
+                            title = localSong.title,
+                            artist = localSong.artistName?.joinToString(", "),
+                            album = localSong.albumName,
+                            durationSec = localSong.durationSeconds,
+                            coverUrl = localSong.thumbnails ?: "",
+                        )
+                    }
+                    SupabaseLibrarySync.uploadLibraryTracksBatchWithMeta(cloudBatch, targetUserId)
                 }
             }
             return true

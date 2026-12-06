@@ -112,4 +112,23 @@ class MetadataResilienceTest {
         assertTrue("catalog" in validData)
         assertEquals("Actual Title", validData["catalog"]!!.jsonObject["title"]?.toString()?.trim('"'))
     }
+
+    @Test
+    fun buildLibraryTrackSyncOpAttachesSanitizedHintsAndOmitsPlaceholders() {
+        val placeholderOp = SupabaseLibrarySync.buildLibraryTrackSyncOp(
+            track = CloudTrack(id = "lib1", title = "Synced Track", artist = "Unknown Artist"),
+            hlc = 200L,
+        )
+        assertFalse("meta" in placeholderOp["data"]!!.jsonObject)
+        assertFalse("catalog" in placeholderOp["data"]!!.jsonObject)
+
+        val validOp = SupabaseLibrarySync.buildLibraryTrackSyncOp(
+            track = CloudTrack(id = "lib2", title = "Starboy", artist = "The Weeknd"),
+            hlc = 201L,
+        )
+        val validData = validOp["data"]!!.jsonObject
+        assertTrue("meta" in validData)
+        assertTrue("catalog" in validData)
+        assertEquals("Starboy", validData["catalog"]!!.jsonObject["title"]?.toString()?.trim('"'))
+    }
 }

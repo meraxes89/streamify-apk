@@ -671,6 +671,69 @@ object SupabaseLibrarySync {
     /**
      * Batch uploads library tracks via `sync_push` (HLC LWW).
      */
+    internal fun buildLibraryTrackSyncOp(track: CloudTrack, hlc: Long): JsonObject {
+        val normalizedCover = if (track.coverUrl.startsWith("http://", ignoreCase = true)) {
+            "https://" + track.coverUrl.substring(7)
+        } else {
+            track.coverUrl
+        }
+        val cleanTitle = MetadataSanitizer.cleanTitleOrNull(track.title)
+        val cleanArtist = MetadataSanitizer.cleanArtistOrNull(track.artist)
+        val data = buildJsonObject {
+            if (cleanTitle != null) {
+                put("meta", buildJsonObject {
+                    put("title", cleanTitle)
+                    put("artist", cleanArtist ?: "Unknown Artist")
+                    put("album", MetadataSanitizer.cleanAlbumOrNull(track.album) ?: "Streamify")
+                    put("duration_sec", track.durationSec)
+                    put("thumb_url", normalizedCover)
+                })
+                put("catalog", buildJsonObject {
+                    put("id", track.id)
+                    put("source", "youtube")
+                    put("external_id", track.id)
+                    put("title", cleanTitle)
+                    put("artist_name", cleanArtist ?: "Unknown Artist")
+                    put("album_name", MetadataSanitizer.cleanAlbumOrNull(track.album) ?: "Streamify")
+                    put("duration_sec", track.durationSec)
+                    put("thumb_url", normalizedCover)
+                })
+            }
+        }
+        return buildSyncOp(
+            entity = "library_track",
+            op = "U",
+            key = track.id,
+            hlc = hlc,
+            data = data,
+        )
+    }
+
+    suspend fun uploadLibraryTracksBatchWithMeta(
+        tracks: List<CloudTrack>,
+        userId: String? = null,
+        hlc: Long = 0L,
+        deviceId: String = "rest_compat",
+    ): Result<Boolean> = withContext(ioDispatcher) {
+        try {
+            if (tracks.isEmpty()) return@withContext Result.success(true)
+            val effectiveHlc = nextCompatHlc(hlc)
+            for (chunk in tracks.chunked(50)) {
+                val ops = buildJsonArray {
+                    for (t in chunk) {
+                        add(buildLibraryTrackSyncOp(t, effectiveHlc))
+                    }
+                }
+                val res = pushCompatOps(ops, deviceId)
+                if (res.isFailure) return@withContext res
+            }
+            Result.success(true)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
     suspend fun uploadLibraryTracksBatch(
         trackIds: List<String>,
         userId: String? = null,
