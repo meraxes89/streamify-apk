@@ -55,6 +55,7 @@ class InMemorySongCatalogStore : SongCatalogStore {
 class CatalogHydrationCoordinator(
     private val store: SongCatalogStore,
     private val client: PlaneDCatalogClient,
+    private val fallbackResolver: ClientMetadataFallbackResolver? = null,
     private val nowMs: () -> Long,
 ) {
     private val hintBuffer = linkedMapOf<String, TrackHintInputDto>()
@@ -104,13 +105,22 @@ class CatalogHydrationCoordinator(
         }
 
         var totalApplied = 0
+        val residualMissing = linkedSetOf<String>()
         for (chunk in targetIds.chunked(MAX_BATCH_IDS)) {
             when (val res = client.getTracksBatch(chunk, enqueueMissing = true)) {
                 is RpcResult.Ok -> {
                     totalApplied += applyServerCatalog(res.data.tracks)
+                    residualMissing.addAll(res.data.missingIds)
                     missingTrackIds.removeAll(chunk.toSet())
                 }
                 else -> continue
+            }
+        }
+        if (residualMissing.isNotEmpty() && fallbackResolver != null) {
+            val burst = fallbackResolver.resolveMissingTracks(residualMissing.toList())
+            totalApplied += burst.succeeded
+            if (burst.contributions.isNotEmpty()) {
+                contributeResolvedTracks(burst.contributions)
             }
         }
         lastRepairAtMs = now

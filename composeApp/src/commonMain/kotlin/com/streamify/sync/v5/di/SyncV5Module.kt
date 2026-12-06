@@ -40,6 +40,8 @@ import com.streamify.sync.v5.planeb.WrappedSyncCoordinator
 import com.streamify.sync.v5.planec.DeviceSessionRegistrar
 import com.streamify.sync.v5.planec.PresenceLeaseClient
 import com.streamify.sync.v5.planed.CatalogHydrationCoordinator
+import com.streamify.sync.v5.planed.ClientMetadataFallbackResolver
+import com.streamify.sync.v5.planed.LocalRepairBackoffStore
 import com.streamify.sync.v5.planed.InMemorySongCatalogStore
 import com.streamify.sync.v5.planed.RoomBackedSongCatalogStore
 import com.streamify.sync.v5.planed.SongCatalogStore
@@ -81,7 +83,27 @@ val syncV5Module = module {
     single { WrappedSyncCoordinator(get()) }
     single { PresenceLeaseClient(get()) { Clock.System.now().toEpochMilliseconds() } }
     single { DeviceSessionRegistrar(get()) { Clock.System.now().toEpochMilliseconds() } }
-    single { CatalogHydrationCoordinator(get(), get()) { Clock.System.now().toEpochMilliseconds() } }
+    single { LocalRepairBackoffStore() }
+    single {
+        val httpClient = getOrNull<io.ktor.client.HttpClient>()
+        if (httpClient != null) {
+            ClientMetadataFallbackResolver(
+                store = get(),
+                backoffStore = get(),
+                nowMs = { Clock.System.now().toEpochMilliseconds() },
+                fetcher = ClientMetadataFallbackResolver.createOEmbedFetcher(httpClient),
+            )
+        } else {
+            null
+        }
+    }
+    single {
+        CatalogHydrationCoordinator(
+            store = get(),
+            client = get(),
+            fallbackResolver = getOrNull(),
+        ) { Clock.System.now().toEpochMilliseconds() }
+    }
 
     single { SettingsSyncObserver(get()) { getOrNull<StreamifySyncEngine>()?.getOrCreateDeviceId() ?: "kmp_device" } }
 
