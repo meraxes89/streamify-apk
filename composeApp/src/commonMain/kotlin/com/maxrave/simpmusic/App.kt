@@ -236,9 +236,14 @@ fun App(
                 org.koin.core.qualifier.named("sdui"),
             )
 
-        // Fast parallel cold-path on IO: auth pre-warm and local SDUI cold boot do not block each other.
+        // Fast parallel cold-path on IO/Default: auth pre-warm, HomeBrain/TierGovernor singletons,
+        // and local SDUI cold boot do not block each other or the main thread.
         launch(kotlinx.coroutines.Dispatchers.IO) {
             StreamifyAuthManager.initAsync(platformContext)
+        }
+        launch(kotlinx.coroutines.Dispatchers.Default) {
+            koin.getOrNull<com.streamify.graphics.governor.TierGovernor>()
+            koin.getOrNull<com.streamify.brain.api.HomeBrain>()
         }
         if (sduiPreloader != null) {
             launch(kotlinx.coroutines.Dispatchers.Default) {
@@ -287,9 +292,17 @@ fun App(
     }
 
     val isEntranceBlocking = isSplashVisible || streamifyAuthState is AuthState.Loading
+    var isShellMountReady by remember { mutableStateOf(false) }
+    LaunchedEffect(bootStage) {
+        if (bootStage.ordinal >= BootStage.SPLASH_PREMOUNT_SHELL.ordinal && !isShellMountReady) {
+            // Yield 1 vsync frame so the splash fade/transition settles before MainAppContent subcomposes.
+            androidx.compose.runtime.withFrameNanos { }
+            isShellMountReady = true
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (bootStage.ordinal >= BootStage.SPLASH_PREMOUNT_SHELL.ordinal) {
+        if (isShellMountReady && bootStage.ordinal >= BootStage.SPLASH_PREMOUNT_SHELL.ordinal) {
             MainAppContent(
                 viewModel = viewModel ?: koinInject(),
                 platformContext = platformContext,

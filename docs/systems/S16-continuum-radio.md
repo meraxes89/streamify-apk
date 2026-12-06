@@ -79,4 +79,6 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 
 - Consider hydrating artist albums (beyond `fetchNewReleases`) into the logged-out funnel once `AlbumRepository` paging is exposed through `CatalogPort`.
 
-<!-- doc-verified-against: e734962c242fd7e6b7c2178799d7c2b7bf264649 -->
+- `HomeBrain` singleton resolution is pre-warmed on `Dispatchers.Default` during `ColdStartGate.SPLASH_ACTIVE` (`App.kt`) so `MainAppContent` mount avoids synchronous main-thread construction.
+
+<!-- doc-verified-against: 17ea2ee7673281c35b8e06491fc6574315d7108d -->

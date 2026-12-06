@@ -44,6 +44,7 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 
 - `SimpMusicApplication` loads `streamifyGraphicsModule` alongside `viewModelModule`, which binds `SovereignGraphicsBetaController` (`sovereign_graphics_beta`, default on) and exposes `LocalSovereignGraphicsBeta` + diagnostics in Settings → Appearance (ADR-013, S24).
 - `SovereignEnvironmentMonitor.android.kt` reports physical `pixelCount` + `refreshRateHz` (`SovereignGraphicsRuntime.reportDisplayMetrics`) and caches `GL_RENDERER` per `Build.FINGERPRINT` (`sovereign_gpu_probe` prefs); `HomeScreen.kt`, `HomeSectionStyles.kt`, and `AdapterItems.kt` pass explicit `.size(px, px)` and `remember`ed `ImageRequest`s on Home thumbnails/avatars to prevent oversized hardware bitmap allocations.
+- Startup & `doFrame` decoupling (Phase 2): `SimpMusicApplication.onCreate()` defers `PlaybackTelemetryBridge.attach(...)` until `ColdStartGate.INTERACTIVE_READY` (backed by a 64-event pre-attach ring buffer in `core.patch`), `AnalyticsModule` resolves `SongRepository`/`AlbumRepository` lazily inside `ListeningTelemetrySpine`, `Crashlytics.kt` skips `SentryAndroid.init` when `dsn.isBlank()`, Koin `androidLogger` defaults to `Level.ERROR` (opt-in via `streamify.koin.debug=true`), and `App.kt` pre-warms `TierGovernor` + `HomeBrain` on `Dispatchers.Default` during `SPLASH_ACTIVE` while yielding 1 `withFrameNanos` frame before mounting `MainAppContent`.
 ## Known limits / debt
 
 - Manifest hygiene has prior audit findings (audit doc `docs/nano/PHASE_1_AUDIO_DSP_AUDIT.md`, historical).
@@ -52,4 +53,4 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 
 - Re-verify manifest permissions against current targetSdk.
 
-<!-- doc-verified-against: 477ae4d43c1206c46da223380cd5a9fe8b0694ee -->
+<!-- doc-verified-against: 17ea2ee7673281c35b8e06491fc6574315d7108d -->

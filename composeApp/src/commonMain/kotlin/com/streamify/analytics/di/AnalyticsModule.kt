@@ -151,15 +151,13 @@ val analyticsModule = module {
     single { PlaybackContextTracker() }
 
     single {
-        val songRepository = get<SongRepository>()
-        val albumRepository = get<AlbumRepository>()
         ListeningTelemetrySpine(
             ledger = get(),
             frozenCatalog = get(),
             firstSeen = get(),
             contextTracker = get(),
-            lookupSong = { videoId -> songRepository.getSongById(videoId).firstOrNull() },
-            lookupAlbum = { browseId -> albumRepository.getAlbum(browseId).firstOrNull() },
+            lookupSong = { videoId -> get<SongRepository>().getSongById(videoId).firstOrNull() },
+            lookupAlbum = { browseId -> get<AlbumRepository>().getAlbum(browseId).firstOrNull() },
             deviceIdProvider = { getOrNull<StreamifySyncEngine>()?.getOrCreateDeviceId() ?: "kmp_device" },
             platformProvider = {
                 when (getPlatform()) {
