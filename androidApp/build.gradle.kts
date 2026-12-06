@@ -171,6 +171,9 @@ android {
             // dropped here. Desktop is untouched: its jars keep the resources and kuromoji's
             // default classpath resolver keeps working there.
             excludes += "com/atilika/kuromoji/ipadic/*.bin"
+            // R8 strips unused BouncyCastle Picnic classes from DEX, but Java classpath resources
+            // are untouched by the resource shrinker, leaving unreferenced lowmcL*.bin.properties.
+            excludes += "org/bouncycastle/pqc/legacy/picnic/**"
         }
     }
     compileOptions {
