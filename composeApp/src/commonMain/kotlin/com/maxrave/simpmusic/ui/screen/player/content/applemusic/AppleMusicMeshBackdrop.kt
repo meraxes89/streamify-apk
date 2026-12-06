@@ -132,7 +132,6 @@ internal fun AppleMusicMeshBackdrop(
     val drawPaint =
         remember {
             Paint().apply {
-                isDither = true
                 filterQuality = FilterQuality.Low
             }
         }
