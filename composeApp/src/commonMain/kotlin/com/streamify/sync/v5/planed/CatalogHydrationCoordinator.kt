@@ -1,6 +1,7 @@
 package com.streamify.sync.v5.planed
 
 import com.maxrave.domain.repository.SongRepository
+import com.streamify.supabase.MetadataSanitizer
 import com.streamify.supabase.v5.CatalogContributeTrackDto
 import com.streamify.supabase.v5.CatalogTrackDto
 import com.streamify.supabase.v5.PlaneDCatalogClient
@@ -54,6 +55,7 @@ class InMemorySongCatalogStore : SongCatalogStore {
 class CatalogHydrationCoordinator(
     private val store: SongCatalogStore,
     private val client: PlaneDCatalogClient,
+    private val fallbackResolver: ClientMetadataFallbackResolver? = null,
     private val nowMs: () -> Long,
 ) {
     private val hintBuffer = linkedMapOf<String, TrackHintInputDto>()
@@ -87,7 +89,12 @@ class CatalogHydrationCoordinator(
             val localSongs = songRepository.getAllSongs(MAX_SWEEP_SONGS).firstOrNull().orEmpty()
             for (song in localSongs) {
                 if (song.videoId.isNotBlank() && !song.videoId.startsWith("trk_") &&
-                    (isPlaceholder(song.title) || song.thumbnails.isNullOrBlank() || song.durationSeconds <= 0)
+                    (
+                        isPlaceholder(song.title) ||
+                            MetadataSanitizer.isPlaceholderArtist(song.artistName?.firstOrNull()) ||
+                            song.thumbnails.isNullOrBlank() ||
+                            song.durationSeconds <= 0
+                        )
                 ) {
                     targetIds.add(song.videoId)
                 }
@@ -98,13 +105,22 @@ class CatalogHydrationCoordinator(
         }
 
         var totalApplied = 0
+        val residualMissing = linkedSetOf<String>()
         for (chunk in targetIds.chunked(MAX_BATCH_IDS)) {
             when (val res = client.getTracksBatch(chunk, enqueueMissing = true)) {
                 is RpcResult.Ok -> {
                     totalApplied += applyServerCatalog(res.data.tracks)
+                    residualMissing.addAll(res.data.missingIds)
                     missingTrackIds.removeAll(chunk.toSet())
                 }
-                else -> break
+                else -> continue
+            }
+        }
+        if (residualMissing.isNotEmpty() && fallbackResolver != null) {
+            val burst = fallbackResolver.resolveMissingTracks(residualMissing.toList())
+            totalApplied += burst.succeeded
+            if (burst.contributions.isNotEmpty()) {
+                contributeResolvedTracks(burst.contributions)
             }
         }
         lastRepairAtMs = now
@@ -127,13 +143,15 @@ class CatalogHydrationCoordinator(
         var applied = 0
         val now = nowMs()
         for ((_, incoming) in tracks) {
+            val cleanTitle = MetadataSanitizer.cleanTitleOrNull(incoming.title) ?: continue
+            val cleanArtist = MetadataSanitizer.cleanArtistOrNull(incoming.artistName) ?: "Unknown Artist"
             val existing = store.getById(incoming.id)
             if (existing == null) {
                 store.upsertMonotonic(
                     LocalSongCatalogRecord(
                         id = incoming.id,
-                        title = incoming.title,
-                        artistName = incoming.artistName,
+                        title = cleanTitle,
+                        artistName = cleanArtist,
                         albumName = incoming.albumName,
                         durationSec = incoming.durationSec ?: 0,
                         thumbUrl = incoming.thumbUrl,
@@ -150,12 +168,12 @@ class CatalogHydrationCoordinator(
             val inAuth = incoming.metadataAuthority
             val localAuth = existing.catalogAuthority
             val mergedTitle = if (inAuth > localAuth || isPlaceholder(existing.title)) {
-                incoming.title
+                cleanTitle
             } else {
                 existing.title
             }
             val mergedArtist = if (inAuth > localAuth || isPlaceholder(existing.artistName)) {
-                incoming.artistName
+                cleanArtist
             } else {
                 existing.artistName
             }
@@ -197,16 +215,18 @@ class CatalogHydrationCoordinator(
             }.getOrNull()
             if (frozenStore != null) {
                 for ((_, incoming) in tracks) {
-                    val artists = incoming.artistName
-                        .split(",")
-                        .map { it.trim() }
-                        .filter { it.isNotBlank() }
+                    val cleanTitle = MetadataSanitizer.cleanTitleOrNull(incoming.title) ?: continue
+                    val artists = MetadataSanitizer.cleanArtistOrNull(incoming.artistName)
+                        ?.split(",")
+                        ?.map { it.trim() }
+                        ?.filter { it.isNotBlank() }
+                        .orEmpty()
                     runCatching {
                         frozenStore.upsertMonotonic(
                             com.streamify.telemetry.FrozenTrackSnapshot(
                                 videoId = incoming.id,
                                 metaTier = if (incoming.metadataAuthority >= 50) 2 else 1,
-                                title = incoming.title,
+                                title = cleanTitle,
                                 artistNames = artists,
                                 albumTitle = incoming.albumName,
                                 thumbUrl = incoming.thumbUrl,
@@ -277,12 +297,7 @@ class CatalogHydrationCoordinator(
         const val MAX_HINT_BATCH: Int = 100
         const val MAX_SWEEP_SONGS: Int = 500
 
-        private val PLACEHOLDERS = setOf(
-            "", "synced track", "unknown track", "untitled", "unknown",
-            "unknown artist", "various", "loading...", "null", "n/a",
-        )
-
         fun isPlaceholder(value: String?): Boolean =
-            value == null || value.trim().lowercase() in PLACEHOLDERS
+            MetadataSanitizer.isPlaceholderTitle(value) || MetadataSanitizer.isPlaceholderArtist(value)
     }
 }

@@ -383,6 +383,23 @@ index db029df..1e1929c 100644
                  )
              a.addAll(
                  fetched,
+@@ -324,6 +324,16 @@ interface DatabaseDao {
+      * the playback path, say — cannot overwrite good data with worse.
+      */
+     @Query(
++        "UPDATE song SET title = :title " +
++            "WHERE videoId = :videoId AND (title IS NULL OR trim(title) = '' " +
++            "OR lower(trim(title)) IN ('synced track', 'unknown track', 'unknown title', 'unknown', 'untitled', 'loading...'))",
++    )
++    suspend fun refreshTitleIfPlaceholder(
++        videoId: String,
++        title: String,
++    )
++
++    @Query(
+         "UPDATE song SET albumName = :albumName, albumId = :albumId " +
+             "WHERE videoId = :videoId AND (albumName IS NULL OR albumName = '' OR albumName = 'Album')",
+     )
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
 index 9befde3..6638db5 100644
 --- a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
@@ -515,7 +532,23 @@ index 94a2a77..a6e2fbc 100644
  import com.maxrave.data.db.MusicDatabase
  import com.maxrave.data.librarysync.SyncChangeRecorder
  import com.maxrave.data.librarysync.SyncKind
-@@ -282,7 +283,11 @@ internal class LocalDataSource(
+@@ -201,6 +202,15 @@ internal class LocalDataSource(
+     suspend fun insertSong(song: SongEntity): Long {
+         val rowId = databaseDao.insertSong(song)
+         if (rowId == -1L) {
++            val normalizedTitle = song.title.trim().lowercase()
++            if (normalizedTitle.isNotEmpty() &&
++                normalizedTitle !in setOf("synced track", "unknown track", "unknown title", "unknown", "untitled", "loading...")
++            ) {
++                databaseDao.refreshTitleIfPlaceholder(
++                    videoId = song.videoId,
++                    title = song.title.trim(),
++                )
++            }
+             val albumName = song.albumName
+             if (!albumName.isNullOrBlank() && albumName != PLACEHOLDER_ALBUM_NAME) {
+                 databaseDao.refreshAlbumIfPlaceholder(
+@@ -282,7 +292,11 @@ internal class LocalDataSource(
      suspend fun updateSongInLibrary(
          inLibrary: LocalDateTime,
          videoId: String,

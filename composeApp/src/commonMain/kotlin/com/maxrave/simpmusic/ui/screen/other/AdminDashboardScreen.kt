@@ -481,14 +481,14 @@ private fun AdminTopSongsTab(topSongs: List<CloudTrack>) {
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = track.title,
+                            text = track.title ?: "Unknown Track",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${track.artist} • ${track.album ?: "Streamify"}",
+                            text = "${track.artist ?: "Unknown Artist"} • ${track.album ?: "Streamify"}",
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
