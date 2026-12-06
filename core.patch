@@ -2635,7 +2635,7 @@ new file mode 100644
 index 0000000..ee137f7
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/AutoAdvanceCoordinator.kt
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,183 @@
 +package com.maxrave.media3.exoplayer
 +
 +import kotlin.math.abs
@@ -2752,7 +2752,7 @@ index 0000000..ee137f7
 +        val nearEos =
 +            durationMs > minDurationForWatchdogMs &&
 +                positionMs >= 0L &&
-+                remaining in 0L..eosWindowMs &&
++                remaining <= eosWindowMs &&
 +                playWhenReady &&
 +                isReadyOrBuffering
 +
@@ -2791,6 +2791,24 @@ index 0000000..ee137f7
 +        lastObservedBufferedMs = bufferedMs
 +        return false
 +    }
++
++    /**
++     * Returns `true` when a playback error occurs at or past the near-EOS window while the user
++     * intended continuous playback (`playWhenReady == true`) and a next track is available.
++     */
++    fun shouldTreatErrorAsEos(
++        durationMs: Long,
++        positionMs: Long,
++        playWhenReady: Boolean,
++        hasNext: Boolean,
++        isRepeatOne: Boolean,
++    ): Boolean =
++        hasNext &&
++            !isRepeatOne &&
++            playWhenReady &&
++            durationMs > minDurationForWatchdogMs &&
++            positionMs >= 0L &&
++            (durationMs - positionMs) <= eosWindowMs
 +
 +    companion object {
 +        const val DEFAULT_LATCH_TTL_MS = 15_000L
@@ -3110,6 +3128,50 @@ index e88affc..1e75c64 100644
                              // Reset retry counter on successful playback
                              retryCount = 0
                              retryVideoId = null
+@@ -1927,6 +1979,21 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+                 override fun onPlayerError(error: PlaybackException) {
+                     if (player != currentPlayer) {
+-                        Logger.d(TAG, "Ignoring onPlayerError from non-current player")
++                        if (isCrossfading && player === secondaryPlayer) {
++                            Logger.w(TAG, "Secondary player errored during crossfade: ${error.errorCodeName}")
++                            logAutoAdvanceSnapshot("CROSSFADE_FAIL", player)
++                            coroutineScope.launch {
++                                resetCrossfadeStateInternal()
++                                val cur = currentPlayer
++                                if (cur != null && cur.playbackState != Player.STATE_ENDED) {
++                                    setupPlayerListenerInternal(cur)
++                                    forwardingPlayer.swapDelegate(cur)
++                                } else if (hasNextMediaItem()) {
++                                    seekToNext()
++                                }
++                            }
++                        } else {
++                            Logger.d(TAG, "Ignoring onPlayerError from non-current player")
++                        }
+                         return
+                     }
+@@ -1954,6 +2020,20 @@ internal class CrossfadeExoPlayerAdapter(
+                             loadAndPlayTrackInternal(localCurrentMediaItemIndex, 0L, shouldPlay = true)
+                         }
+                         return
+                     }
++                    val errDur = player.duration.takeIf { it > 0L } ?: cachedDuration
++                    val errPos = player.currentPosition.takeIf { it >= 0L } ?: cachedPosition
++                    if (autoAdvance.shouldTreatErrorAsEos(
++                            durationMs = errDur,
++                            positionMs = errPos,
++                            playWhenReady = internalPlayWhenReady && player.playWhenReady,
++                            hasNext = hasNextMediaItem(),
++                            isRepeatOne = internalRepeatMode == PlayerConstants.REPEAT_MODE_ONE,
++                        )
++                    ) {
++                        Logger.w(TAG, "Near-EOS error (${error.errorCodeName}) at $errPos/$errDur — advancing")
++                        handleSyntheticTrackEnd(player)
++                        return
++                    }
+                     if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) {
+                         // Without this the crash report is a bare FileDataSourceException with
 @@ -2035,6 +2087,9 @@ internal class CrossfadeExoPlayerAdapter(
                      // Fires for both in-app seeks and MediaSession/notification seeks — both land on the
                      // raw ExoPlayer. seekTo() does no manual notification, so this is the single source.
@@ -4250,7 +4312,7 @@ new file mode 100644
 index 0000000..0263789
 --- /dev/null
 +++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/AutoAdvanceCoordinatorTest.kt
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,148 @@
 +package com.maxrave.media3.exoplayer
 +
 +import kotlin.test.Test
@@ -4355,6 +4417,79 @@ index 0000000..0263789
 +            }
 +        }
 +        assertTrue(triggered, "Near-EOS stall watchdog did not trigger after 2.1s")
++    }
++
++    @Test
++    fun nearEosStallWatchdogTriggersWhenPositionOvershootsDuration() {
++        var nowMs = 1_000L
++        val coordinator = AutoAdvanceCoordinator(clockMs = { nowMs })
++
++        var triggered = false
++        repeat(45) {
++            nowMs += 50L
++            if (coordinator.evaluateNearEosStall(
++                    durationMs = 223_081L,
++                    positionMs = 234_798L,
++                    bufferedMs = 234_798L,
++                    playWhenReady = true,
++                    isReadyOrBuffering = true,
++                )
++            ) {
++                triggered = true
++            }
++        }
++        assertTrue(triggered, "Near-EOS stall watchdog should trigger when position overshoots duration")
++    }
++
++    @Test
++    fun nearEosErrorConvergesOnlyWhenNextAvailableAndAtOrPastEos() {
++        val coordinator = AutoAdvanceCoordinator(clockMs = { 1_000L })
++
++        assertTrue(
++            coordinator.shouldTreatErrorAsEos(
++                durationMs = 223_081L,
++                positionMs = 222_500L,
++                playWhenReady = true,
++                hasNext = true,
++                isRepeatOne = false,
++            ),
++        )
++        assertTrue(
++            coordinator.shouldTreatErrorAsEos(
++                durationMs = 223_081L,
++                positionMs = 283_146L,
++                playWhenReady = true,
++                hasNext = true,
++                isRepeatOne = false,
++            ),
++        )
++        assertFalse(
++            coordinator.shouldTreatErrorAsEos(
++                durationMs = 223_081L,
++                positionMs = 90_000L,
++                playWhenReady = true,
++                hasNext = true,
++                isRepeatOne = false,
++            ),
++        )
++        assertFalse(
++            coordinator.shouldTreatErrorAsEos(
++                durationMs = 223_081L,
++                positionMs = 222_500L,
++                playWhenReady = true,
++                hasNext = false,
++                isRepeatOne = false,
++            ),
++        )
++        assertFalse(
++            coordinator.shouldTreatErrorAsEos(
++                durationMs = 223_081L,
++                positionMs = 222_500L,
++                playWhenReady = true,
++                hasNext = true,
++                isRepeatOne = true,
++            ),
++        )
 +    }
 +}
 \ No newline at end of file
