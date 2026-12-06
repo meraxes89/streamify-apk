@@ -400,3 +400,12 @@ python3 scripts/verify_docs.py
   `LiquidGlassTabBar.android.kt`; `App.kt` keeps a calibrated bottom edge vignette (`0.44f`
   dark / `0.34f` light); and `SettingScreen.kt` + `SovereignGraphicsRuntime` expose a
   live `ManualGlassTierOverride` preview selector (`GlassMaterialResolverTest`).
+* **Pre-Blurred `AppleMusicMeshBackdrop` (Zero Full-Screen Blur Pass):**
+  `AppleMusicMeshBackdrop.kt` replaces the `32×32` + full-screen
+  `.sovereignBlur(44.dp)` pass with an aspect-matched `48×96` (portrait) /
+  `96×48` (landscape) mesh resampled in linear RGB (`resampledLinear`) and
+  pre-blurred once per track on `Dispatchers.Default` via a 2-pass separable
+  clamp-to-edge Gaussian (`blurLinearMeshToArgb`, `radius = 8`, `sigma = 4.2`),
+  drawn with `Paint(isDither = true, filterQuality = FilterQuality.Low)` for
+  1-tap GPU bilinear upscaling without OLED banding or API < 31 / Tier 3–4
+  unblurred fallback (`AppleMusicMeshBackdropTest`).
