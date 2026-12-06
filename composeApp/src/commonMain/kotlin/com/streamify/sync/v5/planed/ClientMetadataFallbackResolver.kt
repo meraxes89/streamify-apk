@@ -174,11 +174,11 @@ class ClientMetadataFallbackResolver(
                         if (cleanTitle == null) {
                             FallbackResolveResult.NotFound
                         } else {
-                            val rawAuthor = obj["author_name"]?.jsonPrimitive?.contentOrNull
+                            val rawAuthor = obj?.get("author_name")?.jsonPrimitive?.contentOrNull
                                 ?.removeSuffix(" - Topic")
                                 ?.trim()
                             val cleanArtist = MetadataSanitizer.cleanArtistOrNull(rawAuthor) ?: "Unknown Artist"
-                            val thumb = obj["thumbnail_url"]?.jsonPrimitive?.contentOrNull
+                            val thumb = obj?.get("thumbnail_url")?.jsonPrimitive?.contentOrNull
                             FallbackResolveResult.Resolved(
                                 trackId = videoId,
                                 title = cleanTitle,
