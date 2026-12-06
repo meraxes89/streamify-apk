@@ -10,6 +10,7 @@ import com.streamify.graphics.governor.ThermalStatus
 import com.streamify.graphics.governor.TierGovernor
 import com.streamify.graphics.governor.TimingFallbackMode
 import com.streamify.graphics.governor.WorkloadBottleneck
+import com.streamify.graphics.material.SovereignGlassTier
 import com.streamify.graphics.telemetry.GraphicsTelemetry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +52,18 @@ data class SovereignGraphicsDiagnostics(
 )
 
 /**
+ * Manual GPU tier override for Admin/Settings live visual verification across all 5 optical paths.
+ */
+enum class ManualGlassTierOverride(val label: String) {
+    AUTO("Auto (Governor)"),
+    TIER_1("Tier 1 (Full Gaussian)"),
+    TIER_2("Tier 2 (Scaled Gaussian)"),
+    TIER_3_KAWASE("Tier 3 (8-Tap Kawase)"),
+    TIER_3_ACRYLIC("Tier 3 (Acrylic Scrim)"),
+    TIER_4("Tier 4 (Solid Tint)"),
+}
+
+/**
  * Public runtime control & diagnostics surface for `:streamify-modules:streamify-graphics`.
  * Keeps [SovereignGraphicsEngineLocator] internal while allowing the app shell's
  * beta-toggle controller to invalidate the cached draw-phase engine binding,
@@ -63,6 +76,26 @@ object SovereignGraphicsRuntime {
 
     /** Observable live [RenderTier] updated when [TierGovernor] promotes or demotes. */
     val tierFlow: StateFlow<RenderTier?> = _tierFlow.asStateFlow()
+
+    private val _manualTierOverrideFlow = MutableStateFlow(ManualGlassTierOverride.AUTO)
+    val manualTierOverrideFlow: StateFlow<ManualGlassTierOverride> = _manualTierOverrideFlow.asStateFlow()
+
+    fun currentManualTierOverride(): ManualGlassTierOverride = _manualTierOverrideFlow.value
+
+    fun setManualTierOverride(override: ManualGlassTierOverride) {
+        _manualTierOverrideFlow.value = override
+        publishTier(currentTier())
+    }
+
+    fun effectiveGlassTier(resolvedTier: SovereignGlassTier): SovereignGlassTier =
+        when (_manualTierOverrideFlow.value) {
+            ManualGlassTierOverride.AUTO -> resolvedTier
+            ManualGlassTierOverride.TIER_1 -> SovereignGlassTier.TIER_1_FULL_GAUSSIAN
+            ManualGlassTierOverride.TIER_2 -> SovereignGlassTier.TIER_2_SCALED_GAUSSIAN
+            ManualGlassTierOverride.TIER_3_KAWASE -> SovereignGlassTier.TIER_3_KAWASE_INLINE
+            ManualGlassTierOverride.TIER_3_ACRYLIC -> SovereignGlassTier.TIER_3_ACRYLIC_SCRIM
+            ManualGlassTierOverride.TIER_4 -> SovereignGlassTier.TIER_4_SOLID_TINT
+        }
 
     internal fun publishTier(tier: RenderTier?) {
         _tierFlow.value = tier

@@ -131,6 +131,7 @@ import com.maxrave.simpmusic.ui.component.PlayPauseButton
 import com.maxrave.simpmusic.ui.component.PlayerControlLayout
 import com.maxrave.simpmusic.ui.component.QueueBottomSheet
 import com.maxrave.simpmusic.ui.component.liquidGlass
+import com.streamify.graphics.material.GlassRole
 import com.maxrave.simpmusic.ui.component.rememberGlassLuminance
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
 import com.maxrave.simpmusic.ui.icon.Close
@@ -306,7 +307,7 @@ fun MiniPlayer(
                 modifier
                     .then(
                         if (isLiquidGlassEnabled == DataStoreManager.TRUE) {
-                            Modifier.liquidGlass(backdrop, layer, luminance, miniPlayerShape)
+                            Modifier.liquidGlass(backdrop, layer, luminance, miniPlayerShape, glassRole = GlassRole.CHROME_BAR)
                         } else {
                             Modifier
                                 .sovereignShadow(

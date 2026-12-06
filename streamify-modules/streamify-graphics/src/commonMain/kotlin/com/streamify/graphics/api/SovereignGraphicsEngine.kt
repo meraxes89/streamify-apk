@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import com.streamify.graphics.material.GlassRole
 import com.streamify.graphics.tokens.PrimitiveTokens
 import com.streamify.graphics.visualizer.GpuDataTexture
 
@@ -76,6 +77,10 @@ class GlassRenderRequest(
     val vibrancy: Float = PrimitiveTokens.vibrancySaturation,
     val adaptiveDarkStrength: Float = PrimitiveTokens.adaptiveDarkStrength,
     val cropScale: Float = 1f,
+    val glassRole: GlassRole = GlassRole.CHROME_BAR,
+    val isDarkTheme: Boolean = true,
+    val surfaceAnchor: Color = Color(0xFF14161D),
+    val useMaterialResolver: Boolean = false,
 )
 
 /**

@@ -22,6 +22,7 @@ import com.streamify.graphics.api.EffectRenderRequest
 import com.streamify.graphics.api.EffectUniformSlot
 import com.streamify.graphics.api.GlassRenderRequest
 import com.streamify.graphics.api.SovereignGraphicsEngine
+import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.api.drawEffectFallback
 import com.streamify.graphics.effect.GraphicsEffectRegistry
 import com.streamify.graphics.engine.adapter.GlassRenderStrategy
@@ -30,6 +31,9 @@ import com.streamify.graphics.engine.adapter.ShaderTierLadder
 import com.streamify.graphics.governor.BackdropResolutionPolicy
 import com.streamify.graphics.governor.CapabilityProbe
 import com.streamify.graphics.governor.RenderTier
+import com.streamify.graphics.material.GlassMaterialResolver
+import com.streamify.graphics.material.GlassRole
+import com.streamify.graphics.material.SovereignGlassTier
 import com.streamify.graphics.tokens.PrimitiveTokens
 import com.streamify.graphics.tokens.SemanticTokens
 import com.streamify.graphics.visualizer.GpuDataTexture
@@ -445,7 +449,37 @@ internal class SkikoRuntimeShaderEngine(
     }
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
-        val tint = if (request.tint == Color.Unspecified) {
+        val baseGlassTier = when (tier) {
+            RenderTier.Tier1_Ultra -> SovereignGlassTier.TIER_1_FULL_GAUSSIAN
+            RenderTier.Tier2_Balanced -> SovereignGlassTier.TIER_2_SCALED_GAUSSIAN
+            RenderTier.Tier3_Legacy -> SovereignGlassTier.TIER_3_KAWASE_INLINE
+            RenderTier.Tier4_Safe -> SovereignGlassTier.TIER_4_SOLID_TINT
+        }
+        val effectiveGlassTier = SovereignGraphicsRuntime.effectiveGlassTier(baseGlassTier)
+        val resolvedMaterial = if (request.useMaterialResolver) {
+            GlassMaterialResolver.resolve(
+                role = request.glassRole,
+                isDarkTheme = request.isDarkTheme,
+                surfaceAnchor = request.surfaceAnchor,
+                backdropLuma = request.luminance(),
+                tier = effectiveGlassTier,
+            )
+        } else {
+            null
+        }
+        if (resolvedMaterial != null &&
+            (
+                request.glassRole == GlassRole.ACTIVE_PILL ||
+                    effectiveGlassTier >= SovereignGlassTier.TIER_3_ACRYLIC_SCRIM
+                )
+        ) {
+            AcrylicScrimGlassEngine.applyGlass(scope, request, effectiveGlassTier)
+            return
+        }
+
+        val tint = if (resolvedMaterial != null) {
+            resolvedMaterial.scrimColor.copy(alpha = resolvedMaterial.scrimAlpha)
+        } else if (request.tint == Color.Unspecified) {
             SemanticTokens.surfaceGlassMuted
         } else {
             request.tint
@@ -455,13 +489,17 @@ internal class SkikoRuntimeShaderEngine(
         // (Compose Desktop records the picture at width * contentScale, so
         // scope.size already IS the physical buffer size — the Track D
         // fractional-DPI contract; see SkikoOffscreenGlassPass KDoc).
-        val darkenAmount = AdaptiveLuminanceScrim.alphaFor(
-            luminance = request.luminance(),
-            minScrim = request.minScrim,
-            maxScrim = request.maxScrim,
-        )
+        val darkenAmount = if (resolvedMaterial != null) {
+            0f
+        } else {
+            AdaptiveLuminanceScrim.alphaFor(
+                luminance = request.luminance(),
+                minScrim = request.minScrim,
+                maxScrim = request.maxScrim,
+            )
+        }
         val snapshot = request.snapshot
-        if (snapshot != null) {
+        if (snapshot != null && resolvedMaterial == null) {
             val widthPx = ceil(scope.size.width).toInt()
             val heightPx = ceil(scope.size.height).toInt()
             val offset = request.sourceOffset()
@@ -486,6 +524,9 @@ internal class SkikoRuntimeShaderEngine(
         }
 
         val inlineBlurPx = when {
+            resolvedMaterial != null && resolvedMaterial.inlineKawaseRadiusDp > 0f ->
+                with(scope) { resolvedMaterial.inlineKawaseRadiusDp.dp.toPx() * request.cropScale }.coerceAtLeast(1f)
+            resolvedMaterial != null -> 0f
             request.inlineBlurPx > 0f -> request.inlineBlurPx * request.cropScale
             inlineKawase && !request.backdropPreBlurred ->
                 with(scope) { 4.dp.toPx() * request.cropScale * request.blurScale }.coerceAtLeast(1f)
@@ -496,7 +537,7 @@ internal class SkikoRuntimeShaderEngine(
             program.bindUniforms(
                 width = scope.size.width * request.cropScale,
                 height = scope.size.height * request.cropScale,
-                chromaticSpread = chromaticSpread,
+                chromaticSpread = if (effectiveGlassTier == SovereignGlassTier.TIER_1_FULL_GAUSSIAN) chromaticSpread else 0f,
                 tintColorR = tint.red,
                 tintColorG = tint.green,
                 tintColorB = tint.blue,
@@ -506,7 +547,7 @@ internal class SkikoRuntimeShaderEngine(
                 pressProgress = request.pressProgress(),
                 padPx = request.padPx * request.cropScale,
                 inlineBlurPx = inlineBlurPx,
-                adaptiveDarkStrength = request.adaptiveDarkStrength,
+                adaptiveDarkStrength = if (resolvedMaterial != null) 0f else request.adaptiveDarkStrength,
             )
         }
         drawGlassComposite(scope, request)

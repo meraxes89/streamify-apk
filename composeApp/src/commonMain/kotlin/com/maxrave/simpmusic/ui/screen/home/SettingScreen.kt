@@ -158,6 +158,7 @@ import com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController
 import com.maxrave.simpmusic.ui.theme.md_theme_dark_primary
 import com.maxrave.simpmusic.ui.theme.parseThemeColorHex
 import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.graphics.api.ManualGlassTierOverride
 import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.maxrave.simpmusic.utils.VersionManager
 import com.maxrave.simpmusic.viewModel.ImportViewModel
@@ -726,6 +727,8 @@ fun SettingScreen(
     val sovereignGraphicsBeta by sovereignGraphicsBetaController.sovereignGraphicsBeta.collectAsStateWithLifecycle(true)
     val sovereignGraphicsRemoteKilled by sovereignGraphicsBetaController.remoteKilled.collectAsStateWithLifecycle(false)
     val sovereignGraphicsLiveTier by SovereignGraphicsRuntime.tierFlow.collectAsStateWithLifecycle()
+    val manualTierOverride by SovereignGraphicsRuntime.manualTierOverrideFlow.collectAsStateWithLifecycle()
+    var showTierOverrideDialog by rememberSaveable { mutableStateOf(false) }
     val sovereignGraphicsDiagnostics = remember(sovereignGraphicsBeta, sovereignGraphicsRemoteKilled, sovereignGraphicsLiveTier) {
         if (sovereignGraphicsBeta && !sovereignGraphicsRemoteKilled) {
             SovereignGraphicsRuntime.diagnostics()
@@ -1243,6 +1246,14 @@ fun SettingScreen(
                             }
                         ),
                     )
+                    if (sovereignGraphicsBeta && !sovereignGraphicsRemoteKilled) {
+                        SettingItem(
+                            title = "GPU Tier Override (Preview)",
+                            subtitle = manualTierOverride.label,
+                            smallSubtitle = true,
+                            onClick = { showTierOverrideDialog = true },
+                        )
+                    }
                 }
                 }
             }
@@ -1265,6 +1276,44 @@ fun SettingScreen(
                         )
                     },
                 )
+                if (showTierOverrideDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showTierOverrideDialog = false },
+                        title = { Text(text = "GPU Tier Override (Preview)") },
+                        text = {
+                            Column {
+                                ManualGlassTierOverride.entries.forEach { option ->
+                                    Row(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    SovereignGraphicsRuntime.setManualTierOverride(option)
+                                                    showTierOverrideDialog = false
+                                                }
+                                                .padding(vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        RadioButton(
+                                            selected = manualTierOverride == option,
+                                            onClick = {
+                                                SovereignGraphicsRuntime.setManualTierOverride(option)
+                                                showTierOverrideDialog = false
+                                            },
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(text = option.label, style = typo().bodyMedium)
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showTierOverrideDialog = false }) {
+                                Text(text = stringResource(Res.string.cancel))
+                            }
+                        },
+                    )
+                }
                 val hiddenTrackCount = tasteSnapshot?.vetoedTracks?.size ?: 0
                 val hiddenArtistCount = tasteSnapshot?.vetoedArtists?.size ?: 0
                 val hiddenTotalCount = hiddenTrackCount + hiddenArtistCount
