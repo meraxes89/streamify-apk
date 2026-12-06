@@ -59,6 +59,7 @@ import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.streamify.navigation.LocalNavigationSeedStore
 import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.navigateTopLevelTab
+import com.streamify.graphics.material.GlassRole
 import kotlin.reflect.KClass
 
 private const val TAG = "LiquidGlassAppBottomNavigationBar"
@@ -292,6 +293,7 @@ actual fun LiquidGlassAppBottomNavigationBar(
                                         { luminance.value },
                                         CircleShape,
                                         searchFabInteraction,
+                                        glassRole = GlassRole.FLOATING_FAB,
                                     ).clickable { selectTab(BottomNavScreen.Search.ordinal) },
                             contentAlignment = Alignment.Center,
                         ) {

@@ -62,6 +62,7 @@ import com.maxrave.simpmusic.expect.ui.LocalParentGlassBackdrop
 import com.maxrave.simpmusic.expect.ui.ParentGlassBackdrop
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
+import com.maxrave.simpmusic.expect.ui.sovereignShadow
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
@@ -72,6 +73,9 @@ import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.api.streamifyGlass
 import com.streamify.graphics.governor.BackdropResolutionPolicy
 import com.streamify.graphics.governor.RenderTier
+import com.streamify.graphics.material.GlassMaterialResolver
+import com.streamify.graphics.material.GlassRole
+import com.streamify.graphics.material.SovereignGlassTier
 import com.streamify.graphics.tokens.PrimitiveTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -104,6 +108,7 @@ fun Modifier.liquidGlass(
     shape: Shape = CircleShape,
     interactive: Boolean = true,
     highlight: Highlight = Highlight.Default,
+    glassRole: GlassRole = GlassRole.CHROME_BAR,
 ): Modifier {
     // With the setting off, every glass surface falls back to the flat translucent pill the detail
     // screens used before the migration (surfaceContainerHighest @ 80%) — shape and hit target
@@ -126,6 +131,7 @@ fun Modifier.liquidGlass(
         shape = shape,
         interaction = if (interactive) interaction else null,
         highlight = highlight,
+        glassRole = glassRole,
     )
 }
 
@@ -150,6 +156,7 @@ fun Modifier.liquidGlass(
     blurScale: Float = 1f,
     minScrim: Float = 0.12f,
     maxScrim: Float = 0.5f,
+    glassRole: GlassRole = GlassRole.CHROME_BAR,
 ): Modifier {
     val isDark = LocalIsDarkTheme.current
     val interaction = rememberGlassInteraction()
@@ -166,6 +173,7 @@ fun Modifier.liquidGlass(
         blurScale = blurScale,
         minScrim = minScrim,
         maxScrim = maxScrim,
+        glassRole = glassRole,
     )
 }
 
@@ -268,6 +276,7 @@ fun Modifier.drawInteractiveGlass(
     refractDepthDp: Float = 8f,
     pressProgressOverride: (() -> Float)? = null,
     localOffsetInParent: (() -> Offset)? = null,
+    glassRole: GlassRole = GlassRole.CHROME_BAR,
 ): Modifier {
     if (!LocalSovereignGraphicsBeta.current) {
         return drawKyantInteractiveGlass(
@@ -299,6 +308,7 @@ fun Modifier.drawInteractiveGlass(
         refractDepthDp = refractDepthDp,
         pressProgressOverride = pressProgressOverride,
         localOffsetInParent = localOffsetInParent,
+        glassRole = glassRole,
     )
 }
 
@@ -453,16 +463,19 @@ private fun Modifier.drawSovereignInteractiveGlass(
     refractDepthDp: Float,
     pressProgressOverride: (() -> Float)?,
     localOffsetInParent: (() -> Offset)? = null,
+    glassRole: GlassRole = GlassRole.CHROME_BAR,
 ): Modifier {
     val isAndroid = getPlatform() == Platform.Android
     val currentTier by SovereignGraphicsRuntime.tierFlow.collectAsState()
+    val manualOverride by SovereignGraphicsRuntime.manualTierOverrideFlow.collectAsState()
     val activeTier = currentTier ?: RenderTier.Tier2_Balanced
     val cropScale = when (backdropLevel) {
         GlassBackdropLevel.FROSTED -> BackdropResolutionPolicy.frostedCropScale(activeTier)
         GlassBackdropLevel.CLEAR -> BackdropResolutionPolicy.clearCropScale(activeTier)
     }
     val parentBackdrop = LocalParentGlassBackdrop.current
-    val consumesOpticsSlot = shouldConsumeFullOpticsSlot(parentBackdrop != null)
+    val isActivePill = glassRole == GlassRole.ACTIVE_PILL
+    val consumesOpticsSlot = !isActivePill && shouldConsumeFullOpticsSlot(parentBackdrop != null)
     val dedicatedSurfaceLayer = rememberGraphicsLayer()
     val offsetHolder = remember { SovereignOffsetHolder() }
     val cropCache = remember { SovereignCropCache() }
@@ -484,15 +497,19 @@ private fun Modifier.drawSovereignInteractiveGlass(
         }
     }
 
-    DisposableEffect(backdropState, consumesOpticsSlot, backdropLevel) {
+    DisposableEffect(backdropState, consumesOpticsSlot, backdropLevel, isActivePill) {
         if (consumesOpticsSlot && backdropState != null && !hasFullOpticsSlot) {
             if (backdropState.tryAcquireFullOpticsSlot()) {
                 hasFullOpticsSlot = true
             }
         }
-        backdropState?.acquireLevel(backdropLevel)
+        if (!isActivePill) {
+            backdropState?.acquireLevel(backdropLevel)
+        }
         onDispose {
-            backdropState?.releaseLevel(backdropLevel)
+            if (!isActivePill) {
+                backdropState?.releaseLevel(backdropLevel)
+            }
             if (consumesOpticsSlot && hasFullOpticsSlot) {
                 hasFullOpticsSlot = false
                 backdropState?.releaseFullOpticsSlot()
@@ -516,6 +533,7 @@ private fun Modifier.drawSovereignInteractiveGlass(
 
     val sourceLayer = parentBackdrop?.layer ?: backdropState?.layer ?: layer ?: dedicatedSurfaceLayer
     val useDedicatedAndroidLayer = isAndroid &&
+        !isActivePill &&
         activeTier != RenderTier.Tier4_Safe &&
         cropScale > 0f &&
         hasFullOpticsSlot
@@ -525,7 +543,20 @@ private fun Modifier.drawSovereignInteractiveGlass(
         sourceLayer
     }
     val scrimColor = if (isDark) Color.Black else Color.White
-    val snapshot = if (parentBackdrop == null) backdropState?.snapshot else null
+    val snapshot = if (parentBackdrop == null && !isActivePill) backdropState?.snapshot else null
+    val surfaceAnchor = MaterialTheme.colorScheme.surfaceContainerLow
+
+    // Draw-phase EMA smoother for backdropLuma prevents strobe pumping during fast feed scrolls.
+    val smoothedLumaState = remember { floatArrayOf(luminance().coerceIn(0f, 1f)) }
+    val smoothedLuminance = remember(luminance) {
+        {
+            val raw = luminance().coerceIn(0f, 1f)
+            val prev = smoothedLumaState[0]
+            val next = prev + (raw - prev) * 0.18f
+            smoothedLumaState[0] = next
+            next
+        }
+    }
 
     val request = remember(
         requestLayer,
@@ -544,13 +575,17 @@ private fun Modifier.drawSovereignInteractiveGlass(
         refractDepthDp,
         pressProgressOverride,
         interaction,
+        glassRole,
+        isDark,
+        surfaceAnchor,
+        manualOverride,
     ) {
         GlassRenderRequest(
             backdrop = requestLayer,
             shape = shape,
             tint = Color.Transparent,
             snapshot = snapshot,
-            luminance = luminance,
+            luminance = smoothedLuminance,
             scrimColor = scrimColor,
             minScrim = minScrim,
             maxScrim = maxScrim,
@@ -569,6 +604,26 @@ private fun Modifier.drawSovereignInteractiveGlass(
             padPx = if (useDedicatedAndroidLayer) padPx else 0f,
             inlineBlurPx = inlineBlurPx,
             cropScale = if (useDedicatedAndroidLayer) cropScale else 1f,
+            glassRole = glassRole,
+            isDarkTheme = isDark,
+            surfaceAnchor = surfaceAnchor,
+            useMaterialResolver = true,
+        )
+    }
+
+    val resolvedShadowMaterial = remember(glassRole, isDark, surfaceAnchor, activeTier, manualOverride) {
+        val baseGlassTier = when (activeTier) {
+            RenderTier.Tier1_Ultra -> SovereignGlassTier.TIER_1_FULL_GAUSSIAN
+            RenderTier.Tier2_Balanced -> SovereignGlassTier.TIER_2_SCALED_GAUSSIAN
+            RenderTier.Tier3_Legacy -> SovereignGlassTier.TIER_3_KAWASE_INLINE
+            RenderTier.Tier4_Safe -> SovereignGlassTier.TIER_4_SOLID_TINT
+        }
+        GlassMaterialResolver.resolve(
+            role = glassRole,
+            isDarkTheme = isDark,
+            surfaceAnchor = surfaceAnchor,
+            backdropLuma = 0.5f,
+            tier = SovereignGraphicsRuntime.effectiveGlassTier(baseGlassTier),
         )
     }
 
@@ -685,7 +740,20 @@ private fun Modifier.drawSovereignInteractiveGlass(
         scaled
     }
 
-    return prepared
+    val shadowed = if (resolvedShadowMaterial.outerShadowElevation > 0.dp && resolvedShadowMaterial.outerShadowAlpha > 0f) {
+        val shadowColor = Color.Black.copy(alpha = resolvedShadowMaterial.outerShadowAlpha)
+        prepared.sovereignShadow(
+            elevation = resolvedShadowMaterial.outerShadowElevation,
+            shape = shape,
+            clip = false,
+            spotColor = shadowColor,
+            ambientColor = shadowColor.copy(alpha = shadowColor.alpha * 0.65f),
+        )
+    } else {
+        prepared
+    }
+
+    return shadowed
         .streamifyGlass(request = request, interaction = interaction)
         .then(
             if (interaction != null) {
