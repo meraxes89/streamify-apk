@@ -79,10 +79,12 @@ new file mode 100644
 index 0000000..cfc8e25
 --- /dev/null
 +++ b/common/src/commonMain/kotlin/com/maxrave/common/PlaybackTelemetryBridge.kt
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,99 @@
 +package com.maxrave.common
 +
 +import kotlin.concurrent.Volatile
++import kotlin.concurrent.atomics.AtomicInt
++import kotlin.concurrent.atomics.ExperimentalAtomicApi
 +
 +/**
 + * Lightweight, allocation-free telemetry sink implemented by `composeApp` so `core/` player
@@ -97,7 +99,18 @@ index 0000000..cfc8e25
 +    fun onTrackEnded(mediaId: String?, durationMs: Long)
 +}
 +
++@OptIn(ExperimentalAtomicApi::class)
 +object PlaybackTelemetryBridge {
++    private sealed interface BufferedEvent {
++        data class TrackChanged(val mediaId: String?, val durationMs: Long) : BufferedEvent
++        data class IsPlayingChanged(val isPlaying: Boolean, val durationMs: Long) : BufferedEvent
++        data class TrackEnded(val mediaId: String?, val durationMs: Long) : BufferedEvent
++    }
++
++    private const val MAX_BUFFERED_EVENTS = 64
++    private val bufferLock = AtomicInt(0)
++    private val pendingEvents = ArrayDeque<BufferedEvent>(MAX_BUFFERED_EVENTS)
++
 +    @Volatile
 +    private var sink: PlaybackTelemetrySink? = null
 +
@@ -106,23 +119,64 @@ index 0000000..cfc8e25
 +        get() = sink != null
 +
 +    fun attach(newSink: PlaybackTelemetrySink) {
-+        sink = newSink
++        val drained = withLock {
++            sink = newSink
++            pendingEvents.toList().also { pendingEvents.clear() }
++        }
++        for (event in drained) {
++            when (event) {
++                is BufferedEvent.TrackChanged -> newSink.onTrackChanged(event.mediaId, event.durationMs)
++                is BufferedEvent.IsPlayingChanged -> newSink.onIsPlayingChanged(event.isPlaying, event.durationMs)
++                is BufferedEvent.TrackEnded -> newSink.onTrackEnded(event.mediaId, event.durationMs)
++            }
++        }
 +    }
 +
 +    fun detach(expected: PlaybackTelemetrySink) {
-+        if (sink === expected) sink = null
++        withLock {
++            if (sink === expected) sink = null
++        }
 +    }
 +
 +    fun emitTrackChanged(mediaId: String?, durationMs: Long) {
-+        sink?.onTrackChanged(mediaId, durationMs)
++        sink?.let { it.onTrackChanged(mediaId, durationMs); return }
++        enqueue(BufferedEvent.TrackChanged(mediaId, durationMs))
 +    }
 +
 +    fun emitIsPlayingChanged(isPlaying: Boolean, durationMs: Long) {
-+        sink?.onIsPlayingChanged(isPlaying, durationMs)
++        sink?.let { it.onIsPlayingChanged(isPlaying, durationMs); return }
++        enqueue(BufferedEvent.IsPlayingChanged(isPlaying, durationMs))
 +    }
 +
 +    fun emitTrackEnded(mediaId: String?, durationMs: Long) {
-+        sink?.onTrackEnded(mediaId, durationMs)
++        sink?.let { it.onTrackEnded(mediaId, durationMs); return }
++        enqueue(BufferedEvent.TrackEnded(mediaId, durationMs))
++    }
++
++    private fun enqueue(event: BufferedEvent) {
++        val attached = withLock {
++            val s = sink
++            if (s != null) return@withLock s
++            if (pendingEvents.size >= MAX_BUFFERED_EVENTS) pendingEvents.removeFirst()
++            pendingEvents.addLast(event)
++            null
++        }
++        if (attached != null) {
++            when (event) {
++                is BufferedEvent.TrackChanged -> attached.onTrackChanged(event.mediaId, event.durationMs)
++                is BufferedEvent.IsPlayingChanged -> attached.onIsPlayingChanged(event.isPlaying, event.durationMs)
++                is BufferedEvent.TrackEnded -> attached.onTrackEnded(event.mediaId, event.durationMs)
++            }
++        }
++    }
++
++    private inline fun <T> withLock(block: () -> T): T {
++        while (!bufferLock.compareAndSet(0, 1)) { /* spin */ }
++        try {
++            return block()
++        } finally {
++            bufferLock.store(0)
++        }
 +    }
 +}
 diff --git a/common/src/wasmJsMain/kotlin/com/maxrave/common/Platform.wasmJs.kt b/common/src/wasmJsMain/kotlin/com/maxrave/common/Platform.wasmJs.kt
@@ -2883,7 +2937,7 @@ index e88affc..1e75c64 100644
  import androidx.media3.exoplayer.audio.AudioSink
  import androidx.media3.exoplayer.audio.DefaultAudioSink
  import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
-@@ -50,10 +53,12 @@ import com.maxrave.media3.audio.EightDAudioProcessor
+@@ -50,10 +53,13 @@ import com.maxrave.media3.audio.EightDAudioProcessor
  import com.maxrave.media3.audio.EqualizerAudioProcessor
  import com.maxrave.media3.audio.EqualizerCurve
  import com.maxrave.media3.audio.SleepFadeAudioProcessor
@@ -2894,16 +2948,89 @@ index e88affc..1e75c64 100644
  import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CompletableDeferred
  import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.Job
  import kotlinx.coroutines.cancel
-@@ -63,6 +68,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -63,6 +69,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.firstOrNull
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.flowOn
  import kotlinx.coroutines.isActive
  import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withTimeoutOrNull
  import java.util.Collections
  import java.util.IdentityHashMap
  import java.util.concurrent.ConcurrentHashMap
+@@ -120,33 +129,40 @@ internal class CrossfadeExoPlayerAdapter(
+ 
++    private data class CrossfadePrefsSnapshot(
++        val crossfadeEnabled: Boolean,
++        val crossfadeDurationMs: Int,
++        val djCrossfadeEnabled: Boolean,
++        val watchVideoEnabled: Boolean,
++        val skipCrossfadeInAlbum: Boolean,
++    )
++
+     init {
+         coroutineScope.launch {
+-            dataStoreManager.crossfadeEnabled.collect { enabled ->
+-                crossfadeEnabled = (enabled == DataStoreManager.TRUE)
+-                Logger.d(TAG, "Crossfade enabled: $crossfadeEnabled")
+-            }
+-        }
+-        coroutineScope.launch {
+-            dataStoreManager.crossfadeDuration.collect { duration ->
+-                crossfadeDurationMs = duration
+-                Logger.d(TAG, "Crossfade duration: $crossfadeDurationMs ms")
+-            }
+-        }
+-        coroutineScope.launch {
+-            dataStoreManager.crossfadeDjMode.collect { enabled ->
+-                djCrossfadeEnabled = (enabled == DataStoreManager.TRUE)
+-                Logger.d(TAG, "DJ crossfade mode: $djCrossfadeEnabled")
+-            }
+-        }
+-        coroutineScope.launch {
+-            dataStoreManager.watchVideoInsteadOfPlayingAudio.collect { enabled ->
+-                watchVideoEnabled = (enabled == DataStoreManager.TRUE)
+-                Logger.d(TAG, "Watch video enabled: $watchVideoEnabled")
+-            }
+-        }
+-        coroutineScope.launch {
+-            dataStoreManager.crossfadeSkipAlbum.collect { enabled ->
+-                skipCrossfadeInAlbum = (enabled == DataStoreManager.TRUE)
+-                Logger.d(TAG, "Skip crossfade inside album: $skipCrossfadeInAlbum")
+-            }
++            combine(
++                dataStoreManager.crossfadeEnabled,
++                dataStoreManager.crossfadeDuration,
++                dataStoreManager.crossfadeDjMode,
++                dataStoreManager.watchVideoInsteadOfPlayingAudio,
++                dataStoreManager.crossfadeSkipAlbum,
++            ) { enabled, duration, djMode, watchVideo, skipAlbum ->
++                CrossfadePrefsSnapshot(
++                    crossfadeEnabled = (enabled == DataStoreManager.TRUE),
++                    crossfadeDurationMs = duration,
++                    djCrossfadeEnabled = (djMode == DataStoreManager.TRUE),
++                    watchVideoEnabled = (watchVideo == DataStoreManager.TRUE),
++                    skipCrossfadeInAlbum = (skipAlbum == DataStoreManager.TRUE),
++                )
++            }.distinctUntilChanged()
++                .flowOn(Dispatchers.IO)
++                .collect { snap ->
++                    crossfadeEnabled = snap.crossfadeEnabled
++                    crossfadeDurationMs = snap.crossfadeDurationMs
++                    djCrossfadeEnabled = snap.djCrossfadeEnabled
++                    watchVideoEnabled = snap.watchVideoEnabled
++                    skipCrossfadeInAlbum = snap.skipCrossfadeInAlbum
++                    Logger.d(
++                        TAG,
++                        "Crossfade prefs updated: enabled=${snap.crossfadeEnabled}, duration=${snap.crossfadeDurationMs}ms, dj=${snap.djCrossfadeEnabled}, video=${snap.watchVideoEnabled}, skipAlbum=${snap.skipCrossfadeInAlbum}",
++                    )
++                }
+         }
+     }
 @@ -153,7 +159,7 @@ internal class CrossfadeExoPlayerAdapter(
  
      // ========== State Management ==========
@@ -3501,6 +3628,14 @@ index e88affc..1e75c64 100644
                                  // Check if should trigger crossfade.
                                  // Add a preparation buffer (3s) so that if the next track
                                  // is NOT precached, URL resolution + buffering time doesn't
+@@ -3256,6 +3425,7 @@ internal class CrossfadeExoPlayerAdapter(
+      */
+     private fun triggerPrecachingInternal() {
+         if (!precacheEnabled || playlist.isEmpty() || isCastActive) return
++        if (!internalPlayWhenReady) return
+ 
+         cancelPrecaching()
+         Logger.d(TAG, "Trigger precache")
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/DelegatingForwardingPlayer.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/DelegatingForwardingPlayer.kt
 index 4cbdd1c..6728b97 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/DelegatingForwardingPlayer.kt

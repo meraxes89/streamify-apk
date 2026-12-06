@@ -127,15 +127,21 @@ fun HomeDiscoverSection(
                             onLongClick = { sheetTrack = song.toTrack() },
                         ),
                 ) {
+                    val platformContext = LocalPlatformContext.current
+                    val cardSizePx = with(androidx.compose.ui.platform.LocalDensity.current) { 320.dp.roundToPx() }
+                    val thumbUrl = song.thumbnails.lastOrNull()?.url
+                    val cardRequest = androidx.compose.runtime.remember(thumbUrl, cardSizePx, platformContext) {
+                        ImageRequest
+                            .Builder(platformContext)
+                            .data(thumbUrl)
+                            .size(cardSizePx, cardSizePx)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .diskCacheKey(thumbUrl)
+                            .crossfade(550)
+                            .build()
+                    }
                     AsyncImage(
-                        model =
-                            ImageRequest
-                                .Builder(LocalPlatformContext.current)
-                                .data(song.thumbnails.lastOrNull()?.url)
-                                .diskCachePolicy(CachePolicy.ENABLED)
-                                .diskCacheKey(song.thumbnails.lastOrNull()?.url)
-                                .crossfade(550)
-                                .build(),
+                        model = cardRequest,
                         contentDescription = null,
                         placeholder = rememberHolderPainter(),
                         error = rememberHolderPainter(),

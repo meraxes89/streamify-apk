@@ -129,7 +129,8 @@ class SimpMusicApplication :
         // Finish startKoin with zero modules so Koin's end-of-block createEagerInstances() does not
         // instantiate 40+ createdAtStart=true core/ singletons (SimpleCache, YouTube, Spotify) on Main.
         startKoin {
-            androidLogger(level = if (BuildConfig.DEBUG) Level.DEBUG else Level.ERROR)
+            val koinVerbose = BuildConfig.DEBUG && System.getProperty("streamify.koin.debug") == "true"
+            androidLogger(level = if (koinVerbose) Level.DEBUG else Level.ERROR)
             androidContext(this@SimpMusicApplication)
         }
         loadAllModules(
@@ -141,6 +142,7 @@ class SimpMusicApplication :
             ),
         )
         loadKoinModules(viewModelModule)
+        loadKoinModules(com.maxrave.simpmusic.di.networkCoreModule)
         loadKoinModules(
             listOf(
                 com.streamify.media.hal.di.mediaHalModule,
@@ -153,7 +155,6 @@ class SimpMusicApplication :
         loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
         loadKoinModules(com.streamify.brain.di.homeBrainModule)
         loadKoinModules(com.streamify.analytics.di.analyticsModule)
-        com.maxrave.common.PlaybackTelemetryBridge.attach(get<com.streamify.analytics.StreamifyTelemetryMultiplexer>())
 
         CaocConfig.Builder
             .create()
@@ -184,6 +185,9 @@ class SimpMusicApplication :
                 com.maxrave.simpmusic.utils.StreamifyDefaultsInitializer.initialize(dataStoreManager)
             }
             launch {
+                com.maxrave.common.PlaybackTelemetryBridge.attach(
+                    get<com.streamify.analytics.StreamifyTelemetryMultiplexer>(),
+                )
                 get<com.streamify.analytics.PlaybackAnalyticsRecorder>().recoverPendingWal()
                 runCatching {
                     get<com.streamify.telemetry.ListeningTelemetrySpine>()
@@ -228,7 +232,9 @@ class SimpMusicApplication :
                     add(
                         OkHttpNetworkFetcherFactory(
                             callFactory = {
-                                OkHttpClient()
+                                com.maxrave.simpmusic.di.SharedOkHttpProvider.newDerivedClient {
+                                    callTimeout(15L, java.util.concurrent.TimeUnit.SECONDS)
+                                }
                             },
                         ),
                     )

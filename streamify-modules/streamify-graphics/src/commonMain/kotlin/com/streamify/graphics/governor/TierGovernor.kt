@@ -232,10 +232,14 @@ class TierGovernor(
     val lastBottleneck: WorkloadBottleneck
         get() = activeBottleneck
 
+    /** True when the GPU + pixel-rate profile recommends throttling/simplifying live glass during active scroll. */
+    val preferScrollFastPath: Boolean
+        get() = gpuScrollFastPathRecommended || currentTier <= RenderTier.Tier3_Legacy
+
     /**
      * Highest tier promotions may ever reach — the device ceiling
-     * ([CapabilityProbe.hardwareCeiling]), further clamped to
-     * [RenderTier.Tier2_Balanced] while Low Power Mode is engaged.
+     * ([CapabilityProbe.hardwareCeiling]), further clamped by [gpuProfileCeiling]
+     * and Low Power Mode.
      */
     private val hardwarePromotionCeiling: RenderTier = minOf(RenderTier.Tier1_Ultra, probe.hardwareCeiling)
 
@@ -244,8 +248,8 @@ class TierGovernor(
             when {
                 softwareRasterizerLatched -> RenderTier.Tier4_Safe
                 lowPowerModeEnabled -> RenderTier.Tier4_Safe
-                agslFaultLatched -> minOf(hardwarePromotionCeiling, RenderTier.Tier3_Legacy)
-                else -> hardwarePromotionCeiling
+                agslFaultLatched -> minOf(hardwarePromotionCeiling, gpuProfileCeiling, RenderTier.Tier3_Legacy)
+                else -> minOf(hardwarePromotionCeiling, gpuProfileCeiling)
             }
 
     @Volatile
@@ -254,7 +258,29 @@ class TierGovernor(
     @Volatile
     private var softwareRasterizerLatched: Boolean = probe.isSoftwareRasterizer
 
-    private val initialTier: RenderTier = coldStartTier(probe)
+    @Volatile
+    private var activeRendererDescription: String = probe.rendererDescription
+
+    @Volatile
+    private var activeDisplayPixelCount: Long = DEFAULT_DISPLAY_PIXEL_COUNT
+
+    @Volatile
+    private var gpuProfileCeiling: RenderTier = GpuProfileClassifier.classify(
+        rendererDescription = probe.rendererDescription,
+        pixelCount = DEFAULT_DISPLAY_PIXEL_COUNT,
+        refreshRateHz = initialRefreshRateHz,
+        apiLevel = probe.apiLevel,
+    ).ceilingTier
+
+    @Volatile
+    private var gpuScrollFastPathRecommended: Boolean = GpuProfileClassifier.classify(
+        rendererDescription = probe.rendererDescription,
+        pixelCount = DEFAULT_DISPLAY_PIXEL_COUNT,
+        refreshRateHz = initialRefreshRateHz,
+        apiLevel = probe.apiLevel,
+    ).preferScrollFastPath
+
+    private val initialTier: RenderTier = minOf(coldStartTier(probe), gpuProfileCeiling)
 
     // ------------------------------------------------------------------
     // Volatile runtime calibration (see docs/systems/S24-sovereign-graphics.md)
@@ -586,6 +612,36 @@ class TierGovernor(
         demoteToTierAtMost(RenderTier.Tier4_Safe)
     }
 
+    /** Updates display pixel count + refresh rate and re-evaluates the GPU workload ceiling. */
+    fun onDisplayWorkloadChanged(pixelCount: Long, refreshRateHz: Double) {
+        if (pixelCount > 0L) {
+            activeDisplayPixelCount = pixelCount
+        }
+        onDisplayRefreshRateChanged(refreshRateHz)
+        recomputeGpuProfileCeiling()
+    }
+
+    /** Records the detected `GL_RENDERER` string and clamps the session ceiling for bandwidth-constrained GPUs. */
+    fun onGpuRendererDetected(rendererDescription: String) {
+        if (rendererDescription.isBlank()) return
+        activeRendererDescription = rendererDescription
+        recomputeGpuProfileCeiling()
+    }
+
+    private fun recomputeGpuProfileCeiling() {
+        val rec = GpuProfileClassifier.classify(
+            rendererDescription = activeRendererDescription,
+            pixelCount = activeDisplayPixelCount,
+            refreshRateHz = activeRefreshRateHz,
+            apiLevel = probe.apiLevel,
+        )
+        gpuProfileCeiling = rec.ceilingTier
+        gpuScrollFastPathRecommended = rec.preferScrollFastPath
+        if (currentTier > rec.ceilingTier) {
+            demoteToTierAtMost(rec.ceilingTier)
+        }
+    }
+
     fun onLowPowerModeEnabled(enabled: Boolean) {
         if (lowPowerModeEnabled == enabled) return
         lowPowerModeEnabled = enabled
@@ -836,6 +892,9 @@ class TierGovernor(
 
         /** Frames after any transition during which no promotion is attempted. */
         const val HYSTERESIS_FRAME_COUNT = 300
+
+        /** Default 1080p pixel count until platform display metrics are reported. */
+        const val DEFAULT_DISPLAY_PIXEL_COUNT = 1920L * 1080L
 
         private const val LOCK_FREE = 0
         private const val LOCK_HELD = 1

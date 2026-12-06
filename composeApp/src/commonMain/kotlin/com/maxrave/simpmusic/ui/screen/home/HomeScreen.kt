@@ -1562,15 +1562,20 @@ private fun AccountAvatar(
         contentAlignment = Alignment.Center,
     ) {
         if (signedIn && !thumbnailUrl.isNullOrBlank()) {
+            val platformContext = LocalPlatformContext.current
+            val avatarSizePx = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(1) }
+            val avatarRequest = remember(thumbnailUrl, avatarSizePx, platformContext) {
+                ImageRequest
+                    .Builder(platformContext)
+                    .data(thumbnailUrl)
+                    .size(avatarSizePx, avatarSizePx)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .diskCacheKey(thumbnailUrl)
+                    .crossfade(true)
+                    .build()
+            }
             AsyncImage(
-                model =
-                    ImageRequest
-                        .Builder(LocalPlatformContext.current)
-                        .data(thumbnailUrl)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .diskCacheKey(thumbnailUrl)
-                        .crossfade(true)
-                        .build(),
+                model = avatarRequest,
                 placeholder = rememberHolderPainter(),
                 error = rememberHolderPainter(),
                 contentDescription = contentDescription,

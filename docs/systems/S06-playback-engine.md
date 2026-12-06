@@ -24,6 +24,7 @@ tests: [core/media/media3/src/test/]
 
 - Android playback runs two players during crossfade; settings are sampled per buffer by processors.
 - `ArtworkEnrichingPlayer` (`SimpleMediaService` in `core.patch`) proactively prefetches on `delegate` transitions, normalizes bitmaps to opaque `<=512px` JPEG `artworkData`, enriches `getMediaMetadata()`/`getCurrentMediaItem()`/`getMediaItemAt()`, emits `onEvents(EVENT_MEDIA_METADATA_CHANGED)`, and logs platform `MediaMetadata` keys; `CoilBitmapLoader` normalizes hardware/alpha bitmaps to opaque `ARGB_8888`.
+- `CrossfadeExoPlayerAdapter` (`core.patch`) consolidates its 5 `DataStoreManager` preference collectors into one `Dispatchers.IO` `combine(...).distinctUntilChanged()` stream (`CrossfadePrefsSnapshot`) and gates `triggerPrecachingInternal()` on `internalPlayWhenReady` so idle cold-start queue restoration does not spin up extra precache `ExoPlayerImpl` instances.
 
 ## Interfaces
 
@@ -42,4 +43,4 @@ tests: [core/media/media3/src/test/]
 
 - Add an attention-matrix test and an explicit limiter stage to the processor chain.
 
-<!-- doc-verified-against: 1b46593b4163e4022f3500375a32f0a313fc7326 -->
+<!-- doc-verified-against: e783e76fb931378b6181605e57acd18c7d730632 -->

@@ -1,8 +1,11 @@
 package com.maxrave.simpmusic.expect.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -128,6 +131,9 @@ internal data class ParentGlassBackdrop(
 
 internal val LocalParentGlassBackdrop = staticCompositionLocalOf<ParentGlassBackdrop?> { null }
 
+/** True while a primary feed `LazyColumn` is actively flinging/scrolling. */
+internal val LocalContentScrollInProgress = compositionLocalOf { false }
+
 /**
  * Beta-gated Sovereign backdrop capture state attached to a [PlatformBackdrop]
  * only while [LocalSovereignGraphicsBeta] is `true`.
@@ -252,6 +258,9 @@ internal object SovereignBackdropRegistry {
 fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
     val sovereignState = SovereignBackdropRegistry.get(backdrop)
     if (sovereignState == null) {
+        if (!SovereignGraphicsRuntime.allowsBlurEffects() || SovereignGraphicsRuntime.isTier4Safe()) {
+            return this
+        }
         return this.nativeBackdrop(backdrop)
     }
     return this
@@ -261,20 +270,24 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
         .drawWithContent {
             // Read flushTick in draw phase so trailing-edge vsync flush invalidates draw cleanly.
             sovereignState.readFlushTick()
-            if (sovereignState.isRecording || (!sovereignState.hasConsumers() && sovereignState.snapshot == null)) {
+            if (!SovereignGraphicsRuntime.allowsBlurEffects() || SovereignGraphicsRuntime.isTier4Safe()) {
+                drawContent()
+            } else if (sovereignState.isRecording || (!sovereignState.hasConsumers() && sovereignState.snapshot == null)) {
                 drawContent()
             } else {
-                sovereignState.isRecording = true
-                try {
-                    sovereignState.layer.record {
-                        drawRect(sovereignState.backgroundColor)
-                        this@drawWithContent.drawContent()
+                sovereignState.evaluateFramePacing()
+                if (sovereignState.captureAllowedThisFrame || sovereignState.pacer.lastPyramidVersion < 0L) {
+                    sovereignState.isRecording = true
+                    try {
+                        sovereignState.layer.record {
+                            drawRect(sovereignState.backgroundColor)
+                            this@drawWithContent.drawContent()
+                        }
+                        sovereignState.pacer.markSceneDirty()
+                        sovereignState.snapshot?.requestCapture()
+                    } finally {
+                        sovereignState.isRecording = false
                     }
-                    sovereignState.pacer.markSceneDirty()
-                    sovereignState.evaluateFramePacing()
-                    sovereignState.snapshot?.requestCapture()
-                } finally {
-                    sovereignState.isRecording = false
                 }
                 drawLayer(sovereignState.layer)
             }
@@ -338,6 +351,11 @@ fun Modifier.drawBackdropCustomShape(
             shape = shape,
             interaction = null,
         )
+    }
+    if (!SovereignGraphicsRuntime.allowsBlurEffects() || SovereignGraphicsRuntime.isTier4Safe()) {
+        return this
+            .background(Color.Black.copy(alpha = 0.72f), shape)
+            .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
     }
     return this.drawBackdrop(
         backdrop = backdrop,

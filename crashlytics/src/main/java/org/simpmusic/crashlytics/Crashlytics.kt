@@ -17,6 +17,7 @@ fun configCrashlytics(
     applicationContext: Context,
     dsn: String,
 ) {
+    if (dsn.isBlank()) return
     SentryAndroid.init(applicationContext) { options ->
         Log.d("Sentry", "dsn: $dsn")
         options.dsn = dsn
