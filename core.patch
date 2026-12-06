@@ -2668,7 +2668,7 @@ new file mode 100644
 index 0000000..ee137f7
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/AutoAdvanceCoordinator.kt
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,192 @@
 +package com.maxrave.media3.exoplayer
 +
 +import kotlin.math.abs
@@ -2706,6 +2706,7 @@ index 0000000..ee137f7
 +    private val eosWindowMs: Long = DEFAULT_EOS_WINDOW_MS,
 +    private val eosStallTimeoutMs: Long = DEFAULT_EOS_STALL_TIMEOUT_MS,
 +    private val minDurationForWatchdogMs: Long = DEFAULT_MIN_DURATION_MS,
++    private val eosOvershootGraceMs: Long = DEFAULT_EOS_OVERSHOOT_GRACE_MS,
 +) {
 +    var awaitingAutoAdvanceAtMs: Long = 0L
 +        private set
@@ -2796,6 +2797,13 @@ index 0000000..ee137f7
 +            return false
 +        }
 +
++        // If playback has already overshot the container duration by >= eosOvershootGraceMs,
++        // the underlying stream/sink is hung past EOS even if the position clock keeps advancing.
++        if (positionMs >= durationMs + eosOvershootGraceMs) {
++            resetStallWatchdog()
++            return true
++        }
++
 +        // If the buffer is still actively growing below EOS, let ExoPlayer finish buffering.
 +        val bufferGrowingBelowEos =
 +            bufferedMs >= 0L &&
@@ -2848,6 +2856,7 @@ index 0000000..ee137f7
 +        const val DEFAULT_EOS_WINDOW_MS = 1_500L
 +        const val DEFAULT_EOS_STALL_TIMEOUT_MS = 2_000L
 +        const val DEFAULT_MIN_DURATION_MS = 5_000L
++        const val DEFAULT_EOS_OVERSHOOT_GRACE_MS = 2_000L
 +        private const val POSITION_DELTA_EPSILON_MS = 25L
 +        private const val BUFFER_GROWTH_THRESHOLD_MS = 100L
 +    }
@@ -3470,11 +3479,12 @@ index e88affc..1e75c64 100644
                          nextPlayer.volume = fadeInVolume
  
                          // DJ-style filter sweep (alongside volume)
-@@ -3174,6 +3378,20 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -3174,6 +3378,21 @@ internal class CrossfadeExoPlayerAdapter(
                                  if (dur > 0) cachedDuration = dur
                                  if (buf >= 0) cachedBufferedPosition = buf
  
-+                                if (autoAdvance.evaluateNearEosStall(
++                                if (!isCurrentTrackLive() &&
++                                    autoAdvance.evaluateNearEosStall(
 +                                        durationMs = dur,
 +                                        positionMs = pos,
 +                                        bufferedMs = buf,
@@ -4345,7 +4355,7 @@ new file mode 100644
 index 0000000..0263789
 --- /dev/null
 +++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/AutoAdvanceCoordinatorTest.kt
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,213 @@
 +package com.maxrave.media3.exoplayer
 +
 +import kotlin.test.Test
@@ -4472,6 +4482,40 @@ index 0000000..0263789
 +            }
 +        }
 +        assertTrue(triggered, "Near-EOS stall watchdog should trigger when position overshoots duration")
++    }
++
++    @Test
++    fun advancingPositionPastDurationTriggersAtOvershootGrace() {
++        var nowMs = 1_000L
++        val coordinator = AutoAdvanceCoordinator(clockMs = { nowMs })
++        val durationMs = 196_261L
++
++        // Advancing within +1.9s of duration must NOT trigger yet
++        var posMs = durationMs
++        repeat(35) {
++            nowMs += 50L
++            posMs += 50L
++            assertFalse(
++                coordinator.evaluateNearEosStall(
++                    durationMs = durationMs,
++                    positionMs = posMs,
++                    bufferedMs = posMs,
++                    playWhenReady = true,
++                    isReadyOrBuffering = true,
++                ),
++            )
++        }
++
++        // Once advancing position crosses duration + 2.0s, it MUST trigger immediately
++        assertTrue(
++            coordinator.evaluateNearEosStall(
++                durationMs = durationMs,
++                positionMs = durationMs + 2_050L,
++                bufferedMs = durationMs + 2_050L,
++                playWhenReady = true,
++                isReadyOrBuffering = true,
++            ),
++        )
 +    }
 +
 +    @Test
