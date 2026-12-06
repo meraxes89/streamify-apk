@@ -74,7 +74,7 @@ All app integrations in `composeApp` are gated behind **`LocalSovereignGraphicsB
   - When `LocalSovereignGraphicsBeta` is `false`: 100% byte-identical `Modifier.blur` / `Modifier.shadow` / `BlurEffect`.
   - When `LocalSovereignGraphicsBeta` is `true`: full parity on `Tier1_Ultra` / `Tier2_Balanced`; skips GPU blur on `Tier3_Legacy` / `Tier4_Safe` (API 26–30, thermal demotion, compile probe failure, software rasterizer) and skips `shadow(...)` blur while preserving `clip(shape)` on `Tier4_Safe`.
   - Wired across:
-    - **Lyrics & Now Playing:** `AppleMusicLyricsLines.kt`, `AppleMusicLyricsView.kt`, `FullscreenLyricsContent.kt`, `LyricsView.kt`, `AppleMusicMeshBackdrop.kt`, `NowPlayingContentAppleMusic.kt`, `NowPlayingContentSoundCloud.kt` (both `LOWER_BLUR` and paused card `BlurEffect`).
+    - **Lyrics & Now Playing:** `AppleMusicLyricsLines.kt`, `AppleMusicLyricsView.kt`, `FullscreenLyricsContent.kt`, `LyricsView.kt`, `NowPlayingContentAppleMusic.kt`, `NowPlayingContentSoundCloud.kt` (both `LOWER_BLUR` and paused card `BlurEffect`).
     - **Chrome & Navigation Shadows:** `AppBottomNavigationBar.kt`, `MiniPlayer.kt`.
     - **Haze Top/Side Bars (`sovereignBarBlurStyle` & `ultraThinBarStyle` in `UIExt.kt`):** `DesktopSidebar.kt`, `NotificationScreen.kt`, `SettingScreen.kt`, `LibraryDynamicPlaylistScreen.kt`, `LibraryScreen.kt`, `LocalPlaylistScreen.kt`, `MixForYouScreen.kt`, `LogInScreen.kt`, `SpotifyLoginScreen.kt`, `AlbumScreen.kt`, `ArtistScreen.kt`, `BrowseScreen.kt`, `CreditScreen.kt`, `MoreAlbumsScreen.kt`, `PlaylistScreen.kt`, `SearchScreen.kt` (preserves Haze blur on Tier 1/2; switches to opaque tint fallback on Tier 3/4).
 

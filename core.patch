@@ -5122,3 +5122,161 @@ index 0000000..41ade74
 +}
 +
 +actual fun createBrotliEncoder(): ContentEncoder = BrotliEncoder
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/LyricsCanvasRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/LyricsCanvasRepositoryImpl.kt
+index fb5ebb7..d41e449 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/LyricsCanvasRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/LyricsCanvasRepositoryImpl.kt
+@@ -283,23 +283,25 @@ internal class LyricsCanvasRepositoryImpl(
+                 return@flow
+             }
+ 
+-            val artist = song.artistName?.firstOrNull().orEmpty()
++            val artists = song.artistName.orEmpty().filter { it.isNotBlank() }
++            val artist = artists.firstOrNull().orEmpty()
++            val cleanTitle = song.title.cleanAmVideoNoise().ifBlank { song.title }
+             // YouTube Music leaves the album name null on plenty of rows, and rows written by older
+             // builds carry the literal placeholder "Album"; neither can be searched for.
+             val albumName = song.albumName?.takeIf { it.isNotBlank() && it != PLACEHOLDER_ALBUM_NAME }
+-            Logger.d(AM_ARTWORK_TAG, "resolving $videoId — album=$albumName title=${song.title} artist=$artist")
++            Logger.d(AM_ARTWORK_TAG, "resolving $videoId — album=$albumName title=$cleanTitle artist=$artist")
+ 
+             try {
+                 // Tier 1 — the album name, which is what AM indexes one animated artwork against.
+-                // Only an exact answer is taken: see pickAlbumMatch for why a near-miss is worse
+-                // than no answer at all here.
++                // Exact name or safe edition suffix only: see pickAlbumMatch for why a near-miss
++                // is worse than no answer at all here.
+                 val byAlbum =
+                     albumName?.let { name ->
+                         simpMusicLyrics
+                             .searchAMAlbum("$name $artist".cleanForSearch(), limit = AM_SEARCH_LIMIT)
+                             .onFailure { Logger.e(AM_ARTWORK_TAG, "album search failed: ${it.message}") }
+                             .getOrNull()
+-                            ?.pickAlbumMatch(name, artist)
++                            ?.pickAlbumMatch(name, artists)
+                     }
+ 
+                 // Tier 2 — the track itself, which carries the album it belongs to. A title cannot
+@@ -308,12 +310,12 @@ internal class LyricsCanvasRepositoryImpl(
+                 // several albums a track can legitimately appear on.
+                 val album =
+                     byAlbum ?: simpMusicLyrics
+-                        .searchAMSongsWithAlbums("${song.title} $artist".cleanForSearch(), limit = AM_SEARCH_LIMIT)
++                        .searchAMSongsWithAlbums("$cleanTitle $artist".cleanForSearch(), limit = AM_SEARCH_LIMIT)
+                         .onFailure { Logger.e(AM_ARTWORK_TAG, "song search failed: ${it.message}") }
+                         .getOrNull()
+                         ?.pickSongMatch(
+-                            title = song.title,
+-                            artist = artist,
++                            title = cleanTitle,
++                            artists = artists,
+                             durationSeconds = song.durationSeconds,
+                             albumHint = albumName,
+                         )
+@@ -925,6 +927,14 @@ private const val PLACEHOLDER_ALBUM_NAME = "Album"
+  * markers, the conjunctions that join two artists, and the punctuation that survives them. Kept
+  * character-for-character identical to that chain so both sources search for the same thing.
+  */
++private val YT_VIDEO_NOISE_REGEX =
++    Regex(
++        """\s*[\(\[]\s*(?:official\s+(?:music\s+|lyric\s+|4k\s+|hd\s+)?(?:video|audio|visualizer)|(?:music|lyric)\s+video|lyrics?|audio|visualizer|video|hd|4k|explicit)\s*[\)\]]""",
++        RegexOption.IGNORE_CASE,
++    )
++
++private fun String.cleanAmVideoNoise(): String = replace(YT_VIDEO_NOISE_REGEX, "").trim()
++
+ private fun String.cleanForSearch(): String =
+     this
+         .replace(
+@@ -1035,14 +1045,63 @@ private fun <T> List<T>.bestNameMatch(
+  * accepted purely because nothing else was on offer. The track search below finds the real album
+  * for the same track, so anything short of an exact name here defers to it rather than guessing.
+  */
++private val DISQUALIFYING_EDITION_WORDS =
++    setOf("live", "instrumental", "karaoke", "cover", "tribute", "remix", "acoustic", "unplugged", "session", "commentary", "demos")
++
++private val SAFE_EDITION_WORDS =
++    setOf(
++        "deluxe",
++        "expanded",
++        "complete",
++        "collector",
++        "anniversary",
++        "edition",
++        "explicit",
++        "clean",
++        "remaster",
++        "remastered",
++        "special",
++        "super",
++        "platinum",
++        "gold",
++        "bonus",
++        "intl",
++        "international",
++        "japan",
++        "uk",
++        "us",
++        "tour",
++    )
++
++private fun String.isExactOrSafeEditionOf(subject: String): Boolean {
++    val c = matchKey()
++    val s = subject.matchKey()
++    if (c.isEmpty() || s.isEmpty()) return false
++    if (c == s) return true
++    if (!c.startsWith(s)) return false
++    val tokens =
++        c
++            .removePrefix(s)
++            .trim()
++            .split(' ')
++            .filter { it.isNotEmpty() }
++    if (tokens.isEmpty() || tokens.any { it in DISQUALIFYING_EDITION_WORDS }) return false
++    return tokens.any { it in SAFE_EDITION_WORDS }
++}
++
+ private fun List<AMAlbumResource>.pickAlbumMatch(
+     subject: String,
+-    artist: String,
++    artists: List<String>,
+ ): AMAlbumResource? =
+     filter { it.hasAnimatedArtwork() }
+-        .filter { it.attributes?.artistName.agreesWith(artist) }
++        .filter { it.attributes?.artistName.agreesWithAny(artists) }
+         .bestNameMatch(subject) { it.attributes?.name }
+-        ?.takeIf { matchScore(it.attributes?.name.orEmpty(), subject)?.first == EXACT_NAME_TIER }
++        ?.takeIf {
++            it.attributes
++                ?.name
++                .orEmpty()
++                .isExactOrSafeEditionOf(subject)
++        }
+ 
+ /**
+  * Pick the album for a track reached by title.
+@@ -1058,11 +1117,11 @@ private fun List<AMAlbumResource>.pickAlbumMatch(
+  */
+ private fun List<AMSongWithAlbum>.pickSongMatch(
+     title: String,
+-    artist: String,
++    artists: List<String>,
+     durationSeconds: Int,
+     albumHint: String?,
+ ): AMSongWithAlbum? =
+-    filter { it.artistName.agreesWith(artist) }
++    filter { it.artistName.agreesWithAny(artists) }
+         .bestNameMatch(
+             subject = title,
+             // Three tiebreaks, weakest last. The name alone cannot separate a studio take from a
+@@ -1095,8 +1154,8 @@ private fun AMSongWithAlbum.matchesDuration(durationSeconds: Int): Boolean {
+  * Whether a credited name is the artist being played. Blank means the row carried no artist at all,
+  * which cannot disagree with anything.
+  */
+-private fun String?.agreesWith(artist: String): Boolean =
+-    artist.isBlank() || (this != null && this.matchesLoosely(artist))
++private fun String?.agreesWithAny(artists: List<String>): Boolean =
++    artists.isEmpty() || artists.all { it.isBlank() } || (this != null && artists.any { it.isNotBlank() && this.matchesLoosely(it) })
+ 
+ private fun AMAlbumResource.hasAnimatedArtwork(): Boolean =
+     attributes

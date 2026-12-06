@@ -14,27 +14,28 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.maxrave.simpmusic.expect.ui.sovereignBlur
+import com.maxrave.simpmusic.expect.ui.argbPixelsToImageBitmap
 import com.maxrave.simpmusic.expect.ui.toReadableBitmap
 import com.maxrave.simpmusic.extension.smoothScrimBrush
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /*
@@ -48,8 +49,9 @@ import kotlin.random.Random
  *  - every row but row 0 is shifted sideways by a seeded amount, and mirrored half the time. A flip
  *    alone reads as a reflection on a cover with a face or a logo in it; the shift breaks that
  *    without putting any two colours side by side that were not neighbours in the artwork;
- *  - the grid is resampled to MESH_TEX with smoothstep, which is what makes it smooth. The blur only
- *    takes the last of the edge off.
+ *  - the grid is resampled in linear RGB with smoothstep and pre-blurred with a 2-pass separable
+ *    clamp-to-edge Gaussian into a small aspect-matched texture (48×96 portrait / 96×48 landscape),
+ *    then drawn with dithered hardware bilinear upscaling—avoiding any full-screen GPU blur pass.
  * Proportions survive on purpose: a cover that is mostly black leaves a mostly black page.
  */
 
@@ -74,12 +76,13 @@ internal class AppleMusicMesh(
 internal fun rememberAppleMusicMesh(
     artwork: ImageBitmap?,
     seed: Int,
+    isLandscape: Boolean = false,
 ): AppleMusicMesh? {
     var mesh by remember { mutableStateOf<AppleMusicMesh?>(null) }
-    LaunchedEffect(artwork, seed) {
+    LaunchedEffect(artwork, seed, isLandscape) {
         val source = artwork ?: return@LaunchedEffect
         // No suspension inside meshOf, so nothing here can swallow a cancellation.
-        val read = withContext(Dispatchers.Default) { runCatching { meshOf(source, seed) }.getOrNull() }
+        val read = withContext(Dispatchers.Default) { runCatching { meshOf(source, seed, isLandscape) }.getOrNull() }
         if (read != null) mesh = read
     }
     return mesh
@@ -126,22 +129,25 @@ internal fun AppleMusicMeshBackdrop(
         incoming = null
     }
 
+    val drawPaint =
+        remember {
+            Paint().apply {
+                filterQuality = FilterQuality.Low
+            }
+        }
+
     Canvas(
         modifier =
             modifier
                 .fillMaxSize()
-                // Outside the blur, so it is an opaque floor the blur cannot thin out — the page is a
-                // sheet over the rest of the app and every pixel of it has to be opaque.
-                .background(MeshFallback)
-                // The default edge treatment clamps; Unbounded would fade alpha in from every edge and
-                // let the page underneath show through down the sides.
-                .sovereignBlur(MESH_BLUR),
+                // Opaque floor under the drawn mesh.
+                .background(MeshFallback),
     ) {
         val seamY = seam.toPx().coerceIn(0f, size.height)
         val topHoldY = topHold.toPx().coerceIn(0f, seamY)
-        shown?.let { drawMesh(it, seamY, topHoldY, alpha = 1f) }
+        shown?.let { drawMesh(it, seamY, topHoldY, alpha = 1f, paint = drawPaint) }
         // Read here, not in composition: an Animatable read in a draw lambda only redraws.
-        incoming?.let { drawMesh(it, seamY, topHoldY, alpha = fade.value) }
+        incoming?.let { drawMesh(it, seamY, topHoldY, alpha = fade.value, paint = drawPaint) }
         // Just enough to keep white text readable over a bright sleeve. The colours are the sleeve's
         // own, so a sleeve that ends dark should leave a dark page, not a greyed one.
         drawRect(brush = smoothScrimBrush(from = Color.Black.copy(alpha = 0.06f), to = Color.Black.copy(alpha = 0.30f)))
@@ -153,47 +159,51 @@ private fun DrawScope.drawMesh(
     seamY: Float,
     topHoldY: Float,
     alpha: Float,
+    paint: Paint,
 ) {
     if (alpha <= 0.001f) return
-    val width = size.width.roundToInt()
+    val width = size.width.roundToInt().coerceAtLeast(1)
     val seam = seamY.roundToInt()
     val topHold = topHoldY.roundToInt().coerceIn(0, seam)
-    if (topHold > 0) {
-        drawImage(
-            image = mesh.topEdge,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(MESH_TEX, 1),
-            dstOffset = IntOffset.Zero,
-            dstSize = IntSize(width, topHold),
-            alpha = alpha,
-            filterQuality = FilterQuality.Low,
-        )
-    }
-    if (seam > topHold) {
-        drawImage(
+    val texW = mesh.image.width
+    val texH = mesh.image.height
+    drawIntoCanvas { canvas ->
+        paint.alpha = alpha
+        if (topHold > 0) {
+            canvas.drawImageRect(
+                image = mesh.topEdge,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(texW, 1),
+                dstOffset = IntOffset.Zero,
+                dstSize = IntSize(width, topHold),
+                paint = paint,
+            )
+        }
+        if (seam > topHold) {
+            canvas.drawImageRect(
+                image = mesh.image,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(texW, 1),
+                dstOffset = IntOffset(0, topHold),
+                dstSize = IntSize(width, seam - topHold),
+                paint = paint,
+            )
+        }
+        canvas.drawImageRect(
             image = mesh.image,
             srcOffset = IntOffset.Zero,
-            srcSize = IntSize(MESH_TEX, 1),
-            dstOffset = IntOffset(0, topHold),
-            dstSize = IntSize(width, seam - topHold),
-            alpha = alpha,
-            filterQuality = FilterQuality.Low,
+            srcSize = IntSize(texW, texH),
+            dstOffset = IntOffset(0, seam),
+            dstSize = IntSize(width, (size.height.roundToInt() - seam).coerceAtLeast(1)),
+            paint = paint,
         )
     }
-    drawImage(
-        image = mesh.image,
-        srcOffset = IntOffset.Zero,
-        srcSize = IntSize(MESH_TEX, MESH_TEX),
-        dstOffset = IntOffset(0, seam),
-        dstSize = IntSize(width, (size.height.roundToInt() - seam).coerceAtLeast(1)),
-        alpha = alpha,
-        filterQuality = FilterQuality.Low,
-    )
 }
 
 private fun meshOf(
     artwork: ImageBitmap,
     seed: Int,
+    isLandscape: Boolean = false,
 ): AppleMusicMesh? {
     if (artwork.width < 1 || artwork.height < 1) return null
     // Averaged down to 36 cells, so resolution buys nothing. The height keeps the artwork's own
@@ -232,26 +242,19 @@ private fun meshOf(
     val topPixels = topRow.sumOf { count[it].toLong() }.coerceAtLeast(1L)
     val topLuminance =
         (topRow.sumOf { 0.2126 * red[it] + 0.7152 * green[it] + 0.0722 * blue[it] } / topPixels / 255.0).toFloat().coerceIn(0f, 1f)
-    val texels = grid.rotatedBelowSeam(cols, rows, seed).resampled(cols, rows, MESH_TEX)
+
+    val texW = if (isLandscape) MESH_TEX_LONG else MESH_TEX_SHORT
+    val texH = if (isLandscape) MESH_TEX_SHORT else MESH_TEX_LONG
+
+    val linearMesh = grid.rotatedBelowSeam(cols, rows, seed).resampledLinear(cols, rows, texW, texH)
+    val blurredPixels = blurLinearMeshToArgb(linearMesh, texW, texH)
+    val image = argbPixelsToImageBitmap(blurredPixels, texW, texH)
+
     // The top band before any shifting: held above the artwork's top edge, it has to meet the picture
     // colour for colour, and every row but row 0 is carried sideways below.
-    val topTexels = grid.copyOfRange((rows - 1) * cols, rows * cols).resampled(cols, 1, MESH_TEX).copyOfRange(0, MESH_TEX)
-
-    val image = ImageBitmap(MESH_TEX, MESH_TEX)
-    val canvas = Canvas(image)
-    val paint = Paint()
-    for (y in 0 until MESH_TEX) {
-        for (x in 0 until MESH_TEX) {
-            paint.color = Color(texels[y * MESH_TEX + x])
-            canvas.drawRect(x.toFloat(), y.toFloat(), x + 1f, y + 1f, paint)
-        }
-    }
-    val topEdge = ImageBitmap(MESH_TEX, 1)
-    val topCanvas = Canvas(topEdge)
-    for (x in 0 until MESH_TEX) {
-        paint.color = Color(topTexels[x])
-        topCanvas.drawRect(x.toFloat(), 0f, x + 1f, 1f, paint)
-    }
+    val topLinear = grid.copyOfRange((rows - 1) * cols, rows * cols).resampledLinear(cols, 1, texW, 1)
+    val topBlurredPixels = blurLinearMeshToArgb(topLinear, texW, 1)
+    val topEdge = argbPixelsToImageBitmap(topBlurredPixels, texW, 1)
     return AppleMusicMesh(image, topLuminance, topEdge)
 }
 
@@ -277,30 +280,63 @@ private fun IntArray.rotatedBelowSeam(
     return out
 }
 
-// Smoothstep between control points: bilinear alone leaves a crease at every cell boundary once the
-// grid is magnified to a full screen; a curve that is flat at each control point does not.
-private fun IntArray.resampled(
+// Smoothstep between control points in linear RGB (srgb^2): avoids gamma-space muddy greys
+// and prepares the float buffer directly for blurLinearMeshToArgb.
+internal fun IntArray.resampledLinear(
     cols: Int,
     rows: Int,
-    size: Int,
-): IntArray {
-    val out = IntArray(size * size)
-    for (ty in 0 until size) {
-        val fy = (ty + 0.5f) / size * rows - 0.5f
+    outW: Int,
+    outH: Int,
+): FloatArray {
+    val linR = FloatArray(cols * rows)
+    val linG = FloatArray(cols * rows)
+    val linB = FloatArray(cols * rows)
+    for (i in 0 until cols * rows) {
+        val c = this[i]
+        val r = ((c shr 16) and 0xFF) / 255f
+        val g = ((c shr 8) and 0xFF) / 255f
+        val b = (c and 0xFF) / 255f
+        linR[i] = r * r
+        linG[i] = g * g
+        linB[i] = b * b
+    }
+    val out = FloatArray(outW * outH * 3)
+    for (ty in 0 until outH) {
+        val fy = (ty + 0.5f) / outH * rows - 0.5f
         val y0 = floor(fy).toInt().coerceIn(0, rows - 1)
         val y1 = (y0 + 1).coerceAtMost(rows - 1)
         val wy = smoothstep(fy - y0)
-        for (tx in 0 until size) {
-            val fx = (tx + 0.5f) / size * cols - 0.5f
+        for (tx in 0 until outW) {
+            val fx = (tx + 0.5f) / outW * cols - 0.5f
             val x0 = floor(fx).toInt().coerceIn(0, cols - 1)
             val x1 = (x0 + 1).coerceAtMost(cols - 1)
             val wx = smoothstep(fx - x0)
-            val top = lerpArgb(this[y0 * cols + x0], this[y0 * cols + x1], wx)
-            val bottom = lerpArgb(this[y1 * cols + x0], this[y1 * cols + x1], wx)
-            out[ty * size + tx] = lerpArgb(top, bottom, wy)
+
+            val i00 = y0 * cols + x0
+            val i10 = y0 * cols + x1
+            val i01 = y1 * cols + x0
+            val i11 = y1 * cols + x1
+
+            val outIdx = (ty * outW + tx) * 3
+            out[outIdx] = bilerp(linR[i00], linR[i10], linR[i01], linR[i11], wx, wy)
+            out[outIdx + 1] = bilerp(linG[i00], linG[i10], linG[i01], linG[i11], wx, wy)
+            out[outIdx + 2] = bilerp(linB[i00], linB[i10], linB[i01], linB[i11], wx, wy)
         }
     }
     return out
+}
+
+private fun bilerp(
+    c00: Float,
+    c10: Float,
+    c01: Float,
+    c11: Float,
+    wx: Float,
+    wy: Float,
+): Float {
+    val top = c00 + (c10 - c00) * wx
+    val bottom = c01 + (c11 - c01) * wx
+    return top + (bottom - top) * wy
 }
 
 private fun smoothstep(t: Float): Float {
@@ -308,19 +344,63 @@ private fun smoothstep(t: Float): Float {
     return x * x * (3f - 2f * x)
 }
 
-private fun lerpArgb(
-    from: Int,
-    to: Int,
-    t: Float,
-): Int {
-    if (t <= 0f) return from
-    if (t >= 1f) return to
-    fun channel(shift: Int): Int {
-        val a = (from shr shift) and 0xFF
-        val b = (to shr shift) and 0xFF
-        return (a + (b - a) * t).roundToInt().coerceIn(0, 255)
+/**
+ * Runs a 2-pass separable clamp-to-edge Gaussian blur directly in linear RGB ([srcLinearRgb],
+ * values in `0f..1f` as `srgb^2`), then converts back to sRGB (`sqrt`) and packs to ARGB_8888.
+ */
+internal fun blurLinearMeshToArgb(
+    srcLinearRgb: FloatArray,
+    w: Int = MESH_TEX_SHORT,
+    h: Int = MESH_TEX_LONG,
+): IntArray {
+    val tmp = FloatArray(w * h * 3)
+    val dst = IntArray(w * h)
+    val kernel = GAUSSIAN_KERNEL
+
+    // Pass 1: Horizontal (clamp-to-edge)
+    for (y in 0 until h) {
+        val rowBase = y * w
+        for (x in 0 until w) {
+            var r = 0f
+            var g = 0f
+            var b = 0f
+            for (k in -BLUR_RADIUS..BLUR_RADIUS) {
+                val sx = (x + k).coerceIn(0, w - 1)
+                val idx = (rowBase + sx) * 3
+                val weight = kernel[k + BLUR_RADIUS]
+                r += srcLinearRgb[idx] * weight
+                g += srcLinearRgb[idx + 1] * weight
+                b += srcLinearRgb[idx + 2] * weight
+            }
+            val outIdx = (rowBase + x) * 3
+            tmp[outIdx] = r
+            tmp[outIdx + 1] = g
+            tmp[outIdx + 2] = b
+        }
     }
-    return argb(channel(16), channel(8), channel(0))
+
+    // Pass 2: Vertical (clamp-to-edge) + Linear->sRGB (sqrt) pack to ARGB_8888
+    for (y in 0 until h) {
+        val rowBase = y * w
+        for (x in 0 until w) {
+            var r = 0f
+            var g = 0f
+            var b = 0f
+            for (k in -BLUR_RADIUS..BLUR_RADIUS) {
+                val sy = (y + k).coerceIn(0, h - 1)
+                val idx = (sy * w + x) * 3
+                val weight = kernel[k + BLUR_RADIUS]
+                r += tmp[idx] * weight
+                g += tmp[idx + 1] * weight
+                b += tmp[idx + 2] * weight
+            }
+            val ri = (sqrt(r.coerceIn(0f, 1f)) * 255f + 0.5f).toInt().coerceIn(0, 255)
+            val gi = (sqrt(g.coerceIn(0f, 1f)) * 255f + 0.5f).toInt().coerceIn(0, 255)
+            val bi = (sqrt(b.coerceIn(0f, 1f)) * 255f + 0.5f).toInt().coerceIn(0, 255)
+            dst[rowBase + x] = (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
+        }
+    }
+    return dst
 }
 
 private fun argb(
@@ -358,8 +438,24 @@ private fun Int.lifted(): Int {
 /** How many cells across the mesh is: enough that a cover's layout survives, few enough that nothing recognisable does. */
 private const val MESH_GRID = 6
 
-/** What the grid is smoothed to before the GPU stretches it. */
-private const val MESH_TEX = 32
+/** Aspect-matched texture dimensions (48×96 portrait, 96×48 landscape) for pre-blurred mesh. */
+internal const val MESH_TEX_SHORT = 48
+internal const val MESH_TEX_LONG = 96
+
+private const val BLUR_RADIUS = 8
+private const val BLUR_SIGMA = 4.2f
+
+private val GAUSSIAN_KERNEL: FloatArray =
+    FloatArray(BLUR_RADIUS * 2 + 1).also { k ->
+        var sum = 0f
+        val twoSigmaSq = 2f * BLUR_SIGMA * BLUR_SIGMA
+        for (i in -BLUR_RADIUS..BLUR_RADIUS) {
+            val w = exp(-(i * i) / twoSigmaSq)
+            k[i + BLUR_RADIUS] = w
+            sum += w
+        }
+        for (i in k.indices) k[i] /= sum
+    }
 
 /** What the artwork is read at before it is averaged — a whole multiple of [MESH_GRID]. */
 private const val MESH_SOURCE_PX = 120
@@ -369,10 +465,6 @@ private const val MESH_FLOOR = 0.045f
 
 /** How long the page takes to change colour on a skip: long enough to read as a change, not a cut. */
 private const val MESH_FADE_MS = 900
-
-// The owner asked for the page to be visibly smooth, and at 44dp no cell edge survives even on a
-// cover with hard colour blocks.
-private val MESH_BLUR = 44.dp
 
 /** Drawn only until an artwork has been read. */
 private val MeshFallback = Color(0xFF121212)
