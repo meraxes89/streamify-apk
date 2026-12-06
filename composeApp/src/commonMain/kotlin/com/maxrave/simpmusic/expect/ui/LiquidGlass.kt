@@ -258,7 +258,7 @@ internal object SovereignBackdropRegistry {
 fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
     val sovereignState = SovereignBackdropRegistry.get(backdrop)
     if (sovereignState == null) {
-        if (!SovereignGraphicsRuntime.allowsBlurEffects() || SovereignGraphicsRuntime.isTier4Safe()) {
+        if (SovereignGraphicsRuntime.isTier4Safe()) {
             return this
         }
         return this.nativeBackdrop(backdrop)
@@ -270,7 +270,7 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
         .drawWithContent {
             // Read flushTick in draw phase so trailing-edge vsync flush invalidates draw cleanly.
             sovereignState.readFlushTick()
-            if (!SovereignGraphicsRuntime.allowsBlurEffects() || SovereignGraphicsRuntime.isTier4Safe()) {
+            if (SovereignGraphicsRuntime.isTier4Safe()) {
                 drawContent()
             } else if (sovereignState.isRecording || (!sovereignState.hasConsumers() && sovereignState.snapshot == null)) {
                 drawContent()
@@ -352,7 +352,7 @@ fun Modifier.drawBackdropCustomShape(
             interaction = null,
         )
     }
-    if (!SovereignGraphicsRuntime.allowsBlurEffects() || SovereignGraphicsRuntime.isTier4Safe()) {
+    if (SovereignGraphicsRuntime.isTier4Safe()) {
         return this
             .background(Color.Black.copy(alpha = 0.72f), shape)
             .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
