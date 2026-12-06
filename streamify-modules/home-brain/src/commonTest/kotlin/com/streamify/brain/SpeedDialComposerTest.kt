@@ -531,6 +531,70 @@ class SpeedDialComposerTest {
     }
 
     @Test
+    fun twoKindTrackAndArtistLibraryPopulatesFullShelfWithoutCollapsingToThree() {
+        val tracks = (1..15).map { idx ->
+            rankedTrack("rt_$idx", score = 4.0 - idx * 0.1)
+        }
+        val artists = (1..5).map { idx ->
+            ArtistNode(
+                artistId = ArtistId("art_$idx"),
+                name = "Artist $idx",
+                thumbnailUrl = "https://img/art_$idx.jpg",
+            )
+        }
+        val items =
+            composer.composeSpeedDial(
+                rankedTracks = tracks,
+                history = emptyList(),
+                playlists = emptyList(),
+                artists = artists,
+                taste = TasteSnapshot(),
+                spec = SpeedDialSpec(),
+                nowEpochMs = now,
+            )
+        assertTrue(items.size >= 15, "Expected 2-kind TRACK+ARTIST library to populate >= 15 tiles, got ${items.size}")
+        val artistCount = items.count { it.kind == SpeedDialKind.ARTIST }
+        val artistCap = kotlin.math.max(1, (items.size * SpeedDialSpec().maxArtistShare.toDouble()).toInt())
+        assertTrue(artistCount <= artistCap, "Artist count $artistCount exceeded cap $artistCap")
+    }
+
+    @Test
+    fun rotationSeedReordersItemsDespiteStrongTasteScoreSpread() {
+        val tracks = (1..12).map { idx ->
+            rankedTrack("spread_$idx", score = 6.0 - idx * 0.2)
+        }
+        val tasteScores = tracks.associate { it.candidate.trackKey to it.score }
+        val seed0 =
+            composer.composeSpeedDial(
+                rankedTracks = tracks,
+                history = tracks.mapIndexed { idx, t ->
+                    playRecord("spread_${idx + 1}", artistIds = emptyList(), artistNames = emptyList(), playedAt = now - idx * 3_600_000L)
+                },
+                playlists = emptyList(),
+                artists = emptyList(),
+                taste = TasteSnapshot(trackScores = tasteScores),
+                spec = SpeedDialSpec(maxItems = 9, maxKindShare = 1.0f),
+                nowEpochMs = now,
+                rotationSeed = 0L,
+            ).map { it.slotKey }
+        val seed1 =
+            composer.composeSpeedDial(
+                rankedTracks = tracks,
+                history = tracks.mapIndexed { idx, t ->
+                    playRecord("spread_${idx + 1}", artistIds = emptyList(), artistNames = emptyList(), playedAt = now - idx * 3_600_000L)
+                },
+                playlists = emptyList(),
+                artists = emptyList(),
+                taste = TasteSnapshot(trackScores = tasteScores),
+                spec = SpeedDialSpec(maxItems = 9, maxKindShare = 1.0f),
+                nowEpochMs = now,
+                rotationSeed = 1L,
+            ).map { it.slotKey }
+
+        assertTrue(seed0.take(3) != seed1.take(3), "Expected top Speed Dial slots to rotate on refresh (seed0=${seed0.take(3)}, seed1=${seed1.take(3)})")
+    }
+
+    @Test
     fun playlistWithoutCoverFallsBackToPreviewTrackThumbnail() {
         val pl =
             PlaylistSummary(

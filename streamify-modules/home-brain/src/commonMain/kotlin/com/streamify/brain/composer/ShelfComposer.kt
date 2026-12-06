@@ -463,7 +463,7 @@ internal class ShelfComposer {
                 SpeedDialKind.ARTIST -> 0.08
             }
             val rotationBoost = if (rotationSeed != 0L) {
-                deterministicUnitHash(rotationSeed, item.slotKey) * 0.45
+                deterministicUnitHash(rotationSeed, item.slotKey) * 2.5
             } else {
                 0.0
             }
@@ -502,9 +502,12 @@ internal class ShelfComposer {
             if ((perKind[item.kind] ?: 0) >= capForKind) continue
             take(item)
         }
-        // Trim lowest-ranked excess items when filtering/artist-capping shrank selected.size
-        // below target so no kind exceeds its share cap relative to the final shelf size.
-        if (selected.map { it.kind }.distinct().size >= 2) {
+        val distinctPoolKinds = ranked.map { it.kind }.distinct().size
+        // Trim lowest-ranked excess items only when >= 3 kinds exist in the pool (where
+        // maxKindShare + maxKindShare + maxArtistShare >= 1.0 is mathematically satisfiable);
+        // for 2-kind pools (e.g. TRACK + ARTIST), fill remaining slots with non-artist items
+        // after capping artists so the shelf is never collapsed down to minItemsToDisplay (3).
+        if (distinctPoolKinds >= 3 && selected.map { it.kind }.distinct().size >= 3) {
             while (selected.size > spec.minItemsToDisplay) {
                 val maxArtists = max(1, (selected.size * spec.maxArtistShare.toDouble()).toInt())
                 val maxOther = max(1, (selected.size * spec.maxKindShare.toDouble()).toInt())
@@ -522,6 +525,19 @@ internal class ShelfComposer {
                 if (idx < 0) break
                 selected.removeAt(idx)
                 perKind[overKind] = ((perKind[overKind] ?: 1) - 1).coerceAtLeast(0)
+            }
+        } else if (distinctPoolKinds == 2 && selected.size < target) {
+            // Fill remaining capacity with non-artist items (or capped artists) so 2-kind libraries
+            // still populate a full Speed Dial shelf instead of starving at 3-5 items.
+            for (item in ranked) {
+                if (selected.size >= target) break
+                if (item in selected) continue
+                if (!thumbnailAvailable(item)) continue
+                if (item.kind == SpeedDialKind.ARTIST) {
+                    val maxArtists = max(1, ((selected.size + 1) * spec.maxArtistShare.toDouble()).toInt())
+                    if ((perKind[SpeedDialKind.ARTIST] ?: 0) >= maxArtists) continue
+                }
+                take(item)
             }
         }
         // The kind cap must never starve the shelf below the minimum: a tiny mixed pool
