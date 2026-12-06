@@ -5,6 +5,7 @@ import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
@@ -342,7 +343,7 @@ class TierGovernor(
     private val gpuCircuitSamples = DoubleArray(GPU_CIRCUIT_WINDOW_FRAMES)
     private var gpuCircuitHead = 0
     private var gpuCircuitCount = 0
-    private var gpuCircuitLockMark: TimeSource.ValueTimeMark? = null
+    private var gpuCircuitLockMark: TimeMark? = null
     private var consecutiveBadWindows = 0
     private var sessionPromotions = 0
 

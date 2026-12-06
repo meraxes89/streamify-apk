@@ -79,7 +79,7 @@ new file mode 100644
 index 0000000..cfc8e25
 --- /dev/null
 +++ b/common/src/commonMain/kotlin/com/maxrave/common/PlaybackTelemetryBridge.kt
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,99 @@
 +package com.maxrave.common
 +
 +import kotlin.concurrent.Volatile
