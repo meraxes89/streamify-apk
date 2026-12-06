@@ -22,7 +22,7 @@ class GpuProfileClassifierTest {
     }
 
     @Test
-    fun `mali g57 mc2 on 1080p at 60hz allows tier 2 balanced`() {
+    fun `mali g57 mc2 on 1080p at 60hz allows tier 1 ceiling with scroll fast path`() {
         val rec = GpuProfileClassifier.classify(
             rendererDescription = "Mali-G57 MC2",
             pixelCount = 1080L * 2400L,
@@ -31,7 +31,8 @@ class GpuProfileClassifierTest {
         )
         assertEquals(GpuBandClass.MID_TIER_BANDWIDTH_CONSTRAINED, rec.bandClass)
         assertFalse(rec.workload.isHighPixelRate)
-        assertEquals(RenderTier.Tier2_Balanced, rec.ceilingTier)
+        assertEquals(RenderTier.Tier1_Ultra, rec.ceilingTier)
+        assertTrue(rec.preferScrollFastPath)
     }
 
     @Test
@@ -82,7 +83,7 @@ class GpuProfileClassifierTest {
     }
 
     @Test
-    fun `gpu circuit breaker steps down after 30 frames exceeding 75 percent of budget`() {
+    fun `sustained over budget gpu frames demote across two 60 frame windows`() {
         val probe = CapabilityProbe(
             apiLevel = 35,
             rendererDescription = "Adreno (TM) 750",
@@ -104,13 +105,13 @@ class GpuProfileClassifierTest {
         }
         assertEquals(RenderTier.Tier2_Balanced, governor.currentTier)
 
-        // Feed 30 frames with GPU = 9.5ms (> 0.75 * 11.11ms = 8.33ms)
-        repeat(TierGovernor.GPU_CIRCUIT_WINDOW_FRAMES) {
+        // Feed 2 consecutive bad 60-frame windows (> 9.55ms budget at 90Hz)
+        repeat(TierGovernor.P95_WINDOW_FRAMES * TierGovernor.DEMOTE_CONSECUTIVE_WINDOWS) {
             governor.onFrameTiming(
                 FrameTimingSample(
-                    framePacingMs = 12.0,
+                    framePacingMs = 15.0,
                     cpuDrawDurationMs = 2.0,
-                    gpuExecutionMs = 9.5,
+                    gpuExecutionMs = 13.0,
                     source = FrameTimingSource.PLATFORM_FRAME_METRICS,
                 ),
             )

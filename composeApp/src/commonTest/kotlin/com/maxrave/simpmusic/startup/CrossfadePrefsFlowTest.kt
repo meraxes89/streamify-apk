@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -37,10 +38,14 @@ class CrossfadePrefsFlowTest {
                 .toList(collected)
         }
 
+        // Let collector receive initial snapshot before emitting updates
+        yield()
+
         // Simulate unrelated DataStore writes re-emitting identical values
         repeat(5) {
             enabled.value = false
             duration.value = 5000
+            yield()
         }
         // Real preference change
         enabled.value = true

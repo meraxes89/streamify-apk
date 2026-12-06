@@ -5,7 +5,6 @@ import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
@@ -340,10 +339,6 @@ class TierGovernor(
     private var cadenceCalibrated = false
     private val calibrationSamples = DoubleArray(CALIBRATION_WINDOW_FRAMES)
     private var calibrationCount = 0
-    private val gpuCircuitSamples = DoubleArray(GPU_CIRCUIT_WINDOW_FRAMES)
-    private var gpuCircuitHead = 0
-    private var gpuCircuitCount = 0
-    private var gpuCircuitLockMark: TimeMark? = null
     private var consecutiveBadWindows = 0
     private var sessionPromotions = 0
 
@@ -476,23 +471,6 @@ class TierGovernor(
             }
             recordWorkSample(governorWindowSampleMs)
 
-            // Fast 30-frame GPU-duration circuit breaker: if GPU P90 > 0.75 * frameBudgetMs,
-            // step down 1 tier immediately and lock promotions for 30 seconds.
-            var gpuCircuitTripped = false
-            if (gpuMs != null) {
-                gpuCircuitSamples[gpuCircuitHead] = gpuMs
-                gpuCircuitHead = (gpuCircuitHead + 1) % GPU_CIRCUIT_WINDOW_FRAMES
-                if (gpuCircuitCount < GPU_CIRCUIT_WINDOW_FRAMES) gpuCircuitCount++
-                if (gpuCircuitCount >= GPU_CIRCUIT_WINDOW_FRAMES) {
-                    val gpuBudgetMs = (1000.0 / activeRefreshRateHz) * GPU_CIRCUIT_BUDGET_RATIO
-                    if (arrayP90Exceeds(gpuCircuitSamples, GPU_CIRCUIT_WINDOW_FRAMES, gpuBudgetMs)) {
-                        gpuCircuitTripped = true
-                        gpuCircuitCount = 0
-                        gpuCircuitHead = 0
-                    }
-                }
-            }
-
             // Phase B — evaluate and atomically apply the state transition.
             while (true) {
                 val cur = state.load()
@@ -502,32 +480,21 @@ class TierGovernor(
                     if (cur.cooldownFramesRemaining > 0) cur.cooldownFramesRemaining - 1 else 0
 
                 var nextTier = cur.tier
-                if (gpuCircuitTripped && cur.tier > RenderTier.Tier3_Legacy) {
-                    nextTier = RenderTier.entries[cur.tier.ordinal - 1]
-                    gpuCircuitLockMark = TimeSource.Monotonic.markNow()
-                    consecutiveBadWindows = 0
-                } else {
-                    val demoteWindowReady = frameWindowCount >= P95_WINDOW_FRAMES
-                    if (demoteWindowReady && p90Exceeds(p95BudgetMs)) {
-                        consecutiveBadWindows++
-                        // Reset demote window so 2nd bad window requires 60 fresh frames
-                        frameWindowCount = 0
-                        frameWindowHead = 0
-                        if (cur.tier > RenderTier.Tier3_Legacy && consecutiveBadWindows >= DEMOTE_CONSECUTIVE_WINDOWS) {
-                            nextTier = RenderTier.entries[cur.tier.ordinal - 1]
-                            consecutiveBadWindows = 0
-                        }
-                    } else if (demoteWindowReady) {
+                val demoteWindowReady = frameWindowCount >= P95_WINDOW_FRAMES
+                if (demoteWindowReady && p90Exceeds(p95BudgetMs)) {
+                    consecutiveBadWindows++
+                    // Reset demote window so 2nd bad window requires 60 fresh frames
+                    frameWindowCount = 0
+                    frameWindowHead = 0
+                    if (cur.tier > RenderTier.Tier3_Legacy && consecutiveBadWindows >= DEMOTE_CONSECUTIVE_WINDOWS) {
+                        nextTier = RenderTier.entries[cur.tier.ordinal - 1]
                         consecutiveBadWindows = 0
                     }
+                } else if (demoteWindowReady) {
+                    consecutiveBadWindows = 0
                 }
 
-                val gpuCircuitLocked = gpuCircuitLockMark?.let {
-                    it.elapsedNow().inWholeMilliseconds < GPU_CIRCUIT_LOCK_MS
-                } ?: false
-
                 if (nextTier == cur.tier &&
-                    !gpuCircuitLocked &&
                     promotionCeiling > cur.tier &&
                     frameWindowCount >= PROMOTION_WINDOW_FRAMES &&
                     !p90Exceeds(fastBudgetMs, PROMOTION_WINDOW_FRAMES, inclusiveBudgetAsOver = true) &&
@@ -796,18 +763,6 @@ class TierGovernor(
         return false
     }
 
-    private fun arrayP90Exceeds(window: DoubleArray, windowLen: Int, budgetMs: Double): Boolean {
-        val toleratedSpikes = (windowLen * 0.10).toInt()
-        var overBudget = 0
-        for (i in 0 until windowLen) {
-            if (window[i] > budgetMs) {
-                overBudget++
-                if (overBudget > toleratedSpikes) return true
-            }
-        }
-        return false
-    }
-
     private fun recordWorkSample(workMs: Double) {
         frameWindow[frameWindowHead] = workMs
         frameWindowHead = (frameWindowHead + 1) % PROMOTION_WINDOW_FRAMES
@@ -937,15 +892,6 @@ class TierGovernor(
 
         /** Frames after any transition during which no promotion is attempted. */
         const val HYSTERESIS_FRAME_COUNT = 300
-
-        /** Rolling 30-frame window for the fast GPU-duration circuit breaker. */
-        const val GPU_CIRCUIT_WINDOW_FRAMES = 30
-
-        /** Fraction of VSYNC frame budget above which GPU P90 trips immediate step-down. */
-        const val GPU_CIRCUIT_BUDGET_RATIO = 0.75
-
-        /** Minimum lock duration (ms) after GPU circuit breaker trips to prevent thrashing. */
-        const val GPU_CIRCUIT_LOCK_MS = 30_000L
 
         /** Default 1080p pixel count until platform display metrics are reported. */
         const val DEFAULT_DISPLAY_PIXEL_COUNT = 1920L * 1080L

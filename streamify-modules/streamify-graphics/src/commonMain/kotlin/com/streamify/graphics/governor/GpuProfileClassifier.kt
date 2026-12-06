@@ -66,8 +66,6 @@ object GpuProfileClassifier {
         "adreno 610",
         "adreno (tm) 612",
         "adreno 612",
-        "adreno (tm) 613",
-        "adreno 613",
         "mali-g52",
         "mali-g31",
         "mali-t",
@@ -78,6 +76,8 @@ object GpuProfileClassifier {
         "mali-g57",
         "mali-g68 mc2",
         "mali-g68",
+        "adreno (tm) 613",
+        "adreno 613",
         "adreno (tm) 618",
         "adreno 618",
         "adreno (tm) 619",
@@ -121,7 +121,7 @@ object GpuProfileClassifier {
         val isHighCoreMaliG57 = "mali-g57" in norm && listOf("mc3", "mc4", "mc5", "mc6", "mc7", "mc8").any { it in norm }
         val isMidTier = !isHighCoreMaliG57 && norm.isNotEmpty() && MID_TIER_MARKERS.any { it in norm }
         if (isMidTier) {
-            val ceiling = if (workload.isHighPixelRate) RenderTier.Tier3_Legacy else RenderTier.Tier2_Balanced
+            val ceiling = if (workload.isHighPixelRate) RenderTier.Tier3_Legacy else RenderTier.Tier1_Ultra
             return GpuWorkloadRecommendation(
                 bandClass = GpuBandClass.MID_TIER_BANDWIDTH_CONSTRAINED,
                 workload = workload,
