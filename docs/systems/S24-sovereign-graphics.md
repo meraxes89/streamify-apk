@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 477ae4d43c1206c46da223380cd5a9fe8b0694ee -->
+<!-- doc-verified-against: 7d655e38ba52d0d625a8549cee5bf163458a52af -->
 
 ---
 
@@ -33,7 +33,7 @@ the engine adapts to the four Apple-ecosystem constraints that otherwise cause
 dropped frames, battery drain, or thermal throttling:
 
 1. **TBDR tile cache flushes** — Apple Silicon renders through small on-chip
-2. **Android GPU spectrum & pixel-rate ceiling (`GpuProfileClassifier`, `TierGovernor`)** — `DisplayGpuWorkload` computes `mpixPerSec = pixelCount * refreshRateHz / 1e6`; low-core mid-tier GPUs driving `>= 250 Mpix/s` panels (e.g. `Mali-G57 MC2` @ `2560×1600 × 90 Hz` = `368.6 Mpix/s`) clamp to `Tier3_Legacy` (`preferScrollFastPath = true`), `SovereignEnvironmentMonitor.android.kt` caches `GL_RENDERER` per `Build.FINGERPRINT`, and a 30-frame `GPU_DURATION > 0.75 * frameBudgetMs` circuit breaker steps down 1 tier with a 30s promotion lock. `LiquidGlass.kt` & `LiquidGlassTabBar.android.kt` skip full-screen offscreen `layerBackdrop` capture and fall back to calibrated acrylic + specular rim whenever `!allowsBlurEffects() || isTier4Safe()`.
+2. **Android GPU spectrum & pixel-rate ceiling (`GpuProfileClassifier`, `TierGovernor`)** — `DisplayGpuWorkload` computes `mpixPerSec = pixelCount * refreshRateHz / 1e6`; low-core mid-tier GPUs driving `>= 250 Mpix/s` panels (e.g. `Mali-G57 MC2` @ `2560×1600 × 90 Hz` = `368.6 Mpix/s`) clamp to `Tier3_Legacy` (`preferScrollFastPath = true`), `SovereignEnvironmentMonitor.android.kt` caches `GL_RENDERER` per `Build.FINGERPRINT`, and a 30-frame `GPU_DURATION > 0.75 * frameBudgetMs` circuit breaker steps down 1 tier with a 30s promotion lock. `LiquidGlass.kt` & `LiquidGlassTabBar.android.kt` preserve real `drawBackdrop` blur and lens refraction on `Tier3_Legacy` and fall back to calibrated acrylic + specular rim only when `isTier4Safe()`.
    tile memories; full-resolution backdrop capture + multi-pass refraction at
    Retina 3x (1290 × 2796 on iPhone Pro Max, over 3.6M pixels) repeatedly
    flushes tile memory to system RAM, choking older A-series parts (A10–A13).

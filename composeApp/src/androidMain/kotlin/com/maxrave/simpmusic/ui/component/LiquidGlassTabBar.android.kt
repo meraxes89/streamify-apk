@@ -280,7 +280,7 @@ fun LiquidGlassTabBar(
                                 },
                                 glassRole = GlassRole.ACTIVE_PILL,
                             )
-                } else if (!SovereignGraphicsRuntime.allowsBlurEffects() || SovereignGraphicsRuntime.isTier4Safe()) {
+                } else if (SovereignGraphicsRuntime.isTier4Safe()) {
                     val lumNorm = ((luminance.value - 0.3f) / 0.5f).coerceIn(0f, 1f)
                     val darken = if (isDark) lerp(0.24f, 0.52f, lumNorm) else lerp(0.08f, 0.16f, lumNorm)
                     Modifier
@@ -373,19 +373,7 @@ fun LiquidGlassTabBar(
                                 // Re-tapping the active tab: snapshotFlow won't fire (state unchanged),
                                 // so call onTabSelected directly to keep the reload / scroll-to-top behaviour.
                                 onTabSelected(position)
-                            } else if (!SovereignGraphicsRuntime.allowsBlurEffects() || SovereignGraphicsRuntime.isTier4Safe()) {
-                    val lumNorm = ((luminance.value - 0.3f) / 0.5f).coerceIn(0f, 1f)
-                    val darken = if (isDark) lerp(0.24f, 0.52f, lumNorm) else lerp(0.08f, 0.16f, lumNorm)
-                    Modifier
-                        .graphicsLayer {
-                            translationX =
-                                (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
-                                BarInset.toPx()
-                            scaleX = dampedDrag.scaleX
-                            scaleY = dampedDrag.scaleY
-                        }.background(Color.Black.copy(alpha = darken), CapsuleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), CapsuleShape)
-                } else {
+                            } else {
                                 // Navigate immediately on tap. Don't route this through snapshotFlow: a
                                 // concurrent drag-stop on the same Row can reset currentIndex back before the
                                 // flow emits, which silently drops the tap (observed: currentIndex stuck at 0).
