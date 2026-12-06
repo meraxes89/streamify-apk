@@ -178,6 +178,8 @@ android {
             // downloaded on demand instead of shipped.
             excludes += "META-INF/*.md"
             excludes += "com/atilika/kuromoji/ipadic/*.bin"
+            // Same as androidApp: Picnic classes are stripped by R8, so these tables are unreachable.
+            excludes += "org/bouncycastle/pqc/legacy/picnic/**"
         }
     }
 }
