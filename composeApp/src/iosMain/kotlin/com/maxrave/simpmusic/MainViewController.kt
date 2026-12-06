@@ -26,7 +26,7 @@ fun initKoinIos(versionName: String = BuildKonfig.versionName) {
                 platform = "iOS",
             ),
         )
-        modules(viewModelModule)
+        modules(viewModelModule, com.maxrave.simpmusic.di.networkCoreModule)
         modules(
             mediaHalModule,
             streamifyLyricsSlyrModule,

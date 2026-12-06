@@ -142,6 +142,7 @@ class SimpMusicApplication :
             ),
         )
         loadKoinModules(viewModelModule)
+        loadKoinModules(com.maxrave.simpmusic.di.networkCoreModule)
         loadKoinModules(
             listOf(
                 com.streamify.media.hal.di.mediaHalModule,
@@ -231,7 +232,9 @@ class SimpMusicApplication :
                     add(
                         OkHttpNetworkFetcherFactory(
                             callFactory = {
-                                OkHttpClient()
+                                com.maxrave.simpmusic.di.SharedOkHttpProvider.newDerivedClient {
+                                    callTimeout(15L, java.util.concurrent.TimeUnit.SECONDS)
+                                }
                             },
                         ),
                     )

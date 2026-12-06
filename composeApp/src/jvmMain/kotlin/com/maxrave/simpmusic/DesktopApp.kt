@@ -220,6 +220,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
             ),
         )
         loadKoinModules(viewModelModule)
+        loadKoinModules(com.maxrave.simpmusic.di.networkCoreModule)
         loadKoinModules(
             listOf(
                 com.streamify.media.hal.di.mediaHalModule,
@@ -602,7 +603,9 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                                 add(
                                     OkHttpNetworkFetcherFactory(
                                         callFactory = {
-                                            OkHttpClient()
+                                            com.maxrave.simpmusic.di.SharedOkHttpProvider.newDerivedClient {
+                                                callTimeout(15L, java.util.concurrent.TimeUnit.SECONDS)
+                                            }
                                         },
                                     ),
                                 )

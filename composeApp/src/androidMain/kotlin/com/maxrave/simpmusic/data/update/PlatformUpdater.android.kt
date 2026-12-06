@@ -39,6 +39,9 @@ actual object PlatformUpdater : KoinComponent {
     actual val state: StateFlow<UpdateDownloadState> = _state.asStateFlow()
 
     private val client = HttpClient(OkHttp) {
+        engine {
+            preconfigured = com.maxrave.simpmusic.di.SharedOkHttpProvider.newDerivedClient()
+        }
         followRedirects = true
         expectSuccess = false
         install(HttpTimeout) {
