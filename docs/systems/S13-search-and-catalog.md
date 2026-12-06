@@ -5,7 +5,7 @@ tier: feature
 status: active
 owner: catalog
 sources: [server-rs/src/catalog/, core/service/spotify/, streamify-modules/search-core/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/search/]
-tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search/SearchCoreTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/SearchCorpusHarvesterTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/UnfilteredSearchParserTest.kt]
+tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search/SearchCoreTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/SearchCorpusHarvesterTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/UnfilteredSearchParserTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/screen/other/SearchScrollResetTest.kt]
 ---
 
 # S13 — Search & catalog
@@ -26,6 +26,7 @@ tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search
 - Artist "All Songs" (`ArtistAllSongsScreen` / `ArtistDiscographyEngine`) preserves `albumSection?.moreEndpoint` and `singleSection?.moreEndpoint` in `core.patch` (`ArtistParser.kt` + `ArtistRepository.browseArtistItemsPage`), paginates full discographies in parallel with `Semaphore(4)` pacing + `429/503` backoff, caches per-artist snapshots via `BrainSegmentWriter` (`ArtistDiscographyCache`, 72h TTL / 64-artist LRU), deduplicates studio editions via `DiscographyTrackMerger`, and shares `CollectionHeroHeader` (`CollectionHeroScaffold.kt`) with `PlaylistScreen`.
 - On-device multiplatform search (`:streamify-search-core`) provides pure-`commonMain` lock-free `SearchIndexSnapshot` + `InMemoryLocalSearchEngine` (static Latin diacritic folding, acronym extraction, 1–4 char prefixes, 3-grams for spaced scripts / 2-grams for CJK, bounded Damerau-Levenshtein, `25,000`-doc / `12,000`-harvested hard LRU caps) with zero `core/` modifications. `SearchCorpusHarvester` feeds Room Library/History, `HomeBrain`/`TasteCore`, and passively harvested remote search results using per-source tracking to prevent delete-ghosts. `SearchViewModel` + `SearchScreen.kt` run `searchLocal()` at 0 ms debounce alongside 150 ms debounced remote suggestions, gated by the `localSearchEnabled` kill switch.
 - Remote search fan-out surgery (`composeApp`): `UnfilteredYtMusicSearchSource` executes a single unfiltered `Ytmusic.search(WEB_REMIX, params = null)` call and structurally classifies `musicCardShelfRenderer` + multi-shelf `musicShelfRenderer` responses without modifying `core/`. `ElasticSearchRepository` decorates `SearchRepository` with `SearchQueryCache` (100-entry query LRU with 10 min fresh / 60 min SWR TTL, 200-entry 15 min suggestion cache, and in-flight request coalescing), collapsing `SearchViewModel.searchAll()` from up to 21 InnerTube requests down to 1.
+- `SearchScreen.kt` resets `suggestionsState`, `resultsState`, and `resultsGridState` back to index `0` via `computeSearchScrollReset` the moment the user edits the query while focused, submits a search, or switches result-type chips, while preserving scroll offsets on back-navigation.
 
 ## Interfaces
 
@@ -43,4 +44,4 @@ tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search
 
 - Track the V4 catalog/user-graph decoupling from RFC-002.
 
-<!-- doc-verified-against: 1731fb278383ef2a12554d5be9883ff9df5d5513 -->
+<!-- doc-verified-against: 477ae4d43c1206c46da223380cd5a9fe8b0694ee -->

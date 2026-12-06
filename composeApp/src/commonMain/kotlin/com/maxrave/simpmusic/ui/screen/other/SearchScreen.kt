@@ -36,9 +36,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -352,7 +354,41 @@ fun SearchScreen(
 
     LaunchedEffect(isFocused) {
         if (isFocused) {
+            isSearchSubmitted = false
             isExpanded = true
+        }
+    }
+
+    var lastScrollQuery by rememberSaveable { mutableStateOf(searchText) }
+    var lastScrollSearchType by rememberSaveable { mutableStateOf(searchScreenState.searchType) }
+    var lastScrollSubmitted by rememberSaveable { mutableStateOf(isSearchSubmitted) }
+
+    LaunchedEffect(searchText, isFocused, searchScreenState.searchType, isSearchSubmitted) {
+        val decision =
+            computeSearchScrollReset(
+                previousQuery = lastScrollQuery,
+                currentQuery = searchText,
+                isFocused = isFocused,
+                previousSearchType = lastScrollSearchType,
+                currentSearchType = searchScreenState.searchType,
+                previousSubmitted = lastScrollSubmitted,
+                currentSubmitted = isSearchSubmitted,
+            )
+        lastScrollQuery = searchText
+        lastScrollSearchType = searchScreenState.searchType
+        lastScrollSubmitted = isSearchSubmitted
+
+        if (decision.resetSuggestions) {
+            suggestionsState.resetToTop(animate = searchUIType == SearchUIType.SEARCH_SUGGESTIONS)
+        }
+        if (decision.resetResults) {
+            val isVisualGrid =
+                searchScreenState.searchType == SearchType.ALBUMS ||
+                    searchScreenState.searchType == SearchType.ARTISTS ||
+                    searchScreenState.searchType == SearchType.PLAYLISTS
+            val animateResults = searchUIType == SearchUIType.SEARCH_RESULTS && !isFocused
+            resultsState.resetToTop(animate = animateResults && !isVisualGrid)
+            resultsGridState.resetToTop(animate = animateResults && isVisualGrid)
         }
     }
 
@@ -2250,6 +2286,47 @@ private fun SearchResultType.stableKey(): String = when (this) {
     is ArtistsResult -> "artist_${browseId}"
     is PlaylistsResult -> "playlist_${browseId}"
     else -> "${this::class.simpleName}_${hashCode()}"
+}
+
+internal data class SearchScrollResetDecision(
+    val resetSuggestions: Boolean = false,
+    val resetResults: Boolean = false,
+)
+
+internal fun computeSearchScrollReset(
+    previousQuery: String,
+    currentQuery: String,
+    isFocused: Boolean,
+    previousSearchType: SearchType,
+    currentSearchType: SearchType,
+    previousSubmitted: Boolean,
+    currentSubmitted: Boolean,
+): SearchScrollResetDecision {
+    val queryChangedWhileEditing = isFocused && currentQuery != previousQuery
+    val searchTypeChanged = currentSearchType != previousSearchType
+    val newlySubmitted = currentSubmitted && !previousSubmitted
+    return SearchScrollResetDecision(
+        resetSuggestions = queryChangedWhileEditing,
+        resetResults = queryChangedWhileEditing || searchTypeChanged || newlySubmitted,
+    )
+}
+
+private suspend fun LazyListState.resetToTop(animate: Boolean) {
+    if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
+    if (animate && layoutInfo.visibleItemsInfo.isNotEmpty()) {
+        animateScrollToItem(0)
+    } else {
+        scrollToItem(0)
+    }
+}
+
+private suspend fun LazyGridState.resetToTop(animate: Boolean) {
+    if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
+    if (animate && layoutInfo.visibleItemsInfo.isNotEmpty()) {
+        animateScrollToItem(0)
+    } else {
+        scrollToItem(0)
+    }
 }
 
 internal fun filterVisibleLocalSearchHits(
