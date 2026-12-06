@@ -2937,7 +2937,7 @@ index e88affc..1e75c64 100644
  import androidx.media3.exoplayer.audio.AudioSink
  import androidx.media3.exoplayer.audio.DefaultAudioSink
  import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
-@@ -50,10 +53,12 @@ import com.maxrave.media3.audio.EightDAudioProcessor
+@@ -50,10 +53,13 @@ import com.maxrave.media3.audio.EightDAudioProcessor
  import com.maxrave.media3.audio.EqualizerAudioProcessor
  import com.maxrave.media3.audio.EqualizerCurve
  import com.maxrave.media3.audio.SleepFadeAudioProcessor
@@ -2948,16 +2948,89 @@ index e88affc..1e75c64 100644
  import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CompletableDeferred
  import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.Job
  import kotlinx.coroutines.cancel
-@@ -63,6 +68,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -63,6 +69,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.firstOrNull
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.flowOn
  import kotlinx.coroutines.isActive
  import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withTimeoutOrNull
  import java.util.Collections
  import java.util.IdentityHashMap
  import java.util.concurrent.ConcurrentHashMap
+@@ -120,33 +129,40 @@ internal class CrossfadeExoPlayerAdapter(
+ 
++    private data class CrossfadePrefsSnapshot(
++        val crossfadeEnabled: Boolean,
++        val crossfadeDurationMs: Int,
++        val djCrossfadeEnabled: Boolean,
++        val watchVideoEnabled: Boolean,
++        val skipCrossfadeInAlbum: Boolean,
++    )
++
+     init {
+         coroutineScope.launch {
+-            dataStoreManager.crossfadeEnabled.collect { enabled ->
+-                crossfadeEnabled = (enabled == DataStoreManager.TRUE)
+-                Logger.d(TAG, "Crossfade enabled: $crossfadeEnabled")
+-            }
+-        }
+-        coroutineScope.launch {
+-            dataStoreManager.crossfadeDuration.collect { duration ->
+-                crossfadeDurationMs = duration
+-                Logger.d(TAG, "Crossfade duration: $crossfadeDurationMs ms")
+-            }
+-        }
+-        coroutineScope.launch {
+-            dataStoreManager.crossfadeDjMode.collect { enabled ->
+-                djCrossfadeEnabled = (enabled == DataStoreManager.TRUE)
+-                Logger.d(TAG, "DJ crossfade mode: $djCrossfadeEnabled")
+-            }
+-        }
+-        coroutineScope.launch {
+-            dataStoreManager.watchVideoInsteadOfPlayingAudio.collect { enabled ->
+-                watchVideoEnabled = (enabled == DataStoreManager.TRUE)
+-                Logger.d(TAG, "Watch video enabled: $watchVideoEnabled")
+-            }
+-        }
+-        coroutineScope.launch {
+-            dataStoreManager.crossfadeSkipAlbum.collect { enabled ->
+-                skipCrossfadeInAlbum = (enabled == DataStoreManager.TRUE)
+-                Logger.d(TAG, "Skip crossfade inside album: $skipCrossfadeInAlbum")
+-            }
++            combine(
++                dataStoreManager.crossfadeEnabled,
++                dataStoreManager.crossfadeDuration,
++                dataStoreManager.crossfadeDjMode,
++                dataStoreManager.watchVideoInsteadOfPlayingAudio,
++                dataStoreManager.crossfadeSkipAlbum,
++            ) { enabled, duration, djMode, watchVideo, skipAlbum ->
++                CrossfadePrefsSnapshot(
++                    crossfadeEnabled = (enabled == DataStoreManager.TRUE),
++                    crossfadeDurationMs = duration,
++                    djCrossfadeEnabled = (djMode == DataStoreManager.TRUE),
++                    watchVideoEnabled = (watchVideo == DataStoreManager.TRUE),
++                    skipCrossfadeInAlbum = (skipAlbum == DataStoreManager.TRUE),
++                )
++            }.distinctUntilChanged()
++                .flowOn(Dispatchers.IO)
++                .collect { snap ->
++                    crossfadeEnabled = snap.crossfadeEnabled
++                    crossfadeDurationMs = snap.crossfadeDurationMs
++                    djCrossfadeEnabled = snap.djCrossfadeEnabled
++                    watchVideoEnabled = snap.watchVideoEnabled
++                    skipCrossfadeInAlbum = snap.skipCrossfadeInAlbum
++                    Logger.d(
++                        TAG,
++                        "Crossfade prefs updated: enabled=${snap.crossfadeEnabled}, duration=${snap.crossfadeDurationMs}ms, dj=${snap.djCrossfadeEnabled}, video=${snap.watchVideoEnabled}, skipAlbum=${snap.skipCrossfadeInAlbum}",
++                    )
++                }
+         }
+     }
 @@ -153,7 +159,7 @@ internal class CrossfadeExoPlayerAdapter(
  
      // ========== State Management ==========
@@ -3555,6 +3628,14 @@ index e88affc..1e75c64 100644
                                  // Check if should trigger crossfade.
                                  // Add a preparation buffer (3s) so that if the next track
                                  // is NOT precached, URL resolution + buffering time doesn't
+@@ -3256,6 +3425,7 @@ internal class CrossfadeExoPlayerAdapter(
+      */
+     private fun triggerPrecachingInternal() {
+         if (!precacheEnabled || playlist.isEmpty() || isCastActive) return
++        if (!internalPlayWhenReady) return
+ 
+         cancelPrecaching()
+         Logger.d(TAG, "Trigger precache")
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/DelegatingForwardingPlayer.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/DelegatingForwardingPlayer.kt
 index 4cbdd1c..6728b97 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/DelegatingForwardingPlayer.kt
