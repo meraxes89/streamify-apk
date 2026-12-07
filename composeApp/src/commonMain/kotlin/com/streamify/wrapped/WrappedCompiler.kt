@@ -213,6 +213,17 @@ class WrappedCompiler(
 
         // 4. Tier 2 merge: YTM History + Last.fm excess-count envelope per (canonicalTrackKey, localDay).
         if (externalPlays.isNotEmpty()) {
+            // Pre-register external videoIds by normalized (artist, title) so Last.fm scrobbles bridge
+            // to YTM videoIds even when Tier 1 has 0 local plays for that track.
+            for (ext in externalPlays) {
+                val vid = ext.videoId?.takeIf { it.isNotBlank() } ?: continue
+                if (ext.artistName.isNotBlank() && ext.title.isNotBlank()) {
+                    val pairKey = normalizePairKey(ext.artistName, ext.title)
+                    if (pairKey !in normPairToVideoId) {
+                        normPairToVideoId[pairKey] = vid
+                    }
+                }
+            }
             val extGrouped = HashMap<Pair<String, LocalDate>, MutableExternalDayBucket>()
             for (ext in externalPlays) {
                 val tz = ext.tzOffsetMin?.let { offsetTimeZone(it) } ?: defaultTz
