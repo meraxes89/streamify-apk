@@ -32,7 +32,7 @@ class SignalV3MigrationTest {
             ),
         )
         val v2 = json.encodeToString(current)
-            .replace("\"schemaVersion\":3", "\"schemaVersion\":2")
+            .replace(Regex("\"schemaVersion\":\\d+"), "\"schemaVersion\":2")
             .replace(",\"isExplicitReplay\":false", "")
             .replace(",\"savedOrQueued\":false", "")
             .replace(",\"lyricsEngagedSec\":0", "")

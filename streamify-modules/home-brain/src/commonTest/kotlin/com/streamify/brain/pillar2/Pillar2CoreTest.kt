@@ -425,7 +425,7 @@ class Pillar2CoreTest {
             "focus_fast" to AudioFeatures(TrackKey("focus_fast"), bpm = 134, loudnessDb = -8.5f),
         )
 
-        repeat(25) { s ->
+        repeat(35) { s ->
             val t = baseEpochMs + s * 86_400_000L
             val sig = interpretedPlay(
                 "focus_fast", t, localHour = 10,
@@ -456,7 +456,10 @@ class Pillar2CoreTest {
         // 12-play loop keeps ActiveLoopProtection active until manual switch
         var gapTracker = RepeatGapTracker()
         val focusModes = SituationalModeDistribution(
-            weights = mapOf(SituationalMode.COGNITIVE_SHIELD to 0.85f),
+            weights = mapOf(
+                SituationalMode.COGNITIVE_SHIELD to 0.85f,
+                SituationalMode.BANDWIDTH_RECOVERY to 0.15f,
+            ),
             dominantMode = SituationalMode.COGNITIVE_SHIELD,
             confidence = 0.9f,
         )
@@ -528,7 +531,10 @@ class Pillar2CoreTest {
             arousalDivergence = TraitDimensionState(observedMean = 0.90f, effectiveSessions = 80f),
         )
         val focusModes = SituationalModeDistribution(
-            weights = mapOf(SituationalMode.COGNITIVE_SHIELD to 0.85f),
+            weights = mapOf(
+                SituationalMode.COGNITIVE_SHIELD to 0.85f,
+                SituationalMode.BANDWIDTH_RECOVERY to 0.15f,
+            ),
             dominantMode = SituationalMode.COGNITIVE_SHIELD,
             confidence = 0.9f,
         )

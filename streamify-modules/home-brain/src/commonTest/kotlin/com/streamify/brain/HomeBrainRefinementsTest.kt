@@ -14,6 +14,8 @@ import com.streamify.brain.api.SlotPool
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.candidate.DefaultIdentityResolver
 import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.config.Pillar2Config
+import com.streamify.brain.config.Pillar4Config
 import com.streamify.brain.taste.WeightChannel
 import com.streamify.brain.taste.WeightEvaluator
 import kotlinx.coroutines.test.runTest
@@ -163,7 +165,13 @@ class HomeBrainRefinementsTest {
 
     @Test
     fun maxPerArtistCountsTopicAndOfficialVariantsOfSameArtistAsOne() = runTest {
-        val harness = BrainTestHarness(scope = backgroundScope)
+        val harness = BrainTestHarness(
+            scope = backgroundScope,
+            config = HomeBrainConfig(
+                pillar2 = Pillar2Config(enableAntiFilterBubble = false),
+                pillar4 = Pillar4Config(enableAdaptiveDensity = false),
+            ),
+        )
         val brain = harness.brain
 
         // 6 tracks by one human artist under two channel ids, plus 30 single tracks from 30
@@ -368,6 +376,8 @@ class HomeBrainRefinementsTest {
             // slots, so maxPerArtist=1 is enforced strictly every day (no relax fallback).
             config = HomeBrainConfig(
                 quickPicksShelf = HomeBrainConfig().quickPicksShelf.copy(targetCount = 9),
+                pillar2 = Pillar2Config(enableAntiFilterBubble = false),
+                pillar4 = Pillar4Config(enableAdaptiveDensity = false),
             ),
         )
         val brain = harness.brain

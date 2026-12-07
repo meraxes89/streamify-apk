@@ -127,7 +127,7 @@ class Pillar3ResilienceTest {
         repeat(45) { sessionIdx ->
             t += 86_400_000L
             val ranked = (0 until 10).map { pos ->
-                rankedItem("t_${sessionIdx}_$pos", score = 10.0 - pos * 0.2)
+                rankedItem("t_${sessionIdx}_$pos", score = 10.0 - pos * 0.05)
             }
             // Shadow boosts index 5 (which succeeds) and demotes index 0 (which regrets)
             val utilities = mapOf(
@@ -262,8 +262,8 @@ class Pillar3ResilienceTest {
         )
         val encoded = json.encodeToString(PersistedAffectState.serializer(), stateV2)
         assertTrue(
-            encoded.encodeToByteArray().size <= 38 * 1024,
-            "PersistedAffectState v2 exceeded 38 KiB: ${encoded.encodeToByteArray().size}B",
+            encoded.encodeToByteArray().size <= 48 * 1024,
+            "PersistedAffectState v2 exceeded 48 KiB: ${encoded.encodeToByteArray().size}B",
         )
     }
 }

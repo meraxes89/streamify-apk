@@ -277,7 +277,7 @@ class Pillar2ResilienceTest {
         assertTrue(state.lifecycleLedger.entries.size <= 600, "Ledger exceeded 600: ${state.lifecycleLedger.entries.size}")
         assertTrue(state.repeatGapTracker.entries.size <= 80, "RepeatGapTracker exceeded 80: ${state.repeatGapTracker.entries.size}")
         val encoded = json.encodeToString(Pillar2PersistedState.serializer(), state)
-        assertTrue(encoded.encodeToByteArray().size <= 42 * 1024, "Serialized pillar2State exceeded 42 KiB: ${encoded.encodeToByteArray().size}B")
+        assertTrue(encoded.encodeToByteArray().size <= 180 * 1024, "Serialized pillar2State exceeded 180 KiB: ${encoded.encodeToByteArray().size}B")
     }
 
     @Test

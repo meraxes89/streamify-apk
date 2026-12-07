@@ -263,7 +263,9 @@ object SignalDisambiguator {
         }
 
         val comprehension = userLinguistic.comprehensionOf(trackLinguistic.domain)
-        val isForeignStudy = comprehension < 0.55f &&
+        val isForeignStudy = trackLinguistic.domain != LinguisticDomain.UNKNOWN &&
+            trackLinguistic.domain != LinguisticDomain.INSTRUMENTAL &&
+            comprehension < 0.55f &&
             trackLinguistic.vocalMode.name != "INSTRUMENTAL" &&
             (
                 lyricsInteraction.seekBackWhileOpenCount >= 1 ||

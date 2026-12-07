@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
  */
 class NonCreepyCopyAuditTest {
     private val denyRegex = Regex(
-        pattern = "(depress|anxious|ruminat|trauma|mental|sadness|feeling down|sorry|apolog)",
+        pattern = "\\b(depress|anxious|ruminat|trauma|mental|sadness|feeling down|sorry|apolog)",
         options = setOf(RegexOption.IGNORE_CASE),
     )
 

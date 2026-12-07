@@ -69,10 +69,11 @@ internal class FatigueEngine {
             policy
         }
 
-        val fEcho = if (isObsessionProtected) {
-            1.0
-        } else {
-            computeEchoFactor(trackKey, artistIds, exposures, nowEpochMs, effectiveEchoPolicy, artistKeysResolver)
+        val rawEcho = computeEchoFactor(trackKey, artistIds, exposures, nowEpochMs, effectiveEchoPolicy, artistKeysResolver)
+        val fEcho = when {
+            isObsessionProtected -> 1.0
+            isEudaimonic && activeSituationalMode in EUDAIMONIC_SHORT_ECHO_MODES -> max(rawEcho, 0.80)
+            else -> rawEcho
         }
 
         val rawOverplay = if (isObsessionProtected) {

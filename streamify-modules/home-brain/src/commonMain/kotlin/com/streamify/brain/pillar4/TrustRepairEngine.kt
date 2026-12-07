@@ -90,8 +90,10 @@ internal class TrustRepairEngine(
         if (trigger == null) return null
 
         val deferScope = explicitDefer ?: DeferScope.CURRENT_SESSION
-        steeringController.sessionMutes.defer(trackId, deferScope, nowEpochMs, contextContract.activeSpace)
         val mutedNow = (recentRuptureSkips.map { it.first } + trackId).toSet()
+        for (mutedId in mutedNow) {
+            steeringController.sessionMutes.defer(mutedId, deferScope, nowEpochMs, contextContract.activeSpace)
+        }
 
         // 2,500 ms refractory debounce for rapid skip mashing
         if (lastDirectiveAtMs != Long.MIN_VALUE && (nowEpochMs - lastDirectiveAtMs) < REFRACTORY_MS && lastDirective != null) {

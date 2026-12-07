@@ -253,7 +253,7 @@ object LinguisticDomainResolver {
     }
 
     private fun computeInstrumentalProbability(surfaceFacts: TrackSurfaceFacts?): Float {
-        var logOdds = -1.2f
+        var logOdds = -1.6f
         if (surfaceFacts != null) {
             when (surfaceFacts.lyricsStatus) {
                 LyricsAvailabilityStatus.INSTRUMENTAL_TAGGED -> logOdds += 4.5f
@@ -379,9 +379,9 @@ object LinguisticDomainResolver {
             val dom = ISO_TO_DOMAIN[iso.trim().lowercase().substringBefore('-')] ?: continue
             val existing = next[dom]
             if (existing == null) {
-                next[dom] = DomainComprehensionState(comprehensionScore = 0.75f)
-            } else if (existing.comprehensionScore < 0.75f) {
-                next[dom] = existing.copy(comprehensionScore = 0.75f)
+                next[dom] = DomainComprehensionState(comprehensionScore = 0.85f)
+            } else if (existing.comprehensionScore < 0.85f) {
+                next[dom] = existing.copy(comprehensionScore = 0.85f)
             }
         }
         return trimProfile(UserLinguisticProfile(next))

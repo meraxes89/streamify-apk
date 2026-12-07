@@ -132,6 +132,9 @@ object UtilityQuarantineClassifier {
             screenOffOrUnknown
         ) {
             pSleep += 0.45f
+            if (n >= 5 && batch.all { playbackContextOf(it.signal)?.screenInteractiveAtEnd == false }) {
+                pSleep += 0.25f
+            }
         }
         pSleep = pSleep.coerceIn(0f, 1f)
 
@@ -176,7 +179,7 @@ object UtilityQuarantineClassifier {
                 HOUSEHOLD_KIDS_LEXICON.any { hay.contains(it) }
             }
             if (kidsHits.toFloat() / n.toFloat() >= 0.50f) {
-                pHousehold += 0.50f
+                pHousehold += 0.70f
             }
             if (privateBubbleKnownArtists.isNotEmpty() && n >= 4) {
                 val unknownArtistTracks = batch.count { item ->
