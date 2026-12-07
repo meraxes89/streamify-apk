@@ -4,8 +4,8 @@ title: Telemetry & Wrapped
 tier: feature
 status: active
 owner: telemetry
-sources: [streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/SupabaseWrappedSync.kt, composeApp/src/commonMain/kotlin/com/streamify/wrapped/, composeApp/src/commonMain/kotlin/com/streamify/wrapped/audio/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/wrapped/]
-tests: [composeApp/src/commonTest/kotlin/com/streamify/supabase/DeviceFleetTelemetryTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/WrappedCompilerTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/audio/WrappedSoundtrackEngineTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/WrappedSeasonGateTest.kt]
+sources: [streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/SupabaseWrappedSync.kt, composeApp/src/commonMain/kotlin/com/streamify/wrapped/, composeApp/src/commonMain/kotlin/com/streamify/wrapped/audio/, composeApp/src/commonMain/kotlin/com/streamify/wrapped/external/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/wrapped/]
+tests: [composeApp/src/commonTest/kotlin/com/streamify/supabase/DeviceFleetTelemetryTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/WrappedCompilerTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/audio/WrappedSoundtrackEngineTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/WrappedSeasonGateTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/external/WrappedExternalHistoryPortTest.kt]
 ---
 
 # S19 — Telemetry & Wrapped
@@ -28,6 +28,7 @@ tests: [composeApp/src/commonTest/kotlin/com/streamify/supabase/DeviceFleetTelem
 - `WrappedCacheStore` persists versioned (`schemaVersion = 1`) cloud watermarks and album-year caches via `BrainSegmentWriter`, quarantining corrupt snapshots cleanly.
 - `WrappedSoundtrackCoordinator` (`composeApp/src/commonMain/kotlin/com/streamify/wrapped/audio/WrappedSoundtrackCoordinator.kt`) runs chapter-synced audio through an isolated platform backend (dual `ExoPlayer` + 32 MiB `SimpleCache` in `cacheDir/wrapped_audio/` on Android) with zero `AnalyticsRepository` / `HomeBrain` / `SimpleMediaService` pollution, deterministic main-player pause/resume, and `ColdStartGate.INTERACTIVE_READY` orphan cache cleanup.
 - Adaptive UI (`WrappedScreen.kt`): Compact (`< 840.dp`) renders the `HorizontalPager` story reel with `180 ms`-debounced `settledPage` soundtrack crossfading and `LiquidGlassIconButton` mute toggle; Expanded (`>= 840.dp`) renders a `LazyVerticalGrid` editorial report with 15s excerpt cycling and keyboard shortcuts (`Esc`, `M`, `S`). Includes `WrappedPatternsCard`, `WrappedArtistMixCard`, `DataCoverageDisclosure` footer on `WrappedShareCard`, and Dec 3–31 `WrappedHomeCard` wired to both native Home and SDUI `LocalSlot("home.seasonal_wrapped")`.
+- Optional Tier 2 external history enrichment (`WrappedExternalHistoryPort`): `LastFmWrappedHistoryAdapter` (bounded to target year, `200`/page, max 15 pages, `300 ms` pacing) and `YouTubeMusicWrappedHistoryAdapter` feed `WrappedCompiler` asynchronously after Tier 1 hydration via `CompositeExternalHistoryProvider`.
 
 ## Interfaces
 
@@ -43,6 +44,6 @@ tests: [composeApp/src/commonTest/kotlin/com/streamify/supabase/DeviceFleetTelem
 
 ## Refinement backlog
 
-- Phase 4: Optional YouTube Music & Last.fm external history adapters.
+- All 4 Wrapped 2026 overhaul phases shipped on `feat/wrapped-2026-overhaul`.
 
-<!-- doc-verified-against: b70fdb2dc598da84c639b385391e4740713f762c -->
+<!-- doc-verified-against: 9a89607ef5bec9df31267d5036c6543bc90f146a -->

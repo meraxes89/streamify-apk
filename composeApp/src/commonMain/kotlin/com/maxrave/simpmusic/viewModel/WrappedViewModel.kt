@@ -19,6 +19,8 @@ import com.streamify.wrapped.WrappedCacheStore
 import com.streamify.wrapped.WrappedCompiler
 import com.streamify.wrapped.WrappedEligibilityTier
 import com.streamify.wrapped.WrappedMetadataSnapshot
+import com.streamify.wrapped.external.CompositeExternalHistoryProvider
+import com.streamify.wrapped.external.WrappedExternalHistoryPort
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
@@ -46,6 +48,7 @@ class WrappedViewModel(
     private val frozenCatalog: FrozenCatalogStore? = null,
     private val planeBClient: PlaneBEventClient? = null,
     private val segmentWriter: BrainSegmentWriter? = null,
+    private val externalHistoryPorts: List<WrappedExternalHistoryPort> = emptyList(),
 ) : BaseViewModel() {
     /**
      * Composed on the first collector, then held.
@@ -57,10 +60,22 @@ class WrappedViewModel(
      * once per instance however often the screen comes and goes.
      */
     val uiState: StateFlow<WrappedUiState> =
-        flow { emit(composeYear(now().date.year)) }
-            .stateIn(viewModelScope, SharingStarted.Lazily, WrappedUiState.Loading)
+        flow {
+            val year = now().date.year
+            val initial = composeYear(year, externalPlays = emptyList())
+            emit(initial)
+            if (externalHistoryPorts.isNotEmpty()) {
+                val externalPlays = CompositeExternalHistoryProvider(externalHistoryPorts).fetchAll(year)
+                if (externalPlays.isNotEmpty()) {
+                    emit(composeYear(year, externalPlays = externalPlays))
+                }
+            }
+        }.stateIn(viewModelScope, SharingStarted.Lazily, WrappedUiState.Loading)
 
-    private suspend fun composeYear(year: Int): WrappedUiState {
+    private suspend fun composeYear(
+        year: Int,
+        externalPlays: List<com.streamify.wrapped.ExternalTrackPlay> = emptyList(),
+    ): WrappedUiState {
         val (start, end) = yearRange(year)
         val legacyStats = analyticsRepository.getPeriodStats(start, end)
 
@@ -89,6 +104,7 @@ class WrappedViewModel(
             legacyStats = legacyStats.takeIf { !it.isEmpty },
             previousStats = previousStats,
             previousTopArtistId = previousTopChannelId,
+            externalPlays = externalPlays,
             trackMetadataFallback = { videoId ->
                 songRepository.getSongById(videoId).lastOrNull()?.let { song ->
                     WrappedMetadataSnapshot(
