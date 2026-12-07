@@ -334,6 +334,13 @@ val viewModelModule =
                 getOrNull(),
             )
         }
+        factory<com.streamify.wrapped.audio.WrappedSoundtrackEngine> {
+            com.streamify.wrapped.audio.WrappedSoundtrackCoordinator.createDefault(
+                mediaPlayerHandler = get(),
+                streamRepository = get(),
+                dataStoreManager = get(),
+            )
+        }
         viewModel {
             TasteViewModel(
                 get(),

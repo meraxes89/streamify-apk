@@ -853,6 +853,11 @@ private fun MainAppContent(
                 ColdStartGate.advanceTo(BootStage.INTERACTIVE_READY)
             }
         }
+        LaunchedEffect(bootStage) {
+            if (bootStage == BootStage.INTERACTIVE_READY) {
+                com.streamify.wrapped.audio.sweepWrappedAudioOrphanCache()
+            }
+        }
         LaunchedEffect(streamifyAuthState, bootStage) {
             val v5Coordinator = org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.sync.v5.SyncCoordinator>()
             when (val auth = streamifyAuthState) {
