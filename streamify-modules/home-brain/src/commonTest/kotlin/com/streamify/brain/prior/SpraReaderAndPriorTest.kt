@@ -138,7 +138,7 @@ class SpraReaderAndPriorTest {
             TasteSnapshot(
                 vetoedArtists = setOf(ArtistId("UC_band_low")),
                 vetoedArtistLabels = mapOf(ArtistId("UC_band_low") to "Low"),
-                artistGenres = mapOf(ArtistId("UC_band_low") to listOf(GenreId("slowcore"))),
+                artistGenres = mapOf(ArtistId("UC_band_low") to setOf(GenreId("slowcore"))),
             )
         val unrelated =
             testCandidate(

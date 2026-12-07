@@ -49,10 +49,10 @@ class EmpiricalBayesPosteriorTest {
                 genreScores = mapOf(GenreId("indie") to 4.0),
             )
         val unplayedByFav =
-            testCandidate("trk_fresh", "art_fav", OriginTag.RELATED_ARTIST_TOP)
+            testCandidate("trk_fresh", "art_fav", origin = OriginTag.RELATED_ARTIST_TOP)
                 .copy(genres = listOf(GenreId("indie")))
         val unplayedUnknown =
-            testCandidate("trk_unk", "art_unk", OriginTag.RELATED_ARTIST_TOP)
+            testCandidate("trk_unk", "art_unk", origin = OriginTag.RELATED_ARTIST_TOP)
                 .copy(genres = listOf(GenreId("other")))
 
         val cfg =
@@ -70,7 +70,7 @@ class EmpiricalBayesPosteriorTest {
         val tasteCore = DefaultTasteCore(FakeSignalLogPort(), FakeTasteStorePort(), clock)
         val candidate =
             MergedCandidate(
-                primary = testCandidate("trk_1", "art_1", OriginTag.FAVORITES),
+                primary = testCandidate("trk_1", "art_1", origin = OriginTag.FAVORITES),
                 originTags = setOf(OriginTag.FAVORITES),
                 originLabels = emptyMap(),
                 bestAnalyticsPlayCount = 0,

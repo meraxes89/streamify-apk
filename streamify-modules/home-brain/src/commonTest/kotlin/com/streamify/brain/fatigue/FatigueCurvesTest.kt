@@ -13,8 +13,8 @@ class FatigueCurvesTest {
     @Test
     fun echoRefractoryAndOverplayAndNoveltyAreSmoothAndBounded() {
         val echoZero = FatigueCurves.echoRefractory(deltaMs = 0L, tauMs = 3_600_000.0)
-        val echoHalf = FatigueCurves.echoRefractory(deltaMs = 3_600_000.0, tauMs = 3_600_000.0)
-        val echoFar = FatigueCurves.echoRefractory(deltaMs = 36_000_000.0, tauMs = 3_600_000.0)
+        val echoHalf = FatigueCurves.echoRefractory(deltaMs = 3_600_000L, tauMs = 3_600_000.0)
+        val echoFar = FatigueCurves.echoRefractory(deltaMs = 36_000_000L, tauMs = 3_600_000.0)
         assertTrue(echoZero < echoHalf && echoHalf < echoFar)
         assertTrue(echoZero >= 0.05 && echoFar <= 1.0)
 

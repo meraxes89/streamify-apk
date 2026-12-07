@@ -141,7 +141,7 @@ class Phase1WalAndVetoSafetyTest {
                 com.streamify.brain.api.TasteSnapshot(
                     vetoedArtists = setOf(ArtistId("UC_indie_low")),
                     vetoedArtistLabels = mapOf(ArtistId("UC_indie_low") to "Low"),
-                    artistGenres = mapOf(ArtistId("UC_indie_low") to listOf(GenreId("slowcore"))),
+                    artistGenres = mapOf(ArtistId("UC_indie_low") to setOf(GenreId("slowcore"))),
                 )
             val sameBand =
                 testCandidate(

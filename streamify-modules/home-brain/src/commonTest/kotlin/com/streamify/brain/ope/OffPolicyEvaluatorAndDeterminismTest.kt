@@ -127,7 +127,7 @@ class OffPolicyEvaluatorAndDeterminismTest {
         // Two identical-score candidates differing only in canonical trackKey
         val cZ =
             MergedCandidate(
-                primary = testCandidate("trk_z", "art_1", OriginTag.FAVORITES),
+                primary = testCandidate("trk_z", "art_1", origin = OriginTag.FAVORITES),
                 originTags = setOf(OriginTag.FAVORITES),
                 originLabels = emptyMap(),
                 bestAnalyticsPlayCount = 0,
@@ -136,7 +136,7 @@ class OffPolicyEvaluatorAndDeterminismTest {
             )
         val cA =
             MergedCandidate(
-                primary = testCandidate("trk_a", "art_1", OriginTag.FAVORITES),
+                primary = testCandidate("trk_a", "art_1", origin = OriginTag.FAVORITES),
                 originTags = setOf(OriginTag.FAVORITES),
                 originLabels = emptyMap(),
                 bestAnalyticsPlayCount = 0,
