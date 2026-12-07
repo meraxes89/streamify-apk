@@ -1133,8 +1133,8 @@ private fun AdminBrainAffectTab() {
                         "examined: ${(diag.examinedImpressionRate * 100).toInt()}%"
                 }
             }
-            val onForceStaticToggle = remember(homeBrain) {
-                { forced: Boolean ->
+            val onForceStaticToggle: (Boolean) -> Unit = remember(homeBrain) {
+                { forced ->
                     localForceStatic = forced
                     homeBrain?.updateConfig { cfg ->
                         cfg.copy(adaptation = cfg.adaptation.copy(forceStaticPolicyV1 = forced))
