@@ -136,6 +136,10 @@ data class RankingWeights(
     val studioVersionFit: Double = 0.12,
     val restedRevival: Double = 0.75,
     val sessionStateBoost: Double = 0.85,
+    val transitionShockPenaltyWeight: Double = 0.90,
+    val predictiveFluencyFitWeight: Double = 0.65,
+    val slowBurnReintroBoostWeight: Double = 0.70,
+    val crossClusterBridgeBonusWeight: Double = 0.60,
 )
 
 @Serializable
@@ -275,6 +279,42 @@ data class AffectConfig(
     val hookBonusCap: Double = 0.25,
     val persistEveryNSignals: Int = 8,
     val maxSessionHistory: Int = 7,
+    val enableSafetyGuardrails: Boolean = true,
+    val enableRuminationSafetyCeiling: Boolean = true,
+    val enablePillar3AffectHooks: Boolean = true,
+)
+
+@Serializable
+data class Pillar1Config(
+    val enabled: Boolean = true,
+    val shadowDiagnostics: Boolean = true,
+    val enablePersonalBaselines: Boolean = true,
+    val enableSignalDisambiguation: Boolean = true,
+    val enableUtilityQuarantine: Boolean = true,
+    val enableAcousticSpaceIsolation: Boolean = true,
+    val enableLinguisticDomainModel: Boolean = true,
+)
+
+@Serializable
+data class Pillar2Config(
+    val enabled: Boolean = true,
+    val enableTraitModulation: Boolean = true,
+    val enableSevenModes: Boolean = true,
+    val enableSlowBurnPatience: Boolean = true,
+    val enableAcousticContinuity: Boolean = true,
+    val enableEarwormBurnoutSplit: Boolean = true,
+    val enableAntiFilterBubble: Boolean = true,
+    val maxLedgerTracks: Int = 600,
+    val maxRepeatGapTracks: Int = 80,
+)
+
+@Serializable
+data class Pillar4Config(
+    val enabled: Boolean = true,
+    val enableAdaptiveDensity: Boolean = true,
+    val enableSessionSteering: Boolean = true,
+    val enableTrustRepair: Boolean = true,
+    val enableNonCreepyFraming: Boolean = true,
 )
 
 @Serializable
@@ -356,6 +396,9 @@ data class HomeBrainConfig(
         mmrLambda = 0.82,
     ),
     val speedDialShelf: SpeedDialSpec = SpeedDialSpec(),
+    val pillar1: Pillar1Config = Pillar1Config(),
+    val pillar2: Pillar2Config = Pillar2Config(),
+    val pillar4: Pillar4Config = Pillar4Config(),
 ) {
     fun validated(): HomeBrainConfig {
         val defaults = HomeBrainConfig()

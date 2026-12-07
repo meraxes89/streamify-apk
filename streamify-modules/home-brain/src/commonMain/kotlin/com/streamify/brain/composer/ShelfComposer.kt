@@ -5,6 +5,8 @@ import com.streamify.brain.api.ArtistNode
 import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.ChartSummary
 import com.streamify.brain.api.DayType
+import com.streamify.brain.api.FeedChoiceBudget
+import com.streamify.brain.api.FeedDensityTier
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.GenreMixItem
 import com.streamify.brain.api.HomeShelf
@@ -18,6 +20,7 @@ import com.streamify.brain.api.RankedPlaylistItem
 import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.Reason
 import com.streamify.brain.api.ScoreBreakdown
+import com.streamify.brain.api.ShelfFramingKey
 import com.streamify.brain.api.SlotPool
 import com.streamify.brain.api.SpeedDialItem
 import com.streamify.brain.api.SpeedDialKind
@@ -64,6 +67,8 @@ internal class ShelfComposer {
         speedDialSpec: SpeedDialSpec = config.speedDialShelf,
         nowEpochMs: Long = 0L,
         speedDialRotationSeed: Long = 0L,
+        feedChoiceBudget: FeedChoiceBudget? = null,
+        framingKey: ShelfFramingKey? = null,
     ): List<HomeShelf> {
         val shelves = ArrayList<HomeShelf>()
         val secondaryShelves = ArrayList<HomeShelf>()
@@ -96,12 +101,17 @@ internal class ShelfComposer {
         }
 
         fun addSpeedDial() {
-            if (speedDialItems.isNotEmpty()) {
+            val budgetedSpeedDial = if (feedChoiceBudget != null) {
+                speedDialItems.take(feedChoiceBudget.speedDialVisibleBudget)
+            } else {
+                speedDialItems
+            }
+            if (budgetedSpeedDial.isNotEmpty()) {
                 shelves.add(
                     HomeShelf.SpeedDialShelf(
                         id = speedDialSpec.id,
                         title = speedDialSpec.title,
-                        items = speedDialItems,
+                        items = budgetedSpeedDial,
                         suppressedYtmDuplicate = suppressedYtmSections.isNotEmpty(),
                     ),
                 )
@@ -110,9 +120,14 @@ internal class ShelfComposer {
 
         if (speedDialSpec.placement == SpeedDialPlacement.BEFORE_QUICK_PICKS) addSpeedDial()
 
+        val effectiveQuickSpec = if (feedChoiceBudget != null) {
+            quickPicksSpec.copy(targetCount = minOf(quickPicksSpec.targetCount, feedChoiceBudget.quickPicksVisibleBudget))
+        } else {
+            quickPicksSpec
+        }
         val quickPicksItems = composeQuickPicks(
             ranked = rankedTracks.filter { it.breakdown.fatigueMultiplier > 0.0 },
-            spec = quickPicksSpec,
+            spec = effectiveQuickSpec,
             identityResolver = identityResolver,
             similarityPolicy = config.similarity,
         )
@@ -124,15 +139,20 @@ internal class ShelfComposer {
             )
             shelves.add(
                 HomeShelf.QuickPicksShelf(
-                    id = quickPicksSpec.id,
-                    title = quickPicksSpec.title,
+                    id = effectiveQuickSpec.id,
+                    title = effectiveQuickSpec.title,
                     items = quickPicksItems,
                     subtitleReason = quickPicksSubtitle,
+                    framingKey = framingKey,
                 ),
             )
         }
 
         if (speedDialSpec.placement == SpeedDialPlacement.AFTER_QUICK_PICKS) addSpeedDial()
+
+        if (feedChoiceBudget?.tier == FeedDensityTier.EXHALED) {
+            return shelves.take(feedChoiceBudget.maxTotalShelves)
+        }
 
         // When signed into YouTube, YTM's personalized shelves follow immediately after Quick Picks,
         // suppressing YTM's duplicate "Quick picks" and "Speed dial" shelves plus tracks already
@@ -140,7 +160,10 @@ internal class ShelfComposer {
         if (isYouTubeLoggedIn && ytmSections.isNotEmpty()) {
             val quickPickTrackKeys = quickPicksItems.mapTo(HashSet()) { it.candidate.trackKey.value }
             var ytmIdx = 0
+            val maxYtmItems = feedChoiceBudget?.secondaryShelfMaxItems ?: Int.MAX_VALUE
+            val maxTotal = feedChoiceBudget?.maxTotalShelves ?: Int.MAX_VALUE
             for (sec in ytmSections) {
+                if (shelves.size >= maxTotal) break
                 if (sec in suppressedYtmSections) continue
                 val isDuplicateQuickPicks =
                     sec.title.equals(config.quickPicksShelf.title, ignoreCase = true) ||
@@ -149,7 +172,7 @@ internal class ShelfComposer {
                 val filteredItems = sec.items.filterNot { item ->
                     item.itemType == com.streamify.brain.api.YtmPassthroughItem.Kind.TRACK &&
                         item.id in quickPickTrackKeys
-                }
+                }.take(maxYtmItems)
                 if (filteredItems.isEmpty()) continue
                 shelves.add(
                     HomeShelf.YtmPassthroughShelf(
@@ -168,10 +191,11 @@ internal class ShelfComposer {
         // "New releases for you": fresh releases from known/related/anchor artists. Rendered only
         // when the harvester actually surfaced new-release candidates so logged-out users with an
         // empty funnel see nothing rather than an empty shelf.
+        val secItemCap = feedChoiceBudget?.secondaryShelfMaxItems
         val newReleaseItems = rankedTracks
             .filter { OriginTag.NEW_RELEASE in it.originTags && it.breakdown.fatigueMultiplier > 0.0 }
             .let { picks -> enforceArtistDiversity(picks, config.newReleasesShelf, identityResolver) }
-            .take(config.newReleasesShelf.targetCount)
+            .take(minOf(config.newReleasesShelf.targetCount, secItemCap ?: Int.MAX_VALUE))
         if (newReleaseItems.isNotEmpty()) {
             secondaryShelves.add(
                 HomeShelf.NewReleasesShelf(
@@ -255,7 +279,12 @@ internal class ShelfComposer {
                 shelfAffinityScores = shelfAffinityScores,
             )
         }
-        shelves.addAll(rankedSecondary)
+        val remainingSlots = if (feedChoiceBudget != null) {
+            (feedChoiceBudget.maxTotalShelves - shelves.size).coerceAtLeast(0)
+        } else {
+            rankedSecondary.size
+        }
+        shelves.addAll(rankedSecondary.take(remainingSlots))
         return shelves
     }
 

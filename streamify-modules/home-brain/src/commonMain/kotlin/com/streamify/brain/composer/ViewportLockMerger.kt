@@ -145,7 +145,8 @@ internal class ViewportLockMerger {
                 }
             }
 
-            s.copy(stagedSnapshot = staged)
+            val finalStaged = if (result.hasStagedRefresh) staged else null
+            s.copy(stagedSnapshot = finalStaged)
         }
         return result
     }

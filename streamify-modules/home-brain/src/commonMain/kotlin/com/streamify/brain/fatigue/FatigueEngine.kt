@@ -1,8 +1,13 @@
 package com.streamify.brain.fatigue
 
 import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.ExposureLifecycleState
+import com.streamify.brain.api.SituationalMode
 import com.streamify.brain.api.TrackKey
+import com.streamify.brain.api.UtilityScope
 import com.streamify.brain.config.FatiguePolicy
+import com.streamify.brain.config.Pillar2Config
+import com.streamify.brain.pillar2.Pillar2PersistedState
 import com.streamify.brain.spi.ExposureKind
 import com.streamify.brain.spi.ExposureRecord
 import kotlin.math.exp
@@ -25,21 +30,69 @@ internal class FatigueEngine {
         policy: FatiguePolicy,
         artistKeysResolver: (() -> Set<String>)? = null,
         obsessionProtectedTracks: Set<TrackKey> = emptySet(),
+        pillar2State: Pillar2PersistedState? = null,
+        activeSituationalMode: SituationalMode? = null,
+        utilityScope: UtilityScope = UtilityScope.NONE,
+        pillar2Config: Pillar2Config = Pillar2Config(),
     ): Double {
-        if (exposures.isEmpty()) return 1.0
+        val entry = if (pillar2Config.enabled) {
+            pillar2State?.lifecycleLedger?.entryFor(trackKey.value)
+        } else {
+            null
+        }
+        val isActiveHyperfocusLoop = pillar2Config.enabled &&
+            pillar2Config.enableEarwormBurnoutSplit &&
+            pillar2State?.repeatGapTracker?.activeLoopTrackId == trackKey.value
+        val inLoopLeisureCooldown = pillar2Config.enabled &&
+            pillar2Config.enableEarwormBurnoutSplit &&
+            !isActiveHyperfocusLoop &&
+            utilityScope == UtilityScope.NONE &&
+            (entry?.loopCooldownUntilEpochMs ?: 0L) > nowEpochMs
+        val inBurnoutRecovery = pillar2Config.enabled &&
+            pillar2Config.enableEarwormBurnoutSplit &&
+            entry?.state == ExposureLifecycleState.SATIATING_EARWORM &&
+            nowEpochMs < entry.burnoutCooldownUntilEpochMs
+        val isEudaimonic = pillar2Config.enabled &&
+            pillar2Config.enableEarwormBurnoutSplit &&
+            entry?.state == ExposureLifecycleState.EUDAIMONIC_ANCHOR
+        val isSlowBurnIncubating = pillar2Config.enabled &&
+            pillar2Config.enableSlowBurnPatience &&
+            entry?.state == ExposureLifecycleState.SLOW_BURN_INCUBATING
+
+        if (isActiveHyperfocusLoop) return 1.0
+        if (exposures.isEmpty() && !inBurnoutRecovery && !inLoopLeisureCooldown) return 1.0
 
         val isObsessionProtected = trackKey in obsessionProtectedTracks
-        val fEcho = if (isObsessionProtected) {
-            1.0
+        val effectiveEchoPolicy = if (isEudaimonic && activeSituationalMode in EUDAIMONIC_SHORT_ECHO_MODES) {
+            policy.copy(recentPlayCooldownHours = minOf(policy.recentPlayCooldownHours, 2.0))
         } else {
-            computeEchoFactor(trackKey, artistIds, exposures, nowEpochMs, policy, artistKeysResolver)
+            policy
         }
-        val fOverplay = if (isObsessionProtected) {
+
+        val rawEcho = computeEchoFactor(trackKey, artistIds, exposures, nowEpochMs, effectiveEchoPolicy, artistKeysResolver)
+        val fEcho = when {
+            isObsessionProtected -> 1.0
+            isEudaimonic && activeSituationalMode in EUDAIMONIC_SHORT_ECHO_MODES -> max(rawEcho, 0.80)
+            else -> rawEcho
+        }
+
+        val rawOverplay = if (isObsessionProtected) {
             1.0
         } else {
             computeOverplayFactor(trackKey, exposures, nowEpochMs, policy)
         }
-        val fImpression = computeImpressionFactor(trackKey, exposures, nowEpochMs, policy)
+        val fOverplay = when {
+            inBurnoutRecovery -> minOf(rawOverplay, 0.08)
+            inLoopLeisureCooldown -> minOf(rawOverplay, 0.15)
+            isEudaimonic -> max(rawOverplay, 0.65)
+            else -> rawOverplay
+        }
+
+        val fImpression = if (isSlowBurnIncubating) {
+            if ((entry?.exploratoryIgnoredImpressions ?: 0) >= 6) 0.0 else 1.0
+        } else {
+            computeImpressionFactor(trackKey, exposures, nowEpochMs, policy)
+        }
 
         return (fEcho * fOverplay * fImpression).coerceIn(0.0, 1.0)
     }
@@ -57,6 +110,10 @@ internal class FatigueEngine {
         policy: FatiguePolicy,
         artistKeysResolver: (() -> Set<String>)? = null,
         obsessionProtectedTracks: Set<TrackKey> = emptySet(),
+        pillar2State: Pillar2PersistedState? = null,
+        activeSituationalMode: SituationalMode? = null,
+        utilityScope: UtilityScope = UtilityScope.NONE,
+        pillar2Config: Pillar2Config = Pillar2Config(),
     ): Double = (1.0 - multiplier(
         trackKey = trackKey,
         artistIds = artistIds,
@@ -65,6 +122,10 @@ internal class FatigueEngine {
         policy = policy,
         artistKeysResolver = artistKeysResolver,
         obsessionProtectedTracks = obsessionProtectedTracks,
+        pillar2State = pillar2State,
+        activeSituationalMode = activeSituationalMode,
+        utilityScope = utilityScope,
+        pillar2Config = pillar2Config,
     )).coerceIn(0.0, 1.0)
 
     /**
@@ -78,7 +139,10 @@ internal class FatigueEngine {
         exposures: List<ExposureRecord>,
         nowEpochMs: Long,
         policy: FatiguePolicy,
+        isMemoryMuted: Boolean = false,
+        meamResurfacingMultiplier: Double = 1.0,
     ): Double {
+        if (isMemoryMuted || meamResurfacingMultiplier <= 0.0) return 0.0
         if (lifetimeAffinity < policy.restedMinLifetimeAffinity || policy.restedRevivalBoost <= 0.0) {
             return 0.0
         }
@@ -94,7 +158,7 @@ internal class FatigueEngine {
             return 0.0
         }
         val affinityScale = (lifetimeAffinity / (lifetimeAffinity + 2.0)).coerceIn(0.0, 1.0)
-        return policy.restedRevivalBoost * affinityScale
+        return policy.restedRevivalBoost * affinityScale * meamResurfacingMultiplier.coerceIn(0.0, 1.0)
     }
 
     private fun computeEchoFactor(
@@ -294,5 +358,10 @@ internal class FatigueEngine {
         private const val MS_PER_MINUTE = 60_000L
         private const val MS_PER_HOUR = 3_600_000L
         private const val MS_PER_DAY = 86_400_000.0
+        private val EUDAIMONIC_SHORT_ECHO_MODES = setOf(
+            SituationalMode.EMOTIONAL_SOLACE,
+            SituationalMode.AUTOBIOGRAPHICAL_TIME_TRAVEL,
+            SituationalMode.BANDWIDTH_RECOVERY,
+        )
     }
 }

@@ -5,6 +5,8 @@ import com.streamify.brain.api.AudioRouteClass
 import com.streamify.brain.api.DayType
 import com.streamify.brain.api.InitiationSource
 import com.streamify.brain.api.Signal
+import com.streamify.brain.api.SituationalMode
+import com.streamify.brain.api.SituationalModeDistribution
 import com.streamify.brain.policy.SessionModeDistribution
 import kotlin.math.exp
 
@@ -54,12 +56,13 @@ internal class GoalPosteriorEngine(
         familiarity: Double,
         sessionMode: SessionModeDistribution?,
         contextKey: String,
+        situationalModes: SituationalModeDistribution? = null,
     ): RegulationGoal {
         val confidence = features?.affectiveConfidence
         if (confidence != null && confidence >= CATHARSIS_MIN_CONFIDENCE) {
             catharsisEvidenceConfidence = maxOf(catharsisEvidenceConfidence, confidence.toDouble())
         }
-        val goal = inferGoal(features, familiarity, initiationOf(signal), sessionMode)
+        val goal = inferGoal(features, familiarity, initiationOf(signal), sessionMode, situationalModes)
         val weight = when (signal) {
             is Signal.Played -> {
                 val ratio = ratio(signal.playedMs, signal.durationMs)
@@ -108,7 +111,8 @@ internal class GoalPosteriorEngine(
         )
     }
 
-    fun catharsisAllowed(): Boolean = catharsisEvidenceConfidence >= CATHARSIS_MIN_CONFIDENCE
+    /** Sparse-valence safe: CATHARSIS & SOLACE_CALM remain observable via Pillar 2 & behavioral cues. */
+    fun catharsisAllowed(): Boolean = true
 
     fun applyIsoProbeOutcome(contextKey: String, accepted: Boolean) {
         val counts = evidence.getOrPut(contextKey) { LinkedHashMap() }
@@ -127,6 +131,7 @@ internal class GoalPosteriorEngine(
         familiarity: Double,
         initiation: InitiationSource,
         sessionMode: SessionModeDistribution?,
+        situationalModes: SituationalModeDistribution? = null,
     ): RegulationGoal {
         val energy = features?.energy?.toDouble()
         val valence = features?.valence?.toDouble()
@@ -134,6 +139,21 @@ internal class GoalPosteriorEngine(
 
         if (confident && valence != null && valence <= 0.35 && (energy ?: 0.5) <= 0.55) {
             return RegulationGoal.CATHARSIS
+        }
+        if (situationalModes != null && situationalModes.confidence >= 0.25f) {
+            when (situationalModes.dominantMode) {
+                SituationalMode.COGNITIVE_SHIELD -> return RegulationGoal.FOCUS
+                SituationalMode.EMOTIONAL_SOLACE -> return if ((energy ?: 0.4) >= 0.65) {
+                    RegulationGoal.CATHARSIS
+                } else {
+                    RegulationGoal.SOLACE_CALM
+                }
+                SituationalMode.AROUSAL_ACTIVATION -> return RegulationGoal.ENERGIZE
+                SituationalMode.BANDWIDTH_RECOVERY -> return RegulationGoal.COMFORT
+                SituationalMode.AUTOBIOGRAPHICAL_TIME_TRAVEL -> return RegulationGoal.HERITAGE_REFLECT
+                SituationalMode.ACTIVE_EXPLORATION -> return RegulationGoal.EXPLORE
+                SituationalMode.SHARED_SOCIAL_HOSTING -> return RegulationGoal.COMFORT
+            }
         }
         if (sessionMode != null && sessionMode.confidence > 0.25) {
             val mode = listOf(
@@ -169,6 +189,8 @@ internal class GoalPosteriorEngine(
                 val e = 1.0 - kotlin.math.abs(energy - 0.30).coerceAtMost(1.0)
                 if (valence == null) e else (e + (1.0 - valence)).coerceAtMost(1.0) / 1.5
             }
+            RegulationGoal.SOLACE_CALM -> 1.0 - kotlin.math.abs(energy - 0.38).coerceAtMost(1.0)
+            RegulationGoal.HERITAGE_REFLECT -> 1.0 - kotlin.math.abs(energy - 0.48).coerceAtMost(1.0)
         }
     }
 

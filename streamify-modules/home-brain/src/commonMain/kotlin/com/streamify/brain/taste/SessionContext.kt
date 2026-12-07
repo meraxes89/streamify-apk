@@ -6,6 +6,7 @@ import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.InitiationSource
 import com.streamify.brain.api.Signal
+import com.streamify.brain.api.SituationalModeDistribution
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.policy.SessionModeDistribution
@@ -34,6 +35,8 @@ internal data class SessionContext(
     val obsessionProtectedTracks: Set<TrackKey> = emptySet(),
     val utilityQuarantinedArtists: Set<ArtistId> = emptySet(),
     val modeDistribution: SessionModeDistribution = SessionModeDistribution(),
+    val situationalModes: SituationalModeDistribution? = null,
+    val activeLoopTrackId: String? = null,
 ) {
     val isActive: Boolean
         get() = activeAnchorTracks.isNotEmpty() || skipStreakCount > 0
