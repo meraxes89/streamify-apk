@@ -362,8 +362,14 @@ internal class ScoringKernel(
                 reason = reason,
                 originTags = merged.originTags,
             )
-        }.sortedByDescending { it.score }
+        }.sortedWith(
+            compareByDescending<RankedTrackItem> { quantizeScore(it.score) }
+                .thenBy { it.candidate.trackKey.value },
+        )
     }
+
+    private fun quantizeScore(score: Double): Long =
+        if (score.isFinite()) kotlin.math.round(score * 100_000.0).toLong() else Long.MIN_VALUE
 
     private fun scoreAgainstProfile(
         feat: com.streamify.brain.api.AudioFeatures,

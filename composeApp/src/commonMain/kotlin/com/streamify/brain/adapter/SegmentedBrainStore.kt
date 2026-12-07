@@ -3,11 +3,14 @@ package com.streamify.brain.adapter
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SignalEnvelope
+import com.streamify.brain.policy.PropensityRecord
 import com.streamify.brain.spi.CachedCandidatePool
 import com.streamify.brain.spi.CandidateCachePort
 import com.streamify.brain.spi.ExposureKind
 import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.ExposureStorePort
+import com.streamify.brain.spi.PropensityLedgerPort
+import com.streamify.brain.spi.PropensityLedgerQuery
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.StoredTasteModel
 import com.streamify.brain.spi.TasteStorePort
@@ -71,8 +74,9 @@ internal object BrainSegments {
     const val CANDIDATES = "candidates"
     const val RESTORE_PENDING = "restore_pending"
     const val AFFECT = "affect"
+    const val PROPENSITY = "propensity"
 
-    val EXPORTABLE_SEGMENTS: Set<String> = setOf(SIGNALS, EXPOSURES, TASTE, AFFECT)
+    val EXPORTABLE_SEGMENTS: Set<String> = setOf(SIGNALS, EXPOSURES, TASTE, AFFECT, PROPENSITY)
 
     fun scoped(baseSegment: String, profileScopeKey: String?): String {
         val clean = profileScopeKey?.trim()?.lowercase()?.replace(Regex("[^a-z0-9_-]"), "_")
@@ -607,5 +611,90 @@ open class KeyValueBrainSegmentWriter(
 
     override suspend fun truncateLog(segment: String) = mutex.withLock {
         removeStorage(logKey(segment))
+    }
+}
+
+/**
+ * Bounded 90-day / 15,000-record [PropensityLedgerPort] WAL backed by [BrainSegmentWriter].
+ * Deduplicates by `token.decisionId` and compacts periodically to keep disk/RAM bounded.
+ */
+class SegmentedPropensityLedgerAdapter(
+    private val writer: BrainSegmentWriter,
+) : PropensityLedgerPort {
+    private val mutex = Mutex()
+    private var cached: MutableList<PropensityRecord>? = null
+    private var appendsSinceCompact = 0
+
+    override suspend fun record(entry: PropensityRecord) = mutex.withLock {
+        val records = loadLocked()
+        val id = entry.token.decisionId
+        if (id.isNotEmpty() && records.any { it.token.decisionId == id }) {
+            return@withLock
+        }
+        records.add(entry)
+        val cutoff = entry.recordedEpochMs - NINETY_DAYS_MS
+        if (records.size > MAX_RECORDS) {
+            records.removeAll { it.recordedEpochMs < cutoff }
+            while (records.size > MAX_RECORDS) {
+                records.removeAt(0)
+            }
+        }
+        writer.appendLine(BrainSegments.PROPENSITY, homeBrainJson.encodeToString(entry))
+        appendsSinceCompact++
+        if (appendsSinceCompact >= COMPACT_INTERVAL) {
+            compactLocked(records)
+        }
+    }
+
+    override suspend fun window(query: PropensityLedgerQuery): List<PropensityRecord> = mutex.withLock {
+        val records = loadLocked()
+        return@withLock records
+            .asSequence()
+            .filter { it.recordedEpochMs >= query.sinceEpochMs }
+            .sortedBy { it.recordedEpochMs }
+            .toList()
+            .takeLast(query.limit.coerceAtLeast(0))
+    }
+
+    override suspend fun pruneBefore(cutoffEpochMs: Long) = mutex.withLock {
+        val records = loadLocked()
+        if (records.removeAll { it.recordedEpochMs < cutoffEpochMs }) {
+            compactLocked(records)
+        }
+    }
+
+    override suspend fun clear() = mutex.withLock {
+        cached = mutableListOf()
+        appendsSinceCompact = 0
+        writer.clearSegment(BrainSegments.PROPENSITY)
+    }
+
+    private suspend fun loadLocked(): MutableList<PropensityRecord> {
+        cached?.let { return it }
+        val snap = writer.readSnapshot(BrainSegments.PROPENSITY)?.let { raw ->
+            runCatching { homeBrainJson.decodeFromString<List<PropensityRecord>>(raw) }.getOrNull()
+        }.orEmpty()
+        val lines = writer.readLines(BrainSegments.PROPENSITY).mapNotNull { line ->
+            runCatching { homeBrainJson.decodeFromString<PropensityRecord>(line) }.getOrNull()
+        }
+        val merged = (snap + lines)
+            .distinctBy { it.token.decisionId.ifEmpty { "${it.recordedEpochMs}_${it.token.shelfId}_${it.token.rankPosition}" } }
+            .sortedBy { it.recordedEpochMs }
+            .takeLast(MAX_RECORDS)
+            .toMutableList()
+        cached = merged
+        return merged
+    }
+
+    private suspend fun compactLocked(records: List<PropensityRecord>) {
+        writer.writeSnapshot(BrainSegments.PROPENSITY, homeBrainJson.encodeToString(records))
+        writer.truncateLog(BrainSegments.PROPENSITY)
+        appendsSinceCompact = 0
+    }
+
+    internal companion object {
+        const val MAX_RECORDS = 15_000
+        const val COMPACT_INTERVAL = 200
+        const val NINETY_DAYS_MS = 90L * 86_400_000L
     }
 }

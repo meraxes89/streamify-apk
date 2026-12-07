@@ -18,6 +18,7 @@ import com.streamify.brain.adapter.RoomBrainBootstrapMiner
 import com.streamify.brain.adapter.RoomLibraryAdapter
 import com.streamify.brain.adapter.SegmentedAffectStoreAdapter
 import com.streamify.brain.adapter.SegmentedCandidateCacheAdapter
+import com.streamify.brain.adapter.SegmentedPropensityLedgerAdapter
 import com.streamify.brain.adapter.SegmentedSignalLogAdapter
 import com.streamify.brain.adapter.SegmentedTasteStoreAdapter
 import com.streamify.brain.adapter.createPlatformBrainSegmentWriter
@@ -33,6 +34,7 @@ import com.streamify.brain.spi.CatalogPort
 import com.streamify.brain.spi.ExposureStorePort
 import com.streamify.brain.spi.IdentityResolver
 import com.streamify.brain.spi.LibraryPort
+import com.streamify.brain.spi.PropensityLedgerPort
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.TasteStorePort
 import kotlinx.coroutines.CoroutineDispatcher
@@ -124,6 +126,9 @@ val homeBrainModule =
         single<AffectStorePort> {
             SegmentedAffectStoreAdapter(createPlatformBrainSegmentWriter())
         }
+        single<PropensityLedgerPort> {
+            SegmentedPropensityLedgerAdapter(createPlatformBrainSegmentWriter())
+        }
         single<IdentityResolver> {
             DefaultIdentityResolver()
         }
@@ -143,6 +148,7 @@ val homeBrainModule =
                 configLoader = { configSource.loadConfig() },
                 configSaver = { cfg -> configSource.saveConfig(cfg) },
                 affectStore = get<AffectStorePort>(),
+                propensityLedger = get<PropensityLedgerPort>(),
             )
         } onClose { brain ->
             brain?.close()
