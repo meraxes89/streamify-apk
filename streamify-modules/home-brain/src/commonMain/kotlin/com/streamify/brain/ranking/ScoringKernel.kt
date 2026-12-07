@@ -49,6 +49,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.pow
 
 internal data class ScoringContext(
     val taste: TasteSnapshot,
@@ -797,7 +798,7 @@ internal class ScoringKernel(
         val delta = kotlin.math.sqrt(dBpm * dBpm + 1.4 * dDb * dDb + 0.8 * dVerb * dVerb)
         val excess = (delta - 1.15).coerceAtLeast(0.0)
         if (excess <= 0.0) return 0.0
-        return (-strictness * kotlin.math.pow(excess, 1.5)).coerceIn(-2.0, 0.0)
+        return (-strictness * excess.pow(1.5)).coerceIn(-2.0, 0.0)
     }
 
     private fun evaluatePredictiveFluencyFit(ctx: ScoringContext, item: MergedCandidate): Double {

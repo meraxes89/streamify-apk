@@ -287,7 +287,7 @@ class Pillar1Pipeline {
             stagingForceFlushes++
             val (flushedState, batch) = classifyAndApplyBatch(
                 batch = overflow,
-                state = nextState,
+                initialState = nextState,
                 config = config,
                 weights = weights,
             )
@@ -338,9 +338,9 @@ class Pillar1Pipeline {
         var state = initialState
         val utilityDecision = if (config.enableUtilityQuarantine) {
             UtilityQuarantineClassifier.classify(
-                session = batch,
-                userProfile = state.userLinguisticProfile,
-                privateBubbleKnownArtists = state.privateArtistWeights.keys,
+                batch = batch,
+                userLinguistic = state.userLinguisticProfile,
+                privateBubbleKnownArtists = state.sharedSpacePartitions[AcousticSpace.PRIVATE_BUBBLE]?.artistWeights?.keys ?: emptySet(),
             )
         } else {
             SessionUtilityDecision(UtilityScope.NONE, QuarantineTier.NONE, 0f, 0f, 0f)
@@ -361,13 +361,14 @@ class Pillar1Pipeline {
             val disambig = when (s) {
                 is Signal.Skipped -> if (config.enableSignalDisambiguation) {
                     val priorTrack = state.privateTrackStats[s.trackKey.value]
+                    val priorPlays = (priorTrack?.privateBubblePlays ?: 0) + (priorTrack?.sharedCompletions ?: 0)
                     SignalDisambiguator.disambiguateSkip(
                         signal = s,
                         baseline = baseline,
                         isCognitiveShieldActive = activeUtilityScope == UtilityScope.FOCUS_WALLPAPER ||
                             preferredVocalShield,
-                        trackPriorAffinity = priorTrack?.privateAffinity ?: 0.0f,
-                        trackLifetimeCompletions = priorTrack?.completions ?: 0,
+                        trackPriorAffinity = priorPlays.toFloat().coerceAtMost(3.0f),
+                        trackLifetimeCompletions = priorPlays,
                         isExplicitlySaved = s.savedOrQueued,
                         recentBurstCount72h = 0,
                         trackLinguistic = item.trackLinguistic,

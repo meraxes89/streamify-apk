@@ -103,6 +103,7 @@ data class AudioFeatures(
     /** Normalized pleasantness estimate in `0..1`, null when unavailable. */
     val valence: Float? = null,
     val tempoBand: TempoBand = TempoBand.fromBpm(bpm),
+    val releaseYear: Int? = null,
     /**
      * Provenance of [energy]/[valence]: `0` missing, `0.3` acoustic heuristic,
      * `0.8+` catalog-enriched. Consumers must gate affective goals on this.

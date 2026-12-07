@@ -378,6 +378,11 @@ class DefaultHomeBrain(
             is HomeEvent.AcousticSpaceChanged,
             is HomeEvent.SessionBoundaryHint,
             is HomeEvent.DeviceEnvironmentUpdated,
+            is HomeEvent.SessionSteeringChanged,
+            is HomeEvent.RoomDjToggled,
+            is HomeEvent.ResetSessionSteering,
+            is HomeEvent.HomeBrowsingStalled,
+            is HomeEvent.TrackDeferredForNow,
             -> Unit
         }
 

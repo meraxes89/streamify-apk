@@ -69,7 +69,9 @@ class SessionModeInferencer {
                 socialLogit += if (hasSocialMismatch || signals.isEmpty()) 2.6 else 1.4
             }
             AcousticSpace.PRIVATE_BUBBLE -> solaceLogit += 0.25
-            AcousticSpace.UNKNOWN -> Unit
+            AcousticSpace.SEMI_PRIVATE,
+            AcousticSpace.UNKNOWN,
+            -> Unit
         }
 
         if (signals.isEmpty()) {
