@@ -1,6 +1,8 @@
 package com.streamify.graphics.engine
 
 import androidx.compose.ui.geometry.Offset
+import com.streamify.graphics.api.resolveEffectiveRenderTier
+import com.streamify.graphics.governor.RenderTier
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -22,6 +24,24 @@ class AcrylicScrimGlassEngineTest {
             padPx = 24f,
         )
         assertEquals(Offset(-100f, -400f), shared)
+    }
+
+    @Test
+    fun resolveEffectiveRenderTierPinsCompositionTierOverLiveEngineSwitch() {
+        assertEquals(
+            RenderTier.Tier2_Balanced,
+            resolveEffectiveRenderTier(
+                requestTier = RenderTier.Tier2_Balanced,
+                engineTier = RenderTier.Tier3_Legacy,
+            ),
+        )
+        assertEquals(
+            RenderTier.Tier3_Legacy,
+            resolveEffectiveRenderTier(
+                requestTier = null,
+                engineTier = RenderTier.Tier3_Legacy,
+            ),
+        )
     }
 
     @Test

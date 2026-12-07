@@ -27,6 +27,7 @@ import com.streamify.graphics.api.GlassRenderRequest
 import com.streamify.graphics.api.SovereignGraphicsEngine
 import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.api.drawEffectFallback
+import com.streamify.graphics.api.resolveEffectiveRenderTier
 import com.streamify.graphics.effect.GraphicsEffectRegistry
 // All four adapter helpers (AgslDialect, GlassRenderStrategy,
 // LiquidGlassSource, ShaderTierLadder) are consumed here — one wildcard
@@ -403,9 +404,10 @@ private class AgslRuntimeShaderEngine(
     }
 
     private fun applyGlassInternal(scope: DrawScope, request: GlassRenderRequest) {
+        val effectiveTier = resolveEffectiveRenderTier(request.renderTier, tier)
         val baseGlassTier = when {
-            tier == RenderTier.Tier1_Ultra -> SovereignGlassTier.TIER_1_FULL_GAUSSIAN
-            tier == RenderTier.Tier2_Balanced -> SovereignGlassTier.TIER_2_SCALED_GAUSSIAN
+            effectiveTier == RenderTier.Tier1_Ultra -> SovereignGlassTier.TIER_1_FULL_GAUSSIAN
+            effectiveTier == RenderTier.Tier2_Balanced -> SovereignGlassTier.TIER_2_SCALED_GAUSSIAN
             else -> SovereignGlassTier.TIER_3_KAWASE_INLINE
         }
         val effectiveGlassTier = SovereignGraphicsRuntime.effectiveGlassTier(baseGlassTier)
@@ -469,7 +471,7 @@ private class AgslRuntimeShaderEngine(
                 with(scope) { resolvedMaterial.inlineKawaseRadiusDp.dp.toPx() * request.cropScale }.coerceAtLeast(1f)
             resolvedMaterial != null -> 0f
             request.inlineBlurPx > 0f -> request.inlineBlurPx * request.cropScale
-            inlineKawase && !request.backdropPreBlurred ->
+            (request.renderTier?.let { it == RenderTier.Tier3_Legacy } ?: inlineKawase) && !request.backdropPreBlurred ->
                 (with(scope) { 4.dp.toPx() } * request.cropScale * request.blurScale).coerceAtLeast(1f)
             else -> 0f
         }

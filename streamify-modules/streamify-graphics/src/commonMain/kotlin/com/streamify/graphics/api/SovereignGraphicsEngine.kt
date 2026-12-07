@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import com.streamify.graphics.governor.RenderTier
 import com.streamify.graphics.material.GlassRole
 import com.streamify.graphics.tokens.PrimitiveTokens
 import com.streamify.graphics.visualizer.GpuDataTexture
@@ -81,7 +82,18 @@ class GlassRenderRequest(
     val isDarkTheme: Boolean = true,
     val surfaceAnchor: Color = Color(0xFF14161D),
     val useMaterialResolver: Boolean = false,
+    val renderTier: RenderTier? = null,
 )
+
+/**
+ * Resolves the authoritative [RenderTier] for a glass draw pass: when the UI layer
+ * pinned [requestTier] alongside its recorded backdrop `cropScale`, that tier wins over
+ * a newer live [engineTier] so crop recording and shader evaluation never mix tiers.
+ */
+fun resolveEffectiveRenderTier(
+    requestTier: RenderTier?,
+    engineTier: RenderTier,
+): RenderTier = requestTier ?: engineTier
 
 /**
  * Hexagonal port of the Sovereign GPU Engine — the ONLY contract through

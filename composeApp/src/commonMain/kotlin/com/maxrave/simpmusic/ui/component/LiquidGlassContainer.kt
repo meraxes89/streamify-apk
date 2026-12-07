@@ -578,6 +578,7 @@ private fun Modifier.drawSovereignInteractiveGlass(
         glassRole,
         isDark,
         surfaceAnchor,
+        activeTier,
         manualOverride,
     ) {
         GlassRenderRequest(
@@ -608,6 +609,7 @@ private fun Modifier.drawSovereignInteractiveGlass(
             isDarkTheme = isDark,
             surfaceAnchor = surfaceAnchor,
             useMaterialResolver = true,
+            renderTier = activeTier,
         )
     }
 
