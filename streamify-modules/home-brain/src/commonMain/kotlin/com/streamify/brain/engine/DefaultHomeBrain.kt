@@ -1155,6 +1155,7 @@ class DefaultHomeBrain(
             sessionContext = sessionContext,
             isOffline = isOfflineOverride,
             affect = affectEngine.scoringView(now, affectContextKey()),
+            priorAsset = loadedPriorAsset,
         )
         val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
 

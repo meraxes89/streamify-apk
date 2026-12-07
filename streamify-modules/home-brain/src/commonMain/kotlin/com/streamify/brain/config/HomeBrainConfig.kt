@@ -234,6 +234,10 @@ data class PolicyAdaptationConfig(
     val rankingMultiplierMin: Double = 0.40,
     val rankingMultiplierMax: Double = 1.80,
     val regretDropThreshold: Double = 0.20,
+    val empiricalBayesEnabled: Boolean = false,
+    val ebArtistKappa: Double = 3.0,
+    val ebGenreKappa: Double = 5.0,
+    val ebTrackKappa: Double = 2.0,
 )
 
 /**
