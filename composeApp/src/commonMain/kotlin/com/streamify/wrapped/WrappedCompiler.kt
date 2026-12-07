@@ -181,7 +181,10 @@ class WrappedCompiler(
                 ?: ""
             val canonicalKey = play.videoId
             if (artistName.isNotBlank() && title.isNotBlank()) {
-                normPairToVideoId.putIfAbsent(normalizePairKey(artistName, title), canonicalKey)
+                val pairKey = normalizePairKey(artistName, title)
+                if (pairKey !in normPairToVideoId) {
+                    normPairToVideoId[pairKey] = canonicalKey
+                }
             }
 
             val acc = trackAccumulators.getOrPut(canonicalKey) {

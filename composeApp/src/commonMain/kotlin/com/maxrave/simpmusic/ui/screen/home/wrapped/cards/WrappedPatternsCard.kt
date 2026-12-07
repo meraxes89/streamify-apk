@@ -44,8 +44,8 @@ fun WrappedPatternsCard(
 
     Box(modifier = modifier.fillMaxSize()) {
         ExpressiveCornerBackdrop(
+            progress = 1f,
             accentColor = MaterialTheme.colorScheme.primary,
-            isDark = true,
             modifier = Modifier.fillMaxSize(),
         )
         Column(

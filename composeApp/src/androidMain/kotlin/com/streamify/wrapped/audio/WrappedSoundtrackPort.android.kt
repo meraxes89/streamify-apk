@@ -1,28 +1,18 @@
 package com.streamify.wrapped.audio
 
 import android.content.Context
-import android.media.AudioAttributes as AndroidAudioAttributes
+import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Build
-import androidx.annotation.OptIn
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
-import androidx.media3.datasource.cache.SimpleCache
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.koin.mp.KoinPlatform
 import java.io.File
+import kotlin.coroutines.resume
 
-@OptIn(UnstableApi::class)
 private class AndroidWrappedSoundtrackBackend(
     private val context: Context,
 ) : WrappedSoundtrackBackend {
@@ -32,29 +22,19 @@ private class AndroidWrappedSoundtrackBackend(
     private var legacyFocusListener: AudioManager.OnAudioFocusChangeListener? = null
 
     private val cacheDir = File(context.cacheDir, WrappedSoundtrackEngine.CACHE_DIR_NAME)
-    private var dbProvider: StandaloneDatabaseProvider? = null
-    private var simpleCache: SimpleCache? = null
-    private val players = arrayOfNulls<ExoPlayer>(2)
+    private val players = arrayOfNulls<MediaPlayer>(2)
 
     override val cacheSizeBytes: Long
-        get() = cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-
-    private fun ensureCache(): SimpleCache {
-        simpleCache?.let { return it }
-        cacheDir.mkdirs()
-        val db = StandaloneDatabaseProvider(context).also { dbProvider = it }
-        val evictor = LeastRecentlyUsedCacheEvictor(WrappedSoundtrackEngine.MAX_CACHE_BYTES)
-        return SimpleCache(cacheDir, evictor, db).also { simpleCache = it }
-    }
+        get() = if (cacheDir.exists()) cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
 
     override suspend fun requestTransientFocus(onFocusLost: () -> Unit): Boolean {
         val manager = audioManager ?: return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(
-                    AndroidAudioAttributes.Builder()
-                        .setUsage(AndroidAudioAttributes.USAGE_MEDIA)
-                        .setContentType(AndroidAudioAttributes.CONTENT_TYPE_MUSIC)
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build(),
                 )
                 .setOnAudioFocusChangeListener { change ->
@@ -99,60 +79,78 @@ private class AndroidWrappedSoundtrackBackend(
         streamUrl: String,
         startOffsetMs: Long,
         initialVolume: Float,
-    ): Boolean = withContext(Dispatchers.Main.immediate) {
+    ): Boolean = withContext(Dispatchers.IO) {
         val idx = slot.coerceIn(0, 1)
-        val cache = ensureCache()
-        val upstream = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-        val cacheFactory = CacheDataSource.Factory()
-            .setCache(cache)
-            .setUpstreamDataSourceFactory(upstream)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-
-        val player = players[idx] ?: ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
-            .setAudioAttributes(
+        runCatching {
+            players[idx]?.release()
+            players[idx] = null
+        }
+        val mp = MediaPlayer().apply {
+            setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build(),
-                false,
             )
-            .build()
-            .also { players[idx] = it }
-
-        player.volume = initialVolume.coerceIn(0f, 1f)
-        player.setMediaItem(MediaItem.fromUri(streamUrl), startOffsetMs.coerceAtLeast(0L))
-        player.prepare()
-        player.playWhenReady = true
-        true
+            setDataSource(streamUrl)
+        }
+        val prepared = suspendCancellableCoroutine<Boolean> { cont ->
+            mp.setOnPreparedListener { ready ->
+                val vol = initialVolume.coerceIn(0f, 1f)
+                ready.setVolume(vol, vol)
+                if (startOffsetMs > 0L) {
+                    runCatching { ready.seekTo(startOffsetMs.toInt()) }
+                }
+                ready.start()
+                if (cont.isActive) cont.resume(true)
+            }
+            mp.setOnErrorListener { failed, _, _ ->
+                runCatching { failed.release() }
+                if (cont.isActive) cont.resume(false)
+                true
+            }
+            cont.invokeOnCancellation {
+                runCatching { mp.release() }
+            }
+            runCatching { mp.prepareAsync() }.onFailure {
+                runCatching { mp.release() }
+                if (cont.isActive) cont.resume(false)
+            }
+        }
+        if (prepared) {
+            players[idx] = mp
+        }
+        prepared
     }
 
     override suspend fun setVolume(slot: Int, volume: Float) = withContext(Dispatchers.Main.immediate) {
-        players.getOrNull(slot)?.volume = volume.coerceIn(0f, 1f)
-    }
-
-    override suspend fun stopSlot(slot: Int) = withContext(Dispatchers.Main.immediate) {
-        players.getOrNull(slot)?.apply {
-            playWhenReady = false
-            stop()
-            clearMediaItems()
-        }
+        val vol = volume.coerceIn(0f, 1f)
+        runCatching { players.getOrNull(slot)?.setVolume(vol, vol) }
         Unit
     }
 
+    override suspend fun stopSlot(slot: Int) = withContext(Dispatchers.Main.immediate) {
+        val idx = slot.coerceIn(0, 1)
+        runCatching {
+            players[idx]?.stop()
+            players[idx]?.release()
+        }
+        players[idx] = null
+    }
+
     override suspend fun pauseAll() = withContext(Dispatchers.Main.immediate) {
-        players.forEach { it?.playWhenReady = false }
+        players.forEach { mp ->
+            runCatching {
+                if (mp?.isPlaying == true) mp.pause()
+            }
+        }
     }
 
     override suspend fun releaseAll() = withContext(Dispatchers.Main.immediate) {
         for (i in players.indices) {
-            players[i]?.release()
+            runCatching { players[i]?.release() }
             players[i] = null
         }
-        simpleCache?.release()
-        simpleCache = null
-        dbProvider?.close()
-        dbProvider = null
     }
 
     override suspend fun purgeCache() = withContext(Dispatchers.IO) {

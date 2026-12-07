@@ -50,8 +50,8 @@ fun WrappedArtistMixCard(
 
     Box(modifier = modifier.fillMaxSize()) {
         ExpressiveCornerBackdrop(
+            progress = 1f,
             accentColor = MaterialTheme.colorScheme.tertiary,
-            isDark = true,
             modifier = Modifier.fillMaxSize(),
         )
         Column(

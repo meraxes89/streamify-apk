@@ -114,7 +114,7 @@ class WrappedViewModel(
                         albumId = song.albumId,
                         albumTitle = song.albumName,
                         thumbUrl = song.thumbnails,
-                        releaseYear = song.year?.toIntOrNull(),
+                        releaseYear = null,
                     )
                 }
             },

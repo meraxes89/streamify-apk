@@ -1,6 +1,6 @@
 package com.streamify.wrapped.audio
 
-import com.maxrave.domain.data.datastore.DataStoreManager
+import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
 import com.maxrave.domain.repository.StreamRepository
