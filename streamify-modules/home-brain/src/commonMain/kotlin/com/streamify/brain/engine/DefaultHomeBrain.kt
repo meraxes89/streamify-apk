@@ -7,6 +7,7 @@ import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.AudioRouteClass
 import com.streamify.brain.api.BrainDiagnosticsSnapshot
+import com.streamify.brain.api.ContextReadContract
 import com.streamify.brain.api.DayType
 import com.streamify.brain.api.FeedPhase
 import com.streamify.brain.api.GenreId
@@ -17,6 +18,7 @@ import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.OutputRoute
 import com.streamify.brain.api.PlaylistId
 import com.streamify.brain.api.Signal
+import com.streamify.brain.api.SignalEnvelope
 import com.streamify.brain.api.SubjectRef
 import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TrackKey
@@ -30,6 +32,24 @@ import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
 import com.streamify.brain.ope.CanonicalHash
 import com.streamify.brain.ope.OffPolicyEvaluator
+import com.streamify.brain.affect.AffectAdminSnapshot
+import com.streamify.brain.affect.MemoryMuteEntry
+import com.streamify.brain.affect.MemoryMuteScope
+import com.streamify.brain.affect.Pillar3AffectHooks
+import com.streamify.brain.api.Pillar2DecisionContext
+import com.streamify.brain.api.RankedTrackItem
+import com.streamify.brain.api.TrustRepairDirective
+import com.streamify.brain.pillar1.Pillar1DiagnosticsDump
+import com.streamify.brain.pillar1.Pillar1PersistedState
+import com.streamify.brain.pillar1.Pillar1Pipeline
+import com.streamify.brain.pillar2.Pillar2DiagnosticSnapshot
+import com.streamify.brain.pillar2.Pillar2PersistedState
+import com.streamify.brain.pillar2.Pillar2Pipeline
+import com.streamify.brain.pillar2.PredictiveComplexityEstimator
+import com.streamify.brain.pillar2.genreStrings
+import com.streamify.brain.pillar4.FeedDensityPolicy
+import com.streamify.brain.pillar4.SessionSteeringController
+import com.streamify.brain.pillar4.TrustRepairEngine
 import com.streamify.brain.policy.AttributionLedger
 import com.streamify.brain.policy.AttributionToken
 import com.streamify.brain.policy.BanditPolicyExplorer
@@ -172,6 +192,16 @@ class DefaultHomeBrain(
     private val activeDrainJob = MutableStateFlow<Job?>(null)
     private val _droppedSignalCount = MutableStateFlow(0L)
     val droppedSignalCount: StateFlow<Long> = _droppedSignalCount.asStateFlow()
+    private val pillar1Pipeline = Pillar1Pipeline()
+    private var pillar1State = Pillar1PersistedState()
+    private val pillar2Pipeline = Pillar2Pipeline()
+    private var pillar2State = Pillar2PersistedState()
+    private val sessionSteering = SessionSteeringController()
+    private val trustRepair = TrustRepairEngine(sessionSteering)
+    private val _trustRepairDirective = MutableStateFlow<TrustRepairDirective?>(null)
+    val trustRepairDirective: StateFlow<TrustRepairDirective?> = _trustRepairDirective.asStateFlow()
+    private var browsingStalled = false
+    private var lastRankedForRepair: List<RankedTrackItem> = emptyList()
 
     private fun nextWalSeq(): Long = walSeq.updateAndGet { it + 1L }
 
@@ -344,6 +374,15 @@ class DefaultHomeBrain(
             is HomeEvent.PlaylistRemoved,
             is HomeEvent.SearchResultSelected,
             is HomeEvent.GenreVetoed,
+            is HomeEvent.SleepTimerStateChanged,
+            is HomeEvent.AcousticSpaceChanged,
+            is HomeEvent.SessionBoundaryHint,
+            is HomeEvent.DeviceEnvironmentUpdated,
+            is HomeEvent.SessionSteeringChanged,
+            is HomeEvent.RoomDjToggled,
+            is HomeEvent.ResetSessionSteering,
+            is HomeEvent.HomeBrowsingStalled,
+            is HomeEvent.TrackDeferredForNow,
             -> Unit
         }
 
@@ -391,6 +430,8 @@ class DefaultHomeBrain(
                 .getOrDefault(false)
 
             runCatching { defaultTasteCore.syncFromLog() }
+                .onFailure { if (it is CancellationException) throw it }
+            runCatching { affectEngine.ensureLoaded() }
                 .onFailure { if (it is CancellationException) throw it }
             var taste = defaultTasteCore.snapshot.value
             inFlightVetoedTracks.update { it - taste.vetoedTracks }
@@ -749,7 +790,19 @@ class DefaultHomeBrain(
                         seekBackCount = event.seekBackCount,
                         exitReason = event.exitReason,
                         engagedLyrics = event.engagedLyrics,
+                        isExplicitReplay = event.isExplicitReplay,
+                        savedOrQueued = event.savedOrQueued,
+                        lyricsEngagedSec = event.lyricsEngagedSec,
+                        seekBackTargetFraction = event.seekBackTargetFraction,
+                        stableRouteVolumeDeltaDb = event.stableRouteVolumeDeltaDb,
+                        audioRouteClass = event.audioRouteClass,
+                        isPrivateSession = event.isPrivateSession,
                         attribution = playToken,
+                        playbackContext = event.playbackContext,
+                        lyricsInteraction = event.lyricsInteraction,
+                        surfaceFacts = event.surfaceFacts,
+                        wasAutoResumedOnRouteConnect = event.wasAutoResumedOnRouteConnect,
+                        consecutiveSameTrackLoopIndex = event.consecutiveSameTrackLoopIndex,
                     ),
                 )
             }
@@ -802,7 +855,19 @@ class DefaultHomeBrain(
                         seekBackCount = event.seekBackCount,
                         exitReason = event.exitReason,
                         engagedLyrics = event.engagedLyrics,
+                        isExplicitReplay = event.isExplicitReplay,
+                        savedOrQueued = event.savedOrQueued,
+                        lyricsEngagedSec = event.lyricsEngagedSec,
+                        seekBackTargetFraction = event.seekBackTargetFraction,
+                        stableRouteVolumeDeltaDb = event.stableRouteVolumeDeltaDb,
+                        audioRouteClass = event.audioRouteClass,
+                        isPrivateSession = event.isPrivateSession,
                         attribution = skipToken,
+                        playbackContext = event.playbackContext,
+                        lyricsInteraction = event.lyricsInteraction,
+                        surfaceFacts = event.surfaceFacts,
+                        wasAutoResumedOnRouteConnect = event.wasAutoResumedOnRouteConnect,
+                        consecutiveSameTrackLoopIndex = event.consecutiveSameTrackLoopIndex,
                     ),
                 )
             }
@@ -1016,6 +1081,103 @@ class DefaultHomeBrain(
             is HomeEvent.OutputRouteChanged,
             is HomeEvent.ConnectivityChanged,
             -> Unit
+
+            is HomeEvent.DeviceEnvironmentUpdated -> {
+                pillar1State = pillar1Pipeline.onDeviceEnvironmentUpdated(
+                    formFactor = event.formFactor,
+                    deviceLocalesIso = event.deviceLocalesIso,
+                    state = pillar1State,
+                )
+            }
+
+            is HomeEvent.SleepTimerStateChanged -> {
+                val (next, _) = pillar1Pipeline.onSleepTimerChanged(
+                    active = event.active,
+                    state = pillar1State,
+                    config = config.pillar1,
+                    weights = config.weights,
+                )
+                pillar1State = next
+                triggerPillar2FastTransition(sleepTimerActive = event.active)
+            }
+
+            is HomeEvent.AcousticSpaceChanged -> {
+                val (next, _) = pillar1Pipeline.onAcousticSpaceChanged(
+                    currentSpace = event.currentSpace,
+                    state = pillar1State,
+                    config = config.pillar1,
+                    weights = config.weights,
+                )
+                pillar1State = next
+                triggerPillar2FastTransition(sleepTimerActive = pillar1Pipeline.sleepTimerActive)
+            }
+
+            is HomeEvent.SessionBoundaryHint -> {
+                val (next, _) = pillar1Pipeline.onSessionBoundary(
+                    state = pillar1State,
+                    config = config.pillar1,
+                    weights = config.weights,
+                )
+                pillar1State = next
+                if (config.pillar2.enabled) {
+                    val famTracks = defaultTasteCore.snapshot.value.trackScores.filterValues { it > 0.0 }.keys
+                    pillar2State = pillar2Pipeline.flushSession(
+                        state = pillar2State,
+                        familiarTracks = famTracks,
+                        allFeatures = affectFeatureCache.mapKeys { it.key.value },
+                        config = config.pillar2,
+                    )
+                }
+                sessionSteering.onSessionBoundary(event.timestampMs)
+                browsingStalled = false
+            }
+
+            is HomeEvent.SessionSteeringChanged -> {
+                if (config.pillar4.enabled && config.pillar4.enableSessionSteering) {
+                    sessionSteering.updateSteering(
+                        familiarity = event.familiarity,
+                        arousal = event.arousal,
+                        vocal = event.vocal,
+                        nowEpochMs = event.timestampMs,
+                    )
+                }
+            }
+
+            is HomeEvent.RoomDjToggled -> {
+                if (config.pillar4.enabled && config.pillar4.enableSessionSteering) {
+                    sessionSteering.setRoomDj(event.enabled, event.timestampMs)
+                }
+            }
+
+            is HomeEvent.ResetSessionSteering -> {
+                sessionSteering.reset(clock.nowEpochMs())
+            }
+
+            is HomeEvent.HomeBrowsingStalled -> {
+                if (config.pillar4.enabled && config.pillar4.enableAdaptiveDensity && event.dwellMs >= 12_000L) {
+                    browsingStalled = true
+                }
+            }
+
+            is HomeEvent.TrackDeferredForNow -> {
+                if (config.pillar4.enabled && config.pillar4.enableTrustRepair) {
+                    val contract = currentContextReadContract()
+                    val famIds = defaultTasteCore.snapshot.value.trackScores.filterValues { it > 0.0 }.keys.mapTo(HashSet()) { it.value }
+                    val dir = trustRepair.evaluateSkipOrDefer(
+                        trackId = event.trackId,
+                        skipClass = null,
+                        playedMs = 0L,
+                        explicitDefer = event.scope,
+                        candidates = lastRankedForRepair,
+                        familiarTrackIds = famIds,
+                        contextContract = contract,
+                        isOffline = isOfflineOverride,
+                        nowEpochMs = event.timestampMs,
+                    )
+                    if (dir != null) _trustRepairDirective.value = dir
+                    _feed.update { cur -> viewportMerger.stripTrackFromSnapshot(cur, TrackKey(event.trackId)) }
+                }
+            }
         }
 
         maybeRescoreOnInflection(event)
@@ -1028,7 +1190,14 @@ class DefaultHomeBrain(
             event is HomeEvent.QueuePromoted ||
             event is HomeEvent.QueueEvicted ||
             event is HomeEvent.OutputRouteChanged ||
-            event is HomeEvent.ConnectivityChanged
+            event is HomeEvent.ConnectivityChanged ||
+            event is HomeEvent.AcousticSpaceChanged ||
+            event is HomeEvent.SleepTimerStateChanged ||
+            event is HomeEvent.SessionSteeringChanged ||
+            event is HomeEvent.RoomDjToggled ||
+            event is HomeEvent.ResetSessionSteering ||
+            event is HomeEvent.HomeBrowsingStalled ||
+            event is HomeEvent.TrackDeferredForNow
         if (!shouldCheck) return
 
         val now = clock.nowEpochMs()
@@ -1046,7 +1215,14 @@ class DefaultHomeBrain(
         val modeShift = lastComposedModes?.let { prev ->
             SessionContextAnalyzer.l1Distance(nextSession.modeDistribution, prev)
         } ?: 0.0
-        val isInflection = event is HomeEvent.OutputRouteChanged ||
+        val isPillar4Action = event is HomeEvent.SessionSteeringChanged ||
+            event is HomeEvent.RoomDjToggled ||
+            event is HomeEvent.ResetSessionSteering ||
+            event is HomeEvent.HomeBrowsingStalled ||
+            event is HomeEvent.TrackDeferredForNow ||
+            (event is HomeEvent.TrackSkipped && _trustRepairDirective.value != null)
+        val isInflection = isPillar4Action ||
+            event is HomeEvent.OutputRouteChanged ||
             event is HomeEvent.ConnectivityChanged ||
             modeShift >= 0.25 ||
             (nextSession.skipStreakCount >= 3 && (prevSession?.skipStreakCount ?: 0) < 3) ||
@@ -1135,8 +1311,24 @@ class DefaultHomeBrain(
         speedDialRotationSeed: Long = 0L,
         coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): HomeFeedSnapshot {
-        val sessionModes = sessionContext?.modeDistribution ?: SessionModeDistribution()
-        val effectivePolicy = DefaultPolicyResolver.resolve(config, taste.learnedPolicy, sessionModes, now)
+        val sessionModes = if (config.pillar2.enabled && config.pillar2.enableSevenModes) {
+            pillar2Pipeline.currentModes().toLegacy4ModeDistribution()
+        } else {
+            sessionContext?.modeDistribution ?: SessionModeDistribution()
+        }
+        val p2Context = if (config.pillar2.enabled) {
+            pillar2Pipeline.buildDecisionContext(pillar2State, config.pillar2)
+        } else {
+            null
+        }
+        val effectivePolicy = DefaultPolicyResolver.resolveWithPillar2(
+            config = config,
+            learned = taste.learnedPolicy,
+            sessionModes = sessionModes,
+            pillar2Context = p2Context,
+            diversityHealth = pillar2State.diversityHealth,
+            seed = now,
+        )
         lastComposedModes = sessionModes
         val effectiveConfig = config.copy(
             ranking = effectivePolicy.rankingWeights,
@@ -1202,6 +1394,52 @@ class DefaultHomeBrain(
                 }
             },
         )
+        val rawContextContract = if (config.pillar1.enabled) {
+            pillar1Pipeline.currentReadContract(pillar1State, now)
+        } else {
+            null
+        }
+        val contextContract = if (rawContextContract != null && config.pillar4.enabled && config.pillar4.enableSessionSteering) {
+            sessionSteering.applyToContextContract(rawContextContract, now)
+        } else {
+            rawContextContract
+        }
+        val effectiveP2Context = if (p2Context != null && config.pillar4.enabled && config.pillar4.enableSessionSteering) {
+            p2Context.copy(
+                policyVector = sessionSteering.applyToPolicy(p2Context.policyVector, now),
+            )
+        } else {
+            p2Context
+        }
+        val steeringSnapshot = sessionSteering.currentDecayedState(now)
+        val activeReAnchorLock = trustRepair.currentLock(now).takeIf { config.pillar4.enabled && config.pillar4.enableTrustRepair && it.active }
+        val deferredIds = if (config.pillar4.enabled) {
+            sessionSteering.sessionMutes.activeDeferredTrackIds(
+                now,
+                contextContract?.activeSpace ?: com.streamify.brain.api.AcousticSpace.PRIVATE_BUBBLE,
+            )
+        } else {
+            emptySet()
+        }
+        val activeTrackFeat = sessionContext?.activeAnchorTracks?.firstOrNull()?.let { affectFeatureCache[it] }
+        val meamMults = if (mergedTracks.isNotEmpty()) {
+            val map = HashMap<String, Double>()
+            for (m in mergedTracks) {
+                val id = m.primary.trackKey.value
+                val mult = affectEngine.meamResurfacingMultiplier(
+                    trackId = id,
+                    albumId = m.primary.albumId,
+                    nowEpochMs = now,
+                    localHourOfDay = hour,
+                    acousticSpace = contextContract?.activeSpace ?: com.streamify.brain.api.AcousticSpace.PRIVATE_BUBBLE,
+                    pillar2Context = p2Context,
+                )
+                if (mult < 1.0f) map[id] = mult.toDouble()
+            }
+            map
+        } else {
+            emptyMap()
+        }
         val scoringCtx = ScoringContext(
             taste = taste,
             tasteCore = defaultTasteCore,
@@ -1221,8 +1459,47 @@ class DefaultHomeBrain(
             isOffline = isOfflineOverride,
             affect = affectEngine.scoringView(now, affectContextKey()),
             priorAsset = loadedPriorAsset,
+            contextContract = contextContract,
+            pillar2State = if (config.pillar2.enabled) pillar2State else null,
+            pillar2Context = effectiveP2Context,
+            linguisticProfile = pillar1State.userLinguisticProfile,
+            activeTrackFeatures = activeTrackFeat,
+            mutedTrackIds = affectEngine.mutedTrackIdsSnapshot(),
+            mutedAlbumIds = affectEngine.mutedAlbumIdsSnapshot(),
+            meamMultipliers = meamMults,
+            sessionSteering = steeringSnapshot,
+            sessionDeferredTrackIds = deferredIds,
+            familiarReAnchorLock = activeReAnchorLock,
         )
-        val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
+        val rawRankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
+        lastRankedForRepair = rawRankedTracks
+        affectEngine.recordShadowPass(rawRankedTracks, now, isPrivateSession = false)
+        val rankedTracks = affectEngine.antiRumination(rawRankedTracks, now, isPrivateSession = false)
+
+        val affectHooks = affectEngine.pillar3AffectHooks(now)
+        val choiceBudget = if (config.pillar4.enabled) {
+            FeedDensityPolicy.resolveBudget(
+                cognitiveBandwidth = effectiveP2Context?.modeDistribution?.cognitiveBandwidth ?: 0.50f,
+                affectHooks = affectHooks,
+                contextContract = contextContract ?: com.streamify.brain.api.ContextReadContract(),
+                browsingStalled = browsingStalled,
+                config = config.pillar4,
+            )
+        } else {
+            null
+        }
+        val framingKey = if (config.pillar4.enabled && config.pillar4.enableNonCreepyFraming && choiceBudget != null) {
+            sessionSteering.resolveFramingKey(
+                tier = choiceBudget.tier,
+                contextContract = contextContract ?: com.streamify.brain.api.ContextReadContract(),
+                pillar2Context = effectiveP2Context,
+                localHourOfDay = hour,
+                trustRepairActive = activeReAnchorLock != null,
+                nowEpochMs = now,
+            )
+        } else {
+            null
+        }
 
         val shelves = shelfComposer.compose(
             rankedTracks = rankedTracks,
@@ -1248,6 +1525,8 @@ class DefaultHomeBrain(
             speedDialSpec = effectiveConfig.speedDialShelf,
             nowEpochMs = now,
             speedDialRotationSeed = speedDialRotationSeed,
+            feedChoiceBudget = choiceBudget,
+            framingKey = framingKey,
         )
 
         val guardedShelves = if (
@@ -1276,6 +1555,9 @@ class DefaultHomeBrain(
             hasStagedRefresh = false,
             degradedProviders = pool.degradedProviders,
             generatedAtEpochMs = now,
+            feedChoiceBudget = choiceBudget,
+            sessionSteeringState = steeringSnapshot,
+            trustRepairDirective = _trustRepairDirective.value,
         )
     }
 
@@ -1432,7 +1714,154 @@ class DefaultHomeBrain(
             .onFailure { if (it is CancellationException) throw it }
     }
 
+    fun dumpPillar1Diagnostics(): Pillar1DiagnosticsDump =
+        pillar1Pipeline.dumpDiagnostics(pillar1State)
+
+    fun dumpPillar2Diagnostics(): Pillar2DiagnosticSnapshot =
+        pillar2Pipeline.dumpDiagnostics(pillar2State, config.pillar2)
+
+    fun currentPillar2DecisionContext(): Pillar2DecisionContext =
+        pillar2Pipeline.buildDecisionContext(pillar2State, config.pillar2)
+
+    suspend fun muteMemory(scope: MemoryMuteScope): MemoryMuteEntry =
+        affectEngine.muteMemory(scope, clock.nowEpochMs())
+
+    suspend fun unmuteMemory(id: String): Boolean =
+        affectEngine.unmuteMemory(id)
+
+    fun pillar3AffectHooks(): Pillar3AffectHooks =
+        affectEngine.pillar3AffectHooks(clock.nowEpochMs())
+
+    fun affectAdminSnapshot(): AffectAdminSnapshot =
+        affectEngine.adminSnapshot(clock.nowEpochMs())
+
+    override fun undoTrustRepair(): Set<String> {
+        val restored = trustRepair.undoLastRepair()
+        _trustRepairDirective.value = null
+        _feed.update { it.copy(trustRepairDirective = null) }
+        return restored
+    }
+
+    fun currentContextReadContract(): ContextReadContract {
+        val now = clock.nowEpochMs()
+        val raw = pillar1Pipeline.currentReadContract(pillar1State, now)
+        val steered = if (config.pillar4.enabled && config.pillar4.enableSessionSteering) {
+            sessionSteering.applyToContextContract(raw, now)
+        } else {
+            raw
+        }
+        val activeLock = trustRepair.currentLock(now).takeIf { config.pillar4.enabled && config.pillar4.enableTrustRepair && it.active }
+        return if (activeLock != null) {
+            steered.copy(
+                preferredVocalShield = steered.preferredVocalShield || activeLock.enforcedVocalShield,
+                blockPrivateOnlyTracks = steered.blockPrivateOnlyTracks || activeLock.enforcedSharedSafe,
+            )
+        } else {
+            steered
+        }
+    }
+
+    private fun triggerPillar2FastTransition(sleepTimerActive: Boolean) {
+        if (!config.pillar2.enabled) return
+        val snap = defaultTasteCore.snapshot.value
+        val famKeys = snap.trackScores.filterValues { it > 0.0 }.keys
+        val dow = clock.localDayOfWeek()
+        val hour = clock.localHourOfDay()
+        pillar2Pipeline.onFastContextTransition(
+            state = pillar2State,
+            contextContract = currentContextReadContract(),
+            linguisticProfile = pillar1State.userLinguisticProfile,
+            familiarTracks = famKeys,
+            allFeatures = affectFeatureCache.mapKeys { it.key.value },
+            circadianMeanBpm = snap.globalAcousticProfile.preferredBpmCenter?.toFloat(),
+            circadianMeanLoudnessDb = snap.globalAcousticProfile.preferredLoudnessDb?.toFloat(),
+            localHourOfDay = hour,
+            isWeekend = dow == 6 || dow == 7,
+            sleepTimerActive = sleepTimerActive,
+            config = config.pillar2,
+        )
+    }
+
     private suspend fun ingestSignal(signal: Signal) {
+        val isPrivate = (signal is Signal.Played && signal.isPrivateSession) ||
+            (signal is Signal.Skipped && signal.isPrivateSession)
+        var latestInterpreted: com.streamify.brain.api.InterpretedSignal? = null
+        if (!isPrivate && config.pillar1.enabled) {
+            val env = SignalEnvelope(cursor = walSeq.value, signal = signal)
+            val (nextP1, interpretedBatch) = pillar1Pipeline.stageSignal(env, pillar1State, config.pillar1, config.weights)
+            pillar1State = nextP1
+            latestInterpreted = interpretedBatch.lastOrNull()
+            if (config.pillar2.enabled) {
+                val snap = defaultTasteCore.snapshot.value
+                val famKeys = snap.trackScores.filterValues { it > 0.0 }.keys
+                val featMap = affectFeatureCache.mapKeys { it.key.value }
+                if (signal is Signal.Impressed) {
+                    pillar2State = pillar2State.copy(
+                        lifecycleLedger = pillar2State.lifecycleLedger.recordImpression(
+                            trackId = signal.trackKey.value,
+                            nowEpochMs = signal.atEpochMs,
+                            modes = pillar2Pipeline.currentModes(),
+                            maxTracks = config.pillar2.maxLedgerTracks,
+                        ),
+                    )
+                } else {
+                    val baselines = pillar1Pipeline.currentBaselinesSnapshot(nextP1)
+                    val dow = clock.localDayOfWeek()
+                    val isWeekend = dow == 6 || dow == 7
+                    for (interpreted in interpretedBatch) {
+                        val s = interpreted.rawSignal
+                        val tid = when (s) {
+                            is Signal.Played -> s.trackKey.value
+                            is Signal.Skipped -> s.trackKey.value
+                            else -> null
+                        }
+                        val feat = tid?.let { featMap[it] }
+                        val durMs = when (s) {
+                            is Signal.Played -> s.durationMs
+                            is Signal.Skipped -> s.durationMs
+                            else -> 0L
+                        }
+                        val diffusion = if (tid != null) {
+                            val sc = snap.trackScores[TrackKey(tid)] ?: 0.0
+                            (sc / (sc + 2.0)).toFloat().coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        val h = PredictiveComplexityEstimator.priorComplexity(
+                            graphDiffusionScore = diffusion,
+                            audioFeatures = feat,
+                            targetBpm = snap.globalAcousticProfile.preferredBpmCenter?.toFloat(),
+                            targetLoudnessDb = snap.globalAcousticProfile.preferredLoudnessDb?.toFloat(),
+                            durationMs = if (durMs > 0L) durMs else null,
+                            vocalMode = interpreted.trackLinguistic.vocalMode,
+                            firstLyricCueMs = null,
+                            trackDomain = interpreted.trackLinguistic.domain,
+                            linguisticProfile = nextP1.userLinguisticProfile,
+                            dominantMode = pillar2Pipeline.currentModes().dominantMode,
+                        )
+                        pillar2State = pillar2Pipeline.ingestSignal(
+                            state = pillar2State,
+                            signal = interpreted,
+                            complexityH = h,
+                            baselineSkipP25Ms = baselines.skipLatencyP25Ms.toLong(),
+                            baselineSkipP55Ms = baselines.skipLatencyP55Ms.toLong(),
+                            genres = interpreted.genreStrings(),
+                            trackFeatures = feat,
+                            familiarTracks = famKeys,
+                            contextContract = pillar1Pipeline.currentReadContract(nextP1, s.atEpochMs),
+                            linguisticProfile = nextP1.userLinguisticProfile,
+                            allFeatures = featMap,
+                            circadianMeanBpm = snap.globalAcousticProfile.preferredBpmCenter?.toFloat(),
+                            circadianMeanLoudnessDb = snap.globalAcousticProfile.preferredLoudnessDb?.toFloat(),
+                            localHourOfDay = s.localHourOfDay,
+                            isWeekend = isWeekend,
+                            sleepTimerActive = pillar1Pipeline.sleepTimerActive,
+                            config = config.pillar2,
+                        )
+                    }
+                }
+            }
+        }
         defaultTasteCore.ingest(signal)
         val trackKey = when (signal) {
             is Signal.Played -> signal.trackKey
@@ -1444,12 +1873,60 @@ class DefaultHomeBrain(
             is Signal.PlaylistRemoved -> signal.trackKey
             else -> null
         }
+        val baselinesNow = pillar1Pipeline.currentBaselinesSnapshot(pillar1State)
+        val prevAmbush = affectEngine.pillar3AffectHooks(signal.atEpochMs).recentMeamAmbushTrackId
         affectEngine.ingest(
             signal = signal,
             features = trackKey?.let { affectFeatureCache[it] },
             contextKey = affectContextKey(),
             sessionContext = lastSessionContext,
+            interpreted = latestInterpreted,
+            pillar2Context = if (config.pillar2.enabled) currentPillar2DecisionContext() else null,
+            skipLatencyP25Ms = baselinesNow.skipLatencyP25Ms.toLong(),
         )
+        val newAmbush = affectEngine.pillar3AffectHooks(signal.atEpochMs).recentMeamAmbushTrackId
+        if (!isPrivate && config.pillar4.enabled && config.pillar4.enableTrustRepair) {
+            val snap = defaultTasteCore.snapshot.value
+            val famIds = snap.trackScores.filterValues { it > 0.0 }.keys.mapTo(HashSet()) { it.value }
+            val contract = currentContextReadContract()
+            if (newAmbush != null && newAmbush != prevAmbush) {
+                val dir = trustRepair.triggerMemoryAmbushRepair(
+                    trackId = newAmbush,
+                    candidates = lastRankedForRepair,
+                    familiarTrackIds = famIds,
+                    contextContract = contract,
+                    isOffline = isOfflineOverride,
+                    nowEpochMs = signal.atEpochMs,
+                )
+                _trustRepairDirective.value = dir
+            } else {
+                when (signal) {
+                    is Signal.Played -> {
+                        browsingStalled = false
+                        trustRepair.observeCompletedTrack(
+                            trackId = signal.trackKey.value,
+                            isFamiliar = (snap.trackScores[signal.trackKey] ?: 0.0) > 0.0,
+                            nowEpochMs = signal.atEpochMs,
+                        )
+                    }
+                    is Signal.Skipped -> {
+                        val dir = trustRepair.evaluateSkipOrDefer(
+                            trackId = signal.trackKey.value,
+                            skipClass = latestInterpreted?.skipClass,
+                            playedMs = signal.playedMs,
+                            explicitDefer = null,
+                            candidates = lastRankedForRepair,
+                            familiarTrackIds = famIds,
+                            contextContract = contract,
+                            isOffline = isOfflineOverride,
+                            nowEpochMs = signal.atEpochMs,
+                        )
+                        if (dir != null) _trustRepairDirective.value = dir
+                    }
+                    else -> Unit
+                }
+            }
+        }
     }
 
     private fun affectContextKey(): String {

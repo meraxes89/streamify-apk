@@ -71,14 +71,14 @@ class WrappedCompilerTest {
 
     private class FakePlaneBExecutor(
         private val pages: Map<String?, JsonObject>,
-    ) : SupabaseRpcExecutor {
+    ) : SupabaseRpcExecutor() {
         var calls = 0
 
         override suspend fun <T> invoke(
             rpcName: String,
             bodyJson: String,
             deviceId: String?,
-            decode: (JsonElement) -> T,
+            decode: (JsonObject) -> T,
         ): com.streamify.supabase.v5.RpcResult<T> {
             calls++
             val parsedBody = Json.parseToJsonElement(bodyJson).jsonObject

@@ -21,6 +21,8 @@ internal object OptimalArousalUtility {
         RegulationGoal.ENERGIZE -> GoalUtilityParams(0.60, 0.30, 0.70, 0.20)
         RegulationGoal.EXPLORE -> GoalUtilityParams(0.25, 0.25, 0.90, 0.10)
         RegulationGoal.CATHARSIS -> GoalUtilityParams(0.75, 0.25, 0.45, 0.25)
+        RegulationGoal.SOLACE_CALM -> GoalUtilityParams(0.80, 0.24, 0.45, 0.30)
+        RegulationGoal.HERITAGE_REFLECT -> GoalUtilityParams(0.76, 0.25, 0.45, 0.40)
     }
 
     /** Effective arousal position: long-term familiarity tempered by short-term satiation. */
@@ -38,16 +40,15 @@ internal object OptimalArousalUtility {
         shortTermSatiation: Double,
         goal: RegulationGoal,
         nostalgiaBoost: Double,
+        meamResurfacingMultiplier: Double = 1.0,
     ): Double {
         val params = params(goal)
-        // Satiation moves the effective position once, scaled by the goal's tolerance. The
-        // FatigueEngine multiplier outside this utility remains the only multiplicative
-        // satiation penalty, so familiarity is never penalized twice.
         val s = shortTermSatiation.coerceIn(0.0, 1.0)
         val u = (longTermFamiliarity * (1.0 - 0.5 * params.satiationPenalty * s)).coerceIn(0.0, 1.0)
         val distance = u - params.optimalFamiliarity
         val invertedU = exp(-(distance * distance) / (2.0 * params.spread * params.spread))
-        val nostalgiaBonus = params.nostalgiaWeight * nostalgiaBoost.coerceIn(0.0, 1.0)
+        val gatedNostalgia = nostalgiaBoost.coerceIn(0.0, 1.0) * meamResurfacingMultiplier.coerceIn(0.0, 1.0)
+        val nostalgiaBonus = params.nostalgiaWeight * gatedNostalgia
         return (invertedU + nostalgiaBonus).coerceIn(-1.0, 1.0)
     }
 }

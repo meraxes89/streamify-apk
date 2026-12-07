@@ -1,5 +1,6 @@
 package com.streamify.brain.affect
 
+import com.streamify.brain.api.ExposureLifecycleState
 import com.streamify.brain.api.InitiationSource
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.TrackKey
@@ -147,11 +148,43 @@ internal class LikingWantingStore(
             .take(limit)
             .map { AffectGap(it.trackKey, it.liking, it.wanting) }
 
-    fun trim(cap: Int) {
-        if (cap <= 0) return
-        while (entities.size > cap) {
-            val eldest = entities.entries.minByOrNull { it.value.lastInteractedMs } ?: break
-            entities.remove(eldest.key)
+    fun isCravingTrap(
+        trackKey: TrackKey,
+        nowEpochMs: Long,
+        lifecycleState: ExposureLifecycleState? = null,
+    ): Boolean {
+        if (lifecycleState == ExposureLifecycleState.SATIATING_EARWORM) return true
+        val e = get(trackKey, nowEpochMs) ?: return false
+        return (e.wanting - e.liking) > 0.20
+    }
+
+    fun isVerifiedSafeHarbor(
+        trackKey: TrackKey,
+        nowEpochMs: Long,
+        lifecycleState: ExposureLifecycleState? = null,
+        isMuted: Boolean = false,
+        isSoftQuarantined: Boolean = false,
+        recentSkipRate: Float = 0f,
+    ): Boolean {
+        if (isMuted || isSoftQuarantined || recentSkipRate >= 0.15f) return false
+        if (lifecycleState == ExposureLifecycleState.EUDAIMONIC_ANCHOR) return true
+        val e = get(trackKey, nowEpochMs) ?: return false
+        return (e.liking - e.wanting) > 0.15 && e.liking > 0.40
+    }
+
+    fun trim(cap: Int = MAX_ENTITIES) {
+        if (cap <= 0 || entities.size <= cap) return
+        // Preserve enduring safe harbors first; evict lowest lifetimeLiking & oldest interactions
+        val victims = entities.entries
+            .sortedWith(
+                compareBy<Map.Entry<TrackKey, AffectEntity>> { (it.value.liking - it.value.wanting) > 0.15 }
+                    .thenBy { it.value.lifetimeLiking }
+                    .thenBy { it.value.lastInteractedMs },
+            )
+            .map { it.key }
+        for (k in victims) {
+            if (entities.size <= cap) break
+            entities.remove(k)
         }
     }
 
@@ -214,5 +247,6 @@ internal class LikingWantingStore(
 
     companion object {
         private const val MS_PER_DAY = 86_400_000.0
+        const val MAX_ENTITIES = 800
     }
 }

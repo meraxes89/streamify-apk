@@ -1,8 +1,12 @@
 package com.streamify.brain.policy
 
+import com.streamify.brain.api.Pillar2DecisionContext
+import com.streamify.brain.api.SituationalMode
 import com.streamify.brain.api.SlotPool
 import com.streamify.brain.config.HomeBrainConfig
+import com.streamify.brain.config.ShelfSpec
 import com.streamify.brain.config.SlotRule
+import com.streamify.brain.pillar2.DiversityHealthTracker
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.max
@@ -134,6 +138,104 @@ internal object DefaultPolicyResolver : PolicyResolver {
             autoplayInitiationMultiplier = updatedAutoplayMult,
             quickPicksShelf = updatedQuickPicks,
             sessionModes = sessionModes,
+        )
+    }
+
+    fun resolveWithPillar2(
+        config: HomeBrainConfig,
+        learned: LearnedUserPolicy,
+        sessionModes: SessionModeDistribution,
+        pillar2Context: Pillar2DecisionContext?,
+        diversityHealth: DiversityHealthTracker?,
+        seed: Long = 0L,
+    ): EffectivePolicy {
+        val basePolicy = resolve(config, learned, sessionModes, seed)
+        if (!config.pillar2.enabled || pillar2Context == null) {
+            return basePolicy
+        }
+        val modes = pillar2Context.modeDistribution
+        val policyVec = pillar2Context.policyVector
+        val effBreadth = if (config.pillar2.enableAntiFilterBubble) {
+            (diversityHealth ?: DiversityHealthTracker(lastDecayEpochMs = 0L)).effectiveBreadth(
+                crossDomainBreadth = policyVec.crossDomainBreadth,
+                modes = modes,
+            )
+        } else {
+            0f
+        }
+        val updatedQuickPicks = applyPillar2ShelfPolicy(
+            baseSpec = basePolicy.quickPicksShelf,
+            pillar2Context = pillar2Context,
+            effectiveBreadth = effBreadth,
+            config = config,
+        )
+        return basePolicy.copy(
+            quickPicksShelf = updatedQuickPicks,
+            pillar2DecisionContext = pillar2Context,
+            effectiveBreadth = effBreadth.toDouble(),
+        )
+    }
+
+    internal fun applyPillar2ShelfPolicy(
+        baseSpec: ShelfSpec,
+        pillar2Context: Pillar2DecisionContext,
+        effectiveBreadth: Float,
+        config: HomeBrainConfig,
+    ): ShelfSpec {
+        if (!config.pillar2.enableAntiFilterBubble) return baseSpec
+        val modes = pillar2Context.modeDistribution
+        val bandwidth = modes.cognitiveBandwidth
+        val isDepleted = bandwidth < 0.35f || modes.weightOf(SituationalMode.BANDWIDTH_RECOVERY) >= 0.45f
+        val isReplenished = bandwidth >= 0.55f
+
+        val currentRatios = baseSpec.slotRules.associate { it.pool to it.ratio }
+        val baseFam = currentRatios[SlotPool.FAMILIAR] ?: 0.55
+        val baseDisc = currentRatios[SlotPool.DISCOVERY] ?: 0.28
+        val baseFresh = currentRatios[SlotPool.FRESHNESS] ?: 0.17
+
+        val (targetLambda, targetMaxPerArtist, rawRatios) = when {
+            isDepleted -> {
+                val fam = max(0.72, baseFam)
+                val rem = (1.0 - fam).coerceAtLeast(0.0)
+                val disc = rem * 0.55
+                val fresh = rem * 0.45
+                Triple(
+                    baseSpec.mmrLambda.coerceIn(0.84, 0.92),
+                    max(baseSpec.maxPerArtist, 2),
+                    mapOf(
+                        SlotPool.FAMILIAR to fam,
+                        SlotPool.DISCOVERY to disc,
+                        SlotPool.FRESHNESS to fresh,
+                    ),
+                )
+            }
+            isReplenished -> {
+                val discTarget = min(0.55, baseDisc + 0.28 * effectiveBreadth.toDouble())
+                val famTarget = (baseFam - 0.20 * effectiveBreadth.toDouble()).coerceAtLeast(0.30)
+                val lambdaTarget = (0.65 - 0.20 * effectiveBreadth.toDouble()).coerceIn(0.45, 0.65)
+                Triple(
+                    lambdaTarget,
+                    1,
+                    mapOf(
+                        SlotPool.FAMILIAR to famTarget,
+                        SlotPool.DISCOVERY to discTarget,
+                        SlotPool.FRESHNESS to baseFresh,
+                    ),
+                )
+            }
+            else -> {
+                return baseSpec
+            }
+        }
+
+        val total = rawRatios.values.sum().takeIf { it > 0.0 } ?: 1.0
+        val normalized = rawRatios.mapValues { it.value / total }
+        return baseSpec.copy(
+            mmrLambda = targetLambda,
+            maxPerArtist = targetMaxPerArtist,
+            slotRules = baseSpec.slotRules.map { rule ->
+                rule.copy(ratio = normalized[rule.pool] ?: rule.ratio)
+            },
         )
     }
 

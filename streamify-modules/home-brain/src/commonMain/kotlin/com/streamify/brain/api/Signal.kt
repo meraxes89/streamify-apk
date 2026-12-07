@@ -41,6 +41,11 @@ sealed interface Signal {
         val audioRouteClass: AudioRouteClass = AudioRouteClass.UNKNOWN,
         val isPrivateSession: Boolean = false,
         val attribution: AttributionToken? = null,
+        val playbackContext: PlaybackContextFact? = null,
+        val lyricsInteraction: LyricsInteractionFact? = null,
+        val surfaceFacts: TrackSurfaceFacts? = null,
+        val wasAutoResumedOnRouteConnect: Boolean = false,
+        val consecutiveSameTrackLoopIndex: Int = 0,
     ) : Signal
 
     @Serializable
@@ -70,6 +75,11 @@ sealed interface Signal {
         val audioRouteClass: AudioRouteClass = AudioRouteClass.UNKNOWN,
         val isPrivateSession: Boolean = false,
         val attribution: AttributionToken? = null,
+        val playbackContext: PlaybackContextFact? = null,
+        val lyricsInteraction: LyricsInteractionFact? = null,
+        val surfaceFacts: TrackSurfaceFacts? = null,
+        val wasAutoResumedOnRouteConnect: Boolean = false,
+        val consecutiveSameTrackLoopIndex: Int = 0,
     ) : Signal
 
     @Serializable
@@ -188,6 +198,6 @@ data class SignalEnvelope(
     val schemaVersion: Int = SIGNAL_SCHEMA_VERSION,
 ) {
     companion object {
-        const val SIGNAL_SCHEMA_VERSION: Int = 3
+        const val SIGNAL_SCHEMA_VERSION: Int = 4
     }
 }

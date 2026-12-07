@@ -42,5 +42,8 @@ interface HomeBrain {
     /** Read-only OPE, prior asset, and WAL durability diagnostics for the admin panel. */
     suspend fun brainDiagnostics(): BrainDiagnosticsSnapshot? = null
 
+    /** Ephemeral Trust-Repair directive active for UI/queue adaptation. */
+    fun undoTrustRepair(): Set<String> = emptySet()
+
     fun close() {}
 }
