@@ -35,6 +35,8 @@ import com.streamify.brain.policy.PropensityRecord
 import com.streamify.brain.policy.RankSource
 import com.streamify.brain.policy.RewardOutcomeKind
 import com.streamify.brain.policy.SessionModeDistribution
+import com.streamify.brain.prior.PublicPriorAsset
+import com.streamify.brain.prior.SpraReader
 import com.streamify.brain.ranking.ArtistIdentityIndex
 import com.streamify.brain.ranking.ScoringContext
 import com.streamify.brain.ranking.ScoringKernel
@@ -47,6 +49,7 @@ import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.ExposureStorePort
 import com.streamify.brain.spi.IdentityResolver
 import com.streamify.brain.spi.LibraryPort
+import com.streamify.brain.spi.PriorAssetPort
 import com.streamify.brain.spi.PropensityLedgerPort
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.TasteStorePort
@@ -94,6 +97,7 @@ class DefaultHomeBrain(
     private val configSaver: (suspend (HomeBrainConfig) -> Unit)? = null,
     private val affectStore: AffectStorePort? = null,
     private val propensityLedger: PropensityLedgerPort? = null,
+    private val priorAssetPort: PriorAssetPort? = null,
 ) : HomeBrain {
 
     private val initialValidatedConfig = initialConfig.validated()
@@ -131,6 +135,18 @@ class DefaultHomeBrain(
     )
     @Volatile
     private var affectFeatureCache: Map<TrackKey, AudioFeatures> = emptyMap()
+    @Volatile
+    private var loadedPriorAsset: PublicPriorAsset? = null
+    @Volatile
+    private var priorLoadAttempted: Boolean = false
+    @Volatile
+    private var priorLoadDurationMs: Long = 0L
+
+    fun currentPriorVersion(): Long = loadedPriorAsset?.priorVersion ?: 0L
+
+    fun currentPriorRamBytes(): Long = loadedPriorAsset?.estimatedRamBytes() ?: 0L
+
+    fun currentPriorLoadMs(): Long = priorLoadDurationMs
     private val shelfComposer = ShelfComposer()
     private val viewportMerger = ViewportLockMerger()
     private val attributionLedger = AttributionLedger()
@@ -352,6 +368,7 @@ class DefaultHomeBrain(
                 configLoaded = true
             }
             affectEngine.flush()
+            ensurePriorLoaded()
             val ctx = currentCoroutineContext()
             val now = clock.nowEpochMs()
             val hour = clock.localHourOfDay()
@@ -1068,6 +1085,7 @@ class DefaultHomeBrain(
             recentExposures = exposures,
             nowEpochMs = now,
             fatiguePolicy = effectiveConfig.fatigue,
+            priorAsset = loadedPriorAsset,
         )
         val updatedFeatureCache = LinkedHashMap(affectFeatureCache)
         for (merged in mergedTracks) {
@@ -1217,7 +1235,7 @@ class DefaultHomeBrain(
                                 canonicalItemId = itemId,
                                 policyArmId = policyHash,
                                 policyVersion = policyHash,
-                                priorVersion = 0L,
+                                priorVersion = loadedPriorAsset?.priorVersion ?: 0L,
                                 experimentId = "shadow_ope_v1",
                                 pArm = 1.0,
                                 pItemGivenArm = 1.0,
@@ -1276,6 +1294,19 @@ class DefaultHomeBrain(
 
     internal suspend fun awaitPendingEvents() {
         drainPendingEvents()
+    }
+
+    private suspend fun ensurePriorLoaded() {
+        if (priorLoadAttempted) return
+        val port = priorAssetPort ?: return
+        priorLoadAttempted = true
+        val startMs = clock.nowEpochMs()
+        val bytes = runCatching { port.loadVerifiedBundle() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull() ?: return
+        val parsed = SpraReader.parse(bytes) ?: return
+        loadedPriorAsset = parsed
+        priorLoadDurationMs = (clock.nowEpochMs() - startMs).coerceAtLeast(0L)
     }
 
     private suspend fun drainPendingEvents() {

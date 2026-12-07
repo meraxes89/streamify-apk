@@ -7,6 +7,7 @@ import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.YtmPassthroughItem
 import com.streamify.brain.api.YtmPassthroughSection
 import com.streamify.brain.config.FatiguePolicy
+import com.streamify.brain.prior.PublicPriorAsset
 import com.streamify.brain.spi.ExposureKind
 import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.IdentityResolver
@@ -21,6 +22,7 @@ internal class ResolveAndVetoKernel(
         recentExposures: List<ExposureRecord>,
         nowEpochMs: Long,
         fatiguePolicy: FatiguePolicy,
+        priorAsset: PublicPriorAsset? = null,
     ): List<MergedCandidate> {
         val dismissedTracks = activeDismissedTracks(recentExposures, nowEpochMs, fatiguePolicy)
         val dismissedArtists = activeDismissedArtists(recentExposures, nowEpochMs, fatiguePolicy)
@@ -31,7 +33,7 @@ internal class ResolveAndVetoKernel(
             val track = item.primary
             val isVetoedTrack = track.trackKey in taste.vetoedTracks || track.trackKey in dismissedTracks
             val isVetoedArtist = track.artistIds.any { it in taste.vetoedArtists || it in dismissedArtists } ||
-                track.isCorroboratedNameVeto(vetoedArtistKeys, taste)
+                track.isCorroboratedNameVeto(vetoedArtistKeys, taste, priorAsset)
             val isLiveBroadcast = track.isLive || track.audioFeatures?.isLive == true
             if (isVetoedTrack || isVetoedArtist || isLiveBroadcast) {
                 return@mapNotNull null
@@ -144,6 +146,7 @@ internal class ResolveAndVetoKernel(
     private fun com.streamify.brain.api.CandidateItem.isCorroboratedNameVeto(
         vetoedKeys: Set<String>,
         taste: TasteSnapshot,
+        priorAsset: PublicPriorAsset? = null,
     ): Boolean {
         if (vetoedKeys.isEmpty() || (artistIds.isEmpty() && artistNames.isEmpty())) return false
         val candidateKeys = identityResolver.canonicalArtistKeys(artistIds, artistNames)
@@ -174,7 +177,8 @@ internal class ResolveAndVetoKernel(
 
         return matchedKeys.any { key ->
             val norm = key.removePrefix(DefaultIdentityResolver.NAME_KEY_PREFIX)
-            norm.length >= 6 && norm !in AMBIGUOUS_ARTIST_NAMES
+            val flaggedAmbiguous = priorAsset?.lookupArtist(norm)?.isAmbiguous == true
+            !flaggedAmbiguous && norm.length >= 6 && norm !in AMBIGUOUS_ARTIST_NAMES
         }
     }
 

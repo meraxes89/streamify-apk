@@ -328,6 +328,14 @@ data class PropensityLedgerQuery(
  * Bounded on-device WAL for logged bandit propensities & observed rewards (90-day / 15,000-record cap).
  * Implementations must deduplicate by `token.decisionId` and never transmit records off-device.
  */
+interface PriorAssetPort {
+    /**
+     * Loads and cryptographically verifies (SHA-256 + unified Ed25519 key + anti-rollback)
+     * the `SPRA v1` public prior payload, returning raw `SPRA` bytes or `null` on failure.
+     */
+    suspend fun loadVerifiedBundle(): ByteArray?
+}
+
 interface PropensityLedgerPort {
     suspend fun record(entry: com.streamify.brain.policy.PropensityRecord)
 
