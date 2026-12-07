@@ -157,7 +157,7 @@ class SessionModeInferencer {
                 val vl = when (sig.trackLinguistic.vocalMode) {
                     VocalMode.INSTRUMENTAL -> 0.05
                     VocalMode.SPARSE_VOCAL -> 0.35
-                    VocalMode.VOCAL_DENSE -> 0.85
+                    VocalMode.FULL_VOCAL -> 0.85
                     VocalMode.UNKNOWN -> 0.45
                 }
                 totalVerbalLoad += vl

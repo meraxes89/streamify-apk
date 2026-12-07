@@ -45,8 +45,8 @@ class Pillar2CoreTest {
         acousticSpace: AcousticSpace = AcousticSpace.PRIVATE_BUBBLE,
         lyricsClass: LyricsSemanticClass = LyricsSemanticClass.NONE,
         utilityScope: UtilityScope = UtilityScope.NONE,
-        vocalMode: VocalMode = VocalMode.VOCAL_DENSE,
-        domain: LinguisticDomain = LinguisticDomain.ENGLISH,
+        vocalMode: VocalMode = VocalMode.FULL_VOCAL,
+        domain: LinguisticDomain = LinguisticDomain.EN,
         seekBackCount: Int = 0,
         loopIndex: Int = 0,
         artistId: String = "artist_$trackId",
@@ -92,7 +92,7 @@ class Pillar2CoreTest {
         source: InitiationSource = InitiationSource.AUTOPLAY,
         acousticSpace: AcousticSpace = AcousticSpace.PRIVATE_BUBBLE,
         utilityScope: UtilityScope = UtilityScope.NONE,
-        vocalMode: VocalMode = VocalMode.VOCAL_DENSE,
+        vocalMode: VocalMode = VocalMode.FULL_VOCAL,
         artistId: String = "artist_$trackId",
     ): InterpretedSignal = InterpretedSignal(
         envelopeSeq = 2L,
@@ -113,7 +113,7 @@ class Pillar2CoreTest {
         utilityScope = utilityScope,
         quarantineTier = QuarantineTier.NONE,
         trackLinguistic = TrackLinguisticDescriptor(
-            domain = LinguisticDomain.ENGLISH,
+            domain = LinguisticDomain.EN,
             domainConfidence = 0.9f,
             vocalMode = vocalMode,
         ),
@@ -279,7 +279,7 @@ class Pillar2CoreTest {
                         source = InitiationSource.SEARCH,
                         lyricsClass = LyricsSemanticClass.DEEP_RESONANCE,
                         seekBackCount = 1,
-                        domain = LinguisticDomain.SPANISH,
+                        domain = LinguisticDomain.ES,
                     ),
                 ),
                 familiarTracks = setOf(TrackKey("h1")),
@@ -289,11 +289,11 @@ class Pillar2CoreTest {
                 ),
                 contextContract = ContextReadContract(
                     activeSpace = AcousticSpace.PRIVATE_BUBBLE,
-                    activeLinguisticCoherence = LinguisticDomain.SPANISH,
+                    activeLinguisticCoherence = LinguisticDomain.ES,
                 ),
                 linguisticProfile = UserLinguisticProfile(
                     domains = mapOf(
-                        LinguisticDomain.SPANISH to DomainComprehensionState(
+                        LinguisticDomain.ES to DomainComprehensionState(
                             comprehensionScore = 0.95f,
                             eveningHeritageShare = 0.80f,
                             observedPlays = 30,

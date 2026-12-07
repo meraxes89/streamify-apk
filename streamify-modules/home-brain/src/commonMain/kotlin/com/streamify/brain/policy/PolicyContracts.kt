@@ -1,6 +1,7 @@
 package com.streamify.brain.policy
 
 import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.Pillar2DecisionContext
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SlotPool
 import com.streamify.brain.config.FatiguePolicy
@@ -150,6 +151,8 @@ data class EffectivePolicy(
     val autoplayInitiationMultiplier: Double,
     val quickPicksShelf: ShelfSpec,
     val sessionModes: SessionModeDistribution = SessionModeDistribution(),
+    val pillar2DecisionContext: Pillar2DecisionContext? = null,
+    val effectiveBreadth: Double = 0.0,
 )
 
 interface PolicyReducer {

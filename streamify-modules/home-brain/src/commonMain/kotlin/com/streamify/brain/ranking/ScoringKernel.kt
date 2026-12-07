@@ -1,21 +1,37 @@
 package com.streamify.brain.ranking
 
 import com.streamify.brain.api.AcousticProfile
+import com.streamify.brain.api.AcousticSpace
+import com.streamify.brain.api.AudioFeatures
+import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.CircadianBucket
+import com.streamify.brain.api.ContextReadContract
 import com.streamify.brain.api.DayType
 import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.LinguisticDomain
 import com.streamify.brain.api.OriginTag
+import com.streamify.brain.api.Pillar2DecisionContext
 import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.Reason
 import com.streamify.brain.api.ScoreBreakdown
+import com.streamify.brain.api.SituationalMode
 import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TasteSnapshot
 import com.streamify.brain.api.TrackKey
+import com.streamify.brain.api.TrackLinguisticDescriptor
+import com.streamify.brain.api.TrackSurfaceFacts
+import com.streamify.brain.api.UserLinguisticProfile
+import com.streamify.brain.api.VocalMode
 import com.streamify.brain.affect.AffectScoringView
 import com.streamify.brain.candidate.DefaultIdentityResolver
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
 import com.streamify.brain.learning.PersonalPosterior
+import com.streamify.brain.pillar1.ArtistLanguageTable
+import com.streamify.brain.pillar1.LinguisticDomainResolver
+import com.streamify.brain.pillar1.ScriptDetector
+import com.streamify.brain.pillar2.Pillar2PersistedState
+import com.streamify.brain.pillar2.PredictiveComplexityEstimator
 import com.streamify.brain.prior.PublicPriorAsset
 import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.MergedCandidate
@@ -48,6 +64,12 @@ internal data class ScoringContext(
     val isOffline: Boolean = false,
     val affect: AffectScoringView? = null,
     val priorAsset: PublicPriorAsset? = null,
+    val contextContract: ContextReadContract? = null,
+    val pillar2State: Pillar2PersistedState? = null,
+    val pillar2Context: Pillar2DecisionContext? = null,
+    val linguisticProfile: UserLinguisticProfile? = null,
+    val activeTrackFeatures: AudioFeatures? = null,
+    val activeTrackVerbalLoad: Float = 0.45f,
 )
 
 internal fun interface ScoringFeature {
@@ -179,8 +201,21 @@ internal class ScoringKernel(
         },
         WeightedFeature("acousticFit", { it.ranking.acousticFit }) { ctx, item ->
             val feat = item.primary.audioFeatures ?: return@WeightedFeature 0.0
-            val bpmSigma = ctx.config.ranking.acousticBpmSigma.takeIf { it > 0.0 } ?: 24.0
-            val loudSigma = ctx.config.ranking.acousticLoudnessSigma.takeIf { it > 0.0 } ?: 5.0
+            val p2Ctx = ctx.pillar2Context
+            val useP2Acoustic = ctx.config.pillar2.enabled &&
+                ctx.config.pillar2.enableAcousticContinuity &&
+                p2Ctx != null
+            val baseBpmSigma = ctx.config.ranking.acousticBpmSigma.takeIf { it > 0.0 } ?: 24.0
+            val baseLoudSigma = ctx.config.ranking.acousticLoudnessSigma.takeIf { it > 0.0 } ?: 5.0
+            val (bpmSigma, loudSigma) = if (useP2Acoustic) {
+                val scale = (1.25 - 0.80 * p2Ctx!!.policyVector.acousticStrictness.toDouble())
+                Pair(
+                    (baseBpmSigma * scale).coerceIn(10.8, 30.0),
+                    (baseLoudSigma * scale).coerceIn(2.25, 6.25),
+                )
+            } else {
+                baseBpmSigma to baseLoudSigma
+            }
             val sessionCentroid = ctx.sessionContext?.activeAcousticCentroid?.takeIf { it.sampleCount > 0 }
 
             if (sessionCentroid != null) {
@@ -191,16 +226,28 @@ internal class ScoringKernel(
             val dayType = DayType.fromDayOfWeek(ctx.dayOfWeek)
             val clusters = ctx.taste.circadianAcousticClusters[CircadianProfile.clusterKey(dayType, bucket)].orEmpty()
                 .filter { it.sampleCount > 0 }
+            val circadianRef = ctx.taste.circadianAcousticProfiles[bucket]?.takeIf { it.sampleCount >= 2 }
+                ?: ctx.taste.globalAcousticProfile
+
+            if (useP2Acoustic && ctx.pillar2State != null) {
+                val blended = ctx.pillar2State.modeCentroids.blendedTargetCentroid(
+                    mode = p2Ctx!!.modeDistribution.dominantMode,
+                    circadian = circadianRef.takeIf { it.sampleCount > 0 },
+                    policy = p2Ctx.policyVector,
+                )
+                if (blended != null && blended.sampleCount > 0) {
+                    return@WeightedFeature scoreAgainstProfile(feat, blended, bpmSigma, loudSigma)
+                }
+            }
+
             if (clusters.isNotEmpty()) {
                 return@WeightedFeature clusters.maxOf { cluster ->
                     scoreAgainstProfile(feat, cluster, bpmSigma, loudSigma)
                 }
             }
 
-            val profile = ctx.taste.circadianAcousticProfiles[bucket]?.takeIf { it.sampleCount >= 2 }
-                ?: ctx.taste.globalAcousticProfile
-            if (profile.sampleCount == 0) return@WeightedFeature 0.0
-            scoreAgainstProfile(feat, profile, bpmSigma, loudSigma)
+            if (circadianRef.sampleCount == 0) return@WeightedFeature 0.0
+            scoreAgainstProfile(feat, circadianRef, bpmSigma, loudSigma)
         },
         WeightedFeature("audioQualityFit", { it.ranking.audioQualityFit }) { _, item ->
             when (item.primary.videoType) {
@@ -284,6 +331,18 @@ internal class ScoringKernel(
                 policy = ctx.config.fatigue,
             )
         },
+        WeightedFeature("transitionShockPenalty", { it.ranking.transitionShockPenaltyWeight }) { ctx, item ->
+            evaluateTransitionShockPenalty(ctx, item)
+        },
+        WeightedFeature("predictiveFluencyFit", { it.ranking.predictiveFluencyFitWeight }) { ctx, item ->
+            evaluatePredictiveFluencyFit(ctx, item)
+        },
+        WeightedFeature("slowBurnReintroBoost", { it.ranking.slowBurnReintroBoostWeight }) { ctx, item ->
+            evaluateSlowBurnReintroBoost(ctx, item)
+        },
+        WeightedFeature("crossClusterBridgeBonus", { it.ranking.crossClusterBridgeBonusWeight }) { ctx, item ->
+            evaluateCrossClusterBridgeBonus(ctx, item)
+        },
     )
 
     fun score(
@@ -291,7 +350,20 @@ internal class ScoringKernel(
         candidates: List<MergedCandidate>,
         coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): List<RankedTrackItem> {
-        return candidates.map { merged ->
+        val contract = ctx.contextContract
+        val visibleCandidates = if (contract != null) {
+            val isSharedOrCar = contract.activeSpace == AcousticSpace.SHARED_ROOM ||
+                contract.activeSpace == AcousticSpace.VEHICLE
+            candidates.filter { merged ->
+                val id = merged.primary.trackKey.value
+                id !in contract.blockedTrackIdsForSpace &&
+                    (!(contract.blockPrivateOnlyTracks || isSharedOrCar) || id !in contract.privateOnlyTrackIds)
+            }
+        } else {
+            candidates
+        }
+
+        return visibleCandidates.map { merged ->
             coroutineContext.ensureActive()
             val components = LinkedHashMap<String, Double>(features.size)
             var rawTotal = 0.0
@@ -334,10 +406,29 @@ internal class ScoringKernel(
                 (components["favoriteBoost"] ?: 0.0) +
                 (components["playlistBoost"] ?: 0.0)
             var total = rawTotal
-            if (stackCap > 0.0 && stackedRaw > stackCap) {
+            val isEudaimonic = ctx.config.pillar2.enabled &&
+                merged.primary.trackKey.value in (ctx.pillar2Context?.eudaimonicAnchorIds ?: emptySet())
+            if (stackCap > 0.0 && stackedRaw > stackCap && !isEudaimonic) {
                 val saturated = stackCap * (stackedRaw / (stackedRaw + stackCap))
                 total = rawTotal - stackedRaw + saturated
                 components["familiarSaturation"] = saturated - stackedRaw
+            }
+
+            // Pillar 1 ContextReadContract soft adjustments (vocal shield & linguistic coherence)
+            if (contract != null) {
+                val ling = resolveCandidateLinguistic(merged.primary)
+                if (contract.preferredVocalShield && ling.estimatedVerbalLoad >= 0.60f) {
+                    total -= 2.5
+                    components["vocalShieldPenalty"] = -2.5
+                }
+                val domMode = ctx.pillar2Context?.modeDistribution?.dominantMode
+                if (contract.activeLinguisticCoherence != null &&
+                    ling.domain == contract.activeLinguisticCoherence &&
+                    (domMode == SituationalMode.AUTOBIOGRAPHICAL_TIME_TRAVEL || domMode == SituationalMode.EMOTIONAL_SOLACE)
+                ) {
+                    total += 0.18
+                    components["linguisticCoherenceBoost"] = 0.18
+                }
             }
 
             val fatigue = fatigueEngine.multiplier(
@@ -350,6 +441,9 @@ internal class ScoringKernel(
                     { identity.resolver.canonicalArtistKeys(merged.primary.artistIds, merged.primary.artistNames) }
                 },
                 obsessionProtectedTracks = ctx.sessionContext?.obsessionProtectedTracks ?: emptySet(),
+                pillar2State = ctx.pillar2State,
+                activeSituationalMode = ctx.pillar2Context?.modeDistribution?.dominantMode,
+                pillar2Config = ctx.config.pillar2,
             )
 
             val offlineAdjusted = if (ctx.isOffline && isRemoteOnlyCandidate(merged.originTags)) {
@@ -601,6 +695,123 @@ internal class ScoringKernel(
             bpmHit -> 0.55
             else -> 0.0
         }
+    }
+
+    private fun evaluateTransitionShockPenalty(ctx: ScoringContext, item: MergedCandidate): Double {
+        if (!ctx.config.pillar2.enabled || !ctx.config.pillar2.enableAcousticContinuity) return 0.0
+        val p2Ctx = ctx.pillar2Context ?: return 0.0
+        val strictness = p2Ctx.policyVector.acousticStrictness.toDouble()
+        val candFeat = item.primary.audioFeatures
+        val isFamiliar = (ctx.taste.trackScores[item.primary.trackKey] ?: 0.0) > 0.0
+
+        val prevFeat = ctx.activeTrackFeatures
+        val prevBpm = prevFeat?.bpm?.toDouble()
+            ?: ctx.sessionContext?.activeAcousticCentroid?.preferredBpmCenter
+        val prevLoud = prevFeat?.loudnessDb?.toDouble()
+            ?: ctx.sessionContext?.activeAcousticCentroid?.preferredLoudnessDb
+
+        val candBpm = candFeat?.bpm?.toDouble()
+        val candLoud = candFeat?.loudnessDb?.toDouble()
+        if (candBpm == null && candLoud == null) {
+            return if (strictness >= 0.75 && !isFamiliar) (-0.25 * strictness) else 0.0
+        }
+        if (prevBpm == null && prevLoud == null) return 0.0
+
+        val sigmaBpm = (24.0 * (1.25 - 0.80 * strictness)).coerceIn(10.8, 30.0)
+        val sigmaDb = (5.0 * (1.25 - 0.80 * strictness)).coerceIn(2.25, 6.25)
+        val dBpm = if (candBpm != null && prevBpm != null) ((candBpm - prevBpm) / sigmaBpm) else 0.0
+        val dDb = if (candLoud != null && prevLoud != null) ((candLoud - prevLoud) / sigmaDb) else 0.0
+        val candVerbal = resolveCandidateLinguistic(item.primary).estimatedVerbalLoad.toDouble()
+        val dVerb = candVerbal - ctx.activeTrackVerbalLoad.toDouble()
+
+        val delta = kotlin.math.sqrt(dBpm * dBpm + 1.4 * dDb * dDb + 0.8 * dVerb * dVerb)
+        val excess = (delta - 1.15).coerceAtLeast(0.0)
+        if (excess <= 0.0) return 0.0
+        return (-strictness * kotlin.math.pow(excess, 1.5)).coerceIn(-2.0, 0.0)
+    }
+
+    private fun evaluatePredictiveFluencyFit(ctx: ScoringContext, item: MergedCandidate): Double {
+        if (!ctx.config.pillar2.enabled) return 0.0
+        val p2Ctx = ctx.pillar2Context ?: return 0.0
+        val track = item.primary
+        val entry = ctx.pillar2State?.lifecycleLedger?.entryFor(track.trackKey.value)
+        val ling = resolveCandidateLinguistic(track)
+        val diffusion = (ctx.taste.trackScores[track.trackKey] ?: 0.0) /
+            ((ctx.taste.trackScores[track.trackKey] ?: 0.0) + 2.0)
+
+        val h = entry?.complexityProxy ?: PredictiveComplexityEstimator.priorComplexity(
+            graphDiffusionScore = diffusion.toFloat().coerceIn(0f, 1f),
+            audioFeatures = track.audioFeatures,
+            targetBpm = ctx.sessionContext?.activeAcousticCentroid?.preferredBpmCenter?.toFloat(),
+            targetLoudnessDb = ctx.sessionContext?.activeAcousticCentroid?.preferredLoudnessDb?.toFloat(),
+            durationMs = if (track.durationSeconds > 0) track.durationSeconds * 1000L else null,
+            vocalMode = ling.vocalMode,
+            firstLyricCueMs = null,
+            trackDomain = ling.domain,
+            linguisticProfile = ctx.linguisticProfile ?: UserLinguisticProfile(),
+            dominantMode = p2Ctx.modeDistribution.dominantMode,
+        )
+        return PredictiveComplexityEstimator.predictiveFluencyFit(
+            priorComplexityH = h,
+            exposureCount = entry?.exposureCount ?: 0,
+            traits = p2Ctx.traitProfile,
+            modes = p2Ctx.modeDistribution,
+            policy = p2Ctx.policyVector,
+        ).toDouble()
+    }
+
+    private fun evaluateSlowBurnReintroBoost(ctx: ScoringContext, item: MergedCandidate): Double {
+        if (!ctx.config.pillar2.enabled || !ctx.config.pillar2.enableSlowBurnPatience) return 0.0
+        val p2Ctx = ctx.pillar2Context ?: return 0.0
+        val ledger = ctx.pillar2State?.lifecycleLedger ?: return 0.0
+        return ledger.slowBurnReintroBoost(
+            trackId = item.primary.trackKey.value,
+            nowEpochMs = ctx.nowEpochMs,
+            modes = p2Ctx.modeDistribution,
+            policy = p2Ctx.policyVector,
+            traits = p2Ctx.traitProfile,
+        ).toDouble()
+    }
+
+    private fun evaluateCrossClusterBridgeBonus(ctx: ScoringContext, item: MergedCandidate): Double {
+        if (!ctx.config.pillar2.enabled || !ctx.config.pillar2.enableAntiFilterBubble) return 0.0
+        val p2Ctx = ctx.pillar2Context ?: return 0.0
+        val modes = p2Ctx.modeDistribution
+        if (modes.cognitiveBandwidth < 0.55f) return 0.0
+        val diversity = ctx.pillar2State?.diversityHealth ?: return 0.0
+        val effBreadth = diversity.effectiveBreadth(p2Ctx.policyVector.crossDomainBreadth, modes)
+        if (effBreadth <= 0f) return 0.0
+
+        val track = item.primary
+        val hasGraphBridge = track.artistIds.any { aid ->
+            ctx.taste.relatedArtistGraph.entries.any { (src, rels) ->
+                aid in rels && (ctx.taste.artistScores[src] ?: 0.0) > 0.0
+            }
+        } || !ctx.taste.coPlayNeighbors[track.trackKey].isNullOrEmpty()
+        if (!hasGraphBridge) return 0.0
+
+        val underrep = diversity.underrepresentedClusterScore(
+            genres = track.genres.map { it.value },
+            releaseYear = track.audioFeatures?.releaseYear,
+        )
+        return (0.55f * effBreadth * underrep).coerceIn(0f, 0.55f).toDouble()
+    }
+
+    private fun resolveCandidateLinguistic(item: CandidateItem): TrackLinguisticDescriptor {
+        val script = ScriptDetector.detect(item.title)
+        val surface = TrackSurfaceFacts(
+            titleNormalized = item.title,
+            artistNormalized = item.artistNames.firstOrNull(),
+            albumNormalized = item.albumName,
+            lyricsDominantScript = script,
+        )
+        return LinguisticDomainResolver().resolve(
+            surfaceFacts = surface,
+            artistIds = item.artistIds,
+            artistTable = ArtistLanguageTable(),
+            sessionRecentDomains = emptyList(),
+            userProfile = UserLinguisticProfile(),
+        )
     }
 
     private fun saturate(x: Double, scale: Double): Double {

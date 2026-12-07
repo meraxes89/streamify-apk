@@ -32,9 +32,15 @@ import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
 import com.streamify.brain.ope.CanonicalHash
 import com.streamify.brain.ope.OffPolicyEvaluator
+import com.streamify.brain.api.Pillar2DecisionContext
 import com.streamify.brain.pillar1.Pillar1DiagnosticsDump
 import com.streamify.brain.pillar1.Pillar1PersistedState
 import com.streamify.brain.pillar1.Pillar1Pipeline
+import com.streamify.brain.pillar2.Pillar2DiagnosticSnapshot
+import com.streamify.brain.pillar2.Pillar2PersistedState
+import com.streamify.brain.pillar2.Pillar2Pipeline
+import com.streamify.brain.pillar2.PredictiveComplexityEstimator
+import com.streamify.brain.pillar2.genreStrings
 import com.streamify.brain.policy.AttributionLedger
 import com.streamify.brain.policy.AttributionToken
 import com.streamify.brain.policy.BanditPolicyExplorer
@@ -179,6 +185,8 @@ class DefaultHomeBrain(
     val droppedSignalCount: StateFlow<Long> = _droppedSignalCount.asStateFlow()
     private val pillar1Pipeline = Pillar1Pipeline()
     private var pillar1State = Pillar1PersistedState()
+    private val pillar2Pipeline = Pillar2Pipeline()
+    private var pillar2State = Pillar2PersistedState()
 
     private fun nextWalSeq(): Long = walSeq.updateAndGet { it + 1L }
 
@@ -1063,16 +1071,27 @@ class DefaultHomeBrain(
             is HomeEvent.SleepTimerStateChanged -> {
                 val (next, _) = pillar1Pipeline.onSleepTimerChanged(event.active, pillar1State)
                 pillar1State = next
+                triggerPillar2FastTransition(sleepTimerActive = event.active)
             }
 
             is HomeEvent.AcousticSpaceChanged -> {
                 val (next, _) = pillar1Pipeline.onAcousticSpaceChanged(event.currentSpace, pillar1State)
                 pillar1State = next
+                triggerPillar2FastTransition(sleepTimerActive = pillar1State.sleepTimerActive)
             }
 
             is HomeEvent.SessionBoundaryHint -> {
                 val (next, _) = pillar1Pipeline.onSessionBoundary(pillar1State)
                 pillar1State = next
+                if (config.pillar2.enabled) {
+                    val famTracks = defaultTasteCore.currentSnapshot().trackScores.keys
+                    pillar2State = pillar2Pipeline.flushSession(
+                        state = pillar2State,
+                        familiarTracks = famTracks,
+                        allFeatures = affectFeatureCache.mapKeys { it.key.value },
+                        config = config.pillar2,
+                    )
+                }
             }
         }
 
@@ -1195,8 +1214,24 @@ class DefaultHomeBrain(
         speedDialRotationSeed: Long = 0L,
         coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): HomeFeedSnapshot {
-        val sessionModes = sessionContext?.modeDistribution ?: SessionModeDistribution()
-        val effectivePolicy = DefaultPolicyResolver.resolve(config, taste.learnedPolicy, sessionModes, now)
+        val sessionModes = if (config.pillar2.enabled && config.pillar2.enableSevenModes) {
+            pillar2Pipeline.currentModes().toLegacy4ModeDistribution()
+        } else {
+            sessionContext?.modeDistribution ?: SessionModeDistribution()
+        }
+        val p2Context = if (config.pillar2.enabled) {
+            pillar2Pipeline.buildDecisionContext(pillar2State, config.pillar2)
+        } else {
+            null
+        }
+        val effectivePolicy = DefaultPolicyResolver.resolveWithPillar2(
+            config = config,
+            learned = taste.learnedPolicy,
+            sessionModes = sessionModes,
+            pillar2Context = p2Context,
+            diversityHealth = pillar2State.diversityHealth,
+            seed = now,
+        )
         lastComposedModes = sessionModes
         val effectiveConfig = config.copy(
             ranking = effectivePolicy.rankingWeights,
@@ -1262,6 +1297,12 @@ class DefaultHomeBrain(
                 }
             },
         )
+        val contextContract = if (config.pillar1.enabled) {
+            pillar1Pipeline.currentReadContract(pillar1State, now)
+        } else {
+            null
+        }
+        val activeTrackFeat = sessionContext?.activeAnchorTracks?.firstOrNull()?.let { affectFeatureCache[it] }
         val scoringCtx = ScoringContext(
             taste = taste,
             tasteCore = defaultTasteCore,
@@ -1281,6 +1322,11 @@ class DefaultHomeBrain(
             isOffline = isOfflineOverride,
             affect = affectEngine.scoringView(now, affectContextKey()),
             priorAsset = loadedPriorAsset,
+            contextContract = contextContract,
+            pillar2State = if (config.pillar2.enabled) pillar2State else null,
+            pillar2Context = p2Context,
+            linguisticProfile = pillar1State.linguisticProfile,
+            activeTrackFeatures = activeTrackFeat,
         )
         val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
 
@@ -1495,16 +1541,107 @@ class DefaultHomeBrain(
     fun dumpPillar1Diagnostics(): Pillar1DiagnosticsDump =
         pillar1Pipeline.dumpDiagnostics(pillar1State)
 
+    fun dumpPillar2Diagnostics(): Pillar2DiagnosticSnapshot =
+        pillar2Pipeline.dumpDiagnostics(pillar2State, config.pillar2)
+
+    fun currentPillar2DecisionContext(): Pillar2DecisionContext =
+        pillar2Pipeline.buildDecisionContext(pillar2State, config.pillar2)
+
     fun currentContextReadContract(): ContextReadContract =
         pillar1Pipeline.currentReadContract(pillar1State, clock.nowEpochMs())
+
+    private fun triggerPillar2FastTransition(sleepTimerActive: Boolean) {
+        if (!config.pillar2.enabled) return
+        val snap = defaultTasteCore.currentSnapshot()
+        val dow = clock.localDayOfWeek()
+        val hour = clock.localHourOfDay()
+        pillar2Pipeline.onFastContextTransition(
+            state = pillar2State,
+            contextContract = pillar1Pipeline.currentReadContract(pillar1State, clock.nowEpochMs()),
+            linguisticProfile = pillar1State.linguisticProfile,
+            familiarTracks = snap.trackScores.keys,
+            allFeatures = affectFeatureCache.mapKeys { it.key.value },
+            circadianMeanBpm = snap.globalAcousticProfile.preferredBpmCenter?.toFloat(),
+            circadianMeanLoudnessDb = snap.globalAcousticProfile.preferredLoudnessDb?.toFloat(),
+            localHourOfDay = hour,
+            isWeekend = dow == 6 || dow == 7,
+            sleepTimerActive = sleepTimerActive,
+            config = config.pillar2,
+        )
+    }
 
     private suspend fun ingestSignal(signal: Signal) {
         val isPrivate = (signal is Signal.Played && signal.isPrivateSession) ||
             (signal is Signal.Skipped && signal.isPrivateSession)
         if (!isPrivate && config.pillar1.enabled) {
             val env = SignalEnvelope(cursor = walSeq.value, signal = signal)
-            val (nextP1, _) = pillar1Pipeline.stageSignal(env, pillar1State, config.pillar1, config.weights)
+            val (nextP1, interpreted) = pillar1Pipeline.stageSignal(env, pillar1State, config.pillar1, config.weights)
             pillar1State = nextP1
+            if (config.pillar2.enabled) {
+                val snap = defaultTasteCore.currentSnapshot()
+                val featMap = affectFeatureCache.mapKeys { it.key.value }
+                if (signal is Signal.Impressed) {
+                    pillar2State = pillar2State.copy(
+                        lifecycleLedger = pillar2State.lifecycleLedger.recordImpression(
+                            trackId = signal.trackKey.value,
+                            nowEpochMs = signal.atEpochMs,
+                            modes = pillar2Pipeline.currentModes(),
+                            maxTracks = config.pillar2.maxLedgerTracks,
+                        ),
+                    )
+                } else {
+                    val trackId = when (signal) {
+                        is Signal.Played -> signal.trackKey.value
+                        is Signal.Skipped -> signal.trackKey.value
+                        else -> null
+                    }
+                    val feat = trackId?.let { featMap[it] }
+                    val durMs = when (signal) {
+                        is Signal.Played -> signal.durationMs
+                        is Signal.Skipped -> signal.durationMs
+                        else -> 0L
+                    }
+                    val diffusion = if (trackId != null) {
+                        val s = snap.trackScores[TrackKey(trackId)] ?: 0.0
+                        (s / (s + 2.0)).toFloat().coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    val h = PredictiveComplexityEstimator.priorComplexity(
+                        graphDiffusionScore = diffusion,
+                        audioFeatures = feat,
+                        targetBpm = snap.globalAcousticProfile.preferredBpmCenter?.toFloat(),
+                        targetLoudnessDb = snap.globalAcousticProfile.preferredLoudnessDb?.toFloat(),
+                        durationMs = if (durMs > 0L) durMs else null,
+                        vocalMode = interpreted.trackLinguistic.vocalMode,
+                        firstLyricCueMs = null,
+                        trackDomain = interpreted.trackLinguistic.domain,
+                        linguisticProfile = pillar1State.linguisticProfile,
+                        dominantMode = pillar2Pipeline.currentModes().dominantMode,
+                    )
+                    val dow = clock.localDayOfWeek()
+                    val baselines = nextP1.personalBaselines
+                    pillar2State = pillar2Pipeline.ingestSignal(
+                        state = pillar2State,
+                        signal = interpreted,
+                        complexityH = h,
+                        baselineSkipP25Ms = baselines.skipLatencyP25Ms.toLong(),
+                        baselineSkipP55Ms = baselines.skipLatencyP55Ms.toLong(),
+                        genres = interpreted.genreStrings(),
+                        trackFeatures = feat,
+                        familiarTracks = snap.trackScores.keys,
+                        contextContract = pillar1Pipeline.currentReadContract(nextP1, signal.atEpochMs),
+                        linguisticProfile = nextP1.linguisticProfile,
+                        allFeatures = featMap,
+                        circadianMeanBpm = snap.globalAcousticProfile.preferredBpmCenter?.toFloat(),
+                        circadianMeanLoudnessDb = snap.globalAcousticProfile.preferredLoudnessDb?.toFloat(),
+                        localHourOfDay = signal.localHourOfDay,
+                        isWeekend = dow == 6 || dow == 7,
+                        sleepTimerActive = nextP1.sleepTimerActive,
+                        config = config.pillar2,
+                    )
+                }
+            }
         }
         defaultTasteCore.ingest(signal)
         val trackKey = when (signal) {

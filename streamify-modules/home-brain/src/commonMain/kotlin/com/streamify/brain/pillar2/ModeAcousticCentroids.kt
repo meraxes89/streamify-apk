@@ -30,7 +30,7 @@ data class ModeAcousticCentroids(
         val verbalLoad = when (vocalMode) {
             VocalMode.INSTRUMENTAL -> 0.05f
             VocalMode.SPARSE_VOCAL -> 0.35f
-            VocalMode.VOCAL_DENSE -> 0.85f
+            VocalMode.FULL_VOCAL -> 0.85f
             VocalMode.UNKNOWN -> 0.45f
         }
 
