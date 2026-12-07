@@ -6,6 +6,7 @@ import com.streamify.brain.spi.PriorAssetPort
 import com.streamify.sdui.core.crypto.PureKotlinEd25519
 import com.streamify.sdui.hexToBytesOrNull
 import com.streamify.sdui.sha256Bytes
+import kotlinx.coroutines.CancellationException
 
 /**
  * Signed `SPRA v1` envelope verifier using the unified Streamify release Ed25519 key
@@ -27,7 +28,9 @@ class SpraPriorAssetAdapter(
         val bundled = bundledProvider()
         val bundledVersion = SpraReader.parse(bundled)?.priorVersion ?: 0L
 
-        val candidateEnvelope = runCatching { remoteLoader() }.getOrNull()
+        val candidateEnvelope = runCatching { remoteLoader() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
         if (candidateEnvelope != null) {
             val verified = verifySignedEnvelope(candidateEnvelope, minVersion = bundledVersion)
             if (verified != null) return verified

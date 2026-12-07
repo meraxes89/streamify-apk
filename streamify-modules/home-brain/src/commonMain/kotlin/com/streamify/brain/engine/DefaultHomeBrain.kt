@@ -157,11 +157,8 @@ class DefaultHomeBrain(
     private var lastComposedModes: SessionModeDistribution? = null
 
     private val refreshMutex = Mutex()
-    private val walOverflowLock = kotlinx.coroutines.sync.Mutex()
     private val walChannel = Channel<WalItem>(capacity = WAL_CHANNEL_CAPACITY)
-    private val walOverflowQueue = ArrayDeque<HomeEvent>()
-    private val walWakeChannel = Channel<Unit>(capacity = Channel.CONFLATED)
-    private val walFlushWaiters = ArrayDeque<CompletableDeferred<Unit>>()
+    private val walOverflowChannel = Channel<HomeEvent>(capacity = Channel.UNLIMITED)
     private val _droppedSignalCount = MutableStateFlow(0L)
     val droppedSignalCount: StateFlow<Long> = _droppedSignalCount.asStateFlow()
 
@@ -172,64 +169,44 @@ class DefaultHomeBrain(
 
     private val walActorJob: Job = brainScope.launch(computeDispatcher) {
         val pendingWaiters = ArrayList<CompletableDeferred<Unit>>()
-        while (!closed) {
-            val item = walChannel.receiveCatching().getOrNull() ?: break
-            when (item) {
-                is WalItem.Event -> runCatching { handleEventAsync(item.event) }
-                    .onFailure { if (it is CancellationException) throw it }
-                is WalItem.Flush -> pendingWaiters.add(item.signal)
-            }
-            // Drain any overflowed events without blocking producers
-            while (true) {
-                val overflowed = drainOneOverflow() ?: break
-                runCatching { handleEventAsync(overflowed) }
-                    .onFailure { if (it is CancellationException) throw it }
-            }
-            // Drain remaining ready items from walChannel before completing flush barriers
-            while (true) {
-                val next = walChannel.tryReceive().getOrNull() ?: break
-                when (next) {
-                    is WalItem.Event -> runCatching { handleEventAsync(next.event) }
+        try {
+            while (!closed) {
+                val item = walChannel.receiveCatching().getOrNull() ?: break
+                when (item) {
+                    is WalItem.Event -> runCatching { handleEventAsync(item.event) }
                         .onFailure { if (it is CancellationException) throw it }
-                    is WalItem.Flush -> pendingWaiters.add(next.signal)
+                    is WalItem.Flush -> pendingWaiters.add(item.signal)
+                }
+                // Drain lock-free overflow channel and ready primary items before completing flush barriers
+                while (true) {
+                    val overflowed = walOverflowChannel.tryReceive().getOrNull()
+                    if (overflowed != null) {
+                        runCatching { handleEventAsync(overflowed) }
+                            .onFailure { if (it is CancellationException) throw it }
+                        continue
+                    }
+                    val next = walChannel.tryReceive().getOrNull() ?: break
+                    when (next) {
+                        is WalItem.Event -> runCatching { handleEventAsync(next.event) }
+                            .onFailure { if (it is CancellationException) throw it }
+                        is WalItem.Flush -> pendingWaiters.add(next.signal)
+                    }
+                }
+                if (pendingWaiters.isNotEmpty()) {
+                    for (w in pendingWaiters) w.complete(Unit)
+                    pendingWaiters.clear()
                 }
             }
-            if (pendingWaiters.isNotEmpty() && !hasQueuedOverflow()) {
-                for (w in pendingWaiters) w.complete(Unit)
-                pendingWaiters.clear()
-            }
+        } finally {
+            for (w in pendingWaiters) w.complete(Unit)
+            pendingWaiters.clear()
         }
-        for (w in pendingWaiters) w.complete(Unit)
     }
 
     private fun enqueueOverflow(event: HomeEvent) {
-        // Non-blocking fallback when bounded 512-slot channel is saturated; preserves zero drops
-        while (!walOverflowLock.tryLock()) {
-            // Brief spin only if concurrent spill/drain; never suspends Main
-        }
-        try {
-            walOverflowQueue.addLast(event)
-        } finally {
-            walOverflowLock.unlock()
-        }
-        walWakeChannel.trySend(Unit)
-    }
-
-    private fun drainOneOverflow(): HomeEvent? {
-        if (!walOverflowLock.tryLock()) return null
-        return try {
-            walOverflowQueue.removeFirstOrNull()
-        } finally {
-            walOverflowLock.unlock()
-        }
-    }
-
-    private fun hasQueuedOverflow(): Boolean {
-        if (!walOverflowLock.tryLock()) return true
-        return try {
-            walOverflowQueue.isNotEmpty()
-        } finally {
-            walOverflowLock.unlock()
+        // Lock-free UNLIMITED channel fallback; never spins or suspends Main (safe on WasmJS/iOS/Android)
+        if (!walOverflowChannel.trySend(event).isSuccess && !closed) {
+            _droppedSignalCount.update { it + 1L }
         }
     }
 
@@ -558,7 +535,9 @@ class DefaultHomeBrain(
         val thirtyDaysAgo = now - 30L * MS_PER_DAY
         val records = runCatching {
             propensityLedger?.window(PropensityLedgerQuery(sinceEpochMs = thirtyDaysAgo))
-        }.getOrNull().orEmpty()
+        }.onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+            .orEmpty()
         val examinedCount = records.count { it.examined }
         val examinedRate = if (records.isNotEmpty()) examinedCount.toDouble() / records.size else 0.0
         val ope = OffPolicyEvaluator.evaluate(
@@ -604,7 +583,7 @@ class DefaultHomeBrain(
         if (closed) return
         closed = true
         walChannel.close()
-        walWakeChannel.close()
+        walOverflowChannel.close()
         walActorJob.cancel()
         brainJob.cancel()
     }
@@ -739,9 +718,22 @@ class DefaultHomeBrain(
             is HomeEvent.TrackSkipped -> {
                 val skipToken = attributionLedger.resolve(event.trackKey, null, now)
                 val ratio = if (event.durationMs > 0L) {
-                    event.playedMs.toDouble() / event.durationMs.toDouble()
+                    (event.playedMs.toDouble() / event.durationMs.toDouble()).coerceIn(0.0, 1.0)
                 } else {
                     0.0
+                }
+                if (skipToken != null) {
+                    val skipReward = if (ratio < config.weights.earlySkipMaxRatio) 0.0 else ratio
+                    recordPropensityIdempotent(
+                        PropensityRecord(
+                            token = skipToken.copy(decisionId = "${skipToken.decisionId}_skip"),
+                            examined = true,
+                            dwellMs = event.playedMs,
+                            observedReward = skipReward,
+                            rewardKind = RewardOutcomeKind.CLICK_SKIP,
+                            recordedEpochMs = now,
+                        ),
+                    )
                 }
                 if (ratio >= config.weights.outroSkipMinRatio) {
                     exposureStore.append(

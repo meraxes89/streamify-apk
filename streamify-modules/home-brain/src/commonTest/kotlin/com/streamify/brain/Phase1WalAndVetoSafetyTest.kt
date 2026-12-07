@@ -10,7 +10,11 @@ import com.streamify.brain.candidate.HarvestedPool
 import com.streamify.brain.candidate.ResolveAndVetoKernel
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.engine.DefaultHomeBrain
+import com.streamify.brain.policy.DefaultPolicyResolver
+import com.streamify.brain.policy.LearnedUserPolicy
 import com.streamify.brain.policy.PropensityRecord
+import com.streamify.brain.policy.RewardOutcomeKind
+import com.streamify.brain.policy.SessionModeDistribution
 import com.streamify.brain.spi.PropensityLedgerPort
 import com.streamify.brain.spi.PropensityLedgerQuery
 import kotlinx.coroutines.test.runTest
@@ -176,5 +180,68 @@ class Phase1WalAndVetoSafetyTest {
                 )
 
             assertEquals(listOf(TrackKey("t_other_low")), filtered.map { it.primary.trackKey })
+        }
+
+    @Test
+    fun trackSkippedLogsNegativeRewardAndForceStaticKillSwitchOverridesResolver() =
+        runTest {
+            val clock = TestClock()
+            val propensityLedger = InMemoryPropensityLedger()
+            val brain =
+                DefaultHomeBrain(
+                    signalLog = FakeSignalLogPort(),
+                    library = FakeLibraryPort(),
+                    catalog = FakeCatalogPort(),
+                    exposureStore = FakeExposureStorePort(),
+                    candidateCache = FakeCandidateCachePort(),
+                    tasteStore = FakeTasteStorePort(),
+                    clock = clock,
+                    scope = this,
+                    propensityLedger = propensityLedger,
+                )
+
+            brain.onEvent(
+                HomeEvent.TrackImpression(
+                    trackKey = TrackKey("trk_skip_me"),
+                    artistIds = listOf(ArtistId("art_1")),
+                    shelfId = "home_quick_picks",
+                    slotIndex = 0,
+                    visibleFraction = 0.9f,
+                    dwellMs = 1_200L,
+                ),
+            )
+            brain.awaitPendingEvents()
+            clock.epochMs += 5_000L
+            brain.onEvent(
+                HomeEvent.TrackSkipped(
+                    trackKey = TrackKey("trk_skip_me"),
+                    artistIds = listOf(ArtistId("art_1")),
+                    playedMs = 2_000L,
+                    durationMs = 200_000L,
+                ),
+            )
+            brain.awaitPendingEvents()
+
+            val skipRecord = propensityLedger.entries.lastOrNull()
+            assertTrue(skipRecord != null && skipRecord.rewardKind == RewardOutcomeKind.CLICK_SKIP)
+            assertEquals(0.0, skipRecord.observedReward)
+
+            val resolved =
+                DefaultPolicyResolver.resolve(
+                    config =
+                        HomeBrainConfig(
+                            adaptation =
+                                com.streamify.brain.config.PolicyAdaptationConfig(
+                                    adaptationStrength = 0.50,
+                                    forceStaticPolicyV1 = true,
+                                ),
+                        ),
+                    learned = LearnedUserPolicy(attributedSessions = 50),
+                    sessionModes = SessionModeDistribution(),
+                    seed = 1L,
+                )
+            assertEquals("static-v1", resolved.policyHash)
+            assertTrue(!resolved.isAdapted)
+            brain.close()
         }
 }

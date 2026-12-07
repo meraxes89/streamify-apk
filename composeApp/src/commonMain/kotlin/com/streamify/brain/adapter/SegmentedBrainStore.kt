@@ -623,12 +623,13 @@ class SegmentedPropensityLedgerAdapter(
 ) : PropensityLedgerPort {
     private val mutex = Mutex()
     private var cached: MutableList<PropensityRecord>? = null
+    private val seenIds = HashSet<String>()
     private var appendsSinceCompact = 0
 
     override suspend fun record(entry: PropensityRecord) = mutex.withLock {
         val records = loadLocked()
         val id = entry.token.decisionId
-        if (id.isNotEmpty() && records.any { it.token.decisionId == id }) {
+        if (id.isNotEmpty() && !seenIds.add(id)) {
             return@withLock
         }
         records.add(entry)
@@ -636,7 +637,8 @@ class SegmentedPropensityLedgerAdapter(
         if (records.size > MAX_RECORDS) {
             records.removeAll { it.recordedEpochMs < cutoff }
             while (records.size > MAX_RECORDS) {
-                records.removeAt(0)
+                val removed = records.removeAt(0)
+                if (removed.token.decisionId.isNotEmpty()) seenIds.remove(removed.token.decisionId)
             }
         }
         writer.appendLine(BrainSegments.PROPENSITY, homeBrainJson.encodeToString(entry))
@@ -665,6 +667,7 @@ class SegmentedPropensityLedgerAdapter(
 
     override suspend fun clear() = mutex.withLock {
         cached = mutableListOf()
+        seenIds.clear()
         appendsSinceCompact = 0
         writer.clearSegment(BrainSegments.PROPENSITY)
     }
@@ -682,6 +685,10 @@ class SegmentedPropensityLedgerAdapter(
             .sortedBy { it.recordedEpochMs }
             .takeLast(MAX_RECORDS)
             .toMutableList()
+        seenIds.clear()
+        for (rec in merged) {
+            if (rec.token.decisionId.isNotEmpty()) seenIds.add(rec.token.decisionId)
+        }
         cached = merged
         return merged
     }
