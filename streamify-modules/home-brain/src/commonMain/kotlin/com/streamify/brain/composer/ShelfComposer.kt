@@ -539,6 +539,14 @@ internal class ShelfComposer {
                 }
                 take(item)
             }
+            while (selected.size > spec.minItemsToDisplay) {
+                val maxArtists = max(1, (selected.size * spec.maxArtistShare.toDouble()).toInt())
+                if ((perKind[SpeedDialKind.ARTIST] ?: 0) <= maxArtists) break
+                val idx = selected.indexOfLast { it.kind == SpeedDialKind.ARTIST }
+                if (idx < 0) break
+                selected.removeAt(idx)
+                perKind[SpeedDialKind.ARTIST] = ((perKind[SpeedDialKind.ARTIST] ?: 1) - 1).coerceAtLeast(0)
+            }
         }
         // The kind cap must never starve the shelf below the minimum: a tiny mixed pool
         // (e.g. 1 track + 2 artists) would otherwise disappear entirely.
