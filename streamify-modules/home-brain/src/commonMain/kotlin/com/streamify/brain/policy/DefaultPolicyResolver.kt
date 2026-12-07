@@ -19,7 +19,7 @@ internal object DefaultPolicyResolver : PolicyResolver {
         val strength = config.adaptation.adaptationStrength.coerceIn(0.0, 1.0)
         val warmUpReady = learned.attributedSessions >= config.adaptation.coldStartMinSessions
 
-        if (strength <= 0.0 || !warmUpReady) {
+        if (config.adaptation.forceStaticPolicyV1 || strength <= 0.0 || !warmUpReady) {
             val modulatedShelf = applySessionModulation(config.quickPicksShelf, sessionModes, config)
             return EffectivePolicy(
                 policyHash = "static-v1",

@@ -1,0 +1,50 @@
+name: Build Public Prior Asset (SPRA v1)
+
+on:
+  schedule:
+    - cron: '0 3 * * 0' # Weekly Sunday 03:00 UTC
+  workflow_dispatch:
+
+jobs:
+  build-spra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify SPRA builder & budget constraints
+        run: |
+          python3 - <<'EOF'
+          import json, os, tempfile
+          from pathlib import Path
+          import subprocess
+          sample = {
+              "genres": ["indie rock", "slowcore", "electronic"],
+              "genre_edges": [[0, 1, 0.85], [1, 0, 0.85]],
+              "artists": [
+                  {"aliases": ["low"], "ambiguous": True, "high_confidence": True, "primary_genre_idx": 1},
+                  {"aliases": ["aurora", "aurora aksnes"], "ambiguous": False, "high_confidence": True, "primary_genre_idx": 0},
+              ],
+              "music_prototypes": [
+                  [0.7, 0.4, 0.6, 0.2, 0.6],
+                  [0.9, 0.3, 0.5, 0.1, 0.2],
+                  [0.3, 0.2, 0.4, 0.8, 0.9],
+              ],
+          }
+          with tempfile.TemporaryDirectory() as d:
+              inp = Path(d) / "seed.json"
+              out = Path(d) / "prior_v1.spra"
+              inp.write_text(json.dumps(sample))
+              ephemeral_seed = os.urandom(32).hex()
+              subprocess.check_call([
+                  "python3",
+                  "tools/prior-builder/build_spra.py",
+                  "--input", str(inp),
+                  "--output", str(out),
+                  "--version", "1",
+                  "--sign-key-hex", ephemeral_seed,
+              ])
+              signed = out.with_suffix(".sprs").read_bytes()
+              assert signed[:4] == b"SPRS" and len(signed) > 68 + 64
+          EOF

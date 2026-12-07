@@ -46,7 +46,7 @@ data class WeightPolicy(
     val unlikedPenalty: Double = -0.4,
     val playlistAddedWeight: Double = 2.2,
     val playlistRemovedPenalty: Double = -2.2,
-    val impressionDwellMinMs: Long = 2_000L,
+    val impressionDwellMinMs: Long = 600L,
     val impressionDwellWeight: Double = 0.15,
     val searchIntentWeight: Double = 0.65,
     val anchorArtistWeight: Double = 1.6,
@@ -88,6 +88,12 @@ data class FatiguePolicy(
     val restedRevivalBoost: Double = 0.75,
     val restedMinLifetimeAffinity: Double = 1.5,
     val shelfSkipDecayDays: Double = 10.0,
+    val smoothCurvesEnabled: Boolean = false,
+    val overplayMu: Double = 1.1,
+    val overplaySigma: Double = 0.85,
+    val impressionFloor: Double = 0.15,
+    val impressionGraceCount: Double = 1.0,
+    val impressionLambda: Double = 0.28,
 )
 
 @Serializable
@@ -234,6 +240,12 @@ data class PolicyAdaptationConfig(
     val rankingMultiplierMin: Double = 0.40,
     val rankingMultiplierMax: Double = 1.80,
     val regretDropThreshold: Double = 0.20,
+    val empiricalBayesEnabled: Boolean = false,
+    val ebArtistKappa: Double = 3.0,
+    val ebGenreKappa: Double = 5.0,
+    val ebTrackKappa: Double = 2.0,
+    val banditExplorationEnabled: Boolean = false,
+    val forceStaticPolicyV1: Boolean = false,
 )
 
 /**

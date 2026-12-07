@@ -15,6 +15,8 @@ import com.streamify.brain.affect.AffectScoringView
 import com.streamify.brain.candidate.DefaultIdentityResolver
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
+import com.streamify.brain.learning.PersonalPosterior
+import com.streamify.brain.prior.PublicPriorAsset
 import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.MergedCandidate
 import com.streamify.brain.taste.CircadianProfile
@@ -45,6 +47,7 @@ internal data class ScoringContext(
     val sessionContext: SessionContext? = null,
     val isOffline: Boolean = false,
     val affect: AffectScoringView? = null,
+    val priorAsset: PublicPriorAsset? = null,
 )
 
 internal fun interface ScoringFeature {
@@ -63,6 +66,14 @@ internal class ScoringKernel(
     private val features: List<WeightedFeature> = listOf(
         WeightedFeature("affinity", { it.ranking.affinity }) { ctx, item ->
             val t = item.primary
+            if (ctx.config.adaptation.empiricalBayesEnabled) {
+                return@WeightedFeature PersonalPosterior.evaluateCandidateAffinity(
+                    candidate = t,
+                    taste = ctx.taste,
+                    config = ctx.config,
+                    priorAsset = ctx.priorAsset,
+                )
+            }
             val trackScore = (ctx.taste.trackScores[t.trackKey] ?: 0.0).coerceAtLeast(0.0)
             val artistScore = artistAffinity(ctx, t).coerceAtLeast(0.0)
             val genreScore = t.genres.maxOfOrNull {
@@ -362,8 +373,14 @@ internal class ScoringKernel(
                 reason = reason,
                 originTags = merged.originTags,
             )
-        }.sortedByDescending { it.score }
+        }.sortedWith(
+            compareByDescending<RankedTrackItem> { quantizeScore(it.score) }
+                .thenBy { it.candidate.trackKey.value },
+        )
     }
+
+    private fun quantizeScore(score: Double): Long =
+        if (score.isFinite()) kotlin.math.round(score * 100_000.0).toLong() else Long.MIN_VALUE
 
     private fun scoreAgainstProfile(
         feat: com.streamify.brain.api.AudioFeatures,

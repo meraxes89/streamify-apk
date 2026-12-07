@@ -6,6 +6,7 @@ import com.streamify.brain.api.AnchorArtist
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.AudioRouteClass
+import com.streamify.brain.api.BrainDiagnosticsSnapshot
 import com.streamify.brain.api.DayType
 import com.streamify.brain.api.FeedPhase
 import com.streamify.brain.api.GenreId
@@ -27,11 +28,18 @@ import com.streamify.brain.composer.ShelfComposer
 import com.streamify.brain.composer.ViewportLockMerger
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
+import com.streamify.brain.ope.CanonicalHash
+import com.streamify.brain.ope.OffPolicyEvaluator
 import com.streamify.brain.policy.AttributionLedger
 import com.streamify.brain.policy.AttributionToken
+import com.streamify.brain.policy.BanditPolicyExplorer
 import com.streamify.brain.policy.DefaultPolicyResolver
+import com.streamify.brain.policy.PropensityRecord
 import com.streamify.brain.policy.RankSource
+import com.streamify.brain.policy.RewardOutcomeKind
 import com.streamify.brain.policy.SessionModeDistribution
+import com.streamify.brain.prior.PublicPriorAsset
+import com.streamify.brain.prior.SpraReader
 import com.streamify.brain.ranking.ArtistIdentityIndex
 import com.streamify.brain.ranking.ScoringContext
 import com.streamify.brain.ranking.ScoringKernel
@@ -44,6 +52,9 @@ import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.ExposureStorePort
 import com.streamify.brain.spi.IdentityResolver
 import com.streamify.brain.spi.LibraryPort
+import com.streamify.brain.spi.PriorAssetPort
+import com.streamify.brain.spi.PropensityLedgerPort
+import com.streamify.brain.spi.PropensityLedgerQuery
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.TasteStorePort
 import com.streamify.brain.taste.DefaultTasteCore
@@ -52,10 +63,10 @@ import com.streamify.brain.taste.SessionContextAnalyzer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -68,6 +79,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -89,6 +101,8 @@ class DefaultHomeBrain(
     private val configLoader: (suspend () -> HomeBrainConfig)? = null,
     private val configSaver: (suspend (HomeBrainConfig) -> Unit)? = null,
     private val affectStore: AffectStorePort? = null,
+    private val propensityLedger: PropensityLedgerPort? = null,
+    private val priorAssetPort: PriorAssetPort? = null,
 ) : HomeBrain {
 
     private val initialValidatedConfig = initialConfig.validated()
@@ -126,20 +140,109 @@ class DefaultHomeBrain(
     )
     @Volatile
     private var affectFeatureCache: Map<TrackKey, AudioFeatures> = emptyMap()
+    @Volatile
+    private var loadedPriorAsset: PublicPriorAsset? = null
+    @Volatile
+    private var priorLoadAttempted: Boolean = false
+    @Volatile
+    private var priorLoadDurationMs: Long = 0L
+
+    fun currentPriorVersion(): Long = loadedPriorAsset?.priorVersion ?: 0L
+
+    fun currentPriorRamBytes(): Long = loadedPriorAsset?.estimatedRamBytes() ?: 0L
+
+    fun currentPriorLoadMs(): Long = priorLoadDurationMs
     private val shelfComposer = ShelfComposer()
     private val viewportMerger = ViewportLockMerger()
     private val attributionLedger = AttributionLedger()
     @Volatile
     private var lastComposedModes: SessionModeDistribution? = null
 
+    private data class SequencedHomeEvent(
+        val seq: Long,
+        val event: HomeEvent,
+    )
+
     private val refreshMutex = Mutex()
     private val eventMutex = Mutex()
-    private val pendingEventJobs = Channel<Job>(
-        capacity = PENDING_EVENT_CAPACITY,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-        onUndeliveredElement = { dropped -> dropped.cancel() },
-    )
+    private val priorLoadMutex = Mutex()
+    private val walChannel = Channel<SequencedHomeEvent>(capacity = WAL_CHANNEL_CAPACITY)
+    private val walOverflowChannel = Channel<SequencedHomeEvent>(capacity = Channel.UNLIMITED)
+    private val walSeq = MutableStateFlow(0L)
+    private val activeDrainJob = MutableStateFlow<Job?>(null)
+    private val _droppedSignalCount = MutableStateFlow(0L)
+    val droppedSignalCount: StateFlow<Long> = _droppedSignalCount.asStateFlow()
+
+    private fun nextWalSeq(): Long = walSeq.updateAndGet { it + 1L }
+
+    private fun triggerWalDrain(): Job? {
+        if (closed) return null
+        val existing = activeDrainJob.value
+        if (existing != null && existing.isActive) return existing
+        val candidate = brainScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                eventMutex.withLock {
+                    drainAllQueuedEventsLocked()
+                }
+            } finally {
+                activeDrainJob.compareAndSet(currentCoroutineContext()[Job], null)
+                if (!closed && (!walChannel.isEmpty || !walOverflowChannel.isEmpty)) {
+                    triggerWalDrain()
+                }
+            }
+        }
+        if (activeDrainJob.compareAndSet(existing, candidate)) {
+            candidate.start()
+            return candidate
+        }
+        candidate.cancel()
+        return activeDrainJob.value
+    }
+
+    private suspend fun drainAllQueuedEventsLocked() {
+        var headMain: SequencedHomeEvent? = walChannel.tryReceive().getOrNull()
+        var headOverflow: SequencedHomeEvent? = walOverflowChannel.tryReceive().getOrNull()
+        while (!closed) {
+            val next = when {
+                headMain != null && headOverflow != null -> {
+                    if (headMain.seq <= headOverflow.seq) {
+                        val picked = headMain
+                        headMain = walChannel.tryReceive().getOrNull()
+                        picked
+                    } else {
+                        val picked = headOverflow
+                        headOverflow = walOverflowChannel.tryReceive().getOrNull()
+                        picked
+                    }
+                }
+                headMain != null -> {
+                    val picked = headMain
+                    headMain = walChannel.tryReceive().getOrNull()
+                    picked
+                }
+                headOverflow != null -> {
+                    val picked = headOverflow
+                    headOverflow = walOverflowChannel.tryReceive().getOrNull()
+                    picked
+                }
+                else -> break
+            }
+            runCatching { handleEventAsync(next.event) }
+                .onFailure { if (it is CancellationException) throw it }
+            if (headMain == null) headMain = walChannel.tryReceive().getOrNull()
+            if (headOverflow == null) headOverflow = walOverflowChannel.tryReceive().getOrNull()
+        }
+    }
+
+    private fun enqueueOverflow(entry: SequencedHomeEvent) {
+        // Lock-free UNLIMITED channel fallback; never spins or suspends Main (safe on WasmJS/iOS/Android)
+        if (!walOverflowChannel.trySend(entry).isSuccess && !closed) {
+            _droppedSignalCount.update { it + 1L }
+        }
+    }
+
     private val sessionImpressions = HashSet<String>()
+    private val seenDecisionIds = LinkedHashSet<String>()
 
     private val sessionId = "hb_${clock.nowEpochMs()}"
     private val revisionCounter = MutableStateFlow(0L)
@@ -245,14 +348,12 @@ class DefaultHomeBrain(
         }
 
         if (closed) return
-        val job = brainScope.launch {
-            eventMutex.withLock {
-                handleEventAsync(event)
-            }
+        val entry = SequencedHomeEvent(seq = nextWalSeq(), event = event)
+        val sendResult = walChannel.trySend(entry)
+        if (!sendResult.isSuccess && !closed) {
+            enqueueOverflow(entry)
         }
-        if (!pendingEventJobs.trySend(job).isSuccess) {
-            job.cancel()
-        }
+        triggerWalDrain()
     }
 
     override suspend fun refresh(forceRemote: Boolean) = withContext(computeDispatcher) {
@@ -280,6 +381,7 @@ class DefaultHomeBrain(
                 configLoaded = true
             }
             affectEngine.flush()
+            ensurePriorLoaded()
             val ctx = currentCoroutineContext()
             val now = clock.nowEpochMs()
             val hour = clock.localHourOfDay()
@@ -461,6 +563,39 @@ class DefaultHomeBrain(
     override fun affectDiagnostics(): AffectDiagnosticsSnapshot? =
         affectEngine.diagnostics(clock.nowEpochMs())
 
+    override suspend fun brainDiagnostics(): BrainDiagnosticsSnapshot {
+        val now = clock.nowEpochMs()
+        val thirtyDaysAgo = now - 30L * MS_PER_DAY
+        val records = runCatching {
+            propensityLedger?.window(PropensityLedgerQuery(sinceEpochMs = thirtyDaysAgo))
+        }.onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+            .orEmpty()
+        val examinedCount = records.count { it.examined }
+        val examinedRate = if (records.isNotEmpty()) examinedCount.toDouble() / records.size else 0.0
+        val ope = OffPolicyEvaluator.evaluate(
+            records = records,
+            targetProbProvider = { BanditPolicyExplorer.targetArmProbability(it.token.policyArmId) },
+            targetDirectReward = { it.token.predictedReward },
+        )
+        val activeArm = if (config.adaptation.forceStaticPolicyV1 || !ope.passedGuardrail) {
+            "static-v1"
+        } else {
+            records.lastOrNull()?.token?.policyArmId ?: "static-v1"
+        }
+        return BrainDiagnosticsSnapshot(
+            priorVersion = currentPriorVersion(),
+            priorLoadMs = currentPriorLoadMs(),
+            priorRamBytes = currentPriorRamBytes(),
+            droppedSignalCount = droppedSignalCount.value,
+            examinedImpressionRate = examinedRate,
+            activePolicyArm = activeArm,
+            rollingEss30d = ope.effectiveSampleSize,
+            drEstimateVsBaseline = ope.drEstimate - ope.baselineEstimate,
+            forceStaticPolicyV1 = config.adaptation.forceStaticPolicyV1,
+        )
+    }
+
     override fun updateConfig(transform: (HomeBrainConfig) -> HomeBrainConfig) {
         configState.updateAndGet { current -> transform(current).validated() }
         affectEngine.trim()
@@ -480,7 +615,15 @@ class DefaultHomeBrain(
     override fun close() {
         if (closed) return
         closed = true
-        pendingEventJobs.close()
+        walChannel.close()
+        walOverflowChannel.close()
+        activeDrainJob.value?.cancel()
+        var abandoned = 0L
+        while (walChannel.tryReceive().isSuccess) abandoned++
+        while (walOverflowChannel.tryReceive().isSuccess) abandoned++
+        if (abandoned > 0L) {
+            _droppedSignalCount.update { it + abandoned }
+        }
         brainJob.cancel()
     }
 
@@ -493,6 +636,8 @@ class DefaultHomeBrain(
         when (event) {
             is HomeEvent.TrackImpression -> {
                 if (event.visibleFraction < 0.5f) return
+                val isExamined = event.visibleFraction >= EXAMINED_MIN_VISIBLE_FRACTION &&
+                    event.dwellMs >= EXAMINED_MIN_DWELL_MS
                 val resolvedToken = findTrackAttribution(event.shelfId, event.trackKey)
                     ?: AttributionToken(
                         shelfId = event.shelfId,
@@ -500,10 +645,26 @@ class DefaultHomeBrain(
                         poolBucket = com.streamify.brain.api.SlotPool.FAMILIAR,
                         primaryRankSource = RankSource.UNKNOWN,
                         policyHash = "static-v1",
+                        decisionId = "imp_${event.shelfId}_${event.trackKey.value}_${now}_${nextWalSeq()}",
+                        canonicalItemId = event.trackKey.value,
+                        emittedEpochMs = now,
                     )
                 attributionLedger.recordImpression(event.trackKey, resolvedToken, now)
+                if (isExamined) {
+                    recordPropensityIdempotent(
+                        PropensityRecord(
+                            token = resolvedToken,
+                            examined = true,
+                            dwellMs = event.dwellMs,
+                            observedReward = null,
+                            rewardKind = RewardOutcomeKind.NONE,
+                            recordedEpochMs = now,
+                        ),
+                    )
+                }
                 val dedupKey = "${_feed.value.revision}|${event.shelfId}|${event.trackKey.value}"
                 if (!sessionImpressions.add(dedupKey)) return
+                if (!isExamined && event.dwellMs > 0L) return
                 exposureStore.append(
                     ExposureRecord(
                         trackKey = event.trackKey,
@@ -536,6 +697,28 @@ class DefaultHomeBrain(
 
             is HomeEvent.PlayFinished -> {
                 val playToken = attributionLedger.resolve(event.trackKey, event.shelfId, now)
+                if (playToken != null) {
+                    val ratio = if (event.durationMs > 0L) {
+                        (event.playedMs.toDouble() / event.durationMs.toDouble()).coerceIn(0.0, 1.0)
+                    } else {
+                        1.0
+                    }
+                    val rewardKind = if (event.seekBackCount > 0 || event.engagedLyrics) {
+                        RewardOutcomeKind.SAVE_REPLAY
+                    } else {
+                        RewardOutcomeKind.COMPLETE
+                    }
+                    recordPropensityIdempotent(
+                        PropensityRecord(
+                            token = playToken.copy(decisionId = "play:${playToken.decisionId}"),
+                            examined = true,
+                            dwellMs = event.playedMs,
+                            observedReward = ratio,
+                            rewardKind = rewardKind,
+                            recordedEpochMs = now,
+                        ),
+                    )
+                }
                 exposureStore.append(
                     ExposureRecord(
                         trackKey = event.trackKey,
@@ -574,9 +757,22 @@ class DefaultHomeBrain(
             is HomeEvent.TrackSkipped -> {
                 val skipToken = attributionLedger.resolve(event.trackKey, null, now)
                 val ratio = if (event.durationMs > 0L) {
-                    event.playedMs.toDouble() / event.durationMs.toDouble()
+                    (event.playedMs.toDouble() / event.durationMs.toDouble()).coerceIn(0.0, 1.0)
                 } else {
                     0.0
+                }
+                if (skipToken != null) {
+                    val skipReward = if (ratio < config.weights.earlySkipMaxRatio) 0.0 else ratio
+                    recordPropensityIdempotent(
+                        PropensityRecord(
+                            token = skipToken.copy(decisionId = "skip:${skipToken.decisionId}"),
+                            examined = true,
+                            dwellMs = event.playedMs,
+                            observedReward = skipReward,
+                            rewardKind = RewardOutcomeKind.CLICK_SKIP,
+                            recordedEpochMs = now,
+                        ),
+                    )
                 }
                 if (ratio >= config.weights.outroSkipMinRatio) {
                     exposureStore.append(
@@ -954,6 +1150,7 @@ class DefaultHomeBrain(
             recentExposures = exposures,
             nowEpochMs = now,
             fatiguePolicy = effectiveConfig.fatigue,
+            priorAsset = loadedPriorAsset,
         )
         val updatedFeatureCache = LinkedHashMap(affectFeatureCache)
         for (merged in mergedTracks) {
@@ -1023,6 +1220,7 @@ class DefaultHomeBrain(
             sessionContext = sessionContext,
             isOffline = isOfflineOverride,
             affect = affectEngine.scoringView(now, affectContextKey()),
+            priorAsset = loadedPriorAsset,
         )
         val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
 
@@ -1067,7 +1265,7 @@ class DefaultHomeBrain(
         } else {
             shelves
         }
-        val attributedShelves = attachAttribution(guardedShelves, effectivePolicy.policyHash)
+        val attributedShelves = attachAttribution(guardedShelves, effectivePolicy.policyHash, now)
 
         return HomeFeedSnapshot(
             sessionId = sessionId,
@@ -1084,21 +1282,59 @@ class DefaultHomeBrain(
     private fun attachAttribution(
         shelves: List<HomeShelf>,
         policyHash: String,
+        emittedEpochMs: Long,
     ): List<HomeShelf> = shelves.map { shelf ->
         when (shelf) {
-            is HomeShelf.QuickPicksShelf -> shelf.copy(
-                items = shelf.items.mapIndexed { idx, item ->
-                    item.copy(
-                        attribution = AttributionToken(
-                            shelfId = shelf.id,
-                            rankPosition = idx,
-                            poolBucket = item.candidate.sourcePool,
-                            primaryRankSource = RankSource.fromOriginTag(item.candidate.originTag),
-                            policyHash = policyHash,
-                        ),
+            is HomeShelf.QuickPicksShelf -> {
+                val setHash = CanonicalHash.candidateSetHash(shelf.items.map { it.candidate.trackKey.value })
+                val forceStatic = !config.adaptation.banditExplorationEnabled || config.adaptation.forceStaticPolicyV1
+                val armSelection = BanditPolicyExplorer.selectArm(
+                    seed = emittedEpochMs xor shelf.id.hashCode().toLong(),
+                    forceStatic = forceStatic,
+                )
+                val itemScores = DoubleArray(shelf.items.size) { i -> shelf.items[i].score }
+                val slotSelection = if (!forceStatic && shelf.items.size > 1) {
+                    BanditPolicyExplorer.selectSlotItem(
+                        scores = itemScores,
+                        seed = emittedEpochMs xor setHash,
                     )
-                },
-            )
+                } else {
+                    null
+                }
+                shelf.copy(
+                    items = shelf.items.mapIndexed { idx, item ->
+                        val itemId = item.candidate.trackKey.value
+                        val pItem = if (slotSelection != null && slotSelection.index == idx) {
+                            slotSelection.pItemGivenArm
+                        } else if (!forceStatic && shelf.items.size > 1) {
+                            (1.0 / shelf.items.size.toDouble()).coerceAtLeast(BanditPolicyExplorer.MIN_ITEM_PROBABILITY)
+                        } else {
+                            1.0
+                        }
+                        item.copy(
+                            attribution = AttributionToken(
+                                shelfId = shelf.id,
+                                rankPosition = idx,
+                                poolBucket = item.candidate.sourcePool,
+                                primaryRankSource = RankSource.fromOriginTag(item.candidate.originTag),
+                                policyHash = policyHash,
+                                decisionId = "${sessionId}_${shelf.id}_${idx}_${itemId}_${emittedEpochMs}_${nextWalSeq()}",
+                                canonicalItemId = itemId,
+                                policyArmId = armSelection.armId,
+                                policyVersion = policyHash,
+                                priorVersion = loadedPriorAsset?.priorVersion ?: 0L,
+                                experimentId = if (forceStatic) "static_v1" else "bandit_ope_v1",
+                                pArm = armSelection.pArm,
+                                pItemGivenArm = pItem,
+                                candidateSetHash = setHash,
+                                predictedReward = (item.score / 5.0).coerceIn(0.0, 1.0),
+                                contextBucketHash = 0L,
+                                emittedEpochMs = emittedEpochMs,
+                            ),
+                        )
+                    },
+                )
+            }
             else -> shelf
         }
     }
@@ -1147,11 +1383,53 @@ class DefaultHomeBrain(
         drainPendingEvents()
     }
 
-    private suspend fun drainPendingEvents() {
-        while (true) {
-            val job = pendingEventJobs.tryReceive().getOrNull() ?: break
-            job.join()
+    private suspend fun ensurePriorLoaded() {
+        if (loadedPriorAsset != null) return
+        val port = priorAssetPort ?: return
+        priorLoadMutex.withLock {
+            if (loadedPriorAsset != null) return
+            val startMs = clock.nowEpochMs()
+            val bytes = runCatching { port.loadVerifiedBundle() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull() ?: return
+            val parsed = SpraReader.parse(bytes) ?: return
+            loadedPriorAsset = parsed
+            priorLoadAttempted = true
+            priorLoadDurationMs = (clock.nowEpochMs() - startMs).coerceAtLeast(0L)
         }
+    }
+
+    private suspend fun drainPendingEvents() {
+        while (!closed) {
+            val active = activeDrainJob.value
+            if (active != null && active.isActive) {
+                active.join()
+            } else if (!walChannel.isEmpty || !walOverflowChannel.isEmpty) {
+                triggerWalDrain()?.join()
+            } else {
+                break
+            }
+            if (!closed && (!walChannel.isEmpty || !walOverflowChannel.isEmpty)) {
+                yield()
+            }
+        }
+    }
+
+    private suspend fun recordPropensityIdempotent(record: PropensityRecord) {
+        val ledger = propensityLedger ?: return
+        val decisionId = record.token.decisionId
+        if (decisionId.isNotEmpty() && decisionId in seenDecisionIds) return
+        runCatching { ledger.record(record) }
+            .onSuccess {
+                if (decisionId.isNotEmpty()) {
+                    seenDecisionIds.add(decisionId)
+                    while (seenDecisionIds.size > MAX_SEEN_DECISION_IDS) {
+                        val oldest = seenDecisionIds.firstOrNull() ?: break
+                        seenDecisionIds.remove(oldest)
+                    }
+                }
+            }
+            .onFailure { if (it is CancellationException) throw it }
     }
 
     private suspend fun ingestSignal(signal: Signal) {
@@ -1189,7 +1467,10 @@ class DefaultHomeBrain(
 
     companion object {
         private const val MS_PER_DAY = 86_400_000L
-        private const val PENDING_EVENT_CAPACITY = 256
+        private const val WAL_CHANNEL_CAPACITY = 512
         private const val AFFECT_FEATURE_CACHE_SIZE = 512
+        private const val EXAMINED_MIN_VISIBLE_FRACTION = 0.50f
+        private const val EXAMINED_MIN_DWELL_MS = 600L
+        private const val MAX_SEEN_DECISION_IDS = 2_048
     }
 }

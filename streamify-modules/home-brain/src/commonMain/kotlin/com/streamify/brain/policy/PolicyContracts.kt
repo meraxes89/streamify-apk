@@ -53,6 +53,37 @@ data class AttributionToken(
     val poolBucket: SlotPool,
     val primaryRankSource: RankSource,
     val policyHash: String,
+    val decisionId: String = "",
+    val canonicalItemId: String = "",
+    val policyArmId: String = "static-v1",
+    val policyVersion: String = "static-v1",
+    val priorVersion: Long = 0L,
+    val experimentId: String = "shadow_ope_v1",
+    val pArm: Double = 1.0,
+    val pItemGivenArm: Double = 1.0,
+    val candidateSetHash: Long = 0L,
+    val predictedReward: Double = 0.0,
+    val contextBucketHash: Long = 0L,
+    val emittedEpochMs: Long = 0L,
+)
+
+@Serializable
+enum class RewardOutcomeKind {
+    NONE,
+    CLICK_SKIP,
+    COMPLETE,
+    SAVE_REPLAY,
+}
+
+@Serializable
+data class PropensityRecord(
+    val token: AttributionToken,
+    val examined: Boolean,
+    val dwellMs: Long,
+    val observedReward: Double? = null,
+    val rewardKind: RewardOutcomeKind = RewardOutcomeKind.NONE,
+    val recordedEpochMs: Long,
+    val seq: Long = 0L,
 )
 
 @Serializable

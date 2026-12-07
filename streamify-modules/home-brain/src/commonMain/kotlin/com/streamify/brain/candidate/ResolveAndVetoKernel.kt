@@ -7,6 +7,7 @@ import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.YtmPassthroughItem
 import com.streamify.brain.api.YtmPassthroughSection
 import com.streamify.brain.config.FatiguePolicy
+import com.streamify.brain.prior.PublicPriorAsset
 import com.streamify.brain.spi.ExposureKind
 import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.IdentityResolver
@@ -21,6 +22,7 @@ internal class ResolveAndVetoKernel(
         recentExposures: List<ExposureRecord>,
         nowEpochMs: Long,
         fatiguePolicy: FatiguePolicy,
+        priorAsset: PublicPriorAsset? = null,
     ): List<MergedCandidate> {
         val dismissedTracks = activeDismissedTracks(recentExposures, nowEpochMs, fatiguePolicy)
         val dismissedArtists = activeDismissedArtists(recentExposures, nowEpochMs, fatiguePolicy)
@@ -31,7 +33,7 @@ internal class ResolveAndVetoKernel(
             val track = item.primary
             val isVetoedTrack = track.trackKey in taste.vetoedTracks || track.trackKey in dismissedTracks
             val isVetoedArtist = track.artistIds.any { it in taste.vetoedArtists || it in dismissedArtists } ||
-                track.artistKeysIntersect(vetoedArtistKeys)
+                track.isCorroboratedNameVeto(vetoedArtistKeys, taste, priorAsset)
             val isLiveBroadcast = track.isLive || track.audioFeatures?.isLive == true
             if (isVetoedTrack || isVetoedArtist || isLiveBroadcast) {
                 return@mapNotNull null
@@ -131,6 +133,55 @@ internal class ResolveAndVetoKernel(
         return identityResolver.canonicalArtistKeys(artistIds, artistNames).any { it in vetoedKeys }
     }
 
+    /**
+     * Prevents bare `nm:<normalized>` name collisions from vetoing unrelated artists that carry a
+     * distinct channel ID (e.g. indie band "Low" vs. another artist "Low" with a different channel).
+     * Allows name-based veto when:
+     * - a canonical ID key matches directly, OR
+     * - the candidate has no real artist IDs, OR
+     * - the raw artist name indicates a YouTube Topic / VEVO / Official channel variant, OR
+     * - there is genre or related-artist graph corroboration with a vetoed artist, OR
+     * - the normalized name is sufficiently specific (length >= 6 and not a known ambiguous token).
+     */
+    private fun com.streamify.brain.api.CandidateItem.isCorroboratedNameVeto(
+        vetoedKeys: Set<String>,
+        taste: TasteSnapshot,
+        priorAsset: PublicPriorAsset? = null,
+    ): Boolean {
+        if (vetoedKeys.isEmpty() || (artistIds.isEmpty() && artistNames.isEmpty())) return false
+        val candidateKeys = identityResolver.canonicalArtistKeys(artistIds, artistNames)
+        val matchedKeys = candidateKeys.filter { it in vetoedKeys }
+        if (matchedKeys.isEmpty()) return false
+
+        val hasRealIdMatch = matchedKeys.any { !it.startsWith(DefaultIdentityResolver.NAME_KEY_PREFIX) }
+        if (hasRealIdMatch) return true
+        if (artistIds.isEmpty()) return true
+
+        val hasChannelVariantLabel = artistNames.any { raw ->
+            val lower = raw.lowercase()
+            lower.contains(" - topic") || lower.endsWith("vevo") || lower.contains("official")
+        }
+        if (hasChannelVariantLabel) return true
+
+        val vetoedGenres = taste.vetoedArtists
+            .flatMap { taste.artistGenres[it].orEmpty() }
+            .toSet()
+        if (genres.isNotEmpty() && vetoedGenres.isNotEmpty() && genres.any { it in vetoedGenres }) {
+            return true
+        }
+
+        val relatedToVetoed = artistIds.any { aid ->
+            taste.vetoedArtists.any { vetoedId -> aid in taste.relatedArtistGraph[vetoedId].orEmpty() }
+        }
+        if (relatedToVetoed) return true
+
+        return matchedKeys.any { key ->
+            val norm = key.removePrefix(DefaultIdentityResolver.NAME_KEY_PREFIX)
+            val flaggedAmbiguous = priorAsset?.lookupArtist(norm)?.isAmbiguous == true
+            !flaggedAmbiguous && norm.length >= 6 && norm !in AMBIGUOUS_ARTIST_NAMES
+        }
+    }
+
     private fun activeDismissedTracks(
         exposures: List<ExposureRecord>,
         nowEpochMs: Long,
@@ -157,5 +208,6 @@ internal class ResolveAndVetoKernel(
 
     companion object {
         private const val MS_PER_DAY = 86_400_000L
+        private val AMBIGUOUS_ARTIST_NAMES = setOf("low", "fuel", "live", "air", "her", "him", "yes", "who")
     }
 }
