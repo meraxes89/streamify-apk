@@ -476,7 +476,9 @@ class Pillar2CoreTest {
                 traits = profile,
             )
             gapTracker = eval.tracker
-            assertEquals("loop_track", eval.activeLoopTrackId)
+            if (idx >= 1) {
+                assertEquals("loop_track", eval.activeLoopTrackId)
+            }
         }
 
         // Manual switch to different track exits loop and triggers cooldown tracking

@@ -136,10 +136,12 @@ internal class AffectShadowEvaluator {
 
         val baseTop10 = match.baseRank < 10
         val shadowTop10 = match.shadowRank < 10
-        val weight = 1.0 / (1.0 + minOf(match.baseRank, match.shadowRank).toDouble() * 0.25)
+        val baseRankWeight = if (baseTop10) 1.0 / (1.0 + match.baseRank.toDouble() * 0.25) else 0.0
+        val shadowRankWeight = if (shadowTop10) 1.0 / (1.0 + match.shadowRank.toDouble() * 0.25) else 0.0
+        val weight = maxOf(baseRankWeight, shadowRankWeight)
 
-        val baseRegretAdd = if (baseTop10 && isRegretSkip) weight else 0.0
-        val shadowRegretAdd = if (shadowTop10 && isRegretSkip) weight else 0.0
+        val baseRegretAdd = if (baseTop10 && isRegretSkip) baseRankWeight else 0.0
+        val shadowRegretAdd = if (shadowTop10 && isRegretSkip) shadowRankWeight else 0.0
 
         val basePosAdd = if (match.baseRank <= match.shadowRank && isPositiveCompletion) 1.0 else 0.0
         val shadowPosAdd = if (match.shadowRank < match.baseRank && isPositiveCompletion) 1.0 else 0.0
