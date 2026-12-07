@@ -5,7 +5,7 @@ tier: feature
 status: active
 owner: telemetry
 sources: [streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/SupabaseWrappedSync.kt, composeApp/src/commonMain/kotlin/com/streamify/wrapped/, composeApp/src/commonMain/kotlin/com/streamify/wrapped/audio/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/wrapped/]
-tests: [composeApp/src/commonTest/kotlin/com/streamify/supabase/DeviceFleetTelemetryTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/WrappedCompilerTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/audio/WrappedSoundtrackEngineTest.kt]
+tests: [composeApp/src/commonTest/kotlin/com/streamify/supabase/DeviceFleetTelemetryTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/WrappedCompilerTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/audio/WrappedSoundtrackEngineTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/WrappedSeasonGateTest.kt]
 ---
 
 # S19 — Telemetry & Wrapped
@@ -27,6 +27,7 @@ tests: [composeApp/src/commonTest/kotlin/com/streamify/supabase/DeviceFleetTelem
 - Progressive eligibility (`EMPTY`, `MINI`, `STANDARD`, `FULL`) unlocks Wrapped starting at `totalPlayCount >= 1`, with concurrent 15-album year backfill (`Semaphore(3)`) and a `0.35f` `DECADES` coverage floor.
 - `WrappedCacheStore` persists versioned (`schemaVersion = 1`) cloud watermarks and album-year caches via `BrainSegmentWriter`, quarantining corrupt snapshots cleanly.
 - `WrappedSoundtrackCoordinator` (`composeApp/src/commonMain/kotlin/com/streamify/wrapped/audio/WrappedSoundtrackCoordinator.kt`) runs chapter-synced audio through an isolated platform backend (dual `ExoPlayer` + 32 MiB `SimpleCache` in `cacheDir/wrapped_audio/` on Android) with zero `AnalyticsRepository` / `HomeBrain` / `SimpleMediaService` pollution, deterministic main-player pause/resume, and `ColdStartGate.INTERACTIVE_READY` orphan cache cleanup.
+- Adaptive UI (`WrappedScreen.kt`): Compact (`< 840.dp`) renders the `HorizontalPager` story reel with `180 ms`-debounced `settledPage` soundtrack crossfading and `LiquidGlassIconButton` mute toggle; Expanded (`>= 840.dp`) renders a `LazyVerticalGrid` editorial report with 15s excerpt cycling and keyboard shortcuts (`Esc`, `M`, `S`). Includes `WrappedPatternsCard`, `WrappedArtistMixCard`, `DataCoverageDisclosure` footer on `WrappedShareCard`, and Dec 3–31 `WrappedHomeCard` wired to both native Home and SDUI `LocalSlot("home.seasonal_wrapped")`.
 
 ## Interfaces
 
@@ -42,7 +43,6 @@ tests: [composeApp/src/commonTest/kotlin/com/streamify/supabase/DeviceFleetTelem
 
 ## Refinement backlog
 
-- Phase 3: Adaptive Desktop `LazyVerticalGrid`, seasonal `LocalSlot("home.seasonal_wrapped")`, and GPU-safe expressive backdrops.
 - Phase 4: Optional YouTube Music & Last.fm external history adapters.
 
-<!-- doc-verified-against: c74048e26f4a6640e9fc2b9319ba122eda79669f -->
+<!-- doc-verified-against: b70fdb2dc598da84c639b385391e4740713f762c -->

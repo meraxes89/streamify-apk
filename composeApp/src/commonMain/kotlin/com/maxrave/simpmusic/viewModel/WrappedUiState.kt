@@ -79,7 +79,12 @@ data class WrappedYear(
                     WrappedCard.TOP_ALBUMS -> topAlbums.isNotEmpty()
                     WrappedCard.TOP_TRACKS -> topTracks.isNotEmpty()
                     WrappedCard.TOP_ARTISTS -> topArtists.isNotEmpty()
+                    WrappedCard.ARTIST_MIX -> (snapshot?.topArtists?.size ?: topArtists.size) >= 4
+                    WrappedCard.PATTERNS ->
+                        (snapshot?.patterns?.longestSessionMs ?: 0L) > 0L ||
+                            (snapshot?.patterns?.longestDayStreak ?: 0) > 1
                     WrappedCard.BIGGEST_DAY -> biggestDay != null
+                    WrappedCard.TYPE -> snapshot?.tier == null || snapshot.tier == com.streamify.wrapped.WrappedEligibilityTier.FULL
                     else -> true
                 }
             }
@@ -98,7 +103,9 @@ enum class WrappedCard {
     OPENING,
     MINUTES,
     TOP_TRACKS,
+    PATTERNS,
     TOP_ARTISTS,
+    ARTIST_MIX,
     TOP_ALBUMS,
     CLOCK,
     BIGGEST_DAY,
