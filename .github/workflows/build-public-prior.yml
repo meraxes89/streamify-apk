@@ -26,6 +26,11 @@ jobs:
                   {"aliases": ["low"], "ambiguous": True, "high_confidence": True, "primary_genre_idx": 1},
                   {"aliases": ["aurora", "aurora aksnes"], "ambiguous": False, "high_confidence": True, "primary_genre_idx": 0},
               ],
+              "music_prototypes": [
+                  [0.7, 0.4, 0.6, 0.2, 0.6],
+                  [0.9, 0.3, 0.5, 0.1, 0.2],
+                  [0.3, 0.2, 0.4, 0.8, 0.9],
+              ],
           }
           with tempfile.TemporaryDirectory() as d:
               inp = Path(d) / "seed.json"
