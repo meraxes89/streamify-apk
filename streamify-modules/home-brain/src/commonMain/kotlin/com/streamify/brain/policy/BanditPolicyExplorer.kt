@@ -82,12 +82,13 @@ object BanditPolicyExplorer {
         val eps = epsilon.coerceIn(0.05, 0.50)
         val uniform = 1.0 / scores.size.toDouble()
 
-        val rawProbs =
+        val minFloor = minOf(MIN_ITEM_PROBABILITY, 1.0 / scores.size.toDouble())
+        val residualMass = (1.0 - scores.size * minFloor).coerceAtLeast(0.0)
+        val probs =
             DoubleArray(scores.size) { idx ->
-                (eps * uniform + (1.0 - eps) * (expScores[idx] / expSum)).coerceAtLeast(MIN_ITEM_PROBABILITY)
+                val base = eps * uniform + (1.0 - eps) * (expScores[idx] / expSum)
+                minFloor + residualMass * base
             }
-        val norm = rawProbs.sum().coerceAtLeast(1e-9)
-        val probs = DoubleArray(scores.size) { idx -> rawProbs[idx] / norm }
 
         val u = SplitMix64(seed).nextDouble()
         var cdf = 0.0

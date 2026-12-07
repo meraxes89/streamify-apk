@@ -157,50 +157,37 @@ class DefaultHomeBrain(
     private var lastComposedModes: SessionModeDistribution? = null
 
     private val refreshMutex = Mutex()
-    private val walChannel = Channel<WalItem>(capacity = WAL_CHANNEL_CAPACITY)
+    private val eventMutex = Mutex()
+    private val walChannel = Channel<HomeEvent>(capacity = WAL_CHANNEL_CAPACITY)
     private val walOverflowChannel = Channel<HomeEvent>(capacity = Channel.UNLIMITED)
+    private val walDrainActive = MutableStateFlow(false)
+    @Volatile
+    private var activeDrainJob: Job? = null
     private val _droppedSignalCount = MutableStateFlow(0L)
     val droppedSignalCount: StateFlow<Long> = _droppedSignalCount.asStateFlow()
 
-    private sealed interface WalItem {
-        data class Event(val event: HomeEvent) : WalItem
-        data class Flush(val signal: CompletableDeferred<Unit>) : WalItem
-    }
-
-    private val walActorJob: Job = brainScope.launch(computeDispatcher) {
-        val pendingWaiters = ArrayList<CompletableDeferred<Unit>>()
-        try {
-            while (!closed) {
-                val item = walChannel.receiveCatching().getOrNull() ?: break
-                when (item) {
-                    is WalItem.Event -> runCatching { handleEventAsync(item.event) }
-                        .onFailure { if (it is CancellationException) throw it }
-                    is WalItem.Flush -> pendingWaiters.add(item.signal)
-                }
-                // Drain lock-free overflow channel and ready primary items before completing flush barriers
-                while (true) {
-                    val overflowed = walOverflowChannel.tryReceive().getOrNull()
-                    if (overflowed != null) {
-                        runCatching { handleEventAsync(overflowed) }
+    private fun triggerWalDrain() {
+        if (closed) return
+        if (!walDrainActive.compareAndSet(expect = false, update = true)) return
+        val job = brainScope.launch {
+            try {
+                eventMutex.withLock {
+                    while (!closed) {
+                        val next = walChannel.tryReceive().getOrNull()
+                            ?: walOverflowChannel.tryReceive().getOrNull()
+                            ?: break
+                        runCatching { handleEventAsync(next) }
                             .onFailure { if (it is CancellationException) throw it }
-                        continue
-                    }
-                    val next = walChannel.tryReceive().getOrNull() ?: break
-                    when (next) {
-                        is WalItem.Event -> runCatching { handleEventAsync(next.event) }
-                            .onFailure { if (it is CancellationException) throw it }
-                        is WalItem.Flush -> pendingWaiters.add(next.signal)
                     }
                 }
-                if (pendingWaiters.isNotEmpty()) {
-                    for (w in pendingWaiters) w.complete(Unit)
-                    pendingWaiters.clear()
+            } finally {
+                walDrainActive.value = false
+                if (!closed && (!walChannel.isEmpty || !walOverflowChannel.isEmpty)) {
+                    triggerWalDrain()
                 }
             }
-        } finally {
-            for (w in pendingWaiters) w.complete(Unit)
-            pendingWaiters.clear()
         }
+        activeDrainJob = job
     }
 
     private fun enqueueOverflow(event: HomeEvent) {
@@ -317,10 +304,11 @@ class DefaultHomeBrain(
         }
 
         if (closed) return
-        val sendResult = walChannel.trySend(WalItem.Event(event))
+        val sendResult = walChannel.trySend(event)
         if (!sendResult.isSuccess && !closed) {
             enqueueOverflow(event)
         }
+        triggerWalDrain()
     }
 
     override suspend fun refresh(forceRemote: Boolean) = withContext(computeDispatcher) {
@@ -584,7 +572,7 @@ class DefaultHomeBrain(
         closed = true
         walChannel.close()
         walOverflowChannel.close()
-        walActorJob.cancel()
+        activeDrainJob?.cancel()
         brainJob.cancel()
     }
 
@@ -1337,10 +1325,15 @@ class DefaultHomeBrain(
     }
 
     private suspend fun drainPendingEvents() {
-        if (closed) return
-        val barrier = CompletableDeferred<Unit>()
-        runCatching { walChannel.send(WalItem.Flush(barrier)) }
-            .onSuccess { barrier.await() }
+        while (!closed) {
+            val job = activeDrainJob
+            if (job != null && job.isActive) {
+                job.join()
+            }
+            if (walChannel.isEmpty && walOverflowChannel.isEmpty) break
+            triggerWalDrain()
+            activeDrainJob?.join()
+        }
     }
 
     private suspend fun recordPropensityIdempotent(record: PropensityRecord) {
