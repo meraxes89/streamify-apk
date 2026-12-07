@@ -65,6 +65,7 @@ class NonCreepyCopyAuditTest {
             Reason.SteadyFlow,
             Reason.FreshPicks,
             Reason.DeepSlowBurn,
+            Reason.Energize,
         )
         for (reason in allReasons) {
             val label = when (reason) {
@@ -86,6 +87,7 @@ class NonCreepyCopyAuditTest {
                 Reason.SteadyFlow -> "SteadyFlow"
                 Reason.FreshPicks -> "FreshPicks"
                 Reason.DeepSlowBurn -> "DeepSlowBurn"
+                Reason.Energize -> "Energize"
             }
             assertFalse(
                 denyRegex.containsMatchIn(label),
