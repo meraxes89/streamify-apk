@@ -12,6 +12,8 @@ import com.streamify.telemetry.MonthlyTelemetryLedger
 import com.streamify.telemetry.PlayOutcome
 import com.streamify.telemetry.WrappedPlaybackEvent
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -355,23 +357,34 @@ class WrappedCompilerTest {
             }
         }
 
+        val countMutex = Mutex()
         var inFlight = 0
         var maxInFlight = 0
         val standard = compiler.compile(
             year = 2026,
             frozenCatalog = catalog,
             resolveAlbumYear = { albId ->
-                inFlight++
-                maxInFlight = max(maxInFlight, inFlight)
+                countMutex.withLock {
+                    inFlight++
+                    maxInFlight = max(maxInFlight, inFlight)
+                }
                 delay(10L)
-                inFlight--
+                countMutex.withLock {
+                    inFlight--
+                }
                 if (albId.startsWith("alb-")) 2015 else null
             },
         )
         assertEquals(WrappedEligibilityTier.STANDARD, standard.tier)
-        assertTrue(maxInFlight in 1..WrappedCompiler.MAX_CONCURRENT_ALBUM_LOOKUPS)
+        assertTrue(
+            maxInFlight in 1..WrappedCompiler.MAX_CONCURRENT_ALBUM_LOOKUPS,
+            "Expected maxInFlight in 1..${WrappedCompiler.MAX_CONCURRENT_ALBUM_LOOKUPS}, got $maxInFlight",
+        )
         assertNotNull(standard.decades)
-        assertTrue(standard.decades.coverage >= WrappedCompiler.DECADE_COVERAGE_FLOOR)
+        assertTrue(
+            standard.decades.coverage >= WrappedCompiler.DECADE_COVERAGE_FLOOR,
+            "Expected coverage >= ${WrappedCompiler.DECADE_COVERAGE_FLOOR}, got ${standard.decades.coverage}",
+        )
         assertEquals(15, cacheStore.readAlbumYears().size)
 
         // Add 20 more active days -> 30 days -> FULL with TYPE polygon & longest streak.
