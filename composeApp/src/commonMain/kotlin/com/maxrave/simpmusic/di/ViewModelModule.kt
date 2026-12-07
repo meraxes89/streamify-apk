@@ -328,6 +328,10 @@ val viewModelModule =
                 get(),
                 get(),
                 get(),
+                getOrNull(),
+                getOrNull(),
+                getOrNull(),
+                getOrNull(),
             )
         }
         viewModel {

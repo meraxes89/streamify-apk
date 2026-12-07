@@ -4,6 +4,7 @@ import com.maxrave.domain.data.entities.AlbumEntity
 import com.maxrave.domain.data.entities.ArtistEntity
 import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.data.model.analytics.AnalyticsPeriodStats
+import com.streamify.wrapped.WrappedSnapshot
 import kotlinx.datetime.LocalDate
 
 /**
@@ -66,6 +67,8 @@ data class WrappedYear(
     val showDecades: Boolean,
     /** Share of plays whose album carried a usable year, 0..1. Printed on card 09 as a caveat. */
     val decadeCoverage: Float,
+    /** Phase 1 compiled snapshot (multi-source union, patterns, coverage disclosure, soundtrack cues). */
+    val snapshot: WrappedSnapshot? = null,
 ) {
     /** The reel's cards, in order, with the ones this year cannot fill already dropped. */
     val cards: List<WrappedCard>
@@ -83,10 +86,10 @@ data class WrappedYear(
 
     companion object {
         /** Below this, card 09 is dropped rather than drawn from a minority of plays. */
-        const val DECADE_COVERAGE_FLOOR = 0.5f
+        const val DECADE_COVERAGE_FLOOR = 0.35f
 
-        /** Days of listening before Wrapped says anything at all. */
-        const val REQUIRED_ACTIVE_DAYS = 30
+        /** Progressive eligibility opens MINI tier at 1 play / 1 active day. */
+        const val REQUIRED_ACTIVE_DAYS = 1
     }
 }
 
