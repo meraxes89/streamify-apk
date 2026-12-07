@@ -6,6 +6,7 @@ import com.streamify.brain.api.AnchorArtist
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.AudioRouteClass
+import com.streamify.brain.api.BrainDiagnosticsSnapshot
 import com.streamify.brain.api.DayType
 import com.streamify.brain.api.FeedPhase
 import com.streamify.brain.api.GenreId
@@ -28,6 +29,7 @@ import com.streamify.brain.composer.ViewportLockMerger
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
 import com.streamify.brain.ope.CanonicalHash
+import com.streamify.brain.ope.OffPolicyEvaluator
 import com.streamify.brain.policy.AttributionLedger
 import com.streamify.brain.policy.AttributionToken
 import com.streamify.brain.policy.DefaultPolicyResolver
@@ -51,6 +53,7 @@ import com.streamify.brain.spi.IdentityResolver
 import com.streamify.brain.spi.LibraryPort
 import com.streamify.brain.spi.PriorAssetPort
 import com.streamify.brain.spi.PropensityLedgerPort
+import com.streamify.brain.spi.PropensityLedgerQuery
 import com.streamify.brain.spi.SignalLogPort
 import com.streamify.brain.spi.TasteStorePort
 import com.streamify.brain.taste.DefaultTasteCore
@@ -549,6 +552,37 @@ class DefaultHomeBrain(
 
     override fun affectDiagnostics(): AffectDiagnosticsSnapshot? =
         affectEngine.diagnostics(clock.nowEpochMs())
+
+    override suspend fun brainDiagnostics(): BrainDiagnosticsSnapshot {
+        val now = clock.nowEpochMs()
+        val thirtyDaysAgo = now - 30L * MS_PER_DAY
+        val records = runCatching {
+            propensityLedger?.window(PropensityLedgerQuery(sinceEpochMs = thirtyDaysAgo))
+        }.getOrNull().orEmpty()
+        val examinedCount = records.count { it.examined }
+        val examinedRate = if (records.isNotEmpty()) examinedCount.toDouble() / records.size else 0.0
+        val ope = OffPolicyEvaluator.evaluate(
+            records = records,
+            targetProbProvider = { it.token.pArm },
+            targetDirectReward = { it.token.predictedReward },
+        )
+        val activeArm = if (config.adaptation.forceStaticPolicyV1 || !ope.passedGuardrail) {
+            "static-v1"
+        } else {
+            records.lastOrNull()?.token?.policyArmId ?: "static-v1"
+        }
+        return BrainDiagnosticsSnapshot(
+            priorVersion = currentPriorVersion(),
+            priorLoadMs = currentPriorLoadMs(),
+            priorRamBytes = currentPriorRamBytes(),
+            droppedSignalCount = droppedSignalCount.value,
+            examinedImpressionRate = examinedRate,
+            activePolicyArm = activeArm,
+            rollingEss30d = ope.effectiveSampleSize,
+            drEstimateVsBaseline = ope.drEstimate - ope.baselineEstimate,
+            forceStaticPolicyV1 = config.adaptation.forceStaticPolicyV1,
+        )
+    }
 
     override fun updateConfig(transform: (HomeBrainConfig) -> HomeBrainConfig) {
         configState.updateAndGet { current -> transform(current).validated() }

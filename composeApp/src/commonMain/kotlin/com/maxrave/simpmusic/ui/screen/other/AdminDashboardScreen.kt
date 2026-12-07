@@ -1098,10 +1098,12 @@ private fun AdminBrainAffectTab() {
     val koin = remember { org.koin.mp.KoinPlatform.getKoin() }
     val homeBrain = remember { koin.getOrNull<com.streamify.brain.api.HomeBrain>() }
     var snapshot by remember { mutableStateOf<com.streamify.brain.affect.AffectDiagnosticsSnapshot?>(null) }
+    var brainDiag by remember { mutableStateOf<com.streamify.brain.api.BrainDiagnosticsSnapshot?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(homeBrain, refreshTick) {
         snapshot = homeBrain?.affectDiagnostics()
+        brainDiag = homeBrain?.brainDiagnostics()
     }
 
     LazyColumn(
@@ -1109,6 +1111,46 @@ private fun AdminBrainAffectTab() {
         contentPadding = PaddingValues(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "brain_ope_diagnostics") {
+            val diag = brainDiag
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "HomeBrain OPE & Prior Forensics",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (diag != null) {
+                    Text(
+                        text = "Prior v${diag.priorVersion} (${diag.priorLoadMs} ms, ${diag.priorRamBytes / 1024} KB) · " +
+                            "dropped signals: ${diag.droppedSignalCount}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "Active arm: ${diag.activePolicyArm} · ESS(30d): ${diag.rollingEss30d.toInt()} · " +
+                            "DR lift: ${((diag.drEstimateVsBaseline * 1000).toInt() / 1000.0)} · " +
+                            "examined: ${(diag.examinedImpressionRate * 100).toInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Force static-v1 kill switch",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Switch(
+                            checked = diag.forceStaticPolicyV1,
+                            onCheckedChange = { forced ->
+                                homeBrain?.updateConfig { cfg ->
+                                    cfg.copy(adaptation = cfg.adaptation.copy(forceStaticPolicyV1 = forced))
+                                }
+                                refreshTick++
+                            },
+                        )
+                    }
+                }
+            }
+        }
         item(key = "brain_affect_header") {
             Text(
                 text = "HomeBrain affect layer (on-device, shadow by default)",

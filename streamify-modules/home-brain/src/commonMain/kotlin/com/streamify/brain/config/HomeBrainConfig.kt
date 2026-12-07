@@ -244,6 +244,8 @@ data class PolicyAdaptationConfig(
     val ebArtistKappa: Double = 3.0,
     val ebGenreKappa: Double = 5.0,
     val ebTrackKappa: Double = 2.0,
+    val banditExplorationEnabled: Boolean = false,
+    val forceStaticPolicyV1: Boolean = false,
 )
 
 /**

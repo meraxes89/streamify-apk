@@ -59,6 +59,7 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 - **PublicPriorAsset `SPRA v1` Phase 2 (`S16`)**: Added zero-`String` hash-indexed CSR binary prior (`PublicPriorAsset`, `SpraReader` with SipHash-2-4 `O(log N)` artist lookup, `PriorEnricher`, `PriorAssetPort`) and `SpraPriorAssetAdapter` in `composeApp` verifying signed `SPRS` envelopes with `PureKotlinEd25519` against the unified Streamify release key (`PinnedManifestSignatureVerifier.PINNED_STREAMIFY_RELEASE_PUBKEY_HEX`) + anti-rollback fallback, plus CI builder `tools/prior-builder/build_spra.py` and `.github/workflows/build-public-prior.yml` enforcing `<= 650 KB` gzipped / `<= 2.2 MB` RAM (covered by `SpraReaderAndPriorTest` and `SpraPriorAssetAdapterTest`).
 - **Empirical Bayes `K1` Phase 3 (`S16`)**: Added pure-Kotlin `EmpiricalBayes` and `PersonalPosterior` (`com.streamify.brain.learning`) shrinking time-decayed track/artist/genre rewards toward `PublicPriorAsset` (`κ`: artist `3.0`, genre `5.0`, track `2.0`), shadow-gated by `PolicyAdaptationConfig.empiricalBayesEnabled` (default `false`) inside `ScoringKernel` (covered by `EmpiricalBayesPosteriorTest`).
 - **Smooth `FatigueEngine` `K4` Phase 4 (`S16`)**: Added `FatigueCurves` (`echoRefractory`, `overplayInvertedU`, `impressionDecay` over examined-only exposures `visibleFraction >= 0.50f && dwellMs >= 600L` with `impressionFloor = 0.15`, and Berlyne `noveltySweetSpot`), wired into `FatigueEngine` behind `FatiguePolicy.smoothCurvesEnabled` (default `false`, preserving `satiation() = 1 - multiplier()` as the single satiation owner; covered by `FatigueCurvesTest`).
+- **Bandit Exploration `K5`, 3-Lane CI & Admin Forensics Phase 5 (`S16`)**: Added `BanditPolicyExplorer` (`K = 5` discrete arms with `p_arm >= 0.08`, slot-marginalized `ε-softmax` with `p_item >= 0.05` via `SplitMix64`, and `shouldPromoteCandidatePolicy` gating live adaptation on `ESS >= 200 && drLowerConfidenceBound95 > baseline + 0.02` + `forceStaticPolicyV1` kill switch), `HomeBrain.brainDiagnostics()` (`BrainDiagnosticsSnapshot` surfaced in `AdminDashboardScreen` with live `forceStaticPolicyV1` toggle), 7-persona synthetic replay test (`BanditExplorerAndSyntheticPersonasTest`), and CI Lane C parity script `tools/ope-ci-check/vw_parity_check.py`.
 
 ## Interfaces
 
@@ -85,4 +86,4 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 
 - `HomeBrain` singleton resolution is pre-warmed on `Dispatchers.Default` during `ColdStartGate.SPLASH_ACTIVE` (`App.kt`) so `MainAppContent` mount avoids synchronous main-thread construction.
 
-<!-- doc-verified-against: 9f471ed4c55fdd2572ab9c99bb7cd9f1ec6ba647 -->
+<!-- doc-verified-against: 6f82392373fa21fa5c8631dbc8bf42c0c7a47dc3 -->
