@@ -285,7 +285,13 @@ enum class LyricsSemanticClass {
     DEEP_RESONANCE,
 }
 
-@Serializable
+private object UtilityScopeSerializer : UnknownFallbackEnumSerializer<UtilityScope>(
+    "UtilityScope",
+    UtilityScope.entries,
+    UtilityScope.NONE,
+)
+
+@Serializable(with = UtilityScopeSerializer::class)
 enum class UtilityScope {
     NONE,
     SLEEP,

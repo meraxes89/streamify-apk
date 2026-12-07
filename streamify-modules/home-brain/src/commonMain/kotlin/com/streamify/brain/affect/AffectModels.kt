@@ -137,6 +137,7 @@ data class AffectShadowStats(
     val baseMeamAmbushes: Int = 0,
     val shadowMeamAmbushes: Int = 0,
     val promotionStage: AffectPromotionStage = AffectPromotionStage.SHADOW_ONLY,
+    val canaryActivatedAtMs: Long = 0L,
 )
 
 @Serializable

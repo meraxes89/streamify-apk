@@ -177,7 +177,6 @@ class PlaybackBrainObserver(
         resolvedSpace: AcousticSpace = mapOutputRouteToSpace(route),
     ) {
         val prev = currentAcousticSpace
-        if (prev == resolvedSpace) return
         val transition = classifyTransition(prev, resolvedSpace)
         currentAcousticSpace = resolvedSpace
         lastRouteChangeMark = TimeSource.Monotonic.markNow()
@@ -190,6 +189,7 @@ class PlaybackBrainObserver(
             )
         }
         homeBrain.onEvent(HomeEvent.OutputRouteChanged(route))
+        if (prev == resolvedSpace) return
         homeBrain.onEvent(
             HomeEvent.AcousticSpaceChanged(
                 previousSpace = prev,
@@ -756,6 +756,8 @@ class PlaybackBrainObserver(
                 ),
             )
         } else {
+            lastCompletedVideoId = null
+            consecutiveLoopCounter = 0
             val exitReason = if (replacedByNewTrack && session.pausedAtMs != null) {
                 ExitReason.REPLACED_FROM_PAUSE
             } else {

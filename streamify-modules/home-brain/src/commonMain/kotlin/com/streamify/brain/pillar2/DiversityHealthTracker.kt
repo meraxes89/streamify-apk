@@ -38,8 +38,9 @@ data class DiversityHealthTracker(
             signal.initiationSource == InitiationSource.LIBRARY ||
             signal.initiationSource == InitiationSource.QUEUE_MANUAL
 
-        var nextOrganic = organicArtistCounts
-        var nextAlgo = algorithmicArtistCounts
+        val decayed = maybeDecay(signal.atEpochMs)
+        var nextOrganic = decayed.organicArtistCounts
+        var nextAlgo = decayed.algorithmicArtistCounts
         if (artist != null) {
             if (isOrganic) {
                 nextOrganic = incrementBounded(nextOrganic, artist, MAX_ARTISTS)
@@ -50,16 +51,28 @@ data class DiversityHealthTracker(
 
         val cluster = resolveClusterKey(genres, releaseYear)
         val nextClusters = if (cluster != null) {
-            incrementBounded(clusterCounts14d, cluster, MAX_CLUSTERS)
+            incrementBounded(decayed.clusterCounts14d, cluster, MAX_CLUSTERS)
         } else {
-            clusterCounts14d
+            decayed.clusterCounts14d
         }
 
         return copy(
             organicArtistCounts = nextOrganic,
             algorithmicArtistCounts = nextAlgo,
             clusterCounts14d = nextClusters,
-            lastDecayEpochMs = max(lastDecayEpochMs, signal.atEpochMs),
+            lastDecayEpochMs = max(decayed.lastDecayEpochMs, signal.atEpochMs),
+        )
+    }
+
+    private fun maybeDecay(nowEpochMs: Long): DiversityHealthTracker {
+        if (lastDecayEpochMs <= 0L || nowEpochMs - lastDecayEpochMs < SEVEN_DAYS_MS) return this
+        fun halve(map: Map<String, Int>): Map<String, Int> =
+            map.mapValues { (_, v) -> v / 2 }.filterValues { it > 0 }
+        return copy(
+            organicArtistCounts = halve(organicArtistCounts),
+            algorithmicArtistCounts = halve(algorithmicArtistCounts),
+            clusterCounts14d = halve(clusterCounts14d),
+            lastDecayEpochMs = nowEpochMs,
         )
     }
 
@@ -130,5 +143,6 @@ data class DiversityHealthTracker(
     companion object {
         private const val MAX_ARTISTS = 64
         private const val MAX_CLUSTERS = 32
+        private const val SEVEN_DAYS_MS = 7L * 86_400_000L
     }
 }

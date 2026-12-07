@@ -100,7 +100,7 @@ internal object MeamClassifier {
         hasEpisodicDepthCue: Boolean,
     ): Float {
         val dormancy = (((daysSinceLastPlay - 30f) / 120f).coerceIn(0f, 1f)) *
-            ((lifetimeLiking.toFloat() / 2.5f).coerceIn(0f, 1f))
+            ((lifetimeLiking.toFloat() / 1.0f).coerceIn(0f, 1f))
         val legacyEra = when {
             trackAgeYears == null -> 0.0f
             trackAgeYears >= 10 -> 1.0f

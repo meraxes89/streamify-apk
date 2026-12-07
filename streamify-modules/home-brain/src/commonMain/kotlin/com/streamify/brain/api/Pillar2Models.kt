@@ -46,17 +46,21 @@ data class TraitDimensionState(
 ) {
     /** Empirical-Bayes shrunk estimate toward neutral prior 0.50f. */
     fun estimate(priorStrengthKappa: Float): Float {
-        val denom = effectiveSessions + priorStrengthKappa
-        if (denom <= 0f || !observedMean.isFinite()) return 0.50f
-        return ((effectiveSessions * observedMean + priorStrengthKappa * 0.50f) / denom)
+        if (!effectiveSessions.isFinite() || !observedMean.isFinite() || !priorStrengthKappa.isFinite()) return 0.50f
+        val safeEff = effectiveSessions.coerceAtLeast(0f)
+        val denom = safeEff + priorStrengthKappa
+        if (denom <= 0f) return 0.50f
+        return ((safeEff * observedMean + priorStrengthKappa * 0.50f) / denom)
             .coerceIn(0f, 1f)
     }
 
     /** Confidence weight in [0f..1f], saturating smoothly over ~25-40 sessions. */
     fun confidence(priorStrengthKappa: Float): Float {
-        val denom = effectiveSessions + priorStrengthKappa
+        if (!effectiveSessions.isFinite() || !priorStrengthKappa.isFinite()) return 0f
+        val safeEff = effectiveSessions.coerceAtLeast(0f)
+        val denom = safeEff + priorStrengthKappa
         if (denom <= 0f) return 0f
-        return (effectiveSessions / denom).coerceIn(0f, 1f)
+        return (safeEff / denom).coerceIn(0f, 1f)
     }
 
     /** Centered confidence-weighted trait value u_d in [-0.5f..+0.5f]. */

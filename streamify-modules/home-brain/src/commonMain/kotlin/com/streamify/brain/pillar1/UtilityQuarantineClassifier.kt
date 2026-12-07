@@ -227,7 +227,8 @@ object UtilityQuarantineClassifier {
         val deliberate = initiationSourceOf(s) in setOf(
             InitiationSource.SEARCH,
             InitiationSource.LIBRARY,
-            InitiationSource.ARTIST_PAGE,
+            InitiationSource.QUEUE_MANUAL,
+            InitiationSource.USER_TAP_SHELF,
         )
         return deliberate &&
             item.acousticSpace == AcousticSpace.PRIVATE_BUBBLE &&

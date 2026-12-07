@@ -160,7 +160,10 @@ internal class ShelfComposer {
         if (isYouTubeLoggedIn && ytmSections.isNotEmpty()) {
             val quickPickTrackKeys = quickPicksItems.mapTo(HashSet()) { it.candidate.trackKey.value }
             var ytmIdx = 0
+            val maxYtmItems = feedChoiceBudget?.secondaryShelfMaxItems ?: Int.MAX_VALUE
+            val maxTotal = feedChoiceBudget?.maxTotalShelves ?: Int.MAX_VALUE
             for (sec in ytmSections) {
+                if (shelves.size >= maxTotal) break
                 if (sec in suppressedYtmSections) continue
                 val isDuplicateQuickPicks =
                     sec.title.equals(config.quickPicksShelf.title, ignoreCase = true) ||
@@ -169,7 +172,7 @@ internal class ShelfComposer {
                 val filteredItems = sec.items.filterNot { item ->
                     item.itemType == com.streamify.brain.api.YtmPassthroughItem.Kind.TRACK &&
                         item.id in quickPickTrackKeys
-                }
+                }.take(maxYtmItems)
                 if (filteredItems.isEmpty()) continue
                 shelves.add(
                     HomeShelf.YtmPassthroughShelf(
@@ -188,10 +191,11 @@ internal class ShelfComposer {
         // "New releases for you": fresh releases from known/related/anchor artists. Rendered only
         // when the harvester actually surfaced new-release candidates so logged-out users with an
         // empty funnel see nothing rather than an empty shelf.
+        val secItemCap = feedChoiceBudget?.secondaryShelfMaxItems
         val newReleaseItems = rankedTracks
             .filter { OriginTag.NEW_RELEASE in it.originTags && it.breakdown.fatigueMultiplier > 0.0 }
             .let { picks -> enforceArtistDiversity(picks, config.newReleasesShelf, identityResolver) }
-            .take(config.newReleasesShelf.targetCount)
+            .take(minOf(config.newReleasesShelf.targetCount, secItemCap ?: Int.MAX_VALUE))
         if (newReleaseItems.isNotEmpty()) {
             secondaryShelves.add(
                 HomeShelf.NewReleasesShelf(

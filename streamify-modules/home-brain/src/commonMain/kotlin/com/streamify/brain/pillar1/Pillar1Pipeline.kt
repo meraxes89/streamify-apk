@@ -102,13 +102,18 @@ class Pillar1Pipeline {
         )
     }
 
+    fun currentBaselinesSnapshot(state: Pillar1PersistedState): UserBaselineSnapshot =
+        PersonalBaselineTracker.snapshot(state.baselines, activeFormFactor)
+
     fun onSleepTimerChanged(
         active: Boolean,
         state: Pillar1PersistedState,
+        config: Pillar1Config = Pillar1Config(),
+        weights: WeightPolicy = WeightPolicy(),
     ): Pair<Pillar1PersistedState, List<InterpretedSignal>> {
         sleepTimerActive = active
         return if (!active && !stagingBuffer.isEmpty()) {
-            flushSession(state, isBootReplay = false)
+            flushSession(state, config = config, weights = weights, isBootReplay = false)
         } else {
             state to emptyList()
         }
@@ -117,22 +122,30 @@ class Pillar1Pipeline {
     fun onAcousticSpaceChanged(
         currentSpace: AcousticSpace,
         state: Pillar1PersistedState,
+        config: Pillar1Config = Pillar1Config(),
+        weights: WeightPolicy = WeightPolicy(),
     ): Pair<Pillar1PersistedState, List<InterpretedSignal>> {
         val spaceChanged = activeSpace != currentSpace
-        activeSpace = currentSpace
-        preferredVocalShield = false
-        return if (spaceChanged && !stagingBuffer.isEmpty()) {
-            flushSession(state, isBootReplay = false)
+        val flushed = if (spaceChanged && !stagingBuffer.isEmpty()) {
+            flushSession(state, config = config, weights = weights, isBootReplay = false)
         } else {
             state to emptyList()
         }
+        activeSpace = currentSpace
+        preferredVocalShield = false
+        shieldedDomains.clear()
+        return flushed
     }
 
-    fun onSessionBoundary(state: Pillar1PersistedState): Pair<Pillar1PersistedState, List<InterpretedSignal>> =
+    fun onSessionBoundary(
+        state: Pillar1PersistedState,
+        config: Pillar1Config = Pillar1Config(),
+        weights: WeightPolicy = WeightPolicy(),
+    ): Pair<Pillar1PersistedState, List<InterpretedSignal>> =
         if (stagingBuffer.isEmpty()) {
             state to emptyList()
         } else {
-            flushSession(state, isBootReplay = false)
+            flushSession(state, config = config, weights = weights, isBootReplay = false)
         }
 
     /**
@@ -160,13 +173,13 @@ class Pillar1Pipeline {
             if (rawDelta < 0L) {
                 nextState = nextState.copy(clockSkewResets = nextState.clockSkewResets + 1)
                 if (!stagingBuffer.isEmpty()) {
-                    val (flushedState, batch) = flushSession(nextState, isBootReplay = false)
+                    val (flushedState, batch) = flushSession(nextState, config = config, weights = weights, isBootReplay = false)
                     nextState = flushedState
                     committed.addAll(batch)
                 }
                 sessionStartEpochMs = signal.atEpochMs
             } else if (rawDelta > SESSION_GAP_MS && !stagingBuffer.isEmpty()) {
-                val (flushedState, batch) = flushSession(nextState, isBootReplay = false)
+                val (flushedState, batch) = flushSession(nextState, config = config, weights = weights, isBootReplay = false)
                 nextState = flushedState
                 committed.addAll(batch)
                 sessionStartEpochMs = signal.atEpochMs
@@ -181,14 +194,24 @@ class Pillar1Pipeline {
             is Signal.Skipped -> signal.playbackContext
             else -> null
         }
-        val space = AcousticSpaceIsolator.resolveSpace(
-            explicitSpace = playbackCtx?.acousticSpaceAtEnd,
-            legacyRoute = when (signal) {
-                is Signal.Played -> signal.outputRoute
-                is Signal.Skipped -> signal.outputRoute
-                else -> com.streamify.brain.api.OutputRoute.UNKNOWN
-            },
-        )
+        val legacyRoute = when (signal) {
+            is Signal.Played -> signal.outputRoute
+            is Signal.Skipped -> signal.outputRoute
+            else -> com.streamify.brain.api.OutputRoute.UNKNOWN
+        }
+        val explicitSpace = playbackCtx?.acousticSpaceAtEnd
+        val space = if (
+            (explicitSpace == null || explicitSpace == AcousticSpace.UNKNOWN) &&
+            legacyRoute == com.streamify.brain.api.OutputRoute.UNKNOWN &&
+            activeSpace != AcousticSpace.UNKNOWN
+        ) {
+            activeSpace
+        } else {
+            AcousticSpaceIsolator.resolveSpace(
+                explicitSpace = explicitSpace,
+                legacyRoute = legacyRoute,
+            )
+        }
         activeSpace = space
         if (playbackCtx != null && playbackCtx.formFactor != DeviceFormFactor.UNKNOWN) {
             activeFormFactor = playbackCtx.formFactor
@@ -314,7 +337,11 @@ class Pillar1Pipeline {
     ): Pair<Pillar1PersistedState, List<InterpretedSignal>> {
         var state = initialState
         val utilityDecision = if (config.enableUtilityQuarantine) {
-            UtilityQuarantineClassifier.classify(batch, state.userLinguisticProfile)
+            UtilityQuarantineClassifier.classify(
+                session = batch,
+                userProfile = state.userLinguisticProfile,
+                privateBubbleKnownArtists = state.privateArtistWeights.keys,
+            )
         } else {
             SessionUtilityDecision(UtilityScope.NONE, QuarantineTier.NONE, 0f, 0f, 0f)
         }
@@ -333,13 +360,14 @@ class Pillar1Pipeline {
 
             val disambig = when (s) {
                 is Signal.Skipped -> if (config.enableSignalDisambiguation) {
+                    val priorTrack = state.privateTrackStats[s.trackKey.value]
                     SignalDisambiguator.disambiguateSkip(
                         signal = s,
                         baseline = baseline,
                         isCognitiveShieldActive = activeUtilityScope == UtilityScope.FOCUS_WALLPAPER ||
                             preferredVocalShield,
-                        trackPriorAffinity = 0.0f,
-                        trackLifetimeCompletions = 0,
+                        trackPriorAffinity = priorTrack?.privateAffinity ?: 0.0f,
+                        trackLifetimeCompletions = priorTrack?.completions ?: 0,
                         isExplicitlySaved = s.savedOrQueued,
                         recentBurstCount72h = 0,
                         trackLinguistic = item.trackLinguistic,

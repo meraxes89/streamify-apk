@@ -16,10 +16,11 @@ import com.streamify.brain.api.TrackKey
 import com.streamify.brain.config.AffectConfig
 import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.spi.AffectStorePort
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -37,6 +38,9 @@ class Pillar3ResilienceTest {
             persisted = state
             writeCount++
         }
+        override suspend fun clear() {
+            persisted = null
+        }
     }
 
     private fun rankedItem(id: String, score: Double): RankedTrackItem = RankedTrackItem(
@@ -50,12 +54,17 @@ class Pillar3ResilienceTest {
             audioFeatures = AudioFeatures(TrackKey(id), bpm = 100, energy = 0.5f),
         ),
         score = score,
-        breakdown = ScoreBreakdown(total = score, dominantReason = Reason.RecommendedForYou),
+        breakdown = ScoreBreakdown(
+            total = score,
+            components = emptyMap(),
+            fatigueMultiplier = 1.0,
+            dominantReason = Reason.RecommendedForYou,
+        ),
         reason = Reason.RecommendedForYou,
     )
 
     @Test
-    fun privateSessionHardStopTest() = runBlocking {
+    fun privateSessionHardStopTest() = runTest {
         val store = InMemoryAffectStore()
         val engine = AffectEngine(
             configProvider = { HomeBrainConfig(affect = AffectConfig(psychologyWeight = 0.25)) },

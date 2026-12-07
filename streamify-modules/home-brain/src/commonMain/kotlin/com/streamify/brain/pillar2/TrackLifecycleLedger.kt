@@ -177,11 +177,12 @@ data class TrackLifecycleLedger(
         if (entry.lastReintroImpressionEpochMs > 0L && nowEpochMs - entry.lastReintroImpressionEpochMs < spacingMs) {
             return this
         }
-        val nextIgnores = entry.exploratoryIgnoredImpressions + 1
         val dayEpoch = (nowEpochMs / MS_PER_DAY).toInt()
-        val firstIgnoreDay = entry.lastExploratoryIgnoreWindowDayEpoch.takeIf { it > 0 } ?: dayEpoch
-        val spanOk = dayEpoch - firstIgnoreDay <= 21
-        val retired = nextIgnores >= 6 && spanOk
+        val prevWindowDay = entry.lastExploratoryIgnoreWindowDayEpoch
+        val resetWindow = prevWindowDay <= 0 || (dayEpoch - prevWindowDay) > 21
+        val nextIgnores = if (resetWindow) 1 else entry.exploratoryIgnoredImpressions + 1
+        val firstIgnoreDay = if (resetWindow) dayEpoch else prevWindowDay
+        val retired = nextIgnores >= 6
         val updated = entry.copy(
             lastReintroImpressionEpochMs = nowEpochMs,
             exploratoryIgnoredImpressions = nextIgnores,

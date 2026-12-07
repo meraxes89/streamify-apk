@@ -333,7 +333,10 @@ object SignalDisambiguator {
         val skipCalibration = (0.42f / max(0.15f, baseline.skipRate)).coerceIn(0.55f, 1.45f)
         val agencyMult = when (signal.initiationSource) {
             InitiationSource.AUTOPLAY -> 0.55f
-            InitiationSource.SEARCH, InitiationSource.LIBRARY, InitiationSource.ARTIST_PAGE -> 1.15f
+            InitiationSource.SEARCH,
+            InitiationSource.LIBRARY,
+            InitiationSource.QUEUE_MANUAL,
+            -> 1.15f
             else -> 1.0f
         }
         return (-0.65f * speedFactor * skipCalibration * agencyMult).coerceIn(-1.05f, -0.20f)
@@ -344,14 +347,13 @@ object SignalDisambiguator {
         weights: WeightPolicy,
     ): Float = when (source) {
         InitiationSource.SEARCH -> weights.searchInitiationMultiplier.toFloat()
-        InitiationSource.USER_SELECT,
+        InitiationSource.USER_TAP_SHELF,
         InitiationSource.LIBRARY,
-        InitiationSource.ARTIST_PAGE,
-        InitiationSource.PLAYLIST,
-        InitiationSource.ALBUM,
+        InitiationSource.QUEUE_MANUAL,
+        InitiationSource.REPEAT,
         -> weights.deliberateInitiationMultiplier.toFloat()
         InitiationSource.AUTOPLAY -> weights.autoplayInitiationMultiplier.toFloat()
-        else -> 1.0f
+        InitiationSource.UNKNOWN -> 1.0f
     }
 
     private fun completionRatio(

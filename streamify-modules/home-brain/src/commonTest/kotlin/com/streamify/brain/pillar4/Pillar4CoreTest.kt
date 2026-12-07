@@ -43,7 +43,12 @@ class Pillar4CoreTest {
             originTag = OriginTag.FAVORITES,
         ),
         score = score,
-        breakdown = ScoreBreakdown(total = score, dominantReason = Reason.RecommendedForYou),
+        breakdown = ScoreBreakdown(
+            total = score,
+            components = emptyMap(),
+            fatigueMultiplier = 1.0,
+            dominantReason = Reason.RecommendedForYou,
+        ),
         reason = Reason.RecommendedForYou,
     )
 

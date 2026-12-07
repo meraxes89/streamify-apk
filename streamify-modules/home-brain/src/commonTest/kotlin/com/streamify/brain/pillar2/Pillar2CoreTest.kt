@@ -197,7 +197,7 @@ class Pillar2CoreTest {
                     interpretedSkip(
                         "t2", baseEpochMs + 60_000L, localHour = 10,
                         skipClass = SkipSemanticClass.VOCAL_ENTRY_SHIELD,
-                        vocalMode = VocalMode.VOCAL_DENSE,
+                        vocalMode = VocalMode.FULL_VOCAL,
                     ),
                 ),
                 familiarTracks = setOf(TrackKey("t1")),

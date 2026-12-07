@@ -19,6 +19,7 @@ import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SituationalMode
 import com.streamify.brain.api.SituationalModeDistribution
 import com.streamify.brain.api.SlotPool
+import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TasteSnapshot
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.TrackLifecycleEntry
@@ -40,7 +41,8 @@ import com.streamify.brain.spi.ExposureKind
 import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.MergedCandidate
 import com.streamify.brain.spi.PersistedTasteState
-import com.streamify.brain.taste.DefaultTasteCore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,6 +53,17 @@ import kotlin.test.assertTrue
 class Pillar2ResilienceTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val baseEpochMs = 1_760_000_000_000L
+
+    private fun stubTasteCore(): TasteCore = object : TasteCore {
+        override val snapshot: StateFlow<TasteSnapshot> = MutableStateFlow(TasteSnapshot())
+        override fun scoreArtist(id: ArtistId): Double = 0.0
+        override fun scoreGenre(id: GenreId): Double = 0.0
+        override fun relatedArtists(limit: Int): List<ArtistId> = emptyList()
+        override fun circadianBoost(artistIds: List<ArtistId>, genres: List<GenreId>, hourOfDay: Int): Double = 0.0
+        override suspend fun ingest(signal: Signal) {}
+        override suspend fun syncFromLog() {}
+        override suspend fun rebuild() {}
+    }
 
     private fun candidate(
         id: String,
@@ -80,6 +93,10 @@ class Pillar2ResilienceTest {
         return MergedCandidate(
             primary = item,
             originTags = setOf(OriginTag.RELATED_ARTIST_TOP),
+            originLabels = emptyMap(),
+            bestAnalyticsPlayCount = 0,
+            bestYtmRank = null,
+            latestRecencyEpochMs = null,
         )
     }
 
@@ -96,7 +113,7 @@ class Pillar2ResilienceTest {
 
         // Kill switch parity: pillar2.enabled = false produces identical scores with or without pillar2Context
         val kernel = ScoringKernel()
-        val tasteCore = DefaultTasteCore()
+        val tasteCore = stubTasteCore()
         val snap = TasteSnapshot(trackScores = mapOf(TrackKey("t1") to 3.0))
         val items = listOf(candidate("t1"), candidate("t2", bpm = 135, loudnessDb = -6f))
 
@@ -137,7 +154,7 @@ class Pillar2ResilienceTest {
     @Test
     fun sparseMetadataZeroNanAndConservativeDiscountTest() {
         val kernel = ScoringKernel()
-        val tasteCore = DefaultTasteCore()
+        val tasteCore = stubTasteCore()
         val snap = TasteSnapshot(
             trackScores = mapOf(TrackKey("fam_null") to 4.5),
             artistScores = mapOf(ArtistId("art_fam_null") to 3.0),
@@ -286,18 +303,21 @@ class Pillar2ResilienceTest {
         )
         val exposures = (0 until 5).map { idx ->
             ExposureRecord(
-                kind = ExposureKind.PLAYED,
                 trackKey = TrackKey("anchor"),
+                shelfId = "test",
                 atEpochMs = baseEpochMs - (idx + 1) * 3_600_000L,
+                kind = ExposureKind.PLAYED,
             )
         } + ExposureRecord(
-            kind = ExposureKind.PLAYED,
             trackKey = TrackKey("earworm"),
+            shelfId = "test",
             atEpochMs = baseEpochMs - 3_600_000L,
-        ) + ExposureRecord(
             kind = ExposureKind.PLAYED,
+        ) + ExposureRecord(
             trackKey = TrackKey("looping"),
+            shelfId = "test",
             atEpochMs = baseEpochMs - 600_000L,
+            kind = ExposureKind.PLAYED,
         )
 
         val earwormMult = fatigue.multiplier(

@@ -133,13 +133,18 @@ internal class AffectEngine(
         val priorEntity = if (trackKey != null) likingWanting.effective(trackKey, now) else null
         val isAmbushSkip = trackKey != null &&
             priorEntity != null &&
-            priorEntity.lifetimeLiking >= 1.5 &&
+            priorEntity.lifetimeLiking >= 0.75 &&
             signal is Signal.Skipped &&
             signal.initiationSource == InitiationSource.AUTOPLAY &&
             signal.playedMs < maxOf(6_000L, skipLatencyP25Ms) &&
             skipClass != SkipSemanticClass.SOCIAL_MISMATCH
 
-        val clusterKey = (features?.trackKey?.value ?: trackKey?.value)?.let { "cluster_$it" }
+        val clusterKey = when (signal) {
+            is Signal.Played -> signal.albumId?.let { "alb_$it" }
+                ?: signal.artistIds.firstOrNull()?.let { "art_${it.value}" }
+            is Signal.Skipped -> signal.artistIds.firstOrNull()?.let { "art_${it.value}" }
+            else -> null
+        } ?: trackKey?.let { "cluster_${it.value}" }
         if (isAmbushSkip && trackKey != null) {
             griefDetector.recordAmbushSkip(clusterKey, trackKey.value, now, meamGate)
         } else {
@@ -150,7 +155,7 @@ internal class AffectEngine(
                         griefDetector.recordHeavyPlay(clusterKey, signal.trackKey.value, now)
                     }
                     if (signal.initiationSource == InitiationSource.AUTOPLAY &&
-                        (priorEntity?.lifetimeLiking ?: 0.0) >= 1.5
+                        (priorEntity?.lifetimeLiking ?: 0.0) >= 0.75
                     ) {
                         lastAutoMeamPlayedTrackId = signal.trackKey.value
                         meamGate.recordAutoMeamPlayed(now)
@@ -382,14 +387,18 @@ internal class AffectEngine(
         nowEpochMs: Long,
         contextKey: String,
         isPrivateSession: Boolean = false,
+        localHourOfDay: Int = 14,
     ): AffectScoringView? {
         if (isPrivateSession) return null
         val config = configProvider()
         if (!config.affect.enabled) return null
         currentContextKey = contextKey
+        lastScoredHourOfDay = localHourOfDay
         val effWeight = shadowEvaluator.effectiveWeight(config.affect.psychologyWeight.toFloat()).toDouble()
         return AffectScoringView(this, effWeight, nowEpochMs)
     }
+
+    private var lastScoredHourOfDay: Int = 14
 
     fun psychologyScore(
         item: CandidateItem,
@@ -405,10 +414,13 @@ internal class AffectEngine(
         val posterior = goals.posterior(currentContextKey, goals.catharsisAllowed())
         val goal = posterior.dominant()
         val nostalgia = likingWanting.nostalgiaBoost(item.trackKey, nowEpochMs, config.affect.nostalgiaMinDays)
+        val clusterKey = item.albumId?.let { "alb_$it" } ?: item.artistIds.firstOrNull()?.let { "art_${it.value}" }
         val meamMult = meamResurfacingMultiplier(
             trackId = item.trackKey.value,
             albumId = item.albumId,
+            clusterKey = clusterKey,
             nowEpochMs = nowEpochMs,
+            localHourOfDay = lastScoredHourOfDay,
         ).toDouble()
         val utility = OptimalArousalUtility.utility(
             longTermFamiliarity = entity.longTermFamiliarity,
@@ -464,16 +476,18 @@ internal class AffectEngine(
         nowEpochMs: Long,
         isPrivateSession: Boolean = false,
     ): List<RankedTrackItem> {
-        if (isPrivateSession) return items
-        val config = configProvider()
-        // Remove any explicitly muted tracks regardless of ranking flags
+        // Remove explicitly muted tracks regardless of private mode or ranking flags
         val unmuted = items.filterNot { memoryMuteRegistry.isMuted(it.candidate.trackKey.value, it.candidate.albumId) }
+        if (isPrivateSession) return unmuted
+        val config = configProvider()
         if (!config.affect.moodAwareRankingEnabled) return unmuted
 
         val rumTier = lastRuminationAssessment.tier
         if (config.affect.enableRuminationSafetyCeiling && rumTier != RuminationTier.NONE) {
             val lateralExits = computeLateralExitIds(unmuted, nowEpochMs)
-            trajectoryController.markProbeOffered(lateralExits)
+            if (lateralExits.isNotEmpty()) {
+                trajectoryController.markProbeOffered(lateralExits)
+            }
             return AntiRuminationFilter.applyPillar3(
                 items = unmuted,
                 tier = rumTier,
@@ -506,7 +520,9 @@ internal class AffectEngine(
             val id = item.candidate.trackKey.value
             val satiation = if (id in (lastPillar2Context?.satiatingTrackIds ?: emptySet())) 1.0 else 0.0
             utilities[id] = psychologyScore(item.candidate, satiation, nowEpochMs)
-            if (meamResurfacingMultiplier(id, item.candidate.albumId, nowEpochMs = nowEpochMs) == 0.0f) {
+            val clusterKey = item.candidate.albumId?.let { "alb_$it" }
+                ?: item.candidate.artistIds.firstOrNull()?.let { "art_${it.value}" }
+            if (meamResurfacingMultiplier(id, item.candidate.albumId, clusterKey = clusterKey, nowEpochMs = nowEpochMs, localHourOfDay = lastScoredHourOfDay) == 0.0f) {
                 suppressed.add(id)
             }
         }

@@ -273,14 +273,29 @@ object LinguisticDomainResolver {
                 surfaceFacts.playlistTitleHint?.let { append(it.lowercase()) }
             }
             if (combined.isNotEmpty()) {
-                val hasInstrumentalStem = INSTRUMENTAL_STEMS.any { combined.contains(it) }
-                val hasNegation = VOCAL_NEGATIONS.any { combined.contains(it) }
+                val tokens = combined.split(Regex("[^a-z0-9\\-]+")).filter { it.isNotEmpty() }.toSet()
+                val hasInstrumentalStem = INSTRUMENTAL_STEMS.any { stem ->
+                    if (' ' in stem) containsWordPhrase(combined, stem) else stem in tokens
+                }
+                val hasNegation = VOCAL_NEGATIONS.any { stem ->
+                    val clean = stem.trim()
+                    if (' ' in clean) containsWordPhrase(combined, clean) else clean in tokens
+                }
                 if (hasInstrumentalStem && !hasNegation) {
                     logOdds += 2.6f
                 }
             }
         }
         return (1.0f / (1.0f + exp(-logOdds))).coerceIn(0f, 1f)
+    }
+
+    private fun containsWordPhrase(haystack: String, phrase: String): Boolean {
+        val idx = haystack.indexOf(phrase)
+        if (idx < 0) return false
+        val beforeOk = idx == 0 || !haystack[idx - 1].isLetterOrDigit()
+        val end = idx + phrase.length
+        val afterOk = end >= haystack.length || !haystack[end].isLetterOrDigit()
+        return beforeOk && afterOk
     }
 
     private fun resolveDomain(

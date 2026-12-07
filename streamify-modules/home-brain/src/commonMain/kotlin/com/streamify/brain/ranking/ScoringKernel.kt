@@ -437,15 +437,20 @@ internal class ScoringKernel(
                 components["familiarSaturation"] = saturated - stackedRaw
             }
 
-            // Pillar 1 ContextReadContract & Pillar 4 SessionSteering / FamiliarReAnchorLock adjustments
-            val ling = if (contract != null || ctx.sessionSteering != null) resolveCandidateLinguistic(merged.primary) else null
-            if (contract != null && ling != null) {
-                if (contract.preferredVocalShield && ling.estimatedVerbalLoad >= 0.60f) {
+            val ling = if (contract != null || ctx.sessionSteering != null || ctx.familiarReAnchorLock?.active == true) {
+                resolveCandidateLinguistic(merged.primary, ctx.linguisticProfile)
+            } else {
+                null
+            }
+            val effectiveVocalShield = contract?.preferredVocalShield == true ||
+                ctx.familiarReAnchorLock?.takeIf { it.active }?.enforcedVocalShield == true
+            if (ling != null) {
+                if (effectiveVocalShield && ling.estimatedVerbalLoad >= 0.60f) {
                     total -= 2.5
                     components["vocalShieldPenalty"] = -2.5
                 }
                 val domMode = ctx.pillar2Context?.modeDistribution?.dominantMode
-                if (contract.activeLinguisticCoherence != null &&
+                if (contract?.activeLinguisticCoherence != null &&
                     ling.domain == contract.activeLinguisticCoherence &&
                     (domMode == SituationalMode.AUTOBIOGRAPHICAL_TIME_TRAVEL || domMode == SituationalMode.EMOTIONAL_SOLACE)
                 ) {
@@ -862,7 +867,10 @@ internal class ScoringKernel(
         return (0.55f * effBreadth * underrep).coerceIn(0f, 0.55f).toDouble()
     }
 
-    private fun resolveCandidateLinguistic(item: CandidateItem): TrackLinguisticDescriptor {
+    private fun resolveCandidateLinguistic(
+        item: CandidateItem,
+        userProfile: UserLinguisticProfile? = null,
+    ): TrackLinguisticDescriptor {
         val script = ScriptDetector.detect(item.title)
         val surface = TrackSurfaceFacts(
             titleNormalized = item.title,
@@ -870,14 +878,16 @@ internal class ScoringKernel(
             albumNormalized = item.albumName,
             lyricsDominantScript = script,
         )
-        return LinguisticDomainResolver().resolve(
+        return LinguisticDomainResolver.resolve(
             surfaceFacts = surface,
             artistIds = item.artistIds,
-            artistTable = ArtistLanguageTable(),
+            artistTable = emptyArtistTable,
             sessionRecentDomains = emptyList(),
-            userProfile = UserLinguisticProfile(),
+            userProfile = userProfile ?: UserLinguisticProfile(),
         )
     }
+
+    private val emptyArtistTable = ArtistLanguageTable()
 
     private fun saturate(x: Double, scale: Double): Double {
         if (x <= 0.0) return 0.0

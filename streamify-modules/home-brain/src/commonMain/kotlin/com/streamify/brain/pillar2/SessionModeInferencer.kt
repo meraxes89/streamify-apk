@@ -193,7 +193,7 @@ class SessionModeInferencer {
         if (wrongMomentPivots > 0 && searchBrowseCount > 0 && (isLateNight || hour >= 18)) {
             solaceLogit += 1.0
         }
-        if (eudaimonicSeekBacks > 0 && signals.any { it.trackId in input.eudaimonicAnchorIds }) {
+        if (eudaimonicSeekBacks > 0 && signals.any { it.trackIdOrNull() in input.eudaimonicAnchorIds }) {
             solaceLogit += 0.8
         }
 
@@ -268,7 +268,11 @@ class SessionModeInferencer {
             }
         }
 
-        val confidence = SituationalModeDistribution.confidenceFromEffectiveEvents(nEff)
+        val confidence = if (input.fastSnapTransition && signals.isEmpty()) {
+            0.35f
+        } else {
+            SituationalModeDistribution.confidenceFromEffectiveEvents(nEff)
+        }
         val u = input.traitProfile.centeredVector()
         val uNovelty = u[2]
         val uPredictability = u[3]

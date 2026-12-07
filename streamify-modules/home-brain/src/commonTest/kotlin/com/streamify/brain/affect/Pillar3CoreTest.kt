@@ -5,6 +5,7 @@ import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.ExitReason
+import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.InitiationSource
 import com.streamify.brain.api.LinguisticDomain
 import com.streamify.brain.api.OriginTag
@@ -16,6 +17,8 @@ import com.streamify.brain.api.SituationalMode
 import com.streamify.brain.api.SituationalModeDistribution
 import com.streamify.brain.api.SkipSemanticClass
 import com.streamify.brain.api.SlotPool
+import com.streamify.brain.api.TasteCore
+import com.streamify.brain.api.TasteSnapshot
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.UtilityScope
 import com.streamify.brain.config.HomeBrainConfig
@@ -25,7 +28,8 @@ import com.streamify.brain.ranking.ScoringKernel
 import com.streamify.brain.spi.ExposureKind
 import com.streamify.brain.spi.ExposureRecord
 import com.streamify.brain.spi.MergedCandidate
-import com.streamify.brain.taste.DefaultTasteCore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -33,6 +37,17 @@ import kotlin.test.assertTrue
 
 class Pillar3CoreTest {
     private val baseEpochMs = 1_760_000_000_000L
+
+    private fun stubTasteCore(): TasteCore = object : TasteCore {
+        override val snapshot: StateFlow<TasteSnapshot> = MutableStateFlow(TasteSnapshot())
+        override fun scoreArtist(id: ArtistId): Double = 0.0
+        override fun scoreGenre(id: GenreId): Double = 0.0
+        override fun relatedArtists(limit: Int): List<ArtistId> = emptyList()
+        override fun circadianBoost(artistIds: List<ArtistId>, genres: List<GenreId>, hourOfDay: Int): Double = 0.0
+        override suspend fun ingest(signal: Signal) {}
+        override suspend fun syncFromLog() {}
+        override suspend fun rebuild() {}
+    }
 
     private fun playSig(
         trackId: String,
@@ -89,7 +104,12 @@ class Pillar3CoreTest {
             audioFeatures = AudioFeatures(TrackKey(trackId), bpm = bpm, energy = energy, valence = null, affectiveConfidence = 0.3f),
         ),
         score = score,
-        breakdown = ScoreBreakdown(total = score, dominantReason = Reason.RecommendedForYou),
+        breakdown = ScoreBreakdown(
+            total = score,
+            components = emptyMap(),
+            fatigueMultiplier = 1.0,
+            dominantReason = Reason.RecommendedForYou,
+        ),
         reason = Reason.RecommendedForYou,
     )
 
@@ -270,9 +290,10 @@ class Pillar3CoreTest {
         val fatigue = FatigueEngine()
         val exposures = listOf(
             ExposureRecord(
-                kind = ExposureKind.PLAYED,
                 trackKey = TrackKey("meam_M"),
+                shelfId = "test",
                 atEpochMs = baseEpochMs - 95L * 86_400_000L,
+                kind = ExposureKind.PLAYED,
             ),
         )
         val salience = MeamClassifier.salience(
@@ -334,7 +355,12 @@ class Pillar3CoreTest {
 
         val fatigue = FatigueEngine()
         val exposures = listOf(
-            ExposureRecord(ExposureKind.PLAYED, TrackKey("track_T"), baseEpochMs - 60L * 86_400_000L),
+            ExposureRecord(
+                trackKey = TrackKey("track_T"),
+                shelfId = "test",
+                atEpochMs = baseEpochMs - 60L * 86_400_000L,
+                kind = ExposureKind.PLAYED,
+            ),
         )
         assertEquals(
             0.0,
@@ -348,9 +374,9 @@ class Pillar3CoreTest {
         )
 
         val kernel = ScoringKernel()
-        val tasteCore = DefaultTasteCore()
-        val c1 = MergedCandidate(rankedItem("track_T", artistId = "A").candidate, setOf(OriginTag.FAVORITES))
-        val c2 = MergedCandidate(rankedItem("track_T2", artistId = "A").candidate, setOf(OriginTag.FAVORITES))
+        val tasteCore = stubTasteCore()
+        val c1 = MergedCandidate(rankedItem("track_T", artistId = "A").candidate, setOf(OriginTag.FAVORITES), emptyMap(), 0, null, null)
+        val c2 = MergedCandidate(rankedItem("track_T2", artistId = "A").candidate, setOf(OriginTag.FAVORITES), emptyMap(), 0, null, null)
         val unmutedRanked = kernel.score(
             ScoringContext(
                 taste = com.streamify.brain.api.TasteSnapshot(artistScores = mapOf(ArtistId("A") to 4.0)),

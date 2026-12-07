@@ -32,7 +32,7 @@ class Pillar1ResilienceTest {
                 "id": "legacy-1",
                 "atEpochMs": 1700000000000,
                 "localHourOfDay": 20,
-                "trackKey": {"value": "yt:abc"},
+                "trackKey": "yt:abc",
                 "playedMs": 180000,
                 "durationMs": 200000,
                 "engagedLyrics": true

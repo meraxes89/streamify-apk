@@ -41,7 +41,8 @@ object PredictiveComplexityEstimator {
         var weightSum = 0f
 
         // 1. Graph novelty
-        val dGraph = (1f - graphDiffusionScore.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+        val safeDiffusion = if (graphDiffusionScore.isFinite()) graphDiffusionScore.coerceIn(0f, 1f) else 0.0f
+        val dGraph = (1f - safeDiffusion).coerceIn(0f, 1f)
         weightedSum += W_GRAPH * dGraph
         weightSum += W_GRAPH
 
@@ -136,13 +137,13 @@ object PredictiveComplexityEstimator {
         if (audioFeatures == null) return null
         var sum = 0f
         var count = 0
-        val bpm = audioFeatures.bpm?.toFloat()
-        if (bpm != null && targetBpm != null) {
+        val bpm = audioFeatures.bpm?.toFloat()?.takeIf { it.isFinite() }
+        if (bpm != null && targetBpm != null && targetBpm.isFinite()) {
             sum += (abs(bpm - targetBpm) / 60f).coerceIn(0f, 1f)
             count++
         }
-        val loud = audioFeatures.loudnessDb
-        if (loud != null && targetLoudnessDb != null) {
+        val loud = audioFeatures.loudnessDb?.takeIf { it.isFinite() }
+        if (loud != null && targetLoudnessDb != null && targetLoudnessDb.isFinite()) {
             sum += (abs(loud - targetLoudnessDb) / 14f).coerceIn(0f, 1f)
             count++
         }

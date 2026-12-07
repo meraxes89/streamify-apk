@@ -83,9 +83,10 @@ object AcousticSpaceIsolator {
         if (explicitSpace != null && explicitSpace != AcousticSpace.UNKNOWN) return explicitSpace
         return when (legacyRoute) {
             OutputRoute.HEADPHONES -> AcousticSpace.PRIVATE_BUBBLE
-            OutputRoute.SPEAKER -> AcousticSpace.SEMI_PRIVATE
+            OutputRoute.PHONE_SPEAKER -> AcousticSpace.SEMI_PRIVATE
+            OutputRoute.DESKTOP -> AcousticSpace.SEMI_PRIVATE
             OutputRoute.CAST -> AcousticSpace.SHARED_ROOM
-            OutputRoute.CAR -> AcousticSpace.VEHICLE
+            OutputRoute.CAR_BT -> AcousticSpace.VEHICLE
             OutputRoute.UNKNOWN -> AcousticSpace.PRIVATE_BUBBLE
         }
     }

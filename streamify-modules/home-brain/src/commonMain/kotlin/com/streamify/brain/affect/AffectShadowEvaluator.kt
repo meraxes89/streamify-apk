@@ -33,6 +33,7 @@ internal class AffectShadowEvaluator {
         breakerReason: String?,
     ) {
         stats = persisted
+        canaryActivatedAtMs = persisted.canaryActivatedAtMs
         circuitBreakerTripped = breakerTripped
         circuitBreakerReason = breakerReason
     }
@@ -243,7 +244,7 @@ internal class AffectShadowEvaluator {
             }
             AffectPromotionStage.MAX_45, AffectPromotionStage.CIRCUIT_BROKEN -> stats.promotionStage
         }
-        stats = stats.copy(promotionStage = nextStage)
+        stats = stats.copy(promotionStage = nextStage, canaryActivatedAtMs = canaryActivatedAtMs)
     }
 
     private fun tripBreaker(reason: String) {
