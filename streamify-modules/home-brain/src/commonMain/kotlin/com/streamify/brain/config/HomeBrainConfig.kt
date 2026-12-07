@@ -88,6 +88,12 @@ data class FatiguePolicy(
     val restedRevivalBoost: Double = 0.75,
     val restedMinLifetimeAffinity: Double = 1.5,
     val shelfSkipDecayDays: Double = 10.0,
+    val smoothCurvesEnabled: Boolean = false,
+    val overplayMu: Double = 1.1,
+    val overplaySigma: Double = 0.85,
+    val impressionFloor: Double = 0.15,
+    val impressionGraceCount: Double = 1.0,
+    val impressionLambda: Double = 0.28,
 )
 
 @Serializable

@@ -5,6 +5,7 @@ import com.streamify.brain.api.TrackKey
 import com.streamify.brain.config.FatiguePolicy
 import com.streamify.brain.spi.ExposureKind
 import com.streamify.brain.spi.ExposureRecord
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.pow
 
@@ -145,7 +146,14 @@ internal class FatigueEngine {
 
         val trackFactor = if (latestTrackPlayMs != null && trackCooldownMs > 0L) {
             val dt = (nowEpochMs - latestTrackPlayMs).coerceAtLeast(0L)
-            if (dt < trackCooldownMs) {
+            if (policy.smoothCurvesEnabled) {
+                FatigueCurves.echoRefractory(
+                    deltaMs = dt,
+                    tauMs = trackCooldownMs.toDouble() * 0.5,
+                    alpha = 1.0 - policy.recentPlayCooldownFloor,
+                    floor = policy.recentPlayCooldownFloor,
+                )
+            } else if (dt < trackCooldownMs) {
                 val progress = dt.toDouble() / trackCooldownMs.toDouble()
                 policy.recentPlayCooldownFloor + (1.0 - policy.recentPlayCooldownFloor) * progress
             } else {
@@ -157,7 +165,14 @@ internal class FatigueEngine {
 
         val artistFactor = if (latestArtistPlayMs != null && artistCooldownMs > 0L) {
             val dt = (nowEpochMs - latestArtistPlayMs).coerceAtLeast(0L)
-            if (dt < artistCooldownMs) {
+            if (policy.smoothCurvesEnabled) {
+                FatigueCurves.echoRefractory(
+                    deltaMs = dt,
+                    tauMs = artistCooldownMs.toDouble() * 0.5,
+                    alpha = 1.0 - policy.recentArtistCooldownFactor,
+                    floor = policy.recentArtistCooldownFactor,
+                )
+            } else if (dt < artistCooldownMs) {
                 val progress = dt.toDouble() / artistCooldownMs.toDouble()
                 policy.recentArtistCooldownFactor + (1.0 - policy.recentArtistCooldownFactor) * progress
             } else {
@@ -178,6 +193,24 @@ internal class FatigueEngine {
     ): Double {
         val windowMs = (policy.overplayWindowHours * MS_PER_HOUR).toLong()
         val cutoff = nowEpochMs - windowMs
+        if (policy.smoothCurvesEnabled) {
+            val halfLifeMs = max(1.0, windowMs.toDouble() * 0.5)
+            var nEff = 0.0
+            for (rec in exposures) {
+                if (rec.kind == ExposureKind.PLAYED &&
+                    rec.trackKey == trackKey &&
+                    rec.atEpochMs in cutoff..nowEpochMs
+                ) {
+                    val age = (nowEpochMs - rec.atEpochMs).coerceAtLeast(0L).toDouble()
+                    nEff += exp(-age / halfLifeMs)
+                }
+            }
+            return FatigueCurves.overplayInvertedU(
+                nEff = nEff,
+                muOver = policy.overplayMu,
+                sigmaOver = policy.overplaySigma,
+            )
+        }
         var plays = 0
         for (rec in exposures) {
             if (rec.kind == ExposureKind.PLAYED &&
@@ -209,6 +242,26 @@ internal class FatigueEngine {
             if (rec.kind == ExposureKind.PLAYED && rec.trackKey == trackKey && rec.atEpochMs <= nowEpochMs) {
                 if (rec.atEpochMs > latestPlayMs) latestPlayMs = rec.atEpochMs
             }
+        }
+
+        if (policy.smoothCurvesEnabled) {
+            val halfLifeMs = max(1.0, impressionWindowMs.toDouble() * 0.5)
+            var eIgnored = 0.0
+            for (rec in exposures) {
+                if (rec.kind != ExposureKind.IMPRESSED || rec.trackKey != trackKey) continue
+                if (rec.atEpochMs > nowEpochMs || rec.atEpochMs <= latestPlayMs) continue
+                if (rec.atEpochMs < decayCutoff) continue
+                val examined = rec.visibleFraction >= 0.50f && (rec.dwellMs == 0L || rec.dwellMs >= 600L)
+                if (!examined) continue
+                val age = (nowEpochMs - rec.atEpochMs).coerceAtLeast(0L).toDouble()
+                eIgnored += exp(-age / halfLifeMs)
+            }
+            return FatigueCurves.impressionDecay(
+                eIgnored = eIgnored,
+                e0 = policy.impressionGraceCount,
+                lambdaImp = policy.impressionLambda,
+                floor = policy.impressionFloor,
+            )
         }
 
         var ignoredInMuteWindow = 0
