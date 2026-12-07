@@ -136,6 +136,10 @@ data class RankingWeights(
     val studioVersionFit: Double = 0.12,
     val restedRevival: Double = 0.75,
     val sessionStateBoost: Double = 0.85,
+    val transitionShockPenaltyWeight: Double = 0.90,
+    val predictiveFluencyFitWeight: Double = 0.65,
+    val slowBurnReintroBoostWeight: Double = 0.70,
+    val crossClusterBridgeBonusWeight: Double = 0.60,
 )
 
 @Serializable
@@ -289,6 +293,19 @@ data class Pillar1Config(
 )
 
 @Serializable
+data class Pillar2Config(
+    val enabled: Boolean = true,
+    val enableTraitModulation: Boolean = true,
+    val enableSevenModes: Boolean = true,
+    val enableSlowBurnPatience: Boolean = true,
+    val enableAcousticContinuity: Boolean = true,
+    val enableEarwormBurnoutSplit: Boolean = true,
+    val enableAntiFilterBubble: Boolean = true,
+    val maxLedgerTracks: Int = 600,
+    val maxRepeatGapTracks: Int = 80,
+)
+
+@Serializable
 data class HomeBrainConfig(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val decay: DecayPolicy = DecayPolicy(),
@@ -368,6 +385,7 @@ data class HomeBrainConfig(
     ),
     val speedDialShelf: SpeedDialSpec = SpeedDialSpec(),
     val pillar1: Pillar1Config = Pillar1Config(),
+    val pillar2: Pillar2Config = Pillar2Config(),
 ) {
     fun validated(): HomeBrainConfig {
         val defaults = HomeBrainConfig()
