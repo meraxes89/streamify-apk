@@ -1,22 +1,34 @@
 package com.streamify.brain.adapter
 
+import com.streamify.brain.api.AcousticSpace
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.AudioRouteClass
+import com.streamify.brain.api.BoundaryReason
+import com.streamify.brain.api.DeviceFormFactor
 import com.streamify.brain.api.ExitReason
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.InitiationSource
+import com.streamify.brain.api.LyricsAvailabilityStatus
+import com.streamify.brain.api.LyricsInteractionFact
 import com.streamify.brain.api.OriginTag
 import com.streamify.brain.api.OutputRoute
+import com.streamify.brain.api.PlaybackContextFact
 import com.streamify.brain.api.PlaylistId
 import com.streamify.brain.api.RankedTrackItem
+import com.streamify.brain.api.RouteTransitionKind
+import com.streamify.brain.api.ScriptFamily
 import com.streamify.brain.api.TrackKey
+import com.streamify.brain.api.TrackSurfaceFacts
+import com.streamify.brain.pillar1.ScriptDetector
 import com.streamify.brain.spi.BrainClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlin.math.ln
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * Observes active playback transitions, accumulated active listening time (immune to seeks),
@@ -53,6 +65,24 @@ class PlaybackBrainObserver(
         val savedOrQueued: Boolean = false,
         val hasRenderedProgress: Boolean = false,
         val endedWithError: Boolean = false,
+        val lastTickMark: TimeMark = TimeSource.Monotonic.markNow(),
+        val spaceAtStart: AcousticSpace = AcousticSpace.PRIVATE_BUBBLE,
+        val spaceAtEnd: AcousticSpace = AcousticSpace.PRIVATE_BUBBLE,
+        val routeTransitionKind: RouteTransitionKind = RouteTransitionKind.NONE,
+        val wasAutoResumedOnRouteConnect: Boolean = false,
+        val consecutiveSameTrackLoopIndex: Int = 0,
+        val lyricsOpenCount: Int = 0,
+        val lyricsTotalDwellMs: Long = 0L,
+        val lyricsMaxSingleDwellMs: Long = 0L,
+        val lyricsFirstOpenAtFraction: Float? = null,
+        val lyricsClosedBeforeTrackEnd: Boolean = false,
+        val lyricsSeekBackCount: Int = 0,
+        val lyricsPauseCount: Int = 0,
+        val lyricsScrollCount: Int = 0,
+        val lyricsOpenMark: TimeMark? = null,
+        val lastLyricsScrollMark: TimeMark? = null,
+        val surfaceFacts: TrackSurfaceFacts? = null,
+        val taintedPrivate: Boolean = false,
     ) {
         fun isReplayCompleted(): Boolean {
             if (accumulatedMs < MIN_SIGNIFICANT_PLAY_MS) return false
@@ -67,11 +97,21 @@ class PlaybackBrainObserver(
     private val active = MutableStateFlow<ActiveSession?>(null)
     private val trackContexts = MutableStateFlow<Map<String, TrackContext>>(emptyMap())
     private val pendingInitiations = MutableStateFlow<Map<String, InitiationSource>>(emptyMap())
+    private val pendingSurfaceFacts = MutableStateFlow<Map<String, TrackSurfaceFacts>>(emptyMap())
     private var lastCompletedVideoId: String? = null
     private var lastCompletedAtMs: Long = 0L
+    private var consecutiveLoopCounter: Int = 0
     private var lastVolume: Float? = null
     private var lastVolumeAtMs: Long = 0L
     private var lastVolumeRoute: OutputRoute? = null
+
+    private var currentAcousticSpace: AcousticSpace = AcousticSpace.PRIVATE_BUBBLE
+    private var currentFormFactor: DeviceFormFactor = DeviceFormFactor.PHONE
+    private var sleepTimerActive: Boolean = false
+    private var screenInteractive: Boolean? = null
+    private var lastRouteChangeMark: TimeMark? = null
+    private var lastRouteTransition: RouteTransitionKind = RouteTransitionKind.NONE
+    private var lastUiTouchMark: TimeMark? = null
 
     @kotlin.concurrent.Volatile
     var pauseTasteLearning: Boolean = false
@@ -79,9 +119,195 @@ class PlaybackBrainObserver(
 
     /** Enables or disables Private Session (pauses all taste-learning signal emission). */
     fun setPrivateSession(enabled: Boolean) {
+        val wasPrivate = pauseTasteLearning
         pauseTasteLearning = enabled
         if (enabled) {
             active.value = null
+            consecutiveLoopCounter = 0
+        } else if (wasPrivate) {
+            active.update { s -> s?.copy(taintedPrivate = true) }
+        }
+    }
+
+    fun onDeviceEnvironmentUpdated(
+        formFactor: DeviceFormFactor,
+        deviceLocalesIso: List<String>,
+    ) {
+        currentFormFactor = formFactor
+        homeBrain.onEvent(HomeEvent.DeviceEnvironmentUpdated(formFactor, deviceLocalesIso))
+    }
+
+    fun onUserUiTouch() {
+        lastUiTouchMark = TimeSource.Monotonic.markNow()
+    }
+
+    fun onScreenInteractiveChanged(interactive: Boolean) {
+        screenInteractive = interactive
+        if (!interactive) {
+            closeLyricsDwellIfOpen(trackStillPlaying = true)
+        }
+    }
+
+    fun onAppBackgrounded() {
+        closeLyricsDwellIfOpen(trackStillPlaying = true)
+        homeBrain.onEvent(
+            HomeEvent.SessionBoundaryHint(
+                reason = BoundaryReason.APP_BACKGROUND,
+                timestampMs = clock.nowEpochMs(),
+            ),
+        )
+    }
+
+    fun onSleepTimerStateChanged(
+        active: Boolean,
+        remainingMs: Long? = null,
+    ) {
+        sleepTimerActive = active
+        homeBrain.onEvent(
+            HomeEvent.SleepTimerStateChanged(
+                active = active,
+                remainingMs = remainingMs,
+                timestampMs = clock.nowEpochMs(),
+            ),
+        )
+    }
+
+    fun onOutputRouteChanged(
+        route: OutputRoute,
+        resolvedSpace: AcousticSpace = mapOutputRouteToSpace(route),
+    ) {
+        val prev = currentAcousticSpace
+        if (prev == resolvedSpace) return
+        val transition = classifyTransition(prev, resolvedSpace)
+        currentAcousticSpace = resolvedSpace
+        lastRouteChangeMark = TimeSource.Monotonic.markNow()
+        lastRouteTransition = transition
+        active.update { s ->
+            s?.copy(
+                outputRoute = route,
+                spaceAtEnd = resolvedSpace,
+                routeTransitionKind = transition,
+            )
+        }
+        homeBrain.onEvent(HomeEvent.OutputRouteChanged(route))
+        homeBrain.onEvent(
+            HomeEvent.AcousticSpaceChanged(
+                previousSpace = prev,
+                currentSpace = resolvedSpace,
+                transitionKind = transition,
+                wasAutoResumeTriggered = false,
+                timestampMs = clock.nowEpochMs(),
+            ),
+        )
+    }
+
+    fun onLyricsPanelVisible(
+        visible: Boolean,
+        positionMs: Long = 0L,
+    ) {
+        if (pauseTasteLearning) return
+        if (visible) {
+            active.update { s ->
+                if (s == null || s.lyricsOpenMark != null) return@update s
+                val frac = if (s.durationMs > 0L) {
+                    (positionMs.toFloat() / s.durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    s.lyricsFirstOpenAtFraction
+                }
+                s.copy(
+                    lyricsOpenCount = s.lyricsOpenCount + 1,
+                    lyricsFirstOpenAtFraction = s.lyricsFirstOpenAtFraction ?: frac,
+                    lyricsOpenMark = TimeSource.Monotonic.markNow(),
+                )
+            }
+        } else {
+            closeLyricsDwellIfOpen(trackStillPlaying = true)
+        }
+    }
+
+    fun onLyricsManualScroll() {
+        if (pauseTasteLearning) return
+        val nowMark = TimeSource.Monotonic.markNow()
+        active.update { s ->
+            if (s == null || s.lyricsOpenMark == null) return@update s
+            val prevScroll = s.lastLyricsScrollMark
+            if (prevScroll != null && prevScroll.elapsedNow().inWholeMilliseconds < 500L) {
+                return@update s
+            }
+            s.copy(
+                lyricsScrollCount = s.lyricsScrollCount + 1,
+                lastLyricsScrollMark = nowMark,
+            )
+        }
+    }
+
+    fun rememberTrackSurfaceFacts(
+        videoId: String,
+        title: String? = null,
+        artist: String? = null,
+        album: String? = null,
+        catalogLanguageIso: String? = null,
+        firstLyricCueMs: Int? = null,
+        validLyricLineCount: Int = 0,
+        durationMs: Long = 0L,
+        lyricsSampleText: String? = null,
+        isInstrumentalTagged: Boolean = false,
+        playlistTitleHint: String? = null,
+    ) {
+        if (videoId.isBlank()) return
+        val density = if (durationMs > 0L && validLyricLineCount > 0) {
+            validLyricLineCount.toFloat() / (durationMs.toFloat() / 60_000f)
+        } else {
+            null
+        }
+        val status = when {
+            isInstrumentalTagged -> LyricsAvailabilityStatus.INSTRUMENTAL_TAGGED
+            firstLyricCueMs != null && validLyricLineCount > 0 -> LyricsAvailabilityStatus.SYNCED_PRESENT
+            !lyricsSampleText.isNullOrBlank() -> LyricsAvailabilityStatus.UNSYNCED_PRESENT
+            else -> LyricsAvailabilityStatus.UNKNOWN
+        }
+        val script = ScriptDetector.detect(lyricsSampleText)
+        val facts = TrackSurfaceFacts(
+            titleNormalized = title?.trim()?.take(96),
+            artistNormalized = artist?.trim()?.take(64),
+            albumNormalized = album?.trim()?.take(64),
+            catalogLanguageIso = catalogLanguageIso?.trim()?.lowercase()?.take(8),
+            lyricsStatus = status,
+            lyricsDominantScript = script,
+            firstLyricCueMs = firstLyricCueMs?.takeIf { it >= 2_000 },
+            lyricLineDensityPerMin = density,
+            playlistTitleHint = playlistTitleHint?.trim()?.take(64),
+        )
+        pendingSurfaceFacts.update { cur ->
+            val next = LinkedHashMap<String, TrackSurfaceFacts>(cur.size + 1)
+            next.putAll(cur)
+            next[videoId] = facts
+            if (next.size > MAX_CONTEXT_ENTRIES) {
+                next.keys.firstOrNull()?.let { next.remove(it) }
+            }
+            next
+        }
+        active.update { s ->
+            if (s != null && s.videoId == videoId) s.copy(surfaceFacts = facts) else s
+        }
+    }
+
+    private fun closeLyricsDwellIfOpen(trackStillPlaying: Boolean) {
+        active.update { s ->
+            val openMark = s?.lyricsOpenMark ?: return@update s
+            val rawDelta = openMark.elapsedNow().inWholeMilliseconds.coerceAtLeast(0L)
+            val maxSeg = if (s.durationMs > 0L) s.durationMs else 300_000L
+            val delta = rawDelta.coerceAtMost(maxSeg)
+            val newTotal = s.lyricsTotalDwellMs + delta
+            val closedEarly = trackStillPlaying && (s.durationMs <= 0L || (s.durationMs - s.accumulatedMs) > 5_000L)
+            s.copy(
+                lyricsOpenMark = null,
+                lyricsTotalDwellMs = newTotal,
+                lyricsMaxSingleDwellMs = maxOf(s.lyricsMaxSingleDwellMs, delta),
+                lyricsClosedBeforeTrackEnd = s.lyricsClosedBeforeTrackEnd || closedEarly,
+                engagedLyrics = s.engagedLyrics || newTotal >= LYRICS_MIN_DWELL_MS,
+                lyricsEngagedSec = (newTotal / 1_000L).toInt(),
+            )
         }
     }
 
@@ -200,10 +426,12 @@ class PlaybackBrainObserver(
                 } else {
                     s.durationMs
                 }
-                val delta = (now - s.lastTickMs).coerceIn(0L, MAX_TICK_DELTA_MS)
+                val monoDelta = s.lastTickMark.elapsedNow().inWholeMilliseconds.coerceIn(0L, MAX_TICK_DELTA_MS)
+                val delta = if (monoDelta > 0L) monoDelta else (now - s.lastTickMs).coerceIn(0L, MAX_TICK_DELTA_MS)
                 s.copy(
                     durationMs = updatedDuration,
                     lastTickMs = now,
+                    lastTickMark = TimeSource.Monotonic.markNow(),
                     accumulatedMs = s.accumulatedMs + delta,
                     pausedAtMs = null,
                     hasRenderedProgress = true,
@@ -214,7 +442,13 @@ class PlaybackBrainObserver(
 
     fun onPlaybackPaused() {
         val now = clock.nowEpochMs()
-        active.update { s -> s?.copy(pausedAtMs = s.pausedAtMs ?: now) }
+        active.update { s ->
+            if (s == null) return@update null
+            s.copy(
+                pausedAtMs = s.pausedAtMs ?: now,
+                lyricsPauseCount = if (s.lyricsOpenMark != null) s.lyricsPauseCount + 1 else s.lyricsPauseCount,
+            )
+        }
     }
 
     fun onSeekBackward(videoId: String, targetPositionMs: Long = 0L) {
@@ -228,7 +462,11 @@ class PlaybackBrainObserver(
                 } else {
                     s.seekBackTargetFraction
                 }
-                s.copy(seekBackCount = s.seekBackCount + 1, seekBackTargetFraction = fraction)
+                s.copy(
+                    seekBackCount = s.seekBackCount + 1,
+                    seekBackTargetFraction = fraction,
+                    lyricsSeekBackCount = if (s.lyricsOpenMark != null) s.lyricsSeekBackCount + 1 else s.lyricsSeekBackCount,
+                )
             }
         }
     }
@@ -397,6 +635,18 @@ class PlaybackBrainObserver(
             cached?.sourceOrigin != null -> InitiationSource.USER_TAP_SHELF
             else -> InitiationSource.UNKNOWN
         }
+        val effectiveRoute = outputRoute.takeIf { it != OutputRoute.UNKNOWN } ?: clock.outputRoute()
+        val effectiveSpace = currentAcousticSpace.takeIf { it != AcousticSpace.UNKNOWN }
+            ?: mapOutputRouteToSpace(effectiveRoute)
+        val msSinceRoute = lastRouteChangeMark?.elapsedNow()?.inWholeMilliseconds
+        val msSinceTouch = lastUiTouchMark?.elapsedNow()?.inWholeMilliseconds
+        val autoResumed = (effectiveSpace == AcousticSpace.VEHICLE || effectiveSpace == AcousticSpace.SHARED_ROOM) &&
+            msSinceRoute != null && msSinceRoute <= 3_000L &&
+            (msSinceTouch == null || msSinceTouch > 3_000L)
+        consecutiveLoopCounter = if (videoId == lastCompletedVideoId) consecutiveLoopCounter + 1 else 0
+        val loopIdx = consecutiveLoopCounter
+        val sf = pendingSurfaceFacts.value[videoId]
+
         active.value = ActiveSession(
             videoId = videoId,
             artistIds = parsedArtists,
@@ -405,9 +655,15 @@ class PlaybackBrainObserver(
             durationMs = durationSeconds.coerceAtLeast(0).toLong() * 1000L,
             sourceOrigin = sourceOrigin ?: cached?.sourceOrigin,
             initiationSource = resolvedInitiation,
-            outputRoute = outputRoute.takeIf { it != OutputRoute.UNKNOWN } ?: clock.outputRoute(),
+            outputRoute = effectiveRoute,
             startedAtMs = now,
             lastTickMs = now,
+            spaceAtStart = effectiveSpace,
+            spaceAtEnd = effectiveSpace,
+            routeTransitionKind = if (msSinceRoute != null && msSinceRoute <= 15_000L) lastRouteTransition else RouteTransitionKind.NONE,
+            wasAutoResumedOnRouteConnect = autoResumed,
+            consecutiveSameTrackLoopIndex = loopIdx,
+            surfaceFacts = sf,
         )
     }
 
@@ -425,11 +681,45 @@ class PlaybackBrainObserver(
     }
 
     private fun flushActiveSession(replacedByNewTrack: Boolean = false) {
+        closeLyricsDwellIfOpen(trackStillPlaying = false)
         val session = active.getAndUpdate { null } ?: return
+        if (session.taintedPrivate || pauseTasteLearning) return
         val now = clock.nowEpochMs()
         if (session.endedWithError || !session.hasRenderedProgress) return
         val playedMs = session.accumulatedMs
-        if (playedMs < MIN_SIGNIFICANT_PLAY_MS) return
+        val msSinceRoute = lastRouteChangeMark?.elapsedNow()?.inWholeMilliseconds?.takeIf { it <= 120_000L }
+        val msSinceTouch = lastUiTouchMark?.elapsedNow()?.inWholeMilliseconds
+        val isSocialWindow = (session.routeTransitionKind == RouteTransitionKind.PRIVATE_TO_SHARED ||
+            session.wasAutoResumedOnRouteConnect) &&
+            (msSinceRoute != null && msSinceRoute <= 15_000L)
+        val minRequiredMs = if (isSocialWindow) 250L else MIN_SIGNIFICANT_PLAY_MS
+        if (playedMs < minRequiredMs) return
+
+        val playbackCtx = PlaybackContextFact(
+            formFactor = currentFormFactor,
+            acousticSpaceAtStart = session.spaceAtStart,
+            acousticSpaceAtEnd = session.spaceAtEnd,
+            routeTransitionKind = session.routeTransitionKind,
+            msSinceLastRouteChange = msSinceRoute,
+            msSinceLastUserUiTouch = msSinceTouch,
+            sleepTimerActive = sleepTimerActive,
+            screenInteractiveAtEnd = screenInteractive,
+            dayOfWeekIso = clock.localDayOfWeek(),
+        )
+        val lyricsFact = if (session.lyricsOpenCount > 0) {
+            LyricsInteractionFact(
+                openCount = session.lyricsOpenCount,
+                totalDwellMs = session.lyricsTotalDwellMs,
+                maxSingleDwellMs = session.lyricsMaxSingleDwellMs,
+                firstOpenAtFraction = session.lyricsFirstOpenAtFraction,
+                closedBeforeTrackEnd = session.lyricsClosedBeforeTrackEnd,
+                seekBackWhileOpenCount = session.lyricsSeekBackCount,
+                pauseWhileOpenCount = session.lyricsPauseCount,
+                scrollGestureCount = session.lyricsScrollCount,
+            )
+        } else {
+            null
+        }
 
         val durationMs = session.durationMs
         val isFinished = session.isReplayCompleted()
@@ -458,6 +748,11 @@ class PlaybackBrainObserver(
                     stableRouteVolumeDeltaDb = session.stableRouteVolumeDeltaDb,
                     audioRouteClass = AudioRouteClass.fromOutputRoute(session.outputRoute),
                     isPrivateSession = pauseTasteLearning,
+                    playbackContext = playbackCtx,
+                    lyricsInteraction = lyricsFact,
+                    surfaceFacts = session.surfaceFacts,
+                    wasAutoResumedOnRouteConnect = session.wasAutoResumedOnRouteConnect,
+                    consecutiveSameTrackLoopIndex = session.consecutiveSameTrackLoopIndex,
                 ),
             )
         } else {
@@ -486,8 +781,38 @@ class PlaybackBrainObserver(
                     stableRouteVolumeDeltaDb = session.stableRouteVolumeDeltaDb,
                     audioRouteClass = AudioRouteClass.fromOutputRoute(session.outputRoute),
                     isPrivateSession = pauseTasteLearning,
+                    playbackContext = playbackCtx,
+                    lyricsInteraction = lyricsFact,
+                    surfaceFacts = session.surfaceFacts,
+                    wasAutoResumedOnRouteConnect = session.wasAutoResumedOnRouteConnect,
+                    consecutiveSameTrackLoopIndex = session.consecutiveSameTrackLoopIndex,
                 ),
             )
+        }
+    }
+
+    private fun mapOutputRouteToSpace(route: OutputRoute): AcousticSpace = when (route) {
+        OutputRoute.HEADPHONES -> AcousticSpace.PRIVATE_BUBBLE
+        OutputRoute.PHONE_SPEAKER, OutputRoute.DESKTOP -> AcousticSpace.SEMI_PRIVATE
+        OutputRoute.CAST -> AcousticSpace.SHARED_ROOM
+        OutputRoute.CAR_BT -> AcousticSpace.VEHICLE
+        OutputRoute.UNKNOWN -> AcousticSpace.PRIVATE_BUBBLE
+    }
+
+    private fun classifyTransition(
+        prev: AcousticSpace,
+        next: AcousticSpace,
+    ): RouteTransitionKind {
+        val prevPrivate = prev == AcousticSpace.PRIVATE_BUBBLE || prev == AcousticSpace.SEMI_PRIVATE
+        val nextShared = next == AcousticSpace.SHARED_ROOM || next == AcousticSpace.VEHICLE
+        val prevShared = prev == AcousticSpace.SHARED_ROOM || prev == AcousticSpace.VEHICLE
+        val nextPrivate = next == AcousticSpace.PRIVATE_BUBBLE || next == AcousticSpace.SEMI_PRIVATE
+        return when {
+            prevPrivate && nextShared -> RouteTransitionKind.PRIVATE_TO_SHARED
+            prevShared && nextPrivate -> RouteTransitionKind.SHARED_TO_PRIVATE
+            prevShared && nextShared -> RouteTransitionKind.WITHIN_SHARED
+            prevPrivate && nextPrivate -> RouteTransitionKind.WITHIN_PRIVATE
+            else -> RouteTransitionKind.UNKNOWN
         }
     }
 
