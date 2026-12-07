@@ -583,6 +583,11 @@ sealed interface HomeEvent {
         val stableRouteVolumeDeltaDb: Float? = null,
         val audioRouteClass: AudioRouteClass = AudioRouteClass.UNKNOWN,
         val isPrivateSession: Boolean = false,
+        val playbackContext: PlaybackContextFact? = null,
+        val lyricsInteraction: LyricsInteractionFact? = null,
+        val surfaceFacts: TrackSurfaceFacts? = null,
+        val wasAutoResumedOnRouteConnect: Boolean = false,
+        val consecutiveSameTrackLoopIndex: Int = 0,
     ) : HomeEvent
 
     data class TrackSkipped(
@@ -604,6 +609,11 @@ sealed interface HomeEvent {
         val stableRouteVolumeDeltaDb: Float? = null,
         val audioRouteClass: AudioRouteClass = AudioRouteClass.UNKNOWN,
         val isPrivateSession: Boolean = false,
+        val playbackContext: PlaybackContextFact? = null,
+        val lyricsInteraction: LyricsInteractionFact? = null,
+        val surfaceFacts: TrackSurfaceFacts? = null,
+        val wasAutoResumedOnRouteConnect: Boolean = false,
+        val consecutiveSameTrackLoopIndex: Int = 0,
     ) : HomeEvent
 
     data class QueuePromoted(
@@ -697,6 +707,34 @@ sealed interface HomeEvent {
 
     data class YouTubeLoginChanged(
         val isLoggedIn: Boolean,
+    ) : HomeEvent
+
+    /** Fired when the user explicitly toggles or cancels a sleep timer. */
+    data class SleepTimerStateChanged(
+        val active: Boolean,
+        val remainingMs: Long?,
+        val timestampMs: Long,
+    ) : HomeEvent
+
+    /** Fired on route switch with resolved [AcousticSpace] so read-isolation masks update immediately. */
+    data class AcousticSpaceChanged(
+        val previousSpace: AcousticSpace,
+        val currentSpace: AcousticSpace,
+        val transitionKind: RouteTransitionKind,
+        val wasAutoResumeTriggered: Boolean,
+        val timestampMs: Long,
+    ) : HomeEvent
+
+    /** Fired on explicit app lifecycle background/idle flush to let staging commit safely. */
+    data class SessionBoundaryHint(
+        val reason: BoundaryReason,
+        val timestampMs: Long,
+    ) : HomeEvent
+
+    /** Passed once on engine init / locale change; never persisted in SignalLogPort. */
+    data class DeviceEnvironmentUpdated(
+        val formFactor: DeviceFormFactor,
+        val deviceLocalesIso: List<String>,
     ) : HomeEvent
 }
 

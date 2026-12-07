@@ -278,6 +278,17 @@ data class AffectConfig(
 )
 
 @Serializable
+data class Pillar1Config(
+    val enabled: Boolean = true,
+    val shadowDiagnostics: Boolean = true,
+    val enablePersonalBaselines: Boolean = true,
+    val enableSignalDisambiguation: Boolean = true,
+    val enableUtilityQuarantine: Boolean = true,
+    val enableAcousticSpaceIsolation: Boolean = true,
+    val enableLinguisticDomainModel: Boolean = true,
+)
+
+@Serializable
 data class HomeBrainConfig(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val decay: DecayPolicy = DecayPolicy(),
@@ -356,6 +367,7 @@ data class HomeBrainConfig(
         mmrLambda = 0.82,
     ),
     val speedDialShelf: SpeedDialSpec = SpeedDialSpec(),
+    val pillar1: Pillar1Config = Pillar1Config(),
 ) {
     fun validated(): HomeBrainConfig {
         val defaults = HomeBrainConfig()
