@@ -2,11 +2,14 @@ package com.streamify.brain.ranking
 
 import com.streamify.brain.api.AcousticProfile
 import com.streamify.brain.api.AcousticSpace
+import com.streamify.brain.api.ArousalNudge
 import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.CircadianBucket
 import com.streamify.brain.api.ContextReadContract
 import com.streamify.brain.api.DayType
+import com.streamify.brain.api.FamiliarReAnchorLock
+import com.streamify.brain.api.FamiliarityNudge
 import com.streamify.brain.api.GenreId
 import com.streamify.brain.api.LinguisticDomain
 import com.streamify.brain.api.OriginTag
@@ -14,6 +17,7 @@ import com.streamify.brain.api.Pillar2DecisionContext
 import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.Reason
 import com.streamify.brain.api.ScoreBreakdown
+import com.streamify.brain.api.SessionSteeringState
 import com.streamify.brain.api.SituationalMode
 import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TasteSnapshot
@@ -22,6 +26,7 @@ import com.streamify.brain.api.TrackLinguisticDescriptor
 import com.streamify.brain.api.TrackSurfaceFacts
 import com.streamify.brain.api.UserLinguisticProfile
 import com.streamify.brain.api.VocalMode
+import com.streamify.brain.api.VocalNudge
 import com.streamify.brain.affect.AffectScoringView
 import com.streamify.brain.candidate.DefaultIdentityResolver
 import com.streamify.brain.config.HomeBrainConfig
@@ -73,6 +78,9 @@ internal data class ScoringContext(
     val mutedTrackIds: Set<String> = emptySet(),
     val mutedAlbumIds: Set<String> = emptySet(),
     val meamMultipliers: Map<String, Double> = emptyMap(),
+    val sessionSteering: SessionSteeringState? = null,
+    val sessionDeferredTrackIds: Set<String> = emptySet(),
+    val familiarReAnchorLock: FamiliarReAnchorLock? = null,
 )
 
 internal fun interface ScoringFeature {
@@ -359,10 +367,14 @@ internal class ScoringKernel(
         coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): List<RankedTrackItem> {
         val contract = ctx.contextContract
+        val reAnchorMuted = ctx.familiarReAnchorLock?.takeIf { it.active }?.mutedTrackIds ?: emptySet()
         val visibleCandidates = candidates.filter { merged ->
             val id = merged.primary.trackKey.value
             val albumId = merged.primary.albumId
-            val notMuted = id !in ctx.mutedTrackIds && (albumId == null || albumId !in ctx.mutedAlbumIds)
+            val notMuted = id !in ctx.mutedTrackIds &&
+                id !in ctx.sessionDeferredTrackIds &&
+                id !in reAnchorMuted &&
+                (albumId == null || albumId !in ctx.mutedAlbumIds)
             val passesContract = if (contract != null) {
                 val isSharedOrCar = contract.activeSpace == AcousticSpace.SHARED_ROOM ||
                     contract.activeSpace == AcousticSpace.VEHICLE
@@ -425,9 +437,9 @@ internal class ScoringKernel(
                 components["familiarSaturation"] = saturated - stackedRaw
             }
 
-            // Pillar 1 ContextReadContract soft adjustments (vocal shield & linguistic coherence)
-            if (contract != null) {
-                val ling = resolveCandidateLinguistic(merged.primary)
+            // Pillar 1 ContextReadContract & Pillar 4 SessionSteering / FamiliarReAnchorLock adjustments
+            val ling = if (contract != null || ctx.sessionSteering != null) resolveCandidateLinguistic(merged.primary) else null
+            if (contract != null && ling != null) {
                 if (contract.preferredVocalShield && ling.estimatedVerbalLoad >= 0.60f) {
                     total -= 2.5
                     components["vocalShieldPenalty"] = -2.5
@@ -439,6 +451,48 @@ internal class ScoringKernel(
                 ) {
                     total += 0.18
                     components["linguisticCoherenceBoost"] = 0.18
+                }
+            }
+            val steering = ctx.sessionSteering
+            if (steering != null && !steering.isDefault && ctx.config.pillar4.enabled && ctx.config.pillar4.enableSessionSteering) {
+                val isFam = (ctx.taste.trackScores[merged.primary.trackKey] ?: 0.0) > 0.0
+                if (steering.familiarity == FamiliarityNudge.MORE_FAMILIAR && (isFam || isEudaimonic)) {
+                    total += 0.30
+                    components["steeringFamiliar"] = 0.30
+                } else if (steering.familiarity == FamiliarityNudge.MORE_DISCOVERY && !isFam) {
+                    total += 0.30
+                    components["steeringDiscovery"] = 0.30
+                }
+                val energy = merged.primary.audioFeatures?.energy
+                if (steering.arousal == ArousalNudge.CALMER && energy != null && energy > 0.65f) {
+                    total -= 0.80
+                    components["steeringCalmerPenalty"] = -0.80
+                } else if (steering.arousal == ArousalNudge.MORE_ENERGIZING && energy != null && energy >= 0.65f) {
+                    total += 0.45
+                    components["steeringEnergize"] = 0.45
+                }
+                if (steering.vocal == VocalNudge.LYRIC_FREE_ONLY && ling != null) {
+                    if (ling.estimatedVerbalLoad >= 0.45f) {
+                        total -= 3.0
+                        components["steeringVocalPenalty"] = -3.0
+                    } else if (ling.vocalMode == VocalMode.INSTRUMENTAL) {
+                        total += 0.40
+                        components["steeringInstrumental"] = 0.40
+                    }
+                }
+                if (steering.roomDjModeActive && energy != null && energy in 0.35f..0.75f) {
+                    total += 0.20
+                    components["roomDjFit"] = 0.20
+                }
+            }
+            if (ctx.familiarReAnchorLock?.active == true) {
+                val isFam = (ctx.taste.trackScores[merged.primary.trackKey] ?: 0.0) > 0.0
+                if (isFam || isEudaimonic) {
+                    total += 1.25
+                    components["reAnchorBoost"] = 1.25
+                } else {
+                    total -= 2.0
+                    components["reAnchorUnfamiliarPenalty"] = -2.0
                 }
             }
 

@@ -12,9 +12,23 @@ import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.Reason
+import com.streamify.brain.api.ShelfFramingKey
 import com.streamify.brain.api.YtmPassthroughItem
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.brain_framing_deep_cuts
+import simpmusic.composeapp.generated.resources.brain_framing_drive_safe
+import simpmusic.composeapp.generated.resources.brain_framing_easy_familiar_start
+import simpmusic.composeapp.generated.resources.brain_framing_evening_heritage
+import simpmusic.composeapp.generated.resources.brain_framing_explore_beyond
+import simpmusic.composeapp.generated.resources.brain_framing_focus_rhythm
+import simpmusic.composeapp.generated.resources.brain_framing_quiet_evening
+import simpmusic.composeapp.generated.resources.brain_framing_reanchored
+import simpmusic.composeapp.generated.resources.brain_framing_revisit_favorites
+import simpmusic.composeapp.generated.resources.brain_framing_room_dj
+import simpmusic.composeapp.generated.resources.brain_framing_slow_burn
+import simpmusic.composeapp.generated.resources.brain_framing_steady_no_lyrics
+import simpmusic.composeapp.generated.resources.brain_framing_unwind_familiar
 import simpmusic.composeapp.generated.resources.brain_reason_because_picked
 import simpmusic.composeapp.generated.resources.brain_reason_current_vibe
 import simpmusic.composeapp.generated.resources.brain_reason_deep_slow_burn
@@ -147,6 +161,28 @@ fun Reason.localizedDisplayLabel(): String = when (this) {
     Reason.FreshPicks -> stringResource(Res.string.brain_reason_fresh_picks)
     Reason.DeepSlowBurn -> stringResource(Res.string.brain_reason_deep_slow_burn)
     Reason.Energize -> stringResource(Res.string.brain_reason_energize)
+}
+
+@Composable
+fun ShelfFramingKey.localizedDisplayLabel(
+    domainDisplayName: String? = null,
+): String = when (this) {
+    ShelfFramingKey.UNWIND_FAMILIAR -> stringResource(Res.string.brain_framing_unwind_familiar)
+    ShelfFramingKey.STEADY_NO_LYRICS -> stringResource(Res.string.brain_framing_steady_no_lyrics)
+    ShelfFramingKey.FOCUS_RHYTHM_NO_VOCALS -> stringResource(Res.string.brain_framing_focus_rhythm)
+    ShelfFramingKey.EASY_FAMILIAR_START -> stringResource(Res.string.brain_framing_easy_familiar_start)
+    ShelfFramingKey.QUIET_EVENING_COMFORT -> stringResource(Res.string.brain_framing_quiet_evening)
+    ShelfFramingKey.ROOM_DJ_READY -> stringResource(Res.string.brain_framing_room_dj)
+    ShelfFramingKey.DRIVE_SAFE_CONTINUITY -> stringResource(Res.string.brain_framing_drive_safe)
+    ShelfFramingKey.EVENING_HERITAGE_HOME -> stringResource(
+        Res.string.brain_framing_evening_heritage,
+        domainDisplayName?.takeIf { it.isNotBlank() } ?: "home",
+    )
+    ShelfFramingKey.REVISIT_FAVORITES -> stringResource(Res.string.brain_framing_revisit_favorites)
+    ShelfFramingKey.EXPLORE_BEYOND_USUAL -> stringResource(Res.string.brain_framing_explore_beyond)
+    ShelfFramingKey.SLOW_BURN_REVISIT -> stringResource(Res.string.brain_framing_slow_burn)
+    ShelfFramingKey.DEEP_CUTS_CRAFT -> stringResource(Res.string.brain_framing_deep_cuts)
+    ShelfFramingKey.REANCHORED_FOR_NOW -> stringResource(Res.string.brain_framing_reanchored)
 }
 
 @Composable

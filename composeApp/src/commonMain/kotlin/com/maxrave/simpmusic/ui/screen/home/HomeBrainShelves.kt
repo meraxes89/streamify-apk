@@ -330,7 +330,8 @@ fun QuickPicksBrainShelf(
                         modifier = Modifier.size(15.dp),
                     )
                     Text(
-                        text = shelf.subtitleReason?.localizedDisplayLabel()
+                        text = shelf.framingKey?.localizedDisplayLabel()
+                            ?: shelf.subtitleReason?.localizedDisplayLabel()
                             ?: stringResource(Res.string.let_s_start_with_a_radio),
                         style = typo().bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
