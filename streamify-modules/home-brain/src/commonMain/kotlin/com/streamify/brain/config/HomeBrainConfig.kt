@@ -279,6 +279,9 @@ data class AffectConfig(
     val hookBonusCap: Double = 0.25,
     val persistEveryNSignals: Int = 8,
     val maxSessionHistory: Int = 7,
+    val enableSafetyGuardrails: Boolean = true,
+    val enableRuminationSafetyCeiling: Boolean = true,
+    val enablePillar3AffectHooks: Boolean = true,
 )
 
 @Serializable
