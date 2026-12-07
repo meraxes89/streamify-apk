@@ -1,10 +1,10 @@
 ========================================================================
-STREAMIFY NIGHTLY DEEP MATRIX RUN #38
-COMMIT: ca5f64bb1948d369a8185ca532481874e1fbdf52
+STREAMIFY NIGHTLY DEEP MATRIX RUN #39
+COMMIT: 4548687c3932ed438489514ed01f3c56eeb2ab05
 ========================================================================
 Starting a Gradle Daemon (subsequent builds will be faster)
 Calculating task graph as no cached configuration is available for tasks: connectedDebugAndroidTest
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__reactivecircus_android-emulator-runner-1796532781234.json
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__reactivecircus_android-emulator-runner-1796620422019.json
 
 [Incubating] Problems report is available at: file:///home/runner/work/streamify-apk/streamify-apk/build/reports/problems/problems-report.html
 
@@ -150,5 +150,5 @@ org.gradle.api.GradleException: Configuring project ':loginSync' without an exis
 	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
 
 
-BUILD FAILED in 7s
+BUILD FAILED in 8s
 Configuration cache entry stored.
