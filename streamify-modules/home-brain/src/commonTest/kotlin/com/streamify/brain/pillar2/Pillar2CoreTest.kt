@@ -14,6 +14,7 @@ import com.streamify.brain.api.LinguisticDomain
 import com.streamify.brain.api.LyricsSemanticClass
 import com.streamify.brain.api.PlaybackContextFact
 import com.streamify.brain.api.QuarantineTier
+import com.streamify.brain.api.SessionPolicyVector
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SituationalMode
 import com.streamify.brain.api.SituationalModeDistribution
@@ -27,6 +28,7 @@ import com.streamify.brain.api.UtilityScope
 import com.streamify.brain.api.VocalMode
 import com.streamify.brain.config.Pillar2Config
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -660,7 +662,7 @@ class Pillar2CoreTest {
         val delta = kotlin.math.sqrt((dBpm * dBpm + 1.4f * dDb * dDb + 0.8f * dVerb * dVerb).toDouble()).toFloat()
         val excess = (delta - 1.15f).coerceAtLeast(0f)
         if (excess <= 0f) return 0f
-        val raw = -strictness * kotlin.math.pow(excess.toDouble(), 1.5).toFloat()
+        val raw = -strictness * excess.toDouble().pow(1.5).toFloat()
         return raw.coerceIn(-2.0f, 0.0f)
     }
 }

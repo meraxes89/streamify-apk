@@ -16,6 +16,7 @@ import com.streamify.brain.api.ScriptFamily
 import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SkipSemanticClass
 import com.streamify.brain.api.TrackKey
+import com.streamify.brain.api.TrackLinguisticDescriptor
 import com.streamify.brain.api.TrackSurfaceFacts
 import com.streamify.brain.api.UserLinguisticProfile
 import com.streamify.brain.api.UtilityScope

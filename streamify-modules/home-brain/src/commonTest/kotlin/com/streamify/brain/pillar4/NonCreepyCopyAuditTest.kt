@@ -45,11 +45,51 @@ class NonCreepyCopyAuditTest {
     }
 
     @Test
-    fun reasonEnumIdentifiersContainZeroClinicalTerms() {
-        for (reason in Reason.entries) {
+    fun reasonIdentifiersContainZeroClinicalTerms() {
+        val allReasons: List<Reason> = listOf(
+            Reason.RecentlyPlayed,
+            Reason.YourTopSong,
+            Reason.BecauseYouSelected("Artist"),
+            Reason.FromYourFavorites,
+            Reason.SimilarTo("Artist"),
+            Reason.FromYourPlaylist("Playlist"),
+            Reason.TrendingIn("US"),
+            Reason.GenrePick("Indie"),
+            Reason.BecauseYouLooped,
+            Reason.RestedFavorite,
+            Reason.CurrentVibeMatch,
+            Reason.LateNightCluster,
+            Reason.RecommendedForYou,
+            Reason.EasyFavorite,
+            Reason.Rediscover,
+            Reason.SteadyFlow,
+            Reason.FreshPicks,
+            Reason.DeepSlowBurn,
+        )
+        for (reason in allReasons) {
+            val label = when (reason) {
+                Reason.RecentlyPlayed -> "RecentlyPlayed"
+                Reason.YourTopSong -> "YourTopSong"
+                is Reason.BecauseYouSelected -> "BecauseYouSelected"
+                Reason.FromYourFavorites -> "FromYourFavorites"
+                is Reason.SimilarTo -> "SimilarTo"
+                is Reason.FromYourPlaylist -> "FromYourPlaylist"
+                is Reason.TrendingIn -> "TrendingIn"
+                is Reason.GenrePick -> "GenrePick"
+                Reason.BecauseYouLooped -> "BecauseYouLooped"
+                Reason.RestedFavorite -> "RestedFavorite"
+                Reason.CurrentVibeMatch -> "CurrentVibeMatch"
+                Reason.LateNightCluster -> "LateNightCluster"
+                Reason.RecommendedForYou -> "RecommendedForYou"
+                Reason.EasyFavorite -> "EasyFavorite"
+                Reason.Rediscover -> "Rediscover"
+                Reason.SteadyFlow -> "SteadyFlow"
+                Reason.FreshPicks -> "FreshPicks"
+                Reason.DeepSlowBurn -> "DeepSlowBurn"
+            }
             assertFalse(
-                denyRegex.containsMatchIn(reason.name),
-                "Prohibited term in Reason.${reason.name}",
+                denyRegex.containsMatchIn(label),
+                "Prohibited term in Reason.$label",
             )
         }
     }

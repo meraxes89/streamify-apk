@@ -376,7 +376,7 @@ class Pillar2ResilienceTest {
         val ranked = kernel.score(
             ScoringContext(
                 taste = TasteSnapshot(),
-                tasteCore = DefaultTasteCore(),
+                tasteCore = stubTasteCore(),
                 config = HomeBrainConfig(),
                 exposures = emptyList(),
                 nowEpochMs = baseEpochMs,
