@@ -18,6 +18,7 @@ import com.streamify.brain.api.Signal
 import com.streamify.brain.api.SignalEnvelope
 import com.streamify.brain.api.TrackKey
 import com.streamify.brain.api.YtmPassthroughSection
+import com.streamify.brain.pillar1.Pillar1PersistedState
 import com.streamify.brain.policy.LearnedUserPolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
@@ -276,6 +277,7 @@ data class PersistedTasteState(
     val globalAcoustics: PersistedAcousticAccumulator = PersistedAcousticAccumulator(),
     val acousticEnrichedTracks: Set<TrackKey> = emptySet(),
     val learnedPolicy: LearnedUserPolicy = LearnedUserPolicy(),
+    val pillar1State: Pillar1PersistedState? = null,
 )
 
 @Serializable

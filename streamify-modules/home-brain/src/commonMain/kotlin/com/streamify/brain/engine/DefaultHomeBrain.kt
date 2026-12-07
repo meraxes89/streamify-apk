@@ -7,6 +7,7 @@ import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.AudioFeatures
 import com.streamify.brain.api.AudioRouteClass
 import com.streamify.brain.api.BrainDiagnosticsSnapshot
+import com.streamify.brain.api.ContextReadContract
 import com.streamify.brain.api.DayType
 import com.streamify.brain.api.FeedPhase
 import com.streamify.brain.api.GenreId
@@ -17,6 +18,7 @@ import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.OutputRoute
 import com.streamify.brain.api.PlaylistId
 import com.streamify.brain.api.Signal
+import com.streamify.brain.api.SignalEnvelope
 import com.streamify.brain.api.SubjectRef
 import com.streamify.brain.api.TasteCore
 import com.streamify.brain.api.TrackKey
@@ -30,6 +32,9 @@ import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
 import com.streamify.brain.ope.CanonicalHash
 import com.streamify.brain.ope.OffPolicyEvaluator
+import com.streamify.brain.pillar1.Pillar1DiagnosticsDump
+import com.streamify.brain.pillar1.Pillar1PersistedState
+import com.streamify.brain.pillar1.Pillar1Pipeline
 import com.streamify.brain.policy.AttributionLedger
 import com.streamify.brain.policy.AttributionToken
 import com.streamify.brain.policy.BanditPolicyExplorer
@@ -172,6 +177,8 @@ class DefaultHomeBrain(
     private val activeDrainJob = MutableStateFlow<Job?>(null)
     private val _droppedSignalCount = MutableStateFlow(0L)
     val droppedSignalCount: StateFlow<Long> = _droppedSignalCount.asStateFlow()
+    private val pillar1Pipeline = Pillar1Pipeline()
+    private var pillar1State = Pillar1PersistedState()
 
     private fun nextWalSeq(): Long = walSeq.updateAndGet { it + 1L }
 
@@ -344,6 +351,10 @@ class DefaultHomeBrain(
             is HomeEvent.PlaylistRemoved,
             is HomeEvent.SearchResultSelected,
             is HomeEvent.GenreVetoed,
+            is HomeEvent.SleepTimerStateChanged,
+            is HomeEvent.AcousticSpaceChanged,
+            is HomeEvent.SessionBoundaryHint,
+            is HomeEvent.DeviceEnvironmentUpdated,
             -> Unit
         }
 
@@ -749,7 +760,19 @@ class DefaultHomeBrain(
                         seekBackCount = event.seekBackCount,
                         exitReason = event.exitReason,
                         engagedLyrics = event.engagedLyrics,
+                        isExplicitReplay = event.isExplicitReplay,
+                        savedOrQueued = event.savedOrQueued,
+                        lyricsEngagedSec = event.lyricsEngagedSec,
+                        seekBackTargetFraction = event.seekBackTargetFraction,
+                        stableRouteVolumeDeltaDb = event.stableRouteVolumeDeltaDb,
+                        audioRouteClass = event.audioRouteClass,
+                        isPrivateSession = event.isPrivateSession,
                         attribution = playToken,
+                        playbackContext = event.playbackContext,
+                        lyricsInteraction = event.lyricsInteraction,
+                        surfaceFacts = event.surfaceFacts,
+                        wasAutoResumedOnRouteConnect = event.wasAutoResumedOnRouteConnect,
+                        consecutiveSameTrackLoopIndex = event.consecutiveSameTrackLoopIndex,
                     ),
                 )
             }
@@ -802,7 +825,19 @@ class DefaultHomeBrain(
                         seekBackCount = event.seekBackCount,
                         exitReason = event.exitReason,
                         engagedLyrics = event.engagedLyrics,
+                        isExplicitReplay = event.isExplicitReplay,
+                        savedOrQueued = event.savedOrQueued,
+                        lyricsEngagedSec = event.lyricsEngagedSec,
+                        seekBackTargetFraction = event.seekBackTargetFraction,
+                        stableRouteVolumeDeltaDb = event.stableRouteVolumeDeltaDb,
+                        audioRouteClass = event.audioRouteClass,
+                        isPrivateSession = event.isPrivateSession,
                         attribution = skipToken,
+                        playbackContext = event.playbackContext,
+                        lyricsInteraction = event.lyricsInteraction,
+                        surfaceFacts = event.surfaceFacts,
+                        wasAutoResumedOnRouteConnect = event.wasAutoResumedOnRouteConnect,
+                        consecutiveSameTrackLoopIndex = event.consecutiveSameTrackLoopIndex,
                     ),
                 )
             }
@@ -1016,6 +1051,29 @@ class DefaultHomeBrain(
             is HomeEvent.OutputRouteChanged,
             is HomeEvent.ConnectivityChanged,
             -> Unit
+
+            is HomeEvent.DeviceEnvironmentUpdated -> {
+                pillar1State = pillar1Pipeline.onDeviceEnvironmentUpdated(
+                    formFactor = event.formFactor,
+                    deviceLocalesIso = event.deviceLocalesIso,
+                    state = pillar1State,
+                )
+            }
+
+            is HomeEvent.SleepTimerStateChanged -> {
+                val (next, _) = pillar1Pipeline.onSleepTimerChanged(event.active, pillar1State)
+                pillar1State = next
+            }
+
+            is HomeEvent.AcousticSpaceChanged -> {
+                val (next, _) = pillar1Pipeline.onAcousticSpaceChanged(event.currentSpace, pillar1State)
+                pillar1State = next
+            }
+
+            is HomeEvent.SessionBoundaryHint -> {
+                val (next, _) = pillar1Pipeline.onSessionBoundary(pillar1State)
+                pillar1State = next
+            }
         }
 
         maybeRescoreOnInflection(event)
@@ -1028,7 +1086,9 @@ class DefaultHomeBrain(
             event is HomeEvent.QueuePromoted ||
             event is HomeEvent.QueueEvicted ||
             event is HomeEvent.OutputRouteChanged ||
-            event is HomeEvent.ConnectivityChanged
+            event is HomeEvent.ConnectivityChanged ||
+            event is HomeEvent.AcousticSpaceChanged ||
+            event is HomeEvent.SleepTimerStateChanged
         if (!shouldCheck) return
 
         val now = clock.nowEpochMs()
@@ -1432,7 +1492,20 @@ class DefaultHomeBrain(
             .onFailure { if (it is CancellationException) throw it }
     }
 
+    fun dumpPillar1Diagnostics(): Pillar1DiagnosticsDump =
+        pillar1Pipeline.dumpDiagnostics(pillar1State)
+
+    fun currentContextReadContract(): ContextReadContract =
+        pillar1Pipeline.currentReadContract(pillar1State, clock.nowEpochMs())
+
     private suspend fun ingestSignal(signal: Signal) {
+        val isPrivate = (signal is Signal.Played && signal.isPrivateSession) ||
+            (signal is Signal.Skipped && signal.isPrivateSession)
+        if (!isPrivate && config.pillar1.enabled) {
+            val env = SignalEnvelope(cursor = walSeq.value, signal = signal)
+            val (nextP1, _) = pillar1Pipeline.stageSignal(env, pillar1State, config.pillar1, config.weights)
+            pillar1State = nextP1
+        }
         defaultTasteCore.ingest(signal)
         val trackKey = when (signal) {
             is Signal.Played -> signal.trackKey
