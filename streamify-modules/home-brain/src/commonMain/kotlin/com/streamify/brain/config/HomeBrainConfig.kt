@@ -309,6 +309,15 @@ data class Pillar2Config(
 )
 
 @Serializable
+data class Pillar4Config(
+    val enabled: Boolean = true,
+    val enableAdaptiveDensity: Boolean = true,
+    val enableSessionSteering: Boolean = true,
+    val enableTrustRepair: Boolean = true,
+    val enableNonCreepyFraming: Boolean = true,
+)
+
+@Serializable
 data class HomeBrainConfig(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val decay: DecayPolicy = DecayPolicy(),
@@ -389,6 +398,7 @@ data class HomeBrainConfig(
     val speedDialShelf: SpeedDialSpec = SpeedDialSpec(),
     val pillar1: Pillar1Config = Pillar1Config(),
     val pillar2: Pillar2Config = Pillar2Config(),
+    val pillar4: Pillar4Config = Pillar4Config(),
 ) {
     fun validated(): HomeBrainConfig {
         val defaults = HomeBrainConfig()

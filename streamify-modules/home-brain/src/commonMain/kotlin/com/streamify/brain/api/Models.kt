@@ -375,6 +375,7 @@ sealed interface HomeShelf {
         override val title: String,
         val items: List<RankedTrackItem>,
         val subtitleReason: Reason? = null,
+        val framingKey: ShelfFramingKey? = null,
     ) : HomeShelf
 
     @Serializable
@@ -456,6 +457,9 @@ data class HomeFeedSnapshot(
     val hasStagedRefresh: Boolean = false,
     val degradedProviders: List<String> = emptyList(),
     val generatedAtEpochMs: Long = 0L,
+    val feedChoiceBudget: FeedChoiceBudget? = null,
+    val sessionSteeringState: SessionSteeringState = SessionSteeringState(),
+    val trustRepairDirective: TrustRepairDirective? = null,
 ) {
     companion object {
         val Empty = HomeFeedSnapshot(
@@ -735,6 +739,34 @@ sealed interface HomeEvent {
     data class DeviceEnvironmentUpdated(
         val formFactor: DeviceFormFactor,
         val deviceLocalesIso: List<String>,
+    ) : HomeEvent
+
+    data class SessionSteeringChanged(
+        val familiarity: FamiliarityNudge? = null,
+        val arousal: ArousalNudge? = null,
+        val vocal: VocalNudge? = null,
+        val timestampMs: Long,
+    ) : HomeEvent
+
+    data class RoomDjToggled(
+        val enabled: Boolean,
+        val timestampMs: Long,
+    ) : HomeEvent
+
+    data object ResetSessionSteering : HomeEvent
+
+    /** Emitted by HomeScreen when user browses >= 12s without starting playback. */
+    data class HomeBrowsingStalled(
+        val dwellMs: Long,
+        val scrollReversals: Int,
+        val timestampMs: Long,
+    ) : HomeEvent
+
+    /** Reversible session/day dismissal (unlike permanent TrackVetoed / ArtistVetoed). */
+    data class TrackDeferredForNow(
+        val trackId: String,
+        val scope: DeferScope,
+        val timestampMs: Long,
     ) : HomeEvent
 }
 
