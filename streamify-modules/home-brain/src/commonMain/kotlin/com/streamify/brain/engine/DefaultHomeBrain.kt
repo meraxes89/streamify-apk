@@ -32,6 +32,10 @@ import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.brain.fatigue.FatigueEngine
 import com.streamify.brain.ope.CanonicalHash
 import com.streamify.brain.ope.OffPolicyEvaluator
+import com.streamify.brain.affect.AffectAdminSnapshot
+import com.streamify.brain.affect.MemoryMuteEntry
+import com.streamify.brain.affect.MemoryMuteScope
+import com.streamify.brain.affect.Pillar3AffectHooks
 import com.streamify.brain.api.Pillar2DecisionContext
 import com.streamify.brain.pillar1.Pillar1DiagnosticsDump
 import com.streamify.brain.pillar1.Pillar1PersistedState
@@ -1303,6 +1307,24 @@ class DefaultHomeBrain(
             null
         }
         val activeTrackFeat = sessionContext?.activeAnchorTracks?.firstOrNull()?.let { affectFeatureCache[it] }
+        val meamMults = if (mergedTracks.isNotEmpty()) {
+            val map = HashMap<String, Double>()
+            for (m in mergedTracks) {
+                val id = m.primary.trackKey.value
+                val mult = affectEngine.meamResurfacingMultiplier(
+                    trackId = id,
+                    albumId = m.primary.albumId,
+                    nowEpochMs = now,
+                    localHourOfDay = hour,
+                    acousticSpace = contextContract?.activeSpace ?: com.streamify.brain.api.AcousticSpace.PRIVATE_BUBBLE,
+                    pillar2Context = p2Context,
+                )
+                if (mult < 1.0f) map[id] = mult.toDouble()
+            }
+            map
+        } else {
+            emptyMap()
+        }
         val scoringCtx = ScoringContext(
             taste = taste,
             tasteCore = defaultTasteCore,
@@ -1327,8 +1349,13 @@ class DefaultHomeBrain(
             pillar2Context = p2Context,
             linguisticProfile = pillar1State.linguisticProfile,
             activeTrackFeatures = activeTrackFeat,
+            mutedTrackIds = affectEngine.mutedTrackIdsSnapshot(),
+            mutedAlbumIds = affectEngine.mutedAlbumIdsSnapshot(),
+            meamMultipliers = meamMults,
         )
-        val rankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
+        val rawRankedTracks = scoringKernel.score(scoringCtx, mergedTracks, coroutineContext)
+        affectEngine.recordShadowPass(rawRankedTracks, now, isPrivateSession = false)
+        val rankedTracks = affectEngine.antiRumination(rawRankedTracks, now, isPrivateSession = false)
 
         val shelves = shelfComposer.compose(
             rankedTracks = rankedTracks,
@@ -1547,6 +1574,18 @@ class DefaultHomeBrain(
     fun currentPillar2DecisionContext(): Pillar2DecisionContext =
         pillar2Pipeline.buildDecisionContext(pillar2State, config.pillar2)
 
+    suspend fun muteMemory(scope: MemoryMuteScope): MemoryMuteEntry =
+        affectEngine.muteMemory(scope, clock.nowEpochMs())
+
+    suspend fun unmuteMemory(id: String): Boolean =
+        affectEngine.unmuteMemory(id)
+
+    fun pillar3AffectHooks(): Pillar3AffectHooks =
+        affectEngine.pillar3AffectHooks(clock.nowEpochMs())
+
+    fun affectAdminSnapshot(): AffectAdminSnapshot =
+        affectEngine.adminSnapshot(clock.nowEpochMs())
+
     fun currentContextReadContract(): ContextReadContract =
         pillar1Pipeline.currentReadContract(pillar1State, clock.nowEpochMs())
 
@@ -1573,10 +1612,12 @@ class DefaultHomeBrain(
     private suspend fun ingestSignal(signal: Signal) {
         val isPrivate = (signal is Signal.Played && signal.isPrivateSession) ||
             (signal is Signal.Skipped && signal.isPrivateSession)
+        var interpretedSignal: com.streamify.brain.api.InterpretedSignal? = null
         if (!isPrivate && config.pillar1.enabled) {
             val env = SignalEnvelope(cursor = walSeq.value, signal = signal)
             val (nextP1, interpreted) = pillar1Pipeline.stageSignal(env, pillar1State, config.pillar1, config.weights)
             pillar1State = nextP1
+            interpretedSignal = interpreted
             if (config.pillar2.enabled) {
                 val snap = defaultTasteCore.currentSnapshot()
                 val featMap = affectFeatureCache.mapKeys { it.key.value }
@@ -1659,6 +1700,9 @@ class DefaultHomeBrain(
             features = trackKey?.let { affectFeatureCache[it] },
             contextKey = affectContextKey(),
             sessionContext = lastSessionContext,
+            interpreted = interpretedSignal,
+            pillar2Context = if (config.pillar2.enabled) currentPillar2DecisionContext() else null,
+            skipLatencyP25Ms = pillar1State.personalBaselines.skipLatencyP25Ms.toLong(),
         )
     }
 

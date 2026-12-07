@@ -138,7 +138,10 @@ internal class FatigueEngine {
         exposures: List<ExposureRecord>,
         nowEpochMs: Long,
         policy: FatiguePolicy,
+        isMemoryMuted: Boolean = false,
+        meamResurfacingMultiplier: Double = 1.0,
     ): Double {
+        if (isMemoryMuted || meamResurfacingMultiplier <= 0.0) return 0.0
         if (lifetimeAffinity < policy.restedMinLifetimeAffinity || policy.restedRevivalBoost <= 0.0) {
             return 0.0
         }
@@ -154,7 +157,7 @@ internal class FatigueEngine {
             return 0.0
         }
         val affinityScale = (lifetimeAffinity / (lifetimeAffinity + 2.0)).coerceIn(0.0, 1.0)
-        return policy.restedRevivalBoost * affinityScale
+        return policy.restedRevivalBoost * affinityScale * meamResurfacingMultiplier.coerceIn(0.0, 1.0)
     }
 
     private fun computeEchoFactor(

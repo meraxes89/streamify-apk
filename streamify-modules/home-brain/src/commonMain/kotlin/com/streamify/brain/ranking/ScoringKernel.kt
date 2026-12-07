@@ -70,6 +70,9 @@ internal data class ScoringContext(
     val linguisticProfile: UserLinguisticProfile? = null,
     val activeTrackFeatures: AudioFeatures? = null,
     val activeTrackVerbalLoad: Float = 0.45f,
+    val mutedTrackIds: Set<String> = emptySet(),
+    val mutedAlbumIds: Set<String> = emptySet(),
+    val meamMultipliers: Map<String, Double> = emptyMap(),
 )
 
 internal fun interface ScoringFeature {
@@ -322,6 +325,9 @@ internal class ScoringKernel(
         },
         WeightedFeature("restedRevival", { it.ranking.restedRevival }) { ctx, item ->
             val t = item.primary
+            val id = t.trackKey.value
+            val isMuted = id in ctx.mutedTrackIds || (t.albumId != null && t.albumId in ctx.mutedAlbumIds)
+            val meamMult = ctx.meamMultipliers[id] ?: 1.0
             val lifetime = (ctx.taste.trackScores[t.trackKey] ?: 0.0) + artistAffinity(ctx, t) * 0.5
             fatigueEngine.restedRevivalBonus(
                 trackKey = t.trackKey,
@@ -329,6 +335,8 @@ internal class ScoringKernel(
                 exposures = ctx.exposures,
                 nowEpochMs = ctx.nowEpochMs,
                 policy = ctx.config.fatigue,
+                isMemoryMuted = isMuted,
+                meamResurfacingMultiplier = meamMult,
             )
         },
         WeightedFeature("transitionShockPenalty", { it.ranking.transitionShockPenaltyWeight }) { ctx, item ->
@@ -351,16 +359,19 @@ internal class ScoringKernel(
         coroutineContext: CoroutineContext = EmptyCoroutineContext,
     ): List<RankedTrackItem> {
         val contract = ctx.contextContract
-        val visibleCandidates = if (contract != null) {
-            val isSharedOrCar = contract.activeSpace == AcousticSpace.SHARED_ROOM ||
-                contract.activeSpace == AcousticSpace.VEHICLE
-            candidates.filter { merged ->
-                val id = merged.primary.trackKey.value
+        val visibleCandidates = candidates.filter { merged ->
+            val id = merged.primary.trackKey.value
+            val albumId = merged.primary.albumId
+            val notMuted = id !in ctx.mutedTrackIds && (albumId == null || albumId !in ctx.mutedAlbumIds)
+            val passesContract = if (contract != null) {
+                val isSharedOrCar = contract.activeSpace == AcousticSpace.SHARED_ROOM ||
+                    contract.activeSpace == AcousticSpace.VEHICLE
                 id !in contract.blockedTrackIdsForSpace &&
                     (!(contract.blockPrivateOnlyTracks || isSharedOrCar) || id !in contract.privateOnlyTrackIds)
+            } else {
+                true
             }
-        } else {
-            candidates
+            notMuted && passesContract
         }
 
         return visibleCandidates.map { merged ->
