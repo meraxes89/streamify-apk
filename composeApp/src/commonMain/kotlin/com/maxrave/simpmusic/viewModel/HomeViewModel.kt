@@ -491,7 +491,7 @@ class HomeViewModel(
         shelfId: String,
         slotIndex: Int,
         visibleFraction: Float,
-        dwellMs: Long = 1_200L,
+        dwellMs: Long = 600L,
     ) {
         homeBrain.onEvent(
             HomeEvent.TrackImpression(

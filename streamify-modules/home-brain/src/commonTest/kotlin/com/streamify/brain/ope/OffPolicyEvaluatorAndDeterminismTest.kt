@@ -146,4 +146,22 @@ class OffPolicyEvaluatorAndDeterminismTest {
         val ranked = kernel.score(ctx, listOf(cZ, cA))
         assertEquals(listOf(TrackKey("trk_a"), TrackKey("trk_z")), ranked.map { it.candidate.trackKey })
     }
+
+    @Test
+    fun nonUniformPropensitiesProduceEssStrictlyBelowNAndExerciseClipping() {
+        val records =
+            (0 until 300).map { idx ->
+                val pArm = if (idx % 3 == 0) 0.05 else 0.60
+                makeRecord(idx, pArm = pArm, reward = if (idx % 2 == 0) 0.8 else 0.2)
+            }
+        val summary =
+            OffPolicyEvaluator.evaluate(
+                records = records,
+                targetProbProvider = { 0.80 },
+                targetDirectReward = { 0.5 },
+            )
+        // rawW = 0.80 / 0.05 = 16.0 > MAX_IMPORTANCE_WEIGHT (10.0) for 1/3 of records
+        assertTrue(summary.effectiveSampleSize < records.size.toDouble())
+        assertTrue(summary.ipsEstimate != summary.snipsEstimate)
+    }
 }

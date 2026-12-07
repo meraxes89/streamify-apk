@@ -251,7 +251,7 @@ internal class FatigueEngine {
                 if (rec.kind != ExposureKind.IMPRESSED || rec.trackKey != trackKey) continue
                 if (rec.atEpochMs > nowEpochMs || rec.atEpochMs <= latestPlayMs) continue
                 if (rec.atEpochMs < decayCutoff) continue
-                val examined = rec.visibleFraction >= 0.50f && (rec.dwellMs == 0L || rec.dwellMs >= 600L)
+                val examined = rec.visibleFraction >= 0.50f && rec.dwellMs >= 600L
                 if (!examined) continue
                 val age = (nowEpochMs - rec.atEpochMs).coerceAtLeast(0L).toDouble()
                 eIgnored += exp(-age / halfLifeMs)

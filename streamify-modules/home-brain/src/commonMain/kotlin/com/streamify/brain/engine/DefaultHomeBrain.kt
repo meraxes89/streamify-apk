@@ -32,6 +32,7 @@ import com.streamify.brain.ope.CanonicalHash
 import com.streamify.brain.ope.OffPolicyEvaluator
 import com.streamify.brain.policy.AttributionLedger
 import com.streamify.brain.policy.AttributionToken
+import com.streamify.brain.policy.BanditPolicyExplorer
 import com.streamify.brain.policy.DefaultPolicyResolver
 import com.streamify.brain.policy.PropensityRecord
 import com.streamify.brain.policy.RankSource
@@ -60,9 +61,9 @@ import com.streamify.brain.taste.DefaultTasteCore
 import com.streamify.brain.taste.SessionContext
 import com.streamify.brain.taste.SessionContextAnalyzer
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -78,6 +79,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -156,43 +158,85 @@ class DefaultHomeBrain(
     @Volatile
     private var lastComposedModes: SessionModeDistribution? = null
 
+    private data class SequencedHomeEvent(
+        val seq: Long,
+        val event: HomeEvent,
+    )
+
     private val refreshMutex = Mutex()
     private val eventMutex = Mutex()
-    private val walChannel = Channel<HomeEvent>(capacity = WAL_CHANNEL_CAPACITY)
-    private val walOverflowChannel = Channel<HomeEvent>(capacity = Channel.UNLIMITED)
-    private val walDrainActive = MutableStateFlow(false)
-    @Volatile
-    private var activeDrainJob: Job? = null
+    private val priorLoadMutex = Mutex()
+    private val walChannel = Channel<SequencedHomeEvent>(capacity = WAL_CHANNEL_CAPACITY)
+    private val walOverflowChannel = Channel<SequencedHomeEvent>(capacity = Channel.UNLIMITED)
+    private val walSeq = MutableStateFlow(0L)
+    private val activeDrainJob = MutableStateFlow<Job?>(null)
     private val _droppedSignalCount = MutableStateFlow(0L)
     val droppedSignalCount: StateFlow<Long> = _droppedSignalCount.asStateFlow()
 
-    private fun triggerWalDrain() {
-        if (closed) return
-        if (!walDrainActive.compareAndSet(expect = false, update = true)) return
-        val job = brainScope.launch {
+    private fun nextWalSeq(): Long = walSeq.updateAndGet { it + 1L }
+
+    private fun triggerWalDrain(): Job? {
+        if (closed) return null
+        val existing = activeDrainJob.value
+        if (existing != null && existing.isActive) return existing
+        val candidate = brainScope.launch(start = CoroutineStart.LAZY) {
             try {
                 eventMutex.withLock {
-                    while (!closed) {
-                        val next = walChannel.tryReceive().getOrNull()
-                            ?: walOverflowChannel.tryReceive().getOrNull()
-                            ?: break
-                        runCatching { handleEventAsync(next) }
-                            .onFailure { if (it is CancellationException) throw it }
-                    }
+                    drainAllQueuedEventsLocked()
                 }
             } finally {
-                walDrainActive.value = false
+                activeDrainJob.compareAndSet(currentCoroutineContext()[Job], null)
                 if (!closed && (!walChannel.isEmpty || !walOverflowChannel.isEmpty)) {
                     triggerWalDrain()
                 }
             }
         }
-        activeDrainJob = job
+        if (activeDrainJob.compareAndSet(existing, candidate)) {
+            candidate.start()
+            return candidate
+        }
+        candidate.cancel()
+        return activeDrainJob.value
     }
 
-    private fun enqueueOverflow(event: HomeEvent) {
+    private suspend fun drainAllQueuedEventsLocked() {
+        var headMain: SequencedHomeEvent? = walChannel.tryReceive().getOrNull()
+        var headOverflow: SequencedHomeEvent? = walOverflowChannel.tryReceive().getOrNull()
+        while (!closed) {
+            val next = when {
+                headMain != null && headOverflow != null -> {
+                    if (headMain.seq <= headOverflow.seq) {
+                        val picked = headMain
+                        headMain = walChannel.tryReceive().getOrNull()
+                        picked
+                    } else {
+                        val picked = headOverflow
+                        headOverflow = walOverflowChannel.tryReceive().getOrNull()
+                        picked
+                    }
+                }
+                headMain != null -> {
+                    val picked = headMain
+                    headMain = walChannel.tryReceive().getOrNull()
+                    picked
+                }
+                headOverflow != null -> {
+                    val picked = headOverflow
+                    headOverflow = walOverflowChannel.tryReceive().getOrNull()
+                    picked
+                }
+                else -> break
+            }
+            runCatching { handleEventAsync(next.event) }
+                .onFailure { if (it is CancellationException) throw it }
+            if (headMain == null) headMain = walChannel.tryReceive().getOrNull()
+            if (headOverflow == null) headOverflow = walOverflowChannel.tryReceive().getOrNull()
+        }
+    }
+
+    private fun enqueueOverflow(entry: SequencedHomeEvent) {
         // Lock-free UNLIMITED channel fallback; never spins or suspends Main (safe on WasmJS/iOS/Android)
-        if (!walOverflowChannel.trySend(event).isSuccess && !closed) {
+        if (!walOverflowChannel.trySend(entry).isSuccess && !closed) {
             _droppedSignalCount.update { it + 1L }
         }
     }
@@ -304,9 +348,10 @@ class DefaultHomeBrain(
         }
 
         if (closed) return
-        val sendResult = walChannel.trySend(event)
+        val entry = SequencedHomeEvent(seq = nextWalSeq(), event = event)
+        val sendResult = walChannel.trySend(entry)
         if (!sendResult.isSuccess && !closed) {
-            enqueueOverflow(event)
+            enqueueOverflow(entry)
         }
         triggerWalDrain()
     }
@@ -530,7 +575,7 @@ class DefaultHomeBrain(
         val examinedRate = if (records.isNotEmpty()) examinedCount.toDouble() / records.size else 0.0
         val ope = OffPolicyEvaluator.evaluate(
             records = records,
-            targetProbProvider = { it.token.pArm },
+            targetProbProvider = { BanditPolicyExplorer.targetArmProbability(it.token.policyArmId) },
             targetDirectReward = { it.token.predictedReward },
         )
         val activeArm = if (config.adaptation.forceStaticPolicyV1 || !ope.passedGuardrail) {
@@ -572,7 +617,13 @@ class DefaultHomeBrain(
         closed = true
         walChannel.close()
         walOverflowChannel.close()
-        activeDrainJob?.cancel()
+        activeDrainJob.value?.cancel()
+        var abandoned = 0L
+        while (walChannel.tryReceive().isSuccess) abandoned++
+        while (walOverflowChannel.tryReceive().isSuccess) abandoned++
+        if (abandoned > 0L) {
+            _droppedSignalCount.update { it + abandoned }
+        }
         brainJob.cancel()
     }
 
@@ -594,7 +645,7 @@ class DefaultHomeBrain(
                         poolBucket = com.streamify.brain.api.SlotPool.FAMILIAR,
                         primaryRankSource = RankSource.UNKNOWN,
                         policyHash = "static-v1",
-                        decisionId = "imp_${event.shelfId}_${event.trackKey.value}_${now}",
+                        decisionId = "imp_${event.shelfId}_${event.trackKey.value}_${now}_${nextWalSeq()}",
                         canonicalItemId = event.trackKey.value,
                         emittedEpochMs = now,
                     )
@@ -659,7 +710,7 @@ class DefaultHomeBrain(
                     }
                     recordPropensityIdempotent(
                         PropensityRecord(
-                            token = playToken.copy(decisionId = "${playToken.decisionId}_play"),
+                            token = playToken.copy(decisionId = "play:${playToken.decisionId}"),
                             examined = true,
                             dwellMs = event.playedMs,
                             observedReward = ratio,
@@ -714,7 +765,7 @@ class DefaultHomeBrain(
                     val skipReward = if (ratio < config.weights.earlySkipMaxRatio) 0.0 else ratio
                     recordPropensityIdempotent(
                         PropensityRecord(
-                            token = skipToken.copy(decisionId = "${skipToken.decisionId}_skip"),
+                            token = skipToken.copy(decisionId = "skip:${skipToken.decisionId}"),
                             examined = true,
                             dwellMs = event.playedMs,
                             observedReward = skipReward,
@@ -1236,9 +1287,30 @@ class DefaultHomeBrain(
         when (shelf) {
             is HomeShelf.QuickPicksShelf -> {
                 val setHash = CanonicalHash.candidateSetHash(shelf.items.map { it.candidate.trackKey.value })
+                val forceStatic = !config.adaptation.banditExplorationEnabled || config.adaptation.forceStaticPolicyV1
+                val armSelection = BanditPolicyExplorer.selectArm(
+                    seed = emittedEpochMs xor shelf.id.hashCode().toLong(),
+                    forceStatic = forceStatic,
+                )
+                val itemScores = DoubleArray(shelf.items.size) { i -> shelf.items[i].score }
+                val slotSelection = if (!forceStatic && shelf.items.size > 1) {
+                    BanditPolicyExplorer.selectSlotItem(
+                        scores = itemScores,
+                        seed = emittedEpochMs xor setHash,
+                    )
+                } else {
+                    null
+                }
                 shelf.copy(
                     items = shelf.items.mapIndexed { idx, item ->
                         val itemId = item.candidate.trackKey.value
+                        val pItem = if (slotSelection != null && slotSelection.index == idx) {
+                            slotSelection.pItemGivenArm
+                        } else if (!forceStatic && shelf.items.size > 1) {
+                            (1.0 / shelf.items.size.toDouble()).coerceAtLeast(BanditPolicyExplorer.MIN_ITEM_PROBABILITY)
+                        } else {
+                            1.0
+                        }
                         item.copy(
                             attribution = AttributionToken(
                                 shelfId = shelf.id,
@@ -1246,14 +1318,14 @@ class DefaultHomeBrain(
                                 poolBucket = item.candidate.sourcePool,
                                 primaryRankSource = RankSource.fromOriginTag(item.candidate.originTag),
                                 policyHash = policyHash,
-                                decisionId = "${sessionId}_${shelf.id}_${idx}_${itemId}_$emittedEpochMs",
+                                decisionId = "${sessionId}_${shelf.id}_${idx}_${itemId}_${emittedEpochMs}_${nextWalSeq()}",
                                 canonicalItemId = itemId,
-                                policyArmId = policyHash,
+                                policyArmId = armSelection.armId,
                                 policyVersion = policyHash,
                                 priorVersion = loadedPriorAsset?.priorVersion ?: 0L,
-                                experimentId = "shadow_ope_v1",
-                                pArm = 1.0,
-                                pItemGivenArm = 1.0,
+                                experimentId = if (forceStatic) "static_v1" else "bandit_ope_v1",
+                                pArm = armSelection.pArm,
+                                pItemGivenArm = pItem,
                                 candidateSetHash = setHash,
                                 predictedReward = (item.score / 5.0).coerceIn(0.0, 1.0),
                                 contextBucketHash = 0L,
@@ -1312,41 +1384,51 @@ class DefaultHomeBrain(
     }
 
     private suspend fun ensurePriorLoaded() {
-        if (priorLoadAttempted) return
+        if (loadedPriorAsset != null) return
         val port = priorAssetPort ?: return
-        priorLoadAttempted = true
-        val startMs = clock.nowEpochMs()
-        val bytes = runCatching { port.loadVerifiedBundle() }
-            .onFailure { if (it is CancellationException) throw it }
-            .getOrNull() ?: return
-        val parsed = SpraReader.parse(bytes) ?: return
-        loadedPriorAsset = parsed
-        priorLoadDurationMs = (clock.nowEpochMs() - startMs).coerceAtLeast(0L)
+        priorLoadMutex.withLock {
+            if (loadedPriorAsset != null) return
+            val startMs = clock.nowEpochMs()
+            val bytes = runCatching { port.loadVerifiedBundle() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull() ?: return
+            val parsed = SpraReader.parse(bytes) ?: return
+            loadedPriorAsset = parsed
+            priorLoadAttempted = true
+            priorLoadDurationMs = (clock.nowEpochMs() - startMs).coerceAtLeast(0L)
+        }
     }
 
     private suspend fun drainPendingEvents() {
         while (!closed) {
-            val job = activeDrainJob
-            if (job != null && job.isActive) {
-                job.join()
+            val active = activeDrainJob.value
+            if (active != null && active.isActive) {
+                active.join()
+            } else if (!walChannel.isEmpty || !walOverflowChannel.isEmpty) {
+                triggerWalDrain()?.join()
+            } else {
+                break
             }
-            if (walChannel.isEmpty && walOverflowChannel.isEmpty) break
-            triggerWalDrain()
-            activeDrainJob?.join()
+            if (!closed && (!walChannel.isEmpty || !walOverflowChannel.isEmpty)) {
+                yield()
+            }
         }
     }
 
     private suspend fun recordPropensityIdempotent(record: PropensityRecord) {
         val ledger = propensityLedger ?: return
         val decisionId = record.token.decisionId
-        if (decisionId.isNotEmpty()) {
-            if (!seenDecisionIds.add(decisionId)) return
-            while (seenDecisionIds.size > MAX_SEEN_DECISION_IDS) {
-                val oldest = seenDecisionIds.firstOrNull() ?: break
-                seenDecisionIds.remove(oldest)
-            }
-        }
+        if (decisionId.isNotEmpty() && decisionId in seenDecisionIds) return
         runCatching { ledger.record(record) }
+            .onSuccess {
+                if (decisionId.isNotEmpty()) {
+                    seenDecisionIds.add(decisionId)
+                    while (seenDecisionIds.size > MAX_SEEN_DECISION_IDS) {
+                        val oldest = seenDecisionIds.firstOrNull() ?: break
+                        seenDecisionIds.remove(oldest)
+                    }
+                }
+            }
             .onFailure { if (it is CancellationException) throw it }
     }
 

@@ -46,7 +46,7 @@ data class WeightPolicy(
     val unlikedPenalty: Double = -0.4,
     val playlistAddedWeight: Double = 2.2,
     val playlistRemovedPenalty: Double = -2.2,
-    val impressionDwellMinMs: Long = 2_000L,
+    val impressionDwellMinMs: Long = 600L,
     val impressionDwellWeight: Double = 0.15,
     val searchIntentWeight: Double = 0.65,
     val anchorArtistWeight: Double = 1.6,

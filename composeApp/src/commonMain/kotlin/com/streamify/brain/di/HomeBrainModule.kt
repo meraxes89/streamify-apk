@@ -132,7 +132,11 @@ val homeBrainModule =
             SegmentedPropensityLedgerAdapter(createPlatformBrainSegmentWriter())
         }
         single<PriorAssetPort> {
-            SpraPriorAssetAdapter()
+            val writer = createPlatformBrainSegmentWriter()
+            SpraPriorAssetAdapter(
+                readHighWaterMark = { writer.readSnapshot("prior_hwm")?.toLongOrNull() ?: 0L },
+                writeHighWaterMark = { version -> writer.writeSnapshot("prior_hwm", version.toString()) },
+            )
         }
         single<IdentityResolver> {
             DefaultIdentityResolver()

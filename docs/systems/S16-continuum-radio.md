@@ -80,6 +80,7 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 - The segmented brain store is directory/localStorage-based and local-only (not synced across devices or partitioned by account sign-out).
 - New `calibration_*` and `brain_*` string resources live in default `values/strings.xml`; non-English locales fall back to English until translated, and rendered TalkBack / RTL / reduced-motion passes on device are pending.
 - `PlatformBrainSegmentWriter.wasmJs` rewrites the `localStorage` log key on append (bounded by the 2,000-entry log cap); cross-target writer contract coverage currently exercises `InMemoryWriter` and `JvmBrainSegmentWriter` in `jvmTest`.
+- `SpraPriorAssetAdapter` enforces `SPRS` Ed25519 + SHA-256 + persisted high-water-mark anti-rollback verification; `HomeBrainModule` currently defaults `remoteLoader` to offline bundled fallback until a hosted CDN prior artifact URL is published.
 
 ## Refinement backlog
 

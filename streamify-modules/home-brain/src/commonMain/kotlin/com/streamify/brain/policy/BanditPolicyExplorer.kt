@@ -45,12 +45,16 @@ object BanditPolicyExplorer {
         if (forceStatic || arms.isEmpty()) {
             return ArmSelection(armId = "static-v1", pArm = 1.0)
         }
-        val floored =
+        val baseSum = arms.sumOf { it.baseProbability.coerceAtLeast(0.0) }.coerceAtLeast(1e-9)
+        // Simplex-feasible floor: MIN_ARM_PROBABILITY (0.08) holds strictly for <= 12 arms;
+        // beyond 12 arms, 1/N is the mathematical maximum uniform floor.
+        val minArmFloor = minOf(MIN_ARM_PROBABILITY, 1.0 / arms.size.toDouble())
+        val residualMass = (1.0 - arms.size * minArmFloor).coerceAtLeast(0.0)
+        val probs =
             DoubleArray(arms.size) { idx ->
-                arms[idx].baseProbability.coerceAtLeast(MIN_ARM_PROBABILITY)
+                val base = arms[idx].baseProbability.coerceAtLeast(0.0) / baseSum
+                minArmFloor + residualMass * base
             }
-        val sum = floored.sum().coerceAtLeast(1e-9)
-        val probs = DoubleArray(arms.size) { idx -> floored[idx] / sum }
 
         val u = SplitMix64(seed).nextDouble()
         var cdf = 0.0
@@ -61,6 +65,30 @@ object BanditPolicyExplorer {
             }
         }
         return ArmSelection(armId = arms.first().id, pArm = probs.first())
+    }
+
+    /**
+     * Candidate target policy probability for OPE counterfactual evaluation against logged arms.
+     * Shifts probability mass away from `static-v1` toward adaptive `balanced_v1` so OPE
+     * importance weights `pTarget / pLog` are non-trivial whenever logged propensities vary.
+     */
+    fun targetArmProbability(
+        armId: String,
+        arms: List<PolicyArm> = DEFAULT_ARMS,
+    ): Double {
+        val idx = arms.indexOfFirst { it.id == armId }
+        if (idx < 0) return MIN_ARM_PROBABILITY
+        val targetWeights = DoubleArray(arms.size) { i ->
+            when (arms[i].id) {
+                "balanced_v1" -> 0.45
+                "explore_warm_v1" -> 0.20
+                "familiar_anchor_v1" -> 0.15
+                "fresh_discovery_v1" -> 0.12
+                else -> 0.08
+            }
+        }
+        val sum = targetWeights.sum().coerceAtLeast(1e-9)
+        return (targetWeights[idx] / sum).coerceIn(MIN_ARM_PROBABILITY, 1.0)
     }
 
     /**

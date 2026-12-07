@@ -122,6 +122,9 @@ object SpraReader {
         val genreCount = readI32(bytes, 24)
         val edgeCount = readI32(bytes, 28)
         if (artistCount < 0 || aliasCount < 0 || genreCount < 0 || edgeCount < 0) return null
+        if (genreCount > 65_535 || artistCount > 500_000 || aliasCount > 1_000_000 || edgeCount > 1_000_000) {
+            return null
+        }
 
         val sha256 = bytes.copyOfRange(32, 64)
 
@@ -137,6 +140,7 @@ object SpraReader {
                 edgeCount.toLong() +
                 if (hasMusic) genreCount.toLong() * 5L else 0L
 
+        if (expectedBytes > PublicPriorAsset.MAX_RAM_BUDGET_BYTES) return null
         if (bytes.size.toLong() != expectedBytes) return null
 
         var pos = HEADER_SIZE
@@ -164,6 +168,8 @@ object SpraReader {
             ShortArray(artistCount) {
                 val v = readI16(bytes, pos)
                 pos += 2
+                val g = v.toInt()
+                if (g != -1 && g !in 0 until genreCount) return null
                 v
             }
 
@@ -171,6 +177,7 @@ object SpraReader {
             IntArray(genreCount + 1) {
                 val v = readI32(bytes, pos)
                 pos += 4
+                if (v < 0 || v > edgeCount) return null
                 v
             }
         if (genreRowOffsets.firstOrNull() != 0 || genreRowOffsets.lastOrNull() != edgeCount) return null

@@ -51,7 +51,11 @@ class FatigueCurvesTest {
             }
         assertEquals(1.0, engine.multiplier(trk, listOf(ArtistId("a1")), rapidScrolls, now, policy), 1e-6)
 
-        // 20 examined impressions -> floored at >= 0.15 (never permanently buried to 0.0)
+        // Unknown/zero dwellMs (0ms < 600ms) must also NOT count as examined
+        val zeroDwells = rapidScrolls.map { it.copy(dwellMs = 0L) }
+        assertEquals(1.0, engine.multiplier(trk, listOf(ArtistId("a1")), zeroDwells, now, policy), 1e-6)
+
+        // 20 examined impressions (>= 600ms) -> floored at >= 0.15 (never permanently buried to 0.0)
         val examined =
             (0 until 20).map { idx ->
                 ExposureRecord(
@@ -61,7 +65,7 @@ class FatigueCurvesTest {
                     atEpochMs = now - idx * 60_000L,
                     kind = ExposureKind.IMPRESSED,
                     visibleFraction = 0.8f,
-                    dwellMs = 1_200L,
+                    dwellMs = 700L,
                 )
             }
         val mult = engine.multiplier(trk, listOf(ArtistId("a1")), examined, now, policy)

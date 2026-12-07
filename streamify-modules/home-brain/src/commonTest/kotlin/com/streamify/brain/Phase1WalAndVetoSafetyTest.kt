@@ -244,4 +244,49 @@ class Phase1WalAndVetoSafetyTest {
             assertTrue(!resolved.isAdapted)
             brain.close()
         }
+
+    @Test
+    fun failedPropensityWriteDoesNotPoisonDedupSet() =
+        runTest {
+            var failFirst = true
+            val flakeyLedger =
+                object : PropensityLedgerPort {
+                    val entries = ArrayList<PropensityRecord>()
+
+                    override suspend fun record(entry: PropensityRecord) {
+                        if (failFirst) {
+                            failFirst = false
+                            error("disk full")
+                        }
+                        entries.add(entry)
+                    }
+
+                    override suspend fun window(query: PropensityLedgerQuery): List<PropensityRecord> = entries
+
+                    override suspend fun clear() {
+                        entries.clear()
+                    }
+                }
+            val clock = TestClock()
+            val brain =
+                DefaultHomeBrain(
+                    signalLog = FakeSignalLogPort(),
+                    library = FakeLibraryPort(),
+                    catalog = FakeCatalogPort(),
+                    exposureStore = FakeExposureStorePort(),
+                    candidateCache = FakeCandidateCachePort(),
+                    tasteStore = FakeTasteStorePort(),
+                    clock = clock,
+                    scope = this,
+                    propensityLedger = flakeyLedger,
+                )
+            brain.onEvent(HomeEvent.TrackImpression(TrackKey("t1"), listOf(ArtistId("a1")), "s1", 0, 0.9f, 900L))
+            brain.awaitPendingEvents()
+            assertEquals(0, flakeyLedger.entries.size)
+
+            brain.onEvent(HomeEvent.TrackImpression(TrackKey("t2"), listOf(ArtistId("a1")), "s1", 1, 0.9f, 900L))
+            brain.awaitPendingEvents()
+            assertEquals(1, flakeyLedger.entries.size)
+            brain.close()
+        }
 }

@@ -624,16 +624,22 @@ class SegmentedPropensityLedgerAdapter(
     private val mutex = Mutex()
     private var cached: MutableList<PropensityRecord>? = null
     private val seenIds = HashSet<String>()
+    private var nextSeq = 1L
     private var appendsSinceCompact = 0
 
     override suspend fun record(entry: PropensityRecord) = mutex.withLock {
         val records = loadLocked()
         val id = entry.token.decisionId
-        if (id.isNotEmpty() && !seenIds.add(id)) {
+        if (id.isNotEmpty() && id in seenIds) {
             return@withLock
         }
-        records.add(entry)
-        val cutoff = entry.recordedEpochMs - NINETY_DAYS_MS
+        val stamped = if (entry.seq > 0L) entry else entry.copy(seq = nextSeq++)
+        writer.appendLine(BrainSegments.PROPENSITY, homeBrainJson.encodeToString(stamped))
+        if (id.isNotEmpty()) {
+            seenIds.add(id)
+        }
+        records.add(stamped)
+        val cutoff = stamped.recordedEpochMs - NINETY_DAYS_MS
         if (records.size > MAX_RECORDS) {
             records.removeAll { it.recordedEpochMs < cutoff }
             while (records.size > MAX_RECORDS) {
@@ -641,7 +647,6 @@ class SegmentedPropensityLedgerAdapter(
                 if (removed.token.decisionId.isNotEmpty()) seenIds.remove(removed.token.decisionId)
             }
         }
-        writer.appendLine(BrainSegments.PROPENSITY, homeBrainJson.encodeToString(entry))
         appendsSinceCompact++
         if (appendsSinceCompact >= COMPACT_INTERVAL) {
             compactLocked(records)
@@ -681,14 +686,21 @@ class SegmentedPropensityLedgerAdapter(
             runCatching { homeBrainJson.decodeFromString<PropensityRecord>(line) }.getOrNull()
         }
         val merged = (snap + lines)
-            .distinctBy { it.token.decisionId.ifEmpty { "${it.recordedEpochMs}_${it.token.shelfId}_${it.token.rankPosition}" } }
-            .sortedBy { it.recordedEpochMs }
+            .distinctBy {
+                it.token.decisionId.ifEmpty {
+                    "${it.recordedEpochMs}_${it.token.shelfId}_${it.token.rankPosition}_${it.seq}"
+                }
+            }
+            .sortedWith(compareBy<PropensityRecord> { it.recordedEpochMs }.thenBy { it.seq })
             .takeLast(MAX_RECORDS)
             .toMutableList()
         seenIds.clear()
+        var maxSeq = 0L
         for (rec in merged) {
             if (rec.token.decisionId.isNotEmpty()) seenIds.add(rec.token.decisionId)
+            if (rec.seq > maxSeq) maxSeq = rec.seq
         }
+        nextSeq = maxSeq + 1L
         cached = merged
         return merged
     }

@@ -94,7 +94,11 @@ class EmpiricalBayesPosteriorTest {
             ctxOff.copy(
                 config = HomeBrainConfig(adaptation = PolicyAdaptationConfig(empiricalBayesEnabled = true)),
             )
+        val ctxOffDuplicate = ctxOff.copy()
         val scoreOff = kernel.score(ctxOff, listOf(candidate)).single().score
+        val scoreOffLegacy = kernel.score(ctxOffDuplicate, listOf(candidate)).single().score
+        assertEquals(scoreOffLegacy, scoreOff, 1e-9)
+
         val scoreOn = kernel.score(ctxOn, listOf(candidate)).single().score
         assertTrue(scoreOff != scoreOn)
     }

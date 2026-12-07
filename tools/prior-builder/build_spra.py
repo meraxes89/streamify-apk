@@ -107,7 +107,7 @@ def build_spra_v1(
             edge_weights.append(q8)
         row_offsets.append(len(edge_targets))
 
-    flags = 1 if music_prototypes is not None else 0
+    flags = 4 if music_prototypes is not None else 0
     sections = bytearray()
     for h, _ in alias_entries:
         sections.extend(struct.pack("<q", h))
@@ -143,11 +143,76 @@ def build_spra_v1(
     return bytes(header) + bytes(sections)
 
 
+def _ed25519_sign(seed32: bytes, msg: bytes) -> bytes:
+    """Minimal pure-Python RFC 8032 Ed25519 signature (64 bytes) with zero external deps."""
+    q = (1 << 255) - 19
+    d = (-121665 * pow(121666, q - 2, q)) % q
+    l = (1 << 252) + 27742317777372353535851937790883648493
+    by = (4 * pow(5, q - 2, q)) % q
+    bx = pow((by * by - 1) * pow((d * by * by + 1) % q, q - 2, q) % q, (q + 3) // 8, q)
+    if (bx * bx - (by * by - 1) * pow((d * by * by + 1) % q, q - 2, q)) % q != 0:
+        bx = (bx * pow(2, (q - 1) // 4, q)) % q
+    if bx & 1:
+        bx = q - bx
+    base = (bx, by, 1, (bx * by) % q)
+
+    def add(p, r):
+        x1, y1, z1, t1 = p
+        x2, y2, z2, t2 = r
+        a = ((y1 - x1) * (y2 - x2)) % q
+        b = ((y1 + x1) * (y2 + x2)) % q
+        c = (t1 * 2 * d * t2) % q
+        d_ = (z1 * 2 * z2) % q
+        e, f, g, h = (b - a) % q, (d_ - c) % q, (d_ + c) % q, (b + a) % q
+        return ((e * f) % q, (g * h) % q, (f * g) % q, (e * h) % q)
+
+    def scalarmult(p, e):
+        res = (0, 1, 1, 0)
+        cur = p
+        while e > 0:
+            if e & 1:
+                res = add(res, cur)
+            cur = add(cur, cur)
+            e >>= 1
+        return res
+
+    def encode_point(p):
+        x, y, z, _ = p
+        zi = pow(z, q - 2, q)
+        x = (x * zi) % q
+        y = (y * zi) % q
+        bits = y | ((x & 1) << 255)
+        return bits.to_bytes(32, "little")
+
+    h = hashlib.sha512(seed32).digest()
+    a = int.from_bytes(h[:32], "little")
+    a &= (1 << 254) - 8
+    a |= 1 << 254
+    pub = encode_point(scalarmult(base, a))
+
+    r_hash = hashlib.sha512(h[32:] + msg).digest()
+    r = int.from_bytes(r_hash, "little") % l
+    r_enc = encode_point(scalarmult(base, r))
+    k_hash = hashlib.sha512(r_enc + pub + msg).digest()
+    k = int.from_bytes(k_hash, "little") % l
+    s = (r + k * a) % l
+    return r_enc + s.to_bytes(32, "little")
+
+
+def sign_sprs_envelope(spra_payload: bytes, seed_hex: str) -> bytes:
+    seed = bytes.fromhex(seed_hex.strip())
+    if len(seed) != 32:
+        raise ValueError("Ed25519 private seed must be 32 bytes (64 hex chars)")
+    sig = _ed25519_sign(seed, spra_payload)
+    return b"SPRS" + sig + spra_payload
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build signed-ready SPRA v1 binary asset.")
     parser.add_argument("--input", type=Path, required=True, help="Normalized public prior JSON")
     parser.add_argument("--output", type=Path, required=True, help="Output .spra path")
     parser.add_argument("--version", type=int, default=1, help="Monotonic priorVersion")
+    parser.add_argument("--sign-key-hex", type=str, default=None, help="Optional 32-byte Ed25519 seed hex to emit .sprs envelope")
     args = parser.parse_args()
 
     data = json.loads(args.input.read_text(encoding="utf-8"))
@@ -168,7 +233,13 @@ def main() -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(raw)
     args.output.with_suffix(args.output.suffix + ".gz").write_bytes(gz)
-    print(f"Built {args.output}: raw={len(raw)} B, gz={len(gz)} B")
+    if args.sign_key_hex:
+        signed = sign_sprs_envelope(raw, args.sign_key_hex)
+        signed_path = args.output.with_suffix(".sprs")
+        signed_path.write_bytes(signed)
+        print(f"Built {args.output}: raw={len(raw)} B, gz={len(gz)} B, signed={len(signed)} B ({signed_path})")
+    else:
+        print(f"Built {args.output}: raw={len(raw)} B, gz={len(gz)} B")
 
 
 if __name__ == "__main__":

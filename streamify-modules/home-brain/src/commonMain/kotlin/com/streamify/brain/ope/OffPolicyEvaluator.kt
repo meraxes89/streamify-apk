@@ -39,7 +39,8 @@ object OffPolicyEvaluator {
 
         var sumW = 0.0
         var sumW2 = 0.0
-        var sumIps = 0.0
+        var sumUnclippedIps = 0.0
+        var sumClippedIps = 0.0
         var sumDr = 0.0
         var sumBase = 0.0
         val drTerms = DoubleArray(examined.size)
@@ -58,7 +59,8 @@ object OffPolicyEvaluator {
 
             sumW += w
             sumW2 += w * w
-            sumIps += w * r
+            sumUnclippedIps += rawW * r
+            sumClippedIps += w * r
             sumDr += drTerm
             sumBase += r
             drTerms[i] = drTerm
@@ -66,8 +68,8 @@ object OffPolicyEvaluator {
 
         val n = examined.size.toDouble()
         val ess = if (sumW2 > 0.0) (sumW * sumW) / sumW2 else 0.0
-        val ips = sumIps / n
-        val snips = if (sumW > 0.0) sumIps / sumW else 0.0
+        val ips = sumUnclippedIps / n
+        val snips = if (sumW > 0.0) sumClippedIps / sumW else 0.0
         val dr = sumDr / n
         val baseline = sumBase / n
 

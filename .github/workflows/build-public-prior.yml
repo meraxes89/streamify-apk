@@ -16,7 +16,7 @@ jobs:
       - name: Verify SPRA builder & budget constraints
         run: |
           python3 - <<'EOF'
-          import json, tempfile
+          import json, os, tempfile
           from pathlib import Path
           import subprocess
           sample = {
@@ -36,5 +36,15 @@ jobs:
               inp = Path(d) / "seed.json"
               out = Path(d) / "prior_v1.spra"
               inp.write_text(json.dumps(sample))
-              subprocess.check_call(["python3", "tools/prior-builder/build_spra.py", "--input", str(inp), "--output", str(out), "--version", "1"])
+              ephemeral_seed = os.urandom(32).hex()
+              subprocess.check_call([
+                  "python3",
+                  "tools/prior-builder/build_spra.py",
+                  "--input", str(inp),
+                  "--output", str(out),
+                  "--version", "1",
+                  "--sign-key-hex", ephemeral_seed,
+              ])
+              signed = out.with_suffix(".sprs").read_bytes()
+              assert signed[:4] == b"SPRS" and len(signed) > 68 + 64
           EOF

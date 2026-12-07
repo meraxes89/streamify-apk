@@ -1113,21 +1113,47 @@ private fun AdminBrainAffectTab() {
     ) {
         item(key = "brain_ope_diagnostics") {
             val diag = brainDiag
+            var localForceStatic by remember(diag?.forceStaticPolicyV1) {
+                mutableStateOf(diag?.forceStaticPolicyV1 ?: false)
+            }
+            val headerSummary = remember(diag) {
+                if (diag == null) {
+                    null
+                } else {
+                    "Prior v${diag.priorVersion} (${diag.priorLoadMs} ms, ${diag.priorRamBytes / 1024} KB) · " +
+                        "dropped signals: ${diag.droppedSignalCount}"
+                }
+            }
+            val policySummary = remember(diag) {
+                if (diag == null) {
+                    null
+                } else {
+                    "Active arm: ${diag.activePolicyArm} · ESS(30d): ${diag.rollingEss30d.toInt()} · " +
+                        "DR lift: ${((diag.drEstimateVsBaseline * 1000).toInt() / 1000.0)} · " +
+                        "examined: ${(diag.examinedImpressionRate * 100).toInt()}%"
+                }
+            }
+            val onForceStaticToggle = remember(homeBrain) {
+                { forced: Boolean ->
+                    localForceStatic = forced
+                    homeBrain?.updateConfig { cfg ->
+                        cfg.copy(adaptation = cfg.adaptation.copy(forceStaticPolicyV1 = forced))
+                    }
+                    refreshTick++
+                }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "HomeBrain OPE & Prior Forensics",
                     style = MaterialTheme.typography.titleSmall,
                 )
-                if (diag != null) {
+                if (headerSummary != null && policySummary != null) {
                     Text(
-                        text = "Prior v${diag.priorVersion} (${diag.priorLoadMs} ms, ${diag.priorRamBytes / 1024} KB) · " +
-                            "dropped signals: ${diag.droppedSignalCount}",
+                        text = headerSummary,
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        text = "Active arm: ${diag.activePolicyArm} · ESS(30d): ${diag.rollingEss30d.toInt()} · " +
-                            "DR lift: ${((diag.drEstimateVsBaseline * 1000).toInt() / 1000.0)} · " +
-                            "examined: ${(diag.examinedImpressionRate * 100).toInt()}%",
+                        text = policySummary,
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(
@@ -1139,13 +1165,8 @@ private fun AdminBrainAffectTab() {
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Switch(
-                            checked = diag.forceStaticPolicyV1,
-                            onCheckedChange = { forced ->
-                                homeBrain?.updateConfig { cfg ->
-                                    cfg.copy(adaptation = cfg.adaptation.copy(forceStaticPolicyV1 = forced))
-                                }
-                                refreshTick++
-                            },
+                            checked = localForceStatic,
+                            onCheckedChange = onForceStaticToggle,
                         )
                     }
                 }

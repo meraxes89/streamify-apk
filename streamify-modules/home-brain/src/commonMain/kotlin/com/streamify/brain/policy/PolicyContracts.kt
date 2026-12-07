@@ -83,6 +83,7 @@ data class PropensityRecord(
     val observedReward: Double? = null,
     val rewardKind: RewardOutcomeKind = RewardOutcomeKind.NONE,
     val recordedEpochMs: Long,
+    val seq: Long = 0L,
 )
 
 @Serializable

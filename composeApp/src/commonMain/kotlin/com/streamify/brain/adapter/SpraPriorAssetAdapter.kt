@@ -23,17 +23,30 @@ class SpraPriorAssetAdapter(
     private val remoteLoader: suspend () -> ByteArray? = { null },
     private val bundledProvider: () -> ByteArray = { buildMinimalBundledSpraV1() },
     private val pinnedPublicKeyHex: String = PinnedManifestSignatureVerifier.PINNED_STREAMIFY_RELEASE_PUBKEY_HEX,
+    private val readHighWaterMark: suspend () -> Long = { 0L },
+    private val writeHighWaterMark: suspend (Long) -> Unit = {},
 ) : PriorAssetPort {
     override suspend fun loadVerifiedBundle(): ByteArray? {
         val bundled = bundledProvider()
         val bundledVersion = SpraReader.parse(bundled)?.priorVersion ?: 0L
+        val persistedHwm = runCatching { readHighWaterMark() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(0L)
+        val minVersion = maxOf(bundledVersion, persistedHwm)
 
         val candidateEnvelope = runCatching { remoteLoader() }
             .onFailure { if (it is CancellationException) throw it }
             .getOrNull()
         if (candidateEnvelope != null) {
-            val verified = verifySignedEnvelope(candidateEnvelope, minVersion = bundledVersion)
-            if (verified != null) return verified
+            val verified = verifySignedEnvelope(candidateEnvelope, minVersion = minVersion)
+            if (verified != null) {
+                val verifiedVersion = SpraReader.parse(verified)?.priorVersion ?: minVersion
+                if (verifiedVersion > persistedHwm) {
+                    runCatching { writeHighWaterMark(verifiedVersion) }
+                        .onFailure { if (it is CancellationException) throw it }
+                }
+                return verified
+            }
         }
         return bundled
     }

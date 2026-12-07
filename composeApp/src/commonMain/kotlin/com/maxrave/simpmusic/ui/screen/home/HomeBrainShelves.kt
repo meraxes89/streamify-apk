@@ -138,11 +138,11 @@ private val BrainLandscapeGridItemMaxWidth = 400.dp
 
 /**
  * Debounced impression tracker: emits [onImpressed] once per key after the composable
- * stays at least 50% visible within the root viewport for >= 1.2s.
+ * stays at least 50% visible within the root viewport for >= 600ms, passing measured dwell.
  */
 fun Modifier.trackImpression(
     trackKey: TrackKey,
-    onImpressed: (visibleFraction: Float) -> Unit,
+    onImpressed: (visibleFraction: Float, dwellMs: Long) -> Unit,
 ): Modifier = composed {
     val visibleFractionState = remember(trackKey) { mutableFloatStateOf(0f) }
     val isHalfVisible by remember(trackKey) {
@@ -151,8 +151,10 @@ fun Modifier.trackImpression(
 
     LaunchedEffect(isHalfVisible, trackKey) {
         if (isHalfVisible) {
-            delay(1_200L)
-            onImpressed(visibleFractionState.floatValue)
+            val startMark = kotlin.time.TimeSource.Monotonic.markNow()
+            delay(600L)
+            val elapsedMs = startMark.elapsedNow().inWholeMilliseconds.coerceAtLeast(600L)
+            onImpressed(visibleFractionState.floatValue, elapsedMs)
         }
     }
 
@@ -387,13 +389,14 @@ fun QuickPicksBrainShelf(
                 Column(
                     modifier = Modifier
                         .width(itemWidth)
-                        .trackImpression(ranked.candidate.trackKey) { visibleFraction ->
+                        .trackImpression(ranked.candidate.trackKey) { visibleFraction, dwellMs ->
                             viewModel.onTrackImpression(
                                 trackKey = ranked.candidate.trackKey,
                                 artistIds = ranked.candidate.artistIds,
                                 shelfId = shelf.id,
                                 slotIndex = idx,
                                 visibleFraction = visibleFraction,
+                                dwellMs = dwellMs,
                             )
                         },
                 ) {
@@ -767,13 +770,14 @@ fun ChartBrainShelf(
                     Column(
                         modifier = Modifier
                             .width(itemWidth)
-                            .trackImpression(ranked.candidate.trackKey) { visibleFraction ->
+                            .trackImpression(ranked.candidate.trackKey) { visibleFraction, dwellMs ->
                                 viewModel.onTrackImpression(
                                     trackKey = ranked.candidate.trackKey,
                                     artistIds = ranked.candidate.artistIds,
                                     shelfId = shelf.id,
                                     slotIndex = idx,
                                     visibleFraction = visibleFraction,
+                                    dwellMs = dwellMs,
                                 )
                             },
                     ) {
@@ -1069,13 +1073,14 @@ fun NewReleasesBrainShelf(
                 Column(
                     modifier = Modifier
                         .width(itemWidth)
-                        .trackImpression(ranked.candidate.trackKey) { visibleFraction ->
+                        .trackImpression(ranked.candidate.trackKey) { visibleFraction, dwellMs ->
                             viewModel.onTrackImpression(
                                 trackKey = ranked.candidate.trackKey,
                                 artistIds = ranked.candidate.artistIds,
                                 shelfId = shelf.id,
                                 slotIndex = idx,
                                 visibleFraction = visibleFraction,
+                                dwellMs = dwellMs,
                             )
                         },
                 ) {

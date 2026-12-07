@@ -101,7 +101,7 @@ class PublicPriorAsset(
     companion object {
         const val FLAG_AMBIGUOUS_NAME = 1 shl 0
         const val FLAG_HIGH_CONFIDENCE = 1 shl 1
-        const val FLAG_HAS_MUSIC_PROTOTYPES = 1 shl 0
+        const val FLAG_HAS_MUSIC_PROTOTYPES = 1 shl 2
         const val MAX_RAM_BUDGET_BYTES = 2_200_000L
     }
 }
