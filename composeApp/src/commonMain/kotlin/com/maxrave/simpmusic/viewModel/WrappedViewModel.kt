@@ -11,6 +11,16 @@ import com.maxrave.domain.repository.ArtistRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.Resource
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import com.streamify.brain.adapter.BrainSegmentWriter
+import com.streamify.supabase.v5.PlaneBEventClient
+import com.streamify.telemetry.FrozenCatalogStore
+import com.streamify.telemetry.MonthlyTelemetryLedger
+import com.streamify.wrapped.WrappedCacheStore
+import com.streamify.wrapped.WrappedCompiler
+import com.streamify.wrapped.WrappedEligibilityTier
+import com.streamify.wrapped.WrappedMetadataSnapshot
+import com.streamify.wrapped.external.CompositeExternalHistoryProvider
+import com.streamify.wrapped.external.WrappedExternalHistoryPort
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
@@ -34,6 +44,11 @@ class WrappedViewModel(
     private val songRepository: SongRepository,
     private val artistRepository: ArtistRepository,
     private val albumRepository: AlbumRepository,
+    private val monthlyLedger: MonthlyTelemetryLedger? = null,
+    private val frozenCatalog: FrozenCatalogStore? = null,
+    private val planeBClient: PlaneBEventClient? = null,
+    private val segmentWriter: BrainSegmentWriter? = null,
+    private val externalHistoryPorts: List<WrappedExternalHistoryPort> = emptyList(),
 ) : BaseViewModel() {
     /**
      * Composed on the first collector, then held.
@@ -45,19 +60,24 @@ class WrappedViewModel(
      * once per instance however often the screen comes and goes.
      */
     val uiState: StateFlow<WrappedUiState> =
-        flow { emit(composeYear(now().date.year)) }
-            .stateIn(viewModelScope, SharingStarted.Lazily, WrappedUiState.Loading)
+        flow {
+            val year = now().date.year
+            val initial = composeYear(year, externalPlays = emptyList())
+            emit(initial)
+            if (externalHistoryPorts.isNotEmpty()) {
+                val externalPlays = CompositeExternalHistoryProvider(externalHistoryPorts).fetchAll(year)
+                if (externalPlays.isNotEmpty()) {
+                    emit(composeYear(year, externalPlays = externalPlays))
+                }
+            }
+        }.stateIn(viewModelScope, SharingStarted.Lazily, WrappedUiState.Loading)
 
-    private suspend fun composeYear(year: Int): WrappedUiState {
+    private suspend fun composeYear(
+        year: Int,
+        externalPlays: List<com.streamify.wrapped.ExternalTrackPlay> = emptyList(),
+    ): WrappedUiState {
         val (start, end) = yearRange(year)
-        val stats = analyticsRepository.getPeriodStats(start, end)
-        if (stats.activeDays < WrappedYear.REQUIRED_ACTIVE_DAYS) {
-            return WrappedUiState.NotEnoughData(
-                year = year,
-                activeDays = stats.activeDays,
-                requiredDays = WrappedYear.REQUIRED_ACTIVE_DAYS,
-            )
-        }
+        val legacyStats = analyticsRepository.getPeriodStats(start, end)
 
         val (previousStart, previousEnd) = yearRange(year - 1)
         // Null rather than an empty snapshot: card 08 draws this as its second polygon, and five
@@ -65,26 +85,165 @@ class WrappedViewModel(
         val previousStats =
             analyticsRepository.getPeriodStats(previousStart, previousEnd).takeIf { !it.isEmpty }
 
-        // Share of the year's plays that could be dated at all. The chart below is drawn from those
-        // plays only, so this is both the gate and the caveat card 09 prints.
-        val decadeCoverage = if (stats.plays > 0) stats.datedPlays / stats.plays.toFloat() else 0f
-        val showDecades = decadeCoverage >= WrappedYear.DECADE_COVERAGE_FLOOR
+        val previousTopChannelId =
+            analyticsRepository
+                .queryTopArtistsWithTimeInRange(startTimestamp = previousStart, endTimestamp = previousEnd)
+                .lastOrNull()
+                ?.firstOrNull()
+                ?.channelId
+
+        val cacheStore = segmentWriter?.let { WrappedCacheStore(it) }
+        val compiler = WrappedCompiler(
+            ledger = monthlyLedger,
+            planeBClient = planeBClient,
+            cacheStore = cacheStore,
+        )
+        val snapshot = compiler.compile(
+            year = year,
+            frozenCatalog = frozenCatalog?.snapshotAll().orEmpty(),
+            legacyStats = legacyStats.takeIf { !it.isEmpty },
+            previousStats = previousStats,
+            previousTopArtistId = previousTopChannelId,
+            externalPlays = externalPlays,
+            trackMetadataFallback = { videoId ->
+                songRepository.getSongById(videoId).lastOrNull()?.let { song ->
+                    WrappedMetadataSnapshot(
+                        title = song.title,
+                        artistName = song.artistName.orEmpty().joinToString(", "),
+                        artistIds = song.artistId.orEmpty(),
+                        albumId = song.albumId,
+                        albumTitle = song.albumName,
+                        thumbUrl = song.thumbnails,
+                        releaseYear = null,
+                    )
+                }
+            },
+            resolveAlbumYear = { albumId ->
+                albumRepository
+                    .getAlbumData(albumId)
+                    .lastOrNull()
+                    ?.takeIf { it is Resource.Success }
+                    ?.data
+                    ?.year
+                    ?.toIntOrNull()
+            },
+        )
+
+        if (snapshot.tier == WrappedEligibilityTier.EMPTY) {
+            return WrappedUiState.NotEnoughData(
+                year = year,
+                activeDays = snapshot.patterns.activeDays,
+                requiredDays = WrappedYear.REQUIRED_ACTIVE_DAYS,
+            )
+        }
+
+        val resolvedTracks = if (snapshot.topSongs.isNotEmpty()) {
+            snapshot.topSongs
+                .mapNotNull { stat ->
+                    val song = stat.videoId?.let { songRepository.getSongById(it).lastOrNull() } ?: return@mapNotNull null
+                    stat to song
+                }
+                .take(TOP_COUNT)
+                .mapIndexed { index, (stat, song) ->
+                    WrappedTrack(
+                        rank = index + 1,
+                        song = song,
+                        playCount = stat.totalPlayCount,
+                        listenedSeconds = stat.measuredPlayTimeMs / 1000L,
+                    )
+                }
+        } else {
+            topTracksOf(start, end)
+        }
+
+        val resolvedArtists = if (snapshot.topArtists.isNotEmpty()) {
+            snapshot.topArtists
+                .mapNotNull { stat ->
+                    val artist = stat.channelId?.let { resolveArtist(it) } ?: return@mapNotNull null
+                    stat to artist
+                }
+                .take(TOP_COUNT)
+                .mapIndexed { index, (stat, artist) ->
+                    WrappedArtist(
+                        rank = index + 1,
+                        artist = artist,
+                        playCount = stat.totalPlayCount,
+                        listenedSeconds = stat.measuredPlayTimeMs / 1000L,
+                        wasTopArtistLastYear = index == 0 && snapshot.topArtistStreakYears >= 2,
+                    )
+                }
+        } else {
+            topArtistsOf(start, end, previousStart, previousEnd)
+        }
+
+        val resolvedAlbums = if (snapshot.topAlbums.isNotEmpty()) {
+            snapshot.topAlbums
+                .mapNotNull { stat ->
+                    val album = stat.albumId?.let { albumRepository.getAlbum(it).lastOrNull() } ?: return@mapNotNull null
+                    stat to album
+                }
+                .take(TOP_COUNT)
+                .mapIndexed { index, (stat, album) ->
+                    WrappedAlbum(
+                        rank = index + 1,
+                        album = album,
+                        playCount = stat.totalPlayCount,
+                    )
+                }
+        } else {
+            topAlbumsOf(start, end)
+        }
+
+        val compiledStats = legacyStats.copy(
+            plays = snapshot.totalPlayCount.toLong(),
+            listenedSeconds = snapshot.totalMeasuredTimeMs / 1000L,
+            distinctTracks = snapshot.distinctTracks,
+            distinctAlbums = snapshot.distinctAlbums,
+            distinctArtists = snapshot.distinctArtists,
+            activeDays = snapshot.patterns.activeDays,
+            busiestDay = snapshot.patterns.busiestDay,
+            busiestDayPlays = snapshot.patterns.busiestDayPlays,
+            playsByHour = snapshot.patterns.playsByHour,
+        )
+
+        val compiledDecades = snapshot.decades
+        val decadeCoverage = compiledDecades?.coverage ?: snapshot.coverage.datedTrackCoverage
+        val showDecades = compiledDecades != null && compiledDecades.shares.isNotEmpty()
+        val decadeShares = compiledDecades?.shares?.map {
+            WrappedDecadeShare(decade = it.decade, plays = it.plays, share = it.share)
+        }.orEmpty()
+
+        val biggestDay = snapshot.patterns.busiestDay?.let { day ->
+            val topSong = snapshot.patterns.biggestDayTopTrackId?.let { songRepository.getSongById(it).lastOrNull() }
+            if (topSong != null || snapshot.patterns.biggestDayTopTrackPlays > 0) {
+                WrappedBiggestDay(
+                    date = day,
+                    plays = snapshot.patterns.busiestDayPlays,
+                    typicalPlays = snapshot.patterns.playsPerActiveDay,
+                    topTrack = topSong,
+                    topTrackPlays = snapshot.patterns.biggestDayTopTrackPlays,
+                )
+            } else {
+                biggestDayOf(compiledStats)
+            }
+        }
 
         return WrappedUiState.Ready(
             WrappedYear(
                 year = year,
                 daysInYear = LocalDate(year, 12, 31).dayOfYear,
-                stats = stats,
+                stats = compiledStats,
                 previousStats = previousStats,
-                topTracks = topTracksOf(start, end),
-                topArtists = topArtistsOf(start, end, previousStart, previousEnd),
-                topAlbums = topAlbumsOf(start, end),
-                biggestDay = biggestDayOf(stats),
-                clock = clockOf(stats),
-                archetype = archetypeOf(stats.fingerprint),
-                decades = if (showDecades) decadeSharesOf(stats) else emptyList(),
+                topTracks = resolvedTracks,
+                topArtists = resolvedArtists,
+                topAlbums = resolvedAlbums,
+                biggestDay = biggestDay,
+                clock = clockOf(compiledStats),
+                archetype = archetypeOf(compiledStats.fingerprint),
+                decades = decadeShares,
                 showDecades = showDecades,
                 decadeCoverage = decadeCoverage,
+                snapshot = snapshot,
             ),
         )
     }
@@ -224,24 +383,6 @@ class WrappedViewModel(
         val axes = fingerprint.axes
         val top = axes.indices.maxByOrNull { axes[it] } ?: 0
         return WrappedArchetype.entries.getOrElse(top) { WrappedArchetype.THE_REGULAR }
-    }
-
-    /**
-     * Shares of the plays that could be DATED, which is the denominator card 09 names out loud.
-     *
-     * Dividing by every play instead would understate every decade and leave the chart summing to
-     * the coverage figure rather than to one.
-     */
-    private fun decadeSharesOf(stats: AnalyticsPeriodStats): List<WrappedDecadeShare> {
-        if (stats.datedPlays <= 0) return emptyList()
-        return stats.decades
-            .map {
-                WrappedDecadeShare(
-                    decade = it.decade,
-                    plays = it.plays,
-                    share = it.plays / stats.datedPlays.toFloat(),
-                )
-            }.sortedByDescending { it.share }
     }
 
     /**

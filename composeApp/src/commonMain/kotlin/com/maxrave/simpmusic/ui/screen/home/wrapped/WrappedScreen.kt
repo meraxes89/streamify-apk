@@ -9,25 +9,34 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,11 +48,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
@@ -73,18 +88,30 @@ import com.maxrave.simpmusic.ui.component.liquidGlass
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Share
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.icon.VolumeOff
+import com.maxrave.simpmusic.ui.icon.VolumeUp
+import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedArtistMixCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedBiggestDayCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedClockCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedDecadesCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedEyebrow
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedMinutesCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedOpeningCard
+import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedPatternsCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedShareCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedTopAlbumsCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedTopArtistsCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedTopTracksCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedTypeCard
+import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.seed
+import com.streamify.brain.adapter.BrainSegmentWriter
+import com.streamify.wrapped.WrappedSeasonStore
+import com.streamify.wrapped.audio.WrappedSoundtrackEngine
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.maxrave.simpmusic.viewModel.WrappedCard
 import com.maxrave.simpmusic.viewModel.WrappedUiState
 import com.maxrave.simpmusic.viewModel.WrappedViewModel
@@ -218,6 +245,7 @@ private fun WrappedTheme(
  * whenever that moves, so a swipe, a tap and an expiring timer all reach the same card by the same
  * route. Two counters here would drift the moment a swipe and a timeout landed in the same frame.
  */
+@OptIn(FlowPreview::class)
 @Composable
 private fun WrappedReel(
     wrapped: WrappedYear,
@@ -226,25 +254,88 @@ private fun WrappedReel(
     val cards = remember(wrapped) { wrapped.cards }
     val pagerState = rememberPagerState(pageCount = { cards.size })
     val scope = rememberCoroutineScope()
+    val isExpanded = LocalAppWindowSizeClass.current.isExpanded
+
+    val soundtrack = remember {
+        org.koin.mp.KoinPlatform.getKoin().getOrNull<WrappedSoundtrackEngine>()
+    }
+    val seasonStore = remember {
+        org.koin.mp.KoinPlatform.getKoin().getOrNull<BrainSegmentWriter>()?.let { WrappedSeasonStore(it) }
+    }
+    val isMuted by (soundtrack?.isMuted ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) })
+        .collectAsStateWithLifecycle()
+
+    DisposableEffect(soundtrack) {
+        if (soundtrack != null) {
+            scope.launch { soundtrack.enterWrappedSession() }
+        }
+        onDispose {
+            if (soundtrack != null) {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate).launch {
+                    soundtrack.exitWrappedSession()
+                }
+            }
+        }
+    }
+
+    val captureController = rememberCaptureController()
+    var busy by remember { mutableStateOf(false) }
+    val share = rememberWrappedShare(wrapped, captureController) { busy = it }
+
+    if (isExpanded) {
+        val cues = remember(wrapped, cards) {
+            val plan = wrapped.snapshot?.soundtrackPlan.orEmpty()
+            cards.mapNotNull { plan[it.name] }
+        }
+        LaunchedEffect(soundtrack, cues) {
+            if (soundtrack != null && cues.isNotEmpty()) {
+                soundtrack.startDesktopExcerptCycle(cues)
+            }
+        }
+        LaunchedEffect(seasonStore, wrapped.year) {
+            seasonStore?.retireYear(wrapped.year)
+        }
+        WrappedDesktopReport(
+            wrapped = wrapped,
+            cards = cards,
+            isMuted = isMuted,
+            onToggleMute = { soundtrack?.setMuted(!isMuted) },
+            captureController = captureController,
+            onSave = share.onSave,
+            onShare = share.onShare,
+            onClose = onClose,
+        )
+        return
+    }
 
     val page = pagerState.currentPage
     val isShareCard = cards[page] == WrappedCard.SHARE
 
-    // How far through the current card's hold we are, 0..1. Held as a float state and read only
-    // inside the segment's progress lambda, so sixty writes a second repaint three pixels of bar
-    // instead of recomposing the card on top of them.
+    LaunchedEffect(pagerState.settledPage, cards.lastIndex) {
+        if (pagerState.settledPage == cards.lastIndex) {
+            seasonStore?.retireYear(wrapped.year)
+        }
+    }
+
+    LaunchedEffect(soundtrack, wrapped, cards) {
+        if (soundtrack == null) return@LaunchedEffect
+        val plan = wrapped.snapshot?.soundtrackPlan.orEmpty()
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .debounce(180L)
+            .collectLatest { settled ->
+                val chapter = cards.getOrNull(settled) ?: return@collectLatest
+                val cue = plan[chapter.name]
+                if (cue != null) {
+                    soundtrack.playChapterCue(cue)
+                }
+                val nextChapter = cards.getOrNull(settled + 1)
+                soundtrack.prefetchNextCue(nextChapter?.let { plan[it.name] })
+            }
+    }
+
     var progress by remember { mutableFloatStateOf(0f) }
-
-    // Set for as long as a finger is down anywhere on the reel. A press pauses; the release
-    // resumes. This is the gesture people already expect from every story UI they use.
     var pressed by remember { mutableStateOf(false) }
-
-    // Set while a save or a share is in flight, which also freezes the timer: the reel advancing
-    // underneath a share sheet would hand the next card's image to whatever the user picked.
-    var busy by remember { mutableStateOf(false) }
-
-    val captureController = rememberCaptureController()
-    val share = rememberWrappedShare(wrapped, captureController) { busy = it }
 
     // What the close button and the share pill refract. The SOURCE is the card layer below; the
     // two glass surfaces are its SIBLINGS, never its children — nesting a glass surface inside the
@@ -375,6 +466,9 @@ private fun WrappedReel(
             currentCard = page,
             progress = { progress },
             backdrop = backdrop,
+            isMuted = isMuted,
+            showMute = soundtrack != null,
+            onToggleMute = { soundtrack?.setMuted(!isMuted) },
             onClose = onClose,
             modifier = Modifier.align(Alignment.TopCenter),
         )
@@ -426,7 +520,9 @@ private fun WrappedCardSlot(
         WrappedCard.OPENING -> WrappedOpeningCard(wrapped = wrapped, modifier = slot)
         WrappedCard.MINUTES -> WrappedMinutesCard(wrapped = wrapped, modifier = slot)
         WrappedCard.TOP_TRACKS -> WrappedTopTracksCard(wrapped = wrapped, modifier = slot)
+        WrappedCard.PATTERNS -> WrappedPatternsCard(wrapped = wrapped, modifier = slot)
         WrappedCard.TOP_ARTISTS -> WrappedTopArtistsCard(wrapped = wrapped, modifier = slot)
+        WrappedCard.ARTIST_MIX -> WrappedArtistMixCard(wrapped = wrapped, modifier = slot)
         WrappedCard.TOP_ALBUMS -> WrappedTopAlbumsCard(wrapped = wrapped, modifier = slot)
         WrappedCard.CLOCK -> WrappedClockCard(wrapped = wrapped, modifier = slot)
         WrappedCard.BIGGEST_DAY -> WrappedBiggestDayCard(wrapped = wrapped, modifier = slot)
@@ -451,6 +547,9 @@ private fun WrappedHeader(
     currentCard: Int,
     progress: () -> Float,
     backdrop: PlatformBackdrop,
+    isMuted: Boolean,
+    showMute: Boolean,
+    onToggleMute: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -507,6 +606,17 @@ private fun WrappedHeader(
                 text = stringResource(Res.string.wrapped_year, year.toString()),
                 modifier = Modifier.weight(1f),
             )
+            if (showMute) {
+                LiquidGlassIconButton(
+                    backdrop = backdrop,
+                    imageVector = if (isMuted) SimpIcons.VolumeOff else SimpIcons.VolumeUp,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    highlight = Highlight(width = WrappedTokens.GlassRimWidth),
+                    modifier = Modifier.size(CLOSE_BUTTON_SIZE),
+                    onClick = onToggleMute,
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             LiquidGlassIconButton(
                 backdrop = backdrop,
                 imageVector = SimpIcons.Close,
@@ -678,3 +788,116 @@ private val SHARE_PILL_HEIGHT = 40.dp
 
 /** Spent and unspent segments are the same ink; the unspent ones are simply held back. */
 private const val SEGMENT_TRACK_ALPHA = 0.24f
+
+
+/**
+ * Responsive 2–3 column Desktop / Landscape Tablet editorial report with sticky header,
+ * coverage disclosure chip, mute/unmute toggle, and keyboard shortcuts (Esc, M, S).
+ */
+@Composable
+private fun WrappedDesktopReport(
+    wrapped: WrappedYear,
+    cards: List<WrappedCard>,
+    isMuted: Boolean,
+    onToggleMute: () -> Unit,
+    captureController: CaptureController,
+    onSave: () -> Unit,
+    onShare: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.systemBars)
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.Escape -> {
+                        onClose()
+                        true
+                    }
+                    Key.M -> {
+                        onToggleMute()
+                        true
+                    }
+                    Key.S -> {
+                        onShare()
+                        true
+                    }
+                    else -> false
+                }
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            WrappedEyebrow(
+                text = stringResource(Res.string.wrapped_year, wrapped.year.toString()),
+                modifier = Modifier.weight(1f),
+            )
+            wrapped.snapshot?.coverage?.compactBadgeText?.takeIf { it.isNotBlank() }?.let { badge ->
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+            IconButton(onClick = onToggleMute) {
+                Icon(
+                    imageVector = if (isMuted) SimpIcons.VolumeOff else SimpIcons.VolumeUp,
+                    contentDescription = null,
+                )
+            }
+            FilledTonalButton(onClick = onShare) {
+                Icon(SimpIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(Res.string.wrapped_share))
+            }
+            IconButton(onClick = onClose) {
+                Icon(SimpIcons.Close, contentDescription = null)
+            }
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(380.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            items(
+                items = cards,
+                key = { it.name },
+                span = { card ->
+                    GridItemSpan(
+                        if (card == WrappedCard.OPENING || card == WrappedCard.SHARE) maxLineSpan else 1,
+                    )
+                },
+            ) { card ->
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 460.dp, max = 560.dp),
+                ) {
+                    WrappedCardSlot(
+                        card = card,
+                        wrapped = wrapped,
+                        captureController = captureController,
+                        onSave = onSave,
+                        onShare = onShare,
+                    )
+                }
+            }
+        }
+    }
+}

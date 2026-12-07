@@ -362,13 +362,46 @@ fun HomeScreen(
                 }
             }
         }
-    val sduiPorts = remember(navigator, navController, coroutineScope, sduiPlaybackStatePort, speedDialSlot) {
+    val wrappedViewModel: com.maxrave.simpmusic.viewModel.WrappedViewModel = koinViewModel()
+    val wrappedState by wrappedViewModel.uiState.collectAsStateWithLifecycle()
+    val wrappedSeasonStore = remember {
+        org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.brain.adapter.BrainSegmentWriter>()
+            ?.let { com.streamify.wrapped.WrappedSeasonStore(it) }
+    }
+    var retiredWrappedYears by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    LaunchedEffect(wrappedSeasonStore) {
+        if (wrappedSeasonStore != null) {
+            retiredWrappedYears = wrappedSeasonStore.readRetiredYears()
+        }
+    }
+    val seasonalWrappedContent: @Composable () -> Unit = {
+        val ready = (wrappedState as? com.maxrave.simpmusic.viewModel.WrappedUiState.Ready)?.wrapped
+        val today = com.maxrave.domain.extension.now().date
+        if (ready != null && com.streamify.wrapped.WrappedSeasonGate.isHomeCardVisible(today, hasData = true, retiredWrappedYears)) {
+            com.maxrave.simpmusic.ui.component.WrappedHomeCard(
+                wrapped = ready,
+                onClick = { navController.navigate(com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination) },
+                onDismissed = {
+                    retiredWrappedYears = retiredWrappedYears + ready.year
+                    coroutineScope.launch { wrappedSeasonStore?.retireYear(ready.year) }
+                },
+            )
+        }
+    }
+    val seasonalWrappedSlot: @Composable (com.streamify.sdui.contract.LocalSlot, com.streamify.sdui.compose.render.SduiRenderContext) -> Unit =
+        remember {
+            { _, _ -> seasonalWrappedContent() }
+        }
+    val sduiPorts = remember(navigator, navController, coroutineScope, sduiPlaybackStatePort, speedDialSlot, seasonalWrappedSlot) {
         com.streamify.sdui.ui.StreamifySduiComposePorts(
             navigator = navigator,
             navController = navController,
             mediaRegistry = sduiMediaRegistry,
             playbackStatePort = sduiPlaybackStatePort,
-            slotContent = mapOf(HOME_SPEED_DIAL_SLOT_KEY to speedDialSlot),
+            slotContent = mapOf(
+                HOME_SPEED_DIAL_SLOT_KEY to speedDialSlot,
+                "home.seasonal_wrapped" to seasonalWrappedSlot,
+            ),
             scope = coroutineScope,
         )
     }
@@ -922,6 +955,7 @@ fun HomeScreen(
                                                     with(LocalDensity.current) { topAppBarHeightPx.toDp() } + 8.dp,
                                                 ),
                                             )
+                                            seasonalWrappedContent()
                                         }
                                         if (getPlatform() != Platform.Android) Spacer(modifier = Modifier.height(8.dp))
                                         val showStagedRefresh =

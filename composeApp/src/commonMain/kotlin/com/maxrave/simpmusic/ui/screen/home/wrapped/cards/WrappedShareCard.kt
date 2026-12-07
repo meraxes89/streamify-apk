@@ -175,6 +175,15 @@ private fun SharePoster(
             }
             Spacer(Modifier.weight(1f))
             PosterSignature(wrapped)
+            wrapped.snapshot?.coverage?.compactBadgeText?.takeIf { it.isNotBlank() }?.let { badge ->
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
