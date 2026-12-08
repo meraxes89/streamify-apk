@@ -5,7 +5,7 @@ tier: feature
 status: active
 owner: ingestion
 sources: [core/service/spotify/, core/data/src/commonMain/kotlin/com/maxrave/data/lastfm/, core/service/discord/, core/service/kizzy/, core/service/listenTogether/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/scraper/]
-tests: []
+tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/scraper/spotify/SpotifyPlaylistClientTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/scraper/PlaylistImportManagerTest.kt]
 ---
 
 # S17 — Ingestion & importers
@@ -23,7 +23,7 @@ tests: []
 ## Current truth
 
 - All importers are Kotlin service modules in the `core` submodule.
-- Spotify link import in `composeApp` mints an anonymous web-player session (TOTP-derived, no user cookie or login) and pages the web player's pathfinder `fetchPlaylist` query, so public playlists import past the 100-track embed cap. The embed stays as the fallback and for album/track links; it is flagged partial when it fills its 100-entry page. See [ADR-021](../adr/ADR-021-anonymous-spotify-playlist-import.md).
+- Spotify link import in `composeApp` uses an embed-first + Pathfinder v2 strategy (`SpotifyAnonymousPlaylistClient`): it fetches `open.spotify.com/embed/playlist/{id}` once for metadata, the first up-to-100 tracks, and the embed session's anonymous `accessToken` (returning in 1 request for <= 100 tracks), then exchanges a cached `clienttoken` and pages Pathfinder v2 `fetchPlaylistContents` (`limit = 50`) from `offset = 100` onward, falling back to the TOTP-minted Pathfinder v1 `fetchPlaylist` path if the embed token is missing or v2 fails before advancing. `PlaylistImportManager` resolves scraped tracks onto YouTube Music with `RESOLVE_CONCURRENCY = 4`, per-import query deduplication, and ±5s duration preference without artificial per-track delays. See [ADR-022](../adr/ADR-022-embed-first-spotify-playlist-import.md) (superseding [ADR-021](../adr/ADR-021-anonymous-spotify-playlist-import.md)).
 
 ## Interfaces
 
@@ -45,4 +45,4 @@ tests: []
 - Document each importer's credential requirements in one table.
 - Discover the Spotify persisted-query hash from the web-player bundle instead of pinning constants.
 
-<!-- doc-verified-against: e734962c242fd7e6b7c2178799d7c2b7bf264649 -->
+<!-- doc-verified-against: 449e6d11b87c56c0348bc4946eea46a854d5633b -->

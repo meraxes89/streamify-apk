@@ -28,7 +28,8 @@ decision requires a new ADR that links back.
 | [ADR-018](ADR-018-spatial-navigation-polish.md) | Spatial navigation polish | Accepted |
 | [ADR-019](ADR-019-server-driven-ui-platform.md) | Four-module SDUI platform with Ed25519 verification and native fallback | Accepted |
 | [ADR-020](ADR-020-home-brain-affect-layer.md) | On-device HomeBrain affect layer with shadow-gated hedonic memory, session Peak-End, and Iso trajectory | Accepted |
-| [ADR-021](ADR-021-anonymous-spotify-playlist-import.md) | Anonymous Spotify web-player retrieval for link import | Accepted |
+| [ADR-021](ADR-021-anonymous-spotify-playlist-import.md) | Anonymous Spotify web-player retrieval for link import | Accepted (superseded by ADR-022) |
+| [ADR-022](ADR-022-embed-first-spotify-playlist-import.md) | Embed-first Spotify playlist retrieval and concurrent track resolution | Accepted (supersedes ADR-021) |
 
 ## Format
 
@@ -66,4 +67,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: e734962c242fd7e6b7c2178799d7c2b7bf264649 -->
+<!-- doc-verified-against: 449e6d11b87c56c0348bc4946eea46a854d5633b -->
