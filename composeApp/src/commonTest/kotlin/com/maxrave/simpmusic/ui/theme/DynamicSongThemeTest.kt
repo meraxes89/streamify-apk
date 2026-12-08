@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.ui.theme
 
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import com.materialkolor.PaletteStyle
@@ -116,5 +117,36 @@ class DynamicSongThemeTest {
         assertEquals(first, ArtworkThemeSeedCache.peek("https://example.com/song-a.jpg"))
         ArtworkThemeSeedCache.put("https://example.com/song-a.jpg", second)
         assertEquals(second, ArtworkThemeSeedCache.peek("https://example.com/song-a.jpg"))
+    }
+
+    @Test
+    fun shouldUseWallpaperFallbackWhenAlbumArtIsIdleOrWallpaperSelected() {
+        val seedColor = Color(0xFF4CAF50)
+        assertTrue(shouldUseWallpaperFallback(THEME_COLOR_ALBUM_ART, null))
+        assertFalse(shouldUseWallpaperFallback(THEME_COLOR_ALBUM_ART, seedColor))
+        assertTrue(shouldUseWallpaperFallback(DataStoreManager.THEME_COLOR_WALLPAPER, seedColor))
+        assertTrue(shouldUseWallpaperFallback(DataStoreManager.THEME_COLOR_WALLPAPER, null))
+        assertFalse(shouldUseWallpaperFallback(DataStoreManager.THEME_COLOR_DEFAULT, null))
+        assertFalse(shouldUseWallpaperFallback(DataStoreManager.THEME_COLOR_CUSTOM, null))
+    }
+
+    @Test
+    fun colorSchemeLegibilityRejectsLowContrastAndAcceptsMaterialDefaults() {
+        assertTrue(darkColorScheme().isLegible(isDark = true))
+        assertTrue(lightColorScheme().isLegible(isDark = false))
+
+        val illegibleDark =
+            darkColorScheme(
+                surface = Color(0xFF202020),
+                onSurface = Color(0xFF262626),
+            )
+        assertFalse(illegibleDark.isLegible(isDark = true))
+
+        val invertedLight =
+            lightColorScheme(
+                surface = Color(0xFF101010),
+                onSurface = Color(0xFFFFFFFF),
+            )
+        assertFalse(invertedLight.isLegible(isDark = false))
     }
 }

@@ -74,12 +74,7 @@ data class StartupThemeSnapshot(
         fun defaultForPlatform(): StartupThemeSnapshot =
             StartupThemeSnapshot(
                 themeMode = DataStoreManager.THEME_MODE_SYSTEM,
-                themeColorSource =
-                    if (isWallpaperDynamicColorSupported()) {
-                        DataStoreManager.THEME_COLOR_WALLPAPER
-                    } else {
-                        DataStoreManager.THEME_COLOR_DEFAULT
-                    },
+                themeColorSource = com.maxrave.simpmusic.ui.theme.THEME_COLOR_ALBUM_ART,
                 customThemeColorHex = DataStoreManager.DEFAULT_THEME_COLOR_HEX,
                 enableLiquidGlass = DataStoreManager.TRUE,
             )

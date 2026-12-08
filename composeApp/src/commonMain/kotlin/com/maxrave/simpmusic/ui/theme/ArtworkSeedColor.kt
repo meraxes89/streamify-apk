@@ -14,6 +14,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.request.allowHardware
 import coil3.size.Precision
 import com.materialkolor.PaletteStyle
 import com.materialkolor.hct.Hct
@@ -112,14 +113,16 @@ fun rememberArtworkSeedColor(
     enabled: Boolean,
 ): Color? {
     val normalizedUrl = artworkUrl?.trim()?.takeIf { it.isNotEmpty() }
-    if (!enabled || normalizedUrl == null) return null
-
     val platformContext = LocalPlatformContext.current
-    var seedColor by remember(normalizedUrl) {
-        mutableStateOf(ArtworkThemeSeedCache.peek(normalizedUrl))
-    }
+    // Retain the previous song's seed while extracting the next song's artwork so the app
+    // transitions directly Song A -> Song B instead of flashing through the default theme.
+    var seedColor by remember { mutableStateOf<Color?>(null) }
 
-    LaunchedEffect(normalizedUrl) {
+    LaunchedEffect(enabled, normalizedUrl) {
+        if (!enabled || normalizedUrl == null) {
+            seedColor = null
+            return@LaunchedEffect
+        }
         ArtworkThemeSeedCache.peek(normalizedUrl)?.let { cached ->
             seedColor = cached
             return@LaunchedEffect
@@ -132,6 +135,7 @@ fun rememberArtworkSeedColor(
                         .data(normalizedUrl)
                         .size(SEED_SAMPLE_PX, SEED_SAMPLE_PX)
                         .precision(Precision.EXACT)
+                        .allowHardware(false)
                         .memoryCacheKey("artwork-colors:$normalizedUrl")
                         .diskCacheKey(normalizedUrl)
                         .diskCachePolicy(CachePolicy.ENABLED)
@@ -154,5 +158,5 @@ fun rememberArtworkSeedColor(
         seedColor = extracted
     }
 
-    return seedColor
+    return if (enabled && normalizedUrl != null) seedColor else null
 }

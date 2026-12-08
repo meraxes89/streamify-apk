@@ -50,9 +50,9 @@ class ColdStartGateTest {
         assertEquals(DataStoreManager.THEME_MODE_SYSTEM, defaults.themeMode)
         assertEquals(DataStoreManager.DEFAULT_THEME_COLOR_HEX, defaults.customThemeColorHex)
         assertEquals(DataStoreManager.TRUE, defaults.enableLiquidGlass)
-        assertTrue(
-            defaults.themeColorSource == DataStoreManager.THEME_COLOR_WALLPAPER ||
-                defaults.themeColorSource == DataStoreManager.THEME_COLOR_DEFAULT,
+        assertEquals(
+            com.maxrave.simpmusic.ui.theme.THEME_COLOR_ALBUM_ART,
+            defaults.themeColorSource,
         )
     }
 }
