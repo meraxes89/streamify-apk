@@ -853,9 +853,12 @@ private fun MainAppContent(
     val isTablet = !appWindowSizeClass.isCompact
     val isTabletLandscape = isTablet && currentOrientation() == Orientation.LANDSCAPE
 
+    val activeArtworkUrl =
+        nowPlayingData?.mediaItem?.takeIf { it != GenericMediaItem.EMPTY }?.metadata?.artworkUri?.takeIf { it.isNotBlank() }
+            ?: nowPlayingData?.takeIf { it.mediaItem != GenericMediaItem.EMPTY }?.songEntity?.thumbnails
     val artworkSeedColor =
         rememberArtworkSeedColor(
-            artworkUrl = nowPlayingData?.mediaItem?.takeIf { it != GenericMediaItem.EMPTY }?.metadata?.artworkUri,
+            artworkUrl = activeArtworkUrl,
             enabled = themeColorSource == THEME_COLOR_ALBUM_ART,
         )
 
@@ -996,6 +999,7 @@ private fun MainAppContent(
                     PlayerSheetAnchor.COLLAPSED
                 },
                 spatialSpec = sheetMotionScheme.defaultSpatialSpec(),
+                expandSpatialSpec = androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 260f),
                 isDismissible = false,
             )
 
@@ -1028,11 +1032,6 @@ private fun MainAppContent(
                     .then(
                         if (!isTabletLandscape) {
                             Modifier.graphicsLayer {
-                                compositingStrategy = if (playerSheetState.progress > 0f && !playerSheetState.isSettledExpanded) {
-                                    CompositingStrategy.Offscreen
-                                } else {
-                                    CompositingStrategy.Auto
-                                }
                                 alpha = if (playerSheetState.isSettledExpanded) 0f else 1f
                             }
                         } else {
@@ -1710,6 +1709,7 @@ private fun MainAppContent(
                     PlayerBottomSheet(
                         state = playerSheetState,
                         externalContainerState = sheetContainerState,
+                        preserveContentWhenCollapsed = isShowMiniPlayer,
                         expandedBackgroundColor = Color.Black,
                         background = {
                             Box(

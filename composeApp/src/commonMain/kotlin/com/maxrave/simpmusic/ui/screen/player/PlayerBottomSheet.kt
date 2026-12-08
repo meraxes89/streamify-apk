@@ -128,6 +128,7 @@ fun PlayerBottomSheet(
             val velocityTracker = VelocityTracker()
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                if (hasExternalCollapsedSurface && state.isCollapsed) return@awaitEachGesture
                 val headerHeightPx = with(density) { currentHeaderHeight.toPx() }
                 if (state.isCollapsed && down.position.y > headerHeightPx) return@awaitEachGesture
                 val translationY = with(density) { (state.expandedBound - state.value).toPx().coerceAtLeast(0f) }
@@ -175,12 +176,20 @@ fun PlayerBottomSheet(
         Modifier
     }
 
-    val showSheetOverlay = !hasExternalCollapsedSurface || isOpening || state.isDragging
+    val showSheetOverlay = !hasExternalCollapsedSurface || preserveContentWhenCollapsed || isOpening || state.isDragging
     if (!showSheetOverlay) return
 
     // Scrim / backdrop behind the morphing sheet
     Box(
         modifier = modifier
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    if (!hasExternalCollapsedSurface || isOpening || state.isDragging) {
+                        placeable.placeRelative(0, 0)
+                    }
+                }
+            }
             .graphicsLayer {
                 alpha = if (morphCollapsedContainer) {
                     state.progress.coerceIn(0f, 1f)
@@ -196,6 +205,8 @@ fun PlayerBottomSheet(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer {
+                val isVisibleSheet = !hasExternalCollapsedSurface || isOpening || state.isDragging
+                alpha = if (isVisibleSheet) 1f else 0f
                 val bounds = container?.bounds
                 val style = container?.style
                 val y = if (hasExternalCollapsedSurface && bounds != null) {
@@ -205,19 +216,24 @@ fun PlayerBottomSheet(
                 }
                 translationY = y
                 val clampedProgress = state.progress.coerceIn(0f, 1f)
-                shape = if (bounds != null && style != null) {
-                    outlineCache.shape(bounds, style, clampedProgress)
+                if (isVisibleSheet) {
+                    shape = if (bounds != null && style != null) {
+                        outlineCache.shape(bounds, style, clampedProgress)
+                    } else {
+                        RoundedCornerShape(
+                            if (state.isSettledExpanded) 0.dp else 16.dp * (1f - clampedProgress),
+                        )
+                    }
+                    shadowElevation = if (style != null) {
+                        style.elevation.toPx() * (1f - (clampedProgress * 2f).coerceIn(0f, 1f))
+                    } else {
+                        0f
+                    }
+                    clip = true
                 } else {
-                    RoundedCornerShape(
-                        if (state.isSettledExpanded) 0.dp else 16.dp * (1f - clampedProgress),
-                    )
+                    shadowElevation = 0f
+                    clip = false
                 }
-                shadowElevation = if (style != null) {
-                    style.elevation.toPx() * (1f - (clampedProgress * 2f).coerceIn(0f, 1f))
-                } else {
-                    0f
-                }
-                clip = true
             }
             .onGloballyPositioned {
                 if (externalContainerState == null) {
@@ -225,6 +241,7 @@ fun PlayerBottomSheet(
                 }
             }
             .drawWithContent {
+                if (hasExternalCollapsedSurface && !isOpening && !state.isDragging) return@drawWithContent
                 val style = container?.style
                 val bounds = container?.bounds
                 val progress = state.progress.coerceIn(0f, 1f)
@@ -246,7 +263,13 @@ fun PlayerBottomSheet(
                     drawContent()
                 }
             }
-            .then(if (state.isCollapsed && !isDraggableWhenCollapsed) Modifier else dragGestureModifier),
+            .then(
+                if ((state.isCollapsed && !isDraggableWhenCollapsed) || (hasExternalCollapsedSurface && state.isCollapsed)) {
+                    Modifier
+                } else {
+                    dragGestureModifier
+                },
+            ),
     ) {
         if (!state.isDismissed && (preserveContentWhenCollapsed || (isOpening && !state.isCollapsed))) {
             Box(
@@ -266,12 +289,13 @@ fun PlayerBottomSheet(
                     }
                     .focusGroup()
                     .graphicsLayer {
-                        compositingStrategy = if (state.progress > 0f && state.progress < 1f) {
-                            CompositingStrategy.Offscreen
+                        val contentAlpha = expandedAlpha(state.progress).coerceIn(0f, 1f)
+                        compositingStrategy = if (contentAlpha > 0f && contentAlpha < 1f) {
+                            CompositingStrategy.ModulateAlpha
                         } else {
                             CompositingStrategy.Auto
                         }
-                        alpha = expandedAlpha(state.progress).coerceIn(0f, 1f)
+                        alpha = contentAlpha
                     },
             ) {
                 content()

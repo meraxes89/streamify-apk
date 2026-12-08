@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
@@ -16,8 +17,12 @@ import coil3.request.SuccessResult
 import coil3.size.Precision
 import com.materialkolor.PaletteStyle
 import com.materialkolor.hct.Hct
+import com.materialkolor.ktx.themeColorOrNull
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
+import com.maxrave.simpmusic.expect.ui.toReadableBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Theme color source value for song-artwork-driven dynamic theming.
@@ -53,10 +58,53 @@ fun resolveArtworkPaletteStyle(seedColor: Color): PaletteStyle {
     }
 }
 
+private const val SEED_CACHE_CAPACITY = 128
+private const val SEED_SAMPLE_PX = 128
+
+internal object ArtworkThemeSeedCache {
+    private val entries = LinkedHashMap<String, Color>()
+    private val order = ArrayDeque<String>()
+
+    fun peek(url: String?): Color? {
+        val key = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return entries[key]
+    }
+
+    fun put(
+        url: String,
+        color: Color,
+    ) {
+        val key = url.trim()
+        if (key.isEmpty()) return
+        if (entries.containsKey(key)) {
+            entries[key] = color
+            order.remove(key)
+            order.addLast(key)
+            return
+        }
+        if (order.size >= SEED_CACHE_CAPACITY) {
+            order.removeFirstOrNull()?.let { entries.remove(it) }
+        }
+        order.addLast(key)
+        entries[key] = color
+    }
+}
+
 /**
- * Extracts and caches a seed [Color] from [artworkUrl] using a normalized 128x128 Coil request
- * backed by [ArtworkPaletteCache.shared]. Returns `null` when [enabled] is false or [artworkUrl]
- * is blank.
+ * Extracts a Material You scored seed color from [bitmap] after converting it into a software
+ * readable copy so Android `HARDWARE` bitmaps never fail pixel reads.
+ */
+internal fun extractThemeSeedColor(
+    bitmap: ImageBitmap,
+    sampleSize: Int = SEED_SAMPLE_PX,
+): Color? =
+    runCatching {
+        bitmap.toReadableBitmap(sampleSize, sampleSize).themeColorOrNull()
+    }.getOrNull()
+
+/**
+ * Extracts and caches a seed [Color] from [artworkUrl] using a normalized 128x128 Coil request.
+ * Returns `null` when [enabled] is false or [artworkUrl] is blank.
  */
 @Composable
 fun rememberArtworkSeedColor(
@@ -68,11 +116,11 @@ fun rememberArtworkSeedColor(
 
     val platformContext = LocalPlatformContext.current
     var seedColor by remember(normalizedUrl) {
-        mutableStateOf(ArtworkPaletteCache.shared.peek(normalizedUrl)?.dominantColor)
+        mutableStateOf(ArtworkThemeSeedCache.peek(normalizedUrl))
     }
 
     LaunchedEffect(normalizedUrl) {
-        ArtworkPaletteCache.shared.peek(normalizedUrl)?.dominantColor?.let { cached ->
+        ArtworkThemeSeedCache.peek(normalizedUrl)?.let { cached ->
             seedColor = cached
             return@LaunchedEffect
         }
@@ -82,7 +130,7 @@ fun rememberArtworkSeedColor(
                     ImageRequest
                         .Builder(platformContext)
                         .data(normalizedUrl)
-                        .size(128, 128)
+                        .size(SEED_SAMPLE_PX, SEED_SAMPLE_PX)
                         .precision(Precision.EXACT)
                         .memoryCacheKey("artwork-colors:$normalizedUrl")
                         .diskCacheKey(normalizedUrl)
@@ -91,8 +139,19 @@ fun rememberArtworkSeedColor(
                         .build()
                 SingletonImageLoader.get(platformContext).execute(request) as? SuccessResult
             }.getOrNull()
-        val bitmap = result?.image?.toImageBitmap() ?: return@LaunchedEffect
-        seedColor = ArtworkPaletteCache.shared.getOrExtract(normalizedUrl, bitmap).dominantColor
+        val rawBitmap = result?.image?.toImageBitmap() ?: return@LaunchedEffect
+        val extracted =
+            withContext(Dispatchers.Default) {
+                val readable = runCatching { rawBitmap.toReadableBitmap(SEED_SAMPLE_PX, SEED_SAMPLE_PX) }.getOrNull()
+                    ?: return@withContext null
+                runCatching { readable.themeColorOrNull() }.getOrNull()
+                    ?: ArtworkPaletteCache.shared
+                        .getOrExtract(normalizedUrl, readable)
+                        .dominantColor
+                        .takeIf { it.alpha > 0f && it != Color.Black }
+            } ?: return@LaunchedEffect
+        ArtworkThemeSeedCache.put(normalizedUrl, extracted)
+        seedColor = extracted
     }
 
     return seedColor
