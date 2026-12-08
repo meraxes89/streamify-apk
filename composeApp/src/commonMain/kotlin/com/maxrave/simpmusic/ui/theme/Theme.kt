@@ -292,7 +292,7 @@ fun AppTheme(
                 content = content,
             )
         },
-        typography = typo(animatedColorScheme),
+        typography = typo(colorScheme),
     )
 }
 

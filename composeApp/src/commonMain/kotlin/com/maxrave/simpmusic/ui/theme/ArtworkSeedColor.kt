@@ -9,8 +9,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
+import coil3.memory.MemoryCache
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -59,7 +61,7 @@ fun resolveArtworkPaletteStyle(seedColor: Color): PaletteStyle {
 }
 
 private const val SEED_CACHE_CAPACITY = 128
-private const val SEED_SAMPLE_PX = 128
+private const val SEED_SAMPLE_PX = 64
 
 internal object ArtworkThemeSeedCache {
     private val entries = LinkedHashMap<String, Color>()
@@ -102,59 +104,86 @@ internal fun extractThemeSeedColor(
         bitmap.toReadableBitmap(sampleSize, sampleSize).themeColorOrNull()
     }.getOrNull()
 
+private suspend fun extractAndCacheArtworkSeed(
+    platformContext: PlatformContext,
+    normalizedUrl: String,
+): Color? {
+    ArtworkThemeSeedCache.peek(normalizedUrl)?.let { return it }
+
+    val imageLoader = SingletonImageLoader.get(platformContext)
+    // Fast path: reuse an already-decoded bitmap from Coil's default memory cache
+    // (populated by MiniPlayer / NowPlaying / Home) without triggering a second fetch.
+    val cachedImage = imageLoader.memoryCache?.get(MemoryCache.Key(normalizedUrl))?.image
+    val rawBitmap =
+        cachedImage?.toImageBitmap()
+            ?: run {
+                val result =
+                    runCatching {
+                        val request =
+                            ImageRequest
+                                .Builder(platformContext)
+                                .data(normalizedUrl)
+                                .size(SEED_SAMPLE_PX, SEED_SAMPLE_PX)
+                                .precision(Precision.EXACT)
+                                .memoryCacheKey("artwork-colors:$normalizedUrl")
+                                .diskCacheKey(normalizedUrl)
+                                .diskCachePolicy(CachePolicy.ENABLED)
+                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                .build()
+                        imageLoader.execute(request) as? SuccessResult
+                    }.getOrNull()
+                result?.image?.toImageBitmap()
+            }
+            ?: return null
+
+    val extracted =
+        withContext(Dispatchers.Default) {
+            val readable = runCatching { rawBitmap.toReadableBitmap(SEED_SAMPLE_PX, SEED_SAMPLE_PX) }.getOrNull()
+                ?: return@withContext null
+            runCatching { readable.themeColorOrNull() }.getOrNull()
+                ?: ArtworkPaletteCache.shared
+                    .getOrExtract(normalizedUrl, readable)
+                    .dominantColor
+                    .takeIf { it.alpha > 0f && it != Color.Black }
+        } ?: return null
+
+    ArtworkThemeSeedCache.put(normalizedUrl, extracted)
+    return extracted
+}
+
 /**
- * Extracts and caches a seed [Color] from [artworkUrl] using a normalized 128x128 Coil request.
+ * Extracts and caches a seed [Color] from [artworkUrl] using a 64x64 Coil request (with memory-cache
+ * reuse) and optionally prefetches [nextArtworkUrl] into [ArtworkThemeSeedCache] for instant skips.
  * Returns `null` when [enabled] is false or [artworkUrl] is blank.
  */
 @Composable
 fun rememberArtworkSeedColor(
     artworkUrl: String?,
     enabled: Boolean,
+    nextArtworkUrl: String? = null,
 ): Color? {
     val normalizedUrl = artworkUrl?.trim()?.takeIf { it.isNotEmpty() }
+    val nextNormalizedUrl = nextArtworkUrl?.trim()?.takeIf { it.isNotEmpty() && it != normalizedUrl }
     val platformContext = LocalPlatformContext.current
     // Retain the previous song's seed while extracting the next song's artwork so the app
     // transitions directly Song A -> Song B instead of flashing through the default theme.
     var seedColor by remember { mutableStateOf<Color?>(null) }
+    val cachedSeed = if (enabled && normalizedUrl != null) ArtworkThemeSeedCache.peek(normalizedUrl) else null
 
     LaunchedEffect(enabled, normalizedUrl) {
         if (!enabled || normalizedUrl == null) {
             seedColor = null
             return@LaunchedEffect
         }
-        ArtworkThemeSeedCache.peek(normalizedUrl)?.let { cached ->
-            seedColor = cached
-            return@LaunchedEffect
+        extractAndCacheArtworkSeed(platformContext, normalizedUrl)?.let { extracted ->
+            seedColor = extracted
         }
-        val result =
-            runCatching {
-                val request =
-                    ImageRequest
-                        .Builder(platformContext)
-                        .data(normalizedUrl)
-                        .size(SEED_SAMPLE_PX, SEED_SAMPLE_PX)
-                        .precision(Precision.EXACT)
-                        .memoryCacheKey("artwork-colors:$normalizedUrl")
-                        .diskCacheKey(normalizedUrl)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .memoryCachePolicy(CachePolicy.ENABLED)
-                        .build()
-                SingletonImageLoader.get(platformContext).execute(request) as? SuccessResult
-            }.getOrNull()
-        val rawBitmap = result?.image?.toImageBitmap() ?: return@LaunchedEffect
-        val extracted =
-            withContext(Dispatchers.Default) {
-                val readable = runCatching { rawBitmap.toReadableBitmap(SEED_SAMPLE_PX, SEED_SAMPLE_PX) }.getOrNull()
-                    ?: return@withContext null
-                runCatching { readable.themeColorOrNull() }.getOrNull()
-                    ?: ArtworkPaletteCache.shared
-                        .getOrExtract(normalizedUrl, readable)
-                        .dominantColor
-                        .takeIf { it.alpha > 0f && it != Color.Black }
-            } ?: return@LaunchedEffect
-        ArtworkThemeSeedCache.put(normalizedUrl, extracted)
-        seedColor = extracted
     }
 
-    return if (enabled && normalizedUrl != null) seedColor else null
+    LaunchedEffect(enabled, nextNormalizedUrl) {
+        if (!enabled || nextNormalizedUrl == null) return@LaunchedEffect
+        extractAndCacheArtworkSeed(platformContext, nextNormalizedUrl)
+    }
+
+    return if (enabled && normalizedUrl != null) (cachedSeed ?: seedColor) else null
 }
