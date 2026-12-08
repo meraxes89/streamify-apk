@@ -253,8 +253,9 @@ fun PlayerBottomSheet(
                             if (state.isSettledExpanded) 0.dp else 16.dp * (1f - progress),
                         ).createOutline(size, layoutDirection, this)
                     }
-                    val color = if (style != null) lerp(style.color.copy(alpha = 1f), expandedColor, progress) else expandedColor
-                    drawOutline(outline, color)
+                    val baseColor = if (style != null) lerp(style.color.copy(alpha = 1f), expandedColor, progress) else expandedColor
+                    val fillAlpha = if (hasExternalCollapsedSurface) (progress * 2.5f).coerceIn(0f, 1f) else 1f
+                    drawOutline(outline, baseColor.copy(alpha = baseColor.alpha * fillAlpha))
                     drawContent()
                     if (style?.border != null && bounds != null && progress < 1f) {
                         drawOutline(outline, style.border.brush, alpha = 1f - progress, style = Stroke(style.border.width.toPx() * 2f))
@@ -291,7 +292,7 @@ fun PlayerBottomSheet(
                     .graphicsLayer {
                         val contentAlpha = expandedAlpha(state.progress).coerceIn(0f, 1f)
                         compositingStrategy = if (contentAlpha > 0f && contentAlpha < 1f) {
-                            CompositingStrategy.ModulateAlpha
+                            CompositingStrategy.Offscreen
                         } else {
                             CompositingStrategy.Auto
                         }

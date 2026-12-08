@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.first
 
 /**
  * Initializes and enforces Streamify default preferences:
- * 1. System theme mode and Wallpaper dynamic color (where supported) by default (one-time).
+ * 1. System theme mode and Album Art dynamic color (with Wallpaper fallback when idle) by default (one-time).
  * 2. Volume normalization enabled by default (one-time).
  * 3. YouTube Music (SLYR) is the default main lyrics provider (one-time).
  * 4. Analytics page is default landing destination and local tracking is enabled.
@@ -24,7 +24,9 @@ object StreamifyDefaultsInitializer {
     private const val TAG = "StreamifyDefaults"
     private const val DEFAULTS_V2_KEY = "streamify_defaults_v2_applied"
     private const val DEFAULTS_V3_ALL_APPLIED_KEY = "streamify_defaults_v3_all_applied"
+    private const val DEFAULTS_V4_ALL_APPLIED_KEY = "streamify_defaults_v4_all_applied"
     const val LIQUID_GLASS_DEFAULT_V1_KEY = "streamify_liquid_glass_default_v1_applied"
+    const val ALBUM_ART_THEME_DEFAULT_V1_KEY = "streamify_album_art_theme_default_v1_applied"
 
     suspend fun initialize(
         dataStoreManager: DataStoreManager,
@@ -39,18 +41,33 @@ object StreamifyDefaultsInitializer {
             }
 
             // Fast path: 1 read, 0 writes on every repeat launch after all defaults have been seeded.
-            if (dataStoreManager.getString(DEFAULTS_V3_ALL_APPLIED_KEY).first() == DataStoreManager.TRUE) {
+            if (dataStoreManager.getString(DEFAULTS_V4_ALL_APPLIED_KEY).first() == DataStoreManager.TRUE) {
                 return
             }
 
-            // 0. One-time defaults: system theme, wallpaper color (Android 12+), normalize volume on.
+            if (dataStoreManager.getString(ALBUM_ART_THEME_DEFAULT_V1_KEY).first() != DataStoreManager.TRUE) {
+                val currentSource = dataStoreManager.themeColorSource.first()
+                if (currentSource == DataStoreManager.THEME_COLOR_DEFAULT ||
+                    currentSource == DataStoreManager.THEME_COLOR_WALLPAPER ||
+                    currentSource.isBlank()
+                ) {
+                    Logger.d("Streamify: Enabling Album Art dynamic theme by default", TAG)
+                    dataStoreManager.setThemeColorSource(com.maxrave.simpmusic.ui.theme.THEME_COLOR_ALBUM_ART)
+                }
+                dataStoreManager.putString(ALBUM_ART_THEME_DEFAULT_V1_KEY, DataStoreManager.TRUE)
+            }
+
+            if (dataStoreManager.getString(DEFAULTS_V3_ALL_APPLIED_KEY).first() == DataStoreManager.TRUE) {
+                dataStoreManager.putString(DEFAULTS_V4_ALL_APPLIED_KEY, DataStoreManager.TRUE)
+                return
+            }
+
+            // 0. One-time defaults: system theme, album art color, normalize volume on.
             // Guarded by a sentinel so explicit user overrides are preserved on subsequent launches.
             if (dataStoreManager.getString(DEFAULTS_V2_KEY).first() != DataStoreManager.TRUE) {
                 Logger.d("Streamify: Applying one-time theme & audio normalization defaults", TAG)
                 dataStoreManager.setThemeMode(DataStoreManager.THEME_MODE_SYSTEM)
-                if (isWallpaperDynamicColorSupported()) {
-                    dataStoreManager.setThemeColorSource(DataStoreManager.THEME_COLOR_WALLPAPER)
-                }
+                dataStoreManager.setThemeColorSource(com.maxrave.simpmusic.ui.theme.THEME_COLOR_ALBUM_ART)
                 dataStoreManager.setNormalizeVolume(true)
                 dataStoreManager.setLyricsProvider(YtAtvSlyrLyricsPipeline.PROVIDER_KEY)
                 dataStoreManager.putString(DEFAULTS_V2_KEY, DataStoreManager.TRUE)
@@ -115,6 +132,7 @@ object StreamifyDefaultsInitializer {
             }
 
             dataStoreManager.putString(DEFAULTS_V3_ALL_APPLIED_KEY, DataStoreManager.TRUE)
+            dataStoreManager.putString(DEFAULTS_V4_ALL_APPLIED_KEY, DataStoreManager.TRUE)
         } catch (e: Exception) {
             Logger.e("Streamify: Failed to initialize defaults: ${e.message}", TAG)
         }

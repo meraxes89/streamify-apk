@@ -9,6 +9,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
@@ -18,7 +20,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import kotlin.math.max
+import kotlin.math.min
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.rememberDynamicColorScheme
@@ -150,10 +155,64 @@ private fun ColorScheme.withNeutralLightSurfaces(): ColorScheme =
         inverseOnSurface = Color(0xFFF1F1F1),
     )
 
+private const val MIN_TEXT_CONTRAST = 4.0
+private const val MIN_CONTROL_CONTRAST = 2.5
+
+private fun Color.isOpaqueAndFinite(): Boolean = alpha >= 1f && red.isFinite() && green.isFinite() && blue.isFinite()
+
+private fun contrastRatio(
+    first: Color,
+    second: Color,
+): Double {
+    val a = first.luminance().toDouble()
+    val b = second.luminance().toDouble()
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+}
+
+internal fun ColorScheme.isLegible(isDark: Boolean): Boolean {
+    val roles =
+        listOf(
+            primary,
+            onPrimary,
+            primaryContainer,
+            onPrimaryContainer,
+            secondaryContainer,
+            onSecondaryContainer,
+            background,
+            onBackground,
+            surface,
+            onSurface,
+            onSurfaceVariant,
+            surfaceContainerHighest,
+        )
+    if (roles.any { !it.isOpaqueAndFinite() }) return false
+    return (surface.luminance() < onSurface.luminance()) == isDark &&
+        contrastRatio(onSurface, surface) >= MIN_TEXT_CONTRAST &&
+        contrastRatio(onBackground, background) >= MIN_TEXT_CONTRAST &&
+        contrastRatio(onSurface, surfaceContainerHighest) >= MIN_TEXT_CONTRAST &&
+        contrastRatio(onPrimary, primary) >= MIN_TEXT_CONTRAST &&
+        contrastRatio(onPrimaryContainer, primaryContainer) >= MIN_TEXT_CONTRAST &&
+        contrastRatio(onSecondaryContainer, secondaryContainer) >= MIN_TEXT_CONTRAST &&
+        contrastRatio(onSurfaceVariant, surface) >= MIN_CONTROL_CONTRAST &&
+        contrastRatio(primary, surface) >= MIN_CONTROL_CONTRAST
+}
+
+private inline fun ColorScheme.orIfIllegible(
+    isDark: Boolean,
+    fallback: () -> ColorScheme,
+): ColorScheme = if (isLegible(isDark)) this else fallback()
+
 internal fun shouldKeepDynamicLightSurfaces(
     themeColorSource: String,
     artworkSeedColor: Color?,
 ): Boolean = themeColorSource == THEME_COLOR_ALBUM_ART && artworkSeedColor != null
+
+internal fun shouldUseWallpaperFallback(
+    themeColorSource: String,
+    artworkSeedColor: Color?,
+): Boolean =
+    themeColorSource == DataStoreManager.THEME_COLOR_WALLPAPER ||
+        (themeColorSource == THEME_COLOR_ALBUM_ART && artworkSeedColor == null)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -172,7 +231,7 @@ fun AppTheme(
     val reduceMotion = rememberIsReducedMotionEnabled()
     val useAlbumArtTheme = shouldKeepDynamicLightSurfaces(themeColorSource, artworkSeedColor)
     val wallpaperScheme =
-        if (themeColorSource == DataStoreManager.THEME_COLOR_WALLPAPER) {
+        if (shouldUseWallpaperFallback(themeColorSource, artworkSeedColor)) {
             platformDynamicColorScheme(isDark)
         } else {
             null
@@ -188,7 +247,7 @@ fun AppTheme(
     // Light pins the neutrals to a neutral-grey ramp for static presets, while album-art dynamic
     // theming keeps seed-tinted light surfaces so every Material token shifts with the playing song.
     val colorScheme =
-        wallpaperScheme
+        (wallpaperScheme
             ?: rememberDynamicColorScheme(
                 seedColor = seedColor,
                 isDark = isDark,
@@ -197,7 +256,9 @@ fun AppTheme(
                 modifyColorScheme = { cs ->
                     if (isDark || useAlbumArtTheme) cs else cs.withNeutralLightSurfaces()
                 },
-            )
+            )).orIfIllegible(isDark) {
+            if (isDark) darkColorScheme() else lightColorScheme()
+        }
     // Immersive screens stay dark even at light theme (see [ForceDarkContent]). Resolve their scheme
     // once here instead of letting every such subtree build a palette of its own.
     val forcedDarkScheme =
@@ -209,7 +270,9 @@ fun AppTheme(
                 isDark = true,
                 style = paletteStyle,
                 specVersion = specVersion,
-            )
+            ).orIfIllegible(isDark = true) {
+                darkColorScheme()
+            }
         }
     val animatedColorScheme = animateColorScheme(colorScheme, reduceMotion)
     val animatedForcedDarkScheme = animateColorScheme(forcedDarkScheme, reduceMotion)

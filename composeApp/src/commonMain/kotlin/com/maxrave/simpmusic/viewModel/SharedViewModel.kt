@@ -505,7 +505,7 @@ class SharedViewModel(
         viewModelScope.launch {
             mediaPlayerHandler.nowPlayingState
                 .distinctUntilChangedBy {
-                    it.songEntity?.videoId
+                    it.songEntity?.videoId to it.songEntity?.thumbnails
                 }.collectLatest { state ->
                     canvasJob?.cancel()
                     _nowPlayingState.value = state

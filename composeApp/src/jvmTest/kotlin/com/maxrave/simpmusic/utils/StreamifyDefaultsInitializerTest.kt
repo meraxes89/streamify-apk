@@ -23,6 +23,22 @@ class StreamifyDefaultsInitializerTest {
         assertEquals(DataStoreManager.TRUE, state.strings["streamify_defaults_v2_applied"])
         assertEquals(DataStoreManager.TRUE, ds.enableLiquidGlass.first())
         assertEquals(DataStoreManager.TRUE, state.strings[StreamifyDefaultsInitializer.LIQUID_GLASS_DEFAULT_V1_KEY])
+        assertEquals(com.maxrave.simpmusic.ui.theme.THEME_COLOR_ALBUM_ART, ds.themeColorSource.first())
+        assertEquals(DataStoreManager.TRUE, state.strings[StreamifyDefaultsInitializer.ALBUM_ART_THEME_DEFAULT_V1_KEY])
+    }
+
+    @Test
+    fun existingExplicitCustomThemeColorSurvivesInitialization() = runBlocking {
+        val state =
+            FakePrefsState(
+                themeColorSource = DataStoreManager.THEME_COLOR_CUSTOM,
+                strings = mutableMapOf("streamify_defaults_v3_all_applied" to DataStoreManager.TRUE),
+            )
+        val ds = fakeDataStore(state)
+
+        StreamifyDefaultsInitializer.initialize(ds, waitForInteractiveReady = false)
+
+        assertEquals(DataStoreManager.THEME_COLOR_CUSTOM, ds.themeColorSource.first())
     }
 
     @Test
@@ -80,6 +96,7 @@ class StreamifyDefaultsInitializerTest {
         var downloadQuality: String = QUALITY.items[0].toString(),
         var videoQuality: String = VIDEO_QUALITY.items[0].toString(),
         var enableLiquidGlass: String = DataStoreManager.FALSE,
+        var themeColorSource: String = DataStoreManager.THEME_COLOR_DEFAULT,
         val strings: MutableMap<String, String> = mutableMapOf(),
     )
 
@@ -126,8 +143,12 @@ class StreamifyDefaultsInitializerTest {
                     state.strings[args[0] as String] = args[1] as String
                     Unit
                 }
+                "getThemeColorSource" -> flowOf(state.themeColorSource)
+                "setThemeColorSource" -> {
+                    state.themeColorSource = args[0] as String
+                    Unit
+                }
                 "setThemeMode",
-                "setThemeColorSource",
                 "setNormalizeVolume",
                 -> Unit
                 else -> flowOf<Any?>(null)

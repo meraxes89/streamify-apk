@@ -31,7 +31,12 @@ actual fun ImageBitmap.toReadableBitmap(
     height: Int,
 ): ImageBitmap {
     val source = asAndroidBitmap()
-    val readable = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
+    val readable =
+        if (source.config == Bitmap.Config.HARDWARE) {
+            source.copy(Bitmap.Config.ARGB_8888, false) ?: source
+        } else {
+            source
+        }
     return Bitmap.createScaledBitmap(readable, width, height, true).asImageBitmap()
 }
 

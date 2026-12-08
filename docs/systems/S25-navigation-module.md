@@ -55,10 +55,10 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 ## Known limits / debt
 
-- `MiniPlayer` ↔ `NowPlayingScreen` hero morphing on phone/tablet-portrait is now handled by the persistent in-tree `PlayerBottomSheet` (`S01` / `:streamify-motion` `PlayerSheetState` + `PlayerSheetContainer`), replacing `ModalBottomSheet`; `sharedHero` remains scoped to `StreamifySharedTransitionLayout` destinations inside `AppNavigationGraph`.
+- `MiniPlayer` ↔ `NowPlayingScreen` hero morphing on phone/tablet-portrait is now handled by the persistent in-tree `PlayerBottomSheet` (`S01` / `:streamify-motion` `PlayerSheetState` + `PlayerSheetContainer`), replacing `ModalBottomSheet` while keeping `chromePolicy.showNavBar` decoupled from `isShowNowPlaylistScreen` so `LiquidGlassAppBottomNavigationBar` fades with sheet progress instead of sliding against the morph; `sharedHero` remains scoped to `StreamifySharedTransitionLayout` destinations inside `AppNavigationGraph`.
 
 ## Refinement backlog
 
 - Evaluate Felicity-style item-level spring overscroll (`I-003`) as a separate follow-up.
 
-<!-- doc-verified-against: a4e803ea8ee1f6cd2202e4bc9d32be94ef11f2e0 -->
+<!-- doc-verified-against: 2efa7ff867617d00e43f410a05c2e12042927500 -->

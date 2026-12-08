@@ -323,7 +323,7 @@ fun MiniPlayer(
                         elevation = if (isLiquidGlassEnabled == DataStoreManager.TRUE) 0.dp else 8.dp,
                     )
                     .graphicsLayer {
-                        alpha = playerSheetState?.let { (1f - it.progress * 4f).coerceIn(0f, 1f) } ?: 1f
+                        alpha = playerSheetState?.let { (1f - it.progress * 2f).coerceIn(0f, 1f) } ?: 1f
                     }
                     .then(
                         if (isLiquidGlassEnabled == DataStoreManager.TRUE) {
@@ -635,9 +635,9 @@ fun MiniPlayer(
                         isSmallSize = true,
                         plainPlayPause = true,
                         horizontalPadding = 0.dp,
-                        // Dark keeps the familiar seed; light needs the darker seed-derived
-                        // primary or the active state washes out on the light glass.
-                        activeColor = if (isDarkTheme) com.maxrave.simpmusic.ui.theme.seed else MaterialTheme.colorScheme.primary,
+                        // Follow active MaterialTheme primary so song-artwork dynamic theming
+                        // propagates to the desktop/folded MiniPlayer controls as well.
+                        activeColor = MaterialTheme.colorScheme.primary,
                         contentColor = textColor,
                     ) {
                         sharedViewModel.onUIEvent(it)
