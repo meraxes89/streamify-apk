@@ -79,6 +79,9 @@ data class ListeningPatterns(
     val biggestDayTopTrackId: String?,
     val biggestDayTopTrackTitle: String?,
     val biggestDayTopTrackPlays: Int,
+    val playsByDay: Map<LocalDate, Int> = emptyMap(),
+    val streakStartDate: LocalDate? = null,
+    val streakEndDate: LocalDate? = null,
 )
 
 data class WrappedTrackStat(
@@ -173,4 +176,5 @@ data class WrappedSnapshot(
     val patterns: ListeningPatterns,
     val chapters: List<WrappedChapterKind>,
     val soundtrackPlan: Map<String, WrappedAudioCue>,
+    val averageReleaseYear: Int? = null,
 )

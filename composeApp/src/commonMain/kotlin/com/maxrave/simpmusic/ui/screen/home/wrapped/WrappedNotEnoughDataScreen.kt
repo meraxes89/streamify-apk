@@ -2,6 +2,7 @@ package com.maxrave.simpmusic.ui.screen.home.wrapped
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -56,82 +58,79 @@ fun WrappedNotEnoughDataScreen(
     state: WrappedUiState.NotEnoughData,
     onBack: () -> Unit,
 ) {
-    Column(
+    Box(
         modifier =
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    // 12dp rather than the 20dp the body column uses: the icon button carries its
-                    // own 12dp of touch target around a 24dp glyph, so the glyph itself still lands
-                    // on the gutter.
-                    .padding(start = 12.dp, end = 20.dp, top = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Deliberately NOT the reel's liquid glass: this page is a flat ground with nothing
-            // behind the button to refract, and glass over a flat colour is a border pretending to
-            // be a surface. The reel's own close button floats over artwork, which is the case
-            // glass exists for.
-            RippleIconButton(
-                imageVector = SimpIcons.ArrowBackIosNew,
-                tint = MaterialTheme.colorScheme.onSurface,
-                onClick = onBack,
-            )
-            Spacer(modifier = Modifier.width(14.dp))
-            Text(
-                text = stringResource(Res.string.wrapped),
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
-
         Column(
             modifier =
                 Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 32.dp),
-            verticalArrangement = Arrangement.Center,
+                    .widthIn(max = 520.dp)
+                    .fillMaxSize(),
         ) {
-            Text(
-                text = stringResource(Res.string.wrapped_not_enough_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = notEnoughBody(state.activeDays),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(start = 12.dp, end = 20.dp, top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RippleIconButton(
+                    imageVector = SimpIcons.ArrowBackIosNew,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = onBack,
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+                Text(
+                    text = stringResource(Res.string.wrapped),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 32.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = stringResource(Res.string.wrapped_not_enough_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = notEnoughBody(state.activeDays),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
 
-            WrappedDaysProgress(
-                activeDays = state.activeDays,
-                requiredDays = state.requiredDays,
-            )
-        }
+                Spacer(modifier = Modifier.height(28.dp))
 
-        // A real Material button, not a Row with clickable on it: that hand-rolled version had no
-        // ripple, no pressed state and no container colour of its own. The label carries the app's
-        // own style explicitly, because typo() defines no labelLarge and the button's default would
-        // fall back to the platform font.
-        FilledTonalButton(
-            onClick = onBack,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(start = 32.dp, end = 32.dp, bottom = 46.dp)
-                    .height(48.dp),
-        ) {
-            Text(
-                text = stringResource(Res.string.wrapped_open_analytics),
-                style = MaterialTheme.typography.titleSmall,
-            )
+                WrappedDaysProgress(
+                    activeDays = state.activeDays,
+                    requiredDays = state.requiredDays,
+                )
+            }
+
+            FilledTonalButton(
+                onClick = onBack,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(start = 32.dp, end = 32.dp, bottom = 46.dp)
+                        .height(48.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.wrapped_open_analytics),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
         }
     }
 }

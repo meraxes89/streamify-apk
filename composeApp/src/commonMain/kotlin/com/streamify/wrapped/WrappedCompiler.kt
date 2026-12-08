@@ -359,14 +359,22 @@ class WrappedCompiler(
         val decadePlaysMap = HashMap<Int, Int>()
         var datedPlaysCount = 0
         var datedWeightAfter = 0L
+        var releaseYearWeightedSum = 0L
         for (acc in trackAccumulators.values) {
             val yr = trackReleaseYear(acc) ?: continue
             datedWeightAfter += trackWeight(acc)
             val plays = acc.totalPlayCount
             datedPlaysCount += plays
+            releaseYearWeightedSum += yr.toLong() * plays.toLong()
             val decade = (yr / 10) * 10
             decadePlaysMap[decade] = (decadePlaysMap[decade] ?: 0) + plays
         }
+        val averageReleaseYear =
+            if (datedPlaysCount > 0 && releaseYearWeightedSum > 0L) {
+                (releaseYearWeightedSum / datedPlaysCount.toLong()).toInt()
+            } else {
+                null
+            }
         val datedCoverage = when {
             totalWeight > 0L -> (datedWeightAfter.toFloat() / totalWeight.toFloat()).coerceIn(0f, 1f)
             legacyStats != null && legacyStats.plays > 0L -> (legacyStats.datedPlays / legacyStats.plays.toFloat()).coerceIn(0f, 1f)
@@ -599,6 +607,7 @@ class WrappedCompiler(
             patterns = patterns,
             chapters = chapters,
             soundtrackPlan = soundtrackPlan,
+            averageReleaseYear = if (datedCoverage >= DECADE_COVERAGE_FLOOR) averageReleaseYear else null,
         )
     }
 
@@ -725,11 +734,23 @@ class WrappedCompiler(
         val sortedDays = dailyTotalCounts.entries.filter { it.value > 0 }.map { it.key }.sorted()
         var bestStreak = 0
         var curStreak = 0
+        var curStartDay: LocalDate? = null
+        var bestStartDay: LocalDate? = null
+        var bestEndDay: LocalDate? = null
         var prevEpochDay: Long? = null
         for (day in sortedDays) {
             val epochDay = day.toEpochDays()
-            curStreak = if (prevEpochDay != null && epochDay == prevEpochDay + 1L) curStreak + 1 else 1
-            if (curStreak > bestStreak) bestStreak = curStreak
+            if (prevEpochDay != null && epochDay == prevEpochDay + 1L) {
+                curStreak += 1
+            } else {
+                curStreak = 1
+                curStartDay = day
+            }
+            if (curStreak > bestStreak) {
+                bestStreak = curStreak
+                bestStartDay = curStartDay
+                bestEndDay = day
+            }
             prevEpochDay = epochDay
         }
 
@@ -768,6 +789,9 @@ class WrappedCompiler(
             biggestDayTopTrackId = dayTopTrack?.videoId,
             biggestDayTopTrackTitle = dayTopTrack?.title,
             biggestDayTopTrackPlays = dayTopPair?.value ?: 0,
+            playsByDay = dailyTotalCounts.filterValues { it > 0 },
+            streakStartDate = bestStartDay,
+            streakEndDate = bestEndDay,
         )
     }
 
