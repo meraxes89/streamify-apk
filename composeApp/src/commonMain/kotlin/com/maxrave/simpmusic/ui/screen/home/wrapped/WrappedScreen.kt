@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
@@ -111,18 +112,6 @@ import com.maxrave.simpmusic.ui.icon.Share
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.VolumeOff
 import com.maxrave.simpmusic.ui.icon.VolumeUp
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedArtistMixCard
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedBiggestDayCard
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedClockCard
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedDecadesCard
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedMinutesCard
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedOpeningCard
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedPatternsCard
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedShareCard
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedTopAlbumsCard
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedTopArtistsCard
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedTopTracksCard
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedTypeCard
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.viewModel.WrappedCard
@@ -478,13 +467,22 @@ private fun WrappedReel(
                                             ),
                                     verticalArrangement = Arrangement.Center,
                                 ) {
-                                    WrappedCardSlot(
-                                        card = cards[page],
+                                    val card = cards[page]
+                                    val capture = Modifier.capturable(captureController)
+                                    WrappedChapterContent(
+                                        card = card,
                                         wrapped = wrapped,
-                                        captureController = captureController,
+                                        palette = palettes[page],
+                                        visible = page == settledPage,
+                                        motionEnabled = motionEnabled,
+                                        spin = { pagerState.currentPage - page + pagerState.currentPageOffsetFraction },
                                         onSave = share.onSave,
                                         onShare = share.onShare,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = (maxHeight - topInset - bottomInset - 92.dp).coerceAtLeast(320.dp)),
+                                        posterModifier = if (card == WrappedCard.SHARE) capture else Modifier,
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .then(if (card == WrappedCard.SHARE) Modifier else capture),
                                     )
                                 }
                             }
@@ -618,42 +616,6 @@ private fun WrappedSoundtrackButton(
             imageVector = if (isMuted) SimpIcons.VolumeOff else SimpIcons.VolumeUp,
             contentDescription = null,
         )
-    }
-}
-
-@Composable
-private fun WrappedCardSlot(
-    card: WrappedCard,
-    wrapped: WrappedYear,
-    captureController: CaptureController,
-    onSave: () -> Unit,
-    onShare: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val isShareCard = card == WrappedCard.SHARE
-    val capture = Modifier.capturable(captureController)
-    val slot = modifier.then(if (isShareCard) Modifier else capture)
-
-    when (card) {
-        WrappedCard.OPENING -> WrappedOpeningCard(wrapped = wrapped, modifier = slot)
-        WrappedCard.MINUTES -> WrappedMinutesCard(wrapped = wrapped, modifier = slot)
-        WrappedCard.TOP_TRACKS -> WrappedTopTracksCard(wrapped = wrapped, modifier = slot)
-        WrappedCard.PATTERNS -> WrappedPatternsCard(wrapped = wrapped, modifier = slot)
-        WrappedCard.TOP_ARTISTS -> WrappedTopArtistsCard(wrapped = wrapped, modifier = slot)
-        WrappedCard.ARTIST_MIX -> WrappedArtistMixCard(wrapped = wrapped, modifier = slot)
-        WrappedCard.TOP_ALBUMS -> WrappedTopAlbumsCard(wrapped = wrapped, modifier = slot)
-        WrappedCard.CLOCK -> WrappedClockCard(wrapped = wrapped, modifier = slot)
-        WrappedCard.BIGGEST_DAY -> WrappedBiggestDayCard(wrapped = wrapped, modifier = slot)
-        WrappedCard.TYPE -> WrappedTypeCard(wrapped = wrapped, modifier = slot)
-        WrappedCard.DECADES -> WrappedDecadesCard(wrapped = wrapped, modifier = slot)
-        WrappedCard.SHARE ->
-            WrappedShareCard(
-                wrapped = wrapped,
-                onSave = onSave,
-                onShare = onShare,
-                modifier = slot,
-                posterModifier = capture,
-            )
     }
 }
 
@@ -815,9 +777,15 @@ private fun WrappedDesktopReport(
             itemsIndexed(
                 items = cards,
                 key = { _, card -> card.name },
+                span = { _, card ->
+                    GridItemSpan(
+                        if (card == WrappedCard.OPENING || card == WrappedCard.SHARE) maxLineSpan else 1,
+                    )
+                },
             ) { index, card ->
                 val palette = palettes[index]
                 val cardScroll = rememberScrollState()
+                val capture = Modifier.capturable(captureController)
                 Surface(
                     shape = RoundedCornerShape(32.dp),
                     color = Color.Transparent,
@@ -835,17 +803,23 @@ private fun WrappedDesktopReport(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 480.dp, max = 680.dp)
                                         .verticalScroll(cardScroll)
-                                        .padding(24.dp),
+                                        .padding(28.dp),
                             ) {
-                                WrappedCardSlot(
+                                WrappedChapterContent(
                                     card = card,
                                     wrapped = wrapped,
-                                    captureController = captureController,
+                                    palette = palette,
+                                    visible = true,
+                                    motionEnabled = motionEnabled,
+                                    spin = { 0f },
                                     onSave = onSave,
                                     onShare = onShare,
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 432.dp),
+                                    posterModifier = if (card == WrappedCard.SHARE) capture else Modifier,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .then(if (card == WrappedCard.SHARE) Modifier else capture),
                                 )
                             }
                         }

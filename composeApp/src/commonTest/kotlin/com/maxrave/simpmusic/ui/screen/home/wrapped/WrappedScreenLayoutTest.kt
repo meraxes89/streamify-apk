@@ -2,6 +2,7 @@ package com.maxrave.simpmusic.ui.screen.home.wrapped
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class WrappedScreenLayoutTest {
     @Test
@@ -28,5 +29,17 @@ class WrappedScreenLayoutTest {
         assertEquals(5_000L, computeWrappedAdvanceDurationMillis(remainingFraction = 0.5f, reading = false))
         assertEquals(20_000L, computeWrappedAdvanceDurationMillis(remainingFraction = 0.5f, reading = true))
         assertEquals(0L, computeWrappedAdvanceDurationMillis(remainingFraction = -0.2f, reading = true))
+    }
+
+    @Test
+    fun computeListeningWindowTrimsLongSilentGapAndPreservesEveningWrap() {
+        val counts = IntArray(24)
+        counts[22] = 5
+        counts[23] = 8
+        counts[0] = 3
+        val window = computeListeningWindow(counts)
+        assertTrue(window.size >= 9)
+        assertTrue(22 in window && 23 in window && 0 in window)
+        assertTrue(window.indexOf(22) < window.indexOf(0))
     }
 }
