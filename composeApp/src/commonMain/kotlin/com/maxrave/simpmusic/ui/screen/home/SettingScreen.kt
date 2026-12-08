@@ -469,6 +469,7 @@ import simpmusic.composeapp.generated.resources.sync_follow_to_youtube
 import simpmusic.composeapp.generated.resources.sync_follow_to_youtube_description
 import simpmusic.composeapp.generated.resources.theme
 import simpmusic.composeapp.generated.resources.theme_color
+import simpmusic.composeapp.generated.resources.theme_color_album_art
 import simpmusic.composeapp.generated.resources.theme_color_custom
 import simpmusic.composeapp.generated.resources.theme_color_default
 import simpmusic.composeapp.generated.resources.theme_color_wallpaper
@@ -1182,6 +1183,7 @@ fun SettingScreen(
                     val colorSourceLabels =
                         buildList {
                             add(DataStoreManager.THEME_COLOR_DEFAULT to stringResource(Res.string.theme_color_default))
+                            add(com.maxrave.simpmusic.ui.theme.THEME_COLOR_ALBUM_ART to stringResource(Res.string.theme_color_album_art))
                             if (isWallpaperDynamicColorSupported()) {
                                 add(DataStoreManager.THEME_COLOR_WALLPAPER to stringResource(Res.string.theme_color_wallpaper))
                             }
