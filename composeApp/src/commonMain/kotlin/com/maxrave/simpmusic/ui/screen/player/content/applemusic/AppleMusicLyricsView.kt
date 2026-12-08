@@ -192,6 +192,7 @@ internal fun AppleMusicLyricsView(
                 LyricsView(
                     lyricsData = lyricsData,
                     timeLine = state.timelineFlow,
+                    playheadChannel = state.playheadChannel,
                     onLineClick = { f ->
                         actions.onUIEvent(UIEvent.UpdateProgress(f))
                     },

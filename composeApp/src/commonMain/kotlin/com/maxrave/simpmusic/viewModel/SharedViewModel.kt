@@ -2,6 +2,7 @@ package com.maxrave.simpmusic.viewModel
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.viewModelScope
+import dev.weft.playhead.WeftPlayheadChannel
 import com.maxrave.common.AppIdentity
 import com.maxrave.common.Config
 import com.maxrave.common.Config.ALBUM_CLICK
@@ -336,6 +337,7 @@ class SharedViewModel(
             ),
         )
     val timeline: StateFlow<TimeLine> = _timeline
+    val playheadChannel: WeftPlayheadChannel = WeftPlayheadChannel(maxReaders = 6)
 
     private var _nowPlayingScreenData =
         MutableStateFlow<NowPlayingScreenData>(
@@ -647,6 +649,12 @@ class SharedViewModel(
                     mediaPlayerHandler.simpleMediaState.collect { mediaState ->
                         when (mediaState) {
                             is SimpleMediaState.Buffering -> {
+                                playheadChannel.publish(
+                                    positionMs = _timeline.value.current.coerceAtLeast(0L),
+                                    durationMs = _timeline.value.total,
+                                    isPlaying = controllerState.value.isPlaying,
+                                    isBuffering = true,
+                                )
                                 _timeline.update {
                                     it.copy(
                                         loading = true,
@@ -655,10 +663,21 @@ class SharedViewModel(
                             }
 
                             SimpleMediaState.Initial -> {
+                                playheadChannel.publish(
+                                    positionMs = 0L,
+                                    durationMs = _timeline.value.total,
+                                    isPlaying = false,
+                                    isBuffering = true,
+                                )
                                 _timeline.update { it.copy(loading = true) }
                             }
 
                             SimpleMediaState.Ended -> {
+                                playheadChannel.publishSeek(
+                                    positionMs = _timeline.value.total.coerceAtLeast(0L),
+                                    durationMs = _timeline.value.total,
+                                    isPlaying = false,
+                                )
                                 com.streamify.sync.StreamifySyncEngine.flushActivePlaybackSession()
                                 playbackBrainObserver?.onPlaybackEnded()
                                 // Park at the end of the track rather than at -1. The only formatter
@@ -679,6 +698,13 @@ class SharedViewModel(
 
                             is SimpleMediaState.Progress -> {
                                 if (mediaState.progress >= 0L && mediaState.progress != _timeline.value.current) {
+                                    val resolvedTotal = mediaPlayerHandler.getPlayerDuration().takeIf { d -> d > 0L } ?: _timeline.value.total
+                                    playheadChannel.publish(
+                                        positionMs = mediaState.progress,
+                                        durationMs = resolvedTotal,
+                                        isPlaying = controllerState.value.isPlaying,
+                                        isBuffering = false,
+                                    )
                                     nowPlayingState.value?.songEntity?.let { activeTrack ->
                                         if (controllerState.value.isPlaying) {
                                             com.streamify.sync.StreamifySyncEngine.onPlaybackProgressTick(
@@ -729,6 +755,12 @@ class SharedViewModel(
                             }
 
                             is SimpleMediaState.Loading -> {
+                                playheadChannel.publish(
+                                    positionMs = _timeline.value.current.coerceAtLeast(0L),
+                                    durationMs = mediaState.duration,
+                                    isPlaying = controllerState.value.isPlaying,
+                                    isBuffering = true,
+                                )
                                 _timeline.update {
                                     it.copy(
                                         bufferedPercent = mediaState.bufferedPercentage,
@@ -739,6 +771,13 @@ class SharedViewModel(
                             }
 
                             is SimpleMediaState.Ready -> {
+                                val resolvedPos = mediaPlayerHandler.getProgress().coerceAtLeast(0L)
+                                val resolvedTotal = mediaState.duration.takeIf { d -> d > 0L } ?: _timeline.value.total
+                                playheadChannel.publishSeek(
+                                    positionMs = resolvedPos,
+                                    durationMs = resolvedTotal,
+                                    isPlaying = controllerState.value.isPlaying,
+                                )
                                 _timeline.update {
                                     it.copy(
                                         current = mediaPlayerHandler.getProgress(),
@@ -1330,6 +1369,11 @@ class SharedViewModel(
                     val prev = _timeline.value
                     if (prev.total > 0L) {
                         val targetMs = (uiEvent.newProgress / 100f * prev.total).toLong()
+                        playheadChannel.publishSeek(
+                            positionMs = targetMs,
+                            durationMs = prev.total,
+                            isPlaying = controllerState.value.isPlaying,
+                        )
                         if (prev.current - targetMs >= 5_000L) {
                             _nowPlayingState.value?.songEntity?.let { track ->
                                 playbackBrainObserver?.onSeekBackward(track.videoId, targetMs)
@@ -1400,6 +1444,7 @@ class SharedViewModel(
         }
 
     override fun onCleared() {
+        playheadChannel.close()
         super.onCleared()
         Logger.w("Check onCleared", "onCleared")
     }

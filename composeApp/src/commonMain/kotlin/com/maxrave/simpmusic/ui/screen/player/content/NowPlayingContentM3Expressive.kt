@@ -861,6 +861,7 @@ internal fun ColumnScope.ExpressivePlaybackControls(
         WavySeekBar(
             progressFraction = progressState.sliderValue / 100f,
             isPlaying = state.controllerState.isPlaying,
+            playheadChannel = state.playheadChannel,
             activeColor =
                 if (progressState.timeline.isCrossfading) {
                     crossfadeTrackColor

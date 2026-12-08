@@ -3,8 +3,12 @@ package com.maxrave.simpmusic.ui.screen.player.content.soundcloud
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.DisposableEffect
+import dev.weft.compose.WeftIdlePolicy
+import dev.weft.compose.weftPlayheadCanvasExact
+import dev.weft.playhead.WeftPlayheadChannel
+import dev.weft.playhead.WeftPlayheadConfig
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -76,6 +80,9 @@ internal fun SoundCloudWaveform(
     onScrub: (Long) -> Unit,
     onScrubEnd: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    playheadChannel: WeftPlayheadChannel? = null,
+    useWeftPlayhead: Boolean = playheadChannel != null,
+    elapsedSecondMsOverride: Long? = null,
 ) {
     val density = LocalDensity.current
     // The step and the bar width are whole pixels, so every bar sits at the same fraction of a pixel and
@@ -89,7 +96,8 @@ internal fun SoundCloudWaveform(
     val currentPosition by rememberUpdatedState(position)
     // The whole second the playhead is in, so the label recomposes once a second (formatDuration is
     // @Composable, so it is called below, not in here).
-    val elapsedSecondMs by remember { derivedStateOf { currentPosition().let { if (it < 0L) it else it / 1000L * 1000L } } }
+    val elapsedSecondMs =
+        elapsedSecondMsOverride ?: remember { derivedStateOf { currentPosition().let { if (it < 0L) it else it / 1000L * 1000L } } }.value
     val latestDuration by rememberUpdatedState(durationMs)
     // The drag handler outlives recompositions (pointerInput is keyed on the scale only), so it
     // must reach the caller's current callbacks, not the ones from when the gesture started.
@@ -147,68 +155,84 @@ internal fun SoundCloudWaveform(
                 },
     ) {
         val playheadX = floor(with(density) { maxWidth.toPx() } / 2f)
-        Canvas(modifier = Modifier.fillMaxWidth().height(WAVEFORM_HEIGHT)) {
-            val positionMs = currentPosition()
+        val drawBarsAtPosition: DrawScope.(Double) -> Unit = { posMsDouble ->
             val shown = shownBars
             // Keep the complete timeline; time not decoded yet is a flat line, not stretched data.
             val barCount = maxOf(shown?.size ?: 0, (durationMs / 1000.0 * WAVEFORM_BARS_PER_SECOND).toInt())
-            if (barCount <= 0) return@Canvas
-            val step = stepPx.toFloat()
-            val barWidth = BAR_WIDTH.roundToPx().coerceIn(1, stepPx - 1).toFloat()
-            val baseline = BAR_MAX_UP.roundToPx().toFloat()
-            val maxDown = BAR_MAX_DOWN.toPx()
-            val gap = BASELINE_GAP.roundToPx().toFloat()
-            val folded = fold()
-            val open = 1f - folded
-            val lineHeight = FOLDED_LINE_HEIGHT.roundToPx().coerceAtLeast(1).toFloat()
-            // x of bar 0, so that the moment the song has reached sits exactly under the playhead.
-            val origin = playheadX - positionMs / 1000f * WAVEFORM_BARS_PER_SECOND * step
-            val first = floor(-origin / step).toInt().coerceAtLeast(0)
-            val last = ceil((size.width - origin) / step).toInt().coerceAtMost(barCount - 1)
-            // Bars near the playhead rise first and the rise travels outward (a sink runs back the
-            // same way): each bar starts a little after its neighbour nearer the playhead, and eases
-            // in and out on smoothstep.
-            val risen = rise.value
-            val playheadBar = (playheadX - origin) / step
-            val reach = (size.width / 2f / step).coerceAtLeast(1f)
-            val loaded = revealedBars.value
+            if (barCount > 0) {
+                val step = stepPx.toFloat()
+                val barWidth = BAR_WIDTH.roundToPx().coerceIn(1, stepPx - 1).toFloat()
+                val baseline = BAR_MAX_UP.roundToPx().toFloat()
+                val maxDown = BAR_MAX_DOWN.toPx()
+                val gap = BASELINE_GAP.roundToPx().toFloat()
+                val folded = fold()
+                val open = 1f - folded
+                val lineHeight = FOLDED_LINE_HEIGHT.roundToPx().coerceAtLeast(1).toFloat()
+                // x of bar 0, so that the moment the song has reached sits exactly under the playhead.
+                val origin = playheadX - (posMsDouble / 1000.0).toFloat() * WAVEFORM_BARS_PER_SECOND * step
+                val first = floor(-origin / step).toInt().coerceAtLeast(0)
+                val last = ceil((size.width - origin) / step).toInt().coerceAtMost(barCount - 1)
+                val risen = rise.value
+                val playheadBar = (playheadX - origin) / step
+                val reach = (size.width / 2f / step).coerceAtLeast(1f)
+                val loaded = revealedBars.value
 
-            fun levelAt(i: Int): Float {
-                val target = shown?.getOrNull(i)?.takeIf { it > 0f } ?: return FLAT_LEVEL
-                val t = (risen * (1f + RISE_STAGGER) - abs(i - playheadBar) / reach * RISE_STAGGER).coerceIn(0f, 1f)
-                val available = (loaded - i).coerceIn(0f, 1f)
-                return FLAT_LEVEL + (target - FLAT_LEVEL) * t * t * (3f - 2f * t) * available
-            }
+                fun levelAt(i: Int): Float {
+                    val target = shown?.getOrNull(i)?.takeIf { it > 0f } ?: return FLAT_LEVEL
+                    val t = (risen * (1f + RISE_STAGGER) - abs(i - playheadBar) / reach * RISE_STAGGER).coerceIn(0f, 1f)
+                    val available = (loaded - i).coerceIn(0f, 1f)
+                    return FLAT_LEVEL + (target - FLAT_LEVEL) * t * t * (3f - 2f * t) * available
+                }
 
-            fun DrawScope.drawBars(
-                color: Color,
-                reflection: Color,
-                lineAlpha: Float,
-            ) {
-                for (i in first..last) {
-                    val x = origin + i * step
-                    val level = levelAt(i)
-                    val up = level * baseline * open
-                    drawRect(color = color, topLeft = Offset(x, baseline - up), size = Size(barWidth, up))
-                    drawRect(color = reflection, topLeft = Offset(x, baseline + gap), size = Size(barWidth, level * maxDown * open))
+                fun DrawScope.drawBars(
+                    color: Color,
+                    reflection: Color,
+                    lineAlpha: Float,
+                ) {
+                    for (i in first..last) {
+                        val x = origin + i * step
+                        val level = levelAt(i)
+                        val up = level * baseline * open
+                        drawRect(color = color, topLeft = Offset(x, baseline - up), size = Size(barWidth, up))
+                        drawRect(color = reflection, topLeft = Offset(x, baseline + gap), size = Size(barWidth, level * maxDown * open))
+                    }
+                    val start = origin + first * step
+                    val end = origin + last * step + barWidth
+                    if (lineAlpha > 0f && end > start) {
+                        drawRect(
+                            color = color,
+                            alpha = lineAlpha,
+                            topLeft = Offset(start, baseline - lineHeight),
+                            size = Size(end - start, lineHeight),
+                        )
+                    }
                 }
-                // Folding, the bars sink into this line as it comes up.
-                val start = origin + first * step
-                val end = origin + last * step + barWidth
-                if (lineAlpha > 0f && end > start) {
-                    drawRect(
-                        color = color,
-                        alpha = lineAlpha,
-                        topLeft = Offset(start, baseline - lineHeight),
-                        size = Size(end - start, lineHeight),
-                    )
-                }
+                clipRect(left = playheadX) { drawBars(unplayedColor, unplayedReflection, folded * FOLDED_UNPLAYED_ALPHA) }
+                clipRect(right = playheadX) { drawBars(playedColor, playedReflection, folded) }
             }
-            // Drawn twice and cut at the playhead, the way the word-by-word lyrics light a word
-            // (AppleMusicLyricStrip): the bars slide past the cut every frame, so a bar fills in as it
-            // crosses instead of changing colour whole.
-            clipRect(left = playheadX) { drawBars(unplayedColor, unplayedReflection, folded * FOLDED_UNPLAYED_ALPHA) }
-            clipRect(right = playheadX) { drawBars(playedColor, playedReflection, folded) }
+        }
+        if (playheadChannel != null && useWeftPlayhead) {
+            val reader = remember(playheadChannel) { playheadChannel.createReader() }
+            DisposableEffect(reader) {
+                onDispose { (reader as? AutoCloseable)?.close() }
+            }
+            Canvas(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(WAVEFORM_HEIGHT)
+                        .weftPlayheadCanvasExact(
+                            reader = reader,
+                            config = WeftPlayheadConfig.Steady,
+                            idlePolicy = WeftIdlePolicy.AutoPark(idleFrames = 12, wakeChannel = playheadChannel),
+                        ) { playhead ->
+                            drawBarsAtPosition(playhead.positionExactMs)
+                        },
+            ) {}
+        } else {
+            Canvas(modifier = Modifier.fillMaxWidth().height(WAVEFORM_HEIGHT)) {
+                drawBarsAtPosition(currentPosition().toDouble())
+            }
         }
         Row(
             modifier =
@@ -267,70 +291,4 @@ private const val RISE_MS = 350
 private const val SINK_MS = 150
 private const val RISE_STAGGER = 0.6f
 
-/**
- * The playhead the waveform scrolls by, steady where the reports are not.
- *
- * On Desktop mpv moves `time-pos` only a few times a second and the handler smooths it but holds
- * rather than step back, so the reported position runs, pauses and runs again. The Apple Music lyric
- * strip's playhead leans toward each report within 150 ms and passed that on: measured on a screen
- * recording, the bars scrolled fast for about 0.2 s and nearly stopped for the next 0.2 s, over and
- * over. This one runs on the frame clock and eases toward the last report carried forward at 1x over
- * [STEADY_DRIFT_MS], so the end of a hold slows it by a few percent for a moment and never moves it
- * back. Only a gap wider than [STEADY_SNAP_MS] (a seek, a new track) is jumped across: a first
- * version also jumped whenever a report broke 400 ms from the run, which fired at the end of every
- * hold and threw the bars back.
- */
-@Composable
-internal fun rememberSteadyPlayhead(
-    rawMs: Long,
-    running: Boolean,
-): State<Long> {
-    val latestRaw by rememberUpdatedState(rawMs)
-    return rememberSteadyPlayhead(rawMsProvider = { latestRaw }, running = running)
-}
-
-@Composable
-internal fun rememberSteadyPlayhead(
-    rawMsProvider: () -> Long,
-    running: Boolean,
-): State<Long> {
-    val playhead = remember { mutableLongStateOf(rawMsProvider()) }
-    LaunchedEffect(running) {
-        if (!running) {
-            snapshotFlow { rawMsProvider() }.collect { playhead.longValue = it }
-            return@LaunchedEffect
-        }
-        var position = rawMsProvider().toDouble()
-        var reported = rawMsProvider()
-        var reportedAt = -1L
-        var lastFrame = -1L
-        while (true) {
-            withInfiniteAnimationFrameNanos { now ->
-                val latest = rawMsProvider()
-                if (reportedAt < 0L || latest != reported) {
-                    reported = latest
-                    reportedAt = now
-                }
-                // ponytail: carries the report forward at 1x; at another playback speed the bars trail
-                // by about (speed - 1) × STEADY_DRIFT_MS. Hand the speed in if that ever shows.
-                // Capped, so a player that stops reporting does not drag the bars on.
-                val trend = reported + ((now - reportedAt) / 1_000_000.0).coerceAtMost(STEADY_MAX_CARRY_MS)
-                val step = if (lastFrame < 0L) 0.0 else (now - lastFrame) / 1_000_000.0
-                lastFrame = now
-                position =
-                    if (abs(trend - position) > STEADY_SNAP_MS) {
-                        trend
-                    } else {
-                        position + step + (trend - position) * (step / STEADY_DRIFT_MS).coerceAtMost(1.0)
-                    }
-                playhead.longValue = position.roundToLong()
-            }
-        }
-    }
-    return playhead
-}
-
-private const val STEADY_DRIFT_MS = 3_000.0
-private const val STEADY_SNAP_MS = 2_000.0
-private const val STEADY_MAX_CARRY_MS = 1_000.0
 private const val FLAT_LEVEL = 0.04f

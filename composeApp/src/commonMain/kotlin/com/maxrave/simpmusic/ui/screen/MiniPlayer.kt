@@ -22,7 +22,18 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import dev.weft.compose.weftPlayheadCanvas
+import dev.weft.playhead.WeftPlayheadChannel
+import dev.weft.playhead.WeftPlayheadConfig
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -400,6 +411,7 @@ fun MiniPlayer(
                         isFlat = isFlat,
                         textColor = textColor,
                         timelineFlow = sharedViewModel.timeline,
+                        playheadChannel = sharedViewModel.playheadChannel,
                         isPlaying = isPlaying,
                         onSkipNext = { sharedViewModel.onUIEvent(UIEvent.Next) },
                         onSkipPrev = { sharedViewModel.onUIEvent(UIEvent.SkipToPrevious) },
@@ -466,6 +478,7 @@ fun MiniPlayer(
                         LeftToRight {
                             MiniPlayerLinearProgress(
                                 timelineFlow = sharedViewModel.timeline,
+                                playheadChannel = sharedViewModel.playheadChannel,
                                 color = textColor,
                             )
                         }
@@ -1103,7 +1116,68 @@ internal fun MiniPlayerWavyProgressRing(
     timelineFlow: kotlinx.coroutines.flow.StateFlow<com.maxrave.domain.data.model.streams.TimeLine>,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
+    playheadChannel: WeftPlayheadChannel? = null,
 ) {
+    if (playheadChannel != null) {
+        val activeColor = MaterialTheme.colorScheme.primary
+        val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+        val density = LocalDensity.current
+        val strokePx = remember(density) { with(density) { 3.dp.toPx() } }
+        val ringStroke = remember(strokePx) { Stroke(width = strokePx, cap = StrokeCap.Round) }
+        val wavePath = remember { Path() }
+        Canvas(
+            modifier =
+                modifier.weftPlayheadCanvas(
+                    channel = playheadChannel,
+                    config = WeftPlayheadConfig.Sweep,
+                ) { positionMs, durationMs, playing ->
+                    val progress =
+                        if (durationMs > 0L && positionMs >= 0L) {
+                            (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                    val radius = (size.minDimension - strokePx) * 0.5f
+                    if (radius <= 0f) return@weftPlayheadCanvas
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    drawCircle(
+                        color = trackColor,
+                        radius = radius,
+                        center = Offset(cx, cy),
+                        style = ringStroke,
+                    )
+                    if (progress <= 0f) return@weftPlayheadCanvas
+                    if (!playing) {
+                        drawArc(
+                            color = activeColor,
+                            startAngle = -90f,
+                            sweepAngle = progress * 360f,
+                            useCenter = false,
+                            topLeft = Offset(cx - radius, cy - radius),
+                            size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
+                            style = ringStroke,
+                        )
+                    } else {
+                        wavePath.rewind()
+                        val sweepRad = progress * 2.0 * PI
+                        val steps = (progress * 72f).toInt().coerceIn(8, 72)
+                        val amp = strokePx * 0.45f
+                        val phase = (positionMs % 2000L) * (2.0 * PI / 2000.0)
+                        for (i in 0..steps) {
+                            val t = i.toFloat() / steps
+                            val angle = -PI * 0.5 + sweepRad * t
+                            val r = radius + (amp * sin(angle * 10.0 + phase)).toFloat()
+                            val x = cx + (r * cos(angle)).toFloat()
+                            val y = cy + (r * sin(angle)).toFloat()
+                            if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                        }
+                        drawPath(path = wavePath, color = activeColor, style = ringStroke)
+                    }
+                },
+        ) {}
+        return
+    }
     val timeline by timelineFlow.collectAsStateWithLifecycle()
     val targetProgress =
         if (timeline.total > 0L && timeline.current >= 0L) {
@@ -1132,7 +1206,37 @@ internal fun MiniPlayerWavyProgressRing(
 private fun MiniPlayerLinearProgress(
     timelineFlow: kotlinx.coroutines.flow.StateFlow<com.maxrave.domain.data.model.streams.TimeLine>,
     color: Color,
+    playheadChannel: WeftPlayheadChannel? = null,
 ) {
+    if (playheadChannel != null) {
+        Canvas(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .weftPlayheadCanvas(
+                        channel = playheadChannel,
+                        config = WeftPlayheadConfig.Direct,
+                    ) { positionMs, durationMs, _ ->
+                        val progress =
+                            if (durationMs > 0L && positionMs >= 0L) {
+                                (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                        if (progress > 0f && size.width > 0f) {
+                            drawLine(
+                                color = color,
+                                start = Offset(0f, size.height * 0.5f),
+                                end = Offset(size.width * progress, size.height * 0.5f),
+                                strokeWidth = size.height,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    },
+        ) {}
+        return
+    }
     val timeline by timelineFlow.collectAsStateWithLifecycle()
     val targetProgress =
         if (timeline.total > 0L && timeline.current >= 0L) {

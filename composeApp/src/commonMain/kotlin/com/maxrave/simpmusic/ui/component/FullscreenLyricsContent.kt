@@ -1097,6 +1097,7 @@ private fun FullscreenLyricsList(
                     LyricsView(
                         lyricsData = lyrics,
                         timeLine = sharedViewModel.timeline,
+                        playheadChannel = sharedViewModel.playheadChannel,
                         onLineClick = { f ->
                             sharedViewModel.onUIEvent(UIEvent.UpdateProgress(f))
                         },

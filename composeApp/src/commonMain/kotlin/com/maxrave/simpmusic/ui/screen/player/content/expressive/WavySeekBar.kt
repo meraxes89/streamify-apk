@@ -2,7 +2,20 @@ package com.maxrave.simpmusic.ui.screen.player.content.expressive
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import dev.weft.compose.weftPlayheadCanvas
+import dev.weft.playhead.WeftPlayheadChannel
+import dev.weft.playhead.WeftPlayheadConfig
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -57,6 +70,7 @@ fun WavySeekBar(
     onSliderChange: (Float) -> Unit,
     onSliderChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
+    playheadChannel: WeftPlayheadChannel? = null,
 ) {
     var isInteracting by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
@@ -125,32 +139,110 @@ fun WavySeekBar(
                     )
                 },
     ) {
-        LinearWavyProgressIndicator(
-            progress = { displayedFraction },
-            color = activeColor,
-            trackColor = trackColor,
-            // No wave on the empty part of the track, and none at progress 0.
-            amplitude = { p -> if (p > 0f) targetAmplitude else 0f },
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.Center),
-        )
-        // Thumb: Ø14dp circle morphing to a 6×22dp rounded bar while dragging.
-        val thumbWidthDp = (14f + (6f - 14f) * thumbMorph).dp
-        val thumbHeightDp = (14f + (22f - 14f) * thumbMorph).dp
-        Box(
-            modifier =
-                Modifier
-                    .offset {
-                        val thumbWidthPx = thumbWidthDp.toPx()
-                        IntOffset(
-                            x = ((widthPx - thumbWidthPx) * displayedFraction).roundToInt(),
-                            y = 0,
-                        )
-                    }.size(width = thumbWidthDp, height = thumbHeightDp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(thumbColor),
-        )
+        if (playheadChannel != null && !isInteracting) {
+            val density = LocalDensity.current
+            val wavePath = remember { Path() }
+            val strokePx = remember(density) { with(density) { 4.dp.toPx() } }
+            val waveStroke = remember(strokePx) { Stroke(width = strokePx, cap = StrokeCap.Round) }
+            val thumbBaseWidthPx = remember(density) { with(density) { 14.dp.toPx() } }
+            val thumbDragWidthPx = remember(density) { with(density) { 6.dp.toPx() } }
+            val thumbBaseHeightPx = remember(density) { with(density) { 14.dp.toPx() } }
+            val thumbDragHeightPx = remember(density) { with(density) { 22.dp.toPx() } }
+            val wavelengthPx = remember(density) { with(density) { 24.dp.toPx() } }
+            val ampMaxPx = remember(density) { with(density) { 3.dp.toPx() } }
+            Canvas(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .weftPlayheadCanvas(
+                            channel = playheadChannel,
+                            config = WeftPlayheadConfig.Sweep,
+                        ) { positionMs, durationMs, playing ->
+                            val frac =
+                                if (durationMs > 0L && positionMs >= 0L) {
+                                    (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                            val cy = size.height * 0.5f
+                            val activeEnd = (size.width * frac).coerceIn(0f, size.width)
+                            if (activeEnd < size.width) {
+                                drawLine(
+                                    color = trackColor,
+                                    start = Offset(activeEnd, cy),
+                                    end = Offset(size.width, cy),
+                                    strokeWidth = strokePx,
+                                    cap = StrokeCap.Round,
+                                )
+                            }
+                            if (activeEnd > 0f) {
+                                if (!playing) {
+                                    drawLine(
+                                        color = activeColor,
+                                        start = Offset(0f, cy),
+                                        end = Offset(activeEnd, cy),
+                                        strokeWidth = strokePx,
+                                        cap = StrokeCap.Round,
+                                    )
+                                } else {
+                                    wavePath.rewind()
+                                    val phase = (positionMs % 1600L) * (2.0 * PI / 1600.0)
+                                    val stepPx = 4f
+                                    var x = 0f
+                                    var first = true
+                                    while (x <= activeEnd) {
+                                        val y = cy + (ampMaxPx * sin(x / wavelengthPx * 2.0 * PI - phase)).toFloat()
+                                        if (first) {
+                                            wavePath.moveTo(x, y)
+                                            first = false
+                                        } else {
+                                            wavePath.lineTo(x, y)
+                                        }
+                                        x += stepPx
+                                    }
+                                    drawPath(path = wavePath, color = activeColor, style = waveStroke)
+                                }
+                            }
+                            val tw = thumbBaseWidthPx + (thumbDragWidthPx - thumbBaseWidthPx) * thumbMorph
+                            val th = thumbBaseHeightPx + (thumbDragHeightPx - thumbBaseHeightPx) * thumbMorph
+                            val tx = ((size.width - tw) * frac).coerceIn(0f, (size.width - tw).coerceAtLeast(0f))
+                            drawRoundRect(
+                                color = thumbColor,
+                                topLeft = Offset(tx, cy - th * 0.5f),
+                                size = Size(tw, th),
+                                cornerRadius = CornerRadius(tw * 0.5f, tw * 0.5f),
+                            )
+                        },
+            ) {}
+        } else {
+            LinearWavyProgressIndicator(
+                progress = { displayedFraction },
+                color = activeColor,
+                trackColor = trackColor,
+                // No wave on the empty part of the track, and none at progress 0.
+                amplitude = { p -> if (p > 0f) targetAmplitude else 0f },
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.Center),
+            )
+            // Thumb: Ø14dp circle morphing to a 6×22dp rounded bar while dragging.
+            val thumbWidthDp = (14f + (6f - 14f) * thumbMorph).dp
+            val thumbHeightDp = (14f + (22f - 14f) * thumbMorph).dp
+            Box(
+                modifier =
+                    Modifier
+                        .offset {
+                            val thumbWidthPx = thumbWidthDp.toPx()
+                            IntOffset(
+                                x = ((widthPx - thumbWidthPx) * displayedFraction).roundToInt(),
+                                y = 0,
+                            )
+                        }.size(width = thumbWidthDp, height = thumbHeightDp)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(thumbColor),
+            )
+        }
     }
 }

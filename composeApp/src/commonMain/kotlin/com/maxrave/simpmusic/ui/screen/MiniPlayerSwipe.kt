@@ -62,6 +62,7 @@ import com.maxrave.simpmusic.ui.component.rememberHolderPainter
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.domain.data.model.streams.TimeLine
+import dev.weft.playhead.WeftPlayheadChannel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -231,6 +232,7 @@ fun MiniPlayerSwipeTrackViewport(
     onSkipPrev: () -> Unit,
     onSettledStateChanged: (isSettled: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    playheadChannel: WeftPlayheadChannel? = null,
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -406,6 +408,7 @@ fun MiniPlayerSwipeTrackViewport(
                 artworkSizePx = artworkSizePx,
                 enableMarquee = false,
                 timelineFlow = null,
+                playheadChannel = null,
                 isPlaying = false,
                 modifier =
                     Modifier
@@ -425,6 +428,7 @@ fun MiniPlayerSwipeTrackViewport(
                 artworkSizePx = artworkSizePx,
                 enableMarquee = !isGesturingOrSettling,
                 timelineFlow = timelineFlow,
+                playheadChannel = playheadChannel,
                 isPlaying = isPlaying,
                 modifier =
                     Modifier
@@ -453,6 +457,7 @@ fun MiniPlayerSwipeTrackViewport(
                 artworkSizePx = artworkSizePx,
                 enableMarquee = false,
                 timelineFlow = null,
+                playheadChannel = null,
                 isPlaying = false,
                 modifier =
                     Modifier
@@ -477,6 +482,7 @@ private fun MiniPlayerTrackSlotRow(
     timelineFlow: StateFlow<TimeLine>?,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
+    playheadChannel: WeftPlayheadChannel? = null,
 ) {
     val context = LocalPlatformContext.current
     val imageRequest =
@@ -509,6 +515,7 @@ private fun MiniPlayerTrackSlotRow(
             if (isFlat && timelineFlow != null) {
                 MiniPlayerWavyProgressRing(
                     timelineFlow = timelineFlow,
+                    playheadChannel = playheadChannel,
                     isPlaying = isPlaying,
                     modifier = Modifier.fillMaxSize(),
                 )

@@ -683,6 +683,7 @@ internal fun ExpressiveBelowTheFold(
                             LyricsView(
                                 lyricsData = it,
                                 timeLine = state.timelineFlow,
+                                playheadChannel = state.playheadChannel,
                                 onLineClick = { f ->
                                     actions.onUIEvent(UIEvent.UpdateProgress(f))
                                 },

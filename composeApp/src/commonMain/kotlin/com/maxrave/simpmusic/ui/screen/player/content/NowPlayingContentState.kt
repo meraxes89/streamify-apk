@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.maxrave.domain.data.entities.NewFormatEntity
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.streams.TimeLine
+import dev.weft.playhead.WeftPlayheadChannel
 import com.maxrave.domain.data.player.GenericCastState
 import com.maxrave.domain.mediaservice.handler.ControlState
 import com.maxrave.simpmusic.extension.GradientOffset
@@ -111,6 +112,7 @@ data class NowPlayingContentState(
     val screenData: NowPlayingScreenData,
     val controllerState: ControlState,
     val timelineFlow: StateFlow<TimeLine>,
+    val playheadChannel: WeftPlayheadChannel? = null,
     val currentLyricLineIndexFlow: StateFlow<Int>,
     val likeStatus: Boolean,
     val castState: GenericCastState,

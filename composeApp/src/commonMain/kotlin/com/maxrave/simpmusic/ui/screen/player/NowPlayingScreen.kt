@@ -605,6 +605,7 @@ fun NowPlayingScreenContent(
             screenData = screenDataState,
             controllerState = controllerState,
             timelineFlow = sharedViewModel.timeline,
+            playheadChannel = sharedViewModel.playheadChannel,
             currentLyricLineIndexFlow = sharedViewModel.currentLyricLineIndex,
             likeStatus = likeStatus == YouTubeLikeStatus.LIKE,
             castState = castState,

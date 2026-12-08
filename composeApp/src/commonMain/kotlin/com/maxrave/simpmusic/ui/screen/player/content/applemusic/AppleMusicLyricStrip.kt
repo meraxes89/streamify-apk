@@ -36,8 +36,20 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import dev.weft.compose.WeftIdlePolicy
+import dev.weft.compose.text.WeftPlayheadExtractor
+import dev.weft.compose.text.WeftSweepSegments
+import dev.weft.compose.text.WeftTextSweepStyle
+import dev.weft.compose.text.weftTextSweep
+import dev.weft.playhead.WeftPlayheadChannel
+import dev.weft.playhead.WeftPlayheadLayout
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -45,7 +57,6 @@ import com.maxrave.domain.data.model.metadata.Line
 import com.maxrave.simpmusic.extension.ParsedRichSyncLine
 import com.maxrave.simpmusic.extension.parseRichSyncWords
 import com.maxrave.simpmusic.ui.component.rememberLyricLayoutDirection
-import com.maxrave.simpmusic.ui.component.rememberSweepPlayhead
 import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingContentState
 import com.maxrave.simpmusic.ui.screen.player.content.stripRichSyncTimestamps
 
@@ -75,16 +86,9 @@ internal fun AppleMusicLyricStrip(
     val synced = lyrics?.lines != null && syncType != null && syncType != "UNSYNCED"
     val richSynced = synced && syncType == "RICH_SYNCED"
     val currentLyricLineIndex by state.currentLyricLineIndexFlow.collectAsStateWithLifecycle()
-    val timelineState by state.timelineFlow.collectAsStateWithLifecycle()
     // The index is -1 only until the first line starts: once a line has been reached it is held
     // until the next one, and the last is held to the end of the track.
     val line = if (synced) lyrics.lines?.getOrNull(currentLyricLineIndex) else null
-
-    val playhead =
-        rememberSweepPlayhead(
-            rawMs = timelineState.current - state.lyricsOffsetMs,
-            running = line != null && richSynced && state.controllerState.isPlaying,
-        )
 
     AnimatedContent(
         // Keyed on the line itself: the index alone would miss a lyrics swap that lands on the same
@@ -128,8 +132,13 @@ internal fun AppleMusicLyricStrip(
                             remember(shown.line, richSynced) {
                                 if (richSynced) parseRichSyncWords(shown.line.words, shown.line.startTimeMs, shown.line.endTimeMs) else null
                             }
-                        if (parsed != null) {
-                            SweptLine(parsed = parsed, playhead = playhead, typography = typography)
+                        if (parsed != null && state.playheadChannel != null) {
+                            SweptLine(
+                                parsed = parsed,
+                                playheadChannel = state.playheadChannel,
+                                lyricsOffsetMs = state.lyricsOffsetMs,
+                                typography = typography,
+                            )
                         } else {
                             StripText(text = shown.line.displayText(), typography = typography)
                         }
@@ -183,73 +192,88 @@ private fun WaitingDots() {
 @Composable
 private fun SweptLine(
     parsed: ParsedRichSyncLine,
-    playhead: State<Long>,
+    playheadChannel: WeftPlayheadChannel,
+    lyricsOffsetMs: Long,
     typography: AppleMusicTypography,
 ) {
-    // The words joined the way the line is shown, with each word's character range kept, so the
-    // playhead can be turned into an x position on the laid-out text.
     val text = remember(parsed) { parsed.words.joinToString(" ") { it.text } }
-    val ranges =
+    val segments =
         remember(parsed) {
-            var start = 0
-            parsed.words.map { word ->
-                val range = start until start + word.text.length
-                start += word.text.length + 1
-                range
+            val words = parsed.words
+            val n = words.size
+            val startChars = IntArray(n)
+            val endChars = IntArray(n)
+            val startMs = LongArray(n)
+            val endMs = LongArray(n)
+            var cursor = 0
+            for (i in 0 until n) {
+                val w = words[i]
+                startChars[i] = cursor
+                endChars[i] = cursor + w.text.length
+                cursor += w.text.length + 1
+                startMs[i] = w.startTimeMs
+                endMs[i] =
+                    words.getOrNull(i + 1)?.startTimeMs
+                        ?: parsed.lineEndTimeMs.takeIf { it != Long.MAX_VALUE && it > w.startTimeMs }
+                        ?: (w.startTimeMs + LAST_WORD_FALLBACK_MS)
+            }
+            WeftSweepSegments(startChars, endChars, startMs, endMs)
+        }
+    val reader = remember(playheadChannel) { playheadChannel.createReader() }
+    DisposableEffect(reader) {
+        onDispose { (reader as? AutoCloseable)?.close() }
+    }
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val baseStyle = typography.lyricStrip.copy(textDirection = TextDirection.ContentOrLtr)
+    val sweepStyle =
+        remember(baseStyle) {
+            WeftTextSweepStyle(
+                unsungColor = UNSUNG,
+                sungColor = baseStyle.color.takeIf { it != Color.Unspecified } ?: Color.White,
+                verticalClipPadPx = with(density) { 4.dp.toPx() },
+            )
+        }
+    var latestOffsetMs = lyricsOffsetMs
+    val playheadExtractor =
+        remember {
+            WeftPlayheadExtractor { _, ints, out ->
+                val posLo = ints.get(0).toLong() and 0xFFFF_FFFFL
+                val posHi = ints.get(1).toLong() shl 32
+                val rawPosMs = posLo or posHi
+                val flags = ints.get(5)
+                val speed = Float.fromBits(ints.get(4))
+                out.positionMs = (rawPosMs - latestOffsetMs).coerceAtLeast(0L)
+                out.playbackRate = if (WeftPlayheadLayout.isPlaying(flags)) speed else 0f
             }
         }
-    var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
-    // The marquee sits on the Box, not on each Text, so the dim and bright copies scroll as one and
-    // the sweep stays over the word it belongs to.
+    val layoutResult =
+        remember(text, baseStyle) {
+            textMeasurer.measure(
+                text = AnnotatedString(text),
+                style = baseStyle,
+                maxLines = 1,
+                softWrap = false,
+                constraints = Constraints(),
+            )
+        }
     Box(modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, animationMode = MarqueeAnimationMode.Immediately)) {
-        Text(
-            text = text,
-            style = typography.lyricStrip.copy(color = UNSUNG, textDirection = TextDirection.ContentOrLtr),
-            maxLines = 1,
-            softWrap = false,
-            onTextLayout = { layout = it },
-        )
-        Text(
-            text = text,
-            style = typography.lyricStrip.copy(textDirection = TextDirection.ContentOrLtr),
-            maxLines = 1,
-            softWrap = false,
+        Spacer(
             modifier =
-                Modifier.drawWithContent {
-                    val measured = layout ?: return@drawWithContent
-                    val sweepX = sweepX(parsed, ranges, measured, playhead.value) ?: return@drawWithContent
-                    if (measured.getParagraphDirection(0) == ResolvedTextDirection.Rtl) {
-                        clipRect(left = sweepX) { this@drawWithContent.drawContent() }
-                    } else {
-                        clipRect(right = sweepX) { this@drawWithContent.drawContent() }
-                    }
-                },
+                Modifier
+                    .size(
+                        width = with(density) { layoutResult.size.width.toDp() },
+                        height = with(density) { layoutResult.size.height.toDp() },
+                    ).weftTextSweep(
+                        reader = reader,
+                        layoutResult = layoutResult,
+                        segments = segments,
+                        style = sweepStyle,
+                        idlePolicy = WeftIdlePolicy.AutoPark(idleFrames = 12, wakeChannel = playheadChannel),
+                        extractPlayhead = playheadExtractor,
+                    ),
         )
     }
-}
-
-// Where the light has got to: every word already sung, plus the part of the current one its own
-// duration says has gone by. A word runs until the next one starts; the last runs to the line's end.
-private fun sweepX(
-    parsed: ParsedRichSyncLine,
-    ranges: List<IntRange>,
-    layout: TextLayoutResult,
-    positionMs: Long,
-): Float? {
-    val words = parsed.words
-    val current = words.indexOfLast { it.startTimeMs <= positionMs }
-    if (current < 0) return null
-    val range = ranges[current]
-    val startMs = words[current].startTimeMs
-    val endMs =
-        words.getOrNull(current + 1)?.startTimeMs
-            ?: parsed.lineEndTimeMs.takeIf { it != Long.MAX_VALUE && it > startMs }
-            ?: (startMs + LAST_WORD_FALLBACK_MS)
-    val progress = ((positionMs - startMs).toFloat() / (endMs - startMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
-    val lastIndex = (layout.layoutInput.text.length).coerceAtLeast(1)
-    val left = layout.getHorizontalPosition(range.first.coerceIn(0, lastIndex), usePrimaryDirection = true)
-    val right = layout.getHorizontalPosition((range.last + 1).coerceIn(0, lastIndex), usePrimaryDirection = true)
-    return left + (right - left) * progress
 }
 
 private fun Line.displayText(): String = words.stripRichSyncTimestamps()

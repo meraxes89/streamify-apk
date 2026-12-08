@@ -143,7 +143,6 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AudioOutputSheetHost
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicTypography
 import com.maxrave.simpmusic.ui.screen.player.content.soundcloud.SoundCloudWaveform
-import com.maxrave.simpmusic.ui.screen.player.content.soundcloud.rememberSteadyPlayhead
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.ui.theme.typo
@@ -337,12 +336,12 @@ private fun NowPlayingSoundCloudLayout(
         withTimeoutOrNull(SEEK_SETTLE_TIMEOUT_MS) { state.timelineFlow.first { abs(it.current - target) < SEEK_SETTLED_WITHIN_MS } }
         pendingSeekMs = null
     }
-    // Not running while a scrub settles either: it then follows the reports, so it starts again from
-    // where the player actually landed instead of gliding there from where the drag began.
-    val playhead = rememberSteadyPlayhead(rawMsProvider = { state.timelineFlow.value.current }, running = isPlaying && !scrubbing && pendingSeekMs == null)
-    // Read where it is used (the waveform draws it every frame) rather than here, so a moving
-    // playhead redraws the waveform without recomposing the whole card each frame.
-    val position = remember { { if (scrubbing) scrubMs else pendingSeekMs ?: playhead.value } }
+    val elapsedSecondMs by
+        remember(state.timelineFlow) {
+            state.timelineFlow.map { it.current.let { ms -> if (ms < 0L) ms else ms / 1000L * 1000L } }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(state.timelineFlow.value.current.let { ms -> if (ms < 0L) ms else ms / 1000L * 1000L })
+    // Fallback position lambda used for scrub start and non-Weft previews.
+    val position = remember { { if (scrubbing) scrubMs else pendingSeekMs ?: state.timelineFlow.value.current } }
     // Read while drawing, so the pause and fold animations redraw without recomposing.
     val pausedProgress = animateFloatAsState(if (paused) 1f else 0f, tween(PAUSE_FADE_MS), label = "soundCloudPaused")
     val waveformFold = animateFloatAsState(if (paused && !scrubbing) 1f else 0f, tween(PAUSE_FADE_MS), label = "soundCloudFold")
@@ -680,6 +679,9 @@ private fun NowPlayingSoundCloudLayout(
                             durationMs = durationMs,
                             playedColor = waveformColor,
                             fold = { waveformFold.value },
+                            playheadChannel = state.playheadChannel,
+                            useWeftPlayhead = state.playheadChannel != null && !scrubbing && pendingSeekMs == null,
+                            elapsedSecondMsOverride = if (scrubbing) scrubMs / 1000L * 1000L else elapsedSecondMs,
                             onScrubStart = {
                                 scrubMs = position()
                                 scrubbing = true
@@ -763,9 +765,12 @@ private fun SoundCloudPlaybackStatus(state: NowPlayingContentState) = LeftToRigh
         animationSpec = infiniteRepeatable(animation = tween(3200, easing = LinearEasing), repeatMode = RepeatMode.Restart),
         label = "soundCloudSweepHead",
     )
-    val statusTimeline by state.timelineFlow.collectAsStateWithLifecycle()
+    val isCrossfading by
+        remember(state.timelineFlow) {
+            state.timelineFlow.map { it.isCrossfading }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(state.timelineFlow.value.isCrossfading)
     Crossfade(
-        targetState = statusTimeline.isCrossfading to state.audioQualityLabel,
+        targetState = isCrossfading to state.audioQualityLabel,
         animationSpec = tween(300),
         label = "soundCloudPlaybackStatus",
         // Reserve the line even before format metadata arrives, so the waveform never jumps.
