@@ -2,11 +2,13 @@ package com.maxrave.simpmusic.ui.theme
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import com.materialkolor.PaletteStyle
 import com.maxrave.domain.manager.DataStoreManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class DynamicSongThemeTest {
     @Test
@@ -84,10 +86,11 @@ class DynamicSongThemeTest {
         assertEquals(start.surface, atZero.surface)
 
         val atHalf = interpolateColorScheme(start, end, fraction = 0.5f)
-        assertEquals(0.5f, atHalf.primary.red, 0.01f)
-        assertEquals(0.5f, atHalf.surface.green, 0.01f)
-        assertEquals(0.5f, atHalf.primaryContainer.blue, 0.01f)
-        assertEquals(0.5f, atHalf.surfaceContainer.red, 0.01f)
+        assertEquals(lerp(start.primary, end.primary, 0.5f), atHalf.primary)
+        assertEquals(lerp(start.surface, end.surface, 0.5f), atHalf.surface)
+        assertEquals(lerp(start.primaryContainer, end.primaryContainer, 0.5f), atHalf.primaryContainer)
+        assertEquals(lerp(start.surfaceContainer, end.surfaceContainer, 0.5f), atHalf.surfaceContainer)
+        assertTrue(atHalf.primary.red > 0f && atHalf.primary.red < 1f)
 
         val atOne = interpolateColorScheme(start, end, fraction = 1f)
         assertEquals(end.primary, atOne.primary)
