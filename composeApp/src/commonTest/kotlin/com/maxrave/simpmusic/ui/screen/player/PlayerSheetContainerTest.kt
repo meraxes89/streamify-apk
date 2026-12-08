@@ -1,5 +1,7 @@
 package com.maxrave.simpmusic.ui.screen.player
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MotionScheme
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -51,5 +53,18 @@ class PlayerSheetContainerTest {
 
         val expandedOutline = style.shape(1f).createOutline(size, LayoutDirection.Ltr, density)
         assertTrue(expandedOutline is Outline.Rectangle)
+    }
+
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    @Test
+    fun playerSheetMotion_staggersCollapsedAndExpandedCrossfadeAtMidpoint() {
+        val motion = PlayerSheetMotion(MotionScheme.expressive())
+        assertEquals(1f, motion.collapsedAlpha(0f), 0.01f)
+        assertEquals(0f, motion.collapsedAlpha(0.5f), 0.01f)
+        assertEquals(0f, motion.collapsedAlpha(1f), 0.01f)
+
+        assertEquals(0f, motion.expandedAlpha(0f), 0.01f)
+        assertEquals(0f, motion.expandedAlpha(0.5f), 0.01f)
+        assertEquals(1f, motion.expandedAlpha(1f), 0.01f)
     }
 }

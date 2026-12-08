@@ -9,8 +9,10 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PlayerSheetStateTest {
@@ -135,5 +137,28 @@ class PlayerSheetStateTest {
         state.collapseSoft()
         assertEquals(PlayerSheetAnchor.COLLAPSED, state.targetAnchor)
         assertEquals(listOf(PlayerSheetAnchor.EXPANDED, PlayerSheetAnchor.COLLAPSED), anchors)
+    }
+
+    @Test
+    fun playerSheetState_updateBoundsWithUnchangedBoundsPreservesCollapsedValue() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val animatable = Animatable(60.dp, Dp.VectorConverter).apply {
+            updateBounds(60.dp, 800.dp)
+        }
+        val state = PlayerSheetState(
+            draggableState = DraggableState {},
+            coroutineScope = scope,
+            animatable = animatable,
+            onAnchorChanged = {},
+            initialCollapsedBound = 60.dp,
+            initialAnchor = PlayerSheetAnchor.COLLAPSED,
+            spatialSpec = spring(),
+            expandSpatialSpec = spring(dampingRatio = 0.86f, stiffness = 260f),
+            isDismissible = false,
+        )
+
+        state.updateBounds(0.dp, 800.dp, 60.dp, PlayerSheetAnchor.COLLAPSED)
+        assertFalse(state.isExpanded)
+        assertEquals(60.dp, state.value)
     }
 }

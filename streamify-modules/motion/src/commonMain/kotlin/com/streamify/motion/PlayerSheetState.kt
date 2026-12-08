@@ -395,7 +395,7 @@ fun rememberPlayerSheetState(
             isDismissible = isDismissible,
         )
     }
-    LaunchedEffect(state, dismissedBound, expandedBound, collapsedBound, previousAnchor) {
+    LaunchedEffect(state, dismissedBound, expandedBound, collapsedBound) {
         state.updateBounds(dismissedBound, expandedBound, collapsedBound, previousAnchor)
     }
     return state

@@ -55,7 +55,7 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 ## Known limits / debt
 
-- `MiniPlayer` ↔ `NowPlayingScreen` hero morphing on phone/tablet-portrait is now handled by the persistent in-tree `PlayerBottomSheet` (`S01` / `:streamify-motion` `PlayerSheetState` + `PlayerSheetContainer`), replacing `ModalBottomSheet`; `sharedHero` remains scoped to `StreamifySharedTransitionLayout` destinations inside `AppNavigationGraph`.
+- `MiniPlayer` ↔ `NowPlayingScreen` hero morphing on phone/tablet-portrait is now handled by the persistent in-tree `PlayerBottomSheet` (`S01` / `:streamify-motion` `PlayerSheetState` + `PlayerSheetContainer`), replacing `ModalBottomSheet` while keeping `chromePolicy.showNavBar` decoupled from `isShowNowPlaylistScreen` so `LiquidGlassAppBottomNavigationBar` fades with sheet progress instead of sliding against the morph; `sharedHero` remains scoped to `StreamifySharedTransitionLayout` destinations inside `AppNavigationGraph`.
 
 ## Refinement backlog
 

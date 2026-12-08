@@ -800,7 +800,7 @@ private fun MainAppContent(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val chromePolicy by rememberChromePolicy(navController, AppScreenPolicies.resolver)
-    val isNavBarVisible = chromePolicy.showNavBar && !isShowNowPlaylistScreen
+    val isNavBarVisible = chromePolicy.showNavBar
     LaunchedEffect(navBackStackEntry) {
         Logger.d("MainActivity", "Current destination: ${navBackStackEntry?.destination?.route}")
         if (navBackStackEntry?.destination?.hierarchy?.any {
@@ -989,9 +989,14 @@ private fun MainAppContent(
                 .fillMaxSize()
                 .onGloballyPositioned { sheetContainerState.coordinates = it },
         ) {
+            val density = LocalDensity.current
+            val dynamicCollapsedBound =
+                sheetContainerState.bounds?.let { bounds ->
+                    with(density) { (maxHeight.toPx() - bounds.top).toDp() }.coerceIn(60.dp, maxHeight)
+                } ?: 60.dp
             val playerSheetState = rememberPlayerSheetState(
                 dismissedBound = 0.dp,
-                collapsedBound = 60.dp,
+                collapsedBound = dynamicCollapsedBound,
                 expandedBound = maxHeight,
                 initialAnchor = if (isShowNowPlaylistScreen && !isTabletLandscape) {
                     PlayerSheetAnchor.EXPANDED
@@ -1052,8 +1057,18 @@ private fun MainAppContent(
                 if (isDesktopShell) desktopWindow else MaterialTheme.colorScheme.background,
             bottomBar = {
                 if (!isTablet) {
-                    val isDockedMiniPlayerOnly = !isNavBarVisible && isShowMiniPlayer && chromePolicy.showMiniPlayer && !isShowNowPlaylistScreen
-                    Box(contentAlignment = Alignment.BottomCenter) {
+                    val isDockedMiniPlayerOnly = !isNavBarVisible && isShowMiniPlayer && chromePolicy.showMiniPlayer
+                    Box(
+                        contentAlignment = Alignment.BottomCenter,
+                        modifier =
+                            if (!isTabletLandscape) {
+                                Modifier.graphicsLayer {
+                                    alpha = (1f - playerSheetState.progress * 2f).coerceIn(0f, 1f)
+                                }
+                            } else {
+                                Modifier
+                            },
+                    ) {
                         AnimatedVisibility(
                             isNavBarVisible,
                             enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 2 },
