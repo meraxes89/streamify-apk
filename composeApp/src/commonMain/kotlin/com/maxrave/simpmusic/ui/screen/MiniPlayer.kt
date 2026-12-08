@@ -29,8 +29,12 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -94,6 +98,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import com.maxrave.simpmusic.ui.screen.player.LocalPlayerSheetState
+import com.maxrave.simpmusic.ui.screen.player.reportPlayerSheetBounds
+import kotlin.math.abs
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -296,6 +306,8 @@ fun MiniPlayer(
 
         // The flat (default) card: round artwork and controls sitting in filled circles. Glass keeps its own look.
         val isFlat = isLiquidGlassEnabled != DataStoreManager.TRUE
+        val playerSheetState = LocalPlayerSheetState.current
+        val morphContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         Card(
             shape = miniPlayerShape,
             colors =
@@ -305,6 +317,14 @@ fun MiniPlayer(
                 ),
             modifier =
                 modifier
+                    .reportPlayerSheetBounds(
+                        color = morphContainerColor,
+                        cornerRadius = 16.dp,
+                        elevation = if (isLiquidGlassEnabled == DataStoreManager.TRUE) 0.dp else 8.dp,
+                    )
+                    .graphicsLayer {
+                        alpha = playerSheetState?.let { (1f - it.progress * 4f).coerceIn(0f, 1f) } ?: 1f
+                    }
                     .then(
                         if (isLiquidGlassEnabled == DataStoreManager.TRUE) {
                             Modifier.liquidGlass(backdrop, layer, luminance, miniPlayerShape, glassRole = GlassRole.CHROME_BAR)
@@ -329,33 +349,74 @@ fun MiniPlayer(
                             .offset { IntOffset(0, offsetY.value.roundToInt()) }
                             .clickable(
                                 onClick = onClick,
-                            ).pointerInput(Unit) {
-                                detectVerticalDragGestures(
-                                    onDragStart = {
-                                    },
-                                    onVerticalDrag = { change: PointerInputChange, dragAmount: Float ->
-                                        if (offsetY.value + dragAmount > 0) {
-                                            coroutineScope.launch {
-                                                change.consume()
-                                                offsetY.snapTo(offsetY.value + dragAmount)
+                            ).pointerInput(playerSheetState) {
+                                val velocityTracker = VelocityTracker()
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    velocityTracker.resetTracking()
+                                    var verticalGesture: Boolean? = null
+                                    var expandingSheet = false
+                                    val drag = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
+                                        if (verticalGesture == null) {
+                                            verticalGesture = abs(overSlop.y) > abs(overSlop.x)
+                                        }
+                                        if (verticalGesture == true) {
+                                            change.consume()
+                                            if (playerSheetState != null && (overSlop.y < 0f || playerSheetState.progress > 0f)) {
+                                                expandingSheet = true
+                                                playerSheetState.isDragging = true
+                                                velocityTracker.addPointerInputChange(change)
+                                                playerSheetState.dispatchRawDelta(overSlop.y)
+                                            } else if (offsetY.value + overSlop.y > 0f) {
+                                                coroutineScope.launch {
+                                                    offsetY.snapTo(offsetY.value + overSlop.y)
+                                                }
                                             }
                                         }
-                                    },
-                                    onDragCancel = {
-                                        coroutineScope.launch {
-                                            offsetY.animateTo(
-                                                targetValue = 0f,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow,
-                                                ),
-                                            )
+                                    } ?: return@awaitEachGesture
+
+                                    var completed = false
+                                    try {
+                                        completed = verticalDrag(drag.id) { change ->
+                                            val dy = change.positionChange().y
+                                            if (expandingSheet && playerSheetState != null) {
+                                                velocityTracker.addPointerInputChange(change)
+                                                playerSheetState.dispatchRawDelta(dy)
+                                                change.consume()
+                                            } else if (playerSheetState != null && dy < 0f && offsetY.value <= 0f) {
+                                                expandingSheet = true
+                                                playerSheetState.isDragging = true
+                                                velocityTracker.addPointerInputChange(change)
+                                                playerSheetState.dispatchRawDelta(dy)
+                                                change.consume()
+                                            } else if (offsetY.value + dy > 0f) {
+                                                coroutineScope.launch {
+                                                    change.consume()
+                                                    offsetY.snapTo(offsetY.value + dy)
+                                                }
+                                            }
                                         }
-                                    },
-                                    onDragEnd = {
+                                    } finally {
+                                        if (expandingSheet && playerSheetState != null) {
+                                            playerSheetState.isDragging = false
+                                            if (!completed) {
+                                                playerSheetState.resumeAnimation()
+                                            }
+                                        }
+                                    }
+
+                                    if (expandingSheet && playerSheetState != null) {
+                                        if (completed) {
+                                            val velocity = -velocityTracker.calculateVelocity().y
+                                            velocityTracker.resetTracking()
+                                            playerSheetState.performFling(velocity, null)
+                                        } else {
+                                            velocityTracker.resetTracking()
+                                        }
+                                    } else {
                                         coroutineScope.launch {
                                             val thresholdPx = with(density) { 56.dp.toPx() }
-                                            if (offsetY.value > thresholdPx) {
+                                            if (completed && offsetY.value > thresholdPx) {
                                                 onClose()
                                             }
                                             offsetY.animateTo(
@@ -366,8 +427,8 @@ fun MiniPlayer(
                                                 ),
                                             )
                                         }
-                                    },
-                                )
+                                    }
+                                }
                             },
                     ),
         ) {

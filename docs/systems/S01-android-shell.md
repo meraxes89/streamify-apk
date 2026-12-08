@@ -5,7 +5,7 @@ tier: shell
 status: active
 owner: platform-android
 sources: [androidApp/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/startup/]
-tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStartGateTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/component/ExpressiveCornerBackdropTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/theme/DynamicSongThemeTest.kt]
+tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStartGateTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/component/ExpressiveCornerBackdropTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/theme/DynamicSongThemeTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/screen/player/PlayerSheetContainerTest.kt]
 ---
 
 # S01 — Android shell
@@ -47,6 +47,7 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 - Startup & `doFrame` decoupling (Phase 2): `SimpMusicApplication.onCreate()` defers `PlaybackTelemetryBridge.attach(...)` until `ColdStartGate.INTERACTIVE_READY` (backed by a 64-event pre-attach ring buffer in `core.patch`), `AnalyticsModule` resolves `SongRepository`/`AlbumRepository` lazily inside `ListeningTelemetrySpine`, `Crashlytics.kt` skips `SentryAndroid.init` when `dsn.isBlank()`, Koin `androidLogger` defaults to `Level.ERROR` (opt-in via `streamify.koin.debug=true`), and `App.kt` pre-warms `TierGovernor` + `HomeBrain` on `Dispatchers.Default` during `SPLASH_ACTIVE` while yielding 1 `withFrameNanos` frame before mounting `MainAppContent`.
 - Shared OkHttp pool (Phase 4): `networkCoreModule` (`SharedOkHttpProvider`) provides a single `OkHttpClient` (`named("root_okhttp")`, shared `ConnectionPool` + `Dispatcher`) derived via `.newBuilder()` by Coil (`SimpMusicApplication.newImageLoader`) and `PlatformUpdater.android.kt`.
 - Dynamic song-artwork theming (`THEME_COLOR_ALBUM_ART`): `App.kt` observes `nowPlayingData?.mediaItem?.metadata?.artworkUri` via `rememberArtworkSeedColor` (128×128 `Precision.EXACT` Coil request backed by `ArtworkPaletteCache.shared`), adapts MaterialKolor `PaletteStyle` to seed HCT chroma (`resolveArtworkPaletteStyle`: `Neutral` / `TonalSpot` / `Vibrant`), and smoothly interpolates `AppTheme` + `LocalForcedDarkColorScheme` tokens across track changes via `animateColorScheme` (respecting `LocalReduceMotion`).
+- Morphing MiniPlayer ↔ NowPlaying sheet (`PlayerBottomSheet`): on phone and tablet portrait (`!isTabletLandscape`), `App.kt` replaces `ModalBottomSheet` with a persistent in-tree `PlayerBottomSheet` backed by `:streamify-motion` `PlayerSheetState` (`rememberPlayerSheetState` with `MotionScheme.expressive().defaultSpatialSpec()`), `LocalPlayerSheetContainer` / `reportPlayerSheetBounds` (morphing from any docked `MiniPlayer` host's `Rect` and `16.dp` corner radius to full screen), `PlayerSheetMotion` staggered crossfades, `CompositingStrategy.Offscreen` scaffold caching, `MiniPlayer` 1:1 upward drag-to-expand alongside downward drag-to-close, `NowPlayingScreenContent` `preUpPostDownNestedScrollConnection`, and `PlatformPredictiveBackHandler`; on tablet landscape and desktop (`isTabletLandscape`), `tabletMiniPlayer` remains visible on the left while the 35% right-hand side panel expands/shrinks via `MotionScheme.expressive()` `defaultSpatialSpec()` / `fastEffectsSpec()`.
 ## Known limits / debt
 
 - Manifest hygiene has prior audit findings (audit doc `docs/nano/PHASE_1_AUDIO_DSP_AUDIT.md`, historical).
@@ -55,4 +56,4 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 
 - Re-verify manifest permissions against current targetSdk.
 
-<!-- doc-verified-against: 0804ba417b0880a70525ccb4307f7e844a538160 -->
+<!-- doc-verified-against: a4e803ea8ee1f6cd2202e4bc9d32be94ef11f2e0 -->

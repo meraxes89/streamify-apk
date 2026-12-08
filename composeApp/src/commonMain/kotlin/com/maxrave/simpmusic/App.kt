@@ -2,6 +2,7 @@ package com.maxrave.simpmusic
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -17,6 +18,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,7 +36,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,19 +50,24 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +112,7 @@ import com.maxrave.simpmusic.ui.component.LocalUserStarted
 import com.maxrave.simpmusic.ui.component.StreamifyUpdateDialog
 import com.maxrave.simpmusic.ui.component.UpdateDockedPill
 import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
+import com.maxrave.simpmusic.ui.icon.KeyboardArrowDown
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
@@ -121,8 +131,10 @@ import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
 import com.maxrave.simpmusic.ui.navigation.AppScreenPolicies
 import com.maxrave.simpmusic.ui.navigation.graph.AppNavigationGraph
 import com.streamify.motion.LocalMotionConfig
+import com.streamify.motion.PlayerSheetAnchor
 import com.streamify.motion.rememberPlatformIndication
 import com.streamify.motion.rememberPlatformMotionConfig
+import com.streamify.motion.rememberPlayerSheetState
 import com.streamify.motion.swipeUpToExpand
 import com.streamify.navigation.LocalFallbackBackHandler
 import com.streamify.navigation.LocalNavigationSeedStore
@@ -130,14 +142,21 @@ import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.rememberChromePolicy
 import com.streamify.navigation.rememberStreamifyNavigator
 import com.streamify.navigation.navigateTopLevelTab
+import com.streamify.navigation.settlePredictiveRelease
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
 import com.maxrave.simpmusic.expect.ui.rememberPlatformContext
 import com.maxrave.simpmusic.ui.screen.login.GoogleOnboardingAuthScreen
 import com.maxrave.simpmusic.ui.screen.other.StreamifySplashScreen
 import com.streamify.supabase.AuthState
 import com.streamify.supabase.StreamifyAuthManager
+import com.maxrave.simpmusic.ui.screen.player.LocalPlayerSheetContainer
+import com.maxrave.simpmusic.ui.screen.player.LocalPlayerSheetState
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreenContent
+import com.maxrave.simpmusic.ui.screen.player.PlayerBottomSheet
+import com.maxrave.simpmusic.ui.screen.player.PlayerSheetContainerState
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import com.maxrave.simpmusic.startup.BootStage
 import com.maxrave.simpmusic.startup.ColdStartGate
 import com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady
@@ -204,7 +223,12 @@ internal fun shouldShowTasteCalibrationGate(
         !isEntranceBlocking &&
         hasCompletedTasteCalibration == false &&
         !hasDismissedThisSession
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalTime::class,
+    ExperimentalFoundationApi::class,
+)
 @Composable
 fun App(
     viewModel: SharedViewModel? = null,
@@ -344,7 +368,12 @@ fun App(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalTime::class,
+    ExperimentalFoundationApi::class,
+)
 @Composable
 private fun MainAppContent(
     viewModel: SharedViewModel,
@@ -949,11 +978,68 @@ private fun MainAppContent(
         // On Desktop the page is the panel: its colour is painted outside the recorded layer, and
         // colorScheme.background carries the seed's hue, which the glass's saturation boost brings out.
         val backdrop = rememberBackdrop(if (isDesktopShell) desktopPanel else MaterialTheme.colorScheme.background)
+        val sheetMotionScheme = remember { MotionScheme.expressive() }
+        val sheetCoroutineScope = rememberCoroutineScope()
+        val sheetContainerState = remember { PlayerSheetContainerState() }
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { sheetContainerState.coordinates = it },
+        ) {
+            val playerSheetState = rememberPlayerSheetState(
+                dismissedBound = 0.dp,
+                collapsedBound = 60.dp,
+                expandedBound = maxHeight,
+                initialAnchor = if (isShowNowPlaylistScreen && !isTabletLandscape) {
+                    PlayerSheetAnchor.EXPANDED
+                } else {
+                    PlayerSheetAnchor.COLLAPSED
+                },
+                spatialSpec = sheetMotionScheme.defaultSpatialSpec(),
+                isDismissible = false,
+            )
+
+            LaunchedEffect(isShowNowPlaylistScreen, isTabletLandscape) {
+                if (!isTabletLandscape) {
+                    if (isShowNowPlaylistScreen && playerSheetState.targetAnchor != PlayerSheetAnchor.EXPANDED) {
+                        playerSheetState.expandSoft()
+                    } else if (!isShowNowPlaylistScreen && playerSheetState.targetAnchor != PlayerSheetAnchor.COLLAPSED) {
+                        playerSheetState.collapseSoft()
+                    }
+                }
+            }
+            LaunchedEffect(playerSheetState, isTabletLandscape) {
+                snapshotFlow { playerSheetState.targetAnchor }.collect { anchor ->
+                    if (!isTabletLandscape) {
+                        isShowNowPlaylistScreen = (anchor == PlayerSheetAnchor.EXPANDED)
+                    }
+                }
+            }
+
+            CompositionLocalProvider(
+                LocalPlayerSheetContainer provides if (!isTabletLandscape) sheetContainerState else null,
+                LocalPlayerSheetState provides if (!isTabletLandscape) playerSheetState else null,
+            ) {
         Scaffold(
             // Watches for userStarted without consuming anything. Dialogs and sheets are windows or
             // layers of their own, so a press inside one (closing the update dialog, say) does not count.
             modifier =
-                Modifier.pointerInput(Unit) {
+                Modifier
+                    .then(
+                        if (!isTabletLandscape) {
+                            Modifier.graphicsLayer {
+                                compositingStrategy = if (playerSheetState.progress > 0f && !playerSheetState.isSettledExpanded) {
+                                    CompositingStrategy.Offscreen
+                                } else {
+                                    CompositingStrategy.Auto
+                                }
+                                alpha = if (playerSheetState.isSettledExpanded) 0f else 1f
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (!userStarted) {
                             val type = awaitPointerEvent(PointerEventPass.Initial).type
@@ -1021,7 +1107,7 @@ private fun MainAppContent(
                                             ).padding(
                                                 bottom = 4.dp,
                                             )
-                                            .swipeUpToExpand {
+                                            .swipeUpToExpand(enabled = LocalPlayerSheetState.current == null) {
                                                 isShowNowPlaylistScreen = true
                                             },
                                         backdrop = backdrop,
@@ -1076,7 +1162,7 @@ private fun MainAppContent(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
                                     .padding(bottom = 8.dp)
-                                    .swipeUpToExpand {
+                                    .swipeUpToExpand(enabled = LocalPlayerSheetState.current == null) {
                                         isShowNowPlaylistScreen = true
                                     },
                                 backdrop = backdrop,
@@ -1115,7 +1201,7 @@ private fun MainAppContent(
                                         ).padding(
                                             bottom = 4.dp,
                                         )
-                                        .swipeUpToExpand {
+                                        .swipeUpToExpand(enabled = LocalPlayerSheetState.current == null) {
                                             isShowNowPlaylistScreen = true
                                         }
                                 } else {
@@ -1266,10 +1352,31 @@ private fun MainAppContent(
                             }
                         }
                         if (isTablet && isTabletLandscape && !isInFullscreen) {
+                            val reduceMotion = LocalMotionConfig.current.reduceMotion
+                            val sidePanelEnter = remember(reduceMotion, sheetMotionScheme) {
+                                if (reduceMotion) {
+                                    fadeIn(tween(150))
+                                } else {
+                                    expandHorizontally(
+                                        animationSpec = sheetMotionScheme.defaultSpatialSpec(),
+                                        expandFrom = Alignment.End,
+                                    ) + fadeIn(animationSpec = sheetMotionScheme.fastEffectsSpec())
+                                }
+                            }
+                            val sidePanelExit = remember(reduceMotion, sheetMotionScheme) {
+                                if (reduceMotion) {
+                                    fadeOut(tween(120))
+                                } else {
+                                    shrinkHorizontally(
+                                        animationSpec = sheetMotionScheme.defaultSpatialSpec(),
+                                        shrinkTowards = Alignment.End,
+                                    ) + fadeOut(animationSpec = sheetMotionScheme.fastEffectsSpec())
+                                }
+                            }
                             AnimatedVisibility(
                                 isShowNowPlaylistScreen,
-                                enter = expandHorizontally() + fadeIn(),
-                                exit = fadeOut() + shrinkHorizontally(),
+                                enter = sidePanelEnter,
+                                exit = sidePanelExit,
                             ) {
                                 Row(
                                     Modifier
@@ -1351,16 +1458,6 @@ private fun MainAppContent(
                                             end = 16.dp,
                                         ),
                             )
-                        }
-                    }
-                }
-
-                if (isShowNowPlaylistScreen && !isTabletLandscape) {
-                    ForceDarkContent {
-                        NowPlayingScreen(
-                            navController = navController,
-                        ) {
-                            isShowNowPlaylistScreen = false
                         }
                     }
                 }
@@ -1589,6 +1686,81 @@ private fun MainAppContent(
             }
             },
         )
+                if (!isTabletLandscape) {
+                    val predictiveSheetScale = remember { Animatable(1f) }
+                    var isSettlingPredictiveRelease by remember { mutableStateOf(false) }
+                    val predictiveProgressFlow = remember {
+                        MutableSharedFlow<Float>(
+                            extraBufferCapacity = 1,
+                            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+                        )
+                    }
+                    LaunchedEffect(predictiveProgressFlow) {
+                        predictiveProgressFlow.collect { progress ->
+                            if (!isSettlingPredictiveRelease) {
+                                predictiveSheetScale.snapTo(1f - 0.08f * progress)
+                            }
+                        }
+                    }
+                    LaunchedEffect(playerSheetState.isCollapsed) {
+                        if (playerSheetState.isCollapsed && predictiveSheetScale.value != 1f) {
+                            predictiveSheetScale.snapTo(1f)
+                        }
+                    }
+                    PlayerBottomSheet(
+                        state = playerSheetState,
+                        externalContainerState = sheetContainerState,
+                        expandedBackgroundColor = Color.Black,
+                        background = {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.5f)),
+                            )
+                        },
+                        onPredictiveBackProgress = { progress ->
+                            isSettlingPredictiveRelease = false
+                            predictiveProgressFlow.tryEmit(progress)
+                        },
+                        onPredictiveBackCancel = {
+                            isSettlingPredictiveRelease = true
+                            sheetCoroutineScope.launch {
+                                try {
+                                    predictiveSheetScale.settlePredictiveRelease(commit = false)
+                                } finally {
+                                    isSettlingPredictiveRelease = false
+                                }
+                            }
+                        },
+                    ) {
+                        ForceDarkContent {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = predictiveSheetScale.value
+                                        scaleY = predictiveSheetScale.value
+                                    },
+                            ) {
+                                NowPlayingScreenContent(
+                                    sharedViewModel = viewModel,
+                                    navController = navController,
+                                    isExpanded = playerSheetState.progress > 0.5f,
+                                    dismissIcon = SimpIcons.KeyboardArrowDown,
+                                    onDismiss = {
+                                        sheetCoroutineScope.launch { predictiveSheetScale.snapTo(1f) }
+                                        playerSheetState.collapseSoft()
+                                    },
+                                )
+                                com.streamify.sdui.ui.SduiPlayerOverlayHost(
+                                    navController = navController,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         }
     }
 }
