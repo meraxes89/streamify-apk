@@ -1078,6 +1078,7 @@ fun RichSyncLyricsLineItem(
         )
     val unsungColor = pendingColorOverride ?: DimRichPendingColor
     val verticalClipPadPx = with(density) { 8.dp.toPx() }
+    val sweepFeatherPx = with(density) { 10.dp.toPx() }
     val glowPalette =
         remember(glow, verticalClipPadPx) {
             if (glow != null) {
@@ -1091,7 +1092,7 @@ fun RichSyncLyricsLineItem(
             }
         }
     val sweepStyle =
-        remember(unsungColor, glowPalette, isSynthesizedTiming, verticalClipPadPx) {
+        remember(unsungColor, glowPalette, isSynthesizedTiming, verticalClipPadPx, sweepFeatherPx) {
             WeftTextSweepStyle(
                 unsungColor = unsungColor,
                 sungColor = Color.White,
@@ -1100,6 +1101,7 @@ fun RichSyncLyricsLineItem(
                 maxLiftPx = with(density) { -3.5.dp.toPx() },
                 maxScale = 1.045f,
                 verticalClipPadPx = verticalClipPadPx,
+                featherWidthPx = sweepFeatherPx,
             )
         }
     var latestOffsetMs = effectiveLyricsOffsetMs

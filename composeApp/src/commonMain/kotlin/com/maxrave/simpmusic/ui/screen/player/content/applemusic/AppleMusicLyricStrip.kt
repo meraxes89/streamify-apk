@@ -227,11 +227,12 @@ private fun SweptLine(
     val density = LocalDensity.current
     val baseStyle = typography.lyricStrip.copy(textDirection = TextDirection.ContentOrLtr)
     val sweepStyle =
-        remember(baseStyle) {
+        remember(baseStyle, density) {
             WeftTextSweepStyle(
                 unsungColor = UNSUNG,
                 sungColor = baseStyle.color.takeIf { it != Color.Unspecified } ?: Color.White,
                 verticalClipPadPx = with(density) { 4.dp.toPx() },
+                featherWidthPx = with(density) { 8.dp.toPx() },
             )
         }
     var latestOffsetMs = lyricsOffsetMs

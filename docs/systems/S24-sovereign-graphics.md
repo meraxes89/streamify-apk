@@ -415,7 +415,7 @@ python3 scripts/verify_docs.py
   drawn with `Paint(isDither = true, filterQuality = FilterQuality.Low)` for
   1-tap GPU bilinear upscaling without OLED banding or API < 31 / Tier 3–4
   unblurred fallback (`AppleMusicMeshBackdropTest`).
-* **Weft `0.3.0` Zero-Alloc Layer, Shader & FBO Pacing (`dev.weft:weft-*`):**
+* **Weft `0.3.1` Zero-Alloc Layer, Shader & FBO Pacing (`dev.weft:weft-*`):**
   `MiniPlayerSwipeTrackViewport` and `LiquidGlassTabBar` active pill blob drive
   RenderNode transforms via `Modifier.weftLayer` + `WeftSlotChannel` +
   `WeftAtomicWakeChannel` (`AutoPark`); `AppleMusicLyricsLines` / `LyricsView`

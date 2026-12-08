@@ -44,7 +44,7 @@ object AppScreenPolicies {
     inline fun <reified T : Any> routeKey(): String = serializer<T>().descriptor.serialName
 
     private val topLevelTab = ScreenPolicy(
-        motion = MotionKind.SharedAxisX,
+        motion = MotionKind.Fade,
         chrome = ChromePolicy(showNavBar = true, showMiniPlayer = true, showRailOnExpanded = true),
     )
 

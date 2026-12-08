@@ -395,6 +395,7 @@ fun LiquidGlassTabBar(
                             selected = currentIndex == position,
                             width = tabWidth,
                         ) {
+                            draggedFlag[0] = false
                             if (position == currentIndex) {
                                 // Re-tapping the active tab: snapshotFlow won't fire (state unchanged),
                                 // so call onTabSelected directly to keep the reload / scroll-to-top behaviour.
