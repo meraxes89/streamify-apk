@@ -12,19 +12,24 @@ import com.maxrave.domain.utils.Resource
 import com.maxrave.domain.utils.toSongEntity
 import com.maxrave.domain.utils.toTrack
 import com.maxrave.logger.Logger
+import com.maxrave.domain.data.model.searchResult.songs.SongsResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.lastOrNull
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 data class PlaylistImportProgress(
     val stage: ImportStage,
@@ -171,7 +176,10 @@ class PlaylistImportManager(
             ),
         )
 
-        val searchSemaphore = Semaphore(3)
+        val searchSemaphore = Semaphore(RESOLVE_CONCURRENCY)
+        val progressMutex = Mutex()
+        val cacheMutex = Mutex()
+        val queryCache = HashMap<String, Deferred<SongsResult?>>()
         val resolvedVideoIds = arrayOfNulls<String>(total)
         var resolvedCount = 0
 
@@ -179,34 +187,43 @@ class PlaylistImportManager(
             scraped.tracks.mapIndexed { index, track ->
                 async {
                     val query = "${track.title} ${track.artist}".trim()
+                    val cacheKey = "${query.lowercase()}|${track.durationSec}"
                     try {
-                        searchSemaphore.withPermit {
-                            delay(100)
-                            channel.send(
-                                PlaylistImportProgress(
-                                    stage = ImportStage.RESOLVING,
-                                    totalTracks = total,
-                                    resolvedTracks = resolvedCount,
-                                    currentTrackTitle = "${track.title} - ${track.artist}",
-                                    expectedTracks = scraped.expectedTrackCount,
-                                    isPartial = scraped.isPartial,
-                                ),
-                            )
-
-                            val searchFlow = searchRepository.getSearchDataSong(query)
-                            val searchResult = searchFlow.firstOrNull()
-                            val topSong = (searchResult as? Resource.Success)?.data?.firstOrNull()
-
-                            if (topSong != null) {
-                                resolvedVideoIds[index] = topSong.videoId
-                                val songEntity = topSong.toTrack().toSongEntity()
-                                songRepository.insertSong(songEntity).lastOrNull()
+                        val deferred =
+                            cacheMutex.withLock {
+                                queryCache.getOrPut(cacheKey) {
+                                    async {
+                                        searchSemaphore.withPermit {
+                                            val searchResult = searchRepository.getSearchDataSong(query).firstOrNull()
+                                            val candidates = (searchResult as? Resource.Success)?.data.orEmpty()
+                                            pickBestSongCandidate(track, candidates)
+                                        }
+                                    }
+                                }
                             }
+                        val topSong = deferred.await()
+
+                        if (topSong != null) {
+                            resolvedVideoIds[index] = topSong.videoId
+                            val songEntity = topSong.toTrack().toSongEntity()
+                            songRepository.insertSong(songEntity).lastOrNull()
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         Logger.w(TAG, "Failed resolving track $query: ${e.message}")
                     } finally {
-                        resolvedCount++
+                        val completedNow = progressMutex.withLock { ++resolvedCount }
+                        channel.send(
+                            PlaylistImportProgress(
+                                stage = ImportStage.RESOLVING,
+                                totalTracks = total,
+                                resolvedTracks = completedNow,
+                                currentTrackTitle = "${track.title} - ${track.artist}",
+                                expectedTracks = scraped.expectedTrackCount,
+                                isPartial = scraped.isPartial,
+                            ),
+                        )
                     }
                 }
             }.awaitAll()
@@ -262,5 +279,18 @@ class PlaylistImportManager(
 
     companion object {
         private const val TAG = "PlaylistImportManager"
+        internal const val RESOLVE_CONCURRENCY = 4
+
+        internal fun pickBestSongCandidate(
+            track: ScrapedTrack,
+            candidates: List<SongsResult>,
+        ): SongsResult? {
+            if (candidates.isEmpty()) return null
+            if (track.durationSec <= 0) return candidates.first()
+            return candidates.firstOrNull { candidate ->
+                val duration = candidate.durationSeconds
+                duration != null && duration > 0 && abs(duration - track.durationSec) <= 5
+            } ?: candidates.first()
+        }
     }
 }
