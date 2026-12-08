@@ -25,11 +25,11 @@ class NavigationRegressionTest {
         val appSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/App.kt")
         val providerIndex = appSource.indexOf("LocalFallbackBackHandler provides")
         val scaffoldIndex = appSource.indexOf("Scaffold(")
-        val nowPlayingIndex = appSource.indexOf("NowPlayingScreen(")
+        val nowPlayingIndex = appSource.indexOf("PlayerBottomSheet(")
 
         assertTrue(providerIndex >= 0, "App.kt must provide LocalFallbackBackHandler")
         assertTrue(scaffoldIndex > providerIndex, "LocalFallbackBackHandler must wrap Scaffold")
-        assertTrue(nowPlayingIndex > providerIndex, "LocalFallbackBackHandler must wrap NowPlayingScreen")
+        assertTrue(nowPlayingIndex > providerIndex, "LocalFallbackBackHandler must wrap PlayerBottomSheet")
         assertFalse(
             appSource.contains("StreamifySharedTransitionLayout"),
             "App.kt must not wrap NavHost in an inert StreamifySharedTransitionLayout",
