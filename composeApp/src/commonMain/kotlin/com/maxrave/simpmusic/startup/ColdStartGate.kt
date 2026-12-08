@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.simpmusic.expect.ui.isWallpaperDynamicColorSupported
+import dev.weft.boot.WeftBootGate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,7 +41,14 @@ object ColdStartGate {
         while (true) {
             val current = _stage.value
             if (target.ordinal <= current.ordinal) return
-            if (_stage.compareAndSet(current, target)) return
+            if (_stage.compareAndSet(current, target)) {
+                when (target) {
+                    BootStage.SPLASH_PREMOUNT_SHELL -> WeftBootGate.markFirstFrameDrawn()
+                    BootStage.INTERACTIVE_READY -> WeftBootGate.markWarmed()
+                    else -> Unit
+                }
+                return
+            }
         }
     }
 

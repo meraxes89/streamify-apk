@@ -32,7 +32,11 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.isSovereignFrostedBlurAllowed
+import com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
+import dev.weft.compose.WeftAnimatedPhaseSource
+import dev.weft.compose.rememberWeftPhaseSource
+import dev.weft.compose.weftPhaseCanvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -102,34 +106,37 @@ import kotlin.math.sin
 fun Modifier.shimmer(): Modifier =
     composed {
         val appColors = LocalAppColors.current
-        var size by remember {
-            mutableStateOf(IntSize.Zero)
+        val active = LocalColdStartInteractiveReady.current
+        val phaseSource: WeftAnimatedPhaseSource =
+            rememberWeftPhaseSource(
+                key = "skeleton_shimmer",
+                durationMs = 1000,
+                active = active,
+            )
+        val colors = remember(appColors.shimmerBackground, appColors.shimmerLine) {
+            listOf(
+                appColors.shimmerBackground,
+                appColors.shimmerLine,
+                appColors.shimmerBackground,
+            )
         }
-        val transition = rememberInfiniteTransition(label = "Shimmer")
-        val startOffsetX by transition.animateFloat(
-            initialValue = -2 * size.width.toFloat(),
-            targetValue = 2 * size.width.toFloat(),
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(1000),
-                ),
-            label = "Shimmer",
-        )
-
-        background(
-            brush =
-                Brush.linearGradient(
-                    colors =
-                        listOf(
-                            appColors.shimmerBackground,
-                            appColors.shimmerLine,
-                            appColors.shimmerBackground,
+        weftPhaseCanvas(
+            source = phaseSource,
+            active = active,
+            drawContentBefore = false,
+        ) { _, phase ->
+            val w = size.width
+            if (w > 0f) {
+                val startOffsetX = (-2f * w) + (4f * w * phase)
+                drawRect(
+                    brush =
+                        Brush.linearGradient(
+                            colors = colors,
+                            start = Offset(startOffsetX, 0f),
+                            end = Offset(startOffsetX + w, size.height),
                         ),
-                    start = Offset(startOffsetX, 0f),
-                    end = Offset(startOffsetX + size.width.toFloat(), size.height.toFloat()),
-                ),
-        ).onGloballyPositioned {
-            size = it.size
+                )
+            }
         }
     }
 

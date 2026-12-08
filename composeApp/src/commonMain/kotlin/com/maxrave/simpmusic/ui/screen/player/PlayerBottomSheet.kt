@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import dev.weft.WeftConfig
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -271,7 +272,13 @@ fun PlayerBottomSheet(
                 },
             ),
     ) {
-        if (!state.isDismissed && (preserveContentWhenCollapsed || (isOpening && !state.isCollapsed))) {
+        val mountExpandedContent =
+            if (!preserveContentWhenCollapsed && WeftConfig.enableSheetMorphProxy) {
+                !state.isDismissed && state.isExpanded && !state.isDragging
+            } else {
+                !state.isDismissed && (preserveContentWhenCollapsed || (isOpening && !state.isCollapsed))
+            }
+        if (mountExpandedContent) {
             Box(
                 modifier = Modifier
                     .layout { measurable, constraints ->

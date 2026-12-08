@@ -47,6 +47,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import dev.weft.compose.scroll.rememberWeftScrollVelocityBus
+import dev.weft.compose.scroll.weftTrackScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -289,6 +291,7 @@ fun HomeScreen(
     val navigator = LocalStreamifyNavigator.current
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberLazyListState()
+    val scrollVelocityBus = rememberWeftScrollVelocityBus()
     LaunchedEffect(scrollState) {
         androidx.compose.runtime.snapshotFlow { scrollState.isScrollInProgress }
             .collect { com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry.setScrollInProgress(it) }
@@ -489,6 +492,7 @@ fun HomeScreen(
                 ImageRequest
                     .Builder(platformContext)
                     .data(url)
+                    .size(32, 32)
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .memoryCachePolicy(CachePolicy.ENABLED)
                     .build(),
@@ -884,6 +888,7 @@ fun HomeScreen(
                     ) {
                         LazyColumn(
                             state = scrollState,
+                            modifier = Modifier.weftTrackScroll(scrollVelocityBus, scrollState),
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
                         if (hasBrainShelves) {

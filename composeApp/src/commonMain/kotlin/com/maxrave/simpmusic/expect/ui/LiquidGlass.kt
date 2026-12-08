@@ -319,7 +319,7 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
         .drawWithContent {
             // Read flushTick in draw phase so trailing-edge vsync flush invalidates draw cleanly.
             sovereignState.readFlushTick()
-            if (SovereignGraphicsRuntime.isTier4Safe()) {
+            if (SovereignGraphicsRuntime.isTier4Safe() || !dev.weft.boot.WeftBootGate.isWarmed) {
                 drawContent()
             } else if (sovereignState.isRecording || (!sovereignState.hasConsumers() && sovereignState.snapshot == null)) {
                 drawContent()

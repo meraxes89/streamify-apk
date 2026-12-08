@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -14,12 +15,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.layer.drawLayer
+import dev.weft.WeftConfig
+import dev.weft.compose.plane.WeftRenderPlaneState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -135,22 +142,65 @@ internal fun AppleMusicMeshBackdrop(
                 filterQuality = FilterQuality.Low
             }
         }
+    val scrimBrush =
+        remember {
+            smoothScrimBrush(from = Color.Black.copy(alpha = 0.06f), to = Color.Black.copy(alpha = 0.30f))
+        }
+    val planeState = remember { WeftRenderPlaneState() }
 
-    Canvas(
-        modifier =
-            modifier
-                .fillMaxSize()
-                // Opaque floor under the drawn mesh.
-                .background(MeshFallback),
-    ) {
-        val seamY = seam.toPx().coerceIn(0f, size.height)
-        val topHoldY = topHold.toPx().coerceIn(0f, seamY)
-        shown?.let { drawMesh(it, seamY, topHoldY, alpha = 1f, paint = drawPaint) }
-        // Read here, not in composition: an Animatable read in a draw lambda only redraws.
-        incoming?.let { drawMesh(it, seamY, topHoldY, alpha = fade.value, paint = drawPaint) }
-        // Just enough to keep white text readable over a bright sleeve. The colours are the sleeve's
-        // own, so a sleeve that ends dark should leave a dark page, not a greyed one.
-        drawRect(brush = smoothScrimBrush(from = Color.Black.copy(alpha = 0.06f), to = Color.Black.copy(alpha = 0.30f)))
+    if (WeftConfig.multiRatePlaybackPlanes) {
+        Box(
+            modifier =
+                modifier
+                    .fillMaxSize()
+                    .background(MeshFallback)
+                    .drawWithCache {
+                        val qSize = WeftRenderPlaneState.quantizedAmbientSize(
+                            size.width.roundToInt(),
+                            size.height.roundToInt(),
+                        )
+                        val scaleXDown = qSize.width.toFloat() / size.width.coerceAtLeast(1f)
+                        val scaleYDown = qSize.height.toFloat() / size.height.coerceAtLeast(1f)
+                        val scaleXUp = if (qSize.width > 0) size.width / qSize.width.toFloat() else 1f
+                        val scaleYUp = if (qSize.height > 0) size.height / qSize.height.toFloat() else 1f
+                        val ambientLayer = obtainGraphicsLayer()
+                        planeState.markAmbientDirty()
+                        onDrawBehind {
+                            val seamY = seam.toPx().coerceIn(0f, size.height)
+                            val topHoldY = topHold.toPx().coerceIn(0f, seamY)
+                            val fadeVal = fade.value
+                            if (incoming != null || planeState.shouldCaptureAmbient()) {
+                                ambientLayer.record(size = qSize) {
+                                    scale(scaleXDown, scaleYDown, Offset.Zero) {
+                                        shown?.let { drawMesh(it, seamY, topHoldY, alpha = 1f, paint = drawPaint) }
+                                        incoming?.let { drawMesh(it, seamY, topHoldY, alpha = fadeVal, paint = drawPaint) }
+                                        drawRect(brush = scrimBrush)
+                                    }
+                                }
+                            }
+                            scale(scaleXUp, scaleYUp, Offset.Zero) {
+                                drawLayer(ambientLayer)
+                            }
+                        }
+                    },
+        )
+    } else {
+        Canvas(
+            modifier =
+                modifier
+                    .fillMaxSize()
+                    // Opaque floor under the drawn mesh.
+                    .background(MeshFallback),
+        ) {
+            val seamY = seam.toPx().coerceIn(0f, size.height)
+            val topHoldY = topHold.toPx().coerceIn(0f, seamY)
+            shown?.let { drawMesh(it, seamY, topHoldY, alpha = 1f, paint = drawPaint) }
+            // Read here, not in composition: an Animatable read in a draw lambda only redraws.
+            incoming?.let { drawMesh(it, seamY, topHoldY, alpha = fade.value, paint = drawPaint) }
+            // Just enough to keep white text readable over a bright sleeve. The colours are the sleeve's
+            // own, so a sleeve that ends dark should leave a dark page, not a greyed one.
+            drawRect(brush = scrimBrush)
+        }
     }
 }
 
