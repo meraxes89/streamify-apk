@@ -1062,7 +1062,6 @@ fun RichSyncLyricsLineItem(
             WeftSweepSegments(startChars, endChars, startMs, endMs)
         }
 
-    val density = LocalDensity.current
     val baseTextStyle =
         if (customFontSize != null) {
             typo().headlineMedium.copy(
