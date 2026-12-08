@@ -40,6 +40,8 @@ import com.streamify.graphics.api.rememberGlassBackdrop
 import com.streamify.graphics.governor.BackdropResolutionPolicy
 import com.streamify.graphics.governor.RenderTier
 import com.streamify.graphics.telemetry.SovereignGpuLog
+import dev.weft.compose.pacer.WeftClaimGate
+import dev.weft.weftNanoTime
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import com.kyant.backdrop.backdrops.layerBackdrop as nativeBackdrop
@@ -58,18 +60,20 @@ typealias PlatformBackdrop = LayerBackdrop
 
 /**
  * Pure cadence & trailing-edge flush state machine for the shared backdrop
- * pyramid (S24 Phase 1). Extracted as pure Kotlin so it is unit-testable in
- * `commonTest` without a Compose runtime.
+ * pyramid (S24 Phase 1), backed by Weft's zero-alloc [WeftClaimGate] for
+ * epoch gating and adaptive frame-budget backoff.
  */
 internal class SovereignPyramidPacer(
     private val scheduleVsync: (() -> Unit) -> Unit = ::scheduleSovereignVsyncFlush,
     private val onFlushRequested: () -> Unit = {},
 ) {
+    private val gate60 = WeftClaimGate(cadenceDivisor = 2, frameBudgetNanos = 8_333_333L)
+    private val gate30 = WeftClaimGate(cadenceDivisor = 3, frameBudgetNanos = 8_333_333L)
+
     var sceneVersion: Long = 0L
         private set
     var lastPyramidVersion: Long = -1L
         private set
-    private var paceCounter: Int = 0
     var skippedWhileDirty: Boolean = false
         private set
     var trailingFlushScheduled: Boolean = false
@@ -77,6 +81,11 @@ internal class SovereignPyramidPacer(
 
     fun markSceneDirty() {
         sceneVersion++
+    }
+
+    fun reportFrameDurationNanos(durationNanos: Long) {
+        gate60.reportFrameDurationNanos(durationNanos)
+        gate30.reportFrameDurationNanos(durationNanos)
     }
 
     /**
@@ -89,27 +98,33 @@ internal class SovereignPyramidPacer(
         scrollCaptureHz: Int = if (paceAt60Hz) 60 else 120,
     ): Boolean {
         if (lastPyramidVersion == sceneVersion) return false
-        val frameStride = when {
-            scrollCaptureHz <= 30 -> 3
-            paceAt60Hz || scrollCaptureHz <= 60 -> 2
-            else -> 1
+        val nowNs = weftNanoTime()
+        val allowed = when {
+            scrollCaptureHz <= 30 -> {
+                val ok = gate30.shouldRecord(sceneVersion, nowNs)
+                if (ok) gate30.markRecorded(sceneVersion, nowNs)
+                ok
+            }
+            paceAt60Hz || scrollCaptureHz <= 60 -> {
+                val ok = gate60.shouldRecord(sceneVersion, nowNs)
+                if (ok) gate60.markRecorded(sceneVersion, nowNs)
+                ok
+            }
+            else -> true
         }
-        if (frameStride > 1) {
-            paceCounter = (paceCounter + 1) % frameStride
-            if (paceCounter != 1) {
-                skippedWhileDirty = true
-                if (!trailingFlushScheduled) {
-                    trailingFlushScheduled = true
-                    scheduleVsync {
-                        trailingFlushScheduled = false
-                        if (skippedWhileDirty) {
-                            skippedWhileDirty = false
-                            onFlushRequested()
-                        }
+        if (!allowed) {
+            skippedWhileDirty = true
+            if (!trailingFlushScheduled) {
+                trailingFlushScheduled = true
+                scheduleVsync {
+                    trailingFlushScheduled = false
+                    if (skippedWhileDirty) {
+                        skippedWhileDirty = false
+                        onFlushRequested()
                     }
                 }
-                return false
             }
+            return false
         }
         skippedWhileDirty = false
         lastPyramidVersion = sceneVersion

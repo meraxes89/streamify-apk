@@ -1,14 +1,27 @@
 package com.streamify.graphics.api
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import com.streamify.graphics.effect.VisualizerEffect
+import com.streamify.graphics.engine.adapter.AgslDialect
 import com.streamify.graphics.visualizer.FftDataTexture
 import com.streamify.graphics.visualizer.GpuDataTexture
+import com.streamify.graphics.visualizer.VisualizerSource
+import dev.weft.compose.rememberWeftSlotChannel
+import dev.weft.compose.shader.weftShaderDraw
+import dev.weft.compose.texture.WeftBitmapTexture
+import dev.weft.compose.texture.WeftTextureColorMode
+import dev.weft.compose.texture.WeftTextureFormat
+import dev.weft.compose.texture.WeftTextureTileMode
+import kotlinx.coroutines.isActive
 
 /**
  * Render modes supported by the canonical `VisualizerShader.sksl` fragment shader.
@@ -51,29 +64,117 @@ fun Modifier.streamifyGpuVisualizer(
     val resolvedPrimary = if (primaryColor == Color.Unspecified) GpuVisualizerDefaults.primaryColor else primaryColor
     val resolvedAccent = if (accentColor == Color.Unspecified) GpuVisualizerDefaults.accentColor else accentColor
 
-    val dataTexture = remember { FftDataTexture() }
-    val scratch = remember { FloatArray(FftDataTexture.FFT_BIN_COUNT) }
-
-    val uniforms = remember(dataTexture, scratch, fftSource, style, timeSeconds, resolvedPrimary, resolvedAccent) {
-        listOf(
-            EffectUniformSlot.DataTexture("fftTexture") {
-                val frame = runCatching { fftSource() }.getOrNull()
-                stageFftIntoTexture(frame, dataTexture, scratch)
-            },
-            EffectUniformSlot.Float1("time") { timeSeconds() },
-            EffectUniformSlot.Color4("primaryColor") { resolvedPrimary },
-            EffectUniformSlot.Color4("accentColor") { resolvedAccent },
-            EffectUniformSlot.Int1("style") { style.uniformValue },
+    val fftChannel = rememberWeftSlotChannel(slotBytes = VISUALIZER_SLOT_BYTES, maxReaders = 1)
+    val fftReader = remember(fftChannel) { fftChannel.createReader() }
+    DisposableEffect(fftReader) {
+        onDispose { (fftReader as? AutoCloseable)?.close() }
+    }
+    val fftTexture = remember {
+        WeftBitmapTexture(
+            width = FftDataTexture.FFT_BIN_COUNT,
+            height = 1,
+            format = WeftTextureFormat.ARGB_8888,
+            colorMode = WeftTextureColorMode.DATA_RAW,
+            tileX = WeftTextureTileMode.CLAMP,
+            tileY = WeftTextureTileMode.CLAMP,
         )
     }
+    DisposableEffect(fftTexture) {
+        onDispose { fftTexture.close() }
+    }
+    val agslSource = remember { AgslDialect.transpile(VisualizerSource.SKSL) }
 
-    return this.streamifyEffect(
-        effectId = VisualizerEffect.id,
-        shape = shape,
-        fallbackColor = fallbackColor,
-        resolutionUniform = "resolution",
-        uniforms = uniforms,
-    )
+    LaunchedEffect(fftChannel, fftSource, timeSeconds) {
+        while (isActive) {
+            withFrameNanos {
+                val frame = runCatching { fftSource() }.getOrNull()
+                val slot = fftChannel.acquireWriteSlot()
+                fftChannel.floatView(slot).put(0, timeSeconds())
+                packFftBinsLittleEndian(
+                    source = frame,
+                    ints = fftChannel.intView(slot),
+                    intOffset = VISUALIZER_HEADER_INTS,
+                    binCount = FftDataTexture.FFT_BIN_COUNT,
+                )
+                fftChannel.publishAndNext(payloadBytes = VISUALIZER_SLOT_BYTES)
+            }
+        }
+    }
+
+    return this
+        .clip(shape)
+        .weftShaderDraw(
+            reader = fftReader,
+            agslSource = agslSource,
+            skslSource = VisualizerSource.SKSL,
+            onFallbackDraw = { canvas, _, _, w, h ->
+                if (fallbackColor != Color.Unspecified) {
+                    val paint = Paint().apply { color = fallbackColor }
+                    canvas.drawRect(0f, 0f, w, h, paint)
+                }
+            },
+        ) {
+            fftTexture.uploadSlot(
+                epoch = prodTimestampNs,
+                buf = fftReader.byteView(slotIndex),
+                byteOffset = VISUALIZER_HEADER_BYTES,
+            )
+            setFloat("resolution", widthPx, heightPx)
+            setFloat("time", floatAt(0))
+            setColor("primaryColor", resolvedPrimary)
+            setColor("accentColor", resolvedAccent)
+            setInt("style", style.uniformValue)
+            setInputBuffer("fftTexture", fftTexture)
+        }
+}
+
+private const val VISUALIZER_HEADER_BYTES = 16
+private const val VISUALIZER_HEADER_INTS = VISUALIZER_HEADER_BYTES / 4
+private const val VISUALIZER_SLOT_BYTES = VISUALIZER_HEADER_BYTES + FftDataTexture.FFT_BIN_COUNT * 4
+
+internal fun packFftBinsLittleEndian(
+    source: FloatArray?,
+    ints: dev.weft.WeftIntView,
+    intOffset: Int,
+    binCount: Int = FftDataTexture.FFT_BIN_COUNT,
+) {
+    if (source == null || source.isEmpty()) {
+        for (i in 0 until binCount) {
+            ints.put(intOffset + i, (0xFF shl 24))
+        }
+        return
+    }
+    if (source.size == binCount) {
+        for (i in 0 until binCount) {
+            val v = source[i].let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+            val r = (v * 255f + 0.5f).toInt().coerceIn(0, 255)
+            // Little-endian 0xAABBGGRR -> byte [R, 0, 0, 255]
+            ints.put(intOffset + i, (0xFF shl 24) or r)
+        }
+        return
+    }
+    if (source.size == 1) {
+        val v = source[0].let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+        val r = (v * 255f + 0.5f).toInt().coerceIn(0, 255)
+        val packed = (0xFF shl 24) or r
+        for (i in 0 until binCount) {
+            ints.put(intOffset + i, packed)
+        }
+        return
+    }
+    val maxSrc = source.size - 1
+    val denom = (binCount - 1).coerceAtLeast(1).toFloat()
+    for (i in 0 until binCount) {
+        val pos = (i.toFloat() / denom) * maxSrc
+        val lo = pos.toInt().coerceIn(0, maxSrc)
+        val hi = (lo + 1).coerceAtMost(maxSrc)
+        val frac = pos - lo
+        val sLo = source[lo].let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+        val sHi = source[hi].let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+        val v = (sLo * (1f - frac) + sHi * frac).coerceIn(0f, 1f)
+        val r = (v * 255f + 0.5f).toInt().coerceIn(0, 255)
+        ints.put(intOffset + i, (0xFF shl 24) or r)
+    }
 }
 
 /**

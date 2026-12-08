@@ -53,7 +53,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.animation.core.Animatable
+import dev.weft.WeftAtomicWakeChannel
 import dev.weft.compose.WeftFrameHub
+import dev.weft.compose.WeftIdlePolicy
+import dev.weft.compose.rememberWeftFrameHub
+import dev.weft.compose.rememberWeftSlotChannel
 import dev.weft.compose.WeftIdlePolicy
 import dev.weft.compose.rememberWeftFrameHub
 import dev.weft.compose.text.WeftGlowPalette
@@ -631,6 +636,44 @@ fun LyricsView(
         }
     }
 
+    val focusFontPx = with(LocalDensity.current) { AppleMusicLyricFontSize.toPx() }
+    val blurCache = rememberAppleMusicBlurCache(maxRadiusPx = focusFontPx * 0.45f)
+    val focusChannel = rememberWeftSlotChannel(slotBytes = 16, maxReaders = 1)
+    val focusReader = remember(focusChannel) { focusChannel.createReader() }
+    DisposableEffect(focusReader) {
+        onDispose { (focusReader as? AutoCloseable)?.close() }
+    }
+    val focusWake = remember { WeftAtomicWakeChannel() }
+    val focusHub =
+        rememberWeftFrameHub(
+            reader = focusReader,
+            enabled = appleStyle,
+            idlePolicy = WeftIdlePolicy.AutoPark(idleFrames = 12, wakeChannel = focusWake),
+        )
+    val focusLineAnim = remember { Animatable(currentLineIndex.coerceAtLeast(0).toFloat()) }
+    val blurEnableAnim = remember { Animatable(if (!isDragging) 1f else 0f) }
+    LaunchedEffect(appleStyle, currentLineIndex, isDragging) {
+        if (!appleStyle) return@LaunchedEffect
+        val targetLine = if (currentLineIndex >= 0) currentLineIndex.toFloat() else 0f
+        val targetBlur = if (!isDragging) 1f else 0f
+        launch { focusLineAnim.animateTo(targetLine, tween(400)) }
+        launch { blurEnableAnim.animateTo(targetBlur, tween(400)) }
+    }
+    LaunchedEffect(focusChannel, appleStyle, currentLineIndex) {
+        if (!appleStyle) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow {
+            focusLineAnim.value to blurEnableAnim.value
+        }.collect { (lineVal, blurVal) ->
+            val wSlot = focusChannel.acquireWriteSlot()
+            val floats = focusChannel.floatView(wSlot)
+            floats.put(0, lineVal)
+            floats.put(1, if (currentLineIndex >= 0) 1f else 0f)
+            floats.put(2, blurVal)
+            focusChannel.publishAndNext(payloadBytes = 16)
+            focusWake.wakeIfParked()
+        }
+    }
+
     BoxWithConstraints(modifier = modifier) {
         // Apple keeps the sung line at the TOP even when it is the last line of the song — which
         // is only possible if there is empty space below it to scroll into. Without this tail the
@@ -852,10 +895,11 @@ fun LyricsView(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
-                                        .appleMusicLyricFocus(
-                                            distanceFromCurrent,
-                                            blurEnabled = !isDragging,
-                                            hasActiveLine = currentLineIndex >= 0,
+                                        .weftAppleMusicLyricFocus(
+                                            hub = focusHub,
+                                            blurCache = blurCache,
+                                            index = index,
+                                            fontSizePx = focusFontPx,
                                             allLinesCurrent = allLinesCurrent,
                                         ),
                             ) {

@@ -1,13 +1,14 @@
 package com.streamify.graphics.effect
 
+import com.streamify.graphics.engine.adapter.AgslDialect
 import com.streamify.graphics.governor.RenderTier
 
 /**
  * Registered [GraphicsEffect] rendering a smooth vertical + radial ambient tint
- * wash for player backdrops via `Modifier.streamifyEffect(...)`.
+ * wash for player backdrops via `Modifier.weftShaderDraw(...)`.
  *
  * Runs at [RenderTier.Tier2_Balanced] or higher; Tier 3/4 and compile failures
- * degrade cleanly to `EffectRenderRequest.fallbackColor`.
+ * degrade cleanly to `fallbackColor` / gradient draw.
  */
 object AmbientGlowEffect : GraphicsEffect {
 
@@ -18,6 +19,8 @@ object AmbientGlowEffect : GraphicsEffect {
     override val name: String = "Ambient Backdrop Glow"
 
     override val canonicalSkSl: String = AmbientGlowSource.SKSL
+
+    val canonicalAgsl: String by lazy { AgslDialect.transpile(AmbientGlowSource.SKSL) }
 
     override val minTier: RenderTier = RenderTier.Tier2_Balanced
 

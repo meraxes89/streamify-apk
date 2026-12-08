@@ -121,9 +121,10 @@ import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.ui.theme.typo
-import com.streamify.graphics.api.EffectUniformSlot
-import com.streamify.graphics.api.streamifyEffect
+import androidx.compose.runtime.DisposableEffect
 import com.streamify.graphics.effect.AmbientGlowEffect
+import dev.weft.compose.rememberWeftSlotChannel
+import dev.weft.compose.shader.weftShaderDraw
 import com.maxrave.simpmusic.viewModel.NowPlayingScreenData
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.UIEvent
@@ -908,20 +909,33 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
     if (LocalSovereignGraphicsBeta.current && isSovereignBlurAllowed()) {
         val topColor = remember(seedColor) { appleMusicGradientColorAt(seedColor, 0f) }
         val bottomColor = remember(seedColor) { appleMusicGradientColorAt(seedColor, 1f) }
-        val fallbackColor = remember(seedColor) { appleMusicGradientColorAt(seedColor, 0.48f).copy(alpha = BACKDROP_TINT_ALPHA) }
-        val uniforms = remember(topColor, bottomColor) {
-            listOf(
-                EffectUniformSlot.Color4("topColor") { topColor },
-                EffectUniformSlot.Color4("bottomColor") { bottomColor },
-                EffectUniformSlot.Float1("alphaScale") { BACKDROP_TINT_ALPHA },
-            )
+        val glowChannel = rememberWeftSlotChannel(slotBytes = 16, maxReaders = 1)
+        val glowReader = remember(glowChannel) { glowChannel.createReader() }
+        DisposableEffect(glowReader) {
+            onDispose { (glowReader as? AutoCloseable)?.close() }
+        }
+        LaunchedEffect(glowChannel, topColor, bottomColor) {
+            val wSlot = glowChannel.acquireWriteSlot()
+            glowChannel.floatView(wSlot).put(0, BACKDROP_TINT_ALPHA)
+            glowChannel.publishAndNext(payloadBytes = 16)
         }
         Box(
-            modifier = Modifier.fillMaxSize().streamifyEffect(
-                effectId = AmbientGlowEffect.ID,
-                fallbackColor = fallbackColor,
-                uniforms = uniforms,
-            ),
+            modifier = Modifier.fillMaxSize().weftShaderDraw(
+                reader = glowReader,
+                agslSource = AmbientGlowEffect.canonicalAgsl,
+                skslSource = AmbientGlowEffect.canonicalSkSl,
+                onFallbackDraw = { canvas, _, _, w, h ->
+                    val fallbackPaint = androidx.compose.ui.graphics.Paint().apply {
+                        color = topColor.copy(alpha = BACKDROP_TINT_ALPHA)
+                    }
+                    canvas.drawRect(0f, 0f, w, h, fallbackPaint)
+                },
+            ) {
+                setFloat("resolution", widthPx, heightPx)
+                setColor("topColor", topColor)
+                setColor("bottomColor", bottomColor)
+                setFloat("alphaScale", floatAt(0))
+            },
         )
     } else {
         Box(modifier = Modifier.fillMaxSize().alpha(BACKDROP_TINT_ALPHA).background(backdropBrush))

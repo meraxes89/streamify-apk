@@ -1,29 +1,23 @@
 package com.maxrave.simpmusic.ui.component
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.maxrave.simpmusic.Platform
-import com.maxrave.simpmusic.expect.ui.sovereignBlur
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.theme.typo
+import dev.weft.compose.WeftBlurCache
+import dev.weft.compose.WeftFrameHub
+import dev.weft.compose.weftLayer
 import kotlin.math.abs
 
 /**
@@ -156,88 +150,60 @@ internal val AppleMusicActiveLineGlow = Shadow(color = Color.White, offset = Off
 // marked by being WHITE against grey, and that is all.
 
 /**
- * Depth-of-field treatment for one lyric line. [distanceFromCurrent] is signed line distance from
- * the line being sung; its magnitude drives both blur and dimming.
- *
- * Both values are animated rather than applied outright, so the focus glides down the page with
- * the song instead of snapping — the same reason [LyricsView] animates its scroll rather than
- * jumping.
+ * Quantized depth-of-field RenderEffect & alpha driven via a shared [WeftFrameHub]
+ * and [WeftBlurCache] (0 per-row animation coroutines, 0 B warmed allocations).
  */
-@Composable
-fun Modifier.appleMusicLyricFocus(
-    distanceFromCurrent: Int,
-    blurEnabled: Boolean,
-    hasActiveLine: Boolean = true,
-    // An unsynced sheet has no sung line and never will have one, so every line IS the sung line:
-    // full opacity, no blur. Deliberately NOT folded into [hasActiveLine], which is false in two
-    // situations that want opposite treatments — this one, and the pre-roll of a SYNCED sheet,
-    // where a sung line is coming and PRE_ROLL_LINE_ALPHA is dimmer on purpose.
+fun Modifier.weftAppleMusicLyricFocus(
+    hub: WeftFrameHub,
+    blurCache: WeftBlurCache,
+    index: Int,
+    fontSizePx: Float,
     allLinesCurrent: Boolean = false,
-): Modifier {
-    // Signed: negative means this line has already been sung. AMLL adds one to that side so the
-    // page behind the singer recedes faster than the page ahead of it.
-    val distance =
-        when {
-            distanceFromCurrent < 0 -> abs(distanceFromCurrent) + 1
-            else -> distanceFromCurrent
-        }
-    val fontSizeDp = with(LocalDensity.current) { AppleMusicLyricFontSize.toDp() }
-    val targetBlur: Dp =
-        if (!blurEnabled || allLinesCurrent || !hasActiveLine || distanceFromCurrent == 0) {
-            0.dp
-        } else {
-            fontSizeDp * (distance * BLUR_PER_LINE_EM).coerceAtMost(BLUR_MAX_EM)
-        }
-    val targetAlpha =
-        when {
-            // Ahead of the [hasActiveLine] branch, because an unsynced sheet satisfies both and
-            // wants the opposite answer: every line is the sung line, so every line is fully lit.
-            allLinesCurrent -> ACTIVE_LINE_ALPHA
-            // Checked before the distance test: the caller passes distance 0 for every line while
-            // no line is active, and 0 otherwise means "this is the sung line". Read in the other
-            // order, the whole sheet would take the sung line's full opacity during an intro.
-            !hasActiveLine -> PRE_ROLL_LINE_ALPHA
-            distanceFromCurrent == 0 -> ACTIVE_LINE_ALPHA
-            else -> (1f - distance * ALPHA_FALLOFF_PER_LINE).coerceAtLeast(MIN_LINE_ALPHA)
-        }
-
-    val blurRadius by animateDpAsState(targetValue = targetBlur, animationSpec = tween(400), label = "appleMusicLyricBlur")
-    val lineAlpha by animateFloatAsState(targetValue = targetAlpha, animationSpec = tween(400), label = "appleMusicLyricAlpha")
-
-    // alpha BEFORE blur: blurring an already-faded line keeps the two effects independent, whereas
-    // fading a blurred layer washes the blur out into a flat smear.
-    return this
-        .alpha(lineAlpha)
-        .then(
-            if (blurRadius > 0.dp) {
-                // Unbounded, NOT the default, on Android. blur(radius) alone uses
-                // BlurredEdgeTreatment.Rectangle, which clips the blur to the line's own bounds —
-                // so the softened glyphs get sliced off square at the edges and the line reads as a
-                // smudged block rather than an out-of-focus word. Unbounded lets the blur bleed
-                // past the bounds, which is what makes it look like depth of field.
-                //
-                // Desktop cannot have that. Each line is a LazyColumn item and skiko clips an item
-                // to its own bounds, so the part Unbounded deliberately paints outside gets sliced
-                // off at the item boundary — a hard horizontal tear across the line below the one
-                // being sung. Rectangle keeps every pixel inside the item, which is what that clip
-                // wants. The trade is softer-looking edges, only on lines already out of focus.
-                val edge =
-                    if (getPlatform() == Platform.Desktop) {
-                        BlurredEdgeTreatment.Rectangle
-                    } else {
-                        BlurredEdgeTreatment.Unbounded
-                    }
-                Modifier.sovereignBlur(blurRadius, edge)
+): Modifier =
+    this.weftLayer(hub) {
+        val focusIndex = floatAt(0)
+        val hasActive = floatAt(1) > 0.5f
+        val blurEnable = floatAt(2)
+        val signed = index - focusIndex
+        val dist =
+            if (signed < 0f) {
+                abs(signed) + 1f
             } else {
-                Modifier
-            },
+                signed
+            }
+        alpha =
+            when {
+                allLinesCurrent -> ACTIVE_LINE_ALPHA
+                !hasActive -> PRE_ROLL_LINE_ALPHA
+                abs(signed) < 0.05f -> ACTIVE_LINE_ALPHA
+                else -> (1f - dist * ALPHA_FALLOFF_PER_LINE).coerceIn(MIN_LINE_ALPHA, 1f)
+            }
+        val targetBlurPx =
+            if (allLinesCurrent || !hasActive || blurEnable <= 0f || abs(signed) < 0.05f) {
+                0f
+            } else {
+                fontSizePx * (dist * BLUR_PER_LINE_EM).coerceAtMost(BLUR_MAX_EM) * blurEnable
+            }
+        renderEffect = blurCache.getOrNull(targetBlurPx)
+    }
+
+@Composable
+internal fun rememberAppleMusicBlurCache(maxRadiusPx: Float): WeftBlurCache {
+    val edge = if (getPlatform() == Platform.Desktop) TileMode.Clamp else TileMode.Decal
+    return androidx.compose.runtime.remember(maxRadiusPx, edge) {
+        WeftBlurCache(
+            maxRadiusPx = maxRadiusPx.coerceAtLeast(1f),
+            stepPx = 0.5f,
+            minVisibleRadiusPx = 0.5f,
+            edgeTreatment = edge,
         )
+    }
 }
 
 /**
  * One line-synced lyric line, Apple Music style: same size for every line (the Classic renderer
  * swaps headlineLarge/headlineMedium instead), white, aligned to its text direction, with the translation underneath.
- * Focus is applied by the caller through [appleMusicLyricFocus] so the blur wraps the whole line
+ * Focus is applied by the caller through [weftAppleMusicLyricFocus] so the blur wraps the whole line
  * including its translation.
  */
 @Composable

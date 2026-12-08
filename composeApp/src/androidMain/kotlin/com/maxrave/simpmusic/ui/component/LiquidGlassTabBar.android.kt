@@ -24,7 +24,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import dev.weft.WeftAtomicWakeChannel
+import dev.weft.compose.WeftIdlePolicy
+import dev.weft.compose.rememberWeftSlotChannel
+import dev.weft.compose.weftLayer
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -248,17 +253,38 @@ fun LiquidGlassTabBar(
                 ) {
                     // 2) Frosted blob selection indicator — slides behind the icons.
                     val barInsetPx = with(LocalDensity.current) { BarInset.toPx() }
+                    val blobChannel = rememberWeftSlotChannel(slotBytes = 16, maxReaders = 1)
+                    val blobReader = remember(blobChannel) { blobChannel.createReader() }
+                    DisposableEffect(blobReader) {
+                        onDispose { (blobReader as? AutoCloseable)?.close() }
+                    }
+                    val blobWake = remember { WeftAtomicWakeChannel() }
+                    LaunchedEffect(blobChannel, dampedDrag, isLtr, tabsCount, tabWidthPx, barInsetPx) {
+                        snapshotFlow {
+                            val tx = (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx + barInsetPx
+                            val velocity = dampedDrag.velocity / 10f
+                            val sx = dampedDrag.scaleX / (1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f))
+                            val sy = dampedDrag.scaleY * (1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f))
+                            Triple(tx, sx, sy)
+                        }.collect { (tx, sx, sy) ->
+                            val wSlot = blobChannel.acquireWriteSlot()
+                            val floats = blobChannel.floatView(wSlot)
+                            floats.put(0, tx)
+                            floats.put(1, sx)
+                            floats.put(2, sy)
+                            blobChannel.publishAndNext(payloadBytes = 16)
+                            blobWake.wakeIfParked()
+                        }
+                    }
                     val sovereignBlobModifier = if (LocalSovereignGraphicsBeta.current) {
                         Modifier
-                            .graphicsLayer {
-                                translationX =
-                                    (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
-                                    barInsetPx
-                                scaleX = dampedDrag.scaleX
-                                scaleY = dampedDrag.scaleY
-                                val velocity = dampedDrag.velocity / 10f
-                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                            .weftLayer(
+                                reader = blobReader,
+                                idlePolicy = WeftIdlePolicy.AutoPark(idleFrames = 12, wakeChannel = blobWake),
+                            ) {
+                                translationX = floatAt(0)
+                                scaleX = floatAt(1)
+                                scaleY = floatAt(2)
                             }.drawInteractiveGlass(
                                 isDark = isDark,
                                 backdrop = backdrop,

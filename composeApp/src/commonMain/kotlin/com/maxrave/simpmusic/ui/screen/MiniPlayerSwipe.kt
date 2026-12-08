@@ -29,9 +29,30 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
+import dev.weft.WeftAtomicWakeChannel
+import dev.weft.compose.WeftIdlePolicy
+import dev.weft.compose.WeftLayerScope
+import dev.weft.compose.rememberWeftFrameHub
+import dev.weft.compose.rememberWeftSlotChannel
+import dev.weft.compose.weftLayer
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import dev.weft.WeftAtomicWakeChannel
+import dev.weft.compose.WeftIdlePolicy
+import dev.weft.compose.WeftLayerScope
+import dev.weft.compose.rememberWeftFrameHub
+import dev.weft.compose.rememberWeftSlotChannel
+import dev.weft.compose.weftLayerCoroutineScope
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import dev.weft.WeftAtomicWakeChannel
+import dev.weft.compose.WeftIdlePolicy
+import dev.weft.compose.WeftLayerScope
+import dev.weft.compose.rememberWeftFrameHub
+import dev.weft.compose.rememberWeftSlotChannel
+import dev.weft.compose.weftLayerUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -261,6 +282,30 @@ fun MiniPlayerSwipeTrackViewport(
     val artworkSizePx = with(density) { (if (isFlat) 26.dp else 40.dp).roundToPx() }
     PrewarmMiniPlayerNeighborArtwork(model, artworkSizePx)
 
+    val swipeChannel = rememberWeftSlotChannel(slotBytes = 16, maxReaders = 1)
+    val swipeReader = remember(swipeChannel) { swipeChannel.createReader() }
+    DisposableEffect(swipeReader) {
+        onDispose { (swipeReader as? AutoCloseable)?.close() }
+    }
+    val swipeWake = remember { WeftAtomicWakeChannel() }
+    val swipeHub =
+        rememberWeftFrameHub(
+            reader = swipeReader,
+            idlePolicy = WeftIdlePolicy.AutoPark(idleFrames = 12, wakeChannel = swipeWake),
+        )
+    LaunchedEffect(swipeChannel, viewportWidthPx, model) {
+        snapshotFlow { offsetX.value }.collect { curOffsetX ->
+            val wSlot = swipeChannel.acquireWriteSlot()
+            val floats = swipeChannel.floatView(wSlot)
+            floats.put(0, curOffsetX)
+            floats.put(1, viewportWidthPx)
+            floats.put(2, if (model.next == null && model.canSkipNext) 1f else 0f)
+            floats.put(3, if (model.prev == null && model.canSkipPrev) 1f else 0f)
+            swipeChannel.publishAndNext(payloadBytes = 16)
+            swipeWake.wakeIfParked()
+        }
+    }
+
     Box(
         modifier =
             modifier
@@ -413,9 +458,11 @@ fun MiniPlayerSwipeTrackViewport(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .graphicsLayer {
-                            translationX = offsetX.value - viewportWidthPx
-                            alpha = if (offsetX.value > 1f) 1f else 0f
+                        .weftLayer(swipeHub) {
+                            val x = floatAt(0)
+                            val w = floatAt(1)
+                            translationX = x - w
+                            alpha = if (x > 1f) 1f else 0f
                         },
             )
         }
@@ -433,15 +480,16 @@ fun MiniPlayerSwipeTrackViewport(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .graphicsLayer {
-                            translationX = offsetX.value
-                            // Fade-throw fallback when neighbor metadata is absent so it never flashes blank.
-                            val missingNext = offsetX.value < 0f && model.next == null && model.canSkipNext
-                            val missingPrev = offsetX.value > 0f && model.prev == null && model.canSkipPrev
+                        .weftLayer(swipeHub) {
+                            val x = floatAt(0)
+                            val w = floatAt(1)
+                            val missingNext = x < 0f && floatAt(2) > 0.5f
+                            val missingPrev = x > 0f && floatAt(3) > 0.5f
+                            translationX = x
                             alpha =
                                 if (missingNext || missingPrev) {
-                                    val denom = (viewportWidthPx * UNKNOWN_NEIGHBOR_THROW_FRACTION).coerceAtLeast(1f)
-                                    (1f - (abs(offsetX.value) / denom)).coerceIn(0f, 1f)
+                                    val denom = (w * UNKNOWN_NEIGHBOR_THROW_FRACTION).coerceAtLeast(1f)
+                                    (1f - (abs(x) / denom)).coerceIn(0f, 1f)
                                 } else {
                                     1f
                                 }
@@ -462,9 +510,11 @@ fun MiniPlayerSwipeTrackViewport(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .graphicsLayer {
-                            translationX = offsetX.value + viewportWidthPx
-                            alpha = if (offsetX.value < -1f) 1f else 0f
+                        .weftLayer(swipeHub) {
+                            val x = floatAt(0)
+                            val w = floatAt(1)
+                            translationX = x + w
+                            alpha = if (x < -1f) 1f else 0f
                         },
             )
         }
