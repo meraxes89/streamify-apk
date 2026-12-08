@@ -1,49 +1,67 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.maxrave.simpmusic.ui.screen.home.wrapped
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,40 +69,43 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.kmpalette.loader.rememberNetworkLoader
 import com.kmpalette.rememberDominantColorState
-import com.kyant.backdrop.highlight.Highlight
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.saveImageToDevice
 import com.maxrave.simpmusic.expect.shareImage
-import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
-import com.maxrave.simpmusic.expect.ui.layerBackdrop
-import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberSaveImagePermission
 import com.maxrave.simpmusic.expect.ui.toPngByteArray
 import com.maxrave.simpmusic.extension.LeftToRight
 import com.maxrave.simpmusic.getPlatform
-import com.maxrave.simpmusic.ui.component.CenterLoadingBox
-import com.maxrave.simpmusic.ui.component.LiquidGlassIconButton
 import com.maxrave.simpmusic.ui.component.capture.CaptureController
 import com.maxrave.simpmusic.ui.component.capture.capturable
 import com.maxrave.simpmusic.ui.component.capture.rememberCaptureController
-import com.maxrave.simpmusic.ui.component.liquidGlass
+import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Share
 import com.maxrave.simpmusic.ui.icon.SimpIcons
@@ -94,7 +115,6 @@ import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedArtistMixCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedBiggestDayCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedClockCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedDecadesCard
-import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedEyebrow
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedMinutesCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedOpeningCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedPatternsCard
@@ -105,47 +125,75 @@ import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedTopTracksCard
 import com.maxrave.simpmusic.ui.screen.home.wrapped.cards.WrappedTypeCard
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
 import com.maxrave.simpmusic.ui.theme.seed
-import com.streamify.brain.adapter.BrainSegmentWriter
-import com.streamify.wrapped.WrappedSeasonStore
-import com.streamify.wrapped.audio.WrappedSoundtrackEngine
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import com.maxrave.simpmusic.viewModel.WrappedCard
 import com.maxrave.simpmusic.viewModel.WrappedUiState
 import com.maxrave.simpmusic.viewModel.WrappedViewModel
 import com.maxrave.simpmusic.viewModel.WrappedYear
+import com.streamify.brain.adapter.BrainSegmentWriter
+import com.streamify.wrapped.WrappedSeasonStore
+import com.streamify.wrapped.audio.WrappedSoundtrackEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.http.Url
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import multiplatform.network.cmptoast.ToastGravity
 import multiplatform.network.cmptoast.showToast
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import org.koin.mp.KoinPlatform
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.share_lyrics_permission_denied
 import simpmusic.composeapp.generated.resources.share_lyrics_save_failed
 import simpmusic.composeapp.generated.resources.share_lyrics_saved
 import simpmusic.composeapp.generated.resources.share_lyrics_saved_desktop
 import simpmusic.composeapp.generated.resources.share_lyrics_share_failed
+import simpmusic.composeapp.generated.resources.wrapped
 import simpmusic.composeapp.generated.resources.wrapped_share
-import simpmusic.composeapp.generated.resources.wrapped_tap_to_begin
-import simpmusic.composeapp.generated.resources.wrapped_tap_to_continue
 import simpmusic.composeapp.generated.resources.wrapped_year
+import kotlin.math.hypot
 import kotlin.random.Random
 
+internal const val WRAPPED_CHAPTER_MILLIS = 10_000L
+
+/** Square stage height computed per-page so story cards center on tall screens and scroll on short ones. */
+internal val LocalWrappedStage = compositionLocalOf { 300.dp }
+
+internal fun computeWrappedStageHeightDp(
+    maxHeightDp: Float,
+    topInsetDp: Float,
+    bottomInsetDp: Float,
+): Float = (maxHeightDp - topInsetDp - bottomInsetDp - 360f).coerceIn(220f, 440f)
+
 /**
- * SimpMusic Wrapped: the year told as a story reel.
- *
- * The screen is a shell around cards it does not draw. Everything constant lives here — the
- * progress segments, the year label, the close button, the footer, the timer, the capture — and
- * each card fills the slot between them and does nothing else. That split is what lets ten cards
- * be written to ten different layouts without ten copies of the chrome drifting apart.
- *
- * Nothing here names a colour or builds a text style. The reel runs inside [WrappedTheme], and
- * every surface it draws is one of the app's own components.
+ * Returns `-1` for the leading 30% tap zone (previous), `+1` for the trailing 70% tap zone (next),
+ * respecting RTL layout direction.
+ */
+internal fun resolveWrappedTapAction(
+    tapX: Float,
+    width: Float,
+    isRtl: Boolean,
+): Int {
+    if (width <= 0f) return 1
+    val goBack = if (isRtl) tapX > width * 0.7f else tapX < width * 0.3f
+    return if (goBack) -1 else 1
+}
+
+internal fun computeWrappedAdvanceDurationMillis(
+    remainingFraction: Float,
+    reading: Boolean,
+    chapterMillis: Long = WRAPPED_CHAPTER_MILLIS,
+): Long {
+    val base = (remainingFraction.coerceIn(0f, 1f) * chapterMillis).toLong()
+    return if (reading) base * 4L else base
+}
+
+/**
+ * SimpMusic Wrapped: Metrolist-style expressive story & responsive tablet/desktop report shell.
  */
 @Composable
 fun WrappedScreen(
@@ -153,98 +201,68 @@ fun WrappedScreen(
     wrappedViewModel: WrappedViewModel = koinViewModel(),
 ) {
     val state by wrappedViewModel.uiState.collectAsStateWithLifecycle()
+    val title = stringResource(Res.string.wrapped)
 
     WrappedTheme(
         artworkUrl = (state as? WrappedUiState.Ready)?.wrapped?.topTracks?.firstOrNull()?.song?.thumbnails,
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
+        MaterialExpressiveTheme(
+            colorScheme = MaterialTheme.colorScheme,
+            motionScheme = MotionScheme.expressive(),
+            typography = wrappedTypography(),
         ) {
-            when (val current = state) {
-                is WrappedUiState.Loading -> CenterLoadingBox(modifier = Modifier.fillMaxSize())
+            Surface(
+                modifier = Modifier.fillMaxSize().semantics { paneTitle = title },
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                when (val current = state) {
+                    is WrappedUiState.Loading ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            ContainedLoadingIndicator()
+                        }
 
-                is WrappedUiState.NotEnoughData ->
-                    WrappedNotEnoughDataScreen(
-                        state = current,
-                        onBack = { navController.navigateUp() },
-                    )
+                    is WrappedUiState.NotEnoughData ->
+                        WrappedNotEnoughDataScreen(
+                            state = current,
+                            onBack = { navController.navigateUp() },
+                        )
 
-                is WrappedUiState.Ready ->
-                    WrappedReel(
-                        wrapped = current.wrapped,
-                        onClose = { navController.navigateUp() },
-                    )
+                    is WrappedUiState.Ready ->
+                        WrappedReel(
+                            wrapped = current.wrapped,
+                            onClose = { navController.navigateUp() },
+                        )
+                }
             }
         }
     }
 }
 
-/**
- * The reel's colour system: a whole dark tonal scheme grown from the user's own top-track artwork.
- *
- * Same construction as the M3 Expressive Now Playing style, and for the same reason — one seed
- * colour reaches every card, so a figure, an eyebrow and a chart axis are automatically related
- * without any of them naming a colour. [seed] is the app accent and stands in until the artwork
- * resolves, which is also what a year with no artwork at all keeps.
- *
- * `isDark = true` unconditionally, deliberately: every card is captured as a share image, and an
- * image that came out of a light-theme phone would not be the same object as one from a dark-theme
- * phone. The reel is a poster, not a page.
- */
 @Composable
 private fun WrappedTheme(
     artworkUrl: String?,
     content: @Composable () -> Unit,
 ) {
-    // The same DominantColorState + network-loader machinery HomeScreen and the ambient glow run
-    // on their own thumbnails: the artwork is fetched for its colour alone, so the shell never has
-    // to render an image it does not show just to read a palette off it. The client is remembered
-    // rather than constructed inline the way those two do it — this composable reads the resolved
-    // colour during composition, so a fresh client every pass would key a fresh loader and a fresh
-    // state, and the colour would reset to the fallback on the very recomposition it caused.
-    val httpClient = remember { HttpClient(CIO) }
-    val networkLoader = rememberNetworkLoader(httpClient)
-    val dominantColorState =
-        rememberDominantColorState(
-            defaultColor = seed,
-            defaultOnColor = seed,
-            loader = networkLoader,
-        )
+    val loader = rememberNetworkLoader(HttpClient(CIO))
+    val dominant = rememberDominantColorState(loader = loader, defaultColor = seed)
     LaunchedEffect(artworkUrl) {
-        artworkUrl?.takeIf { it.isNotBlank() }?.let { dominantColorState.updateFrom(Url(it)) }
+        val url = artworkUrl ?: return@LaunchedEffect
+        runCatching { dominant.updateFrom(Url(url)) }
     }
-    // The seed arrives in one step, and a whole tonal scheme snapping at once reads as a flash.
     val animatedSeed by animateColorAsState(
-        targetValue = dominantColorState.color,
+        targetValue = dominant.color,
         animationSpec = tween(durationMillis = 800),
-        label = "wrappedSeed",
     )
-    MaterialExpressiveTheme(
-        colorScheme =
-            rememberDynamicColorScheme(
-                seedColor = animatedSeed,
-                isDark = true,
-                isAmoled = false,
-                style = PaletteStyle.Vibrant,
-            ),
-        // Typography is deliberately not passed: MaterialExpressiveTheme inherits the ambient one,
-        // which is the ForceDarkContent typography the nav graph wraps this destination in. That is
-        // what makes titles land white over muted body copy without a card asking for a colour.
-        content = content,
-    )
+    val colorScheme =
+        rememberDynamicColorScheme(
+            seedColor = animatedSeed,
+            isDark = true,
+            isAmoled = false,
+            style = PaletteStyle.Vibrant,
+        )
+    MaterialExpressiveTheme(colorScheme = colorScheme, content = content)
 }
 
-/**
- * The reel itself.
- *
- * The pager is the only place the current card is recorded. The timer does not keep an index of
- * its own — it is keyed on [androidx.compose.foundation.pager.PagerState.currentPage] and restarts
- * whenever that moves, so a swipe, a tap and an expiring timer all reach the same card by the same
- * route. Two counters here would drift the moment a swipe and a timeout landed in the same frame.
- */
 @OptIn(FlowPreview::class)
 @Composable
 private fun WrappedReel(
@@ -252,17 +270,18 @@ private fun WrappedReel(
     onClose: () -> Unit,
 ) {
     val cards = remember(wrapped) { wrapped.cards }
+    val palettes = cards.indices.map { wrappedPalette(it) }
     val pagerState = rememberPagerState(pageCount = { cards.size })
     val scope = rememberCoroutineScope()
+    val motionEnabled = wrappedMotionEnabled()
     val isExpanded = LocalAppWindowSizeClass.current.isExpanded
 
-    val soundtrack = remember {
-        org.koin.mp.KoinPlatform.getKoin().getOrNull<WrappedSoundtrackEngine>()
-    }
-    val seasonStore = remember {
-        org.koin.mp.KoinPlatform.getKoin().getOrNull<BrainSegmentWriter>()?.let { WrappedSeasonStore(it) }
-    }
-    val isMuted by (soundtrack?.isMuted ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) })
+    val soundtrack = remember { KoinPlatform.getKoin().getOrNull<WrappedSoundtrackEngine>() }
+    val seasonStore =
+        remember {
+            KoinPlatform.getKoin().getOrNull<BrainSegmentWriter>()?.let { WrappedSeasonStore(it) }
+        }
+    val isMuted by (soundtrack?.isMuted ?: remember { MutableStateFlow(false) })
         .collectAsStateWithLifecycle()
 
     DisposableEffect(soundtrack) {
@@ -283,10 +302,11 @@ private fun WrappedReel(
     val share = rememberWrappedShare(wrapped, captureController) { busy = it }
 
     if (isExpanded) {
-        val cues = remember(wrapped, cards) {
-            val plan = wrapped.snapshot?.soundtrackPlan.orEmpty()
-            cards.mapNotNull { plan[it.name] }
-        }
+        val cues =
+            remember(wrapped, cards) {
+                val plan = wrapped.snapshot?.soundtrackPlan.orEmpty()
+                cards.mapNotNull { plan[it.name] }
+            }
         LaunchedEffect(soundtrack, cues) {
             if (soundtrack != null && cues.isNotEmpty()) {
                 soundtrack.startDesktopExcerptCycle(cues)
@@ -298,6 +318,8 @@ private fun WrappedReel(
         WrappedDesktopReport(
             wrapped = wrapped,
             cards = cards,
+            palettes = palettes,
+            motionEnabled = motionEnabled,
             isMuted = isMuted,
             onToggleMute = { soundtrack?.setMuted(!isMuted) },
             captureController = captureController,
@@ -308,11 +330,12 @@ private fun WrappedReel(
         return
     }
 
-    val page = pagerState.currentPage
-    val isShareCard = cards[page] == WrappedCard.SHARE
+    val settledPage = pagerState.settledPage.coerceIn(0, cards.lastIndex)
+    val activePalette = palettes[settledPage]
+    WrappedStatusBarAppearance(lightBackground = activePalette.background.luminance() > 0.5f)
 
-    LaunchedEffect(pagerState.settledPage, cards.lastIndex) {
-        if (pagerState.settledPage == cards.lastIndex) {
+    LaunchedEffect(settledPage, cards.lastIndex) {
+        if (settledPage == cards.lastIndex) {
             seasonStore?.retireYear(wrapped.year)
         }
     }
@@ -334,166 +357,270 @@ private fun WrappedReel(
             }
     }
 
-    var progress by remember { mutableFloatStateOf(0f) }
-    var pressed by remember { mutableStateOf(false) }
-
-    // What the close button and the share pill refract. The SOURCE is the card layer below; the
-    // two glass surfaces are its SIBLINGS, never its children — nesting a glass surface inside the
-    // layer it samples is the render-feedback loop that kills the RuntimeShader. The ground colour
-    // is handed to the backdrop itself rather than painted into the source, so the chrome still has
-    // something to refract over the header strip, which no card reaches.
-    val backdrop = rememberBackdrop(MaterialTheme.colorScheme.background)
-
-    /**
-     * The one way the reel moves. Past the last card is not a page — it is the end of the story,
-     * and the reel closes rather than sitting on a card with nothing after it.
-     */
-    fun goTo(target: Int) {
+    val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    fun moveTo(target: Int) {
         when {
             target < 0 -> Unit
             target >= cards.size -> onClose()
-            else -> scope.launch { pagerState.animateScrollToPage(target) }
+            else ->
+                scope.launch {
+                    if (motionEnabled) {
+                        pagerState.animateScrollToPage(target, animationSpec = spatialSpec)
+                    } else {
+                        pagerState.scrollToPage(target)
+                    }
+                }
         }
     }
 
-    LaunchedEffect(page, cards) {
-        progress = 0f
-        val holdMs = if (cards[page] == WrappedCard.SHARE) WrappedTokens.SHARE_CARD_DURATION_MS else WrappedTokens.CARD_DURATION_MS
-        var elapsed = 0L
-        var lastFrame = 0L
-        while (elapsed < holdMs) {
-            withInfiniteAnimationFrameMillis { frame ->
-                // Frozen time still moves the clock forward, it just does not count: taking the
-                // delta from the previous frame regardless is what stops a long press from
-                // banking a second's worth of progress and consuming the card on release.
-                val delta = if (lastFrame == 0L) 0L else frame - lastFrame
-                lastFrame = frame
-                if (!pressed && !busy && !pagerState.isScrollInProgress) elapsed += delta
-            }
-            progress = (elapsed.toFloat() / holdMs).coerceIn(0f, 1f)
+    val progress = remember { Animatable(0f) }
+    var held by remember { mutableStateOf(false) }
+    val scrollStates = remember(cards.size) { List(cards.size) { ScrollState(0) } }
+    val activeScroll = scrollStates[settledPage]
+    val scrolling = activeScroll.isScrollInProgress
+    val reading = activeScroll.value > 0
+
+    LaunchedEffect(settledPage) { progress.snapTo(0f) }
+    LaunchedEffect(settledPage, motionEnabled, held, scrolling, pagerState.isScrollInProgress, reading, cards.size) {
+        if (!motionEnabled || (held && !scrolling) || pagerState.isScrollInProgress) return@LaunchedEffect
+        val remaining = 1f - progress.value
+        val duration = computeWrappedAdvanceDurationMillis(remaining, reading)
+        if (duration > 0L) {
+            progress.animateTo(1f, tween(durationMillis = duration.toInt(), easing = LinearEasing))
         }
-        goTo(page + 1)
+        if (settledPage < cards.lastIndex) {
+            moveTo(settledPage + 1)
+        }
     }
 
-    Box(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .pointerInput(cards) {
-                    detectTapGestures(
-                        onPress = {
-                            pressed = true
-                            // Returns on the finger lifting AND on the gesture being cancelled —
-                            // which is what a drag the pager took over looks like from here — so
-                            // the reel can never be left paused with nothing holding it.
-                            tryAwaitRelease()
-                            pressed = false
-                        },
-                        // Deliberately empty, and deliberately not absent: supplying it at all is
-                        // what makes detectTapGestures treat a long press as its own gesture. With
-                        // it null, holding and then releasing arrives as an ordinary tap and the
-                        // card the user was pausing to read advances the instant they let go.
-                        onLongPress = { },
-                        onTap = { offset ->
-                            // targetPage, not currentPage: a second tap during the first tap's
-                            // animation must step past where that one is going, not re-issue it.
-                            val from = pagerState.targetPage
-                            goTo(if (offset.x > size.width / 2f) from + 1 else from - 1)
-                        },
-                    )
-                },
-    ) {
-        // Everything the glass samples. matchParentSize, so it takes part in no measurement and the
-        // chrome above it is laid out against the reel's own bounds.
-        Box(modifier = Modifier.matchParentSize().layerBackdrop(backdrop)) {
-            // Only the header is subtracted here. The footer band is subtracted inside each page
-            // instead, because the share card is the one card that needs it back — and taking it
-            // off the pager's own box would resize every page the moment the pager decided card 10
-            // was the current one, which is halfway through the swipe that brings it in.
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.systemBars)
-                        .padding(top = WrappedTokens.HeaderHeight),
-            ) {
-                // Cards run left-to-right, matching the progress segments and the tap zones (the
-                // right half goes forward); each card keeps the reading direction for its text.
-                val readingDirection = LocalLayoutDirection.current
-                LeftToRight {
-                    HorizontalPager(
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val direction = LocalLayoutDirection.current
+
+    Box(Modifier.fillMaxSize()) {
+        WrappedBackdrop(
+            palettes = palettes,
+            position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+            motionEnabled = motionEnabled,
+            modifier = Modifier.matchParentSize(),
+        )
+
+        LeftToRight {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                key = { cards[it].name },
+                verticalAlignment = Alignment.Top,
+                flingBehavior =
+                    PagerDefaults.flingBehavior(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
-                        key = { cards[it].name },
-                    ) { index ->
-                        CompositionLocalProvider(LocalLayoutDirection provides readingDirection) {
-                            WrappedCardSlot(
-                                card = cards[index],
-                                wrapped = wrapped,
-                                captureController = captureController,
-                                onSave = share.onSave,
-                                onShare = share.onShare,
-                            )
+                        snapAnimationSpec = if (motionEnabled) spatialSpec else snap(),
+                    ),
+            ) { page ->
+                val scroll = scrollStates[page]
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    BoxWithConstraints(
+                        Modifier
+                            .fillMaxSize()
+                            .pointerInput(cards.size, direction, scroll, pagerState, motionEnabled) {
+                                val touchSlop = viewConfiguration.touchSlop
+                                val longPressMs = viewConfiguration.longPressTimeoutMillis
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val consumedAtDown = down.isConsumed
+                                    val scrollingAtDown = scroll.isScrollInProgress || pagerState.isScrollInProgress
+                                    held = true
+                                    try {
+                                        val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                                        if (consumedAtDown || scrollingAtDown || scroll.isScrollInProgress || pagerState.isScrollInProgress) {
+                                            return@awaitEachGesture
+                                        }
+                                        if (up.id != down.id || !up.changedToUpIgnoreConsumed()) return@awaitEachGesture
+                                        val heldMs = up.uptimeMillis - down.uptimeMillis
+                                        val distance = hypot(up.position.x - down.position.x, up.position.y - down.position.y)
+                                        if (heldMs >= longPressMs || distance > touchSlop) return@awaitEachGesture
+                                        val step =
+                                            resolveWrappedTapAction(
+                                                tapX = down.position.x,
+                                                width = size.width.toFloat(),
+                                                isRtl = direction == LayoutDirection.Rtl,
+                                            )
+                                        moveTo(pagerState.currentPage + step)
+                                    } finally {
+                                        held = false
+                                    }
+                                }
+                            },
+                    ) {
+                        val stageDp =
+                            computeWrappedStageHeightDp(
+                                maxHeightDp = maxHeight.value,
+                                topInsetDp = topInset.value,
+                                bottomInsetDp = bottomInset.value,
+                            ).dp
+                        CompositionLocalProvider(LocalWrappedStage provides stageDp) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .widthIn(max = 560.dp)
+                                            .fillMaxWidth()
+                                            .verticalScroll(scroll)
+                                            .heightIn(min = maxHeight)
+                                            .padding(
+                                                start = 20.dp,
+                                                top = topInset + 68.dp,
+                                                end = 20.dp,
+                                                bottom = bottomInset + 24.dp,
+                                            ),
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    WrappedCardSlot(
+                                        card = cards[page],
+                                        wrapped = wrapped,
+                                        captureController = captureController,
+                                        onSave = share.onSave,
+                                        onShare = share.onShare,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = (maxHeight - topInset - bottomInset - 92.dp).coerceAtLeast(320.dp)),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
 
-            // Sits over the card and under the header, exactly as the artboards layer it: the cards
-            // are artwork-led and the year label has to stay readable over whatever a given year's
-            // covers turn out to be. Ramped from the scheme's own ground rather than to
-            // Color.Transparent, which is black at alpha 0 and drags the middle of the ramp grey.
-            val ground = MaterialTheme.colorScheme.background
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = topInset + 8.dp, start = 12.dp, end = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                IconButton(onClick = onClose) {
+                    Icon(
+                        imageVector = SimpIcons.ArrowBackIosNew,
+                        contentDescription = null,
+                        tint = activePalette.ink,
+                    )
+                }
+                WrappedChapterRail(
+                    count = cards.size,
+                    current = settledPage,
+                    progress = { progress.value },
+                    ink = activePalette.ink,
+                    onSelect = ::moveTo,
+                    modifier = Modifier.weight(1f),
+                )
+                if (soundtrack != null) {
+                    WrappedSoundtrackButton(
+                        isMuted = isMuted,
+                        ink = activePalette.ink,
+                        onToggle = { soundtrack.setMuted(!isMuted) },
+                    )
+                }
+                IconButton(
+                    onClick = share.onShare,
+                    enabled = !busy,
+                ) {
+                    Icon(
+                        imageVector = SimpIcons.Share,
+                        contentDescription = stringResource(Res.string.wrapped_share),
+                        tint = activePalette.ink,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WrappedChapterRail(
+    count: Int,
+    current: Int,
+    progress: () -> Float,
+    ink: Color,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val direction = LocalLayoutDirection.current
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(count) { index ->
             Box(
                 modifier =
                     Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(SCRIM_HEIGHT)
-                        .background(
-                            Brush.verticalGradient(
-                                0f to ground.copy(alpha = 0.62f),
-                                0.52f to ground.copy(alpha = 0.28f),
-                                1f to ground.copy(alpha = 0f),
-                            ),
-                        ),
-            )
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Tab) { onSelect(index) }
+                        .semantics { contentDescription = "${index + 1} / $count" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.fillMaxWidth().height(5.dp)) {
+                    val corner = CornerRadius(size.height / 2f, size.height / 2f)
+                    drawRoundRect(
+                        color = ink.copy(alpha = 0.28f),
+                        cornerRadius = corner,
+                    )
+                    val fraction =
+                        when {
+                            index < current -> 1f
+                            index == current -> progress().coerceIn(0f, 1f)
+                            else -> 0f
+                        }
+                    if (fraction > 0f) {
+                        val fillWidth = size.width * fraction
+                        val left = if (direction == LayoutDirection.Rtl) size.width - fillWidth else 0f
+                        drawRoundRect(
+                            color = ink,
+                            topLeft = Offset(left, 0f),
+                            size = Size(fillWidth, size.height),
+                            cornerRadius = corner,
+                        )
+                    }
+                }
+            }
         }
+    }
+}
 
-        WrappedHeader(
-            year = wrapped.year,
-            cardCount = cards.size,
-            currentCard = page,
-            progress = { progress },
-            backdrop = backdrop,
-            isMuted = isMuted,
-            showMute = soundtrack != null,
-            onToggleMute = { soundtrack?.setMuted(!isMuted) },
-            onClose = onClose,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
-
-        WrappedFooter(
-            isFirstCard = page == 0,
-            // The share card carries its own Save and Share, so the footer stands down entirely
-            // there rather than offering a third button and a hint to tap past the thing the user
-            // was just invited to act on.
-            showActions = !isShareCard,
-            backdrop = backdrop,
-            onShare = share.onShare,
-            modifier = Modifier.align(Alignment.BottomCenter),
+@Composable
+private fun WrappedSoundtrackButton(
+    isMuted: Boolean,
+    ink: Color,
+    onToggle: () -> Unit,
+) {
+    FilledIconToggleButton(
+        checked = !isMuted,
+        onCheckedChange = { onToggle() },
+        shapes = IconButtonDefaults.toggleableShapes(),
+        colors =
+            IconButtonDefaults.filledIconToggleButtonColors(
+                containerColor = ink.copy(alpha = 0.14f),
+                contentColor = ink,
+                checkedContainerColor = ink.copy(alpha = 0.22f),
+                checkedContentColor = ink,
+            ),
+    ) {
+        Icon(
+            imageVector = if (isMuted) SimpIcons.VolumeOff else SimpIcons.VolumeUp,
+            contentDescription = null,
         )
     }
 }
 
-/**
- * One page of the reel.
- *
- * The capture region is the card, never the shell: an image with a progress bar and a close button
- * printed in it is not the card the user meant to send. The share card is the exception, and the
- * reason is the same rule applied one level in — its own Save and Share pills sit inside its slot,
- * so the capture is handed to the poster it draws rather than to the whole page.
- */
 @Composable
 private fun WrappedCardSlot(
     card: WrappedCard,
@@ -501,20 +628,11 @@ private fun WrappedCardSlot(
     captureController: CaptureController,
     onSave: () -> Unit,
     onShare: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val isShareCard = card == WrappedCard.SHARE
     val capture = Modifier.capturable(captureController)
-    val slot =
-        Modifier
-            .fillMaxSize()
-            // The share card owns the footer band as well, and gets it here rather than from the
-            // pager's box so no other page changes size when it arrives. The footer draws nothing
-            // over it, so its Save and Share pills land where every other card's footer row sits.
-            // Applied BEFORE background and capture, so both see the slot's real bounds — after
-            // them, a captured card would carry 74dp of empty ground along the bottom.
-            .padding(bottom = if (isShareCard) 0.dp else WrappedTokens.FooterHeight)
-            .background(MaterialTheme.colorScheme.background)
-            .then(if (isShareCard) Modifier else capture)
+    val slot = modifier.then(if (isShareCard) Modifier else capture)
 
     when (card) {
         WrappedCard.OPENING -> WrappedOpeningCard(wrapped = wrapped, modifier = slot)
@@ -539,172 +657,11 @@ private fun WrappedCardSlot(
     }
 }
 
-/** Progress segments, the year, and the way out. */
-@Composable
-private fun WrappedHeader(
-    year: Int,
-    cardCount: Int,
-    currentCard: Int,
-    progress: () -> Float,
-    backdrop: PlatformBackdrop,
-    isMuted: Boolean,
-    showMute: Boolean,
-    onToggleMute: () -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .height(WrappedTokens.HeaderHeight),
-    ) {
-        Spacer(modifier = Modifier.height(SEGMENT_TOP_INSET))
-        LeftToRight {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(WrappedTokens.SegmentGap),
-            ) {
-                repeat(cardCount) { index ->
-                    // A real progress indicator rather than a hand-drawn rect, and the same one for all
-                    // three states — a spent card is simply a full one. The fraction is read inside the
-                    // indicator's own draw, so the sixty writes a second the timer makes never reach
-                    // composition; the gap and the stop indicator are turned off because at 3dp they
-                    // are the whole segment rather than a detail of it.
-                    LinearProgressIndicator(
-                        progress = {
-                            when {
-                                index < currentCard -> 1f
-                                index == currentCard -> progress().coerceIn(0f, 1f)
-                                else -> 0f
-                            }
-                        },
-                        color = MaterialTheme.colorScheme.onSurface,
-                        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = SEGMENT_TRACK_ALPHA),
-                        strokeCap = StrokeCap.Round,
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .height(WrappedTokens.SegmentHeight),
-                    )
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(SEGMENT_BOTTOM_INSET))
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(CLOSE_BUTTON_SIZE),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // The reel's eyebrow, drawn by the cards' own composable rather than restyled here.
-            // Matching it by hand is what let the header and the cards drift a scale step apart
-            // once already; one definition cannot. `wrapped_year` is rendered nowhere but Wrapped,
-            // which is the condition for uppercasing a translated string in code at all.
-            WrappedEyebrow(
-                text = stringResource(Res.string.wrapped_year, year.toString()),
-                modifier = Modifier.weight(1f),
-            )
-            if (showMute) {
-                LiquidGlassIconButton(
-                    backdrop = backdrop,
-                    imageVector = if (isMuted) SimpIcons.VolumeOff else SimpIcons.VolumeUp,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    highlight = Highlight(width = WrappedTokens.GlassRimWidth),
-                    modifier = Modifier.size(CLOSE_BUTTON_SIZE),
-                    onClick = onToggleMute,
-                )
-                Spacer(Modifier.width(8.dp))
-            }
-            LiquidGlassIconButton(
-                backdrop = backdrop,
-                imageVector = SimpIcons.Close,
-                tint = MaterialTheme.colorScheme.onSurface,
-                // Round buttons need the rim named: Highlight's default is a DIRECTIONAL sweep that
-                // an elongated pill catches along its long edge and a circle barely catches at all.
-                highlight = Highlight(width = WrappedTokens.GlassRimWidth),
-                modifier = Modifier.size(CLOSE_BUTTON_SIZE),
-                onClick = onClose,
-            )
-        }
-    }
-}
-
-/** The hint on the left, the way to send this card on the right. */
-@Composable
-private fun WrappedFooter(
-    isFirstCard: Boolean,
-    showActions: Boolean,
-    backdrop: PlatformBackdrop,
-    onShare: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (!showActions) return
-
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.systemBars)
-                .height(WrappedTokens.FooterHeight)
-                // The row is not centred in the band: the artboard hangs the pill from the top of
-                // it with 34dp underneath, which leaves the 40dp pill filling the remainder
-                // exactly. Centring it instead drops everything 17dp and closes that gap.
-                .padding(start = 24.dp, end = 24.dp, bottom = 34.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text =
-                stringResource(
-                    if (isFirstCard) Res.string.wrapped_tap_to_begin else Res.string.wrapped_tap_to_continue,
-                ),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.weight(1f),
-        )
-        // The same glass pill the Analytics day-range trigger is: liquidGlass for the surface, then
-        // clip + clickable so the ripple and the hit target follow the same shape. Highlight is left
-        // at its directional default here — an elongated pill is exactly the geometry that catches
-        // the sweep along its long edge, which is what makes it read as glass rather than as a rim.
-        Row(
-            modifier =
-                Modifier
-                    .height(SHARE_PILL_HEIGHT)
-                    .liquidGlass(backdrop, RoundedCornerShape(SHARE_PILL_HEIGHT / 2))
-                    .clip(RoundedCornerShape(SHARE_PILL_HEIGHT / 2))
-                    .clickable(onClick = onShare)
-                    .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = SimpIcons.Share,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(Res.string.wrapped_share),
-                style = MaterialTheme.typography.titleSmall,
-            )
-        }
-    }
-}
-
-/** The two things the reel can do with the card that is on screen. */
 private class WrappedShareActions(
     val onSave: () -> Unit,
     val onShare: () -> Unit,
 )
 
-/**
- * Save and share, wired to whichever node currently holds [captureController].
- *
- * Follows [com.maxrave.simpmusic.ui.component.lyrics.ShareLyricsSheet] rather than inventing a
- * second pipeline: the same controller, the same permission gate, the same five result strings —
- * a Wrapped card and a lyric card end up in the same place by the same route, so they say the same
- * thing when they get there.
- */
 @Composable
 private fun rememberWrappedShare(
     wrapped: WrappedYear,
@@ -722,15 +679,11 @@ private fun rememberWrappedShare(
     val permissionDeniedMessage = stringResource(Res.string.share_lyrics_permission_denied)
     val chooserTitle = stringResource(Res.string.wrapped_year, wrapped.year.toString())
 
-    // Random suffix for the same reason the lyric card carries one: saving two cards from the same
-    // reel must not silently overwrite the first.
     val fileName =
         remember(wrapped.year) {
             "SimpMusic_Wrapped_${wrapped.year}_${Random.nextInt(100_000, 999_999)}.png"
         }
 
-    // Only saving can be refused; sharing goes through the app's own cache and needs nothing. On
-    // Android 10 and up, and on Desktop, this grants without a dialog.
     val savePermission =
         rememberSaveImagePermission { granted ->
             if (!granted) {
@@ -750,8 +703,6 @@ private fun rememberWrappedShare(
         WrappedShareActions(
             onSave = {
                 onBusy(true)
-                // The save itself lives in the permission callback, which always fires exactly
-                // once, so busy is cleared on every path out of it.
                 savePermission.requestIfNeeded()
             },
             onShare = {
@@ -767,37 +718,16 @@ private fun rememberWrappedShare(
     }
 }
 
-/** How far the ground colour reaches down over the first card, so the year label stays readable. */
-private val SCRIM_HEIGHT = 118.dp
-
 /**
- * The header's own rhythm, and it has to add up.
- *
- * 12 + 3 + 9 + 48 is exactly [WrappedTokens.HeaderHeight], which the card slot is also offset by —
- * a taller close button here would be clipped rather than pushing the cards down. 48dp is the size
- * the app's other glass buttons are, and is not free to change: the icon button inside expands to
- * the platform minimum touch target, so a smaller container crops its own ripple.
- */
-private val SEGMENT_TOP_INSET = 12.dp
-private val SEGMENT_BOTTOM_INSET = 9.dp
-private val CLOSE_BUTTON_SIZE = 48.dp
-
-/** Matches the footer band's 40dp remainder after its 34dp bottom inset. */
-private val SHARE_PILL_HEIGHT = 40.dp
-
-
-/** Spent and unspent segments are the same ink; the unspent ones are simply held back. */
-private const val SEGMENT_TRACK_ALPHA = 0.24f
-
-
-/**
- * Responsive 2–3 column Desktop / Landscape Tablet editorial report with sticky header,
- * coverage disclosure chip, mute/unmute toggle, and keyboard shortcuts (Esc, M, S).
+ * Responsive Tablet / Desktop editorial grid report without dead mobile footer padding or
+ * clipped max-height cards.
  */
 @Composable
 private fun WrappedDesktopReport(
     wrapped: WrappedYear,
     cards: List<WrappedCard>,
+    palettes: List<WrappedPalette>,
+    motionEnabled: Boolean,
     isMuted: Boolean,
     onToggleMute: () -> Unit,
     captureController: CaptureController,
@@ -806,37 +736,45 @@ private fun WrappedDesktopReport(
     onClose: () -> Unit,
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.systemBars)
-            .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.Escape -> {
-                        onClose()
-                        true
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.systemBars)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Escape -> {
+                            onClose()
+                            true
+                        }
+                        Key.M -> {
+                            onToggleMute()
+                            true
+                        }
+                        Key.S -> {
+                            onShare()
+                            true
+                        }
+                        else -> false
                     }
-                    Key.M -> {
-                        onToggleMute()
-                        true
-                    }
-                    Key.S -> {
-                        onShare()
-                        true
-                    }
-                    else -> false
-                }
-            },
+                },
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 14.dp),
+            modifier =
+                Modifier
+                    .widthIn(max = 1200.dp)
+                    .fillMaxWidth()
+                    .align(Alignment.CenterHorizontally)
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            WrappedEyebrow(
+            IconButton(onClick = onClose) {
+                Icon(SimpIcons.ArrowBackIosNew, contentDescription = null)
+            }
+            Text(
                 text = stringResource(Res.string.wrapped_year, wrapped.year.toString()),
+                style = wrappedTitleStyle(),
                 modifier = Modifier.weight(1f),
             )
             wrapped.snapshot?.coverage?.compactBadgeText?.takeIf { it.isNotBlank() }?.let { badge ->
@@ -866,36 +804,52 @@ private fun WrappedDesktopReport(
                 Icon(SimpIcons.Close, contentDescription = null)
             }
         }
+
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(380.dp),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+            columns = GridCells.Adaptive(400.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.widthIn(max = 1200.dp).fillMaxSize().align(Alignment.CenterHorizontally),
         ) {
-            items(
+            itemsIndexed(
                 items = cards,
-                key = { it.name },
-                span = { card ->
-                    GridItemSpan(
-                        if (card == WrappedCard.OPENING || card == WrappedCard.SHARE) maxLineSpan else 1,
-                    )
-                },
-            ) { card ->
+                key = { _, card -> card.name },
+            ) { index, card ->
+                val palette = palettes[index]
+                val cardScroll = rememberScrollState()
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 460.dp, max = 560.dp),
+                    shape = RoundedCornerShape(32.dp),
+                    color = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 480.dp),
                 ) {
-                    WrappedCardSlot(
-                        card = card,
-                        wrapped = wrapped,
-                        captureController = captureController,
-                        onSave = onSave,
-                        onShare = onShare,
-                    )
+                    Box(Modifier.fillMaxWidth()) {
+                        WrappedBackdrop(
+                            palettes = listOf(palette),
+                            position = { 0f },
+                            motionEnabled = motionEnabled,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                        CompositionLocalProvider(LocalWrappedStage provides 300.dp) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 480.dp, max = 680.dp)
+                                        .verticalScroll(cardScroll)
+                                        .padding(24.dp),
+                            ) {
+                                WrappedCardSlot(
+                                    card = card,
+                                    wrapped = wrapped,
+                                    captureController = captureController,
+                                    onSave = onSave,
+                                    onShare = onShare,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 432.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
