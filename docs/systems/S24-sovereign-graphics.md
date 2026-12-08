@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: cc53c2338a6e1b68ec48070c43adf62281163036 -->
+<!-- doc-verified-against: 8deaa8811d56aa793071eef5dd4de9cd0e23f232 -->
 
 ---
 
@@ -415,3 +415,14 @@ python3 scripts/verify_docs.py
   drawn with `Paint(isDither = true, filterQuality = FilterQuality.Low)` for
   1-tap GPU bilinear upscaling without OLED banding or API < 31 / Tier 3–4
   unblurred fallback (`AppleMusicMeshBackdropTest`).
+* **Weft `0.3.0` Zero-Alloc Layer, Shader & FBO Pacing (`dev.weft:weft-*`):**
+  `MiniPlayerSwipeTrackViewport` and `LiquidGlassTabBar` active pill blob drive
+  RenderNode transforms via `Modifier.weftLayer` + `WeftSlotChannel` +
+  `WeftAtomicWakeChannel` (`AutoPark`); `AppleMusicLyricsLines` / `LyricsView`
+  replace per-row `animateDpAsState`/`Modifier.sovereignBlur` with
+  `weftAppleMusicLyricFocus` (`WeftFrameHub` + `WeftBlurCache`);
+  `NowPlayingContentAppleMusic` (`AmbientGlowEffect`) and
+  `Modifier.streamifyGpuVisualizer` execute via `Modifier.weftShaderDraw` +
+  little-endian `0xAABBGGRR` `WeftBitmapTexture(DATA_RAW)`; and
+  `SovereignPyramidPacer` delegates backdrop FBO pacing & GPU backoff to
+  `WeftClaimGate` (`WeftGraphicsBridgeTest`).
