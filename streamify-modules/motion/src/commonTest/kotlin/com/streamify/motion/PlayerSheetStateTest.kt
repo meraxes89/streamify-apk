@@ -1,6 +1,14 @@
 package com.streamify.motion
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.DraggableState
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -101,5 +109,31 @@ class PlayerSheetStateTest {
                 canDismiss = true,
             ),
         )
+    }
+
+    @Test
+    fun playerSheetState_tracksTargetAnchorWithSeparateExpandSpec() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val animatable = Animatable(60.dp, Dp.VectorConverter).apply {
+            updateBounds(60.dp, 800.dp)
+        }
+        val anchors = mutableListOf<Int>()
+        val state = PlayerSheetState(
+            draggableState = DraggableState {},
+            coroutineScope = scope,
+            animatable = animatable,
+            onAnchorChanged = { anchors += it },
+            initialCollapsedBound = 60.dp,
+            initialAnchor = PlayerSheetAnchor.COLLAPSED,
+            spatialSpec = snap(),
+            expandSpatialSpec = spring(dampingRatio = 0.86f, stiffness = 260f),
+            isDismissible = false,
+        )
+
+        state.expandSoft()
+        assertEquals(PlayerSheetAnchor.EXPANDED, state.targetAnchor)
+        state.collapseSoft()
+        assertEquals(PlayerSheetAnchor.COLLAPSED, state.targetAnchor)
+        assertEquals(listOf(PlayerSheetAnchor.EXPANDED, PlayerSheetAnchor.COLLAPSED), anchors)
     }
 }

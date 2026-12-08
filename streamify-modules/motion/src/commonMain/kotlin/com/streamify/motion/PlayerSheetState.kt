@@ -100,6 +100,7 @@ class PlayerSheetState(
     initialCollapsedBound: Dp,
     initialAnchor: Int = PlayerSheetAnchor.DISMISSED,
     private val spatialSpec: AnimationSpec<Dp>,
+    private val expandSpatialSpec: AnimationSpec<Dp> = spatialSpec,
     private val isDismissible: Boolean = true,
 ) : DraggableState by draggableState {
     var collapsedBound by mutableStateOf(initialCollapsedBound)
@@ -211,7 +212,7 @@ class PlayerSheetState(
         }
     }
 
-    fun expand(animationSpec: AnimationSpec<Dp> = spatialSpec): Job {
+    fun expand(animationSpec: AnimationSpec<Dp> = expandSpatialSpec): Job {
         onDismissComplete = null
         changeAnchor(PlayerSheetAnchor.EXPANDED)
         return coroutineScope.launch {
@@ -224,7 +225,7 @@ class PlayerSheetState(
     }
 
     fun expandSoft() {
-        expand(spatialSpec)
+        expand(expandSpatialSpec)
     }
 
     fun dismiss(onComplete: (() -> Unit)? = null) {
@@ -250,7 +251,8 @@ class PlayerSheetState(
                 PlayerSheetAnchor.DISMISSED -> dismissedBound
                 else -> error("Unknown PlayerSheet anchor: $targetAnchor")
             }
-            animatable.animateTo(target, spatialSpec)
+            val spec = if (targetAnchor == PlayerSheetAnchor.EXPANDED) expandSpatialSpec else spatialSpec
+            animatable.animateTo(target, spec)
             if (targetAnchor == PlayerSheetAnchor.DISMISSED) completeDismissal()
         }
     }
@@ -352,6 +354,7 @@ fun rememberPlayerSheetState(
     collapsedBound: Dp = dismissedBound,
     initialAnchor: Int = PlayerSheetAnchor.DISMISSED,
     spatialSpec: AnimationSpec<Dp> = spring(dampingRatio = 0.88f, stiffness = 380f),
+    expandSpatialSpec: AnimationSpec<Dp> = spatialSpec,
     isDismissible: Boolean = true,
 ): PlayerSheetState {
     val density = LocalDensity.current
@@ -375,7 +378,7 @@ fun rememberPlayerSheetState(
         }
     }
     val currentDensity by rememberUpdatedState(density)
-    val state = remember(coroutineScope, spatialSpec, isDismissible) {
+    val state = remember(coroutineScope, spatialSpec, expandSpatialSpec, isDismissible) {
         PlayerSheetState(
             draggableState = DraggableState { delta ->
                 coroutineScope.launch {
@@ -388,6 +391,7 @@ fun rememberPlayerSheetState(
             initialCollapsedBound = collapsedBound,
             initialAnchor = previousAnchor,
             spatialSpec = spatialSpec,
+            expandSpatialSpec = expandSpatialSpec,
             isDismissible = isDismissible,
         )
     }
