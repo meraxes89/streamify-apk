@@ -55,10 +55,10 @@ tests: [streamify-modules/navigation/src/commonTest/kotlin/com/streamify/navigat
 
 ## Known limits / debt
 
-- `MiniPlayer` ↔ `NowPlayingScreen` hero morphing awaits moving shell overlays into a shared `AnimatedVisibilityScope`; `sharedHero` is not attached to non-scoped overlays.
+- `MiniPlayer` ↔ `NowPlayingScreen` hero morphing on phone/tablet-portrait is now handled by the persistent in-tree `PlayerBottomSheet` (`S01` / `:streamify-motion` `PlayerSheetState` + `PlayerSheetContainer`), replacing `ModalBottomSheet`; `sharedHero` remains scoped to `StreamifySharedTransitionLayout` destinations inside `AppNavigationGraph`.
 
 ## Refinement backlog
 
 - Evaluate Felicity-style item-level spring overscroll (`I-003`) as a separate follow-up.
 
-<!-- doc-verified-against: eb305569a7a8e4924a632b37529942584d517c2a -->
+<!-- doc-verified-against: a4e803ea8ee1f6cd2202e4bc9d32be94ef11f2e0 -->

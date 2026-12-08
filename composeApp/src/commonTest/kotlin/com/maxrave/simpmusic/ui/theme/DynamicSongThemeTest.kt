@@ -7,6 +7,7 @@ import com.materialkolor.PaletteStyle
 import com.maxrave.domain.manager.DataStoreManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -95,5 +96,25 @@ class DynamicSongThemeTest {
         val atOne = interpolateColorScheme(start, end, fraction = 1f)
         assertEquals(end.primary, atOne.primary)
         assertEquals(end.surface, atOne.surface)
+    }
+
+    @Test
+    fun shouldKeepDynamicLightSurfacesOnlyWhenAlbumArtSeedActive() {
+        val seedColor = Color(0xFF4CAF50)
+        assertTrue(shouldKeepDynamicLightSurfaces(THEME_COLOR_ALBUM_ART, seedColor))
+        assertFalse(shouldKeepDynamicLightSurfaces(THEME_COLOR_ALBUM_ART, null))
+        assertFalse(shouldKeepDynamicLightSurfaces(DataStoreManager.THEME_COLOR_DEFAULT, seedColor))
+        assertFalse(shouldKeepDynamicLightSurfaces(DataStoreManager.THEME_COLOR_CUSTOM, seedColor))
+        assertFalse(shouldKeepDynamicLightSurfaces(DataStoreManager.THEME_COLOR_WALLPAPER, seedColor))
+    }
+
+    @Test
+    fun artworkThemeSeedCacheNormalizesUrlsAndReturnsLatestSeed() {
+        val first = Color(0xFFAA1122)
+        val second = Color(0xFF22BB44)
+        ArtworkThemeSeedCache.put(" https://example.com/song-a.jpg ", first)
+        assertEquals(first, ArtworkThemeSeedCache.peek("https://example.com/song-a.jpg"))
+        ArtworkThemeSeedCache.put("https://example.com/song-a.jpg", second)
+        assertEquals(second, ArtworkThemeSeedCache.peek("https://example.com/song-a.jpg"))
     }
 }

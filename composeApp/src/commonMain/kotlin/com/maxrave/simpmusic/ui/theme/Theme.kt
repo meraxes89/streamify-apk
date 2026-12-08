@@ -20,6 +20,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.materialkolor.PaletteStyle
+import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.rememberDynamicColorScheme
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.simpmusic.expect.ui.SystemBarAppearanceEffect
@@ -149,6 +150,11 @@ private fun ColorScheme.withNeutralLightSurfaces(): ColorScheme =
         inverseOnSurface = Color(0xFFF1F1F1),
     )
 
+internal fun shouldKeepDynamicLightSurfaces(
+    themeColorSource: String,
+    artworkSeedColor: Color?,
+): Boolean = themeColorSource == THEME_COLOR_ALBUM_ART && artworkSeedColor != null
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AppTheme(
@@ -164,7 +170,7 @@ fun AppTheme(
 ) {
     val isDark = isDarkTheme(themeMode)
     val reduceMotion = rememberIsReducedMotionEnabled()
-    val useAlbumArtTheme = themeColorSource == THEME_COLOR_ALBUM_ART && artworkSeedColor != null
+    val useAlbumArtTheme = shouldKeepDynamicLightSurfaces(themeColorSource, artworkSeedColor)
     val wallpaperScheme =
         if (themeColorSource == DataStoreManager.THEME_COLOR_WALLPAPER) {
             platformDynamicColorScheme(isDark)
@@ -178,15 +184,19 @@ fun AppTheme(
             artworkSeedColor = artworkSeedColor,
         )
     val paletteStyle = if (useAlbumArtTheme) resolveArtworkPaletteStyle(seedColor) else PaletteStyle.TonalSpot
-    // Light pins the neutrals to a neutral-grey ramp (the seed otherwise tints them warm/cream);
-    // dark keeps the generated neutrals as they are.
+    val specVersion = if (useAlbumArtTheme) ColorSpec.SpecVersion.SPEC_2025 else ColorSpec.SpecVersion.SPEC_2021
+    // Light pins the neutrals to a neutral-grey ramp for static presets, while album-art dynamic
+    // theming keeps seed-tinted light surfaces so every Material token shifts with the playing song.
     val colorScheme =
         wallpaperScheme
             ?: rememberDynamicColorScheme(
                 seedColor = seedColor,
                 isDark = isDark,
                 style = paletteStyle,
-                modifyColorScheme = { cs -> if (isDark) cs else cs.withNeutralLightSurfaces() },
+                specVersion = specVersion,
+                modifyColorScheme = { cs ->
+                    if (isDark || useAlbumArtTheme) cs else cs.withNeutralLightSurfaces()
+                },
             )
     // Immersive screens stay dark even at light theme (see [ForceDarkContent]). Resolve their scheme
     // once here instead of letting every such subtree build a palette of its own.
@@ -198,6 +208,7 @@ fun AppTheme(
                 seedColor = seedColor,
                 isDark = true,
                 style = paletteStyle,
+                specVersion = specVersion,
             )
         }
     val animatedColorScheme = animateColorScheme(colorScheme, reduceMotion)
