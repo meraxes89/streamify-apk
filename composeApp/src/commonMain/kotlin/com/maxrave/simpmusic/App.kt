@@ -1462,82 +1462,6 @@ private fun MainAppContent(
                     }
                 }
 
-                if (!isTabletLandscape) {
-                    val predictiveSheetScale = remember { Animatable(1f) }
-                    var isSettlingPredictiveRelease by remember { mutableStateOf(false) }
-                    val predictiveProgressFlow = remember {
-                        MutableSharedFlow<Float>(
-                            extraBufferCapacity = 1,
-                            onBufferOverflow = BufferOverflow.DROP_OLDEST,
-                        )
-                    }
-                    LaunchedEffect(predictiveProgressFlow) {
-                        predictiveProgressFlow.collect { progress ->
-                            if (!isSettlingPredictiveRelease) {
-                                predictiveSheetScale.snapTo(1f - 0.08f * progress)
-                            }
-                        }
-                    }
-                    LaunchedEffect(playerSheetState.isCollapsed) {
-                        if (playerSheetState.isCollapsed && predictiveSheetScale.value != 1f) {
-                            predictiveSheetScale.snapTo(1f)
-                        }
-                    }
-                    PlayerBottomSheet(
-                        state = playerSheetState,
-                        externalContainerState = sheetContainerState,
-                        expandedBackgroundColor = Color.Black,
-                        background = {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.5f)),
-                            )
-                        },
-                        onPredictiveBackProgress = { progress ->
-                            isSettlingPredictiveRelease = false
-                            predictiveProgressFlow.tryEmit(progress)
-                        },
-                        onPredictiveBackCancel = {
-                            isSettlingPredictiveRelease = true
-                            sheetCoroutineScope.launch {
-                                try {
-                                    predictiveSheetScale.settlePredictiveRelease(commit = false)
-                                } finally {
-                                    isSettlingPredictiveRelease = false
-                                }
-                            }
-                        },
-                    ) {
-                        ForceDarkContent {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        scaleX = predictiveSheetScale.value
-                                        scaleY = predictiveSheetScale.value
-                                    },
-                            ) {
-                                NowPlayingScreenContent(
-                                    sharedViewModel = viewModel,
-                                    navController = navController,
-                                    isExpanded = playerSheetState.progress > 0.5f,
-                                    dismissIcon = SimpIcons.KeyboardArrowDown,
-                                    onDismiss = {
-                                        sheetCoroutineScope.launch { predictiveSheetScale.snapTo(1f) }
-                                        playerSheetState.collapseSoft()
-                                    },
-                                )
-                                com.streamify.sdui.ui.SduiPlayerOverlayHost(
-                                    navController = navController,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
                 if (!isEntranceBlocking) {
                     if (sleepTimerState.isDone) {
                         Logger.w("MainActivity", "Sleep Timer Done: $sleepTimerState")
@@ -1762,6 +1686,81 @@ private fun MainAppContent(
             }
             },
         )
+                if (!isTabletLandscape) {
+                    val predictiveSheetScale = remember { Animatable(1f) }
+                    var isSettlingPredictiveRelease by remember { mutableStateOf(false) }
+                    val predictiveProgressFlow = remember {
+                        MutableSharedFlow<Float>(
+                            extraBufferCapacity = 1,
+                            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+                        )
+                    }
+                    LaunchedEffect(predictiveProgressFlow) {
+                        predictiveProgressFlow.collect { progress ->
+                            if (!isSettlingPredictiveRelease) {
+                                predictiveSheetScale.snapTo(1f - 0.08f * progress)
+                            }
+                        }
+                    }
+                    LaunchedEffect(playerSheetState.isCollapsed) {
+                        if (playerSheetState.isCollapsed && predictiveSheetScale.value != 1f) {
+                            predictiveSheetScale.snapTo(1f)
+                        }
+                    }
+                    PlayerBottomSheet(
+                        state = playerSheetState,
+                        externalContainerState = sheetContainerState,
+                        expandedBackgroundColor = Color.Black,
+                        background = {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.5f)),
+                            )
+                        },
+                        onPredictiveBackProgress = { progress ->
+                            isSettlingPredictiveRelease = false
+                            predictiveProgressFlow.tryEmit(progress)
+                        },
+                        onPredictiveBackCancel = {
+                            isSettlingPredictiveRelease = true
+                            sheetCoroutineScope.launch {
+                                try {
+                                    predictiveSheetScale.settlePredictiveRelease(commit = false)
+                                } finally {
+                                    isSettlingPredictiveRelease = false
+                                }
+                            }
+                        },
+                    ) {
+                        ForceDarkContent {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = predictiveSheetScale.value
+                                        scaleY = predictiveSheetScale.value
+                                    },
+                            ) {
+                                NowPlayingScreenContent(
+                                    sharedViewModel = viewModel,
+                                    navController = navController,
+                                    isExpanded = playerSheetState.progress > 0.5f,
+                                    dismissIcon = SimpIcons.KeyboardArrowDown,
+                                    onDismiss = {
+                                        sheetCoroutineScope.launch { predictiveSheetScale.snapTo(1f) }
+                                        playerSheetState.collapseSoft()
+                                    },
+                                )
+                                com.streamify.sdui.ui.SduiPlayerOverlayHost(
+                                    navController = navController,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         }
     }
 }

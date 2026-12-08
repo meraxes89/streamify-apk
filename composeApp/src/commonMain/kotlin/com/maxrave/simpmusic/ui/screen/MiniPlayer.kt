@@ -100,6 +100,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import com.maxrave.simpmusic.ui.screen.player.LocalPlayerSheetState
 import com.maxrave.simpmusic.ui.screen.player.reportPlayerSheetBounds
 import kotlin.math.abs
