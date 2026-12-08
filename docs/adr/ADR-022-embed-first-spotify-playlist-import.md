@@ -3,7 +3,7 @@ id: ADR-022
 title: Embed-first Spotify playlist retrieval and concurrent track resolution
 status: Accepted
 date: 2026-12-08
-verified: 449e6d11b87c56c0348bc4946eea46a854d5633b
+verified: 81994cd4c16f41bb65d71f4c7224b6bada610043
 ---
 
 # ADR-022: Embed-first Spotify playlist retrieval and concurrent track resolution
@@ -65,4 +65,4 @@ lacks an `accessToken` or Pathfinder v2 fails on the first continuation page:
 
 ---
 
-<!-- doc-verified-against: 449e6d11b87c56c0348bc4946eea46a854d5633b -->
+<!-- doc-verified-against: 81994cd4c16f41bb65d71f4c7224b6bada610043 -->
