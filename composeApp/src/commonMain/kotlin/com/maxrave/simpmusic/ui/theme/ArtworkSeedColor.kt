@@ -14,7 +14,6 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
-import coil3.request.allowHardware
 import coil3.size.Precision
 import com.materialkolor.PaletteStyle
 import com.materialkolor.hct.Hct
@@ -135,7 +134,6 @@ fun rememberArtworkSeedColor(
                         .data(normalizedUrl)
                         .size(SEED_SAMPLE_PX, SEED_SAMPLE_PX)
                         .precision(Precision.EXACT)
-                        .allowHardware(false)
                         .memoryCacheKey("artwork-colors:$normalizedUrl")
                         .diskCacheKey(normalizedUrl)
                         .diskCachePolicy(CachePolicy.ENABLED)
