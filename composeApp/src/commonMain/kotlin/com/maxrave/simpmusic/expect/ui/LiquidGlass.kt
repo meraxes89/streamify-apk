@@ -85,6 +85,13 @@ internal class SovereignPyramidPacer(
         sceneVersion++
     }
 
+    /** Advances [sceneVersion] for downstream consumers after a capture without re-dirtying the pacer. */
+    fun markSceneCaptured() {
+        sceneVersion++
+        lastPyramidVersion = sceneVersion
+        skippedWhileDirty = false
+    }
+
     fun reportFrameDurationNanos(durationNanos: Long) {
         gate60.reportFrameDurationNanos(durationNanos)
         gate30.reportFrameDurationNanos(durationNanos)
@@ -329,7 +336,7 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
                                 drawRect(sovereignState.backgroundColor)
                                 this@drawWithContent.drawContent()
                             }
-                            sovereignState.pacer.markSceneDirty()
+                            sovereignState.pacer.markSceneCaptured()
                             sovereignState.snapshot?.requestCapture()
                         } finally {
                             sovereignState.isRecording = false

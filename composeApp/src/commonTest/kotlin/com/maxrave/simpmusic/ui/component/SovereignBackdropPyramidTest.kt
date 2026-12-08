@@ -67,6 +67,24 @@ class SovereignBackdropPyramidTest {
     }
 
     @Test
+    fun markSceneCapturedDoesNotScheduleIdleVsyncLoop() {
+        var flushCount = 0
+        var scheduledCount = 0
+        val pacer = SovereignPyramidPacer(
+            scheduleVsync = { scheduledCount++ },
+            onFlushRequested = { flushCount++ },
+        )
+
+        assertTrue(pacer.shouldUpdatePyramid(paceAt60Hz = true, scrollCaptureHz = 30))
+        pacer.markSceneCaptured()
+
+        // Subsequent idle draws must not see a stale sceneVersion or schedule trailing flushes.
+        assertFalse(pacer.shouldUpdatePyramid(paceAt60Hz = true, scrollCaptureHz = 30))
+        assertEquals(0, scheduledCount)
+        assertEquals(0, flushCount)
+    }
+
+    @Test
     fun pacerTrailingFlushIsNoOpIfNextScrollFrameAlreadyUpdated() {
         val pendingCallbacks = mutableListOf<() -> Unit>()
         var flushCount = 0
@@ -135,6 +153,24 @@ class SovereignBackdropPyramidTest {
         }
         assertTrue(flushCount >= 1)
         assertFalse(pacer.skippedWhileDirty)
+    }
+
+    @Test
+    fun markSceneCapturedDoesNotScheduleIdleVsyncLoop() {
+        var flushCount = 0
+        var scheduledCount = 0
+        val pacer = SovereignPyramidPacer(
+            scheduleVsync = { scheduledCount++ },
+            onFlushRequested = { flushCount++ },
+        )
+
+        assertTrue(pacer.shouldUpdatePyramid(paceAt60Hz = true, scrollCaptureHz = 30))
+        pacer.markSceneCaptured()
+
+        // Subsequent idle draws must not see a stale sceneVersion or schedule trailing flushes.
+        assertFalse(pacer.shouldUpdatePyramid(paceAt60Hz = true, scrollCaptureHz = 30))
+        assertEquals(0, scheduledCount)
+        assertEquals(0, flushCount)
     }
 
     @Test
