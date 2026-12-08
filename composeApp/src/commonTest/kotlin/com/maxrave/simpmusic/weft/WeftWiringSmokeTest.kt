@@ -29,11 +29,12 @@ class WeftWiringSmokeTest {
             assertTrue(slot >= 0, "Expected claimed playhead slot >= 0")
 
             val prodTsNs = reader.slotProdTimestampNs(slot)
-            val changed = extrapolator.ingestSlot(
-                buf = reader.byteView(slot),
-                prodTsNs = prodTsNs,
-                frameTimeNanos = 1_016_000_000L,
-            )
+            val changed =
+                extrapolator.ingestSlot(
+                    buf = reader.byteView(slot),
+                    prodTsNs = prodTsNs,
+                    frameTimeNanos = 1_016_000_000L,
+                )
             assertTrue(changed)
             assertTrue(extrapolator.isPlaying)
             assertEquals(180_000L, extrapolator.durationMs)
