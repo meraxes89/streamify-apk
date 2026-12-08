@@ -7,8 +7,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -40,6 +44,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
@@ -59,8 +64,6 @@ import dev.weft.compose.WeftFrameHub
 import dev.weft.compose.WeftIdlePolicy
 import dev.weft.compose.rememberWeftFrameHub
 import dev.weft.compose.rememberWeftSlotChannel
-import dev.weft.compose.WeftIdlePolicy
-import dev.weft.compose.rememberWeftFrameHub
 import dev.weft.compose.text.WeftGlowPalette
 import dev.weft.compose.text.WeftPlayheadExtractor
 import dev.weft.compose.text.WeftSweepSegments
@@ -756,7 +759,7 @@ fun LyricsView(
                                         translatedWords = translatedWords,
                                         romanizedWords = romanizedWords,
                                         playheadHub = playheadHub,
-                                        effectiveLyricsOffsetMs = effectiveLyricsOffsetMs,
+                                        effectiveLyricsOffsetMs = effectiveLyricsOffsetMs.toLong(),
                                         isCurrent = index == currentLineIndex,
                                         customFontSize = if (appleStyle) AppleMusicLyricFontSize else null,
                                         glow = if (appleStyle && index == currentLineIndex) AppleMusicActiveLineGlow else null,
@@ -1059,11 +1062,12 @@ fun RichSyncLyricsLineItem(
             WeftSweepSegments(startChars, endChars, startMs, endMs)
         }
 
+    val density = LocalDensity.current
     val baseTextStyle =
         if (customFontSize != null) {
             typo().headlineMedium.copy(
                 fontSize = customFontSize,
-                lineHeight = customFontSize * 1.2f + wrappedLineSpacing,
+                lineHeight = with(density) { (customFontSize.toDp() * 1.2f + wrappedLineSpacing).toSp() },
             )
         } else {
             typo().headlineLarge
