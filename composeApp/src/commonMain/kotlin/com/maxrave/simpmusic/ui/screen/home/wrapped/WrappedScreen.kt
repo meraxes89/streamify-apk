@@ -441,9 +441,10 @@ private fun WrappedReel(
                                 }
                             },
                     ) {
+                        val pageMaxHeight = maxHeight
                         val stageDp =
                             computeWrappedStageHeightDp(
-                                maxHeightDp = maxHeight.value,
+                                maxHeightDp = pageMaxHeight.value,
                                 topInsetDp = topInset.value,
                                 bottomInsetDp = bottomInset.value,
                             ).dp
@@ -458,7 +459,7 @@ private fun WrappedReel(
                                             .widthIn(max = 560.dp)
                                             .fillMaxWidth()
                                             .verticalScroll(scroll)
-                                            .heightIn(min = maxHeight)
+                                            .heightIn(min = pageMaxHeight)
                                             .padding(
                                                 start = 20.dp,
                                                 top = topInset + 68.dp,

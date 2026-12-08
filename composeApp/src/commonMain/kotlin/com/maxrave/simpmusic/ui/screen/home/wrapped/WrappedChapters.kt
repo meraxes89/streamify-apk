@@ -576,7 +576,7 @@ private fun WrappedLeaders(
                 wrapped.topTracks.map {
                     WrappedLeaderItem(
                         title = it.song.title,
-                        subtitle = it.song.artistName?.firstOrNull()?.name.orEmpty(),
+                        subtitle = it.song.artistName?.firstOrNull().orEmpty(),
                         thumbnailUrl = it.song.thumbnails,
                         circular = false,
                     )
@@ -585,7 +585,7 @@ private fun WrappedLeaders(
                 wrapped.topArtists.map {
                     WrappedLeaderItem(
                         title = it.artist.name,
-                        subtitle = stringResource(Res.string.wrapped_plays, formatCount(it.plays)),
+                        subtitle = stringResource(Res.string.wrapped_plays, formatCount(it.playCount)),
                         thumbnailUrl = it.artist.thumbnails,
                         circular = true,
                     )
@@ -594,7 +594,7 @@ private fun WrappedLeaders(
                 wrapped.topAlbums.map {
                     WrappedLeaderItem(
                         title = it.album.title,
-                        subtitle = it.album.artistName?.firstOrNull()?.name.orEmpty(),
+                        subtitle = it.album.artistName?.firstOrNull().orEmpty(),
                         thumbnailUrl = it.album.thumbnails,
                         circular = false,
                     )
@@ -603,9 +603,9 @@ private fun WrappedLeaders(
     val lead = items.firstOrNull() ?: return
     val (plays, timeSeconds) =
         when (card) {
-            WrappedCard.TOP_TRACKS -> wrapped.topTracks.first().let { it.plays to it.listenedSeconds }
-            WrappedCard.TOP_ARTISTS -> wrapped.topArtists.first().let { it.plays to it.listenedSeconds }
-            else -> wrapped.topAlbums.first().let { it.plays to it.listenedSeconds }
+            WrappedCard.TOP_TRACKS -> wrapped.topTracks.first().let { it.playCount to it.listenedSeconds }
+            WrappedCard.TOP_ARTISTS -> wrapped.topArtists.first().let { it.playCount to it.listenedSeconds }
+            else -> wrapped.topAlbums.first().let { it.playCount to 0L }
         }
     val sticker =
         stringResource(
@@ -884,21 +884,21 @@ private fun WrappedListeningType(
     val archetypeTitle =
         stringResource(
             when (wrapped.archetype) {
-                WrappedArchetype.REGULAR -> Res.string.wrapped_archetype_regular
-                WrappedArchetype.EXPLORER -> Res.string.wrapped_archetype_explorer
-                WrappedArchetype.OMNIVORE -> Res.string.wrapped_archetype_omnivore
-                WrappedArchetype.DEVOTEE -> Res.string.wrapped_archetype_devotee
-                WrappedArchetype.DEEP_DIVER -> Res.string.wrapped_archetype_deep_diver
+                WrappedArchetype.THE_REGULAR -> Res.string.wrapped_archetype_regular
+                WrappedArchetype.THE_EXPLORER -> Res.string.wrapped_archetype_explorer
+                WrappedArchetype.THE_OMNIVORE -> Res.string.wrapped_archetype_omnivore
+                WrappedArchetype.THE_DEVOTEE -> Res.string.wrapped_archetype_devotee
+                WrappedArchetype.THE_DEEP_DIVER -> Res.string.wrapped_archetype_deep_diver
             },
         )
     val fp = wrapped.stats.fingerprint
     val archetypeDesc =
         when (wrapped.archetype) {
-            WrappedArchetype.REGULAR -> stringResource(Res.string.wrapped_archetype_regular_desc, formatPercent(fp.regularity))
-            WrappedArchetype.EXPLORER -> stringResource(Res.string.wrapped_archetype_explorer_desc, formatPercent(fp.discovery))
-            WrappedArchetype.OMNIVORE -> stringResource(Res.string.wrapped_archetype_omnivore_desc, formatCount(wrapped.stats.distinctArtists))
-            WrappedArchetype.DEVOTEE -> stringResource(Res.string.wrapped_archetype_devotee_desc, formatPercent(fp.loyalty))
-            WrappedArchetype.DEEP_DIVER -> stringResource(Res.string.wrapped_archetype_deep_diver_desc, formatPercent(fp.repetition))
+            WrappedArchetype.THE_REGULAR -> stringResource(Res.string.wrapped_archetype_regular_desc, formatPercent(fp.consistency))
+            WrappedArchetype.THE_EXPLORER -> stringResource(Res.string.wrapped_archetype_explorer_desc, formatPercent(fp.discovery))
+            WrappedArchetype.THE_OMNIVORE -> stringResource(Res.string.wrapped_archetype_omnivore_desc, formatCount(wrapped.stats.distinctArtists))
+            WrappedArchetype.THE_DEVOTEE -> stringResource(Res.string.wrapped_archetype_devotee_desc, formatPercent(fp.concentration))
+            WrappedArchetype.THE_DEEP_DIVER -> stringResource(Res.string.wrapped_archetype_deep_diver_desc, formatPercent(fp.replay))
         }
 
     WrappedSticker(
