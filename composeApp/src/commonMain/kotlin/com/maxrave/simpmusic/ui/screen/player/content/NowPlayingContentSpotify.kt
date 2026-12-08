@@ -10,7 +10,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
+import dev.weft.compose.rememberWeftAnimatedPhase
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -2122,17 +2123,13 @@ internal fun ColumnScope.SpotifyPlaybackControls(
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Left,
         )
-        val sweepTransition = rememberInfiniteTransition(label = "nowPlayingCrossfadeSweep")
-        val crossfadeSweepState = sweepTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(3200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-            label = "nowPlayingSweepHead",
-        )
+        val crossfadeSweepState =
+            rememberWeftAnimatedPhase(
+                tag = "nowPlayingCrossfadeSweep",
+                active = timeProgressState.timeline.isCrossfading && LocalPlaybackActive.current,
+                durationMs = 3200,
+                reverse = false,
+            )
         AnimatedVisibility(
             enter = fadeIn(),
             exit = fadeOut(),

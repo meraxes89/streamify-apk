@@ -242,6 +242,10 @@ internal class SovereignBackdropState(
     }
 
     fun readFlushTick(): Int = flushTick.intValue
+
+    fun requestTrailingFlush() {
+        flushTick.intValue++
+    }
 }
 
 /**
@@ -251,6 +255,18 @@ internal class SovereignBackdropState(
  */
 internal object SovereignBackdropRegistry {
     private val entries = mutableListOf<Pair<LayerBackdrop, SovereignBackdropState>>()
+    var isScrollInProgress: Boolean = false
+        private set
+
+    fun setScrollInProgress(active: Boolean) {
+        if (isScrollInProgress == active) return
+        isScrollInProgress = active
+        if (!active) {
+            for (i in entries.indices) {
+                entries[i].second.requestTrailingFlush()
+            }
+        }
+    }
 
     fun register(backdrop: LayerBackdrop, state: SovereignBackdropState) {
         val idx = entries.indexOfFirst { it.first === backdrop }
@@ -290,18 +306,21 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
             } else if (sovereignState.isRecording || (!sovereignState.hasConsumers() && sovereignState.snapshot == null)) {
                 drawContent()
             } else {
-                sovereignState.evaluateFramePacing()
-                if (sovereignState.captureAllowedThisFrame || sovereignState.pacer.lastPyramidVersion < 0L) {
-                    sovereignState.isRecording = true
-                    try {
-                        sovereignState.layer.record {
-                            drawRect(sovereignState.backgroundColor)
-                            this@drawWithContent.drawContent()
+                val flingFreeze = SovereignBackdropRegistry.isScrollInProgress && sovereignState.pacer.lastPyramidVersion >= 0L
+                if (!flingFreeze) {
+                    sovereignState.evaluateFramePacing()
+                    if (sovereignState.captureAllowedThisFrame || sovereignState.pacer.lastPyramidVersion < 0L) {
+                        sovereignState.isRecording = true
+                        try {
+                            sovereignState.layer.record {
+                                drawRect(sovereignState.backgroundColor)
+                                this@drawWithContent.drawContent()
+                            }
+                            sovereignState.pacer.markSceneDirty()
+                            sovereignState.snapshot?.requestCapture()
+                        } finally {
+                            sovereignState.isRecording = false
                         }
-                        sovereignState.pacer.markSceneDirty()
-                        sovereignState.snapshot?.requestCapture()
-                    } finally {
-                        sovereignState.isRecording = false
                     }
                 }
                 // Always draw live content directly so child animations (e.g. NavHost Fade/Slide)

@@ -135,6 +135,120 @@ private const val FULLSCREEN_LYRICS_EXIT_MS = 220
 @OptIn(ExperimentalFoundationApi::class)
 @ExperimentalMaterial3Api
 @Composable
+fun NowPlayingOverlaySheet(
+    isExpanded: Boolean,
+    sharedViewModel: SharedViewModel = koinInject(),
+    navController: NavController,
+    onDismiss: () -> Unit = {},
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isExpanded) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+        ),
+        label = "nowPlayingSheetProgress",
+    )
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isExpanded) {
+        if (!isExpanded) dragOffsetPx = 0f
+    }
+
+    val predictiveSheetScale = remember { androidx.compose.animation.core.Animatable(1f) }
+    var isSettlingPredictiveRelease by remember { mutableStateOf(false) }
+    val predictiveProgressFlow = remember {
+        kotlinx.coroutines.flow.MutableSharedFlow<Float>(
+            extraBufferCapacity = 1,
+            onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+        )
+    }
+    LaunchedEffect(predictiveProgressFlow) {
+        predictiveProgressFlow.collect { p ->
+            if (!isSettlingPredictiveRelease) {
+                predictiveSheetScale.snapTo(1f - 0.08f * p)
+            }
+        }
+    }
+
+    if (isExpanded) {
+        PlatformPredictiveBackHandler(
+            enabled = true,
+            onProgress = { p ->
+                isSettlingPredictiveRelease = false
+                predictiveProgressFlow.tryEmit(p)
+            },
+            onCancel = {
+                isSettlingPredictiveRelease = true
+                coroutineScope.launch {
+                    try {
+                        predictiveSheetScale.settlePredictiveRelease(commit = false)
+                    } finally {
+                        isSettlingPredictiveRelease = false
+                    }
+                }
+            },
+            onCommit = onDismiss,
+        )
+    }
+
+    val dragState = androidx.compose.foundation.gestures.rememberDraggableState { delta ->
+        if (isExpanded) {
+            dragOffsetPx = (dragOffsetPx + delta).coerceAtLeast(0f)
+        }
+    }
+
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val h = size.height.coerceAtLeast(1f)
+                    translationY = (1f - progress) * h + dragOffsetPx
+                    alpha = if (progress <= 0.001f && !isExpanded) 0f else 1f
+                    val s = predictiveSheetScale.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .then(
+                    if (isExpanded) {
+                        Modifier
+                            .background(Color.Black)
+                            .androidx.compose.foundation.gestures.draggable(
+                                state = dragState,
+                                orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
+                                onDragStopped = { velocity ->
+                                    if (dragOffsetPx > 220f || velocity > 900f) {
+                                        dragOffsetPx = 0f
+                                        onDismiss()
+                                    } else {
+                                        dragOffsetPx = 0f
+                                    }
+                                },
+                            )
+                    } else {
+                        Modifier
+                    },
+                ),
+    ) {
+        NowPlayingScreenContent(
+            sharedViewModel = sharedViewModel,
+            navController = navController,
+            isExpanded = isExpanded,
+            dismissIcon = SimpIcons.KeyboardArrowDown,
+            onDismiss = onDismiss,
+        )
+        if (isExpanded) {
+            com.streamify.sdui.ui.SduiPlayerOverlayHost(
+                navController = navController,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@ExperimentalMaterial3Api
+@Composable
 fun NowPlayingScreen(
     sharedViewModel: SharedViewModel = koinInject(),
     navController: NavController,

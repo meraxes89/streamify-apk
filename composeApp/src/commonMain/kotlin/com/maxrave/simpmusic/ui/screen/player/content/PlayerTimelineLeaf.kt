@@ -5,7 +5,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
+import dev.weft.compose.rememberWeftAnimatedPhase
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
@@ -124,18 +125,14 @@ internal fun rememberCrossfadeTrackColor(
 ): Color {
     val targetColor =
         if (isCrossfading) {
-            val infiniteTransition = rememberInfiniteTransition(label = "crossfadeRainbow")
-            val rainbowHue by infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec =
-                    infiniteRepeatable(
-                        animation = tween(1000, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart,
-                    ),
-                label = "rainbowHue",
-            )
-            hsvToColor(rainbowHue, 1f, 1f)
+            val rainbowPhase =
+                rememberWeftAnimatedPhase(
+                    tag = "crossfadeRainbow",
+                    active = isCrossfading,
+                    durationMs = 1000,
+                    reverse = false,
+                )
+            hsvToColor(rainbowPhase.floatValue * 360f, 1f, 1f)
         } else {
             defaultColor
         }

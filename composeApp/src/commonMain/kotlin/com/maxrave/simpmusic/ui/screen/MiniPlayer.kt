@@ -12,7 +12,8 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
+import dev.weft.compose.rememberWeftAnimatedPhase
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -495,17 +496,13 @@ fun MiniPlayer(
         // Head of the highlight that travels through the "Crossfading" label, 0..1. Runs
         // unconditionally: putting it behind the crossfade check would restart the animation from
         // zero each time the label appears, so the sweep would jump rather than continue.
-        val sweepTransition = rememberInfiniteTransition(label = "miniPlayerCrossfadeSweep")
-        val crossfadeSweepState = sweepTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(3200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-            label = "miniPlayerSweepHead",
-        )
+        val crossfadeSweepState =
+            rememberWeftAnimatedPhase(
+                tag = "miniPlayerCrossfadeSweep",
+                active = isCrossfading && LocalPlaybackActive.current,
+                durationMs = 3200,
+                reverse = false,
+            )
         val progressColor = textColor
 
         var isSliding by rememberSaveable {

@@ -4,7 +4,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
+import dev.weft.compose.rememberWeftAnimatedPhase
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
@@ -62,19 +63,18 @@ fun AudioPlayingIndicator(
     modifier: Modifier = Modifier,
     color: Color = AudioIndicatorCyan,
 ) {
-    val transition = rememberInfiniteTransition(label = "audioPlaying")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = AUDIO_CYCLE_MS, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "phase",
-    )
+    val isPlaying = LocalPlaybackActive.current
+    val phaseState =
+        rememberWeftAnimatedPhase(
+            tag = "audioPlaying",
+            active = isPlaying,
+            durationMs = AUDIO_CYCLE_MS,
+            reverse = false,
+            initialPhase = 0.35f,
+        )
 
     Canvas(modifier = modifier) {
+        val phase = phaseState.floatValue
         val scale = minOf(size.width / AUDIO_COMP_WIDTH, size.height / AUDIO_COMP_HEIGHT)
         val originX = (size.width - AUDIO_COMP_WIDTH * scale) / 2f
         val originY = (size.height - AUDIO_COMP_HEIGHT * scale) / 2f
@@ -135,19 +135,17 @@ fun DownloadingIndicator(
     modifier: Modifier = Modifier,
     color: Color = Color.White,
 ) {
-    val transition = rememberInfiniteTransition(label = "downloading")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = DOWNLOAD_CYCLE_MS, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "phase",
-    )
+    val phaseState =
+        rememberWeftAnimatedPhase(
+            tag = "downloading",
+            active = true,
+            durationMs = DOWNLOAD_CYCLE_MS,
+            reverse = false,
+            initialPhase = 0f,
+        )
 
     Canvas(modifier = modifier) {
+        val phase = phaseState.floatValue
         val scale = minOf(size.width, size.height) / DL_COMP
         val originX = (size.width - DL_COMP * scale) / 2f
         val originY = (size.height - DL_COMP * scale) / 2f

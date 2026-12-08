@@ -136,8 +136,12 @@ import com.maxrave.simpmusic.ui.screen.login.GoogleOnboardingAuthScreen
 import com.maxrave.simpmusic.ui.screen.other.StreamifySplashScreen
 import com.streamify.supabase.AuthState
 import com.streamify.supabase.StreamifyAuthManager
+import com.maxrave.simpmusic.ui.screen.player.NowPlayingOverlaySheet
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
-import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreenContent
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
+import com.maxrave.simpmusic.ui.screen.player.NowPlayingOverlaySheet
+import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActiveContent
 import com.maxrave.simpmusic.startup.BootStage
 import com.maxrave.simpmusic.startup.ColdStartGate
 import com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady
@@ -854,6 +858,7 @@ private fun MainAppContent(
             LocalIndication provides platformIndication,
             // Decoupled from AppTheme so toggling liquid glass never rebuilds MaterialTheme color schemes.
             LocalLiquidGlassEnabled provides (isLiquidGlassEnabled == TRUE),
+            LocalPlaybackActive provides (nowPlayingData?.isPlaying == true),
             LocalColdStartInteractiveReady provides (bootStage == BootStage.INTERACTIVE_READY),
         ) {
         LaunchedEffect(isEntranceBlocking) {
@@ -1355,13 +1360,15 @@ private fun MainAppContent(
                     }
                 }
 
-                if (isShowNowPlaylistScreen && !isTabletLandscape) {
+                if (isShowMiniPlayer && !isTabletLandscape) {
                     ForceDarkContent {
-                        NowPlayingScreen(
+                        NowPlayingOverlaySheet(
+                            isExpanded = isShowNowPlaylistScreen,
                             navController = navController,
-                        ) {
-                            isShowNowPlaylistScreen = false
-                        }
+                            onDismiss = {
+                                isShowNowPlaylistScreen = false
+                            },
+                        )
                     }
                 }
 

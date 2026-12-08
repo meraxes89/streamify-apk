@@ -289,6 +289,10 @@ fun HomeScreen(
     val navigator = LocalStreamifyNavigator.current
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberLazyListState()
+    LaunchedEffect(scrollState) {
+        androidx.compose.runtime.snapshotFlow { scrollState.isScrollInProgress }
+            .collect { com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry.setScrollInProgress(it) }
+    }
     val isScrollingUp = scrollState.isScrollingUp()
     val accountInfo by viewModel.accountInfo.collectAsStateWithLifecycle()
     val homeData by viewModel.homeItemList.collectAsStateWithLifecycle()

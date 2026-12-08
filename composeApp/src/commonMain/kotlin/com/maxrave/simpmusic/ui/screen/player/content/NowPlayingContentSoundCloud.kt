@@ -7,7 +7,8 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
+import dev.weft.compose.rememberWeftAnimatedPhase
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -758,17 +759,17 @@ private fun NowPlayingSoundCloudLayout(
 @Composable
 private fun SoundCloudPlaybackStatus(state: NowPlayingContentState) = LeftToRight {
     val colors = MaterialTheme.colorScheme
-    val transition = rememberInfiniteTransition(label = "soundCloudCrossfadeSweep")
-    val sweepState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(animation = tween(3200, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-        label = "soundCloudSweepHead",
-    )
     val isCrossfading by
         remember(state.timelineFlow) {
             state.timelineFlow.map { it.isCrossfading }.distinctUntilChanged()
         }.collectAsStateWithLifecycle(state.timelineFlow.value.isCrossfading)
+    val sweepState =
+        rememberWeftAnimatedPhase(
+            tag = "soundCloudCrossfadeSweep",
+            active = isCrossfading && LocalPlaybackActive.current,
+            durationMs = 3200,
+            reverse = false,
+        )
     Crossfade(
         targetState = isCrossfading to state.audioQualityLabel,
         animationSpec = tween(300),

@@ -45,7 +45,10 @@ import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.ui.theme.fontFamily
+import dev.weft.compose.rememberWeftAnimatedPhase
 import kotlinx.coroutines.launch
 
 /**
@@ -87,35 +90,16 @@ fun SireenBrandingBadge(
         }
     }
 
-    // Micro-spectrum animated equalizer bars (gentle, non-distracting)
-    val infiniteTransition = rememberInfiniteTransition(label = "microSpectrum")
-    val bar1State = infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "bar1",
-    )
-    val bar2State = infiniteTransition.animateFloat(
-        initialValue = 0.80f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 720, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "bar2",
-    )
-    val bar3State = infiniteTransition.animateFloat(
-        initialValue = 0.40f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "bar3",
-    )
+    // Micro-spectrum animated equalizer bars (parks at 0 Hz when playback is paused)
+    val spectrumActive = LocalPlaybackActive.current && !LocalReduceMotion.current
+    val spectrumPhase =
+        rememberWeftAnimatedPhase(
+            tag = "microSpectrum",
+            active = spectrumActive,
+            durationMs = 950,
+            reverse = true,
+            initialPhase = 0.45f,
+        )
 
     // Pill geometry matching CreateActions / ChipGroup
     val pillShape = CircleShape
@@ -166,9 +150,10 @@ fun SireenBrandingBadge(
                             val maxH = size.height
                             val radius = CornerRadius(1.dp.toPx())
                             onDrawBehind {
-                                val bar1Phase = bar1State.value
-                                val bar2Phase = bar2State.value
-                                val bar3Phase = bar3State.value
+                                val p = spectrumPhase.floatValue
+                                val bar1Phase = 0.35f + 0.50f * p
+                                val bar2Phase = 0.80f - 0.45f * p
+                                val bar3Phase = 0.40f + 0.55f * ((p + 0.35f) % 1f)
 
                                 drawRoundRect(
                                     color = beaconColor1,

@@ -415,7 +415,7 @@ python3 scripts/verify_docs.py
   drawn with `Paint(isDither = true, filterQuality = FilterQuality.Low)` for
   1-tap GPU bilinear upscaling without OLED banding or API < 31 / Tier 3–4
   unblurred fallback (`AppleMusicMeshBackdropTest`).
-* **Weft `0.3.1` Zero-Alloc Layer, Shader & FBO Pacing (`dev.weft:weft-*`):**
+* **Weft `0.3.2` Zero-Alloc Layer, Idle-Park, Shader & FBO Pacing (`dev.weft:weft-*`):**
   `MiniPlayerSwipeTrackViewport` and `LiquidGlassTabBar` active pill blob drive
   RenderNode transforms via `Modifier.weftLayer` + `WeftSlotChannel` +
   `WeftAtomicWakeChannel` (`AutoPark`); `AppleMusicLyricsLines` / `LyricsView`
@@ -423,9 +423,12 @@ python3 scripts/verify_docs.py
   `weftAppleMusicLyricFocus` (`WeftFrameHub` + `WeftBlurCache`);
   `NowPlayingContentAppleMusic` (`AmbientGlowEffect`) and
   `Modifier.streamifyGpuVisualizer` execute via `Modifier.weftShaderDraw` +
-  little-endian `0xAABBGGRR` `WeftBitmapTexture(DATA_RAW)`; and
+  little-endian `0xAABBGGRR` `WeftBitmapTexture(DATA_RAW)`;
   `SovereignPyramidPacer` delegates backdrop FBO pacing & GPU backoff to
-  `WeftClaimGate` (`WeftGraphicsBridgeTest`). `Modifier.layerBackdrop` (`LiquidGlass.kt`)
-  records `sovereignState.layer` on paced frames while always drawing live content via
-  `drawContent()`, preventing child `NavHost` transitions (`Fade`/`SharedAxisX`) or
-  draw-phase snapshot observations from freezing on a paced backdrop frame.
+  `WeftClaimGate` (`WeftGraphicsBridgeTest`); `rememberWeftAnimatedPhase`
+  (`WeftWakeAuthority`) parks ambient/crossfade/indicator loops at 0 Hz when
+  paused via `LocalPlaybackActive`; `NowPlayingOverlaySheet` replaces
+  conditional `ModalBottomSheet` mounting with a pre-measured `graphicsLayer`
+  slide; and `Modifier.layerBackdrop` (`LiquidGlass.kt`) skips FBO re-recording
+  during `HomeScreen` scroll flings (`SovereignBackdropRegistry.isScrollInProgress`)
+  while always drawing live content via `drawContent()`.

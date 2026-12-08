@@ -30,7 +30,10 @@ import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.screen.home.wrapped.formatCount
 import com.maxrave.simpmusic.ui.screen.home.wrapped.wholeMinutes
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
+import com.maxrave.simpmusic.ui.theme.LocalWeftScrollActive
+import dev.weft.compose.rememberWeftAnimatedPhase
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.WrappedYear
 import org.jetbrains.compose.resources.stringResource
@@ -56,17 +59,16 @@ fun WrappedHomeCard(
         onDismissed()
     }
     val reduceMotion = LocalReduceMotion.current
-    val burstTurn by
-        if (!reduceMotion) {
-            rememberInfiniteTransition(label = "WrappedHomeBurst").animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
-                label = "WrappedHomeBurst",
-            )
-        } else {
-            androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-        }
+    val scrollActive = LocalWeftScrollActive.current
+    val playbackActive = LocalPlaybackActive.current
+    val burstPhase =
+        rememberWeftAnimatedPhase(
+            tag = "WrappedHomeBurst",
+            active = !reduceMotion && playbackActive && !scrollActive(),
+            durationMs = 24_000,
+            reverse = false,
+            initialPhase = 0f,
+        )
     SwipeToDismissBox(
         state = dismissState,
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -91,7 +93,7 @@ fun WrappedHomeCard(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .graphicsLayer { rotationZ = burstTurn }
+                            .graphicsLayer { rotationZ = burstPhase.floatValue * 360f }
                             .clip(MaterialShapes.SoftBurst.toShape())
                             .background(MaterialTheme.colorScheme.primaryContainer),
                 )

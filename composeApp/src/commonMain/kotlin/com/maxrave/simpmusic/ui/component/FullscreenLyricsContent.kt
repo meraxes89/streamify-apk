@@ -9,7 +9,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
+import dev.weft.compose.rememberWeftAnimatedPhase
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -1173,43 +1174,14 @@ internal fun AnimatedLyricsGradientBackground(
     val midColor2 = remember { Animatable(safeColor.copy(alpha = 0.85f)) }
     val endColor = remember { Animatable(Color.Black) }
 
-    // Dynamic gradient animation - MULTIPLE DIRECTIONS
-    // Replaces the previous `while(true) { delay(16) }` loop with a Compose
-    // infinite transition.
-    val gradientTransition = rememberInfiniteTransition(label = "lyricsGradient")
-    val animatedAngle by gradientTransition.animateFloat(
-        initialValue = -45f,
-        targetValue = 45f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 6000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "lyricsGradientAngle",
-    )
-    val animatedOffsetX by gradientTransition.animateFloat(
-        initialValue = -1500f,
-        targetValue = 1500f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 8000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "lyricsGradientOffsetX",
-    )
-    val animatedOffsetY by gradientTransition.animateFloat(
-        initialValue = -1000f,
-        targetValue = 1000f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 8000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "lyricsGradientOffsetY",
-    )
-    val gradientAngle = animatedAngle
-    val gradientOffsetX = animatedOffsetX
-    val gradientOffsetY = animatedOffsetY
+    // Dynamic gradient animation - AutoPark via WeftWakeAuthority when paused
+    val gradientActive = LocalPlaybackActive.current
+    val anglePhase = rememberWeftAnimatedPhase("lyricsGradientAngle", active = gradientActive, durationMs = 6000, reverse = true)
+    val offsetXPhase = rememberWeftAnimatedPhase("lyricsGradientOffsetX", active = gradientActive, durationMs = 8000, reverse = true)
+    val offsetYPhase = rememberWeftAnimatedPhase("lyricsGradientOffsetY", active = gradientActive, durationMs = 8000, reverse = true)
+    val gradientAngle = -45f + 90f * anglePhase.floatValue
+    val gradientOffsetX = -1500f + 3000f * offsetXPhase.floatValue
+    val gradientOffsetY = -1000f + 2000f * offsetYPhase.floatValue
 
     // Smooth color animation based on lyrics color
     LaunchedEffect(safeColor) {
