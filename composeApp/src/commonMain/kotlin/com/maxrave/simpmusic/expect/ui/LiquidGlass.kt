@@ -304,7 +304,9 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
                         sovereignState.isRecording = false
                     }
                 }
-                drawLayer(sovereignState.layer)
+                // Always draw live content directly so child animations (e.g. NavHost Fade/Slide)
+                // and draw-phase snapshot observations never freeze on a paced backdrop frame.
+                drawContent()
             }
         }
 }

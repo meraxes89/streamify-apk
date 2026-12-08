@@ -425,4 +425,7 @@ python3 scripts/verify_docs.py
   `Modifier.streamifyGpuVisualizer` execute via `Modifier.weftShaderDraw` +
   little-endian `0xAABBGGRR` `WeftBitmapTexture(DATA_RAW)`; and
   `SovereignPyramidPacer` delegates backdrop FBO pacing & GPU backoff to
-  `WeftClaimGate` (`WeftGraphicsBridgeTest`).
+  `WeftClaimGate` (`WeftGraphicsBridgeTest`). `Modifier.layerBackdrop` (`LiquidGlass.kt`)
+  records `sovereignState.layer` on paced frames while always drawing live content via
+  `drawContent()`, preventing child `NavHost` transitions (`Fade`/`SharedAxisX`) or
+  draw-phase snapshot observations from freezing on a paced backdrop frame.
