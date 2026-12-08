@@ -854,13 +854,24 @@ private fun MainAppContent(
     val isTablet = !appWindowSizeClass.isCompact
     val isTabletLandscape = isTablet && currentOrientation() == Orientation.LANDSCAPE
 
+    val queueDataState by viewModel.getQueueDataState().collectAsStateWithLifecycle()
     val activeArtworkUrl =
         nowPlayingData?.mediaItem?.takeIf { it != GenericMediaItem.EMPTY }?.metadata?.artworkUri?.takeIf { it.isNotBlank() }
             ?: nowPlayingData?.takeIf { it.mediaItem != GenericMediaItem.EMPTY }?.songEntity?.thumbnails
+    val activeVideoId =
+        nowPlayingData?.mediaItem?.takeIf { it != GenericMediaItem.EMPTY }?.mediaId
+            ?: nowPlayingData?.songEntity?.videoId
+    val nextArtworkUrl =
+        remember(queueDataState, activeVideoId) {
+            val tracks = queueDataState?.data?.listTracks ?: return@remember null
+            val idx = tracks.indexOfFirst { it.videoId == activeVideoId }
+            if (idx >= 0) tracks.getOrNull(idx + 1)?.thumbnails?.lastOrNull()?.url else null
+        }
     val artworkSeedColor =
         rememberArtworkSeedColor(
             artworkUrl = activeArtworkUrl,
             enabled = themeColorSource == THEME_COLOR_ALBUM_ART,
+            nextArtworkUrl = nextArtworkUrl,
         )
 
     AppTheme(

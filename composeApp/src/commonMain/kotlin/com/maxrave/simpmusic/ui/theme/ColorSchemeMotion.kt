@@ -24,7 +24,7 @@ import androidx.compose.ui.graphics.lerp
 fun animateColorScheme(
     colorScheme: ColorScheme,
     reduceMotion: Boolean,
-    animationSpec: FiniteAnimationSpec<Float> = remember { MotionScheme.expressive().defaultEffectsSpec() },
+    animationSpec: FiniteAnimationSpec<Float> = remember { MotionScheme.expressive().fastEffectsSpec() },
 ): ColorScheme {
     val enabled = !reduceMotion
     val progress = remember { Animatable(1f) }
