@@ -30,8 +30,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.streamify.motion.PlayerSheetState
 
 val LocalPlayerSheetContainer = staticCompositionLocalOf<PlayerSheetContainerState?> { null }
+val LocalPlayerSheetState = staticCompositionLocalOf<PlayerSheetState?> { null }
 
 class PlayerSheetContainerState {
     var coordinates: LayoutCoordinates? = null
@@ -49,6 +51,32 @@ data class PlayerSheetContainerStyle(
         val clamped = progress.coerceIn(0f, 1f)
         val radius = cornerRadius * (1f - clamped)
         return RoundedCornerShape(radius)
+    }
+}
+
+/**
+ * Reports an external MiniPlayer surface's exact on-screen [Rect] and [PlayerSheetContainerStyle]
+ * to [LocalPlayerSheetContainer] without altering the MiniPlayer's own surface/glass rendering.
+ */
+@Composable
+fun Modifier.reportPlayerSheetBounds(
+    color: Color,
+    cornerRadius: Dp,
+    elevation: Dp = 0.dp,
+    border: BorderStroke? = null,
+): Modifier {
+    val container = LocalPlayerSheetContainer.current ?: return this
+    val style = remember(color, cornerRadius, elevation, border) {
+        PlayerSheetContainerStyle(color, cornerRadius, elevation, border)
+    }
+    SideEffect { container.style = style }
+    return this.onGloballyPositioned { child ->
+        container.coordinates?.takeIf { it.isAttached }?.let { parent ->
+            container.bounds = Rect(
+                parent.localPositionOf(child, Offset.Zero),
+                parent.localPositionOf(child, Offset(child.size.width.toFloat(), child.size.height.toFloat())),
+            )
+        }
     }
 }
 

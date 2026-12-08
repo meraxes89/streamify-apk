@@ -67,7 +67,8 @@ fun PlayerBottomSheet(
     background: @Composable BoxScope.() -> Unit = {},
     prepareDismissal: (() -> (() -> Unit))? = null,
     isCollapsedContentClickable: Boolean = true,
-    collapsedContent: @Composable BoxScope.() -> Unit,
+    collapsedContent: (@Composable BoxScope.() -> Unit)? = null,
+    externalContainerState: PlayerSheetContainerState? = null,
     isExpandable: Boolean = true,
     isDraggableWhenCollapsed: Boolean = true,
     preserveContentWhenCollapsed: Boolean = false,
@@ -81,7 +82,9 @@ fun PlayerBottomSheet(
     val motionConfig = LocalMotionConfig.current
     val motionScheme = remember { MotionScheme.expressive() }
     val motion = remember(motionScheme) { PlayerSheetMotion(motionScheme) }
-    val container = remember(morphCollapsedContainer) { if (morphCollapsedContainer) PlayerSheetContainerState() else null }
+    val container = externalContainerState
+        ?: remember(morphCollapsedContainer) { if (morphCollapsedContainer) PlayerSheetContainerState() else null }
+    val hasExternalCollapsedSurface = collapsedContent == null
     val outlineCache = remember { PlayerSheetOutlineCache() }
     val expandedColor = expandedBackgroundColor.copy(alpha = 1f)
 
@@ -171,6 +174,9 @@ fun PlayerBottomSheet(
         Modifier
     }
 
+    val showSheetOverlay = !hasExternalCollapsedSurface || isOpening || state.isDragging
+    if (!showSheetOverlay) return
+
     // Scrim / backdrop behind the morphing sheet
     Box(
         modifier = modifier
@@ -189,10 +195,14 @@ fun PlayerBottomSheet(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer {
-                val y = (state.expandedBound - state.value).toPx().coerceAtLeast(0f)
-                translationY = y
                 val bounds = container?.bounds
                 val style = container?.style
+                val y = if (hasExternalCollapsedSurface && bounds != null) {
+                    0f
+                } else {
+                    (state.expandedBound - state.value).toPx().coerceAtLeast(0f)
+                }
+                translationY = y
                 val clampedProgress = state.progress.coerceIn(0f, 1f)
                 shape = if (bounds != null && style != null) {
                     outlineCache.shape(bounds, style, clampedProgress)
@@ -208,7 +218,11 @@ fun PlayerBottomSheet(
                 }
                 clip = true
             }
-            .onGloballyPositioned { container?.coordinates = it }
+            .onGloballyPositioned {
+                if (externalContainerState == null) {
+                    container?.coordinates = it
+                }
+            }
             .drawWithContent {
                 val style = container?.style
                 val bounds = container?.bounds
@@ -263,7 +277,7 @@ fun PlayerBottomSheet(
             }
         }
 
-        if (!state.isDismissed) {
+        if (!state.isDismissed && collapsedContent != null) {
             val collapsedModifier = Modifier
                 .layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints)
