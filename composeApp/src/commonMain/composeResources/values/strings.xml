@@ -486,6 +486,7 @@
     <string name="romanization_japanese_dict_failed">Couldn't download the Japanese dictionary. Check your connection and select Japanese again to retry.</string>
     <string name="theme_color">Theme color</string>
     <string name="theme_color_default">Default</string>
+    <string name="theme_color_album_art">Album art</string>
     <string name="theme_color_wallpaper">Wallpaper</string>
     <string name="theme_color_custom">Custom</string>
     <string name="custom_color">Custom color</string>

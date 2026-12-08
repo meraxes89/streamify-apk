@@ -143,6 +143,8 @@ import com.maxrave.simpmusic.startup.ColdStartGate
 import com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady
 import com.maxrave.simpmusic.startup.StartupThemeSnapshot
 import com.maxrave.simpmusic.ui.theme.AppTheme
+import com.maxrave.simpmusic.ui.theme.THEME_COLOR_ALBUM_ART
+import com.maxrave.simpmusic.ui.theme.rememberArtworkSeedColor
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController
 import com.maxrave.simpmusic.ui.theme.SovereignGraphicsFrameMonitor
@@ -822,10 +824,17 @@ private fun MainAppContent(
     val isTablet = !appWindowSizeClass.isCompact
     val isTabletLandscape = isTablet && currentOrientation() == Orientation.LANDSCAPE
 
+    val artworkSeedColor =
+        rememberArtworkSeedColor(
+            artworkUrl = nowPlayingData?.mediaItem?.takeIf { it != GenericMediaItem.EMPTY }?.metadata?.artworkUri,
+            enabled = themeColorSource == THEME_COLOR_ALBUM_ART,
+        )
+
     AppTheme(
         themeMode = themeMode,
         themeColorSource = themeColorSource,
         customThemeColor = parseThemeColorHex(customThemeColorHex),
+        artworkSeedColor = artworkSeedColor,
         sovereignGraphicsBeta = isSovereignGraphicsBeta,
     ) {
         SovereignGraphicsFrameMonitor(enabled = isSovereignGraphicsBeta)

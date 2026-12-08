@@ -155,6 +155,7 @@ fun AppTheme(
     themeMode: String = DataStoreManager.THEME_MODE_SYSTEM,
     themeColorSource: String = DataStoreManager.THEME_COLOR_DEFAULT,
     customThemeColor: Color? = null,
+    artworkSeedColor: Color? = null,
     liquidGlassEnabled: Boolean = true,
     sovereignGraphicsBeta: Boolean = false,
     content:
@@ -163,6 +164,7 @@ fun AppTheme(
 ) {
     val isDark = isDarkTheme(themeMode)
     val reduceMotion = rememberIsReducedMotionEnabled()
+    val useAlbumArtTheme = themeColorSource == THEME_COLOR_ALBUM_ART && artworkSeedColor != null
     val wallpaperScheme =
         if (themeColorSource == DataStoreManager.THEME_COLOR_WALLPAPER) {
             platformDynamicColorScheme(isDark)
@@ -170,11 +172,12 @@ fun AppTheme(
             null
         }
     val seedColor =
-        if (themeColorSource == DataStoreManager.THEME_COLOR_CUSTOM) {
-            customThemeColor ?: seed
-        } else {
-            seed
-        }
+        resolveThemeSeedColor(
+            themeColorSource = themeColorSource,
+            customThemeColor = customThemeColor,
+            artworkSeedColor = artworkSeedColor,
+        )
+    val paletteStyle = if (useAlbumArtTheme) resolveArtworkPaletteStyle(seedColor) else PaletteStyle.TonalSpot
     // Light pins the neutrals to a neutral-grey ramp (the seed otherwise tints them warm/cream);
     // dark keeps the generated neutrals as they are.
     val colorScheme =
@@ -182,7 +185,7 @@ fun AppTheme(
             ?: rememberDynamicColorScheme(
                 seedColor = seedColor,
                 isDark = isDark,
-                style = PaletteStyle.TonalSpot,
+                style = paletteStyle,
                 modifyColorScheme = { cs -> if (isDark) cs else cs.withNeutralLightSurfaces() },
             )
     // Immersive screens stay dark even at light theme (see [ForceDarkContent]). Resolve their scheme
@@ -194,26 +197,28 @@ fun AppTheme(
             rememberDynamicColorScheme(
                 seedColor = seedColor,
                 isDark = true,
-                style = PaletteStyle.TonalSpot,
+                style = paletteStyle,
             )
         }
+    val animatedColorScheme = animateColorScheme(colorScheme, reduceMotion)
+    val animatedForcedDarkScheme = animateColorScheme(forcedDarkScheme, reduceMotion)
     SystemBarAppearanceEffect(isDark)
     MaterialExpressiveTheme(
-        colorScheme = colorScheme,
+        colorScheme = animatedColorScheme,
         content = {
             CompositionLocalProvider(
                 LocalRippleConfiguration provides SoftRippleConfiguration,
-                LocalContentColor provides colorScheme.onSurfaceVariant,
+                LocalContentColor provides animatedColorScheme.onSurfaceVariant,
                 LocalAppColors provides if (isDark) DarkAppColors else LightAppColors,
                 LocalIsDarkTheme provides isDark,
                 LocalReduceMotion provides reduceMotion,
-                LocalForcedDarkColorScheme provides forcedDarkScheme,
+                LocalForcedDarkColorScheme provides animatedForcedDarkScheme,
                 LocalLiquidGlassEnabled provides liquidGlassEnabled,
                 LocalSovereignGraphicsBeta provides sovereignGraphicsBeta,
                 content = content,
             )
         },
-        typography = typo(colorScheme),
+        typography = typo(animatedColorScheme),
     )
 }
 
