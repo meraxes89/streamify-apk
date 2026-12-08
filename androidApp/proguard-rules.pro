@@ -230,3 +230,8 @@
 -keep class com.maxrave.data.librarysync.SyncApplying {
     public static com.maxrave.data.librarysync.SyncApplying INSTANCE;
 }
+
+# Preserve all @CriticalNative JNI methods registered via RegisterNatives in JNI_OnLoad
+-keep class dev.weft.CriticalNativeBridge {
+    *;
+}
