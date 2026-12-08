@@ -24,7 +24,7 @@ tests: [streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics
 
 - `SlyrClock` and `LatencyModel` are shared across Android/desktop; the active-route latency model is only partly wired.
 - SLYR (`SlyrBytecodeCompiler`, `LrcParser`, `TrackCadenceEstimator`, `SlyrWordTimingSynthesizer`, `GraphemeTokenizer`) implements a staged IR pipeline with `TimingProvenance` (`NONE`, `LINE_SYNCED`, `SYNTHESIZED_WORD`, `NATIVE_RICHSYNC`), `SYNTHESIS_ALGO_VERSION`, and provenance-gated ELRC export; `LyricsUiMapper` + `LyricsView` synthesize word-level richsync for `LINE_SYNCED` sheets with wider sweep feathering while leaving `RICH_SYNCED` sheets untouched.
-- Fresh installs default `lyricsProvider` to `ytm_atv` (`YouTube Music (SLYR)`) via `StreamifyDefaultsInitializer` while preserving explicit user selections; both Classic (`LyricsView.RichSyncLyricsLineItem`) and Apple Music (`AppleMusicLyricStrip`) word-synced renderers share `rememberSweepPlayhead` (`SweepPlayhead.kt`) for continuous monotonic frame-clocked playhead tracking across irregular 50 ms player ticks, `LyricsView` routes RTL, Indic/Devanagari, and combining-mark words (`needsWholeWordShaping()`) through `ShapedLyricsWord` so matras and conjuncts shape in a single `Text` without `U+25CC` dotted-circle artifacts, and `AnimatedLyricsGradientBackground` / `appleMusicGradientColorAt` clamp bright artwork seeds via `Color.ensureLyricsBackdropContrast()` (`UIExt.kt`) so white lyric text stays >= 5.5:1 WCAG contrast on bright-blue palettes.
+- Fresh installs default `lyricsProvider` to `ytm_atv` (`YouTube Music (SLYR)`) via `StreamifyDefaultsInitializer` while preserving explicit user selections; both Classic/Apple `LyricsView` and `AppleMusicLyricStrip` read from `SharedViewModel.playheadChannel` (`WeftPlayheadChannel`, `AutoPark`), replacing `SweepPlayhead.kt` (`rememberSweepPlayhead`) and per-word `AnimatedWord`/`ShapedLyricsWord` Composables with `rememberWeftFrameHub` + `WeftTimestampIndex` + `WeftDiscreteIntEffect` / `rememberWeftDiscreteInt` + draw-phase `Modifier.weftTextSweep` (`WeftGlowPalette`, `WeftSweepSegments`) so Indic/Devanagari matras (`needsWholeWordShaping()`), combining marks, and RTL lines shape as whole paragraphs with zero 50 ms Snapshot recompositions, while `AnimatedLyricsGradientBackground` / `appleMusicGradientColorAt` clamp bright artwork seeds via `Color.ensureLyricsBackdropContrast()` (`UIExt.kt`) so white lyric text stays >= 5.5:1 WCAG contrast on bright-blue palettes.
 
 ## Interfaces
 
@@ -42,4 +42,4 @@ tests: [streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics
 
 - Use the API 33+ active-route API and codec-aware constants.
 
-<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->
+<!-- doc-verified-against: fbefb4e1b6853ac25efaa082b585081e05bb4d48 -->
