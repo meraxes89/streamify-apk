@@ -47,6 +47,11 @@ on:
 
 permissions:
   contents: read
+  packages: read
+
+env:
+  GITHUB_ACTOR: ${{ github.actor }}
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:
   # ── JVM unit suite: state machines, chaos, CAD identity gates ───────────────

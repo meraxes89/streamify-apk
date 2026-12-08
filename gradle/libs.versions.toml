@@ -99,6 +99,7 @@ conveyor = "2.0"
 # Login sync: QR encode (Desktop) + decode (Android), and the Android scanner's camera
 zxing = "3.5.4"
 camerax = "1.6.2"
+weft = "0.3.0"
 
 [libraries]
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
@@ -269,6 +270,11 @@ material = { group = "com.google.android.material", name = "material", version.r
 #Google Cast
 play-services-cast-framework = { group = "com.google.android.gms", name = "play-services-cast-framework", version.ref = "play-services-cast-framework" }
 androidx-mediarouter = { group = "androidx.mediarouter", name = "mediarouter", version.ref = "mediarouter" }
+
+# Weft zero-alloc KMP UI & Triad/Fanout ring
+weft-bom = { group = "dev.weft", name = "weft-bom", version.ref = "weft" }
+weft-core = { group = "dev.weft", name = "weft-core" }
+weft-compose = { group = "dev.weft", name = "weft-compose" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "android" }

@@ -136,6 +136,11 @@ kotlin {
             implementation(libs.compose.material3.adaptive)
             implementation(libs.compose.material.ripple)
 
+            // Weft zero-alloc KMP primitives & Compose modifiers
+            implementation(project.dependencies.platform(libs.weft.bom))
+            implementation(libs.weft.core)
+            implementation(libs.weft.compose)
+
             implementation(libs.ui.tooling.preview)
 
             // Other module

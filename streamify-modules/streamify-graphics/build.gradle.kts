@@ -65,6 +65,10 @@ kotlin {
                 // still a pure draw-phase, zero-recomposition facade.
                 implementation(libs.foundation)
                 implementation(libs.compose.animation)
+
+                implementation(project.dependencies.platform(libs.weft.bom))
+                implementation(libs.weft.core)
+                implementation(libs.weft.compose)
             }
         }
 

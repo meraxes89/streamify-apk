@@ -23,6 +23,14 @@ dependencyResolutionManagement {
         maven { url = uri("https://jitpack.io") }
         maven("https://jogamp.org/deployment/maven")
         maven(url = "https://raw.githubusercontent.com/bravepipeproject/maven-repo/master/repository")
+        maven {
+            name = "GitHubPackagesWeft"
+            url = uri("https://maven.pkg.github.com/meraxes89/Weft")
+            credentials {
+                username = System.getenv("GITHUB_ACTOR") ?: providers.gradleProperty("gpr.user").orNull
+                password = System.getenv("GITHUB_TOKEN") ?: providers.gradleProperty("gpr.key").orNull
+            }
+        }
     }
 }
 
