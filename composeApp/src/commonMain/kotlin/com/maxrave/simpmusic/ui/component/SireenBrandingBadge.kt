@@ -48,7 +48,8 @@ import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.ui.theme.fontFamily
-import dev.weft.compose.rememberWeftAnimatedPhase
+import dev.weft.compose.rememberWeftPhaseSource
+import dev.weft.compose.weftPhaseCanvas
 import kotlinx.coroutines.launch
 
 /**
@@ -92,8 +93,8 @@ fun SireenBrandingBadge(
 
     // Micro-spectrum animated equalizer bars (parks at 0 Hz when playback is paused)
     val spectrumActive = LocalPlaybackActive.current && !LocalReduceMotion.current
-    val spectrumPhase =
-        rememberWeftAnimatedPhase(
+    val spectrumSource =
+        rememberWeftPhaseSource(
             tag = "microSpectrum",
             active = spectrumActive,
             durationMs = 950,
@@ -144,36 +145,37 @@ fun SireenBrandingBadge(
                 modifier =
                     Modifier
                         .size(width = 8.dp, height = 8.5.dp)
-                        .drawWithCache {
+                        .weftPhaseCanvas(
+                            source = spectrumSource,
+                            active = spectrumActive,
+                            drawContentBefore = false,
+                        ) { _, p ->
                             val barW = 1.5.dp.toPx()
                             val gap = 1.3.dp.toPx()
                             val maxH = size.height
                             val radius = CornerRadius(1.dp.toPx())
-                            onDrawBehind {
-                                val p = spectrumPhase.floatValue
-                                val bar1Phase = 0.35f + 0.50f * p
-                                val bar2Phase = 0.80f - 0.45f * p
-                                val bar3Phase = 0.40f + 0.55f * ((p + 0.35f) % 1f)
+                            val bar1Phase = 0.35f + 0.50f * p
+                            val bar2Phase = 0.80f - 0.45f * p
+                            val bar3Phase = 0.40f + 0.55f * ((p + 0.35f) % 1f)
 
-                                drawRoundRect(
-                                    color = beaconColor1,
-                                    topLeft = Offset(0f, maxH * (1f - bar1Phase)),
-                                    size = Size(barW, maxH * bar1Phase),
-                                    cornerRadius = radius,
-                                )
-                                drawRoundRect(
-                                    color = beaconColor2,
-                                    topLeft = Offset(barW + gap, maxH * (1f - bar2Phase)),
-                                    size = Size(barW, maxH * bar2Phase),
-                                    cornerRadius = radius,
-                                )
-                                drawRoundRect(
-                                    color = beaconColor1,
-                                    topLeft = Offset((barW + gap) * 2, maxH * (1f - bar3Phase)),
-                                    size = Size(barW, maxH * bar3Phase),
-                                    cornerRadius = radius,
-                                )
-                            }
+                            drawRoundRect(
+                                color = beaconColor1,
+                                topLeft = Offset(0f, maxH * (1f - bar1Phase)),
+                                size = Size(barW, maxH * bar1Phase),
+                                cornerRadius = radius,
+                            )
+                            drawRoundRect(
+                                color = beaconColor2,
+                                topLeft = Offset(barW + gap, maxH * (1f - bar2Phase)),
+                                size = Size(barW, maxH * bar2Phase),
+                                cornerRadius = radius,
+                            )
+                            drawRoundRect(
+                                color = beaconColor1,
+                                topLeft = Offset((barW + gap) * 2, maxH * (1f - bar3Phase)),
+                                size = Size(barW, maxH * bar3Phase),
+                                cornerRadius = radius,
+                            )
                         },
             )
 

@@ -8,7 +8,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
-import dev.weft.compose.rememberWeftAnimatedPhase
+import com.maxrave.simpmusic.ui.theme.CrossfadeShimmerText
+import dev.weft.compose.rememberWeftPhaseSource
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -763,10 +764,11 @@ private fun SoundCloudPlaybackStatus(state: NowPlayingContentState) = LeftToRigh
         remember(state.timelineFlow) {
             state.timelineFlow.map { it.isCrossfading }.distinctUntilChanged()
         }.collectAsStateWithLifecycle(state.timelineFlow.value.isCrossfading)
-    val sweepState =
-        rememberWeftAnimatedPhase(
+    val crossfadeActive = isCrossfading && LocalPlaybackActive.current
+    val sweepSource =
+        rememberWeftPhaseSource(
             tag = "soundCloudCrossfadeSweep",
-            active = isCrossfading && LocalPlaybackActive.current,
+            active = crossfadeActive,
             durationMs = 3200,
             reverse = false,
         )
@@ -779,22 +781,12 @@ private fun SoundCloudPlaybackStatus(state: NowPlayingContentState) = LeftToRigh
     ) { (crossfading, quality) ->
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (crossfading) {
-                val span = 140f
-                val head = sweepState.value * (span * 3f) - span
-                Text(
+                CrossfadeShimmerText(
                     text = stringResource(Res.string.crossfading),
-                    style =
-                        typo().labelSmall.copy(
-                            brush =
-                                Brush.horizontalGradient(
-                                    0f to colors.onSurface.copy(alpha = 0.45f),
-                                    0.5f to Color.White,
-                                    1f to colors.onSurface.copy(alpha = 0.45f),
-                                    startX = head,
-                                    endX = head + span,
-                                    tileMode = TileMode.Clamp,
-                                ),
-                        ),
+                    style = typo().labelSmall,
+                    baseColor = colors.onSurface,
+                    sweepSource = sweepSource,
+                    active = crossfadeActive,
                     maxLines = 1,
                 )
             } else if (quality != null) {

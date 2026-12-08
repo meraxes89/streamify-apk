@@ -33,7 +33,8 @@ import com.maxrave.simpmusic.ui.screen.home.wrapped.wholeMinutes
 import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.ui.theme.LocalWeftScrollActive
-import dev.weft.compose.rememberWeftAnimatedPhase
+import dev.weft.compose.rememberWeftPhaseSource
+import dev.weft.compose.weftPhaseLayer
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.WrappedYear
 import org.jetbrains.compose.resources.stringResource
@@ -61,10 +62,11 @@ fun WrappedHomeCard(
     val reduceMotion = LocalReduceMotion.current
     val scrollActive = LocalWeftScrollActive.current
     val playbackActive = LocalPlaybackActive.current
-    val burstPhase =
-        rememberWeftAnimatedPhase(
+    val burstActive = !reduceMotion && playbackActive && !scrollActive()
+    val burstSource =
+        rememberWeftPhaseSource(
             tag = "WrappedHomeBurst",
-            active = !reduceMotion && playbackActive && !scrollActive(),
+            active = burstActive,
             durationMs = 24_000,
             reverse = false,
             initialPhase = 0f,
@@ -93,7 +95,9 @@ fun WrappedHomeCard(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .graphicsLayer { rotationZ = burstPhase.floatValue * 360f }
+                            .weftPhaseLayer(source = burstSource, active = burstActive) { _, phase ->
+                                rotationZ = phase * 360f
+                            }
                             .clip(MaterialShapes.SoftBurst.toShape())
                             .background(MaterialTheme.colorScheme.primaryContainer),
                 )

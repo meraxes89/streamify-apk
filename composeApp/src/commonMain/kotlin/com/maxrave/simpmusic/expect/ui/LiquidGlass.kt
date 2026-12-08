@@ -33,6 +33,8 @@ import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.drawInteractiveGlass
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
+import dev.weft.compose.backdrop.WeftBackdropConfig
+import dev.weft.compose.backdrop.WeftBackdropGate
 import com.streamify.graphics.api.GlassBackdropLevel
 import com.streamify.graphics.api.GlassBackdropSnapshot
 import com.streamify.graphics.api.SovereignGraphicsRuntime
@@ -205,6 +207,14 @@ internal class SovereignBackdropState(
         onFlushRequested = { flushTick.intValue++ },
     )
 
+    val backdropGate = WeftBackdropGate(
+        WeftBackdropConfig(
+            scale = 0.25f,
+            quantizePx = 32,
+            minIntervalNanos = 33_333_333L,
+        ),
+    )
+
     val sceneVersion: Long
         get() = pacer.sceneVersion
 
@@ -261,8 +271,9 @@ internal object SovereignBackdropRegistry {
     fun setScrollInProgress(active: Boolean) {
         if (isScrollInProgress == active) return
         isScrollInProgress = active
-        if (!active) {
-            for (i in entries.indices) {
+        for (i in entries.indices) {
+            entries[i].second.backdropGate.setScrollInProgress(active)
+            if (!active) {
                 entries[i].second.requestTrailingFlush()
             }
         }
@@ -306,7 +317,9 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
             } else if (sovereignState.isRecording || (!sovereignState.hasConsumers() && sovereignState.snapshot == null)) {
                 drawContent()
             } else {
-                val flingFreeze = SovereignBackdropRegistry.isScrollInProgress && sovereignState.pacer.lastPyramidVersion >= 0L
+                val flingFreeze =
+                    (SovereignBackdropRegistry.isScrollInProgress || sovereignState.backdropGate.isFlingFrozen) &&
+                        sovereignState.pacer.lastPyramidVersion >= 0L
                 if (!flingFreeze) {
                     sovereignState.evaluateFramePacing()
                     if (sovereignState.captureAllowedThisFrame || sovereignState.pacer.lastPyramidVersion < 0L) {

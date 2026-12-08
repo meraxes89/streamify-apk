@@ -9,7 +9,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
-import dev.weft.compose.rememberWeftAnimatedPhase
+import com.maxrave.simpmusic.ui.theme.CrossfadeShimmerText
+import dev.weft.compose.rememberWeftPhaseSource
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -604,10 +605,11 @@ internal fun AppleMusicTimesRow(
             // Sweep head for the "Crossfading" shimmer, 0..1. Runs UNCONDITIONALLY — put behind the
             // crossfade check it would restart from zero every time the label appears, which is the
             // same reason the other two styles declare it outside their own visibility gate.
-            val crossfadeSweepState =
-                rememberWeftAnimatedPhase(
+            val crossfadeActive = timeline.isCrossfading && LocalPlaybackActive.current
+            val crossfadeSweepSource =
+                rememberWeftPhaseSource(
                     tag = "appleMusicCrossfadeSweep",
-                    active = timeline.isCrossfading && LocalPlaybackActive.current,
+                    active = crossfadeActive,
                     durationMs = 3200,
                     reverse = false,
                 )
@@ -622,29 +624,14 @@ internal fun AppleMusicTimesRow(
             )
             Box(modifier = Modifier.graphicsLayer { alpha = crossfadeLabelAlpha }) {
                 if (crossfadeLabelAlpha > 0f) {
-                    // Identical treatment to Classic and M3 Expressive: a highlight swept through the
-                    // glyphs with a text brush — no overlay, no clipping.
-                    val shimmerSpan = 140f
-                    val shimmerHead = crossfadeSweepState.value * (shimmerSpan * 3f) - shimmerSpan
-                val labelColor = typography.times.color
-                Text(
-                    text = stringResource(Res.string.crossfading),
-                    style =
-                        typography.times.copy(
-                            brush =
-                                Brush.horizontalGradient(
-                                    0f to labelColor.copy(alpha = 0.45f),
-                                    // The sweep head is PURE white, not the resting label colour — that
-                                    // colour is an adaptive grey, and a grey gleam reads as no gleam.
-                                    0.5f to Color.White,
-                                    1f to labelColor.copy(alpha = 0.45f),
-                                    startX = shimmerHead,
-                                    endX = shimmerHead + shimmerSpan,
-                                    tileMode = TileMode.Clamp,
-                                ),
-                        ),
-                    textAlign = TextAlign.Center,
-                )
+                    CrossfadeShimmerText(
+                        text = stringResource(Res.string.crossfading),
+                        style = typography.times,
+                        baseColor = typography.times.color,
+                        sweepSource = crossfadeSweepSource,
+                        active = crossfadeActive,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
             // The quality line: a small headphones glyph ahead of the stream's own figures,

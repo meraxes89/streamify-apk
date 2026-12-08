@@ -924,6 +924,7 @@ fun HomeScreen(
                                                     ImageRequest
                                                         .Builder(context)
                                                         .data(headerImage)
+                                                        .size(360)
                                                         .crossfade(550)
                                                         .build()
                                                 }
@@ -1026,6 +1027,7 @@ fun HomeScreen(
                                                 ImageRequest
                                                     .Builder(context)
                                                     .data(headerImage)
+                                                    .size(360)
                                                     .crossfade(550)
                                                     .build()
                                             }

@@ -10,7 +10,8 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
-import dev.weft.compose.rememberWeftAnimatedPhase
+import dev.weft.compose.rememberWeftPhaseSource
+import dev.weft.compose.weftPhaseCanvas
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -1174,14 +1175,11 @@ internal fun AnimatedLyricsGradientBackground(
     val midColor2 = remember { Animatable(safeColor.copy(alpha = 0.85f)) }
     val endColor = remember { Animatable(Color.Black) }
 
-    // Dynamic gradient animation - AutoPark via WeftWakeAuthority when paused
+    // Dynamic gradient animation - AutoPark via WeftWakeAuthority when paused (draw-phase only)
     val gradientActive = LocalPlaybackActive.current
-    val anglePhase = rememberWeftAnimatedPhase("lyricsGradientAngle", active = gradientActive, durationMs = 6000, reverse = true)
-    val offsetXPhase = rememberWeftAnimatedPhase("lyricsGradientOffsetX", active = gradientActive, durationMs = 8000, reverse = true)
-    val offsetYPhase = rememberWeftAnimatedPhase("lyricsGradientOffsetY", active = gradientActive, durationMs = 8000, reverse = true)
-    val gradientAngle = -45f + 90f * anglePhase.floatValue
-    val gradientOffsetX = -1500f + 3000f * offsetXPhase.floatValue
-    val gradientOffsetY = -1000f + 2000f * offsetYPhase.floatValue
+    val anglePhaseSource = rememberWeftPhaseSource("lyricsGradientAngle", active = gradientActive, durationMs = 6000, reverse = true)
+    val offsetXPhaseSource = rememberWeftPhaseSource("lyricsGradientOffsetX", active = gradientActive, durationMs = 8000, reverse = true)
+    val offsetYPhaseSource = rememberWeftPhaseSource("lyricsGradientOffsetY", active = gradientActive, durationMs = 8000, reverse = true)
 
     // Smooth color animation based on lyrics color
     LaunchedEffect(safeColor) {
@@ -1215,27 +1213,39 @@ internal fun AnimatedLyricsGradientBackground(
         modifier =
             modifier
                 .fillMaxSize()
-                .background(
-                    Brush.linearGradient(
-                        colors =
-                            listOf(
-                                startColor.value,
-                                midColor1.value,
-                                midColor2.value,
-                                endColor.value.copy(alpha = 0.9f),
-                                endColor.value,
+                .weftPhaseCanvas(
+                    source = anglePhaseSource,
+                    active = gradientActive,
+                    drawContentBefore = false,
+                ) { scope, angleP ->
+                    val offsetXP = with(scope) { offsetXPhaseSource.readFloat() }
+                    val offsetYP = with(scope) { offsetYPhaseSource.readFloat() }
+                    val gradientAngle = -45f + 90f * angleP
+                    val gradientOffsetX = -1500f + 3000f * offsetXP
+                    val gradientOffsetY = -1000f + 2000f * offsetYP
+                    drawRect(
+                        brush =
+                            Brush.linearGradient(
+                                colors =
+                                    listOf(
+                                        startColor.value,
+                                        midColor1.value,
+                                        midColor2.value,
+                                        endColor.value.copy(alpha = 0.9f),
+                                        endColor.value,
+                                    ),
+                                start =
+                                    Offset(
+                                        x = gradientOffsetX + (cos(gradientAngle * PI.toFloat() / 180f) * 800f),
+                                        y = gradientOffsetY + (sin(gradientAngle * PI.toFloat() / 180f) * 800f),
+                                    ),
+                                end =
+                                    Offset(
+                                        x = gradientOffsetX + 2500f + (cos((gradientAngle + 180f) * PI.toFloat() / 180f) * 800f),
+                                        y = gradientOffsetY + 2500f + (sin((gradientAngle + 180f) * PI.toFloat() / 180f) * 800f),
+                                    ),
                             ),
-                        start =
-                            Offset(
-                                x = gradientOffsetX + (cos(gradientAngle * PI.toFloat() / 180f) * 800f),
-                                y = gradientOffsetY + (sin(gradientAngle * PI.toFloat() / 180f) * 800f),
-                            ),
-                        end =
-                            Offset(
-                                x = gradientOffsetX + 2500f + (cos((gradientAngle + 180f) * PI.toFloat() / 180f) * 800f),
-                                y = gradientOffsetY + 2500f + (sin((gradientAngle + 180f) * PI.toFloat() / 180f) * 800f),
-                            ),
-                    ),
-                ),
+                    )
+                },
     )
 }

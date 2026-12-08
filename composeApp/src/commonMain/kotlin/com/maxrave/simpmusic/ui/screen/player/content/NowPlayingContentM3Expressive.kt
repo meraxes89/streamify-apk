@@ -10,7 +10,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
-import dev.weft.compose.rememberWeftAnimatedPhase
+import com.maxrave.simpmusic.ui.theme.CrossfadeShimmerText
+import dev.weft.compose.rememberWeftPhaseSource
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -846,6 +847,7 @@ internal fun ColumnScope.ExpressivePlaybackControls(
         rememberTimelineProgressState(
             timelineFlow = state.timelineFlow,
             onSeekCommit = { actions.onUIEvent(UIEvent.UpdateProgress(it)) },
+            quantizeToSeconds = state.playheadChannel != null,
         )
     val crossfadeTrackColor =
         rememberCrossfadeTrackColor(
@@ -888,10 +890,11 @@ internal fun ColumnScope.ExpressivePlaybackControls(
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Left,
         )
-        val crossfadeSweepState =
-            rememberWeftAnimatedPhase(
+        val crossfadeActive = progressState.timeline.isCrossfading && LocalPlaybackActive.current
+        val crossfadeSweepSource =
+            rememberWeftPhaseSource(
                 tag = "m3eCrossfadeSweep",
-                active = progressState.timeline.isCrossfading && LocalPlaybackActive.current,
+                active = crossfadeActive,
                 durationMs = 3200,
                 reverse = false,
             )
@@ -900,23 +903,12 @@ internal fun ColumnScope.ExpressivePlaybackControls(
             exit = fadeOut(),
             visible = progressState.timeline.isCrossfading,
         ) {
-            val shimmerSpan = 140f
-            val shimmerHead = crossfadeSweepState.value * (shimmerSpan * 3f) - shimmerSpan
-            val labelColor = typo().bodyMedium.color
-            Text(
+            CrossfadeShimmerText(
                 text = stringResource(Res.string.crossfading),
-                style =
-                    typo().bodyMedium.copy(
-                        brush =
-                            Brush.horizontalGradient(
-                                0f to labelColor.copy(alpha = 0.45f),
-                                0.5f to Color.White,
-                                1f to labelColor.copy(alpha = 0.45f),
-                                startX = shimmerHead,
-                                endX = shimmerHead + shimmerSpan,
-                                tileMode = TileMode.Clamp,
-                            ),
-                    ),
+                style = typo().bodyMedium,
+                baseColor = typo().bodyMedium.color,
+                sweepSource = crossfadeSweepSource,
+                active = crossfadeActive,
                 textAlign = TextAlign.Center,
             )
         }

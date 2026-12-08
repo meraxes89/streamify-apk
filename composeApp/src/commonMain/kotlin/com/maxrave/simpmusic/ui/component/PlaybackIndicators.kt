@@ -5,7 +5,9 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
-import dev.weft.compose.rememberWeftAnimatedPhase
+import androidx.compose.foundation.layout.Spacer
+import dev.weft.compose.rememberWeftPhaseSource
+import dev.weft.compose.weftPhaseCanvas
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
@@ -64,8 +66,8 @@ fun AudioPlayingIndicator(
     color: Color = AudioIndicatorCyan,
 ) {
     val isPlaying = LocalPlaybackActive.current
-    val phaseState =
-        rememberWeftAnimatedPhase(
+    val phaseSource =
+        rememberWeftPhaseSource(
             tag = "audioPlaying",
             active = isPlaying,
             durationMs = AUDIO_CYCLE_MS,
@@ -73,8 +75,13 @@ fun AudioPlayingIndicator(
             initialPhase = 0.35f,
         )
 
-    Canvas(modifier = modifier) {
-        val phase = phaseState.floatValue
+    Spacer(
+        modifier =
+            modifier.weftPhaseCanvas(
+                source = phaseSource,
+                active = isPlaying,
+                drawContentBefore = false,
+            ) { _, phase ->
         val scale = minOf(size.width / AUDIO_COMP_WIDTH, size.height / AUDIO_COMP_HEIGHT)
         val originX = (size.width - AUDIO_COMP_WIDTH * scale) / 2f
         val originY = (size.height - AUDIO_COMP_HEIGHT * scale) / 2f
@@ -96,7 +103,8 @@ fun AudioPlayingIndicator(
                 cap = StrokeCap.Round,
             )
         }
-    }
+        },
+    )
 }
 
 /**
@@ -135,8 +143,8 @@ fun DownloadingIndicator(
     modifier: Modifier = Modifier,
     color: Color = Color.White,
 ) {
-    val phaseState =
-        rememberWeftAnimatedPhase(
+    val phaseSource =
+        rememberWeftPhaseSource(
             tag = "downloading",
             active = true,
             durationMs = DOWNLOAD_CYCLE_MS,
@@ -144,8 +152,13 @@ fun DownloadingIndicator(
             initialPhase = 0f,
         )
 
-    Canvas(modifier = modifier) {
-        val phase = phaseState.floatValue
+    Spacer(
+        modifier =
+            modifier.weftPhaseCanvas(
+                source = phaseSource,
+                active = true,
+                drawContentBefore = false,
+            ) { _, phase ->
         val scale = minOf(size.width, size.height) / DL_COMP
         val originX = (size.width - DL_COMP * scale) / 2f
         val originY = (size.height - DL_COMP * scale) / 2f
@@ -177,7 +190,8 @@ fun DownloadingIndicator(
             drawArrow(color, centre, keyframe(frame, 0f, 15f, 500f, 880f), scale)
             drawArrow(color, centre, keyframe(frame, 22f, 37f, 120f, 500f), scale)
         }
-    }
+        },
+    )
 }
 
 /** The ellipse stroke, showing `trimStart`%..100% of a path that begins at 12 o'clock. */

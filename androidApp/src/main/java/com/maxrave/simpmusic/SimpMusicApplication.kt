@@ -15,7 +15,9 @@ import coil3.compose.preferEndFirstIntrinsicSize
 import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
+import coil3.request.allowHardware
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.maxrave.common.AppIdentity
 import com.maxrave.data.di.loader.loadAllModules
 import com.maxrave.domain.manager.DataStoreManager
@@ -238,7 +240,9 @@ class SimpMusicApplication :
                             },
                         ),
                     )
-                }.diskCachePolicy(CachePolicy.ENABLED)
+                }.allowHardware(true)
+                .precision(Precision.INEXACT)
+                .diskCachePolicy(CachePolicy.ENABLED)
                 .networkCachePolicy(CachePolicy.ENABLED)
                 .diskCache(
                     DiskCache

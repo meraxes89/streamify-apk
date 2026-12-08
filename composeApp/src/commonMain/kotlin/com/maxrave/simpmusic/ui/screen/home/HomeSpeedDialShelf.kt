@@ -466,7 +466,8 @@ private fun SpeedDialArtwork(
                         // Match ArtistCircleBrainCard: avoid forcing square decode size on
                         // artist avatars/photos so Coil doesn't upscale or over-crop them.
                         if (!isArtist) {
-                            size(sizePx, sizePx)
+                            val clamped = sizePx.coerceAtMost(360)
+                            size(clamped, clamped)
                         }
                     }
                     .crossfade(300)

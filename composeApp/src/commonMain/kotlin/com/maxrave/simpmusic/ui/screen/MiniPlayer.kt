@@ -13,7 +13,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
-import dev.weft.compose.rememberWeftAnimatedPhase
+import com.maxrave.simpmusic.ui.theme.CrossfadeShimmerText
+import dev.weft.compose.WeftAnimatedPhaseSource
+import dev.weft.compose.rememberWeftPhaseSource
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -557,10 +559,11 @@ fun MiniPlayer(
         // Head of the highlight that travels through the "Crossfading" label, 0..1. Runs
         // unconditionally: putting it behind the crossfade check would restart the animation from
         // zero each time the label appears, so the sweep would jump rather than continue.
-        val crossfadeSweepState =
-            rememberWeftAnimatedPhase(
+        val crossfadeActive = isCrossfading && LocalPlaybackActive.current
+        val crossfadeSweepSource =
+            rememberWeftPhaseSource(
                 tag = "miniPlayerCrossfadeSweep",
-                active = isCrossfading && LocalPlaybackActive.current,
+                active = crossfadeActive,
                 durationMs = 3200,
                 reverse = false,
             )
@@ -810,7 +813,8 @@ fun MiniPlayer(
                                 // unless they happen to be hovering is no cue at all.
                                 MiniPlayerDesktopCrossfadeCue(
                                     timelineFlow = sharedViewModel.timeline,
-                                    sweepState = crossfadeSweepState,
+                                    sweepSource = crossfadeSweepSource,
+                                    active = crossfadeActive,
                                     textColor = textColor,
                                 )
                             }
@@ -1325,7 +1329,8 @@ private fun MiniPlayerLinearProgress(
 @Composable
 private fun MiniPlayerDesktopCrossfadeCue(
     timelineFlow: kotlinx.coroutines.flow.StateFlow<com.maxrave.domain.data.model.streams.TimeLine>,
-    sweepState: androidx.compose.runtime.State<Float>,
+    sweepSource: WeftAnimatedPhaseSource,
+    active: Boolean,
     textColor: Color,
 ) {
     val isCrossfading by remember(timelineFlow) {
@@ -1336,22 +1341,12 @@ private fun MiniPlayerDesktopCrossfadeCue(
         enter = fadeIn(),
         exit = fadeOut(),
     ) {
-        val shimmerSpan = 140f
-        val shimmerHead = sweepState.value * (shimmerSpan * 3f) - shimmerSpan
-        Text(
+        CrossfadeShimmerText(
             text = " · " + stringResource(Res.string.crossfading),
-            style =
-                typo().bodySmall.copy(
-                    brush =
-                        Brush.horizontalGradient(
-                            0f to textColor.copy(alpha = 0.45f),
-                            0.5f to Color.White,
-                            1f to textColor.copy(alpha = 0.45f),
-                            startX = shimmerHead,
-                            endX = shimmerHead + shimmerSpan,
-                            tileMode = TileMode.Clamp,
-                        ),
-                ),
+            style = typo().bodySmall,
+            baseColor = textColor,
+            sweepSource = sweepSource,
+            active = active,
             maxLines = 1,
         )
     }

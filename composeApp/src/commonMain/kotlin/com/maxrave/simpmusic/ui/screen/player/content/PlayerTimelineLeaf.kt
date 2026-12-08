@@ -6,7 +6,8 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
-import dev.weft.compose.rememberWeftAnimatedPhase
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.data.model.streams.TimeLine
 import com.maxrave.simpmusic.extension.hsvToColor
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Stable
 internal data class TimelineProgressState(
@@ -90,8 +92,21 @@ internal class TimelineScrubController(
 internal fun rememberTimelineProgressState(
     timelineFlow: StateFlow<TimeLine>,
     onSeekCommit: (Float) -> Unit,
+    quantizeToSeconds: Boolean = false,
 ): TimelineProgressState {
-    val timeline by timelineFlow.collectAsStateWithLifecycle()
+    val throttledFlow = remember(timelineFlow, quantizeToSeconds) {
+        if (!quantizeToSeconds) {
+            timelineFlow
+        } else {
+            timelineFlow.distinctUntilChanged { a, b ->
+                (a.current / 1000L) == (b.current / 1000L) &&
+                    a.total == b.total &&
+                    a.isCrossfading == b.isCrossfading &&
+                    a.loading == b.loading
+            }
+        }
+    }
+    val timeline by throttledFlow.collectAsStateWithLifecycle(timelineFlow.value)
     val controller = remember { TimelineScrubController() }
     var sliderValue by rememberSaveable { mutableFloatStateOf(0f) }
 
@@ -123,19 +138,15 @@ internal fun rememberCrossfadeTrackColor(
     isCrossfading: Boolean,
     defaultColor: Color = Color.White,
 ): Color {
-    val targetColor =
-        if (isCrossfading) {
-            val rainbowPhase =
-                rememberWeftAnimatedPhase(
-                    tag = "crossfadeRainbow",
-                    active = isCrossfading,
-                    durationMs = 1000,
-                    reverse = false,
-                )
-            hsvToColor(rainbowPhase.floatValue * 360f, 1f, 1f)
-        } else {
-            defaultColor
+    var crossfadeHue by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isCrossfading) {
+        if (!isCrossfading) return@LaunchedEffect
+        while (true) {
+            crossfadeHue = (crossfadeHue + 24f) % 360f
+            delay(66L)
         }
+    }
+    val targetColor = if (isCrossfading) hsvToColor(crossfadeHue, 1f, 1f) else defaultColor
     val animated by animateColorAsState(
         targetValue = targetColor,
         animationSpec = tween(300),

@@ -415,20 +415,7 @@ python3 scripts/verify_docs.py
   drawn with `Paint(isDither = true, filterQuality = FilterQuality.Low)` for
   1-tap GPU bilinear upscaling without OLED banding or API < 31 / Tier 3–4
   unblurred fallback (`AppleMusicMeshBackdropTest`).
-* **Weft `0.3.2` Zero-Alloc Layer, Idle-Park, Shader & FBO Pacing (`dev.weft:weft-*`):**
-  `MiniPlayerSwipeTrackViewport` and `LiquidGlassTabBar` active pill blob drive
-  RenderNode transforms via `Modifier.weftLayer` + `WeftSlotChannel` +
-  `WeftAtomicWakeChannel` (`AutoPark`); `AppleMusicLyricsLines` / `LyricsView`
-  replace per-row `animateDpAsState`/`Modifier.sovereignBlur` with
-  `weftAppleMusicLyricFocus` (`WeftFrameHub` + `WeftBlurCache`);
-  `NowPlayingContentAppleMusic` (`AmbientGlowEffect`) and
-  `Modifier.streamifyGpuVisualizer` execute via `Modifier.weftShaderDraw` +
-  little-endian `0xAABBGGRR` `WeftBitmapTexture(DATA_RAW)`;
-  `SovereignPyramidPacer` delegates backdrop FBO pacing & GPU backoff to
-  `WeftClaimGate` (`WeftGraphicsBridgeTest`); `rememberWeftAnimatedPhase`
-  (`WeftWakeAuthority`) parks ambient/crossfade/indicator loops at 0 Hz when
-  paused via `LocalPlaybackActive`; `NowPlayingOverlaySheet` replaces
-  conditional `ModalBottomSheet` mounting with a pre-measured `graphicsLayer`
-  slide; and `Modifier.layerBackdrop` (`LiquidGlass.kt`) skips FBO re-recording
-  during `HomeScreen` scroll flings (`SovereignBackdropRegistry.isScrollInProgress`)
-  while always drawing live content via `drawContent()`.
+* **Weft `0.4.0` Draw-Phase Isolation, Zero-Collector `PlayerBottomSheet`, `WeftBackdropGate` & `360 px` Hardware Textures (`dev.weft:weft-*`):**
+  - **Draw-Phase-Only 120 Hz Motion:** Replaced all 10 `rememberWeftAnimatedPhase` (`State<Float>`) call sites with `rememberWeftPhaseSource` + `Modifier.weftPhaseCanvas` / `Modifier.weftPhaseLayer` + `CrossfadeShimmerText` (`WeftMotionLocals.kt`, `SireenBrandingBadge`, `WrappedHomeCard`, `PlaybackIndicators`, `FullscreenLyricsContent`, `MiniPlayer`, `AppleMusicShared`, `NowPlayingContent*`), and quantized `rememberTimelineProgressState` (`PlayerTimelineLeaf.kt`) to 1-second boundaries when `WeftPlayheadChannel` drives the 120 Hz seekbar (`PlayerTimelineRecompositionTest`).
+  - **Zero-Collector Collapsed Sheet:** Set `preserveContentWhenCollapsed = false` on `PlayerBottomSheet` in `App.kt` so `NowPlayingScreenContent` unmounts completely while collapsed (0 `StateFlow` collectors on Home / cold start) while preserving `PlayerSheetState` spring physics.
+  - **Backdrop Fling Gate & Hardware Cover Sizing:** Wired `WeftBackdropGate` (`0.25×` `32 px` config, `33.3 ms` min interval, fling freeze) into `SovereignBackdropState` (`LiquidGlass.kt`), enabled `allowHardware(true)` + `Precision.INEXACT` on Coil `ImageLoader` (`SimpMusicApplication.kt`), and clamped Home shelf/header `ImageRequest`s to `360 px` (`HomeScreen.kt`, `HomeSpeedDialShelf.kt`, `HomeBrainShelves.kt`).

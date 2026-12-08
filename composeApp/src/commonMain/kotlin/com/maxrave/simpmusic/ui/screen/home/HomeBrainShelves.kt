@@ -578,8 +578,16 @@ internal fun ArtistCircleBrainCard(
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape),
         ) {
             if (!artist.thumbnailUrl.isNullOrBlank() && !imageFailed) {
+                val context = coil3.compose.LocalPlatformContext.current
+                val avatarRequest = remember(artist.thumbnailUrl, context) {
+                    coil3.request.ImageRequest
+                        .Builder(context)
+                        .data(artist.thumbnailUrl)
+                        .size(360)
+                        .build()
+                }
                 AsyncImage(
-                    model = artist.thumbnailUrl,
+                    model = avatarRequest,
                     contentDescription = artist.name,
                     contentScale = ContentScale.Crop,
                     onError = { imageFailed = true },
