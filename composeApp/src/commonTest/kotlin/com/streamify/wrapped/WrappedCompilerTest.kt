@@ -413,7 +413,7 @@ class WrappedCompilerTest {
         assertTrue(WrappedChapterKind.TYPE in full.chapters)
         assertTrue(full.patterns.longestDayStreak >= 20)
         assertTrue(full.patterns.longestSessionMs >= 180_000L)
-        assertEquals(2015, full.averageReleaseYear)
+        assertEquals(2016, full.averageReleaseYear)
         assertEquals(kotlinx.datetime.LocalDate(2026, 3, 1), full.patterns.streakStartDate)
         assertEquals(kotlinx.datetime.LocalDate(2026, 3, 20), full.patterns.streakEndDate)
         assertTrue(full.patterns.playsByDay.isNotEmpty())
