@@ -19,9 +19,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -214,7 +217,7 @@ fun NowPlayingOverlaySheet(
                     if (isExpanded) {
                         Modifier
                             .background(Color.Black)
-                            .androidx.compose.foundation.gestures.draggable(
+                            .draggable(
                                 state = dragState,
                                 orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
                                 onDragStopped = { velocity ->

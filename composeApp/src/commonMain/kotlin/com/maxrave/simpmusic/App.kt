@@ -138,10 +138,8 @@ import com.streamify.supabase.AuthState
 import com.streamify.supabase.StreamifyAuthManager
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingOverlaySheet
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
+import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreenContent
 import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
-import com.maxrave.simpmusic.ui.screen.player.NowPlayingOverlaySheet
-import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
-import com.maxrave.simpmusic.ui.theme.LocalPlaybackActiveContent
 import com.maxrave.simpmusic.startup.BootStage
 import com.maxrave.simpmusic.startup.ColdStartGate
 import com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady
@@ -370,6 +368,7 @@ private fun MainAppContent(
 
     val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
     val nowPlayingData by viewModel.nowPlayingState.collectAsStateWithLifecycle()
+    val controllerState by viewModel.controllerState.collectAsStateWithLifecycle()
     val updateData by viewModel.updateResponse.collectAsStateWithLifecycle()
     val intent by viewModel.intent.collectAsStateWithLifecycle()
     val intentSeq by viewModel.intentSeq.collectAsStateWithLifecycle()
@@ -858,7 +857,7 @@ private fun MainAppContent(
             LocalIndication provides platformIndication,
             // Decoupled from AppTheme so toggling liquid glass never rebuilds MaterialTheme color schemes.
             LocalLiquidGlassEnabled provides (isLiquidGlassEnabled == TRUE),
-            LocalPlaybackActive provides (nowPlayingData?.isPlaying == true),
+            LocalPlaybackActive provides controllerState.isPlaying,
             LocalColdStartInteractiveReady provides (bootStage == BootStage.INTERACTIVE_READY),
         ) {
         LaunchedEffect(isEntranceBlocking) {
