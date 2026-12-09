@@ -72,4 +72,45 @@ class PlayerTransportMotionTest {
         // Second cycle in flight heading to 2: a tap queues 3, never a backlog.
         assertEquals(3f, playerSkipTarget(1.3f, 2f), 0.001f)
     }
+
+    @Test
+    fun expandedScaleClampsToSilhouetteRange() {
+        // MinimumScale 0.35 / MaximumScale 1.08 in ExpandedPlayPauseSpec.
+        assertEquals(0.35f, expandedSymbolScale(0f), 0.001f)
+        assertEquals(0.35f, expandedSymbolScale(-1f), 0.001f)
+        assertEquals(0.5f, expandedSymbolScale(0.5f), 0.001f)
+        assertEquals(1f, expandedSymbolScale(1f), 0.001f)
+        assertEquals(1.08f, expandedSymbolScale(1.5f), 0.001f)
+    }
+
+    @Test
+    fun expandedAlphaIsSmoothstepBetweenEndpoints() {
+        assertEquals(0f, expandedSymbolAlpha(0f), 0.001f)
+        assertEquals(0.5f, expandedSymbolAlpha(0.5f), 0.001f)
+        assertEquals(1f, expandedSymbolAlpha(1f), 0.001f)
+        // Out-of-range weights clamp instead of overshooting alpha.
+        assertEquals(0f, expandedSymbolAlpha(-0.25f), 0.001f)
+        assertEquals(1f, expandedSymbolAlpha(1.25f), 0.001f)
+    }
+
+    @Test
+    fun expandedBlurVanishesAtFullWeightAndPeaksAtZero() {
+        // BlurFraction 0.16 of the slot at weight 0, zero at weight 1.
+        assertEquals(0.16f, expandedSymbolBlur(0f), 0.001f)
+        assertEquals(0f, expandedSymbolBlur(1f), 0.001f)
+        assertEquals(0.08f, expandedSymbolBlur(0.5f), 0.001f)
+    }
+
+    @Test
+    fun expandedOutgoingAndIncomingWeightsCrossSymmetrically() {
+        // At phase p the pause layer weighs p and the play layer 1-p; alpha of
+        // the pair must hand off without a fully transparent or double-full frame.
+        var step = 0f
+        while (step <= 1f) {
+            val incoming = expandedSymbolAlpha(step)
+            val outgoing = expandedSymbolAlpha(1f - step)
+            assertTrue(incoming + outgoing in 0.49f..1.01f, "weight sum off at $step")
+            step += 0.05f
+        }
+    }
 }

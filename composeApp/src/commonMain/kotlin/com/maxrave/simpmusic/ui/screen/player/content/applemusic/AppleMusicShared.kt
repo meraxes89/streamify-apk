@@ -85,9 +85,12 @@ import com.maxrave.simpmusic.extension.LeftToRight
 import com.maxrave.simpmusic.extension.formatDuration
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.ExplicitBadge
+import com.maxrave.simpmusic.ui.component.ExpandedPlayPauseGlyph
 import com.maxrave.simpmusic.ui.component.PlayerSkipGlyph
+import com.maxrave.simpmusic.ui.component.expandedPlayPausePressCircle
 import com.maxrave.simpmusic.ui.component.heartBurst
 import com.maxrave.simpmusic.ui.component.playerSkipPressCircle
+import com.maxrave.simpmusic.ui.component.rememberExpandedPlayPauseMotion
 import com.maxrave.simpmusic.ui.component.rememberHeartBurstState
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
 import com.maxrave.simpmusic.ui.component.rememberPlayerSkipMotion
@@ -703,6 +706,13 @@ internal fun AppleMusicTransportRow(
     val nextSkipMotion = rememberPlayerSkipMotion(active = true, reduceMotion = reduceMotion)
     val previousInteraction = remember { MutableInteractionSource() }
     val nextInteraction = remember { MutableInteractionSource() }
+    val playPauseMotion =
+        rememberExpandedPlayPauseMotion(
+            isPlaying = controllerState.isPlaying,
+            active = true,
+            reduceMotion = reduceMotion,
+        )
+    val playPauseInteraction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier.fillMaxWidth(),
         // Mock: a tight centered cluster with a 58dp gap — NOT SpaceEvenly, which spreads the
@@ -757,24 +767,36 @@ internal fun AppleMusicTransportRow(
         }
         // No loading state on this button. It is play/pause and nothing else: it stays pressable
         // and keeps showing the transport glyph even while the player is buffering, so the control
-        // never disappears out from under a finger reaching for it.
+        // never disappears out from under a finger reaching for it. The #538 expanded motion
+        // therefore only ever animates the glyph swap (scale/blur handoff, tap circle) — its
+        // click path and visibility are untouched, and inactive/reduced-motion states snap.
         Box(
             modifier =
                 Modifier
-                    .appleMusicPressInflate()
+                    .expandedPlayPausePressCircle(
+                        motion = playPauseMotion,
+                        interactionSource = playPauseInteraction,
+                        tint = Color.White,
+                        glyphSize = 66.dp,
+                        diameter = 92.dp,
+                    ).appleMusicPressInflate()
                     .size(76.dp)
                     .clip(CircleShape)
-                    .clickable { onUIEvent(UIEvent.PlayPause) },
+                    .clickable(interactionSource = playPauseInteraction, indication = null) {
+                        playPauseMotion.onTap()
+                        onUIEvent(UIEvent.PlayPause)
+                    },
             contentAlignment = Alignment.Center,
         ) {
-            Crossfade(targetState = controllerState.isPlaying, label = "appleMusicPlayPauseIcon") { isPlaying ->
-                Icon(
-                    imageVector = if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
-                    contentDescription = "",
-                    tint = Color.White,
-                    modifier = Modifier.size(66.dp),
-                )
-            }
+            ExpandedPlayPauseGlyph(
+                motion = playPauseMotion,
+                interactionSource = playPauseInteraction,
+                playVector = SimpIcons.PlayArrow,
+                pauseVector = SimpIcons.Pause,
+                contentDescription = "",
+                tint = Color.White,
+                modifier = Modifier.size(66.dp),
+            )
         }
         IconButton(
             onClick = {
