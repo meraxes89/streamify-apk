@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -417,23 +418,27 @@ fun MiniPlayerSwipeTrackViewport(
                 },
         contentAlignment = Alignment.CenterStart,
     ) {
-        model.prev?.let { prevSlot ->
-            MiniPlayerTrackSlotRow(
-                slot = prevSlot,
-                isFlat = isFlat,
-                textColor = textColor,
-                artworkSizePx = artworkSizePx,
-                enableMarquee = false,
-                timelineFlow = null,
-                isPlaying = false,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            translationX = offsetX.value - viewportWidthPx
-                            alpha = if (offsetX.value > 1f) 1f else 0f
-                        },
-            )
+        val composePrev by remember { derivedStateOf { offsetX.value > 0f } }
+        val composeNext by remember { derivedStateOf { offsetX.value < 0f } }
+        if (composePrev) {
+            model.prev?.let { prevSlot ->
+                MiniPlayerTrackSlotRow(
+                    slot = prevSlot,
+                    isFlat = isFlat,
+                    textColor = textColor,
+                    artworkSizePx = artworkSizePx,
+                    enableMarquee = false,
+                    timelineFlow = null,
+                    isPlaying = false,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                translationX = offsetX.value - viewportWidthPx
+                                alpha = if (offsetX.value > 1f) 1f else 0f
+                            },
+                )
+            }
         }
 
         model.current?.let { currentSlot ->
@@ -464,23 +469,25 @@ fun MiniPlayerSwipeTrackViewport(
             )
         }
 
-        model.next?.let { nextSlot ->
-            MiniPlayerTrackSlotRow(
-                slot = nextSlot,
-                isFlat = isFlat,
-                textColor = textColor,
-                artworkSizePx = artworkSizePx,
-                enableMarquee = false,
-                timelineFlow = null,
-                isPlaying = false,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            translationX = offsetX.value + viewportWidthPx
-                            alpha = if (offsetX.value < -1f) 1f else 0f
-                        },
-            )
+        if (composeNext) {
+            model.next?.let { nextSlot ->
+                MiniPlayerTrackSlotRow(
+                    slot = nextSlot,
+                    isFlat = isFlat,
+                    textColor = textColor,
+                    artworkSizePx = artworkSizePx,
+                    enableMarquee = false,
+                    timelineFlow = null,
+                    isPlaying = false,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                translationX = offsetX.value + viewportWidthPx
+                                alpha = if (offsetX.value < -1f) 1f else 0f
+                            },
+                )
+            }
         }
     }
 }

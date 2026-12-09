@@ -587,4 +587,50 @@ class HomeViewModelTest {
             workScope.cancel()
         }
     }
+
+    @Test
+    fun pageZeroPublishesBeforeQuickPicksContinuationHunt() = runBlocking {
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val contGate = CompletableDeferred<Unit>()
+        val repo = Proxy.newProxyInstance(
+            HomeRepository::class.java.classLoader,
+            arrayOf(HomeRepository::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getHomeData" -> flowOf(
+                    Resource.Success(Triple("cont-1", listOf(testShelf("Listen again")), null)),
+                )
+                "getHomeDataContinue" -> kotlinx.coroutines.flow.flow {
+                    contGate.await()
+                    emit(Resource.Success(Pair(null, listOf(testShelf("Quick picks")))))
+                }
+                "getMoodAndMomentsData", "getChartData", "getNewRelease" -> flowOf(Resource.Error<Any>("skip"))
+                else -> emptyFlow<Any>()
+            }
+        } as HomeRepository
+
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = testDataStore(),
+                homeRepository = repo,
+                homeBrain = FakeHomeBrain(),
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            vm.getHomeItemList(params = null, refreshBrain = false)
+            val pageZero = withTimeout(5_000L) {
+                vm.homeItemList.first { it.isNotEmpty() }
+            }
+            assertEquals(listOf("Listen again"), pageZero.map { it.title })
+
+            contGate.complete(Unit)
+            val updated = withTimeout(5_000L) {
+                vm.homeItemList.first { list -> list.any { it.title == "Quick picks" } }
+            }
+            assertEquals(listOf("Quick picks", "Listen again"), updated.map { it.title })
+        } finally {
+            workScope.cancel()
+        }
+    }
 }

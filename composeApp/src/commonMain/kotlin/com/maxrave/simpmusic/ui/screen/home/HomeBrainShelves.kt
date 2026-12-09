@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -56,9 +58,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -77,6 +76,10 @@ import com.streamify.navigation.HeroKeys
 import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.navigateGuarded
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.size.Precision
 import com.maxrave.common.CHART_SUPPORTED_COUNTRY
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.browse.artist.ResultPlaylist
@@ -118,8 +121,11 @@ import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.RankedArtistItem
 import com.streamify.brain.api.RankedTrackItem
 import com.streamify.brain.api.TrackKey
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
@@ -137,45 +143,65 @@ import kotlin.math.abs
 private val BrainLandscapeGridItemMaxWidth = 400.dp
 
 /**
- * Debounced impression tracker: emits [onImpressed] once per key after the composable
- * stays at least 50% visible within the root viewport for >= 600ms, passing measured dwell.
+ * Parent-level debounced impression tracker driven by [LazyGridState.layoutInfo] rather than
+ * per-item layout coordinate queries.
  */
-fun Modifier.trackImpression(
-    trackKey: TrackKey,
-    onImpressed: (visibleFraction: Float, dwellMs: Long) -> Unit,
-): Modifier = composed {
-    val visibleFractionState = remember(trackKey) { mutableFloatStateOf(0f) }
-    val isHalfVisible by remember(trackKey) {
-        derivedStateOf { visibleFractionState.floatValue >= 0.5f }
-    }
+@Composable
+private fun TrackGridImpressions(
+    gridState: LazyGridState,
+    shelfId: String,
+    items: List<RankedTrackItem>,
+    viewModel: HomeViewModel,
+) {
+    LaunchedEffect(gridState, shelfId, items) {
+        coroutineScope {
+            val pendingJobs = mutableMapOf<TrackKey, Job>()
+            val impressed = mutableSetOf<TrackKey>()
+            val latestFractions = mutableMapOf<TrackKey, Float>()
 
-    LaunchedEffect(isHalfVisible, trackKey) {
-        if (isHalfVisible) {
-            val startMark = kotlin.time.TimeSource.Monotonic.markNow()
-            delay(600L)
-            val elapsedMs = startMark.elapsedNow().inWholeMilliseconds.coerceAtLeast(600L)
-            onImpressed(visibleFractionState.floatValue, elapsedMs)
+            snapshotFlow {
+                val info = gridState.layoutInfo
+                val vpStart = info.viewportStartOffset
+                val vpEnd = info.viewportEndOffset
+                info.visibleItemsInfo.mapNotNull { itemInfo ->
+                    val idx = itemInfo.index
+                    val ranked = items.getOrNull(idx) ?: return@mapNotNull null
+                    val itemStart = itemInfo.offset.x
+                    val itemEnd = itemStart + itemInfo.size.width
+                    val visibleWidth = (minOf(itemEnd, vpEnd) - maxOf(itemStart, vpStart)).coerceAtLeast(0)
+                    val fraction = if (itemInfo.size.width > 0) visibleWidth.toFloat() / itemInfo.size.width else 0f
+                    if (fraction >= 0.5f) Triple(idx, ranked, fraction) else null
+                }
+            }.collect { visibleList ->
+                val visibleKeys = visibleList.mapTo(mutableSetOf()) { it.second.candidate.trackKey }
+                val cancelledKeys = pendingJobs.keys.filter { it !in visibleKeys }
+                for (key in cancelledKeys) {
+                    pendingJobs.remove(key)?.cancel()
+                    latestFractions.remove(key)
+                }
+                for ((idx, ranked, fraction) in visibleList) {
+                    val key = ranked.candidate.trackKey
+                    latestFractions[key] = fraction
+                    if (key !in impressed && key !in pendingJobs) {
+                        pendingJobs[key] = launch {
+                            val startMark = kotlin.time.TimeSource.Monotonic.markNow()
+                            delay(600L)
+                            val elapsedMs = startMark.elapsedNow().inWholeMilliseconds.coerceAtLeast(600L)
+                            impressed += key
+                            pendingJobs.remove(key)
+                            viewModel.onTrackImpression(
+                                trackKey = key,
+                                artistIds = ranked.candidate.artistIds,
+                                shelfId = shelfId,
+                                slotIndex = idx,
+                                visibleFraction = latestFractions[key] ?: fraction,
+                                dwellMs = elapsedMs,
+                            )
+                        }
+                    }
+                }
+            }
         }
-    }
-
-    this.onGloballyPositioned { coords ->
-        if (!coords.isAttached) {
-            visibleFractionState.floatValue = 0f
-            return@onGloballyPositioned
-        }
-        val rootSize = coords.findRootCoordinates().size
-        val bounds = coords.boundsInRoot()
-        val totalArea = bounds.width * bounds.height
-        if (totalArea <= 0f || rootSize.width <= 0 || rootSize.height <= 0) {
-            visibleFractionState.floatValue = 0f
-            return@onGloballyPositioned
-        }
-        val ixLeft = bounds.left.coerceIn(0f, rootSize.width.toFloat())
-        val ixTop = bounds.top.coerceIn(0f, rootSize.height.toFloat())
-        val ixRight = bounds.right.coerceIn(0f, rootSize.width.toFloat())
-        val ixBottom = bounds.bottom.coerceIn(0f, rootSize.height.toFloat())
-        val visibleArea = ((ixRight - ixLeft).coerceAtLeast(0f)) * ((ixBottom - ixTop).coerceAtLeast(0f))
-        visibleFractionState.floatValue = (visibleArea / totalArea).coerceIn(0f, 1f)
     }
 }
 
@@ -269,8 +295,6 @@ fun QuickPicksBrainShelf(
         SnapLayoutInfoProvider(lazyGridState = gridState, snapPosition = SnapPosition.Start),
     )
     val isCompactWindow = LocalAppWindowSizeClass.current.isCompact
-    val density = LocalDensity.current
-    var widthDp by remember { mutableStateOf(0.dp) }
     var sheetTrack by remember { mutableStateOf<Track?>(null) }
     var debugInspectItem by remember { mutableStateOf<RankedTrackItem?>(null) }
 
@@ -305,15 +329,12 @@ fun QuickPicksBrainShelf(
     val compact = getPlatform() == Platform.Android
     val shelfTitle = localizedBrainShelfTitle(shelf.id, shelf.title)
     val reduceMotion = LocalReduceMotion.current
-    Column(
-        Modifier
-            .padding(vertical = if (compact) 0.dp else 8.dp)
-            .onGloballyPositioned { coordinates ->
-                with(density) {
-                    widthDp = coordinates.size.width.toDp()
-                }
-            },
-    ) {
+    TrackGridImpressions(gridState = gridState, shelfId = shelf.id, items = shelf.items, viewModel = viewModel)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val widthDp = maxWidth
+        Column(
+            Modifier.padding(vertical = if (compact) 0.dp else 8.dp),
+        ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth(),
@@ -388,18 +409,7 @@ fun QuickPicksBrainShelf(
             ) { idx, ranked ->
                 val content = remember(ranked) { ranked.toDomainContent() }
                 Column(
-                    modifier = Modifier
-                        .width(itemWidth)
-                        .trackImpression(ranked.candidate.trackKey) { visibleFraction, dwellMs ->
-                            viewModel.onTrackImpression(
-                                trackKey = ranked.candidate.trackKey,
-                                artistIds = ranked.candidate.artistIds,
-                                shelfId = shelf.id,
-                                slotIndex = idx,
-                                visibleFraction = visibleFraction,
-                                dwellMs = dwellMs,
-                            )
-                        },
+                    modifier = Modifier.width(itemWidth),
                 ) {
                     QuickPicksItem(
                         onClick = {
@@ -450,6 +460,7 @@ fun QuickPicksBrainShelf(
             scrollState = gridState,
             flingBehavior = snapperFlingBehavior,
         )
+        }
     }
 }
 
@@ -578,8 +589,27 @@ internal fun ArtistCircleBrainCard(
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape),
         ) {
             if (!artist.thumbnailUrl.isNullOrBlank() && !imageFailed) {
+                val context = LocalPlatformContext.current
+                val avatarPx = with(LocalDensity.current) { avatarSize.roundToPx() }
+                val artistRequest =
+                    remember(artist.thumbnailUrl, avatarPx, context) {
+                        ImageRequest
+                            .Builder(context)
+                            .data(artist.thumbnailUrl)
+                            .apply {
+                                if (avatarPx > 0) {
+                                    size(avatarPx, avatarPx)
+                                    precision(Precision.INEXACT)
+                                }
+                            }
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .diskCacheKey(artist.thumbnailUrl)
+                            .memoryCacheKey(artist.thumbnailUrl)
+                            .build()
+                    }
                 AsyncImage(
-                    model = artist.thumbnailUrl,
+                    model = artistRequest,
                     contentDescription = artist.name,
                     contentScale = ContentScale.Crop,
                     onError = { imageFailed = true },
@@ -683,8 +713,6 @@ fun ChartBrainShelf(
     viewModel: HomeViewModel,
 ) {
     val navigator = LocalStreamifyNavigator.current
-    val density = LocalDensity.current
-    var gridWidthDp by remember { mutableStateOf(0.dp) }
     var sheetTrack by remember { mutableStateOf<Track?>(null) }
     var debugInspectItem by remember { mutableStateOf<RankedTrackItem?>(null) }
     val isPortrait = LocalAppWindowSizeClass.current.isCompact
@@ -702,13 +730,11 @@ fun ChartBrainShelf(
     }
 
     val chartShelfTitle = localizedBrainShelfTitle(shelf.id, shelf.title)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .onGloballyPositioned { coords ->
-                with(density) { gridWidthDp = coords.size.width.toDp() }
-            },
-    ) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gridWidthDp = maxWidth
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+        ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -748,6 +774,7 @@ fun ChartBrainShelf(
         if (shelf.tracks.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             val trackGridState = rememberLazyGridState()
+            TrackGridImpressions(gridState = trackGridState, shelfId = shelf.id, items = shelf.tracks, viewModel = viewModel)
             val trackFling = rememberSnapFlingBehavior(
                 SnapLayoutInfoProvider(lazyGridState = trackGridState, snapPosition = SnapPosition.Start),
             )
@@ -769,25 +796,15 @@ fun ChartBrainShelf(
                     key = { _, t -> "chart_trk_${t.candidate.trackKey.value}" },
                 ) { idx, ranked ->
                     Column(
-                        modifier = Modifier
-                            .width(itemWidth)
-                            .trackImpression(ranked.candidate.trackKey) { visibleFraction, dwellMs ->
-                                viewModel.onTrackImpression(
-                                    trackKey = ranked.candidate.trackKey,
-                                    artistIds = ranked.candidate.artistIds,
-                                    shelfId = shelf.id,
-                                    slotIndex = idx,
-                                    visibleFraction = visibleFraction,
-                                    dwellMs = dwellMs,
-                                )
-                            },
+                        modifier = Modifier.width(itemWidth),
                     ) {
+                        val chartContent = remember(ranked) { ranked.toDomainContent() }
                         QuickPicksItem(
                             onClick = {
                                 viewModel.playBrainTracks(shelf.tracks, startIndex = idx, playlistName = chartShelfTitle)
                             },
                             onLongClick = { sheetTrack = ranked.toDomainTrack() },
-                            data = ranked.toDomainContent(),
+                            data = chartContent,
                             widthDp = itemWidth,
                         )
                         if (showDebugScores) {
@@ -899,6 +916,7 @@ fun ChartBrainShelf(
                 }
             }
         }
+        }
     }
 }
 
@@ -1000,8 +1018,6 @@ fun NewReleasesBrainShelf(
     navController: NavController,
     viewModel: HomeViewModel,
 ) {
-    val density = LocalDensity.current
-    var gridWidthDp by remember { mutableStateOf(0.dp) }
     var sheetTrack by remember { mutableStateOf<Track?>(null) }
     var debugInspectItem by remember { mutableStateOf<RankedTrackItem?>(null) }
     val isPortrait = LocalAppWindowSizeClass.current.isCompact
@@ -1019,13 +1035,11 @@ fun NewReleasesBrainShelf(
     }
 
     val newReleasesTitle = localizedBrainShelfTitle(shelf.id, shelf.title)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .onGloballyPositioned { coords ->
-                with(density) { gridWidthDp = coords.size.width.toDp() }
-            },
-    ) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gridWidthDp = maxWidth
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+        ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1050,6 +1064,7 @@ fun NewReleasesBrainShelf(
         Spacer(modifier = Modifier.height(6.dp))
 
         val trackGridState = rememberLazyGridState()
+        TrackGridImpressions(gridState = trackGridState, shelfId = shelf.id, items = shelf.items, viewModel = viewModel)
         val trackFling = rememberSnapFlingBehavior(
             SnapLayoutInfoProvider(lazyGridState = trackGridState, snapPosition = SnapPosition.Start),
         )
@@ -1072,18 +1087,7 @@ fun NewReleasesBrainShelf(
             ) { idx, ranked ->
                 val content = remember(ranked) { ranked.toDomainContent() }
                 Column(
-                    modifier = Modifier
-                        .width(itemWidth)
-                        .trackImpression(ranked.candidate.trackKey) { visibleFraction, dwellMs ->
-                            viewModel.onTrackImpression(
-                                trackKey = ranked.candidate.trackKey,
-                                artistIds = ranked.candidate.artistIds,
-                                shelfId = shelf.id,
-                                slotIndex = idx,
-                                visibleFraction = visibleFraction,
-                                dwellMs = dwellMs,
-                            )
-                        },
+                    modifier = Modifier.width(itemWidth),
                 ) {
                     QuickPicksItem(
                         onClick = {
@@ -1111,6 +1115,7 @@ fun NewReleasesBrainShelf(
                     }
                 }
             }
+        }
         }
     }
 }

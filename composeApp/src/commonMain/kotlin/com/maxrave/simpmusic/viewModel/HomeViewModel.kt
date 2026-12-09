@@ -24,6 +24,7 @@ import com.maxrave.simpmusic.startup.BootStage
 import com.maxrave.simpmusic.startup.ColdStartGate
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import com.streamify.brain.adapter.HomeBrainPreferenceKeys
+import com.streamify.brain.adapter.HomeSingleFlightCache
 import com.streamify.brain.adapter.PlaybackBrainObserver
 import com.streamify.brain.adapter.toDomainTrack
 import com.streamify.brain.api.ArtistId
@@ -39,6 +40,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -74,6 +76,7 @@ class HomeViewModel(
     private val flushScope: CoroutineScope? = null,
     private val brainComputeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val workScope: CoroutineScope? = null,
+    private val homeSingleFlight: HomeSingleFlightCache? = null,
     autoInit: Boolean = true,
 ) : BaseViewModel() {
     private val brainScope: CoroutineScope
@@ -155,24 +158,33 @@ class HomeViewModel(
         if (autoInit) {
             homeJob = Job()
             brainScope.launch {
-                val currentLoc = dataStoreManager.location.first()
+                val locDeferred = async { dataStoreManager.location.first() }
+                val chartDeferred = async { dataStoreManager.chartKey.first() }
+                val loggedInDeferred = async { dataStoreManager.loggedIn.first() }
+                val langDeferred = async { dataStoreManager.getString(SELECTED_LANGUAGE).first() }
+
+                val currentLoc = locDeferred.await()
                 if (currentLoc.isEmpty() || currentLoc == "VN") {
                     dataStoreManager.setLocation("IN")
                 }
-                val currentChart = dataStoreManager.chartKey.first()
-                if (currentChart == null || currentChart == "ZZ" || currentChart == "VN") {
-                    dataStoreManager.setChartKey("IN")
-                }
-                _regionCodeChart.value = dataStoreManager.chartKey.first()
-                homeBrain.onEvent(HomeEvent.RegionChanged(_regionCodeChart.value ?: "IN"))
-                homeBrain.onEvent(HomeEvent.YouTubeLoginChanged(dataStoreManager.loggedIn.first() == TRUE))
+                val currentChart = chartDeferred.await()
+                val resolvedChart =
+                    if (currentChart == null || currentChart == "ZZ" || currentChart == "VN") {
+                        dataStoreManager.setChartKey("IN")
+                        "IN"
+                    } else {
+                        currentChart
+                    }
+                _regionCodeChart.value = resolvedChart
+                homeBrain.onEvent(HomeEvent.RegionChanged(resolvedChart))
+                homeBrain.onEvent(HomeEvent.YouTubeLoginChanged(loggedInDeferred.await() == TRUE))
                 refreshHomeBrain(forceRemote = false)
                 if (ColdStartGate.stage.value != BootStage.PRE_COMPOSE &&
                     ColdStartGate.stage.value != BootStage.INTERACTIVE_READY
                 ) {
                     ColdStartGate.stage.first { it == BootStage.INTERACTIVE_READY }
                 }
-                language = dataStoreManager.getString(SELECTED_LANGUAGE).first()
+                language = langDeferred.await()
                     ?: SUPPORTED_LANGUAGE.codes.first()
                 val loginSyncJob =
                     launch {
@@ -257,25 +269,37 @@ class HomeViewModel(
         paginationInProgress.value = false
         homeJob =
             brainScope.launch {
-                language =
-                    dataStoreManager.getString(SELECTED_LANGUAGE).first()
-                        ?: SUPPORTED_LANGUAGE.codes.first()
-                regionCode = dataStoreManager.location.first()
+                if (refreshBrain) {
+                    homeSingleFlight?.invalidateAll()
+                }
+                val langDeferred = async { dataStoreManager.getString(SELECTED_LANGUAGE).first() }
+                val locDeferred = async { dataStoreManager.location.first() }
+                val chartDeferred = async { dataStoreManager.chartKey.first() }
+                language = langDeferred.await() ?: SUPPORTED_LANGUAGE.codes.first()
+                regionCode = locDeferred.await()
+                val chartKeyVal = chartDeferred.await()
                 val viewStr = resolveStringOrDefault(Res.string.view_count, "views")
                 val songStr = resolveStringOrDefault(Res.string.song, "song")
                 val quickPicksTitle = resolveStringOrDefault(Res.string.quick_picks, "Quick picks")
+                val newReleaseStr = resolveStringOrDefault(Res.string.new_release, "New release")
+                val musicVideoStr = resolveStringOrDefault(Res.string.music_video, "Music video")
+                val homeFlow = homeSingleFlight?.homeData(params, viewStr, songStr) {
+                    homeRepository.getHomeData(params, viewStr, songStr)
+                } ?: homeRepository.getHomeData(params, viewStr, songStr)
+                val moodFlow = homeSingleFlight?.moodAndMoments {
+                    homeRepository.getMoodAndMomentsData()
+                } ?: homeRepository.getMoodAndMomentsData()
+                val chartFlow = homeSingleFlight?.chartData(chartKeyVal) {
+                    homeRepository.getChartData(chartKeyVal)
+                } ?: homeRepository.getChartData(chartKeyVal)
+                val newReleaseFlow = homeSingleFlight?.newRelease(newReleaseStr, musicVideoStr) {
+                    homeRepository.getNewRelease(newReleaseStr, musicVideoStr)
+                } ?: homeRepository.getNewRelease(newReleaseStr, musicVideoStr)
                 combine(
-                    homeRepository.getHomeData(
-                        params,
-                        viewStr,
-                        songStr,
-                    ),
-                    homeRepository.getMoodAndMomentsData(),
-                    homeRepository.getChartData(dataStoreManager.chartKey.first()),
-                    homeRepository.getNewRelease(
-                        resolveStringOrDefault(Res.string.new_release, "New release"),
-                        resolveStringOrDefault(Res.string.music_video, "Music video"),
-                    ),
+                    homeFlow,
+                    moodFlow,
+                    chartFlow,
+                    newReleaseFlow,
                 ) { home, exploreMood, exploreChart, newRelease ->
                     HomeDataCombine(home, exploreMood, exploreChart, newRelease)
                 }.collect { result ->
@@ -288,10 +312,16 @@ class HomeViewModel(
                         is Resource.Success -> {
                             var nextCont = home.data?.first
                             val items = (home.data?.second ?: listOf()).toMutableList()
+                            // Publish page-0 immediately so Home paints on the first frame instead of
+                            // blocking on sequential continuation fetches.
+                            _continuation.value = nextCont
+                            _homeItemList.value = items.pinQuickPicksToTop(quickPicksTitle)
+                            _homeBackground.value = home.data?.third
                             // YouTube Music often places Quick picks on continuation page 1+ for
-                            // logged-in / dynamic feeds; eagerly pull up to 3 continuation pages
-                            // until Quick picks is found so it is pinned on launch and refresh.
+                            // logged-in / dynamic feeds; pull up to 3 continuation pages after
+                            // page-0 publish until Quick picks is found so it is pinned.
                             var contPages = 0
+                            var foundLateQuickPicks = false
                             while (items.none { it.isExactQuickPicksShelf(quickPicksTitle) } &&
                                 !nextCont.isNullOrEmpty() &&
                                 contPages < MAX_QUICK_PICKS_CONTINUATION_PAGES &&
@@ -302,15 +332,19 @@ class HomeViewModel(
                                     .firstOrNull()
                                 if (contRes is Resource.Success) {
                                     nextCont = contRes.data?.first?.takeUnless { it.isEmpty() || it in requestedContinuations }
-                                    contRes.data?.second?.let { items.addAll(it) }
+                                    contRes.data?.second?.let {
+                                        items.addAll(it)
+                                        foundLateQuickPicks = true
+                                    }
                                 } else {
                                     break
                                 }
                                 contPages++
                             }
-                            _continuation.value = nextCont
-                            _homeItemList.value = items.pinQuickPicksToTop(quickPicksTitle)
-                            _homeBackground.value = home.data?.third
+                            if (foundLateQuickPicks) {
+                                _continuation.value = nextCont
+                                _homeItemList.value = items.pinQuickPicksToTop(quickPicksTitle)
+                            }
                             if (!nextCont.isNullOrEmpty()) {
                                 preloadJob?.cancel()
                                 preloadJob = brainScope.launch {
@@ -358,18 +392,8 @@ class HomeViewModel(
                             _exploreMoodItem.value = null
                         }
                     }
-                    _regionCodeChart.value = dataStoreManager.chartKey.first()
-                    Logger.d("HomeViewModel", "getHomeItemList: $result")
-                    dataStoreManager.cookie.first().let {
-                        if (it != "") {
-                            _accountInfo.emit(
-                                Pair(
-                                    dataStoreManager.getString("AccountName").first(),
-                                    dataStoreManager.getString("AccountThumbUrl").first(),
-                                ),
-                            )
-                        }
-                    }
+                    _regionCodeChart.value = chartKeyVal
+                    Logger.d("HomeViewModel", "getHomeItemList: shelves=${home.data?.second?.size}, chart=${chart is Resource.Success}, newRelease=${newRelease is Resource.Success}")
                     when {
                         home is Resource.Error -> home.message
                         exploreMoodItem is Resource.Error -> exploreMoodItem.message

@@ -255,7 +255,7 @@ fun App(
     LaunchedEffect(Unit) {
         ColdStartGate.advanceTo(BootStage.SPLASH_ACTIVE)
         // Safety ceiling: StreamifySplashScreen.onEntranceSettled normally advances earlier.
-        delay(1350L)
+        delay(840L)
         ColdStartGate.advanceTo(BootStage.SPLASH_PREMOUNT_SHELL)
     }
 
@@ -270,13 +270,16 @@ fun App(
                 org.koin.core.qualifier.named("sdui"),
             )
 
-        // Fast parallel cold-path on IO/Default: auth pre-warm, HomeBrain/TierGovernor singletons,
-        // and local SDUI cold boot do not block each other or the main thread.
+        // Fast parallel cold-path on IO: auth pre-warm, HomeBrain/TierGovernor singletons,
+        // and local SDUI cold boot do not block each other or contend on Default during splash morphs.
+        val coldWarmupDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(2)
         launch(kotlinx.coroutines.Dispatchers.IO) {
             StreamifyAuthManager.initAsync(platformContext)
         }
-        launch(kotlinx.coroutines.Dispatchers.Default) {
+        launch(coldWarmupDispatcher) {
             koin.getOrNull<com.streamify.graphics.governor.TierGovernor>()
+        }
+        launch(coldWarmupDispatcher) {
             koin.getOrNull<com.streamify.brain.api.HomeBrain>()
         }
         if (sduiPreloader != null) {
@@ -350,10 +353,13 @@ fun App(
             )
         }
 
+        val splashReduceMotion = rememberIsReducedMotionEnabled()
         AnimatedVisibility(
             visible = isEntranceBlocking,
             enter = EnterTransition.None,
-            exit = fadeOut(animationSpec = motionSpec(tween(500))),
+            exit = fadeOut(
+                animationSpec = if (splashReduceMotion) androidx.compose.animation.core.snap() else tween(250),
+            ),
         ) {
             AppTheme(
                 themeMode = initialThemeSnapshot.themeMode,

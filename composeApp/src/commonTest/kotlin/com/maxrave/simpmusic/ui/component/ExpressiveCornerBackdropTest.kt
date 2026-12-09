@@ -48,7 +48,7 @@ class ExpressiveCornerBackdropTest {
         assertFalse(isBackdropMotionAllowed(lifecycleResumed = false, motionDurationScale = 1f))
         assertFalse(isBackdropMotionAllowed(lifecycleResumed = true, motionDurationScale = 0f))
         assertFalse(isBackdropMotionAllowed(lifecycleResumed = true, motionDurationScale = -1f))
-        assertEquals(2000, ExpressiveCornerBackdropTokens.ENTRANCE_DURATION_MS)
+        assertEquals(1000, ExpressiveCornerBackdropTokens.ENTRANCE_DURATION_MS)
     }
 
     @Test

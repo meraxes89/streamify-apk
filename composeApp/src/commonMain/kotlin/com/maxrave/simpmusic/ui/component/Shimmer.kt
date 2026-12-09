@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.maxrave.simpmusic.extension.ShimmerClockProvider
 import com.maxrave.simpmusic.extension.shimmer
 import com.maxrave.simpmusic.ui.theme.LocalAppColors
 
@@ -149,14 +150,16 @@ fun QuickPicksShimmer() {
 
 @Composable
 fun HomeShimmer() {
-    Column(
-        Modifier.padding(horizontal = 15.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        QuickPicksShimmer()
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            repeat(3) {
-                HomeItemShimmer()
+    ShimmerClockProvider {
+        Column(
+            Modifier.padding(horizontal = 15.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            QuickPicksShimmer()
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                repeat(3) {
+                    HomeItemShimmer()
+                }
             }
         }
     }

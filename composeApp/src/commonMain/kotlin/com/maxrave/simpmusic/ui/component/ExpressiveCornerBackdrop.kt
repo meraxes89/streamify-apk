@@ -67,7 +67,7 @@ object ExpressiveCornerBackdropTokens {
     const val OVAL_ROTATION_START_DEGREES = -24f
     const val OVAL_ROTATION_DELTA_DEGREES = 8f
 
-    const val ENTRANCE_DURATION_MS = 2000
+    const val ENTRANCE_DURATION_MS = 1000
     const val AMBIENT_CYCLE_DURATION_MS = 9000
     const val IDLE_REPEAT_COUNT = 2
 

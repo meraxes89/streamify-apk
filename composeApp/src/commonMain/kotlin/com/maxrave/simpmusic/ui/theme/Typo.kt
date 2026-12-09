@@ -33,17 +33,25 @@ fun fontFamily(): FontFamily {
  */
 val LocalForceDarkText = staticCompositionLocalOf { false }
 
+internal val LocalAppTypography = staticCompositionLocalOf<Typography?> { null }
+internal val LocalForceDarkAppTypography = staticCompositionLocalOf<Typography?> { null }
+
 @Composable
 fun typo(
-    colorScheme: ColorScheme = MaterialTheme.colorScheme,
+    colorScheme: ColorScheme? = null,
     forceDark: Boolean = LocalForceDarkText.current,
 ): Typography {
+    if (colorScheme == null) {
+        val provided = if (forceDark) LocalForceDarkAppTypography.current else LocalAppTypography.current
+        if (provided != null) return provided
+    }
+    val resolvedScheme = colorScheme ?: MaterialTheme.colorScheme
     val fontFamily = fontFamily()
 
     // Titles were pure white, everything else muted gray (#A8A8A8) in the old dark-only palette.
     // forceDark keeps that; otherwise both come from the scheme (theme-aware light/dark).
-    val titleColor = if (forceDark) Color.White else colorScheme.onBackground
-    val bodyColor = if (forceDark) Color(0xFFA8A8A8) else colorScheme.onSurfaceVariant
+    val titleColor = if (forceDark) Color.White else resolvedScheme.onBackground
+    val bodyColor = if (forceDark) Color(0xFFA8A8A8) else resolvedScheme.onSurfaceVariant
 
     // Right-to-left layouts only. Compose gives every paragraph the layout's direction unless told
     // otherwise (TextStyle.resolveTextDirection), so a Latin title or URL was laid out right-to-left:

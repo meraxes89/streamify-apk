@@ -144,6 +144,7 @@ import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.maxrave.simpmusic.expect.ui.LocalWindowBackdrop
 import com.streamify.navigation.LocalNavAnimatedVisibilityScope
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.extension.angledGradientBackground
@@ -377,8 +378,6 @@ fun HomeScreen(
                 }
             }
         }
-    val wrappedViewModel: com.maxrave.simpmusic.viewModel.WrappedViewModel = koinViewModel()
-    val wrappedState by wrappedViewModel.uiState.collectAsStateWithLifecycle()
     val wrappedSeasonStore = remember {
         org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.brain.adapter.BrainSegmentWriter>()
             ?.let { com.streamify.wrapped.WrappedSeasonStore(it) }
@@ -390,17 +389,21 @@ fun HomeScreen(
         }
     }
     val seasonalWrappedContent: @Composable () -> Unit = {
-        val ready = (wrappedState as? com.maxrave.simpmusic.viewModel.WrappedUiState.Ready)?.wrapped
         val today = com.maxrave.domain.extension.now().date
-        if (ready != null && com.streamify.wrapped.WrappedSeasonGate.isHomeCardVisible(today, hasData = true, retiredWrappedYears)) {
-            com.maxrave.simpmusic.ui.component.WrappedHomeCard(
-                wrapped = ready,
-                onClick = { navController.navigate(com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination) },
-                onDismissed = {
-                    retiredWrappedYears = retiredWrappedYears + ready.year
-                    coroutineScope.launch { wrappedSeasonStore?.retireYear(ready.year) }
-                },
-            )
+        if (com.streamify.wrapped.WrappedSeasonGate.isHomeCardVisible(today, hasData = true, retiredWrappedYears)) {
+            val wrappedViewModel: com.maxrave.simpmusic.viewModel.WrappedViewModel = koinViewModel()
+            val wrappedState by wrappedViewModel.uiState.collectAsStateWithLifecycle()
+            val ready = (wrappedState as? com.maxrave.simpmusic.viewModel.WrappedUiState.Ready)?.wrapped
+            if (ready != null) {
+                com.maxrave.simpmusic.ui.component.WrappedHomeCard(
+                    wrapped = ready,
+                    onClick = { navController.navigate(com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination) },
+                    onDismissed = {
+                        retiredWrappedYears = retiredWrappedYears + ready.year
+                        coroutineScope.launch { wrappedSeasonStore?.retireYear(ready.year) }
+                    },
+                )
+            }
         }
     }
     val seasonalWrappedSlot: @Composable (com.streamify.sdui.contract.LocalSlot, com.streamify.sdui.compose.render.SduiRenderContext) -> Unit =
@@ -483,7 +486,23 @@ fun HomeScreen(
     var topHeaderColor by remember(initialTopHeaderColor) {
         mutableStateOf(initialTopHeaderColor)
     }
-    val animatedColor by animateColorAsState(topHeaderColor, tween(500))
+    var hasSnappedHeaderTint by remember { mutableStateOf(false) }
+    val headerTintSpec: androidx.compose.animation.core.AnimationSpec<Color> =
+        if (!hasSnappedHeaderTint && initialTopHeaderColor == backgroundColor) {
+            androidx.compose.animation.core.snap()
+        } else {
+            com.maxrave.simpmusic.ui.theme.motionSpec(tween(500))
+        }
+    val animatedColor by animateColorAsState(
+        targetValue = topHeaderColor,
+        animationSpec = headerTintSpec,
+        finishedListener = {
+            if (!hasSnappedHeaderTint && it != backgroundColor) {
+                hasSnappedHeaderTint = true
+            }
+        },
+        label = "HomeHeaderTint",
+    )
 
     val platformContext = LocalPlatformContext.current
     val isInteractiveReady = LocalColdStartInteractiveReady.current
@@ -541,7 +560,9 @@ fun HomeScreen(
     }
     // The floating chip row refracts the page scrolling under it, so the page is the glass source and
     // the row its sibling (nesting the row inside the source is the RuntimeShader feedback loop).
-    val chipBackdrop = rememberBackdrop(MaterialTheme.colorScheme.background)
+    // Reuse the app-level window backdrop when available (Android) so Home doesn't record twice.
+    val windowBackdrop = LocalWindowBackdrop.current
+    val chipBackdrop = windowBackdrop ?: rememberBackdrop(MaterialTheme.colorScheme.background)
 
     LaunchedEffect(scrollState) {
         snapshotFlow { scrollState.firstVisibleItemIndex }
@@ -820,7 +841,7 @@ fun HomeScreen(
         PullToRefreshBox(
             modifier =
                 Modifier
-                    .then(if (LocalLiquidGlassEnabled.current && isInteractiveReady && LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true) Modifier.layerBackdrop(chipBackdrop) else Modifier),
+                    .then(if (windowBackdrop == null && LocalLiquidGlassEnabled.current && isInteractiveReady && LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true) Modifier.layerBackdrop(chipBackdrop) else Modifier),
             state = pullToRefreshState,
             onRefresh = onRefresh,
             isRefreshing = isRefreshing,
@@ -866,9 +887,14 @@ fun HomeScreen(
             } else {
             val hasBrainShelves = homeFeed.shelves.isNotEmpty()
             val effectiveLoading = loading && !hasBrainShelves
+            val entranceInfo = com.streamify.navigation.LocalNavEntranceInfo.current
+            StaggeredEntranceHost(
+                entranceKey = entranceInfo?.entryId,
+                shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
+            ) {
             Crossfade(
                 targetState = effectiveLoading,
-                animationSpec = motionSpec(tween(350)),
+                animationSpec = motionSpec(tween(150)),
                 label = "Home Shimmer",
             ) { isLoading ->
                 if (!isLoading) {
@@ -886,19 +912,15 @@ fun HomeScreen(
                         )
                         return@Crossfade
                     }
-                    val entranceInfo = com.streamify.navigation.LocalNavEntranceInfo.current
-                    StaggeredEntranceHost(
-                        entranceKey = entranceInfo?.entryId,
-                        shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
+                    LazyColumn(
+                        state = scrollState,
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        LazyColumn(
-                            state = scrollState,
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
                         if (hasBrainShelves) {
                             itemsIndexed(
                                 items = homeFeed.shelves,
                                 key = { _, shelf -> "brain_${shelf.id}" },
+                                contentType = { _, shelf -> shelf::class },
                             ) { index, shelf ->
                                 Box(
                                     modifier =
@@ -989,9 +1011,19 @@ fun HomeScreen(
                             }
                         }
                         if (controlledHomeShelves.isNotEmpty()) {
-                            itemsIndexed(controlledHomeShelves, key = { _, item ->
-                                "shelf_${item.title}_${item.channelId ?: item.moreEndpoint?.browseId ?: item.hashCode()}"
-                            }) { index, item ->
+                            itemsIndexed(
+                                items = controlledHomeShelves,
+                                key = { idx, item ->
+                                    "shelf_${item.title}_${item.channelId ?: item.moreEndpoint?.browseId ?: idx}"
+                                },
+                                contentType = { _, item ->
+                                    when {
+                                        item.isQuickPicksShelf(quickPicksTitle) -> "quick_picks"
+                                        item.isSongCardShelf() -> "song_discover"
+                                        else -> "home_shelf"
+                                    }
+                                },
+                            ) { index, item ->
                             Box(
                                 modifier =
                                     if (!hasBrainShelves && index in 1..6) {
@@ -1127,11 +1159,11 @@ fun HomeScreen(
                             }
                         }
                         }
-                        item {
+                        item(key = "home_paginating", contentType = "paginating") {
                             AnimatedVisibility(
                                 homeListState == ListState.PAGINATING,
-                                enter = expandVertically() + expandVertically(),
-                                exit = fadeOut() + shrinkVertically(),
+                                enter = fadeIn(com.maxrave.simpmusic.ui.theme.motionSpec(tween(150))),
+                                exit = fadeOut(com.maxrave.simpmusic.ui.theme.motionSpec(tween(120))),
                             ) {
                                 CenterLoadingBox(
                                     modifier =
@@ -1141,7 +1173,11 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        itemsIndexed(newRelease, key = { idx, it -> "new_release_${it.title}_${it.channelId ?: it.moreEndpoint?.browseId ?: idx}" }) { _, it ->
+                        itemsIndexed(
+                            items = newRelease,
+                            key = { idx, it -> "new_release_${it.title}_${it.channelId ?: it.moreEndpoint?.browseId ?: idx}" },
+                            contentType = { _, _ -> "new_release" },
+                        ) { _, it ->
                             AnimatedVisibility(
                                 visible = newRelease.isNotEmpty(),
                             ) {
@@ -1157,7 +1193,7 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        item {
+                        item(key = "home_mood_genre", contentType = "mood_genre") {
                             AnimatedVisibility(
                                 visible = moodMomentAndGenre != null,
                             ) {
@@ -1176,7 +1212,7 @@ fun HomeScreen(
                             }
                         }
                         if (homeFeed.shelves.none { it is HomeShelf.ChartShelf }) {
-                            item {
+                            item(key = "home_chart", contentType = "chart") {
                                 Column(
                                     Modifier
                                         .padding(vertical = 10.dp)
@@ -1233,7 +1269,6 @@ fun HomeScreen(
                             EndOfPage()
                         }
                     }
-                    }
                     VerticalScrollBar(
                         scrollState = scrollState,
                         modifier =
@@ -1254,6 +1289,7 @@ fun HomeScreen(
                         HomeShimmer()
                     }
                 }
+            }
             }
             }
         }
@@ -1669,10 +1705,6 @@ fun QuickPicks(
     val lazyListState = rememberLazyGridState()
     val snapperFlingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyGridState = lazyListState, snapPosition = SnapPosition.Start))
     val isPortrait = com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass.current.isCompact
-    val density = LocalDensity.current
-    var widthDp by remember {
-        mutableStateOf(0.dp)
-    }
     var bottomSheetShow by remember { mutableStateOf(false) }
     var track by remember { mutableStateOf<Track?>(null) }
 
@@ -1687,15 +1719,11 @@ fun QuickPicks(
     // Quick picks draws its own header, and its 8dp around the block and 5dp around the title are
     // gaps no other shelf has: on Android they stood it 8dp further off the shelf above than the rest.
     val compact = getPlatform() == Platform.Android
-    Column(
-        Modifier
-            .padding(vertical = if (compact) 0.dp else 8.dp)
-            .onGloballyPositioned { coordinates ->
-                with(density) {
-                    widthDp = (coordinates.size.width).toDp()
-                }
-            },
-    ) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val widthDp = maxWidth
+        Column(
+            Modifier.padding(vertical = if (compact) 0.dp else 8.dp),
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(
@@ -1777,6 +1805,7 @@ fun QuickPicks(
             scrollState = lazyListState,
             flingBehavior = snapperFlingBehavior,
         )
+        }
     }
 }
 
@@ -1871,10 +1900,6 @@ fun ChartData(
     navController: NavController,
 ) {
     val navigator = LocalStreamifyNavigator.current
-    var gridWidthDp by remember {
-        mutableStateOf(0.dp)
-    }
-    val density = LocalDensity.current
 
     val lazyListState2 = rememberLazyGridState()
     // Start, not the default Center: a centred column leaves the one before it cut through its rank.
@@ -1882,13 +1907,9 @@ fun ChartData(
         rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyGridState = lazyListState2, snapPosition = SnapPosition.Start))
     val isPortrait = com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass.current.isCompact
 
-    Column(
-        Modifier.onGloballyPositioned { coordinates ->
-            with(density) {
-                gridWidthDp = (coordinates.size.width).toDp()
-            }
-        },
-    ) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gridWidthDp = maxWidth
+        Column {
         chart.listChartItem.forEach { item ->
             Text(
                 text = item.title,
@@ -2016,6 +2037,7 @@ fun ChartData(
                 scrollState = podcastGridState,
                 flingBehavior = podcastFlingBehavior,
             )
+        }
         }
     }
 }
