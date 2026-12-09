@@ -391,6 +391,7 @@ class AdminViewModelTest {
         advanceUntilIdle()
 
         val event = async { vm.events.first() }
+        runCurrent()
         vm.setForceStaticPolicyV1(true)
         advanceUntilIdle()
 
@@ -415,6 +416,7 @@ class AdminViewModelTest {
         assertTrue(vm.uiState.value.affectEnabled)
 
         val offEvent = async { vm.events.first() }
+        runCurrent()
         vm.setAffectEnabled(false)
         advanceUntilIdle()
         assertEquals(0.0, fakeBrain.config.affect.psychologyWeight)
@@ -425,6 +427,7 @@ class AdminViewModelTest {
         )
 
         val onEvent = async { vm.events.first() }
+        runCurrent()
         vm.setAffectEnabled(true)
         advanceUntilIdle()
         assertEquals(fakeBrain.config.affect.maxPsychologyWeight, fakeBrain.config.affect.psychologyWeight)
