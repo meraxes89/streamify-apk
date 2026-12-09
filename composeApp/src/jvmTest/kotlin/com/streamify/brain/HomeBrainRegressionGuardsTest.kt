@@ -124,8 +124,13 @@ class HomeBrainRegressionGuardsTest {
         ).readText()
 
         assertTrue(
-            shelvesSource.contains("derivedStateOf { visibleFractionState.floatValue >= 0.5f }"),
-            "trackImpression must derive threshold state via derivedStateOf to avoid per-frame recomposition",
+            shelvesSource.contains("TrackGridImpressions") &&
+                shelvesSource.contains("snapshotFlow {"),
+            "HomeBrainShelves must track impressions at parent level via TrackGridImpressions + snapshotFlow",
+        )
+        assertFalse(
+            shelvesSource.contains("findRootCoordinates()"),
+            "HomeBrainShelves must not call per-item findRootCoordinates() during layout/scroll",
         )
         val indexKeyRegex = Regex("key\\s*=\\s*\\{[^}]*_\\\$idx")
         assertFalse(

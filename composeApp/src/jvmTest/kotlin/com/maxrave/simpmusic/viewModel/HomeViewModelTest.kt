@@ -602,7 +602,7 @@ class HomeViewModelTest {
                 )
                 "getHomeDataContinue" -> kotlinx.coroutines.flow.flow {
                     contGate.await()
-                    emit(Resource.Success(Triple(null, listOf(testShelf("Quick picks")), null)))
+                    emit(Resource.Success(Pair(null, listOf(testShelf("Quick picks")))))
                 }
                 "getMoodAndMomentsData", "getChartData", "getNewRelease" -> flowOf(Resource.Error<Any>("skip"))
                 else -> emptyFlow<Any>()
