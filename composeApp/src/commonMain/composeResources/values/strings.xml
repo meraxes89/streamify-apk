@@ -1501,4 +1501,6 @@
         <item quantity="one">%1$d day ago</item>
         <item quantity="other">%1$d days ago</item>
     </plurals>
+    <string name="best_part">Best Part</string>
+    <string name="best_part_description">Skip to the best part</string>
 </resources>

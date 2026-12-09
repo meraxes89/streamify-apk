@@ -149,6 +149,12 @@ data class NowPlayingContentState(
      * at startup is still being rebuilt: the same id the comments sheet uses.
      */
     val videoId: String? = null,
+    /**
+     * Where the current track's best part starts, in ms (the most-replayed stretch, else its
+     * chorus), or null when nothing reliable is known. Drives the Best Part pill; see
+     * `data/bestpart/BestPartRepository`.
+     */
+    val bestPartStartMs: Long? = null,
 )
 
 /**
@@ -187,4 +193,6 @@ class NowPlayingContentActions(
     val onRemoveQueueItem: (index: Int) -> Unit,
     /** Opens the full song sheet for one queue entry; `index` is absolute, as above. */
     val onQueueItemMore: (index: Int, track: Track) -> Unit,
+    /** Seeks to [NowPlayingContentState.bestPartStartMs]; a no-op in styles that show no pill. */
+    val onBestPartClick: () -> Unit = {},
 )

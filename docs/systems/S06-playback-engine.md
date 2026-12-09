@@ -25,6 +25,7 @@ tests: [core/media/media3/src/test/]
 - Android playback runs two players during crossfade; settings are sampled per buffer by processors.
 - `ArtworkEnrichingPlayer` (`SimpleMediaService` in `core.patch`) proactively prefetches on `delegate` transitions, normalizes bitmaps to opaque `<=512px` JPEG `artworkData`, enriches `getMediaMetadata()`/`getCurrentMediaItem()`/`getMediaItemAt()`, emits `onEvents(EVENT_MEDIA_METADATA_CHANGED)`, and logs platform `MediaMetadata` keys; `CoilBitmapLoader` normalizes hardware/alpha bitmaps to opaque `ARGB_8888`.
 - `CrossfadeExoPlayerAdapter` (`core.patch`) consolidates its 5 `DataStoreManager` preference collectors into one `Dispatchers.IO` `combine(...).distinctUntilChanged()` stream (`CrossfadePrefsSnapshot`) and gates `triggerPrecachingInternal()` on `internalPlayWhenReady` so idle cold-start queue restoration does not spin up extra precache `ExoPlayerImpl` instances.
+- Now Playing's Spotify style offers a **Best Part** pill under the artwork (`BestPartPill` in `composeApp`): it seeks to the most-replayed stretch of the track, resolved composeApp-locally in `data/bestpart/` from youtube.com's anonymous `next` heat curve (peak-over-trend in `BestPartPicker`) or, failing that, the chorus in the synced lyrics the player already loaded; it hides once heard, during crossfade, in PiP, and on live streams, and never shows a guessed point. Curve answers are cached in-memory only (30 d positive / 7 d negative TTL, failures uncached); there is no settings toggle yet (that needs a `core/` DataStore key) and the other player styles do not show the pill yet.
 
 ## Interfaces
 
@@ -43,4 +44,4 @@ tests: [core/media/media3/src/test/]
 
 - Add an attention-matrix test and an explicit limiter stage to the processor chain.
 
-<!-- doc-verified-against: e783e76fb931378b6181605e57acd18c7d730632 -->
+<!-- doc-verified-against: ea241f96108e82612fcdd269c265eb7852253d9b -->

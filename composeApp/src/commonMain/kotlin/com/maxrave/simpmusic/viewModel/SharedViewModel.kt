@@ -1302,6 +1302,31 @@ class SharedViewModel(
         }
     }
 
+    /**
+     * Records seek telemetry for a [newProgress] percent jump and forwards it to the player.
+     * Shared by the percent-based [UIEvent.UpdateProgress] (seek bars) and the absolute
+     * [UIEvent.SeekToPositionMs] (Best Part pill), so both seek paths observe identically.
+     */
+    private fun applyProgressPercent(newProgress: Float) {
+        val prev = _timeline.value
+        if (prev.total > 0L) {
+            val targetMs = (newProgress / 100f * prev.total).toLong()
+            if (prev.current - targetMs >= 5_000L) {
+                _nowPlayingState.value?.songEntity?.let { track ->
+                    playbackBrainObserver?.onSeekBackward(track.videoId, targetMs)
+                }
+                telemetrySpine?.contextTracker?.recordSeek(forward = false)
+            } else if (targetMs - prev.current >= 5_000L) {
+                telemetrySpine?.contextTracker?.recordSeek(forward = true)
+            }
+        }
+        mediaPlayerHandler.onPlayerEvent(
+            PlayerEvent.UpdateProgress(
+                newProgress,
+            ),
+        )
+    }
+
     fun onUIEvent(uiEvent: UIEvent) =
         viewModelScope.launch {
             when (uiEvent) {
@@ -1350,23 +1375,16 @@ class SharedViewModel(
                 }
 
                 is UIEvent.UpdateProgress -> {
-                    val prev = _timeline.value
-                    if (prev.total > 0L) {
-                        val targetMs = (uiEvent.newProgress / 100f * prev.total).toLong()
-                        if (prev.current - targetMs >= 5_000L) {
-                            _nowPlayingState.value?.songEntity?.let { track ->
-                                playbackBrainObserver?.onSeekBackward(track.videoId, targetMs)
-                            }
-                            telemetrySpine?.contextTracker?.recordSeek(forward = false)
-                        } else if (targetMs - prev.current >= 5_000L) {
-                            telemetrySpine?.contextTracker?.recordSeek(forward = true)
-                        }
+                    applyProgressPercent(uiEvent.newProgress)
+                }
+
+                is UIEvent.SeekToPositionMs -> {
+                    val total = _timeline.value.total
+                    if (total > 0L) {
+                        applyProgressPercent(
+                            (uiEvent.positionMs * 100f / total).coerceIn(0f, 100f),
+                        )
                     }
-                    mediaPlayerHandler.onPlayerEvent(
-                        PlayerEvent.UpdateProgress(
-                            uiEvent.newProgress,
-                        ),
-                    )
                 }
 
                 UIEvent.Repeat -> {
@@ -2864,6 +2882,11 @@ sealed class UIEvent {
 
     data class UpdateProgress(
         val newProgress: Float,
+    ) : UIEvent()
+
+    /** Absolute seek in ms (Best Part pill); translated to a progress percent against the timeline total. */
+    data class SeekToPositionMs(
+        val positionMs: Long,
     ) : UIEvent()
 
     data class UpdateVolume(
