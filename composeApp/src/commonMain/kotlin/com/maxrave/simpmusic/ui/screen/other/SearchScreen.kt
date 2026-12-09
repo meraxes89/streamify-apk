@@ -61,8 +61,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import com.maxrave.simpmusic.ui.component.RefreshIndicator
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -1080,7 +1080,7 @@ fun SearchScreen(
                             },
                             isRefreshing = uiState is SearchScreenUIState.Loading,
                             indicator = {
-                                PullToRefreshDefaults.Indicator(
+                                RefreshIndicator(
                                     state = pullToRefreshState,
                                     isRefreshing = uiState is SearchScreenUIState.Loading,
                                     // Anchored to the top of the box, which now starts under the
@@ -1090,9 +1090,6 @@ fun SearchScreen(
                                         Modifier
                                             .align(Alignment.TopCenter)
                                             .padding(top = searchBarHeight),
-                                    containerColor = PullToRefreshDefaults.indicatorContainerColor,
-                                    color = PullToRefreshDefaults.indicatorColor,
-                                    maxDistance = PullToRefreshDefaults.PositionalThreshold - 5.dp,
                                 )
                             },
                         ) {

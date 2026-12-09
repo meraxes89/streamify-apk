@@ -63,8 +63,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import com.maxrave.simpmusic.ui.component.RefreshIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -809,7 +809,7 @@ fun HomeScreen(
             onRefresh = onRefresh,
             isRefreshing = isRefreshing,
             indicator = {
-                PullToRefreshDefaults.Indicator(
+                RefreshIndicator(
                     state = pullToRefreshState,
                     isRefreshing = isRefreshing,
                     modifier =
@@ -821,9 +821,6 @@ fun HomeScreen(
                                         topAppBarHeightPx.toDp()
                                     },
                             ),
-                    containerColor = PullToRefreshDefaults.indicatorContainerColor,
-                    color = PullToRefreshDefaults.indicatorColor,
-                    maxDistance = PullToRefreshDefaults.PositionalThreshold,
                 )
             },
         ) {

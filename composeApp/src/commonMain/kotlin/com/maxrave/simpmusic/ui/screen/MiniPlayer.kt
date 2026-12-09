@@ -322,9 +322,6 @@ fun MiniPlayer(
                         cornerRadius = 16.dp,
                         elevation = if (isLiquidGlassEnabled == DataStoreManager.TRUE) 0.dp else 8.dp,
                     )
-                    .graphicsLayer {
-                        alpha = playerSheetState?.let { (1f - it.progress * 2f).coerceIn(0f, 1f) } ?: 1f
-                    }
                     .then(
                         if (isLiquidGlassEnabled == DataStoreManager.TRUE) {
                             Modifier.liquidGlass(backdrop, layer, luminance, miniPlayerShape, glassRole = GlassRole.CHROME_BAR)
