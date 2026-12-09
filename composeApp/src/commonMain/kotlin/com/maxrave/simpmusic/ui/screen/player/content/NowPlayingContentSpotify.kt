@@ -1446,16 +1446,17 @@ fun NowPlayingContentSpotify(
                                                 .fillMaxWidth()
                                                 .height(300.dp),
                                     ) {
-                                        state.screenData.lyricsData?.let {
-                                            LyricsView(
-                                                lyricsData = it,
-                                                timeLine = state.timelineFlow,
-                                                onLineClick = { f ->
-                                                    actions.onUIEvent(UIEvent.UpdateProgress(f))
-                                                },
-                                                isPlaying = state.controllerState.isPlaying,
-                                            )
-                                        }
+                                        LyricsView(
+                                            lyricsData = state.screenData.lyricsData,
+                                            timeLine = state.timelineFlow,
+                                            onLineClick = { f ->
+                                                actions.onUIEvent(UIEvent.UpdateProgress(f))
+                                            },
+                                            isPlaying = state.controllerState.isPlaying,
+                                            looking =
+                                                state.screenData.lyricsData == null &&
+                                                    !state.screenData.lyricsNotFound,
+                                        )
                                     }
 
                                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {

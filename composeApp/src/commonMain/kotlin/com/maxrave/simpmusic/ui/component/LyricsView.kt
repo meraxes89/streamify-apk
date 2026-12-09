@@ -224,7 +224,7 @@ internal fun rememberLyricsControlsOnScroll(
 
 @Composable
 fun LyricsView(
-    lyricsData: NowPlayingScreenData.LyricsData,
+    lyricsData: NowPlayingScreenData.LyricsData?,
     timeLine: StateFlow<TimeLine>,
     onLineClick: (Float) -> Unit,
     isPlaying: Boolean = true,
@@ -251,8 +251,8 @@ fun LyricsView(
     backgroundColor
 
     val lines =
-        remember(lyricsData.lyricLines, lyricsData.lyrics) {
-            lyricsData.lyricLines ?: lyricsData.lyrics.toLyricLines(trackDurationMs = null)
+        remember(lyricsData) {
+            lyricsData?.lyricLines ?: lyricsData?.lyrics?.toLyricLines(trackDurationMs = null) ?: emptyList()
         }
     val reduceMotion = LocalReduceMotion.current
 
@@ -292,7 +292,7 @@ fun LyricsView(
     val romanizationStored by dataStoreManager.romanizationLanguages.collectAsStateWithLifecycle("")
     val romanizationLanguages =
         remember(romanizationStored) { RomanizationLanguage.parse(romanizationStored) }
-    LaunchedEffect(romanizationLanguages, lyricsData.lyrics) {
+    LaunchedEffect(romanizationLanguages, lyricsData?.lyrics) {
         if (RomanizationLanguage.JAPANESE in romanizationLanguages) romanizer.ensureJapaneseDictionary()
     }
     val japaneseDictionaryState by romanizer.japaneseDictionaryState.collectAsStateWithLifecycle()
@@ -332,10 +332,10 @@ fun LyricsView(
     // Translated lookup by nearest start time (gaps never receive one: they
     // render as dots rows without sub-lines). Unsynced sheets align by index.
     val translatedByIndex =
-        remember(lines, lyricsData.translatedLyrics?.first) {
+        remember(lines, lyricsData?.translatedLyrics?.first) {
             buildTranslatedByLineIndex(
                 lines = lines,
-                translated = lyricsData.translatedLyrics?.first,
+                translated = lyricsData?.translatedLyrics?.first,
                 synced = isSynced,
             )
         }

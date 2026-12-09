@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -215,6 +216,16 @@ fun FullscreenLyricsContent(
             showControlButtons = false
         }
     }
+
+    // Direction-aware lyric-scroll hide/reveal for this sheet's controls
+    // (#538 P3): forward travel hides, backward reveals (and restarts the
+    // 4s countdown via the effect above). Desktop landscape passes null —
+    // its chrome is not scroll-gated.
+    val fullscreenControlsScroll =
+        rememberLyricsControlsOnScroll(
+            onReveal = { showControlButtons = true },
+            onHide = { showControlButtons = false },
+        )
 
     if (screenDataState.lyricsData != null) {
         KeepScreenOn()
@@ -476,6 +487,8 @@ fun FullscreenLyricsContent(
                             sharedViewModel = sharedViewModel,
                             color = color,
                             backdrop = backdrop,
+                            looking = screenDataState.lyricsData == null && !screenDataState.lyricsNotFound,
+                            controlsScrollConnection = fullscreenControlsScroll,
                         )
                     }
 
@@ -939,6 +952,7 @@ private fun FullscreenLyricsLandscape(
                     sharedViewModel = sharedViewModel,
                     color = color,
                     backdrop = backdrop,
+                    looking = state.screenData.lyricsData == null && !state.screenData.lyricsNotFound,
                 )
             }
         }
@@ -1094,6 +1108,8 @@ private fun FullscreenLyricsList(
     sharedViewModel: SharedViewModel,
     color: Color,
     backdrop: PlatformBackdrop,
+    looking: Boolean = false,
+    controlsScrollConnection: NestedScrollConnection? = null,
 ) {
     val lyricsOffsetMs by sharedViewModel.getLyricsOffsetMs().collectAsStateWithLifecycle(0)
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
@@ -1106,44 +1122,25 @@ private fun FullscreenLyricsList(
         )
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        Crossfade(
-            targetState = lyricsData != null,
+        LyricsView(
+            lyricsData = lyricsData,
+            timeLine = sharedViewModel.timeline,
+            onLineClick = { f ->
+                sharedViewModel.onUIEvent(UIEvent.UpdateProgress(f))
+            },
+            isPlaying = controllerState.isPlaying,
             modifier = Modifier.fillMaxSize(),
-        ) {
-            if (it) {
-                lyricsData?.let { lyrics ->
-                    LyricsView(
-                        lyricsData = lyrics,
-                        timeLine = sharedViewModel.timeline,
-                        onLineClick = { f ->
-                            sharedViewModel.onUIEvent(UIEvent.UpdateProgress(f))
-                        },
-                        isPlaying = controllerState.isPlaying,
-                        modifier = Modifier.fillMaxSize(),
-                        showScrollShadows = true,
-                        backgroundColor = color,
-                        footerContent = {
-                            LyricsByCaption(
-                                label = lyricsCaptionLabel(ladderSource, lyrics.lyricsProvider),
-                                onClick = { showLyricsProviders = true },
-                            )
-                        },
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(Res.string.unavailable),
-                        style = typo().bodyMedium,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
+            showScrollShadows = true,
+            backgroundColor = color,
+            looking = looking,
+            controlsScrollConnection = controlsScrollConnection,
+            footerContent = {
+                LyricsByCaption(
+                    label = lyricsCaptionLabel(ladderSource, lyricsData?.lyricsProvider),
+                    onClick = { showLyricsProviders = true },
+                )
+            },
+        )
         // Bottom-start, clear of the offset button at bottom-end; glass like the rest of this page's
         // floating chrome. Shows only what the remote config places under the lyrics, and only over
         // lyrics, as on the Apple Music player's Lyrics tab.

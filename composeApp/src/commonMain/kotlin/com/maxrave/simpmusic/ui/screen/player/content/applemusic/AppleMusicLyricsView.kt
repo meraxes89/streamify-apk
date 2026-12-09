@@ -33,12 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -53,6 +49,7 @@ import com.maxrave.simpmusic.ui.component.LyricsOffsetFloatingControl
 import com.maxrave.simpmusic.ui.component.LyricsPromoLine
 import com.maxrave.simpmusic.ui.component.LyricsView
 import com.maxrave.simpmusic.ui.component.hasTiming
+import com.maxrave.simpmusic.ui.component.rememberLyricsControlsOnScroll
 import com.maxrave.simpmusic.ui.component.lyrics.ShareLyricsSheet
 import com.maxrave.simpmusic.ui.component.lyrics.toShareLyricsLines
 import com.maxrave.simpmusic.ui.icon.OpenInFull
@@ -111,10 +108,11 @@ internal fun AppleMusicLyricsView(
     val lyricsData = state.screenData.lyricsData
 
     // LyricsView applies AppleMusicLyricPaddingX ITSELF, but only on its Apple Music branch — its
-    // Classic branch renders LyricsLineItem, which has no horizontal padding of its own. So this
-    // tab, which contributes no gutter, left Classic lyrics flush against the screen edge while
-    // the header right above them sits at 20dp. Same split the fullscreen sheet already does:
-    // the caller contributes whatever the renderer does not, so the TOTAL is the same either way.
+    // Classic branch insets nothing of its own (PanelVoice rows carry only the 12dp row padding).
+    // So this tab, which contributes no gutter, left Classic lyrics flush against the screen edge
+    // while the header right above them sits at 20dp. Same split the fullscreen sheet already
+    // does: the caller contributes whatever the renderer does not, so the TOTAL is the same
+    // either way.
     val lyricsStyle by dataStoreManager.lyricsStyle.collectAsStateWithLifecycle(DataStoreManager.LYRICS_STYLE_CLASSIC)
     val rendererOwnsGutter = lyricsStyle == DataStoreManager.LYRICS_STYLE_APPLE_MUSIC &&
         isLyricsBlurSupported() &&
@@ -136,25 +134,20 @@ internal fun AppleMusicLyricsView(
         }
     }
 
-    // Scrolling the lyrics counts as reaching for the player, exactly like tapping does — and the
-    // scroll happens inside LyricsView's own LazyColumn, which owns a list state this file cannot
-    // see. A nested-scroll connection catches it on the way past without reaching in.
-    val scrollWakesControls =
-        remember {
-            object : NestedScrollConnection {
-                override fun onPreScroll(
-                    available: Offset,
-                    source: NestedScrollSource,
-                ): Offset {
-                    if (available.y != 0f) {
-                        showCluster = true
-                        interactionTick++
-                    }
-                    // Zero: this only observes. Consuming any of it would fight the list's scroll.
-                    return Offset.Zero
-                }
-            }
-        }
+    // Scrolling the lyrics hides/reveals the cluster by direction (#538 P3,
+    // BitChord's controls-on-scroll): forward travel past the slop hides,
+    // backward reveals and restarts the auto-hide countdown. The panel owns
+    // the connection; this host only supplies the show/hide intents. The
+    // tap toggle below still works on gutter/gaps, and the 8s auto-hide
+    // still applies after a reveal.
+    val controlsScroll =
+        rememberLyricsControlsOnScroll(
+            onReveal = {
+                showCluster = true
+                interactionTick++
+            },
+            onHide = { showCluster = false },
+        )
 
     Column(modifier = modifier.fillMaxSize()) {
         // statusBars + 20dp, not a bare status-bar offset: the grabber that
@@ -172,7 +165,6 @@ internal fun AppleMusicLyricsView(
             modifier =
                 Modifier
                     .weight(1f)
-                    .nestedScroll(scrollWakesControls)
                     // The lyric LINES consume their own taps to seek, so this only ever fires on
                     // the gutter and the gaps between lines — which is exactly the "tap the page,
                     // not a lyric" gesture. No ripple: this is a whole page, not a button.
@@ -184,7 +176,8 @@ internal fun AppleMusicLyricsView(
                         interactionTick++
                     },
         ) {
-            if (lyricsData != null) {
+            val looking = lyricsData == null && !state.screenData.lyricsNotFound
+            if (lyricsData != null || looking) {
                 // Transparent background: the page's artwork-tinted gradient is the backdrop,
                 // not LyricsView's own dark card color.
                 // The app's own renderer, with its own line sizes/animations. The provider caption
@@ -197,6 +190,8 @@ internal fun AppleMusicLyricsView(
                         actions.onUIEvent(UIEvent.UpdateProgress(f))
                     },
                     isPlaying = state.controllerState.isPlaying,
+                    looking = looking,
+                    controlsScrollConnection = controlsScroll,
                     modifier =
                         Modifier
                             .fillMaxSize()
@@ -221,7 +216,7 @@ internal fun AppleMusicLyricsView(
                             horizontalAlignment = Alignment.End,
                             modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
                         ) {
-                            if (lyricsData.translatedLyrics?.second == LyricsProvider.AI) {
+                            if (lyricsData?.translatedLyrics?.second == LyricsProvider.AI) {
                                 Text(
                                     text = stringResource(Res.string.ai_translated),
                                     style = typography.footer,
@@ -238,12 +233,12 @@ internal fun AppleMusicLyricsView(
                             // alignment: Column alignment places a whole text block, so a line that
                             // wraps still ends up left-aligned within itself.
                             Text(
-                                text = appleMusicLyricsSyncText(lyricsData),
+                                text = lyricsData?.let { appleMusicLyricsSyncText(it) }.orEmpty(),
                                 style = typography.footer,
                                 textAlign = TextAlign.End,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            val provider = appleMusicLyricsProviderText(lyricsData)
+                            val provider = lyricsData?.let { appleMusicLyricsProviderText(it) }.orEmpty()
                             if (provider.isNotBlank()) {
                                 // Tappable: opens the provider sheet (hosted by the shell).
                                 Text(

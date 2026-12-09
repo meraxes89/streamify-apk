@@ -575,7 +575,7 @@ internal fun ExpressiveBelowTheFold(
     Column(Modifier.padding(horizontal = 20.dp)) {
         // Lyrics card
         AnimatedVisibility(
-            visible = state.screenData.lyricsData != null,
+            visible = state.screenData.lyricsData != null || !state.screenData.lyricsNotFound,
             modifier = Modifier.padding(top = 10.dp),
         ) {
             Surface(
@@ -680,23 +680,23 @@ internal fun ExpressiveBelowTheFold(
                                 .fillMaxWidth()
                                 .height(300.dp),
                     ) {
-                        state.screenData.lyricsData?.let {
-                            LyricsView(
-                                lyricsData = it,
-                                timeLine = state.timelineFlow,
-                                onLineClick = { f ->
-                                    actions.onUIEvent(UIEvent.UpdateProgress(f))
-                                },
-                                isPlaying = state.controllerState.isPlaying,
-                                backgroundColor = colorScheme.surfaceContainer,
-                                footerContent = {
-                                    LyricsByCaption(
-                                        label = state.lyricsCaptionLabel,
-                                        onClick = actions.onShowLyricsProviders,
-                                    )
-                                },
-                            )
-                        }
+                        LyricsView(
+                            lyricsData = state.screenData.lyricsData,
+                            timeLine = state.timelineFlow,
+                            onLineClick = { f ->
+                                actions.onUIEvent(UIEvent.UpdateProgress(f))
+                            },
+                            isPlaying = state.controllerState.isPlaying,
+                            backgroundColor = colorScheme.surfaceContainer,
+                            looking =
+                                state.screenData.lyricsData == null && !state.screenData.lyricsNotFound,
+                            footerContent = {
+                                LyricsByCaption(
+                                    label = state.lyricsCaptionLabel,
+                                    onClick = actions.onShowLyricsProviders,
+                                )
+                            },
+                        )
                     }
 
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
