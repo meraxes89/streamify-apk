@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,6 +44,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +73,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -360,6 +364,10 @@ fun LyricsView(
         }
 
     val listState = rememberLazyListState()
+    val exposedRowPx =
+        with(LocalDensity.current) {
+            AppleMusicLyricLineHeight.toPx() + AppleMusicLyricGap.toPx()
+        }
 
     // Browsing suspension (#538 P3): a user drag stops the follow-scroll; it
     // resumes 600ms after scrolling stops if the focus line is back on
@@ -424,10 +432,12 @@ fun LyricsView(
         val layout = listState.layoutInfo
 
         fun focusOffsetPx(sizePx: Int): Float =
-            if (!centered) {
-                0f
-            } else {
-                (layout.viewportStartOffset + layout.viewportEndOffset) / 2f - sizePx / 2f
+            when {
+                centered -> (layout.viewportStartOffset + layout.viewportEndOffset) / 2f - sizePx / 2f
+                // Apple anchors NEAR the top: one physical row of the previous
+                // line stays visible above the sung line (the pre-P3 rule).
+                appleStyle -> exposedRowPx
+                else -> 0f
             }
         val visible = layout.visibleItemsInfo.firstOrNull { it.index == focusLine }
         if (!placed) {
@@ -471,12 +481,7 @@ fun LyricsView(
                 LyricsSkeleton(modifier = Modifier.fillMaxSize())
             } else {
                 Text(
-                    // Literal on purpose: Res.string.unavailable /
-                    // lyrics_unavailable do not resolve in this file on
-                    // Desktop/Wasm codegen CI (they compile in
-                    // FullscreenLyricsContent on main) — tracked as a
-                    // follow-up; the keys stay in strings.xml.
-                    text = "Unavailable",
+                    text = stringResource(Res.string.unavailable),
                     style = typo().bodyMedium,
                     color = Color.White,
                     modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
@@ -491,7 +496,8 @@ fun LyricsView(
         onLineClick(if (total > 0L) (timeMs.toFloat() * 100f / total).coerceIn(0f, 100f) else 0f)
     }
 
-    val glowing = appleStyle && !reduceMotion && isLiveRenderEffectBlurSupported()
+    // Glow runs on every API tier now: live blur on 31+, pre-blurred bitmap below (#538 P4).
+    val glowing = appleStyle && !reduceMotion
     val pendingAlpha = if (appleStyle) 0.6f else DimOriginalColor.alpha
 
     BoxWithConstraints(modifier = modifier) {
@@ -582,8 +588,6 @@ fun LyricsView(
                     )
 
                 val currentRun = run
-                val currentSince = since.floatValue
-                val staggerY = staggerTranslationY(index, focusLine, currentRun, currentSince)
 
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Column(
@@ -605,7 +609,7 @@ fun LyricsView(
                                     scaleY = rowScale
                                     transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0.5f)
                                     alpha = lineAlpha
-                                    translationY = staggerY
+                                    translationY = staggerTranslationY(index, focusLine, currentRun, since.floatValue)
                                 }.sovereignBlur(blurDp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
                                 .clickable(
                                     interactionSource = rowInteraction,
@@ -665,10 +669,9 @@ fun LyricsView(
                                     }
                                 }
                             if (romanizedWords != null) {
-                                LyricText(
+                                SubLineText(
                                     text = romanizedWords,
                                     alignmentText = line.text,
-                                    modifier = Modifier.fillMaxWidth(),
                                     style =
                                         if (appleStyle) {
                                             typo().bodyMedium.copy(
@@ -686,14 +689,15 @@ fun LyricsView(
                                         } else {
                                             DimRomanizedColor
                                         },
+                                    dofBlur = blurDp,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                             val translatedWords = translatedByIndex.getOrNull(index)
                             if (translatedWords != null) {
-                                LyricText(
+                                SubLineText(
                                     text = translatedWords,
                                     alignmentText = line.text,
-                                    modifier = Modifier.fillMaxWidth(),
                                     style =
                                         if (appleStyle) {
                                             typo().bodyMedium.copy(
@@ -711,6 +715,8 @@ fun LyricsView(
                                         } else {
                                             DimTranslatedColor
                                         },
+                                    dofBlur = blurDp,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                             line.background?.let { backing ->
@@ -726,6 +732,7 @@ fun LyricsView(
                                     focusLine = focusLine,
                                     runDurationMs = currentRun.durationMs,
                                     reduceMotion = reduceMotion,
+                                    dofBlur = blurDp,
                                 )
                             }
                         }
@@ -735,19 +742,93 @@ fun LyricsView(
             footerContent?.let { footer ->
                 item {
                     val footerIndex = lines.size
-                    val footerLag =
-                        staggerTranslationY(footerIndex, focusLine, run, since.floatValue)
                     Box(
                         modifier =
                             Modifier
-                                .graphicsLayer { translationY = footerLag }
-                                .padding(horizontal = if (appleStyle) AppleMusicLyricPaddingX else 12.dp)
+                                .graphicsLayer {
+                                    translationY = staggerTranslationY(footerIndex, focusLine, run, since.floatValue)
+                                }.padding(horizontal = if (appleStyle) AppleMusicLyricPaddingX else 12.dp)
                                 .alpha(if (appleStyle) FOOTER_ALPHA else 1f),
                     ) {
                         footer()
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * A romanization/translation sub-row with API 26–30 depth of field (#538 P4
+ * review fix): on live-blur platforms and at zero blur it is plain
+ * [LyricText]; below API 31 it crossfades to the cache's pre-blurred paint
+ * of the same layout, matching the lead line's treatment. The style colour
+ * stays constant so the cached paint is never transparent.
+ */
+@Composable
+private fun SubLineText(
+    text: String,
+    alignmentText: String,
+    style: TextStyle,
+    color: Color,
+    dofBlur: Dp,
+    modifier: Modifier = Modifier,
+) {
+    if (dofBlur <= 0.dp || isLiveRenderEffectBlurSupported()) {
+        LyricText(
+            text = text,
+            alignmentText = alignmentText,
+            style = style,
+            color = color,
+            modifier = modifier,
+        )
+        return
+    }
+    val density = LocalDensity.current
+    var layout by remember(text, style) { mutableStateOf<TextLayoutResult?>(null) }
+    var bitmap by remember(text, style) { mutableStateOf<ImageBitmap?>(null) }
+    var radiusPx by remember(text, style) { mutableIntStateOf(0) }
+    LaunchedEffect(layout, dofBlur) {
+        val measured = layout ?: return@LaunchedEffect
+        val radius = bitmapBlurRadiusPx(with(density) { dofBlur.toPx() })
+        radiusPx = radius
+        bitmap = LyricsLineBlurCache.getOrBlurText(measured, radius)
+    }
+    val cross by
+        animateFloatAsState(
+            targetValue = if (bitmap != null) 1f else 0f,
+            animationSpec = tween(300),
+            label = "subDofCross",
+        )
+    val readingDirection = rememberLyricLayoutDirection(text)
+    val alignmentDirection = rememberLyricLayoutDirection(alignmentText)
+    Box(modifier = modifier) {
+        CompositionLocalProvider(LocalLayoutDirection provides readingDirection) {
+            Text(
+                text = text,
+                style = style.copy(color = color, textDirection = TextDirection.ContentOrLtr),
+                textAlign = if (alignmentDirection == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left,
+                overflow = TextOverflow.Clip,
+                onTextLayout = { layout = it },
+                modifier = Modifier.graphicsLayer { alpha = 1f - cross },
+            )
+        }
+        val bmp = bitmap
+        val measured = layout
+        if (bmp != null && measured != null) {
+            val padDp = with(density) { (radiusPx / 0.25f).toDp() }
+            Image(
+                bitmap = bmp,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier =
+                    Modifier
+                        .offset(x = -padDp, y = -padDp)
+                        .size(
+                            with(density) { measured.size.width.toDp() } + padDp * 2,
+                            with(density) { measured.size.height.toDp() } + padDp * 2,
+                        ).graphicsLayer { alpha = cross },
+            )
         }
     }
 }
@@ -803,48 +884,59 @@ private fun PanelVoice(
                 label = "lyricLit",
             )
         // API 26-30 depth of field (#538 P4): same pre-blurred crossfade as
-        // the swept branch; the row's live blur is a no-op there.
+        // the swept branch; the row's live blur is a no-op there. The Text
+        // style colour stays constant (full white) so the cached paint is
+        // never transparent; both fades ride graphicsLayer alpha (draw).
         val liveBlur = isLiveRenderEffectBlurSupported()
         val wantsDof = dofBlur > 0.dp && !liveBlur
         val density = LocalDensity.current
         var plainLayout by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
         var plainBitmap by remember(line) { mutableStateOf<ImageBitmap?>(null) }
+        var plainRadiusPx by remember(line) { mutableIntStateOf(0) }
         LaunchedEffect(plainLayout, wantsDof, dofBlur) {
             val measured = plainLayout ?: return@LaunchedEffect
-            plainBitmap =
-                if (wantsDof) {
-                    LyricsLineBlurCache.getOrBlurText(
-                        measured,
-                        bitmapBlurRadiusPx(with(density) { dofBlur.toPx() }),
-                    )
-                } else {
-                    null
-                }
+            if (wantsDof) {
+                val radius = bitmapBlurRadiusPx(with(density) { dofBlur.toPx() })
+                plainRadiusPx = radius
+                plainBitmap = LyricsLineBlurCache.getOrBlurText(measured, radius)
+            }
+            // !wantsDof retains the bitmap: cross fades it out, then clears.
         }
         val cross by
             animateFloatAsState(
-                targetValue = if (plainBitmap != null) 1f else 0f,
+                targetValue = if (wantsDof && plainBitmap != null) 1f else 0f,
                 animationSpec = tween(300),
                 label = "plainDofCross",
             )
+        LaunchedEffect(cross) {
+            if (cross == 0f) {
+                plainBitmap = null
+                plainRadiusPx = 0
+            }
+        }
         Box(modifier = modifier) {
             Text(
                 text = line.text,
-                style = voice.copy(color = Color.White.copy(alpha = lit * (1f - cross))),
+                style = voice.copy(color = Color.White),
                 overflow = TextOverflow.Clip,
                 onTextLayout = { plainLayout = it },
+                modifier = Modifier.graphicsLayer { alpha = lit * (1f - cross) },
             )
             val bmp = plainBitmap
             val measured = plainLayout
             if (bmp != null && measured != null) {
+                val padDp = with(density) { (plainRadiusPx / 0.25f).toDp() }
                 Image(
                     bitmap = bmp,
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
                     modifier =
                         Modifier
-                            .size(with(density) { measured.size.width.toDp() }, with(density) { measured.size.height.toDp() })
-                            .graphicsLayer { alpha = lit * cross },
+                            .offset(x = -padDp, y = -padDp)
+                            .size(
+                                with(density) { measured.size.width.toDp() } + padDp * 2,
+                                with(density) { measured.size.height.toDp() } + padDp * 2,
+                            ).graphicsLayer { alpha = lit * cross },
                 )
             }
         }
@@ -869,6 +961,7 @@ private fun BackingVoice(
     focusLine: Int,
     runDurationMs: Int,
     reduceMotion: Boolean,
+    dofBlur: Dp = 0.dp,
 ) {
     val clean = remember(backing) { backing.withoutBracketPunctuation() }
     val due by
@@ -935,6 +1028,7 @@ private fun BackingVoice(
                 browsing = false,
                 glowAlpha = 0f,
                 glowRoom = 0.dp,
+                dofBlur = dofBlur,
                 alignEnd = alignEnd,
                 laneLocked = laneLocked,
                 rise = false,

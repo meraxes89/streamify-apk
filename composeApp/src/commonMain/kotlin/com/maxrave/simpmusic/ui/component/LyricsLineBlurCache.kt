@@ -5,10 +5,12 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Density
 import com.maxrave.simpmusic.expect.ui.argbPixelsToImageBitmap
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,44 +39,70 @@ internal object LyricsLineBlurCache {
 
     private val mutex = Mutex()
     private val lru = LinkedHashMap<String, ImageBitmap>()
+    private val inFlight = mutableMapOf<String, CompletableDeferred<ImageBitmap>>()
 
     /**
      * The blurred bitmap for [layout] at [radiusPx] (bitmap pixels), painting
-     * and blurring on first request. Identity is (text, measured size, style
+     * and blurring on first request. Concurrent requests for the same key
+     * share one in-flight paint. Identity is (text, measured size, style
      * fingerprint, radius) — a resized panel simply misses and repaints.
+     * The bitmap is padded by [radiusPx] on every side so blur halos are
+     * not sliced at the text bounds; callers outset by the same amount.
      */
     suspend fun getOrBlurText(
         layout: TextLayoutResult,
         radiusPx: Int,
     ): ImageBitmap {
         val key = lineBlurCacheKey(layout, radiusPx)
+        var await: CompletableDeferred<ImageBitmap>? = null
+        var compute: CompletableDeferred<ImageBitmap>? = null
         mutex.withLock {
             val hit = lru.remove(key)
             if (hit != null) {
                 lru[key] = hit
                 return hit
             }
-        }
-        val blurred =
-            withContext(Dispatchers.Default) {
-                paintAndBlur(layout, radiusPx)
+            val running = inFlight[key]
+            if (running != null) {
+                await = running
+            } else {
+                val deferred = CompletableDeferred<ImageBitmap>()
+                inFlight[key] = deferred
+                compute = deferred
             }
-        mutex.withLock {
-            lru.remove(key)
-            if (lru.size >= MAX_ENTRIES) {
-                lru.keys.firstOrNull()?.let { lru.remove(it) }
-            }
-            lru[key] = blurred
         }
-        return blurred
+        await?.let { return it.await() }
+        val deferred = compute!!
+        try {
+            val blurred =
+                withContext(Dispatchers.Default) {
+                    paintAndBlur(layout, radiusPx)
+                }
+            mutex.withLock {
+                lru.remove(key)
+                if (lru.size >= MAX_ENTRIES) {
+                    lru.keys.firstOrNull()?.let { lru.remove(it) }
+                }
+                lru[key] = blurred
+                inFlight.remove(key)
+            }
+            deferred.complete(blurred)
+            return blurred
+        } catch (t: Throwable) {
+            mutex.withLock { inFlight.remove(key) }
+            deferred.completeExceptionally(t)
+            throw t
+        }
     }
 
     private fun paintAndBlur(
         layout: TextLayoutResult,
         radiusPx: Int,
     ): ImageBitmap {
-        val width = (layout.size.width * PAINT_SCALE).toInt().coerceAtLeast(1)
-        val height = (layout.size.height * PAINT_SCALE).toInt().coerceAtLeast(1)
+        val textWidth = (layout.size.width * PAINT_SCALE).toInt().coerceAtLeast(1)
+        val textHeight = (layout.size.height * PAINT_SCALE).toInt().coerceAtLeast(1)
+        val width = textWidth + radiusPx * 2
+        val height = textHeight + radiusPx * 2
         val bitmap = ImageBitmap(width, height)
         val canvas = Canvas(bitmap)
         CanvasDrawScope().draw(
@@ -84,7 +112,12 @@ internal object LyricsLineBlurCache {
             Size(width.toFloat(), height.toFloat()),
         ) {
             scale(PAINT_SCALE, PAINT_SCALE, pivot = androidx.compose.ui.geometry.Offset.Zero) {
-                drawText(layout, topLeft = androidx.compose.ui.geometry.Offset.Zero)
+                translate(
+                    left = radiusPx / PAINT_SCALE,
+                    top = radiusPx / PAINT_SCALE,
+                ) {
+                    drawText(layout, topLeft = androidx.compose.ui.geometry.Offset.Zero)
+                }
             }
         }
         val pixels = IntArray(width * height)

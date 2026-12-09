@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -12,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -182,38 +184,40 @@ internal fun SweptLyricLine(
     val density = LocalDensity.current
     val wantsDof = dofBlur > 0.dp && !liveBlur
     var dofBitmap by remember(line) { mutableStateOf<ImageBitmap?>(null) }
+    var dofRadiusPx by remember(line) { mutableIntStateOf(0) }
     LaunchedEffect(layout, wantsDof, dofBlur) {
         val measured = layout ?: return@LaunchedEffect
-        dofBitmap =
-            if (wantsDof) {
-                LyricsLineBlurCache.getOrBlurText(
-                    measured,
-                    bitmapBlurRadiusPx(with(density) { dofBlur.toPx() }),
-                )
-            } else {
-                null
-            }
+        if (wantsDof) {
+            val radius = bitmapBlurRadiusPx(with(density) { dofBlur.toPx() })
+            dofRadiusPx = radius
+            dofBitmap = LyricsLineBlurCache.getOrBlurText(measured, radius)
+        }
+        // !wantsDof keeps the last bitmap: dofCross fades it out over 300ms
+        // and the clear effect below drops it once fully transparent.
     }
     var glowBitmap by remember(line) { mutableStateOf<ImageBitmap?>(null) }
+    var glowRadiusPx by remember(line) { mutableIntStateOf(0) }
     val wantsGlowBitmap = glowAlpha > 0.01f && !liveBlur
     LaunchedEffect(layout, wantsGlowBitmap, glowRadius) {
         val measured = layout ?: return@LaunchedEffect
-        glowBitmap =
-            if (wantsGlowBitmap) {
-                LyricsLineBlurCache.getOrBlurText(
-                    measured,
-                    bitmapBlurRadiusPx(with(density) { glowRadius.toPx() }),
-                )
-            } else {
-                null
-            }
+        if (wantsGlowBitmap) {
+            val radius = bitmapBlurRadiusPx(with(density) { glowRadius.toPx() })
+            glowRadiusPx = radius
+            glowBitmap = LyricsLineBlurCache.getOrBlurText(measured, radius)
+        }
     }
     val dofCross by
         animateFloatAsState(
-            targetValue = if (dofBitmap != null) 1f else 0f,
+            targetValue = if (wantsDof && dofBitmap != null) 1f else 0f,
             animationSpec = tween(300),
             label = "lyricDofCross",
         )
+    LaunchedEffect(dofCross) {
+        if (dofCross == 0f) {
+            dofBitmap = null
+            dofRadiusPx = 0
+        }
+    }
     val textSizeDp =
         layout?.let {
             with(density) {
@@ -314,17 +318,19 @@ internal fun SweptLyricLine(
     ) {
         Text(
             text = line.text,
-            style = style.copy(color = color.copy(alpha = dimAlpha * (1f - dofCross))),
+            style = style.copy(color = color.copy(alpha = dimAlpha)),
             maxLines = maxLines,
             overflow = overflow,
-            onTextLayout = { layout = it },
-            modifier = riseAgainst(room),
+            modifier =
+                riseAgainst(room).graphicsLayer { alpha = 1f - dofCross },
         )
         if (glowAlpha > 0.01f) {
             val glowBmp = glowBitmap
             if (!liveBlur && glowBmp != null && textSizeDp != null) {
                 // API 26-30: the pre-blurred bitmap takes the glow copy's place,
                 // masked per held letter exactly like the live blurred copy.
+                // Padded by its blur radius so the halo is not sliced.
+                val padDp = with(density) { (glowRadiusPx / 0.25f).toDp() }
                 Image(
                     bitmap = glowBmp,
                     contentDescription = null,
@@ -333,11 +339,12 @@ internal fun SweptLyricLine(
                         Modifier
                             .graphicsLayer { alpha = glowAlpha }
                             .then(room)
-                            .size(textSizeDp.width, textSizeDp.height)
+                            .offset(x = -padDp, y = -padDp)
+                            .size(textSizeDp.width + padDp * 2, textSizeDp.height + padDp * 2)
                             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                             .then(glowMask),
                 )
-            } else {
+            } else if (liveBlur) {
                 Text(
                     text = line.text,
                     style = style.copy(color = color),
@@ -358,6 +365,7 @@ internal fun SweptLyricLine(
             style = style.copy(color = color),
             maxLines = maxLines,
             overflow = overflow,
+            onTextLayout = { layout = it },
             // The feather erases into this layer, so the layer has to exist —
             // and only while it is being drawn.
             modifier =
@@ -377,6 +385,7 @@ internal fun SweptLyricLine(
         )
         val dofBmp = dofBitmap
         if (dofBmp != null && textSizeDp != null) {
+            val padDp = with(density) { (dofRadiusPx / 0.25f).toDp() }
             Image(
                 bitmap = dofBmp,
                 contentDescription = null,
@@ -384,7 +393,8 @@ internal fun SweptLyricLine(
                 modifier =
                     Modifier
                         .then(room)
-                        .size(textSizeDp.width, textSizeDp.height)
+                        .offset(x = -padDp, y = -padDp)
+                        .size(textSizeDp.width + padDp * 2, textSizeDp.height + padDp * 2)
                         .graphicsLayer { alpha = dofCross },
             )
         }
