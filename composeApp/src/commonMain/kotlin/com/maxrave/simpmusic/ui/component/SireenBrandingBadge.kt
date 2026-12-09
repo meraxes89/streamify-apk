@@ -8,6 +8,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -87,35 +91,32 @@ fun SireenBrandingBadge(
         }
     }
 
-    // Micro-spectrum animated equalizer bars (gentle, non-distracting)
-    val infiniteTransition = rememberInfiniteTransition(label = "microSpectrum")
-    val bar1State = infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "bar1",
-    )
-    val bar2State = infiniteTransition.animateFloat(
-        initialValue = 0.80f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 720, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "bar2",
-    )
-    val bar3State = infiniteTransition.animateFloat(
-        initialValue = 0.40f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "bar3",
-    )
+    // Micro-spectrum animated equalizer bars (parks at 0 Hz when paused or reduceMotion)
+    val playbackActive = LocalPlaybackActive.current && !LocalReduceMotion.current
+    val bar1State = remember { Animatable(0.35f) }
+    val bar2State = remember { Animatable(0.80f) }
+    val bar3State = remember { Animatable(0.40f) }
+    LaunchedEffect(playbackActive) {
+        if (!playbackActive) return@LaunchedEffect
+        launch {
+            bar1State.animateTo(
+                targetValue = 0.85f,
+                animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            )
+        }
+        launch {
+            bar2State.animateTo(
+                targetValue = 0.35f,
+                animationSpec = infiniteRepeatable(tween(720, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            )
+        }
+        launch {
+            bar3State.animateTo(
+                targetValue = 0.95f,
+                animationSpec = infiniteRepeatable(tween(1050, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            )
+        }
+    }
 
     // Pill geometry matching CreateActions / ChipGroup
     val pillShape = CircleShape

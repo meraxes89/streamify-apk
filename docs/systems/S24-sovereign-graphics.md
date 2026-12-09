@@ -444,3 +444,15 @@ python3 scripts/verify_docs.py
     (`AnimatedLyricsGradientBackground`) move `Brush` creation and animation reads
     into `drawBehind`, eliminating `onGloballyPositioned` and per-frame composition
     invalidations.
+* **Native Performance Parity Phase 3 (AutoPark Loops, `NativePlayheadClock`, & Quantized Blur):**
+  - `MotionLocals.kt` introduces `LocalPlaybackActive` (provided in `App.kt` from
+    `controllerState.isPlaying`), `NativePlayheadClock` (updated by `SharedViewModel.kt`
+    on `SimpleMediaState` transitions for zero-recomposition draw-phase extrapolation),
+    and `findActiveLyricIndex` (binary-search lyric index helper).
+  - `PlaybackIndicators.kt` (`AudioPlayingIndicator`), `SireenBrandingBadge.kt`, and
+    `WrappedHomeCard.kt` replace unconditional `rememberInfiniteTransition` with
+    `Animatable` gated on `LocalPlaybackActive` / `LocalReduceMotion`, parking idle
+    loops at `0 Hz` when paused and reading `.value` only in draw/graphics layers.
+  - `AppleMusicLyricsLines.kt` quantizes `sovereignBlur` radii via `quantizeBlurDp`
+    (`0.5.dp` buckets) to bound `RenderEffect` allocations during lyric transitions
+    (verified by `NativePlayheadAndBlurTest`).

@@ -166,6 +166,7 @@ import com.maxrave.simpmusic.ui.theme.AppTheme
 import com.maxrave.simpmusic.ui.theme.THEME_COLOR_ALBUM_ART
 import com.maxrave.simpmusic.ui.theme.rememberArtworkSeedColor
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
 import com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController
 import com.maxrave.simpmusic.ui.theme.SovereignGraphicsFrameMonitor
 import com.maxrave.simpmusic.ui.theme.sovereignFrameTiming
@@ -1345,10 +1346,15 @@ private fun MainAppContent(
                                                 },
                                             ),
                                     ) {
+                                        val isPlaying by viewModel.controllerState
+                                            .map { it.isPlaying }
+                                            .distinctUntilChanged()
+                                            .collectAsStateWithLifecycle(initialValue = false)
                                         CompositionLocalProvider(
                                             LocalAppDialogOpen provides appDialogOpen,
                                             LocalNowPlayingOpen provides isShowNowPlaylistScreen,
                                             LocalUserStarted provides userStarted,
+                                            LocalPlaybackActive provides isPlaying,
                                         ) {
                                             AppNavigationGraph(
                                                 innerPadding = innerPadding,

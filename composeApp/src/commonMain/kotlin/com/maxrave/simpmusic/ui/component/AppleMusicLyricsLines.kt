@@ -227,11 +227,25 @@ fun Modifier.appleMusicLyricFocus(
                     } else {
                         BlurredEdgeTreatment.Unbounded
                     }
-                Modifier.sovereignBlur(blurRadius, edge)
+                val quantizedBlur = quantizeBlurDp(blurRadius)
+                if (quantizedBlur > 0.dp) {
+                    Modifier.sovereignBlur(quantizedBlur, edge)
+                } else {
+                    Modifier
+                }
             } else {
                 Modifier
             },
         )
+}
+
+internal fun quantizeBlurDp(
+    targetDp: Dp,
+    stepDp: Dp = 0.5.dp,
+): Dp {
+    if (targetDp <= 0.dp || stepDp <= 0.dp) return 0.dp
+    val bucket = kotlin.math.round(targetDp.value / stepDp.value)
+    return (bucket * stepDp.value).dp
 }
 
 /**
