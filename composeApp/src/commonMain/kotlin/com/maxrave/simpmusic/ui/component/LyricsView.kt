@@ -471,7 +471,7 @@ fun LyricsView(
                 LyricsSkeleton(modifier = Modifier.fillMaxSize())
             } else {
                 Text(
-                    text = stringResource(Res.string.lyricsUnavailable),
+                    text = stringResource(Res.string.lyrics_unavailable),
                     style = typo().bodyMedium,
                     color = Color.White,
                     modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
