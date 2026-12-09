@@ -2698,9 +2698,17 @@ class SharedViewModel(
         }
     }
 
+    private var lastBitmapTrackKey: String? = null
+
     fun setBitmap(bitmap: ImageBitmap?) {
-        _nowPlayingScreenData.update {
-            it.copy(bitmap = bitmap)
+        _nowPlayingScreenData.update { current ->
+            val trackKey = "${current.songEntity?.videoId.orEmpty()}|${current.thumbnailURL}"
+            if (current.bitmap === bitmap) return@update current
+            if (bitmap != null && current.bitmap != null && trackKey == lastBitmapTrackKey && trackKey != "|") {
+                return@update current
+            }
+            lastBitmapTrackKey = if (bitmap != null) trackKey else null
+            current.copy(bitmap = bitmap)
         }
     }
 

@@ -225,8 +225,13 @@ private fun SoundCloudLyricsPage(
     actions: NowPlayingContentActions,
     onBack: () -> Unit,
 ) {
-    val paletteColor = state.startColor.value
-    val seedColor = if (paletteColor == Color.Black) seed else paletteColor
+    val seedColorProvider: () -> Color =
+        remember(state.startColor) {
+            {
+                val c = state.startColor.value
+                if (c == Color.Black) seed else c
+            }
+        }
     val localDensity = LocalDensity.current
     com.streamify.navigation.PlatformPredictiveBackHandler(
         enabled = true,
@@ -235,7 +240,7 @@ private fun SoundCloudLyricsPage(
         onCommit = onBack,
     )
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        AppleMusicArtworkBackdrop(state = state, actions = actions, seedColor = seedColor)
+        AppleMusicArtworkBackdrop(state = state, actions = actions, seedColorProvider = seedColorProvider)
         AppleMusicLyricsView(
             state = state,
             actions = actions,

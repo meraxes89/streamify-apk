@@ -180,10 +180,17 @@ fun NowPlayingContentAppleMusic(
         actions.onToolbarVisibilityChange(false)
     }
 
-    val paletteColor = state.startColor.value
-    val seedColor = if (paletteColor == Color.Black) seed else paletteColor
-    val activePillContainer = remember(seedColor) { lerp(seedColor, Color.White, 0.75f) }
-    val activePillContent = remember(seedColor) { lerp(seedColor, Color.Black, 0.6f) }
+    val targetPaletteColor = state.startColor.targetValue
+    val targetSeedColor = if (targetPaletteColor == Color.Black) seed else targetPaletteColor
+    val activePillContainer = remember(targetSeedColor) { lerp(targetSeedColor, Color.White, 0.75f) }
+    val activePillContent = remember(targetSeedColor) { lerp(targetSeedColor, Color.Black, 0.6f) }
+    val seedColorProvider: () -> Color =
+        remember(state.startColor) {
+            {
+                val c = state.startColor.value
+                if (c == Color.Black) seed else c
+            }
+        }
 
     // Only a Spotify canvas takes the whole page now; Apple Music's animated artwork plays in the
     // artwork's own frame (see AppleMusicMainView), so it neither blacks the page out nor hides the
@@ -230,7 +237,7 @@ fun NowPlayingContentAppleMusic(
                     .matchParentSize()
                     .then(if (getPlatform() == Platform.Desktop) Modifier.layerBackdrop(panelBackdrop) else Modifier),
         ) {
-            AppleMusicArtworkBackdrop(state = state, actions = actions, seedColor = seedColor)
+            AppleMusicArtworkBackdrop(state = state, actions = actions, seedColorProvider = seedColorProvider)
             // Flat black only for a CANVAS (it fills the screen). A video letterboxes, so a black page
             // turns the bars above and below it into dead black slabs — keep the artwork-tinted
             // gradient there.
@@ -247,7 +254,7 @@ fun NowPlayingContentAppleMusic(
                         typography = typography,
                         viewState = view,
                         onSelectView = { viewState = it },
-                        seedColor = seedColor,
+                        seedColorProvider = seedColorProvider,
                         activePillContainer = activePillContainer,
                         activePillContent = activePillContent,
                         deviceVolumeController = deviceVolumeController,
@@ -373,7 +380,7 @@ private fun AppleMusicMainView(
     typography: AppleMusicTypography,
     viewState: AppleMusicView,
     onSelectView: (AppleMusicView) -> Unit,
-    seedColor: Color,
+    seedColorProvider: () -> Color,
     activePillContainer: Color,
     activePillContent: Color,
     deviceVolumeController: DeviceVolumeController?,
@@ -662,17 +669,20 @@ private fun AppleMusicMainView(
                         // Fully opaque at the bottom for the same reason: at 0.85 the artwork still
                         // showed through the last few pixels and tinted the seam a different colour
                         // than the page continuing beneath it.
-                        val pageScrimColor = appleMusicGradientColorAt(seedColor, 1f)
                         Box(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    .background(
-                                        smoothScrimBrush(
-                                            from = pageScrimColor.copy(alpha = 0f),
-                                            to = pageScrimColor,
-                                        ),
-                                    ),
+                                    .drawBehind {
+                                        val pageScrimColor = appleMusicGradientColorAt(seedColorProvider(), 1f)
+                                        drawRect(
+                                            brush =
+                                                smoothScrimBrush(
+                                                    from = pageScrimColor.copy(alpha = 0f),
+                                                    to = pageScrimColor,
+                                                ),
+                                        )
+                                    },
                         )
                         Column(
                             modifier =
@@ -805,7 +815,7 @@ private fun AppleMusicMainView(
 internal fun BoxScope.AppleMusicArtworkBackdrop(
     state: NowPlayingContentState,
     actions: NowPlayingContentActions,
-    seedColor: Color,
+    seedColorProvider: () -> Color,
 ) {
     // The artwork bitmap feeds BOTH the frosted backdrop below and the palette every colour on
     // this page is derived from. The only thing that ever supplied it is the AsyncImage inside the
@@ -818,18 +828,6 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
     // this exact url while the execute() call did not, so this uses the path already proven to
     // work rather than a second one that has to be kept working.
     var backdropUrl by remember(state.screenData.thumbnailURL) { mutableStateOf(state.screenData.thumbnailURL) }
-
-    // The approved mock's page gradient is THREE stops — a clearly-tinted top, ~55%-darkened by
-    // mid-page (48%), warm near-black at the bottom. The first cut's two stops to near-black read
-    // as a flat black page on any dark artwork (first device screenshots).
-    val backdropBrush =
-        remember(seedColor) {
-            Brush.verticalGradient(
-                0f to appleMusicGradientColorAt(seedColor, 0f),
-                0.48f to appleMusicGradientColorAt(seedColor, 0.48f),
-                1f to appleMusicGradientColorAt(seedColor, 1f),
-            )
-        }
 
     // Apple frosts the COVER ART into the page background — the colour and the soft blotches
     // of the artwork stay visible through it. A flat tinted gradient, which is what this used
@@ -911,16 +909,15 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
     // frosted artwork shows through it.
     // Tier 3/4 falls back to the multi-stop vertical backdropBrush rather than a flat single color.
     if (LocalSovereignGraphicsBeta.current && isSovereignBlurAllowed()) {
-        val topColor = remember(seedColor) { appleMusicGradientColorAt(seedColor, 0f) }
-        val bottomColor = remember(seedColor) { appleMusicGradientColorAt(seedColor, 1f) }
-        val fallbackColor = remember(seedColor) { appleMusicGradientColorAt(seedColor, 0.48f).copy(alpha = BACKDROP_TINT_ALPHA) }
-        val uniforms = remember(topColor, bottomColor) {
+        val uniforms = remember(seedColorProvider) {
             listOf(
-                EffectUniformSlot.Color4("topColor") { topColor },
-                EffectUniformSlot.Color4("bottomColor") { bottomColor },
+                EffectUniformSlot.Color4("topColor") { appleMusicGradientColorAt(seedColorProvider(), 0f) },
+                EffectUniformSlot.Color4("bottomColor") { appleMusicGradientColorAt(seedColorProvider(), 1f) },
                 EffectUniformSlot.Float1("alphaScale") { BACKDROP_TINT_ALPHA },
             )
         }
+        val targetSeed = seedColorProvider()
+        val fallbackColor = remember(targetSeed) { appleMusicGradientColorAt(targetSeed, 0.48f).copy(alpha = BACKDROP_TINT_ALPHA) }
         Box(
             modifier = Modifier.fillMaxSize().streamifyEffect(
                 effectId = AmbientGlowEffect.ID,
@@ -929,7 +926,23 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
             ),
         )
     } else {
-        Box(modifier = Modifier.fillMaxSize().alpha(BACKDROP_TINT_ALPHA).background(backdropBrush))
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val currentSeed = seedColorProvider()
+                        drawRect(
+                            brush =
+                                Brush.verticalGradient(
+                                    0f to appleMusicGradientColorAt(currentSeed, 0f),
+                                    0.48f to appleMusicGradientColorAt(currentSeed, 0.48f),
+                                    1f to appleMusicGradientColorAt(currentSeed, 1f),
+                                ),
+                            alpha = BACKDROP_TINT_ALPHA,
+                        )
+                    },
+        )
     }
 }
 

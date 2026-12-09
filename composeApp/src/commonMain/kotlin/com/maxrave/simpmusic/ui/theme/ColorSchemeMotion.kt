@@ -13,6 +13,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.lerp
+import kotlin.math.roundToInt
+
+internal fun quantizeColorSchemeFraction(fraction: Float): Float =
+    (fraction.coerceIn(0f, 1f) * 255f).roundToInt() / 255f
+
+private class ColorSchemeInterpolationCache {
+    var start: ColorScheme? = null
+    var end: ColorScheme? = null
+    var quantizedFraction: Float = Float.NaN
+    var cached: ColorScheme? = null
+
+    fun resolve(
+        start: ColorScheme,
+        end: ColorScheme,
+        fraction: Float,
+        enabled: Boolean,
+    ): ColorScheme {
+        if (!enabled || start === end) return end
+        val q = quantizeColorSchemeFraction(fraction)
+        if (q <= 0f) return start
+        if (q >= 1f) return end
+        val existing = cached
+        if (existing != null && this.start === start && this.end === end && this.quantizedFraction == q) {
+            return existing
+        }
+        return interpolateColorScheme(start = start, end = end, fraction = q, enabled = true).also {
+            this.start = start
+            this.end = end
+            this.quantizedFraction = q
+            this.cached = it
+        }
+    }
+}
 
 /**
  * Smoothly interpolates between consecutive [ColorScheme] values when the theme seed changes
@@ -30,8 +63,9 @@ fun animateColorScheme(
     val progress = remember { Animatable(1f) }
     var start by remember { mutableStateOf(colorScheme) }
     var end by remember { mutableStateOf(colorScheme) }
+    val cache = remember { ColorSchemeInterpolationCache() }
     val displayed =
-        interpolateColorScheme(
+        cache.resolve(
             start = start,
             end = if (enabled) end else colorScheme,
             fraction = if (enabled) progress.value else 1f,
@@ -48,6 +82,62 @@ fun animateColorScheme(
         }
     }
     return displayed
+}
+
+/**
+ * Animates both the active [primaryScheme] and [forcedDarkScheme] with a single shared
+ * [Animatable] progress (quantized to 1/255). In dark mode both locals alias to one object.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun animateColorSchemePair(
+    primaryScheme: ColorScheme,
+    forcedDarkScheme: ColorScheme,
+    isDark: Boolean,
+    reduceMotion: Boolean,
+    animationSpec: FiniteAnimationSpec<Float> = remember { MotionScheme.expressive().fastEffectsSpec() },
+): Pair<ColorScheme, ColorScheme> {
+    if (isDark) {
+        val animated = animateColorScheme(primaryScheme, reduceMotion, animationSpec)
+        return animated to animated
+    }
+    val enabled = !reduceMotion
+    val progress = remember { Animatable(1f) }
+    var primaryStart by remember { mutableStateOf(primaryScheme) }
+    var primaryEnd by remember { mutableStateOf(primaryScheme) }
+    var darkStart by remember { mutableStateOf(forcedDarkScheme) }
+    var darkEnd by remember { mutableStateOf(forcedDarkScheme) }
+    val primaryCache = remember { ColorSchemeInterpolationCache() }
+    val darkCache = remember { ColorSchemeInterpolationCache() }
+    val fraction = if (enabled) progress.value else 1f
+    val displayedPrimary =
+        primaryCache.resolve(
+            start = primaryStart,
+            end = if (enabled) primaryEnd else primaryScheme,
+            fraction = fraction,
+            enabled = enabled,
+        )
+    val displayedDark =
+        darkCache.resolve(
+            start = darkStart,
+            end = if (enabled) darkEnd else forcedDarkScheme,
+            fraction = fraction,
+            enabled = enabled,
+        )
+    val currentPrimary by rememberUpdatedState(displayedPrimary)
+    val currentDark by rememberUpdatedState(displayedDark)
+    LaunchedEffect(primaryScheme, forcedDarkScheme, enabled, animationSpec) {
+        primaryStart = currentPrimary
+        primaryEnd = primaryScheme
+        darkStart = currentDark
+        darkEnd = forcedDarkScheme
+        val animate = enabled && (primaryStart !== primaryEnd || darkStart !== darkEnd)
+        progress.snapTo(if (animate) 0f else 1f)
+        if (animate) {
+            progress.animateTo(1f, animationSpec)
+        }
+    }
+    return displayedPrimary to displayedDark
 }
 
 internal fun interpolateColorScheme(

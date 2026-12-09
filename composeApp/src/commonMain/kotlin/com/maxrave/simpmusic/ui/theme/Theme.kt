@@ -18,6 +18,7 @@ import androidx.compose.material3.RippleConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -170,22 +171,22 @@ private fun contrastRatio(
 }
 
 internal fun ColorScheme.isLegible(isDark: Boolean): Boolean {
-    val roles =
-        listOf(
-            primary,
-            onPrimary,
-            primaryContainer,
-            onPrimaryContainer,
-            secondaryContainer,
-            onSecondaryContainer,
-            background,
-            onBackground,
-            surface,
-            onSurface,
-            onSurfaceVariant,
-            surfaceContainerHighest,
-        )
-    if (roles.any { !it.isOpaqueAndFinite() }) return false
+    if (
+        !primary.isOpaqueAndFinite() ||
+        !onPrimary.isOpaqueAndFinite() ||
+        !primaryContainer.isOpaqueAndFinite() ||
+        !onPrimaryContainer.isOpaqueAndFinite() ||
+        !secondaryContainer.isOpaqueAndFinite() ||
+        !onSecondaryContainer.isOpaqueAndFinite() ||
+        !background.isOpaqueAndFinite() ||
+        !onBackground.isOpaqueAndFinite() ||
+        !surface.isOpaqueAndFinite() ||
+        !onSurface.isOpaqueAndFinite() ||
+        !onSurfaceVariant.isOpaqueAndFinite() ||
+        !surfaceContainerHighest.isOpaqueAndFinite()
+    ) {
+        return false
+    }
     return (surface.luminance() < onSurface.luminance()) == isDark &&
         contrastRatio(onSurface, surface) >= MIN_TEXT_CONTRAST &&
         contrastRatio(onBackground, background) >= MIN_TEXT_CONTRAST &&
@@ -242,7 +243,10 @@ fun AppTheme(
             customThemeColor = customThemeColor,
             artworkSeedColor = artworkSeedColor,
         )
-    val paletteStyle = if (useAlbumArtTheme) resolveArtworkPaletteStyle(seedColor) else PaletteStyle.TonalSpot
+    val paletteStyle =
+        remember(useAlbumArtTheme, seedColor) {
+            if (useAlbumArtTheme) resolveArtworkPaletteStyle(seedColor) else PaletteStyle.TonalSpot
+        }
     val specVersion = if (useAlbumArtTheme) ColorSpec.SpecVersion.SPEC_2025 else ColorSpec.SpecVersion.SPEC_2021
     // Light pins the neutrals to a neutral-grey ramp for static presets, while album-art dynamic
     // theming keeps seed-tinted light surfaces so every Material token shifts with the playing song.
@@ -274,8 +278,13 @@ fun AppTheme(
                 darkColorScheme()
             }
         }
-    val animatedColorScheme = animateColorScheme(colorScheme, reduceMotion)
-    val animatedForcedDarkScheme = animateColorScheme(forcedDarkScheme, reduceMotion)
+    val (animatedColorScheme, animatedForcedDarkScheme) =
+        animateColorSchemePair(
+            primaryScheme = colorScheme,
+            forcedDarkScheme = forcedDarkScheme,
+            isDark = isDark,
+            reduceMotion = reduceMotion,
+        )
     SystemBarAppearanceEffect(isDark)
     MaterialExpressiveTheme(
         colorScheme = animatedColorScheme,

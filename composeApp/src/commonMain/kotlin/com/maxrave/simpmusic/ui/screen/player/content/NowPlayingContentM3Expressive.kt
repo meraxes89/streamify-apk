@@ -180,29 +180,35 @@ internal fun NowPlayingExpressiveTheme(
     // stray hue the Vibrant style below blows up into a colour the cover does not have (a pink
     // sleeve came out green). The app seed stands in until it resolves, and for a colourless cover.
     val artwork = state.screenData.bitmap
-    val artworkSeed by produceState<Color?>(initialValue = null, artwork) {
+    val trackSeedKey =
+        state.screenData.thumbnailURL.takeIf { it.isNotBlank() }
+            ?: state.screenData.songEntity?.videoId?.takeIf { it.isNotBlank() }
+    val artworkSeed by produceState<Color?>(initialValue = null, artwork, trackSeedKey) {
         value =
             artwork?.let { image ->
-                withContext(Dispatchers.Default) {
-                    runCatching { image.toReadableBitmap(SEED_SAMPLE_PX, SEED_SAMPLE_PX).themeColorOrNull() }.getOrNull()
-                }
+                val key = trackSeedKey ?: "m3e:${image.width}x${image.height}"
+                com.maxrave.simpmusic.ui.theme.getOrExtractSampledThemeSeedColor(
+                    cacheKey = key,
+                    bitmap = image,
+                    sampleSize = SEED_SAMPLE_PX,
+                )
             }
     }
     val seedColor = artworkSeed ?: seed
-    // Track changes must GLIDE between palettes: the shell's startColor spring is quick, and a
-    // whole tonal scheme snapping at once reads as a flash. 800ms matches the palette crossfade
-    // feel of the other immersive screens.
-    val animatedSeedColor by animateColorAsState(
-        targetValue = seedColor,
-        animationSpec = tween(durationMillis = 800),
-        label = "m3eSeedColor",
-    )
-    val derivedScheme =
+    // Generate target scheme once per resolved seed and interpolate schemes instead of
+    // regenerating ~48 full HCT schemes during the 800ms crossfade.
+    val targetScheme =
         rememberDynamicColorScheme(
-            seedColor = animatedSeedColor,
+            seedColor = seedColor,
             isDark = true,
             isAmoled = false,
             style = PaletteStyle.Vibrant,
+        )
+    val derivedScheme =
+        com.maxrave.simpmusic.ui.theme.animateColorScheme(
+            colorScheme = targetScheme,
+            reduceMotion = com.maxrave.simpmusic.ui.theme.LocalReduceMotion.current,
+            animationSpec = tween(durationMillis = 800),
         )
     MaterialExpressiveTheme(colorScheme = derivedScheme) {
         content()

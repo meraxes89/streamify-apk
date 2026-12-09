@@ -149,4 +149,14 @@ class DynamicSongThemeTest {
             )
         assertFalse(invertedLight.isLegible(isDark = false))
     }
+
+    @Test
+    fun quantizeColorSchemeFractionCapsAt255Steps() {
+        assertEquals(0f, quantizeColorSchemeFraction(-0.5f))
+        assertEquals(1f, quantizeColorSchemeFraction(1.5f))
+        val f1 = quantizeColorSchemeFraction(0.5001f)
+        val f2 = quantizeColorSchemeFraction(0.5015f)
+        assertEquals(f1, f2)
+        assertEquals(128f / 255f, f1, 0.0001f)
+    }
 }

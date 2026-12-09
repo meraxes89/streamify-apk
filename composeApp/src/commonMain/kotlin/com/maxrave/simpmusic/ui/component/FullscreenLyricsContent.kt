@@ -791,11 +791,17 @@ private fun FullscreenLyricsLandscape(
             if (nowPlayingStyle == DataStoreManager.NOW_PLAYING_STYLE_APPLE_MUSIC) {
                 // The same seed rule the Apple Music page applies: the shell's colour starts on black
                 // and only turns into the palette colour once the palette resolves.
-                val paletteColor = state.startColor.value
+                val seedColorProvider: () -> Color =
+                    remember(state.startColor) {
+                        {
+                            val c = state.startColor.value
+                            if (c == Color.Black) seed else c
+                        }
+                    }
                 AppleMusicArtworkBackdrop(
                     state = state,
                     actions = actions,
-                    seedColor = if (paletteColor == Color.Black) seed else paletteColor,
+                    seedColorProvider = seedColorProvider,
                 )
             } else {
                 AnimatedLyricsGradientBackground(color = color)

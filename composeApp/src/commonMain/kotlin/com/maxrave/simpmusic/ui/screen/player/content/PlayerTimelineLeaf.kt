@@ -103,7 +103,7 @@ internal fun Flow<TimeLine>.quantizeToSeconds(): Flow<TimeLine> =
 @Composable
 internal fun rememberTimelineProgressState(
     timelineFlow: StateFlow<TimeLine>,
-    onSeekCommit: (Float) -> Unit,
+    onSeekCommit: (Float) -> Unit = {},
     quantizeToSeconds: Boolean = false,
 ): TimelineProgressState {
     val throttledFlow =

@@ -877,10 +877,14 @@ private fun MainAppContent(
             nextArtworkUrl = nextArtworkUrl,
         )
 
+    val parsedCustomThemeColor =
+        remember(customThemeColorHex) {
+            parseThemeColorHex(customThemeColorHex)
+        }
     AppTheme(
         themeMode = themeMode,
         themeColorSource = themeColorSource,
-        customThemeColor = parseThemeColorHex(customThemeColorHex),
+        customThemeColor = parsedCustomThemeColor,
         artworkSeedColor = artworkSeedColor,
         sovereignGraphicsBeta = isSovereignGraphicsBeta,
     ) {
