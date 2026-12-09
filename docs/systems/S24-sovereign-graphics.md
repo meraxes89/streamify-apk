@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 829735314ad1c1a87037eb1f507bb88e7908dc8d -->
+<!-- doc-verified-against: 37f45d883a99af958905bde16cfa1dd6e735324b -->
 
 ---
 
@@ -511,3 +511,50 @@ python3 scripts/verify_docs.py
     `FullscreenLyricsContent.kt` (`AnimatedLyricsGradientBackground`) reads all
     animated gradient floats in `drawBehind`, and `NowPlayingContentSpotify.kt` caches
     its 25-stop `smoothScrimBrush` in `drawWithCache`.
+* **Liquid Glass Audit Phase 1 (Zero-Overhead Off-State, Visibility Gating & Hot-Path Cleanup):**
+  - Gated all remaining `Modifier.layerBackdrop(...)` call sites (`AlbumScreen`, `ArtistScreen`,
+    `CollectionHeroScaffold`, `FullscreenLyricsContent`, `AnalyticsScreen`,
+    `TasteCalibrationScreen`, `LocalPlaylistScreen`, `NowPlayingContentAppleMusic`,
+    `PromoBanner`, `ListenTogetherSettingsScreen`, `ListenTogetherScreen`) on
+    `LocalLiquidGlassEnabled.current`, plus a central `SovereignBackdropRegistry` disabled
+    safeguard in `LiquidGlass.kt` and single-record Kyant `onDrawBackdrop` in
+    `LiquidGlassContainer.kt`.
+  - Added `LocalGlassSurfaceVisible` + `isVisible` gating in `LiquidGlassContainer.kt`
+    (wired from `MiniPlayer.kt` and `App.kt`'s `bottomBar`) so `Gone`/alpha-0 glass
+    surfaces release optics slots and skip crop/shader draws; initialized
+    `SovereignOffsetHolder.isInViewport = false` until first positioned overlap.
+  - Cached `currentTier()` and `currentRefreshRateHz()` in volatile fields in
+    `SovereignGraphicsRuntime.kt`, reordered clean early-outs before `isTier4Safe()` in
+    `LiquidGlass.kt`, and skipped the duplicate root `sovereignFrameTiming` wrapper when
+    `Android24FrameMetricsBridge` is attached (`hasPlatformFrameMetricsBridge`, verified by
+    `SovereignGraphicsRuntimeTest`).
+  - Removed the unused Skiko offscreen `ImageBitmap` snapshot & dead `bindUniforms` work
+    (`LiquidGlass.kt`, `ShaderProvider.skiko.kt`), quantized blur-effect cache keys to
+    `0.5.dp` (`ShaderProvider.android.kt`), and wrapped `Modifier.streamifyGlass.kt`
+    frozen overloads in `remember(...)`.
+* **Liquid Glass Audit Phase 2 (Lazy Engines, Allocation Removal & EMA/Slot Fixes):**
+  - Switched `AndroidShaderProvider.engineFor` (`ShaderProvider.android.kt`) to lazy
+    per-tier engine construction and removed the throwaway `init` `RuntimeShader`
+    compile in `AgslShaderGlassEngine`.
+  - Eliminated per-draw allocations across `ShaderProvider.android.kt`,
+    `AcrylicScrimGlassEngine.kt`, and `GlassMaterialResolver.kt` by reusing `Path`
+    (`effectPath` / `outlinePath`), caching rim `Brush`/`Stroke`/`SolidColor`, removing
+    `floatArrayOf(...)` corner arrays, and memoizing `GlassMaterialResolver.resolve`
+    (verified by `GlassMaterialResolverTest`).
+  - Updated `LiquidGlassContainer.kt` to seed luminance EMA lazily in draw, replace
+    `onGloballyPositioned` `boundsInWindow()` `Rect` allocations with offset overlap math,
+    and remove the duplicate `tryAcquireFullOpticsSlot()` call in `DisposableEffect`.
+* **Liquid Glass Audit Phase 3 (Capture Replay, Split Ticks & Nested Source Unification):**
+  - Split `SovereignBackdropState` invalidation into `sourceFlushTick` (trailing-flush source
+    wakeups) and `captureTick` (bumped only on actual `layer.record` captures via
+    `markCaptured()`), and added `replayOnCapture` on `Modifier.layerBackdrop` for opaque
+    root captures in `App.kt` (`drawLayer(sovereignState.layer)` instead of a second live
+    `drawContent()`).
+  - Provided `LocalWindowBackdrop` from `App.kt` so `SearchScreen.kt` and
+    `LibraryScreen.kt` sample the shared window-level capture instead of recording duplicate
+    full-screen subtrees.
+  - Added a viewport guard to `rememberParentGlassBackdrop` (`LiquidGlassContainer.kt`),
+    reset `trailingFlushScheduled` inside `markSceneCaptured()` and wired JVM
+    `SwingUtilities.invokeLater` in `SovereignEnvironmentMonitor.jvm.kt` (verified by
+    `SovereignBackdropPyramidTest`), added `DisposableEffect` scroll-freeze reset in
+    `HomeScreen.kt`, and removed unused `LocalContentScrollInProgress`.

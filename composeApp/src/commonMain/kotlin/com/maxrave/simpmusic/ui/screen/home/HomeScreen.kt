@@ -294,6 +294,9 @@ fun HomeScreen(
         snapshotFlow { scrollState.isScrollInProgress }
             .collect { active -> SovereignBackdropRegistry.setScrollInProgress(active) }
     }
+    DisposableEffect(Unit) {
+        onDispose { SovereignBackdropRegistry.setScrollInProgress(false) }
+    }
     val isScrollingUp = scrollState.isScrollingUp()
     val accountInfo by viewModel.accountInfo.collectAsStateWithLifecycle()
     val homeData by viewModel.homeItemList.collectAsStateWithLifecycle()

@@ -95,6 +95,7 @@ import com.maxrave.simpmusic.expect.currentOrientation
 import com.maxrave.simpmusic.expect.openUrl
 import com.maxrave.simpmusic.expect.ui.BindNavigationBackHandler
 import com.maxrave.simpmusic.expect.ui.PlatformBackHandler
+import com.maxrave.simpmusic.expect.ui.LocalWindowBackdrop
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberIsReducedMotionEnabled
@@ -106,6 +107,7 @@ import com.maxrave.simpmusic.extension.copy
 import com.maxrave.simpmusic.ui.component.AppBottomNavigationBar
 import com.maxrave.simpmusic.ui.component.AppNavigationRail
 import com.maxrave.simpmusic.ui.component.DesktopSidebar
+import com.maxrave.simpmusic.ui.component.LocalGlassSurfaceVisible
 import com.maxrave.simpmusic.ui.component.LiquidGlassAppBottomNavigationBar
 import com.maxrave.simpmusic.ui.component.LocalAppDialogOpen
 import com.maxrave.simpmusic.ui.component.LocalNowPlayingOpen
@@ -1093,6 +1095,12 @@ private fun MainAppContent(
             bottomBar = {
                 if (!isTablet) {
                     val isDockedMiniPlayerOnly = !isNavBarVisible && isShowMiniPlayer && chromePolicy.showMiniPlayer
+                    val isBottomBarGlassVisible by remember(isTabletLandscape, playerSheetState) {
+                        derivedStateOf {
+                            isTabletLandscape || (!playerSheetState.isSettledExpanded && playerSheetState.progress < 0.5f)
+                        }
+                    }
+                    CompositionLocalProvider(LocalGlassSurfaceVisible provides isBottomBarGlassVisible) {
                     Box(
                         contentAlignment = Alignment.BottomCenter,
                         modifier =
@@ -1235,6 +1243,7 @@ private fun MainAppContent(
                             )
                         }
                     }
+                    }
                 }
             },
             content = { innerPadding ->
@@ -1315,7 +1324,7 @@ private fun MainAppContent(
                                         // The Desktop capsule player's glass refracts this. Off, the capsule
                                         // draws flat and nothing reads the recording, so skip it.
                                         if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && isDesktopShell && isTablet && !isInFullscreen) {
-                                            Modifier.layerBackdrop(backdrop)
+                                            Modifier.layerBackdrop(backdrop, replayOnCapture = true)
                                         } else {
                                             Modifier
                                         },
@@ -1371,7 +1380,7 @@ private fun MainAppContent(
                                                 // when a phone rotates between Compact and Medium/Expanded widths;
                                                 // Desktop records it on the Row above, which includes the sidebar.
                                                 if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen && !isSheetOpening && !playerSheetState.isExpanded) {
-                                                    Modifier.layerBackdrop(backdrop)
+                                                    Modifier.layerBackdrop(backdrop, replayOnCapture = true)
                                                 } else {
                                                     Modifier
                                                 },
@@ -1394,6 +1403,9 @@ private fun MainAppContent(
                                             LocalNowPlayingOpen provides isShowNowPlaylistScreen,
                                             LocalUserStarted provides userStarted,
                                             LocalPlaybackActive provides isPlaying,
+                                            LocalWindowBackdrop provides (
+                                                if (!isDesktopShell && isLiquidGlassEnabled == TRUE) backdrop else null
+                                            ),
                                         ) {
                                             AppNavigationGraph(
                                                 innerPadding = innerPadding,

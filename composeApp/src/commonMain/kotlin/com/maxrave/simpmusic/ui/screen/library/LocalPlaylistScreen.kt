@@ -132,6 +132,7 @@ import com.maxrave.domain.utils.toTrack
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.extension.artworkScrimBrush
@@ -588,7 +589,7 @@ fun LocalPlaylistScreen(
                                         .height((screenInfo.hDP / 2).dp),
                             ) {
                                 // Inner Box — backdrop SOURCE (artwork + overlays only, NO glass)
-                                Box(modifier = Modifier.fillMaxSize().layerBackdrop(artworkBackdrop)) {
+                                Box(modifier = Modifier.fillMaxSize().then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(artworkBackdrop) else Modifier)) {
                                     PlaylistArtwork(
                                         title = uiState.title,
                                         thumbnailUrl = uiState.thumbnail,
@@ -765,7 +766,7 @@ fun LocalPlaylistScreen(
                                     modifier =
                                         Modifier
                                             .fillMaxWidth()
-                                            .layerBackdrop(headerBackdrop)
+                                            .then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(headerBackdrop) else Modifier)
                                             .windowInsetsPadding(WindowInsets.statusBars)
                                             .padding(horizontal = 32.dp, vertical = 16.dp),
                                 ) {

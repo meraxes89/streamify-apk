@@ -18,7 +18,9 @@ import com.streamify.graphics.engine.SkikoDesktopBackendConfig
  */
 internal actual fun isSovereignPyramidSupported(): Boolean = false
 
-internal actual fun scheduleSovereignVsyncFlush(onVsync: () -> Unit) = Unit
+internal actual fun scheduleSovereignVsyncFlush(onVsync: () -> Unit) {
+    javax.swing.SwingUtilities.invokeLater { onVsync() }
+}
 
 @Composable
 actual fun BindSovereignGraphicsEnvironment(enabled: Boolean) {

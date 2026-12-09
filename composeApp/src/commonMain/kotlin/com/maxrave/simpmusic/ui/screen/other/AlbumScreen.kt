@@ -79,6 +79,7 @@ import com.maxrave.domain.data.entities.DownloadState
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.utils.toSongEntity
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.extension.artworkScrimBrush
@@ -289,7 +290,7 @@ fun AlbumScreen(
                                                     .height((screenInfo.hDP / 2).dp),
                                         ) {
                                             // Inner Box — backdrop SOURCE (artwork + overlays only, NO glass)
-                                            Box(modifier = Modifier.fillMaxSize().layerBackdrop(artworkBackdrop)) {
+                                            Box(modifier = Modifier.fillMaxSize().then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(artworkBackdrop) else Modifier)) {
                                                 AsyncImage(
                                                     model =
                                                         ImageRequest
@@ -441,7 +442,7 @@ fun AlbumScreen(
                                                 modifier =
                                                     Modifier
                                                         .fillMaxWidth()
-                                                        .layerBackdrop(headerBackdrop)
+                                                        .then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(headerBackdrop) else Modifier)
                                                         .windowInsetsPadding(WindowInsets.statusBars)
                                                         .padding(horizontal = 32.dp, vertical = 16.dp),
                                             ) {

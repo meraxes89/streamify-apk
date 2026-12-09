@@ -221,7 +221,9 @@ private object Android24FrameMetricsBridge {
             runCatching { thread.quitSafely() }
             return {}
         }
+        SovereignGraphicsRuntime.hasPlatformFrameMetricsBridge = true
         return {
+            SovereignGraphicsRuntime.hasPlatformFrameMetricsBridge = false
             runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
             runCatching { thread.quitSafely() }
         }

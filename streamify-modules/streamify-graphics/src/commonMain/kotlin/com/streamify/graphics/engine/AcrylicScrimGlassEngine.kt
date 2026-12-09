@@ -104,6 +104,13 @@ internal object AcrylicScrimGlassEngine : SovereignGraphicsEngine {
         ),
     )
 
+    private val outlinePath = Path()
+    private var cachedRimTopBits: ULong = 0uL
+    private var cachedRimBottomBits: ULong = 0uL
+    private var cachedRimBrush: Brush? = null
+    private var cachedStrokePx: Float = -1f
+    private var cachedStroke: Stroke = Stroke(width = 1f)
+
     fun applyGlass(
         scope: DrawScope,
         request: GlassRenderRequest,
@@ -121,12 +128,11 @@ internal object AcrylicScrimGlassEngine : SovereignGraphicsEngine {
         // This Compose revision has no clipOutline on DrawScope — flatten the
         // outline to a Path (shapes resolve to exactly one of three variants)
         // and clip through the proven clipPath lane instead.
-        val outlinePath = Path().apply {
-            when (outline) {
-                is Outline.Rectangle -> addRect(outline.rect)
-                is Outline.Rounded -> addRoundRect(outline.roundRect)
-                is Outline.Generic -> addPath(outline.path)
-            }
+        outlinePath.reset()
+        when (outline) {
+            is Outline.Rectangle -> outlinePath.addRect(outline.rect)
+            is Outline.Rounded -> outlinePath.addRoundRect(outline.roundRect)
+            is Outline.Generic -> outlinePath.addPath(outline.path)
         }
 
         val resolvedMaterial = if (request.useMaterialResolver) {
@@ -188,16 +194,36 @@ internal object AcrylicScrimGlassEngine : SovereignGraphicsEngine {
             // dual-stop directional 45° sweep (lit top-left, ambient
             // bottom-right) instead of a flat uniform rim.
             val rimBrush = if (resolvedMaterial != null) {
-                Brush.verticalGradient(
-                    colors = listOf(resolvedMaterial.topRimColor, resolvedMaterial.bottomRimColor),
-                )
+                val topBits = resolvedMaterial.topRimColor.value
+                val bottomBits = resolvedMaterial.bottomRimColor.value
+                val existing = cachedRimBrush
+                if (existing != null && cachedRimTopBits == topBits && cachedRimBottomBits == bottomBits) {
+                    existing
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(resolvedMaterial.topRimColor, resolvedMaterial.bottomRimColor),
+                    ).also {
+                        cachedRimTopBits = topBits
+                        cachedRimBottomBits = bottomBits
+                        cachedRimBrush = it
+                    }
+                }
             } else {
                 directionalRimBrush
+            }
+            val strokePx = PrimitiveTokens.specularStrokeWidth.toPx()
+            val stroke = if (cachedStrokePx == strokePx) {
+                cachedStroke
+            } else {
+                Stroke(width = strokePx).also {
+                    cachedStrokePx = strokePx
+                    cachedStroke = it
+                }
             }
             drawOutline(
                 outline,
                 rimBrush,
-                style = Stroke(width = PrimitiveTokens.specularStrokeWidth.toPx()),
+                style = stroke,
             )
         }
     }

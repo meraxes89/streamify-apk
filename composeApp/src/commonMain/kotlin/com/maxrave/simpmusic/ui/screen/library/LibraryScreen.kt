@@ -80,6 +80,7 @@ import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
+import com.maxrave.simpmusic.expect.ui.LocalWindowBackdrop
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.extension.copy
@@ -251,7 +252,8 @@ fun LibraryScreen(
 
     // The floating chip row refracts the page scrolling under it, so the page is the glass source and
     // the row its sibling (nesting the row inside the source is the RuntimeShader feedback loop).
-    val chipBackdrop = rememberBackdrop(MaterialTheme.colorScheme.background)
+    val windowBackdrop = LocalWindowBackdrop.current
+    val chipBackdrop = windowBackdrop ?: rememberBackdrop(MaterialTheme.colorScheme.background)
     val entranceInfo = LocalNavEntranceInfo.current
     StaggeredEntranceHost(
         entranceKey = entranceInfo?.entryId,
@@ -260,7 +262,7 @@ fun LibraryScreen(
     Crossfade(
         modifier =
             Modifier
-                .then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier)
+                .then(if (windowBackdrop == null && LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier)
                 .hazeSource(hazeState)
                 .semantics {
                     traversalIndex = 1f
