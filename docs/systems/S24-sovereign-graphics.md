@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 527d72308b5d251ed75c8d20428bd09662854a80 -->
+<!-- doc-verified-against: a71f0a3621201f0f4b29e08c0be27537f33e09d4 -->
 
 ---
 
@@ -474,3 +474,22 @@ python3 scripts/verify_docs.py
     gated behind `isCrossfading`, replacing unconditional `rememberInfiniteTransition`
     across Spotify, SoundCloud, Apple Music, and M3 Expressive) and wires
     `quantizeToSeconds()` to M3E, Apple Music, and SoundCloud time/status leaves.
+* **Issue #515 Phase 2 — Per-Song Palette, Bitmap, & Theme Scheme Propagation:**
+  - `ArtworkSeedColor.kt` fixes the Coil `memoryCache` fast-path key check
+    (`"artwork-colors:$normalizedUrl"` fallback) and adds
+    `getOrExtractSampledThemeSeedColor` so M3E `112px` seed extraction shares
+    `ArtworkThemeSeedCache`; `NowPlayingScreen.kt` routes palette extraction through
+    `ArtworkPaletteCache.shared.getOrExtract(...)`, removes duplicate
+    `getColorFromPalette()` calls, and guards `endColor.animateTo(PlayerBackdropColor)`.
+  - `SharedViewModel.kt` (`setBitmap`) deduplicates emissions by bitmap identity and
+    `(videoId, thumbnailURL)` so dual Apple Music callbacks do not rebuild shell state.
+  - `ColorSchemeMotion.kt` and `Theme.kt` quantize color interpolation to `1/255`
+    steps (`quantizeColorSchemeFraction`, verified by `DynamicSongThemeTest`), alias
+    both locals to one `ColorScheme` in dark mode and share one `Animatable` in light
+    mode (`animateColorSchemePair`), remove `listOf(...)` allocations in `isLegible`,
+    and `remember` `resolveArtworkPaletteStyle` / `parseThemeColorHex`.
+  - `NowPlayingContentM3Expressive.kt` generates `targetScheme` once per resolved seed
+    and animates via `animateColorScheme` instead of ~48 HCT regenerations;
+    `NowPlayingContentAppleMusic.kt`, `NowPlayingContentSoundCloud.kt`, and
+    `FullscreenLyricsContent.kt` pass `seedColorProvider` to draw-phase leaves instead
+    of reading `startColor.value` in style roots.
