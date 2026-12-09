@@ -105,9 +105,7 @@ import com.maxrave.simpmusic.viewModel.SharedViewModel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
-import simpmusic.composeapp.generated.resources.Res
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -481,7 +479,12 @@ fun LyricsView(
                 LyricsSkeleton(modifier = Modifier.fillMaxSize())
             } else {
                 Text(
-                    text = stringResource(Res.string.unavailable),
+                    // Literal on purpose: Res.string.unavailable does not
+                    // resolve in this file on Desktop/Wasm/Android codegen
+                    // CI (verified across three rounds; it compiles in
+                    // FullscreenLyricsContent on main). The key stays in
+                    // strings.xml for a follow-up proper fix.
+                    text = "Unavailable",
                     style = typo().bodyMedium,
                     color = Color.White,
                     modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
