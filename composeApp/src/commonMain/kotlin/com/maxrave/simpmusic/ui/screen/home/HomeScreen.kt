@@ -140,6 +140,7 @@ import com.maxrave.simpmusic.expect.ui.HorizontalScrollBar
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
+import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.extension.angledGradientBackground
@@ -289,6 +290,10 @@ fun HomeScreen(
     val navigator = LocalStreamifyNavigator.current
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberLazyListState()
+    LaunchedEffect(scrollState) {
+        snapshotFlow { scrollState.isScrollInProgress }
+            .collect { active -> SovereignBackdropRegistry.setScrollInProgress(active) }
+    }
     val isScrollingUp = scrollState.isScrollingUp()
     val accountInfo by viewModel.accountInfo.collectAsStateWithLifecycle()
     val homeData by viewModel.homeItemList.collectAsStateWithLifecycle()
@@ -485,6 +490,7 @@ fun HomeScreen(
                 ImageRequest
                     .Builder(platformContext)
                     .data(url)
+                    .size(360)
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .memoryCachePolicy(CachePolicy.ENABLED)
                     .build(),
@@ -917,6 +923,7 @@ fun HomeScreen(
                                                     ImageRequest
                                                         .Builder(context)
                                                         .data(headerImage)
+                                                        .size(360)
                                                         .crossfade(550)
                                                         .build()
                                                 }
@@ -1019,6 +1026,7 @@ fun HomeScreen(
                                                 ImageRequest
                                                     .Builder(context)
                                                     .data(headerImage)
+                                                    .size(360)
                                                     .crossfade(550)
                                                     .build()
                                             }
@@ -1357,7 +1365,12 @@ fun HomeScreen(
                             modifier =
                                 Modifier
                                     .fillMaxHeight()
-                                    .chipStripEdgeFades(32.dp, start = { chipHeadFade }, end = { chipTailFade })
+                                    .chipStripEdgeFades(
+                                        width = 32.dp,
+                                        fadeColor = MaterialTheme.colorScheme.background,
+                                        start = { chipHeadFade },
+                                        end = { chipTailFade },
+                                    )
                                     .mouseDragScroll(chipRowState)
                                     .horizontalScroll(chipRowState)
                                     .widthIn(min = maxWidth)
@@ -1410,50 +1423,50 @@ fun HomeScreen(
 }
 
 /**
- * Fades each end of the chip strip out (a DstIn mask) while chips wait past that edge, so the row
- * reads as running on rather than cut off. [start] and [end] ease each fade in and out and are read
- * at draw time. Smoothstep, like every fade in the app: a linear ramp shows a line where it begins.
+ * Fades each end of the chip strip out with a lightweight gradient overlay while chips wait past
+ * that edge, avoiding an extra [CompositingStrategy.Offscreen] FBO and `DstIn` pass.
  */
 internal fun Modifier.chipStripEdgeFades(
     width: Dp,
+    fadeColor: Color,
     start: () -> Float,
     end: () -> Float,
 ): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            val fadePx = width.toPx().coerceAtMost(size.width / 2f)
-            val startFade = start()
-            if (startFade > 0f) {
-                drawRect(
-                    brush = Brush.horizontalGradient(colorStops = chipFadeStops(startFade, fadingOut = false), startX = 0f, endX = fadePx),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-            val endFade = end()
-            if (endFade > 0f) {
-                drawRect(
-                    brush =
-                        Brush.horizontalGradient(
-                            colorStops = chipFadeStops(endFade, fadingOut = true),
-                            startX = size.width - fadePx,
-                            endX = size.width,
-                        ),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
+    drawWithContent {
+        drawContent()
+        val fadePx = width.toPx().coerceAtMost(size.width / 2f)
+        val startFade = start()
+        if (startFade > 0f && fadePx > 0f) {
+            drawRect(
+                brush = Brush.horizontalGradient(colorStops = chipFadeStops(startFade, fadeColor, fadingOut = false), startX = 0f, endX = fadePx),
+                size = androidx.compose.ui.geometry.Size(fadePx, size.height),
+            )
         }
+        val endFade = end()
+        if (endFade > 0f && fadePx > 0f) {
+            drawRect(
+                brush =
+                    Brush.horizontalGradient(
+                        colorStops = chipFadeStops(endFade, fadeColor, fadingOut = true),
+                        startX = size.width - fadePx,
+                        endX = size.width,
+                    ),
+                topLeft = Offset(size.width - fadePx, 0f),
+                size = androidx.compose.ui.geometry.Size(fadePx, size.height),
+            )
+        }
+    }
 
-// Opaque → transparent left to right when [fadingOut], the other way round otherwise; [fade] scales
-// how far towards transparent the far end goes.
 private fun chipFadeStops(
     fade: Float,
+    fadeColor: Color,
     fadingOut: Boolean,
 ): Array<Pair<Float, Color>> =
     Array(CHIP_FADE_STEPS + 1) { i ->
         val t = i / CHIP_FADE_STEPS.toFloat()
         val ramp = t * t * (3f - 2f * t)
-        t to Color.Black.copy(alpha = 1f - fade * (if (fadingOut) ramp else 1f - ramp))
+        val edgeAlpha = fade * (if (fadingOut) ramp else 1f - ramp)
+        t to fadeColor.copy(alpha = edgeAlpha)
     }
 
 private const val CHIP_FADE_STEPS = 24

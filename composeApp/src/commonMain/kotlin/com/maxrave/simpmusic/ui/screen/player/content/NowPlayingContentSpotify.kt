@@ -2108,6 +2108,7 @@ internal fun ColumnScope.SpotifyPlaybackControls(
         rememberTimelineProgressState(
             timelineFlow = state.timelineFlow,
             onSeekCommit = { actions.onUIEvent(UIEvent.UpdateProgress(it)) },
+            quantizeToSeconds = true,
         )
     Row(
         Modifier

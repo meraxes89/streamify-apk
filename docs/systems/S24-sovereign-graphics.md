@@ -415,3 +415,19 @@ python3 scripts/verify_docs.py
   drawn with `Paint(isDither = true, filterQuality = FilterQuality.Low)` for
   1-tap GPU bilinear upscaling without OLED banding or API < 31 / Tier 3–4
   unblurred fallback (`AppleMusicMeshBackdropTest`).
+* **Native Performance Parity Phase 1 (Zero External Dependencies):**
+  - `SovereignPyramidPacer.markSceneCaptured()` in `LiquidGlass.kt` eliminates
+    the self-induced trailing VSYNC re-record loop after `layer.record`, and
+    `Modifier.layerBackdrop` draws live `drawContent()` while freezing backdrop
+    captures during `SovereignBackdropRegistry.isScrollInProgress` (wired from
+    `HomeScreen.kt`) with a single trailing flush on scroll settle (`SovereignBackdropPyramidTest`).
+  - `App.kt` gates `Modifier.layerBackdrop(backdrop)` with `!playerSheetState.isExpanded`
+    and drops the unused `Modifier.hazeSource(hazeState)`; `NowPlayingContentAppleMusic.kt`
+    gates `panelBackdrop` `layerBackdrop` to `Platform.Desktop` only.
+  - `HomeScreen.kt` (`chipStripEdgeFades`) replaces `CompositingStrategy.Offscreen` +
+    `BlendMode.DstIn` with direct gradient edge scrims, and caps Home artwork
+    decodes (`HomeScreen.kt`, `HomeBrainShelves.kt`) to `360px`.
+  - `SharedViewModel.kt` deduplicates `nowPlayingState` by `videoId` only, and
+    `PlayerTimelineLeaf.kt` provides `Flow<TimeLine>.quantizeToSeconds()` (`1 Hz`
+    text recomposition, verified by `PlayerTimelineRecompositionTest`) plus `~15 Hz`
+    crossfade hue stepping.
