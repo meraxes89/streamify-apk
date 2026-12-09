@@ -215,10 +215,13 @@ class AdminViewModelTest {
     @Test
     fun listenersSearchIsDebounced() = runTest(testDispatcher) {
         val queries = mutableListOf<String>()
-        val vm = listenersViewModel(FakeExecutor()) { query, _, _ ->
-            queries += query
-            Result.success(AdminUsersPage(users = listOf(listenerAda), totalCount = 1))
-        }
+        val vm = listenersViewModel(
+            FakeExecutor(),
+            usersLoader = { query, _, _ ->
+                queries += query
+                Result.success(AdminUsersPage(users = listOf(listenerAda), totalCount = 1))
+            },
+        )
         advanceUntilIdle()
         queries.clear()
 
@@ -235,13 +238,16 @@ class AdminViewModelTest {
 
     @Test
     fun listenersLoadMoreAppendsUntilTotal() = runTest(testDispatcher) {
-        val vm = listenersViewModel(FakeExecutor()) { _, offset, _ ->
-            val page = when (offset) {
-                0 -> listOf(listenerAda, listenerBo)
-                else -> listOf(listenerCy)
-            }
-            Result.success(AdminUsersPage(users = page, totalCount = 3))
-        }
+        val vm = listenersViewModel(
+            FakeExecutor(),
+            usersLoader = { _, offset, _ ->
+                val page = when (offset) {
+                    0 -> listOf(listenerAda, listenerBo)
+                    else -> listOf(listenerCy)
+                }
+                Result.success(AdminUsersPage(users = page, totalCount = 3))
+            },
+        )
         advanceUntilIdle()
         var content = vm.uiState.value.listeners as AdminSectionState.Content
         assertEquals(2, content.data.users.size)
