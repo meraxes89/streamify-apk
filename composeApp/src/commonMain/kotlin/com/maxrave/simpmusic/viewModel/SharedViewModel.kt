@@ -93,6 +93,7 @@ import com.maxrave.simpmusic.utils.decodeLyricsPromos
 import com.maxrave.simpmusic.utils.decodePromos
 import com.maxrave.simpmusic.utils.shownPromoIds
 import com.maxrave.simpmusic.utils.withShownPromo
+import com.maxrave.simpmusic.ui.component.toLyricLines
 import com.maxrave.simpmusic.ui.screen.player.content.stripRichSyncTimestamps
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import com.streamify.amazon.catalog.AmazonCatalogApi
@@ -1774,6 +1775,9 @@ class SharedViewModel(
         inputLyrics: Lyrics?,
         isTranslatedLyrics: Boolean,
         lyricsProvider: LyricsProvider = LyricsProvider.YTM_ATV,
+        // Ladder path only: the raw full-fidelity lines, bypassing the
+        // lossy domain conversion every other path goes through.
+        lyricLinesOverride: List<LyricLine>? = null,
     ) {
         if (inputLyrics == null) {
             _nowPlayingScreenData.update {
@@ -1956,6 +1960,12 @@ class SharedViewModel(
                                 NowPlayingScreenData.LyricsData(
                                     lyrics = lyrics,
                                     lyricsProvider = lyricsProvider,
+                                    lyricLines =
+                                        lyricLinesOverride
+                                            ?: lyrics.toLyricLines(
+                                                trackDurationMs =
+                                                    duration.takeIf { it > 0 }?.let { it * 1000L },
+                                            ),
                                 ),
                         )
                     }
@@ -2193,6 +2203,7 @@ class SharedViewModel(
             domain,
             false,
             ladderLyricsProvider(result.source),
+            lyricLinesOverride = result.lines,
         )
         viewModelScope.launch { getAITranslationLyrics(query.videoId, domain) }
     }
@@ -2760,6 +2771,13 @@ data class NowPlayingScreenData(
         val lyrics: Lyrics,
         val translatedLyrics: Pair<Lyrics, LyricsProvider>? = null,
         val lyricsProvider: LyricsProvider,
+        /**
+         * Panel render model (#538 P3): full-fidelity ladder lines when the
+         * ladder produced this sheet, else converted from [lyrics] at apply
+         * time. The domain [lyrics] stays authoritative for Room/AI/share
+         * and for the domain-indexed strip line picker.
+         */
+        val lyricLines: List<LyricLine>? = null,
     )
 
     companion object {

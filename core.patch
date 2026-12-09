@@ -5627,3 +5627,66 @@ index fb5ebb7..d41e449 100644
  
  private fun AMAlbumResource.hasAnimatedArtwork(): Boolean =
      attributes
+diff --git a/data/src/androidMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.android.kt b/data/src/androidMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.android.kt
+new file mode 100644
+index 0000000..6867b9a
+--- /dev/null
++++ b/data/src/androidMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.android.kt
+@@ -0,0 +1,5 @@
++package com.maxrave.data.dataStore
++
++import com.maxrave.domain.manager.DataStoreManager
++
++actual fun defaultNowPlayingStyle(): String = DataStoreManager.NOW_PLAYING_STYLE_APPLE_MUSIC
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
+index 6638db5..81fb809 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
+@@ -1032,7 +1032,7 @@ internal class DataStoreManagerImpl(
+ 
+     override val nowPlayingStyle =
+         settingsDataStore.data.map { preferences ->
+-            preferences[NOW_PLAYING_STYLE] ?: DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY
++            preferences[NOW_PLAYING_STYLE] ?: defaultNowPlayingStyle()
+         }
+ 
+     override suspend fun setNowPlayingStyle(style: String) {
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.kt b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.kt
+new file mode 100644
+index 0000000..f1b1079
+--- /dev/null
++++ b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.kt
+@@ -0,0 +1,11 @@
++package com.maxrave.data.dataStore
++
++/**
++ * The Now Playing style used when the user has never chosen one (#538 P2,
++ * carried in core.patch): Apple Music on Android (minSdk 26 — every surface
++ * has an API 26-30 fallback), Spotify on every other target. An explicit
++ * `NOW_PLAYING_STYLE` preference always wins; see
++ * [DataStoreManagerImpl.nowPlayingStyle]. Mirrors the composeApp expect of
++ * the same name used to seed collector initials — keep the two in step.
++ */
++expect fun defaultNowPlayingStyle(): String
+diff --git a/data/src/iosMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.ios.kt b/data/src/iosMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.ios.kt
+new file mode 100644
+index 0000000..8761e61
+--- /dev/null
++++ b/data/src/iosMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.ios.kt
+@@ -0,0 +1,5 @@
++package com.maxrave.data.dataStore
++
++import com.maxrave.domain.manager.DataStoreManager
++
++actual fun defaultNowPlayingStyle(): String = DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY
+diff --git a/data/src/jvmMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.jvm.kt b/data/src/jvmMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.jvm.kt
+new file mode 100644
+index 0000000..8761e61
+--- /dev/null
++++ b/data/src/jvmMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.jvm.kt
+@@ -0,0 +1,5 @@
++package com.maxrave.data.dataStore
++
++import com.maxrave.domain.manager.DataStoreManager
++
++actual fun defaultNowPlayingStyle(): String = DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY

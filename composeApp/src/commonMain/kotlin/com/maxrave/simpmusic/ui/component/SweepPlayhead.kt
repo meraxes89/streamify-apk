@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -104,11 +105,30 @@ internal fun rememberSweepPlayhead(
     running: Boolean,
     isPlaying: Boolean = true,
     active: Boolean = true,
+): State<Long> =
+    rememberSweepPlayheadState(
+        rawState = rememberUpdatedState(rawMs),
+        running = running,
+        isPlaying = isPlaying,
+        active = active,
+    )
+
+/**
+ * State-fed variant for panel-level clocks (#538 P3): the caller publishes raw
+ * player reports into [rawState] from a collector (no composition read), and
+ * this reads them only inside snapshot/frame contexts — so the panel body
+ * never recomposes per report while the frame loop still publishes every frame.
+ */
+@Composable
+internal fun rememberSweepPlayheadState(
+    rawState: State<Long>,
+    running: Boolean,
+    isPlaying: Boolean = true,
+    active: Boolean = true,
 ): State<Long> {
-    val playhead = remember { mutableLongStateOf(rawMs) }
-    val engine = remember { LyricClock(rawMs) }
+    val playhead = remember { mutableLongStateOf(Snapshot.withoutReadObservation { rawState.value }) }
+    val engine = remember { LyricClock(Snapshot.withoutReadObservation { rawState.value }) }
     val tracker = remember { RawJumpTracker() }
-    val latestRaw by rememberUpdatedState(rawMs)
     val latestPlaying by rememberUpdatedState(isPlaying)
     val foregroundState = rememberIsForeground()
     val foreground by foregroundState
@@ -116,9 +136,9 @@ internal fun rememberSweepPlayhead(
 
     fun readingAt(nowMs: Double): LyricClockReading =
         LyricClockReading(
-            positionMs = latestRaw,
+            positionMs = rawState.value,
             sampledAtMs = nowMs,
-            discontinuity = tracker.discontinuityFor(latestRaw, nowMs, latestPlaying),
+            discontinuity = tracker.discontinuityFor(rawState.value, nowMs, latestPlaying),
             isPlaying = latestPlaying,
         )
 

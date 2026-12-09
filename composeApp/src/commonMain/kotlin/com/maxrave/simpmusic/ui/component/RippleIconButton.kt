@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.SimpIcons
-import com.streamify.motion.AnimatedIconSwap
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.streamify.motion.TactileTier
 import com.streamify.motion.tactilePress
 
@@ -64,17 +64,39 @@ fun PlayPauseButton(
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    // Shared contour morph (#538 P1) replacing the fade-only AnimatedIconSwap:
+    // genuine play<->pause outline morph with a pinch pulse, drawn in the
+    // draw phase. Reduce-motion comes from the player Theme local here (the
+    // motion module's own config still drives AnimatedIconSwap elsewhere).
+    val reduceMotion = LocalReduceMotion.current
+    val motion =
+        rememberPlayerPlayPauseMotion(
+            isPlaying = isPlaying,
+            active = true,
+            reduceMotion = reduceMotion,
+        )
     IconButton(
-        onClick = onClick,
+        onClick = {
+            motion.onTap()
+            onClick()
+        },
         interactionSource = interactionSource,
-        modifier = modifier.tactilePress(interactionSource, tier = tier),
+        modifier =
+            modifier
+                .playerPlayPausePressCircle(
+                    motion = motion,
+                    interactionSource = interactionSource,
+                    tint = tint,
+                    glyphSize = 24.dp,
+                    diameter = 40.dp,
+                ).tactilePress(interactionSource, tier = tier),
     ) {
-        AnimatedIconSwap(targetState = isPlaying, label = "playPauseSwap") { playing ->
-            Icon(
-                imageVector = if (!playing) SimpIcons.PlayArrow else SimpIcons.Pause,
-                contentDescription = null,
-                tint = tint,
-            )
-        }
+        PlayerPlayPauseGlyph(
+            motion = motion,
+            play = SimpIcons.PlayArrow,
+            pause = SimpIcons.Pause,
+            contentDescription = null,
+            tint = tint,
+        )
     }
 }

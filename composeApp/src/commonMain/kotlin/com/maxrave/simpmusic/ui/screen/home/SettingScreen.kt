@@ -117,6 +117,7 @@ import com.maxrave.domain.utils.LocalResource
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
+import com.maxrave.simpmusic.expect.ui.defaultNowPlayingStyle
 import com.maxrave.simpmusic.expect.ui.LibrarySyncDialog
 import com.maxrave.simpmusic.expect.ui.LoginSyncDialog
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
@@ -750,7 +751,7 @@ fun SettingScreen(
         },
     )
     val customThemeColorHex by sharedViewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
-    val nowPlayingStyle by sharedViewModel.getNowPlayingStyle().collectAsStateWithLifecycle(DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY)
+    val nowPlayingStyle by sharedViewModel.getNowPlayingStyle().collectAsStateWithLifecycle(defaultNowPlayingStyle())
     val showBestPart by BestPartRepository.shared.showPill.collectAsStateWithLifecycle()
     val lyricsLadderSettings by sharedViewModel.lyricsLadderSettings.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { sharedViewModel.loadLyricsLadderSettings() }
@@ -1039,18 +1040,16 @@ fun SettingScreen(
                             )
                         },
                     )
-                    // The Apple Music treatments ARE the blur — the frosted page behind the player, and
-                    // the depth of field on the lyrics — and Modifier.blur is a documented no-op below
-                    // Android 12, so on an older device they render as a flat, wrong-looking version of
-                    // themselves. The requirement is spelled out on the option itself rather than left
-                    // for the user to discover after switching.
-                    val requiresAndroid12 = " (" + stringResource(Res.string.requires_android_12) + ")"
+                    // The Apple Music treatments ARE blur-led (frosted page, lyrics depth of field),
+                    // and live Modifier.blur is a no-op below Android 12 — but every surface has a
+                    // pre-blurred fallback for API 26-30 (#538 P2/P4), so the style is offered on all
+                    // of Android 8+ with no caveat suffix.
                     val nowPlayingStyleLabels =
                         listOf(
                             DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY to stringResource(Res.string.now_playing_style_spotify),
                             DataStoreManager.NOW_PLAYING_STYLE_M3_EXPRESSIVE to stringResource(Res.string.now_playing_style_m3_expressive),
                             DataStoreManager.NOW_PLAYING_STYLE_APPLE_MUSIC to
-                                stringResource(Res.string.now_playing_style_apple_music) + requiresAndroid12,
+                                stringResource(Res.string.now_playing_style_apple_music),
                             DataStoreManager.NOW_PLAYING_STYLE_SOUNDCLOUD to stringResource(Res.string.now_playing_style_soundcloud),
                         )
                     SettingItem(
@@ -1088,15 +1087,14 @@ fun SettingScreen(
                                 }
                             },
                     )
-                    // Hidden outright below Android 12 rather than offered with one option: the Apple
-                    // Music treatment IS the blur, and Modifier.blur is a documented no-op there, so
-                    // the choice would be between Classic and a broken-looking Classic.
+                    // Offered wherever lyrics blur is supported (all of Android 8+ now — pre-blurred
+                    // fallbacks cover API 26-30); the gate stays as the future-proof kill switch.
                     if (isLyricsBlurSupported()) {
                         val lyricsStyleLabels =
                             listOf(
                                 DataStoreManager.LYRICS_STYLE_CLASSIC to stringResource(Res.string.lyrics_style_classic),
                                 DataStoreManager.LYRICS_STYLE_APPLE_MUSIC to
-                                    stringResource(Res.string.lyrics_style_apple_music) + requiresAndroid12,
+                                    stringResource(Res.string.lyrics_style_apple_music),
                             )
                         SettingItem(
                             title = stringResource(Res.string.lyrics_style),

@@ -31,6 +31,17 @@ import com.streamify.graphics.governor.RenderTier
 expect fun isLyricsBlurSupported(): Boolean
 
 /**
+ * Whether the live GPU blur path (`Modifier.blur`, `BlurEffect`/`renderEffect`) actually
+ * renders on this platform: Android API 31+ only (the backing `RenderEffect` is silently
+ * ignored below that), always on Skia targets. Distinct from [isLyricsBlurSupported]:
+ * where this is false, surfaces must route to pre-blurred fallbacks instead of live passes.
+ */
+expect fun isLiveRenderEffectBlurSupported(): Boolean
+
+/** Android API gate for [isLiveRenderEffectBlurSupported], pure so it is unit-testable. */
+internal fun isLiveRenderEffectBlurSupportedForSdk(sdkInt: Int): Boolean = sdkInt >= 31
+
+/**
  * Whether blur passes are permitted under the active Sovereign GPU beta tier.
  * When `LocalSovereignGraphicsBeta` is `false`, always returns `true` so existing
  * behavior is unchanged; when `true`, observes [SovereignGraphicsRuntime.tierFlow]
