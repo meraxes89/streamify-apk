@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 00dbf7a350a5e5216fbcbcff3cf492bc1ec4b119 -->
+<!-- doc-verified-against: d6d24a539a88e19abc393e37dd620b119d62517a -->
 
 ---
 
@@ -50,6 +50,15 @@ The engine's two invariants hold throughout: **zero recomposition and zero
 steady-state allocation on the draw path**, and the **2-axis capability
 matrix** — no marketing-name whitelists, only API/driver compilation
 capability and rasterizer/thermal state.
+
+**Android API 26–30 blur fallbacks (#538 P2).** Live `RenderEffect` blur exists only from
+API 31, so composeApp splits the gate: `isLyricsBlurSupported()` is true on all of Android 8+
+while `isLiveRenderEffectBlurSupported()` (API 31+) decides live vs pre-blurred routing
+(pure SDK predicate pinned by `PlatformBlurGateTest`). The LYRICS/QUEUE frosted backdrop
+runs through `SovereignArtBlurCache` whenever live blur is unavailable (not only under the
+beta), and the top band paints the mesh `topEdge` or the cache-blurred still. The mesh
+backdrop itself was already CPU pre-blurred on every API. Lyrics depth-of-field pre-blur
+tiers follow in #538 P4.
 
 ## 2. Track A — Native Apple Thermal & Low Power Mode Bridge (`iosMain`)
 

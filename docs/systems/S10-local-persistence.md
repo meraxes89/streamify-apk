@@ -24,6 +24,7 @@ tests: [core/data/src/jvmTest/]
 
 - Local Room state is the source of truth; Supabase is the sync peer.
 - `.backup` restore (`SettingsViewModel.android.kt` / `SettingsViewModel.jvm.kt`) stages incoming SQLite entries, verifies the 16-byte `SQLite format 3` header and minimum 100-byte size (`SqliteBackupValidation`), and deletes stale `-wal`, `-shm`, and `-journal` sidecars (`SqliteRestoreHelper`) before replacing the target database file (#463).
+- Now Playing style default is the platform expect `defaultNowPlayingStyle()` carried in `core.patch` (#538 P2): Android (minSdk 26) falls back to `APPLE_MUSIC`, JVM/iOS to `SPOTIFY`; an explicit `NOW_PLAYING_STYLE` preference always wins. ComposeApp mirrors the expect to seed collector initials, so Android never flashes Spotify for a frame.
 
 ## Interfaces
 
@@ -42,4 +43,4 @@ tests: [core/data/src/jvmTest/]
 
 - Replace blocking reads with cached settings snapshots.
 
-<!-- doc-verified-against: ecfc075ba43fa980d4934030de94fd32f0f8883f -->
+<!-- doc-verified-against: d6d24a539a88e19abc393e37dd620b119d62517a -->
