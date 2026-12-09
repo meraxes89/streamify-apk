@@ -31,19 +31,22 @@ import com.maxrave.simpmusic.ui.screen.home.analytics.monthFullNameResource
 import com.maxrave.simpmusic.ui.screen.library.LibraryDynamicPlaylistType
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -149,6 +152,18 @@ class LibraryViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val localTrackingEnabled = dataStoreManager.localTrackingEnabled.mapLatest { it == DataStoreManager.TRUE }
 
+    private var cachedPreviewJob: Job? = null
+    private var recentlyAddedJob: Job? = null
+    private var youTubePlaylistJob: Job? = null
+    private var youTubeMixedForYouJob: Job? = null
+    private var playlistFavoriteJob: Job? = null
+    private var favoritePodcastsJob: Job? = null
+    private var canvasSongJob: Job? = null
+    private var localPlaylistJob: Job? = null
+    private var downloadedPlaylistJob: Job? = null
+    private var monthlyRecapsJob: Job? = null
+    private var chartPlaylistsJob: Job? = null
+
     init {
         viewModelScope.launch {
             val currentScreenJob =
@@ -175,11 +190,13 @@ class LibraryViewModel(
     }
 
     fun refreshCachedPreview() {
-        viewModelScope.launch {
-            val songs = loadCachedSongs(cacheRepository, songRepository)
-            // The same three the other cards fan out.
-            _cachedPreview.value = LibraryCollectionPreview(songs.size, songs.mapNotNull { it.thumbnails }.take(3))
-        }
+        cachedPreviewJob?.cancel()
+        cachedPreviewJob =
+            viewModelScope.launch {
+                val songs = loadCachedSongs(cacheRepository, songRepository)
+                // The same three the other cards fan out.
+                _cachedPreview.value = LibraryCollectionPreview(songs.size, songs.mapNotNull { it.thumbnails }.take(3))
+            }
     }
 
     fun setCurrentScreen(chipType: LibraryChipType) {
@@ -191,127 +208,160 @@ class LibraryViewModel(
     }
 
     fun getRecentlyAdded() {
-        viewModelScope.launch {
-            commonRepository.getAllRecentData().collectLatest { data ->
-                val temp: MutableList<RecentlyType> = mutableListOf()
-                temp.addAll(data)
-                temp
-                    .find {
-                        it is PlaylistEntity && it.id.isRadioPlaylistId()
-                    }.let {
-                        temp.remove(it)
-                    }
-                temp.removeIf { it is SongEntity && it.inLibrary == Config.REMOVED_SONG_DATE_TIME }
-                if (dataStoreManager.loggedIn.first() == DataStoreManager.TRUE) {
-                    temp.removeIf { it is PlaylistEntity && it.id == "LM" }
-                    temp.add(
-                        PlaylistEntity(
-                            title = getString(Res.string.youtube_liked_music),
-                            author = "YouTube Music",
-                            id = "LM",
-                            description = "PIN",
-                            thumbnails = "https://www.gstatic.com/youtube/media/ytm/images/pbg/liked-songs-delhi-1200.png",
-                        ),
-                    )
+        recentlyAddedJob?.cancel()
+        recentlyAddedJob =
+            viewModelScope.launch {
+                commonRepository.getAllRecentData().collectLatest { data ->
+                    val isLoggedIn = dataStoreManager.loggedIn.first() == DataStoreManager.TRUE
+                    val likedTitle =
+                        if (isLoggedIn) {
+                            resolveString(Res.string.youtube_liked_music)
+                        } else {
+                            null
+                        }
+                    val temp =
+                        withContext(Dispatchers.Default) {
+                            val list: MutableList<RecentlyType> = data.toMutableList()
+                            list
+                                .find {
+                                    it is PlaylistEntity && it.id.isRadioPlaylistId()
+                                }?.let {
+                                    list.remove(it)
+                                }
+                            list.removeIf { it is SongEntity && it.inLibrary == Config.REMOVED_SONG_DATE_TIME }
+                            if (likedTitle != null) {
+                                list.removeIf { it is PlaylistEntity && it.id == "LM" }
+                                list.add(
+                                    PlaylistEntity(
+                                        title = likedTitle,
+                                        author = "YouTube Music",
+                                        id = "LM",
+                                        description = "PIN",
+                                        thumbnails = "https://www.gstatic.com/youtube/media/ytm/images/pbg/liked-songs-delhi-1200.png",
+                                    ),
+                                )
+                            }
+                            list.reverse()
+                            list.toImmutableList()
+                        }
+                    _recentlyAdded.value = LocalResource.Success(temp)
                 }
-                temp.reverse()
-                _recentlyAdded.value = LocalResource.Success(temp.toImmutableList())
             }
-        }
     }
 
     fun getYouTubePlaylist() {
+        youTubePlaylistJob?.cancel()
         _youTubePlaylist.value = LocalResource.Loading()
-        viewModelScope.launch {
-            playlistRepository.getLibraryPlaylist().collect { data ->
-                _youTubePlaylist.value = LocalResource.Success(data ?: emptyList())
+        youTubePlaylistJob =
+            viewModelScope.launch {
+                playlistRepository.getLibraryPlaylist().collectLatest { data ->
+                    _youTubePlaylist.value = LocalResource.Success(data ?: emptyList())
+                }
             }
-        }
     }
 
     fun getYouTubeMixedForYou() {
+        youTubeMixedForYouJob?.cancel()
         _youTubeMixForYou.value = LocalResource.Loading()
-        viewModelScope.launch {
-            playlistRepository.getMixedForYou().collect { data ->
-                _youTubeMixForYou.value = LocalResource.Success(data ?: emptyList())
+        youTubeMixedForYouJob =
+            viewModelScope.launch {
+                playlistRepository.getMixedForYou().collectLatest { data ->
+                    _youTubeMixForYou.value = LocalResource.Success(data ?: emptyList())
+                }
             }
-        }
     }
 
     fun getPlaylistFavorite() {
-        viewModelScope.launch {
-            albumRepository.getLikedAlbums().collect { album ->
-                val temp: MutableList<PlaylistType> = mutableListOf()
-                temp.addAll(album)
-                playlistRepository.getLikedPlaylists().collect { playlist ->
-                    temp.addAll(playlist)
+        playlistFavoriteJob?.cancel()
+        playlistFavoriteJob =
+            viewModelScope.launch {
+                combine(
+                    albumRepository.getLikedAlbums(),
+                    playlistRepository.getLikedPlaylists(),
+                ) { album, playlist ->
+                    album to playlist
+                }.collectLatest { (album, playlist) ->
                     val sortedList =
-                        temp.sortedWith<PlaylistType>(
-                            Comparator { p0, p1 ->
-                                val timeP0: LocalDateTime? =
-                                    when (p0) {
-                                        is AlbumEntity -> p0.favoriteAt ?: p0.inLibrary
-                                        is PlaylistEntity -> p0.favoriteAt ?: p0.inLibrary
-                                        else -> null
+                        withContext(Dispatchers.Default) {
+                            val temp: MutableList<PlaylistType> = ArrayList(album.size + playlist.size)
+                            temp.addAll(album)
+                            temp.addAll(playlist)
+                            temp.sortedWith<PlaylistType>(
+                                Comparator { p0, p1 ->
+                                    val timeP0: LocalDateTime? =
+                                        when (p0) {
+                                            is AlbumEntity -> p0.favoriteAt ?: p0.inLibrary
+                                            is PlaylistEntity -> p0.favoriteAt ?: p0.inLibrary
+                                            else -> null
+                                        }
+                                    val timeP1: LocalDateTime? =
+                                        when (p1) {
+                                            is AlbumEntity -> p1.favoriteAt ?: p1.inLibrary
+                                            is PlaylistEntity -> p1.favoriteAt ?: p1.inLibrary
+                                            else -> null
+                                        }
+                                    if (timeP0 == null || timeP1 == null) {
+                                        return@Comparator if (timeP0 == null && timeP1 == null) {
+                                            0
+                                        } else if (timeP0 == null) {
+                                            -1
+                                        } else {
+                                            1
+                                        }
                                     }
-                                val timeP1: LocalDateTime? =
-                                    when (p1) {
-                                        is AlbumEntity -> p1.favoriteAt ?: p1.inLibrary
-                                        is PlaylistEntity -> p1.favoriteAt ?: p1.inLibrary
-                                        else -> null
-                                    }
-                                if (timeP0 == null || timeP1 == null) {
-                                    return@Comparator if (timeP0 == null && timeP1 == null) {
-                                        0
-                                    } else if (timeP0 == null) {
-                                        -1
-                                    } else {
-                                        1
-                                    }
-                                }
-                                timeP0.compareTo(timeP1) // Sort in descending order by inLibrary time
-                            },
-                        )
+                                    timeP0.compareTo(timeP1) // Sort in descending order by inLibrary time
+                                },
+                            )
+                        }
                     _favoritePlaylist.value = LocalResource.Success(sortedList)
                 }
             }
-        }
     }
 
     fun getFavoritePodcasts() {
-        viewModelScope.launch {
-            podcastRepository.getFavoritePodcasts().collectLatest { podcasts ->
-                val sortedList = podcasts.sortedByDescending { it.favoriteTime }
-                _favoritePodcasts.value = LocalResource.Success(sortedList)
+        favoritePodcastsJob?.cancel()
+        favoritePodcastsJob =
+            viewModelScope.launch {
+                podcastRepository.getFavoritePodcasts().collectLatest { podcasts ->
+                    val sortedList =
+                        withContext(Dispatchers.Default) {
+                            podcasts.sortedByDescending { it.favoriteTime }
+                        }
+                    _favoritePodcasts.value = LocalResource.Success(sortedList)
+                }
             }
-        }
     }
 
     fun getCanvasSong() {
+        canvasSongJob?.cancel()
         _listCanvasSong.value = LocalResource.Loading()
-        viewModelScope.launch {
-            songRepository.getCanvasSong(max = 5).collect { data ->
-                _listCanvasSong.value = LocalResource.Success(data)
+        canvasSongJob =
+            viewModelScope.launch {
+                songRepository.getCanvasSong(max = 5).collectLatest { data ->
+                    _listCanvasSong.value = LocalResource.Success(data)
+                }
             }
-        }
     }
 
     fun getLocalPlaylist() {
+        localPlaylistJob?.cancel()
         _yourLocalPlaylist.value = LocalResource.Loading()
-        viewModelScope.launch {
-            localPlaylistRepository.getAllLocalPlaylists().collect { values ->
-//                    _listLocalPlaylist.postValue(values)
-                _yourLocalPlaylist.value = LocalResource.Success(values.reversed())
+        localPlaylistJob =
+            viewModelScope.launch {
+                localPlaylistRepository.getAllLocalPlaylists().collectLatest { values ->
+                    _yourLocalPlaylist.value = LocalResource.Success(values.reversed())
+                }
             }
-        }
     }
 
     fun getDownloadedPlaylist() {
-        viewModelScope.launch {
-            playlistRepository.getAllDownloadedPlaylist().collect { values ->
-                _downloadedPlaylist.value = LocalResource.Success(values)
+        downloadedPlaylistJob?.cancel()
+        downloadedPlaylistJob =
+            viewModelScope.launch {
+                playlistRepository.getAllDownloadedPlaylist().collectLatest { values ->
+                    _downloadedPlaylist.value = LocalResource.Success(values)
+                }
             }
-        }
     }
 
     /**
@@ -330,32 +380,34 @@ class LibraryViewModel(
      * ranking query followed by a song lookup.
      */
     fun getMonthlyRecaps() {
+        monthlyRecapsJob?.cancel()
         _monthlyRecaps.value = LocalResource.Loading()
-        viewModelScope.launch {
-            val today = now().date
-            val thisMonth = LocalDate(today.year, today.month, 1)
-            val months =
-                (0 until MONTHS_OF_RECAP)
-                    .map { thisMonth.minus(it, DateTimeUnit.MONTH) }
-                    .mapNotNull { firstDay ->
-                        val lastDay = firstDay.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY)
-                        val start = firstDay.atTime(0, 0)
-                        val end = lastDay.atTime(23, 59, 59)
-                        val plays =
-                            analyticsRepository
-                                .getPlaybackEventCountInRange(
-                                    startTimestamp = start,
-                                    endTimestamp = end,
-                                ).firstOrNull() ?: 0L
-                        if (plays <= 0L) return@mapNotNull null
-                        MonthlyRecapItem(
-                            year = firstDay.year,
-                            month = firstDay.month.number,
-                            title = recapTitle(firstDay.year, firstDay.month, today.year),
-                        )
-                    }
-            _monthlyRecaps.value = LocalResource.Success(months)
-        }
+        monthlyRecapsJob =
+            viewModelScope.launch {
+                val today = now().date
+                val thisMonth = LocalDate(today.year, today.month, 1)
+                val months =
+                    (0 until MONTHS_OF_RECAP)
+                        .map { thisMonth.minus(it, DateTimeUnit.MONTH) }
+                        .mapNotNull { firstDay ->
+                            val lastDay = firstDay.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY)
+                            val start = firstDay.atTime(0, 0)
+                            val end = lastDay.atTime(23, 59, 59)
+                            val plays =
+                                analyticsRepository
+                                    .getPlaybackEventCountInRange(
+                                        startTimestamp = start,
+                                        endTimestamp = end,
+                                    ).firstOrNull() ?: 0L
+                            if (plays <= 0L) return@mapNotNull null
+                            MonthlyRecapItem(
+                                year = firstDay.year,
+                                month = firstDay.month.number,
+                                title = recapTitle(firstDay.year, firstDay.month, today.year),
+                            )
+                        }
+                _monthlyRecaps.value = LocalResource.Success(months)
+            }
     }
 
     /**
@@ -384,15 +436,17 @@ class LibraryViewModel(
     }
 
     fun getChartPlaylists() {
+        chartPlaylistsJob?.cancel()
         _chartPlaylists.value = LocalResource.Loading()
-        viewModelScope.launch {
-            playlistRepository.getChartPlaylist().collectLatest {
-                when (it) {
-                    is Resource.Success -> _chartPlaylists.value = LocalResource.Success(it.data ?: emptyList())
-                    is Resource.Error -> _chartPlaylists.value = LocalResource.Error(it.message ?: "Unknown error")
+        chartPlaylistsJob =
+            viewModelScope.launch {
+                playlistRepository.getChartPlaylist().collectLatest {
+                    when (it) {
+                        is Resource.Success -> _chartPlaylists.value = LocalResource.Success(it.data ?: emptyList())
+                        is Resource.Error -> _chartPlaylists.value = LocalResource.Error(it.message ?: "Unknown error")
+                    }
                 }
             }
-        }
     }
 
     fun createPlaylist(title: String) {
@@ -405,7 +459,7 @@ class LibraryViewModel(
             val newId = localPlaylistRepository
                 .insertLocalPlaylist(
                     localPlaylistEntity,
-                    getString(Res.string.added_local_playlist),
+                    resolveString(Res.string.added_local_playlist),
                 ).lastOrNull()
             newId?.let {
                 log("Created playlist with id: $it")

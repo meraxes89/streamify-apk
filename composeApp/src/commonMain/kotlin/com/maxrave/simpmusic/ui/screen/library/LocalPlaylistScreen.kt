@@ -187,12 +187,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.format
 import kotlinx.datetime.format.MonthNames
 import kotlinx.datetime.format.char
-import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -257,6 +255,8 @@ fun LocalPlaylistScreen(
     val downloadState by viewModel.uiState.map { it.downloadState }.collectAsStateWithLifecycle(
         initialValue = DownloadState.STATE_NOT_DOWNLOADED,
     )
+    val downloadedMessage = stringResource(Res.string.downloaded)
+    val downloadingMessage = stringResource(Res.string.downloading)
     var shouldHideTopBar by rememberSaveable { mutableStateOf(false) }
     var shouldShowSuggestions by rememberSaveable { mutableStateOf(false) }
 
@@ -878,9 +878,7 @@ fun LocalPlaylistScreen(
                                                                         Modifier
                                                                             .fillMaxSize()
                                                                             .clickable {
-                                                                                viewModel.makeToast(
-                                                                                    runBlocking { getString(Res.string.downloaded) },
-                                                                                )
+                                                                                viewModel.makeToast(downloadedMessage)
                                                                             },
                                                                     contentAlignment = Alignment.Center,
                                                                 ) {
@@ -899,9 +897,7 @@ fun LocalPlaylistScreen(
                                                                         Modifier
                                                                             .fillMaxSize()
                                                                             .clickable {
-                                                                                viewModel.makeToast(
-                                                                                    runBlocking { getString(Res.string.downloading) },
-                                                                                )
+                                                                                viewModel.makeToast(downloadingMessage)
                                                                             },
                                                                     contentAlignment = Alignment.Center,
                                                                 ) {
@@ -1125,9 +1121,7 @@ fun LocalPlaylistScreen(
                                                                 Modifier
                                                                     .fillMaxSize()
                                                                     .clickable {
-                                                                        viewModel.makeToast(
-                                                                            runBlocking { getString(Res.string.downloaded) },
-                                                                        )
+                                                                        viewModel.makeToast(downloadedMessage)
                                                                     },
                                                             contentAlignment = Alignment.Center,
                                                         ) {
@@ -1146,9 +1140,7 @@ fun LocalPlaylistScreen(
                                                                 Modifier
                                                                     .fillMaxSize()
                                                                     .clickable {
-                                                                        viewModel.makeToast(
-                                                                            runBlocking { getString(Res.string.downloading) },
-                                                                        )
+                                                                        viewModel.makeToast(downloadingMessage)
                                                                     },
                                                             contentAlignment = Alignment.Center,
                                                         ) {

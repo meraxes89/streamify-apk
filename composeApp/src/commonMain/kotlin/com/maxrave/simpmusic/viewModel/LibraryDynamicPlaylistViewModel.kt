@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -55,19 +56,19 @@ class LibraryDynamicPlaylistViewModel(
     private val downloadUtils: DownloadHandler by inject()
 
     private val _listFavoriteSong: MutableStateFlow<List<SongEntity>> = MutableStateFlow(emptyList())
-    val listFavoriteSong: StateFlow<List<SongEntity>> get() = _listFavoriteSong
+    val listFavoriteSong: StateFlow<List<SongEntity>> get() = _listFavoriteSong.asStateFlow()
 
     private val _listFavoriteAlbums: MutableStateFlow<List<AlbumEntity>> = MutableStateFlow(emptyList())
-    val listFavoriteAlbums: StateFlow<List<AlbumEntity>> get() = _listFavoriteAlbums
+    val listFavoriteAlbums: StateFlow<List<AlbumEntity>> get() = _listFavoriteAlbums.asStateFlow()
 
     private val _listFollowedArtist: MutableStateFlow<List<ArtistEntity>> = MutableStateFlow(emptyList())
-    val listFollowedArtist: StateFlow<List<ArtistEntity>> get() = _listFollowedArtist
+    val listFollowedArtist: StateFlow<List<ArtistEntity>> get() = _listFollowedArtist.asStateFlow()
 
     private val _listMostPlayedSong: MutableStateFlow<List<SongEntity>> = MutableStateFlow(emptyList())
-    val listMostPlayedSong: StateFlow<List<SongEntity>> get() = _listMostPlayedSong
+    val listMostPlayedSong: StateFlow<List<SongEntity>> get() = _listMostPlayedSong.asStateFlow()
 
     private val _listDownloadedSong: MutableStateFlow<List<SongEntity>> = MutableStateFlow(emptyList())
-    val listDownloadedSong: StateFlow<List<SongEntity>> get() = _listDownloadedSong
+    val listDownloadedSong: StateFlow<List<SongEntity>> get() = _listDownloadedSong.asStateFlow()
 
     /**
      * One month's top songs, filled in only once a route names the month.
@@ -77,27 +78,28 @@ class LibraryDynamicPlaylistViewModel(
      * driven by [getMonthlyRecapSong].
      */
     private val _listMonthlyRecapSong: MutableStateFlow<List<SongEntity>> = MutableStateFlow(emptyList())
-    val listMonthlyRecapSong: StateFlow<List<SongEntity>> get() = _listMonthlyRecapSong
+    val listMonthlyRecapSong: StateFlow<List<SongEntity>> get() = _listMonthlyRecapSong.asStateFlow()
 
     /**
      * The name of the month [_listMonthlyRecapSong] currently holds, resolved when it was loaded.
      *
      * Resolved there rather than where the queue is built because "Recap January" needs a format
-     * argument, and the only `getString` that takes one suspends — [playAll] and [shuffle] do not.
-     * Loading already runs in a coroutine, so the name comes free at the one moment it is knowable.
+     * argument, and the only `getString` that takes one suspends.
      */
     private var loadedRecapName: String? = null
+    private var monthlyRecapJob: Job? = null
 
     /**
      * Liked songs crediting one artist, filled in once a route names the artist — the same shape as
      * [_listMonthlyRecapSong], since there is no artist to observe until then.
      */
     private val _listArtistLikedSong: MutableStateFlow<List<SongEntity>> = MutableStateFlow(emptyList())
-    val listArtistLikedSong: StateFlow<List<SongEntity>> get() = _listArtistLikedSong
+    val listArtistLikedSong: StateFlow<List<SongEntity>> get() = _listArtistLikedSong.asStateFlow()
 
     /** That artist's name for the header, or null when the artist was never stored. */
     private val _artistLikedName: MutableStateFlow<String?> = MutableStateFlow(null)
-    val artistLikedName: StateFlow<String?> get() = _artistLikedName
+    val artistLikedName: StateFlow<String?> get() = _artistLikedName.asStateFlow()
+    private var artistLikedJob: Job? = null
 
     /**
      * Songs the player cache holds in full and that are not downloaded — what plays offline without
@@ -105,8 +107,9 @@ class LibraryDynamicPlaylistViewModel(
      * table, so there is nothing to observe, and the screen reloads it each time it opens.
      */
     private val _listCachedSong: MutableStateFlow<List<SongEntity>> = MutableStateFlow(emptyList())
-    val listCachedSong: StateFlow<List<SongEntity>> get() = _listCachedSong
+    val listCachedSong: StateFlow<List<SongEntity>> get() = _listCachedSong.asStateFlow()
     private var cachedSongJob: Job? = null
+    private var playJob: Job? = null
 
     init {
         getFavoriteSong()
@@ -120,8 +123,10 @@ class LibraryDynamicPlaylistViewModel(
         viewModelScope.launch {
             albumRepository.getLikedAlbums().collectLatest { albums ->
                 _listFavoriteAlbums.value =
-                    albums.sortedByDescending {
-                        it.favoriteAt ?: it.inLibrary
+                    withContext(Dispatchers.Default) {
+                        albums.sortedByDescending {
+                            it.favoriteAt ?: it.inLibrary
+                        }
                     }
             }
         }
@@ -131,8 +136,10 @@ class LibraryDynamicPlaylistViewModel(
         viewModelScope.launch {
             songRepository.getLikedSongs().collectLatest { likedSong ->
                 _listFavoriteSong.value =
-                    likedSong.sortedByDescending {
-                        it.favoriteAt ?: REMOVED_SONG_DATE_TIME
+                    withContext(Dispatchers.Default) {
+                        likedSong.sortedByDescending {
+                            it.favoriteAt ?: REMOVED_SONG_DATE_TIME
+                        }
                     }
             }
         }
@@ -142,8 +149,10 @@ class LibraryDynamicPlaylistViewModel(
         viewModelScope.launch {
             artistRepository.getFollowedArtists().collectLatest { followedArtist ->
                 _listFollowedArtist.value =
-                    followedArtist.sortedByDescending {
-                        it.followedAt ?: REMOVED_SONG_DATE_TIME
+                    withContext(Dispatchers.Default) {
+                        followedArtist.sortedByDescending {
+                            it.followedAt ?: REMOVED_SONG_DATE_TIME
+                        }
                     }
             }
         }
@@ -152,7 +161,10 @@ class LibraryDynamicPlaylistViewModel(
     private fun getMostPlayedSong() {
         viewModelScope.launch {
             songRepository.getMostPlayedSongs().collectLatest { mostPlayedSong ->
-                _listMostPlayedSong.value = mostPlayedSong.sortedByDescending { it.totalPlayTime }
+                _listMostPlayedSong.value =
+                    withContext(Dispatchers.Default) {
+                        mostPlayedSong.sortedByDescending { it.totalPlayTime }
+                    }
             }
         }
     }
@@ -161,8 +173,10 @@ class LibraryDynamicPlaylistViewModel(
         viewModelScope.launch {
             songRepository.getDownloadedSongs().collectLatest { downloadedSong ->
                 _listDownloadedSong.value =
-                    (downloadedSong ?: emptyList()).sortedByDescending {
-                        it.downloadedAt ?: REMOVED_SONG_DATE_TIME
+                    withContext(Dispatchers.Default) {
+                        (downloadedSong ?: emptyList()).sortedByDescending {
+                            it.downloadedAt ?: REMOVED_SONG_DATE_TIME
+                        }
                     }
             }
         }
@@ -181,25 +195,27 @@ class LibraryDynamicPlaylistViewModel(
      * midnight on the 1st of the next month would drop the last day of this one.
      */
     fun getMonthlyRecapSong(recap: LibraryDynamicPlaylistType.MonthlyRecap) {
-        viewModelScope.launch {
-            loadedRecapName = recapName(recap)
-            val firstDay = LocalDate(recap.year, recap.month, 1)
-            val lastDay = firstDay.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY)
-            analyticsRepository
-                .queryTopPlayedSongsInRange(
-                    startTimestamp = firstDay.atTime(0, 0),
-                    endTimestamp = lastDay.atTime(23, 59, 59),
-                ).collectLatest { rows ->
-                    _listMonthlyRecapSong.value =
-                        rows
-                            // Capped after resolving, not before: a row whose song row is gone
-                            // would otherwise leave a "top 50" 49 long. The query already stops at
-                            // 100, so this reaches at most that far — the same shape as
-                            // `WrappedViewModel.resolveTop`.
-                            .mapNotNull { songRepository.getSongById(it.videoId).lastOrNull() }
-                            .take(MONTHLY_RECAP_LIMIT)
-                }
-        }
+        monthlyRecapJob?.cancel()
+        monthlyRecapJob =
+            viewModelScope.launch {
+                loadedRecapName = recapName(recap)
+                val firstDay = LocalDate(recap.year, recap.month, 1)
+                val lastDay = firstDay.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY)
+                analyticsRepository
+                    .queryTopPlayedSongsInRange(
+                        startTimestamp = firstDay.atTime(0, 0),
+                        endTimestamp = lastDay.atTime(23, 59, 59),
+                    ).collectLatest { rows ->
+                        _listMonthlyRecapSong.value =
+                            rows
+                                // Capped after resolving, not before: a row whose song row is gone
+                                // would otherwise leave a "top 50" 49 long. The query already stops at
+                                // 100, so this reaches at most that far — the same shape as
+                                // `WrappedViewModel.resolveTop`.
+                                .mapNotNull { songRepository.getSongById(it.videoId).lastOrNull() }
+                                .take(MONTHLY_RECAP_LIMIT)
+                    }
+            }
     }
 
     /**
@@ -207,17 +223,23 @@ class LibraryDynamicPlaylistViewModel(
      * Favorites agree. Observed rather than read once: unliking a song here drops it from the list.
      */
     fun getArtistLikedSong(artistLiked: LibraryDynamicPlaylistType.ArtistLiked) {
-        viewModelScope.launch {
-            _artistLikedName.value = artistRepository.getArtistById(artistLiked.channelId).firstOrNull()?.name
-        }
-        viewModelScope.launch {
-            songRepository.getLikedSongsByArtist(artistLiked.channelId).collectLatest { likedSong ->
-                _listArtistLikedSong.value =
-                    likedSong.sortedByDescending {
-                        it.favoriteAt ?: REMOVED_SONG_DATE_TIME
+        artistLikedJob?.cancel()
+        artistLikedJob =
+            viewModelScope.launch {
+                launch {
+                    _artistLikedName.value = artistRepository.getArtistById(artistLiked.channelId).firstOrNull()?.name
+                }
+                launch {
+                    songRepository.getLikedSongsByArtist(artistLiked.channelId).collectLatest { likedSong ->
+                        _listArtistLikedSong.value =
+                            withContext(Dispatchers.Default) {
+                                likedSong.sortedByDescending {
+                                    it.favoriteAt ?: REMOVED_SONG_DATE_TIME
+                                }
+                            }
                     }
+                }
             }
-        }
     }
 
     fun getCachedSong() {
@@ -248,7 +270,7 @@ class LibraryDynamicPlaylistViewModel(
                 }
             }
             // One toast for the batch, as the other selection actions do.
-            makeToast(getString(Res.string.removed_download))
+            makeToast(resolveString(Res.string.removed_download))
         }
     }
 
@@ -279,15 +301,15 @@ class LibraryDynamicPlaylistViewModel(
      * A recap cannot answer [LibraryDynamicPlaylistType.name] with its own name, so it is the one
      * case read from the name resolved at load time instead.
      */
-    private fun playlistName(type: LibraryDynamicPlaylistType): String {
+    private suspend fun playlistName(type: LibraryDynamicPlaylistType): String {
         val name =
             when (type) {
-                is LibraryDynamicPlaylistType.MonthlyRecap -> loadedRecapName ?: getString(type.name())
+                is LibraryDynamicPlaylistType.MonthlyRecap -> loadedRecapName ?: resolveString(type.name())
                 is LibraryDynamicPlaylistType.ArtistLiked ->
-                    listOfNotNull(getString(type.name()), _artistLikedName.value).joinToString(" · ")
-                else -> getString(type.name())
+                    listOfNotNull(resolveString(type.name()), _artistLikedName.value).joinToString(" · ")
+                else -> resolveString(type.name())
             }
-        return "${getString(Res.string.playlist)} $name"
+        return "${resolveString(Res.string.playlist)} $name"
     }
 
     fun playSong(
@@ -308,21 +330,26 @@ class LibraryDynamicPlaylistViewModel(
                 else -> return
             }
         if (playTrack == null) return
-        setQueueData(
-            QueueData.Data(
-                listTracks = targetList.toArrayListTrack(),
-                firstPlayedTrack = playTrack.toTrack(),
-                playlistId = null,
-                playlistName = playlistName(type),
-                playlistType = PlaylistType.RADIO,
-                continuation = null,
-            ),
-        )
-        loadMediaItem(
-            playTrack.toTrack(),
-            Config.PLAYLIST_CLICK,
-            targetList.indexOf(playTrack).coerceAtLeast(0),
-        )
+        playJob?.cancel()
+        playJob =
+            viewModelScope.launch {
+                val resolvedName = playlistName(type)
+                setQueueData(
+                    QueueData.Data(
+                        listTracks = targetList.toArrayListTrack(),
+                        firstPlayedTrack = playTrack.toTrack(),
+                        playlistId = null,
+                        playlistName = resolvedName,
+                        playlistType = PlaylistType.RADIO,
+                        continuation = null,
+                    ),
+                )
+                loadMediaItem(
+                    playTrack.toTrack(),
+                    Config.PLAYLIST_CLICK,
+                    targetList.indexOf(playTrack).coerceAtLeast(0),
+                )
+            }
     }
 
     private fun getSongList(type: LibraryDynamicPlaylistType): List<SongEntity> =
@@ -339,43 +366,53 @@ class LibraryDynamicPlaylistViewModel(
     fun playAll(type: LibraryDynamicPlaylistType) {
         val targetList = getSongList(type)
         val firstTrack = targetList.firstOrNull() ?: return
-        setQueueData(
-            QueueData.Data(
-                listTracks = targetList.toArrayListTrack(),
-                firstPlayedTrack = firstTrack.toTrack(),
-                playlistId = null,
-                playlistName = playlistName(type),
-                playlistType = PlaylistType.RADIO,
-                continuation = null,
-            ),
-        )
-        loadMediaItem(
-            firstTrack.toTrack(),
-            Config.PLAYLIST_CLICK,
-            0,
-        )
+        playJob?.cancel()
+        playJob =
+            viewModelScope.launch {
+                val resolvedName = playlistName(type)
+                setQueueData(
+                    QueueData.Data(
+                        listTracks = targetList.toArrayListTrack(),
+                        firstPlayedTrack = firstTrack.toTrack(),
+                        playlistId = null,
+                        playlistName = resolvedName,
+                        playlistType = PlaylistType.RADIO,
+                        continuation = null,
+                    ),
+                )
+                loadMediaItem(
+                    firstTrack.toTrack(),
+                    Config.PLAYLIST_CLICK,
+                    0,
+                )
+            }
     }
 
     fun shuffle(type: LibraryDynamicPlaylistType) {
         val targetList = getSongList(type)
         if (targetList.isEmpty()) return
-        val shuffledList = targetList.shuffled()
-        val firstTrack = shuffledList.first()
-        setQueueData(
-            QueueData.Data(
-                listTracks = shuffledList.toArrayListTrack(),
-                firstPlayedTrack = firstTrack.toTrack(),
-                playlistId = null,
-                playlistName = playlistName(type),
-                playlistType = PlaylistType.RADIO,
-                continuation = null,
-            ),
-        )
-        loadMediaItem(
-            firstTrack.toTrack(),
-            Config.PLAYLIST_CLICK,
-            0,
-        )
+        playJob?.cancel()
+        playJob =
+            viewModelScope.launch {
+                val shuffledList = targetList.shuffled()
+                val firstTrack = shuffledList.first()
+                val resolvedName = playlistName(type)
+                setQueueData(
+                    QueueData.Data(
+                        listTracks = shuffledList.toArrayListTrack(),
+                        firstPlayedTrack = firstTrack.toTrack(),
+                        playlistId = null,
+                        playlistName = resolvedName,
+                        playlistType = PlaylistType.RADIO,
+                        continuation = null,
+                    ),
+                )
+                loadMediaItem(
+                    firstTrack.toTrack(),
+                    Config.PLAYLIST_CLICK,
+                    0,
+                )
+            }
     }
 
     companion object {
@@ -395,9 +432,10 @@ internal suspend fun loadCachedSongs(
 ): List<SongEntity> {
     val ids = cacheRepository.getFullyCachedSongIds()
     if (ids.isEmpty()) return emptyList()
-    return songRepository
-        .getSongsByListVideoId(ids)
-        .first()
-        .filter { it.downloadState != DownloadState.STATE_DOWNLOADED }
-        .sortedByDescending { it.inLibrary }
+    val songs = songRepository.getSongsByListVideoId(ids).first()
+    return withContext(Dispatchers.Default) {
+        songs
+            .filter { it.downloadState != DownloadState.STATE_DOWNLOADED }
+            .sortedByDescending { it.inLibrary }
+    }
 }
