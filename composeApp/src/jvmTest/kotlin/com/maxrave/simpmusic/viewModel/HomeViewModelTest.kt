@@ -372,9 +372,9 @@ class HomeViewModelTest {
                         ),
                     )
                 }
-                "getMoodAndMomentsData" -> flowOf(Resource.Error("skip"))
-                "getChartData" -> flowOf(Resource.Error("skip"))
-                "getNewRelease" -> flowOf(Resource.Error("skip"))
+                "getMoodAndMomentsData" -> flowOf(Resource.Error<Any>("skip"))
+                "getChartData" -> flowOf(Resource.Error<Any>("skip"))
+                "getNewRelease" -> flowOf(Resource.Error<Any>("skip"))
                 else -> emptyFlow<Any>()
             }
         } as HomeRepository
@@ -421,7 +421,7 @@ class HomeViewModelTest {
                         else -> flowOf(Resource.Success(Pair("cont_loop", listOf(testShelf("Loop Shelf")))))
                     }
                 }
-                "getMoodAndMomentsData", "getChartData", "getNewRelease" -> flowOf(Resource.Error("skip"))
+                "getMoodAndMomentsData", "getChartData", "getNewRelease" -> flowOf(Resource.Error<Any>("skip"))
                 else -> emptyFlow<Any>()
             }
         } as HomeRepository
@@ -497,7 +497,7 @@ class HomeViewModelTest {
                     }
                 }
                 "getHomeDataContinue" -> flowOf(Resource.Success(Pair(null, emptyList<HomeItem>())))
-                "getMoodAndMomentsData", "getChartData", "getNewRelease" -> flowOf(Resource.Error("skip"))
+                "getMoodAndMomentsData", "getChartData", "getNewRelease" -> flowOf(Resource.Error<Any>("skip"))
                 else -> emptyFlow<Any>()
             }
         } as HomeRepository
@@ -538,7 +538,7 @@ class HomeViewModelTest {
                     requestedParams.add(args[0] as String?)
                     flowOf(Resource.Success(Triple(null, listOf(testShelf("Focus Shelf")), null)))
                 }
-                "getMoodAndMomentsData", "getChartData", "getNewRelease" -> flowOf(Resource.Error("skip"))
+                "getMoodAndMomentsData", "getChartData", "getNewRelease" -> flowOf(Resource.Error<Any>("skip"))
                 else -> emptyFlow<Any>()
             }
         } as HomeRepository
