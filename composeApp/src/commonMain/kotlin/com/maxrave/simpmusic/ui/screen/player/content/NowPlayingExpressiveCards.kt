@@ -686,6 +686,7 @@ internal fun ExpressiveBelowTheFold(
                                 onLineClick = { f ->
                                     actions.onUIEvent(UIEvent.UpdateProgress(f))
                                 },
+                                isPlaying = state.controllerState.isPlaying,
                                 backgroundColor = colorScheme.surfaceContainer,
                             )
                         }

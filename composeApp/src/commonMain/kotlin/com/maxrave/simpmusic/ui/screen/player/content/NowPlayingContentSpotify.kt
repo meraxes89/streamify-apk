@@ -1449,6 +1449,7 @@ fun NowPlayingContentSpotify(
                                                 onLineClick = { f ->
                                                     actions.onUIEvent(UIEvent.UpdateProgress(f))
                                                 },
+                                                isPlaying = state.controllerState.isPlaying,
                                             )
                                         }
                                     }

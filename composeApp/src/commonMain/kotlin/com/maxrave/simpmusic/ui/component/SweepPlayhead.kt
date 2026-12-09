@@ -6,82 +6,150 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.roundToLong
-
-// How the sweep's own clock tracks the reported position: the time it takes to close most of a
-// gap, the largest gap it closes gradually rather than jumping, and how far past the last report
-// it will run on its own.
-internal const val SWEEP_CATCH_UP_MS = 150.0
-internal const val SWEEP_SNAP_MS = 500.0
-internal const val SWEEP_MAX_EXTRAPOLATION_MS = 250.0
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import kotlin.time.TimeSource
 
 /**
- * Advances the frame-clocked lyric playhead by one frame without restarting on every player tick.
- * Extrapolates up to [SWEEP_MAX_EXTRAPOLATION_MS] past [reported], closes small gaps over
- * [SWEEP_CATCH_UP_MS] without ever running backwards, and snaps immediately on seeks larger than
- * [SWEEP_SNAP_MS].
+ * Whether the app is on screen (resumed). A composition outlives the activity
+ * being stopped, so frame loops started from one keep running with the screen
+ * off unless they ask. Gate continuous work on this, never playback itself.
  */
-internal fun advanceSweepPlayhead(
-    position: Double,
-    reported: Long,
-    elapsedSinceReportMs: Double,
-    stepMs: Double,
-): Double {
-    val target = reported + elapsedSinceReportMs.coerceIn(0.0, SWEEP_MAX_EXTRAPOLATION_MS)
-    return if (abs(target - position) > SWEEP_SNAP_MS) {
-        target
-    } else {
-        val advanced = position + stepMs.coerceAtLeast(0.0)
-        max(
-            position,
-            advanced + (target - advanced) * (stepMs.coerceAtLeast(0.0) / SWEEP_CATCH_UP_MS).coerceAtMost(1.0),
-        )
-    }
+@Composable
+internal fun rememberIsForeground(): State<Boolean> {
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val foreground = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    return remember(foreground) { mutableStateOf(foreground) }
 }
 
 /**
- * Frame-clocked playhead shared by the Classic and Apple Music word-synced lyrics renderers.
- * Positions arrive roughly every 50 ms, a frame or two late and never aligned to a display frame.
- * Rather than restarting from each tick, this keeps its own time on the frame clock and eases
- * toward the latest report so word wipes advance monotonically without stalling or skipping.
+ * Turns consecutive raw position reports into an announced-jump sequence:
+ * the value changes exactly when the playhead moved on purpose (a seek, a
+ * skip, a restart) rather than drifting. Core's `TimeLine` carries no seek
+ * stamp, so the jump is inferred from the reports themselves — backwards by
+ * more than a reporting wobble, or forwards far beyond what the learned
+ * rate explains. Printed lyrics offset changes (Bluetooth attach, manual
+ * offset edits) move reports by far less than either threshold.
+ */
+private class RawJumpTracker {
+    private var sequence = 0L
+    private var previousRaw = Long.MIN_VALUE
+    private var previousAtMs = Double.NaN
+    private var rateEstimate = 1.0
+
+    fun discontinuityFor(
+        rawMs: Long,
+        nowMs: Double,
+        playing: Boolean,
+    ): Long {
+        if (previousRaw == Long.MIN_VALUE) {
+            previousRaw = rawMs
+            previousAtMs = nowMs
+            return sequence
+        }
+        val dt = nowMs - previousAtMs
+        if (dt > 0.0) {
+            if (playing && dt >= MIN_RATE_PAIR_MS && dt <= MAX_RATE_PAIR_MS) {
+                val measured = ((rawMs - previousRaw) / dt).coerceIn(MIN_RATE, MAX_RATE)
+                rateEstimate += (measured - rateEstimate) * RATE_LEARNING
+            }
+            val expected = previousRaw + dt * rateEstimate
+            if (rawMs < previousRaw - BACKWARD_JUMP_MS || rawMs - expected > FORWARD_JUMP_MS) {
+                sequence++
+            }
+        }
+        previousRaw = rawMs
+        previousAtMs = nowMs
+        return sequence
+    }
+
+    private companion object {
+        const val BACKWARD_JUMP_MS = 250L
+        const val FORWARD_JUMP_MS = 1_500.0
+        const val MIN_RATE_PAIR_MS = 100.0
+        const val MAX_RATE_PAIR_MS = 2_000.0
+        const val RATE_LEARNING = 0.5
+        const val MIN_RATE = 0.25
+        const val MAX_RATE = 4.0
+    }
+}
+
+private fun monotonicNowMs(): Double =
+    TimeSource.Monotonic
+        .markNow()
+        .elapsedNow()
+        .inWholeMilliseconds
+        .toDouble()
+
+/**
+ * Frame-clocked lyric playhead shared by the Classic and Apple Music
+ * word-synced renderers, driven by the steered [LyricClock]: player reports
+ * (roughly every 50–200 ms, a frame or two late) only steer a clock that
+ * runs on display frames in between, so word wipes advance monotonically,
+ * a 1.25x song stays in step by itself, and nothing moves backwards except
+ * an announced seek.
+ *
+ * The frame loop runs only while [running] intent holds — playing, [active],
+ * and foreground — and asks for no frames otherwise. Paused, the display
+ * holds; not running, the playhead follows each report outright, as before.
+ *
+ * The returned state is meant to be read in draw/derived contexts, not
+ * composition: it changes every frame by design.
  */
 @Composable
 internal fun rememberSweepPlayhead(
     rawMs: Long,
     running: Boolean,
+    isPlaying: Boolean = true,
+    active: Boolean = true,
 ): State<Long> {
     val playhead = remember { mutableLongStateOf(rawMs) }
+    val engine = remember { LyricClock(rawMs) }
+    val tracker = remember { RawJumpTracker() }
     val latestRaw by rememberUpdatedState(rawMs)
-    LaunchedEffect(running) {
-        if (!running) {
-            snapshotFlow { latestRaw }.collect { playhead.longValue = it }
-            return@LaunchedEffect
+    val latestPlaying by rememberUpdatedState(isPlaying)
+    val foregroundState = rememberIsForeground()
+    val foreground by foregroundState
+    val effectiveActive = running && active
+
+    fun readingAt(nowMs: Double): LyricClockReading =
+        LyricClockReading(
+            positionMs = latestRaw,
+            sampledAtMs = nowMs,
+            discontinuity = tracker.discontinuityFor(latestRaw, nowMs, latestPlaying),
+            isPlaying = latestPlaying,
+        )
+
+    // Observe transport state with the reading, so a pause or seek lands even
+    // where no frame loop is running, and a hidden surface keeps following
+    // reports so it is right when shown again.
+    LaunchedEffect(engine, isPlaying, effectiveActive, foreground) {
+        snapshotFlow {
+            val now = monotonicNowMs()
+            readingAt(now) to now
+        }.collect { (reading, now) ->
+            engine.observe(reading, now, active = effectiveActive && foreground)?.let { held ->
+                playhead.longValue = held
+            }
         }
-        var reported = latestRaw
-        var reportedAt = -1L
-        var lastFrame = -1L
-        var position = playhead.longValue.toDouble()
+    }
+
+    // One loop for the whole run, keyed on transport rather than on the
+    // reading, so a new report never restarts it and spends a frame waiting
+    // for its first frame time. Every start is a fresh run from the latest
+    // reading, so a pause or background spell is not one very long frame.
+    LaunchedEffect(engine, isPlaying, effectiveActive, foreground) {
+        if (!isPlaying || !effectiveActive || !foreground) return@LaunchedEffect
+        engine.restart()
         while (true) {
-            withInfiniteAnimationFrameNanos { now ->
-                if (reportedAt < 0L || latestRaw != reported) {
-                    reported = latestRaw
-                    reportedAt = now
-                }
-                val stepMs = if (lastFrame < 0L) 0.0 else (now - lastFrame) / 1_000_000.0
-                lastFrame = now
-                position =
-                    advanceSweepPlayhead(
-                        position = position,
-                        reported = reported,
-                        elapsedSinceReportMs = (now - reportedAt) / 1_000_000.0,
-                        stepMs = stepMs,
-                    )
-                playhead.longValue = position.roundToLong()
+            withInfiniteAnimationFrameNanos {
+                val now = monotonicNowMs()
+                playhead.longValue = engine.frame(now, readingAt(now))
             }
         }
     }

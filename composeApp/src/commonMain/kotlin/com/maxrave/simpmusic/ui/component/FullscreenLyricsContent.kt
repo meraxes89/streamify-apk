@@ -1094,6 +1094,7 @@ private fun FullscreenLyricsList(
     backdrop: PlatformBackdrop,
 ) {
     val lyricsOffsetMs by sharedViewModel.getLyricsOffsetMs().collectAsStateWithLifecycle(0)
+    val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
     Box(modifier = Modifier.fillMaxSize()) {
         Crossfade(
             targetState = lyricsData != null,
@@ -1107,6 +1108,7 @@ private fun FullscreenLyricsList(
                         onLineClick = { f ->
                             sharedViewModel.onUIEvent(UIEvent.UpdateProgress(f))
                         },
+                        isPlaying = controllerState.isPlaying,
                         modifier = Modifier.fillMaxSize(),
                         showScrollShadows = true,
                         backgroundColor = color,

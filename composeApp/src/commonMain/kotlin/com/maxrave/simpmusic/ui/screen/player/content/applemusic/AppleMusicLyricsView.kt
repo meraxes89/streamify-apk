@@ -195,6 +195,7 @@ internal fun AppleMusicLyricsView(
                     onLineClick = { f ->
                         actions.onUIEvent(UIEvent.UpdateProgress(f))
                     },
+                    isPlaying = state.controllerState.isPlaying,
                     modifier =
                         Modifier
                             .fillMaxSize()

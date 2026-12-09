@@ -421,6 +421,7 @@ fun LyricsView(
     lyricsData: NowPlayingScreenData.LyricsData,
     timeLine: StateFlow<TimeLine>,
     onLineClick: (Float) -> Unit,
+    isPlaying: Boolean = true,
     modifier: Modifier = Modifier,
     showScrollShadows: Boolean = false,
     backgroundColor: Color = Color(0xFF242424),
@@ -670,6 +671,7 @@ fun LyricsView(
                                         romanizedWords = romanizedWords,
                                         currentTimeMs = if (index == currentLineIndex) current.current - effectiveLyricsOffsetMs else 0L,
                                         isCurrent = index == currentLineIndex,
+                                        isPlaying = isPlaying,
                                         customFontSize = if (appleStyle) AppleMusicLyricFontSize else null,
                                         glow = if (appleStyle && index == currentLineIndex) AppleMusicActiveLineGlow else null,
                                         pendingColorOverride = if (appleStyle) AppleMusicPendingWordColor else null,
@@ -919,6 +921,7 @@ fun RichSyncLyricsLineItem(
     romanizedWords: String? = null,
     currentTimeMs: Long,
     isCurrent: Boolean,
+    isPlaying: Boolean = true,
     customFontSize: TextUnit? = null,
     customPadding: Dp = 12.dp,
     // Null for the Classic renderer, so nothing about it changes. The Apple Music style passes a
@@ -941,7 +944,7 @@ fun RichSyncLyricsLineItem(
     isSynthesizedTiming: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val playhead = rememberSweepPlayhead(currentTimeMs, running = isCurrent)
+    val playhead = rememberSweepPlayhead(currentTimeMs, running = isCurrent, isPlaying = isPlaying)
     val originalWords = remember(parsedLine.words) { parsedLine.words.joinToString(" ") { it.text } }
     val lineDirection = rememberLyricLayoutDirection(originalWords)
 
