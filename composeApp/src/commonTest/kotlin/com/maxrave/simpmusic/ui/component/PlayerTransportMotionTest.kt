@@ -1,5 +1,9 @@
 package com.maxrave.simpmusic.ui.component
 
+import androidx.compose.ui.graphics.vector.PathNode
+import androidx.compose.ui.graphics.vector.VectorPath
+import com.maxrave.simpmusic.ui.icon.FastForward
+import com.maxrave.simpmusic.ui.icon.FastRewind
 import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.SimpIcons
@@ -143,5 +147,40 @@ class PlayerTransportMotionTest {
             assertTrue(first[i].first.contentEquals(second[i].first))
             assertTrue(first[i].second.contentEquals(second[i].second))
         }
+    }
+
+    @Test
+    fun skipArrowsSplitFastForwardIntoLeadingRightContour() {
+        // Next: leading (front) contour is the RIGHT triangle; survivor travel
+        // is +x by exactly one contour shift (~10 units in the 24 viewport).
+        val nodes = (SimpIcons.FastForward.root[0] as VectorPath).pathData
+        val arrows = SkipArrows(nodes, previous = false)
+        assertTrue(arrows.frontCenter.x > arrows.backCenter.x, "next front must lead right")
+        assertEquals(10f, arrows.shiftX, 0.01f)
+        assertEquals(0f, arrows.shiftY, 0.01f)
+        // Re-anchored contours stay inside the viewport (relative move fixed).
+        val frontBounds = arrows.front.getBounds()
+        assertTrue(frontBounds.left >= 0f && frontBounds.right <= 24f, "front $frontBounds outside viewport")
+        val backBounds = arrows.back.getBounds()
+        assertTrue(backBounds.left >= 0f && backBounds.right <= 24f, "back $backBounds outside viewport")
+    }
+
+    @Test
+    fun skipArrowsSplitFastRewindIntoLeadingLeftContour() {
+        val nodes = (SimpIcons.FastRewind.root[0] as VectorPath).pathData
+        val arrows = SkipArrows(nodes, previous = true)
+        assertTrue(arrows.frontCenter.x < arrows.backCenter.x, "previous front must lead left")
+        assertEquals(-10f, arrows.shiftX, 0.01f)
+        val frontBounds = arrows.front.getBounds()
+        assertTrue(frontBounds.left >= 0f && frontBounds.right <= 24f, "front $frontBounds outside viewport")
+    }
+
+    @Test
+    fun skipArrowsNodesCoverBothContours() {
+        // Sanity: split point must be the second contour's move, with nodes on
+        // both sides (guards against a future icon re-export collapsing to one contour).
+        val nodes = (SimpIcons.FastForward.root[0] as VectorPath).pathData
+        val moves = nodes.count { it is PathNode.MoveTo || it is PathNode.MoveToRelative }
+        assertEquals(2, moves)
     }
 }

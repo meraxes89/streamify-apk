@@ -261,7 +261,7 @@ fun PlayerSkipGlyph(
  * icons open the second contour with a relative move from the first contour's
  * close point, so that move is re-anchored to an absolute one first.
  */
-private class SkipArrows(
+internal class SkipArrows(
     nodes: List<PathNode>,
     previous: Boolean,
 ) {
