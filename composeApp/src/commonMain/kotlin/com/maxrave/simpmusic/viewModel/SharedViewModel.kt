@@ -1307,7 +1307,7 @@ class SharedViewModel(
      * Shared by the percent-based [UIEvent.UpdateProgress] (seek bars) and the absolute
      * [UIEvent.SeekToPositionMs] (Best Part pill), so both seek paths observe identically.
      */
-    private fun applyProgressPercent(newProgress: Float) {
+    private suspend fun applyProgressPercent(newProgress: Float) {
         val prev = _timeline.value
         if (prev.total > 0L) {
             val targetMs = (newProgress / 100f * prev.total).toLong()
