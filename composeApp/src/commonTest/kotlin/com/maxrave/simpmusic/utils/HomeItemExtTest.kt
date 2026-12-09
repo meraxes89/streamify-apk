@@ -77,4 +77,21 @@ class HomeItemExtTest {
 
         assertEquals(homeItems, filtered)
     }
+
+    @Test
+    fun appendDeduplicatedDropsDuplicatesAndKeepsQuickPicksPinned() {
+        val initial = listOf(
+            shelf("Quick picks", itemsPerColumn = 4),
+            shelf("Listen again"),
+        )
+        val page1 = listOf(
+            shelf("Listen again "),
+            shelf("Forgotten favorites"),
+            shelf("Quick picks", itemsPerColumn = 4),
+        )
+
+        val merged = initial.appendDeduplicated(page1, quickPicksTitle = "Quick picks")
+
+        assertEquals(listOf("Quick picks", "Listen again", "Forgotten favorites"), merged.map { it.title })
+    }
 }

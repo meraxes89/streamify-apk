@@ -1,7 +1,9 @@
 package com.maxrave.simpmusic.viewModel
 
+import com.maxrave.domain.data.model.home.HomeItem
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.repository.HomeRepository
+import com.maxrave.domain.utils.Resource
 import com.streamify.brain.api.AnchorArtist
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.GenreId
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.lang.reflect.Proxy
@@ -313,6 +316,135 @@ class HomeViewModelTest {
             assertEquals(1, calls)
         } finally {
             flushScope.cancel()
+            workScope.cancel()
+        }
+    }
+
+    private fun testDataStore(): DataStoreManager {
+        val backing = HashMap<String, MutableStateFlow<String?>>()
+        val emptyTextFlow = MutableStateFlow("")
+        return Proxy.newProxyInstance(
+            DataStoreManager::class.java.classLoader,
+            arrayOf(DataStoreManager::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getString" -> {
+                    val key = args[0] as String
+                    backing.getOrPut(key) { MutableStateFlow(null) }
+                }
+                "putString" -> {
+                    val key = args[0] as String
+                    val value = args[1] as String
+                    backing.getOrPut(key) { MutableStateFlow(null) }.value = value
+                    Unit
+                }
+                "getLocation", "getChartKey", "getCookie" -> emptyTextFlow
+                else -> emptyTextFlow
+            }
+        } as DataStoreManager
+    }
+
+    private fun testShelf(title: String): HomeItem = HomeItem(
+        contents = emptyList(),
+        title = title,
+    )
+
+    @Test
+    fun getHomeItemListEagerlyPreloadsFirstContinuationAndDeduplicatesShelves() = runBlocking {
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val continueCalls = ArrayList<String>()
+        val repo = Proxy.newProxyInstance(
+            HomeRepository::class.java.classLoader,
+            arrayOf(HomeRepository::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getHomeData" -> flowOf(
+                    Resource.Success(
+                        Triple("cont_1", listOf(testShelf("Listen again")), null),
+                    ),
+                )
+                "getHomeDataContinue" -> {
+                    val token = args[0] as String
+                    continueCalls.add(token)
+                    flowOf(
+                        Resource.Success(
+                            Pair("cont_2", listOf(testShelf("Listen again"), testShelf("Page 1 Shelf"))),
+                        ),
+                    )
+                }
+                "getMoodAndMomentsData" -> flowOf(Resource.Error("skip"))
+                "getChartData" -> flowOf(Resource.Error("skip"))
+                "getNewRelease" -> flowOf(Resource.Error("skip"))
+                else -> emptyFlow<Any>()
+            }
+        } as HomeRepository
+
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = testDataStore(),
+                homeRepository = repo,
+                homeBrain = FakeHomeBrain(),
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            vm.getHomeItemList(params = null, refreshBrain = false)
+
+            assertEquals(listOf("cont_1"), continueCalls)
+            assertEquals(listOf("Listen again", "Page 1 Shelf"), vm.homeItemList.value.map { it.title })
+            assertEquals("cont_2", vm.continuation.value)
+            assertEquals(ListState.IDLE, vm.homeListState.value)
+        } finally {
+            workScope.cancel()
+        }
+    }
+
+    @Test
+    fun getContinueHomeItemPreventsDuplicateContinuationLoops() = runBlocking {
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val continueCalls = ArrayList<String>()
+        val repo = Proxy.newProxyInstance(
+            HomeRepository::class.java.classLoader,
+            arrayOf(HomeRepository::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getHomeData" -> flowOf(
+                    Resource.Success(
+                        Triple("cont_1", listOf(testShelf("Initial")), null),
+                    ),
+                )
+                "getHomeDataContinue" -> {
+                    val token = args[0] as String
+                    continueCalls.add(token)
+                    when (token) {
+                        "cont_1" -> flowOf(Resource.Success(Pair("cont_loop", listOf(testShelf("Page 1")))))
+                        else -> flowOf(Resource.Success(Pair("cont_loop", listOf(testShelf("Loop Shelf")))))
+                    }
+                }
+                "getMoodAndMomentsData", "getChartData", "getNewRelease" -> flowOf(Resource.Error("skip"))
+                else -> emptyFlow<Any>()
+            }
+        } as HomeRepository
+
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = testDataStore(),
+                homeRepository = repo,
+                homeBrain = FakeHomeBrain(),
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            vm.getHomeItemList(params = null, refreshBrain = false)
+            // Eager preload already consumed cont_1 -> continuation is now cont_loop.
+            vm.getContinueHomeItem("cont_loop")
+            // Calling again with the same already-requested token must not re-fetch.
+            vm.getContinueHomeItem("cont_loop")
+
+            assertEquals(listOf("cont_1", "cont_loop"), continueCalls)
+            assertEquals(null, vm.continuation.value)
+            assertEquals(ListState.PAGINATION_EXHAUST, vm.homeListState.value)
+        } finally {
             workScope.cancel()
         }
     }

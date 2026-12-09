@@ -43,3 +43,26 @@ fun List<HomeItem>.filterForHybridBelowBrain(
         normalized.isEmpty() || normalized !in brainTitles
     }
 }
+
+private fun HomeItem.dedupeKey(): Pair<String, String> =
+    title.trim().lowercase() to (moreEndpoint?.browseId ?: channelId ?: "")
+
+/**
+ * Appends [newItems] onto this list while dropping shelves whose normalized title + endpoint/channel
+ * already exist in the feed, and keeps Quick Picks pinned at index 0.
+ */
+fun List<HomeItem>.appendDeduplicated(
+    newItems: List<HomeItem>,
+    quickPicksTitle: String? = null,
+): List<HomeItem> {
+    if (newItems.isEmpty()) return this
+    val seen = mapTo(HashSet(size)) { it.dedupeKey() }
+    val uniqueNew = ArrayList<HomeItem>(newItems.size)
+    for (item in newItems) {
+        if (seen.add(item.dedupeKey())) {
+            uniqueNew.add(item)
+        }
+    }
+    if (uniqueNew.isEmpty()) return this
+    return (this + uniqueNew).pinQuickPicksToTop(quickPicksTitle)
+}
