@@ -506,11 +506,6 @@ private fun Modifier.drawSovereignInteractiveGlass(
     }
 
     DisposableEffect(backdropState, consumesOpticsSlot, backdropLevel, isActivePill, isVisible) {
-        if (isVisible && consumesOpticsSlot && backdropState != null && !hasFullOpticsSlot) {
-            if (backdropState.tryAcquireFullOpticsSlot()) {
-                hasFullOpticsSlot = true
-            }
-        }
         if (isVisible && !isActivePill) {
             backdropState?.acquireLevel(backdropLevel)
         }
@@ -555,12 +550,13 @@ private fun Modifier.drawSovereignInteractiveGlass(
     val surfaceAnchor = MaterialTheme.colorScheme.surfaceContainerLow
 
     // Draw-phase EMA smoother for backdropLuma prevents strobe pumping during fast feed scrolls.
-    val smoothedLumaState = remember { floatArrayOf(luminance().coerceIn(0f, 1f)) }
+    // Seeded lazily on the first draw pass so composition never subscribes to tweened luminance.
+    val smoothedLumaState = remember { floatArrayOf(Float.NaN) }
     val smoothedLuminance = remember(luminance) {
         {
             val raw = luminance().coerceIn(0f, 1f)
             val prev = smoothedLumaState[0]
-            val next = prev + (raw - prev) * 0.18f
+            val next = if (prev.isNaN()) raw else prev + (raw - prev) * 0.18f
             smoothedLumaState[0] = next
             next
         }
@@ -645,10 +641,17 @@ private fun Modifier.drawSovereignInteractiveGlass(
         val srcCoords = state.sourceCoordinates
         if (srcCoords != null && srcCoords.isAttached && glassCoords.isAttached) {
             val halfSize = Offset(glassCoords.size.width / 2f, glassCoords.size.height / 2f)
-            offsetHolder.offset = srcCoords.localPositionOf(glassCoords, halfSize) - halfSize
-            val widgetBounds = glassCoords.boundsInWindow()
-            val srcBounds = srcCoords.boundsInWindow()
-            offsetHolder.isInViewport = !widgetBounds.isEmpty && widgetBounds.overlaps(srcBounds)
+            val pos = srcCoords.localPositionOf(glassCoords, halfSize) - halfSize
+            offsetHolder.offset = pos
+            offsetHolder.isInViewport =
+                glassCoords.size.width > 0 &&
+                glassCoords.size.height > 0 &&
+                srcCoords.size.width > 0 &&
+                srcCoords.size.height > 0 &&
+                pos.x < srcCoords.size.width &&
+                pos.x + glassCoords.size.width > 0f &&
+                pos.y < srcCoords.size.height &&
+                pos.y + glassCoords.size.height > 0f
         } else {
             offsetHolder.isInViewport = false
         }

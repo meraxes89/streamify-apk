@@ -168,4 +168,41 @@ class GlassMaterialResolverTest {
             SovereignGraphicsRuntime.effectiveGlassTier(SovereignGlassTier.TIER_1_FULL_GAUSSIAN),
         )
     }
+
+    @Test
+    fun resolveMemoizesIdenticalMaterialRequestsWithoutChangingOutput() {
+        val anchor = Color(0xFF14161D)
+        val first = GlassMaterialResolver.resolve(
+            role = GlassRole.CHROME_BAR,
+            isDarkTheme = true,
+            surfaceAnchor = anchor,
+            backdropLuma = 0.42f,
+            tier = SovereignGlassTier.TIER_2_SCALED_GAUSSIAN,
+        )
+        val second = GlassMaterialResolver.resolve(
+            role = GlassRole.CHROME_BAR,
+            isDarkTheme = true,
+            surfaceAnchor = anchor,
+            backdropLuma = 0.42f,
+            tier = SovereignGlassTier.TIER_2_SCALED_GAUSSIAN,
+        )
+        assertEquals(first, second)
+        kotlin.test.assertSame(first, second)
+
+        val pillA = GlassMaterialResolver.resolve(
+            role = GlassRole.ACTIVE_PILL,
+            isDarkTheme = true,
+            surfaceAnchor = anchor,
+            backdropLuma = 0.1f,
+            tier = SovereignGlassTier.TIER_1_FULL_GAUSSIAN,
+        )
+        val pillB = GlassMaterialResolver.resolve(
+            role = GlassRole.ACTIVE_PILL,
+            isDarkTheme = true,
+            surfaceAnchor = anchor,
+            backdropLuma = 0.9f,
+            tier = SovereignGlassTier.TIER_1_FULL_GAUSSIAN,
+        )
+        kotlin.test.assertSame(pillA, pillB)
+    }
 }
