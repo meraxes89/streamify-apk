@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: abc38a58c8407129239dc7d9e7fa27839c020ce4 -->
+<!-- doc-verified-against: 527d72308b5d251ed75c8d20428bd09662854a80 -->
 
 ---
 
@@ -456,3 +456,21 @@ python3 scripts/verify_docs.py
   - `AppleMusicLyricsLines.kt` quantizes `sovereignBlur` radii via `quantizeBlurDp`
     (`0.5.dp` buckets) to bound `RenderEffect` allocations during lyric transitions
     (verified by `NativePlayheadAndBlurTest`).
+* **Issue #515 Phase 1 — Mini-Player → Full-Screen Morph Optimizations:**
+  - `App.kt` gates `Modifier.layerBackdrop(backdrop)` on derived `!isSheetOpening`
+    (`playerSheetState.progress > 0f`) so backdrop recording stops immediately on sheet
+    open and resumes at collapse-settle; skips placement of alpha-0 `Scaffold` when
+    `isSettledExpanded` and alpha-0 `bottomBar` at `progress >= 0.5f`; derives
+    `isSheetHalfExpanded` (`progress > 0.5f`) instead of reading `progress` in shell
+    composition; and folds predictive back scale into `PlayerBottomSheet`'s `contentScale`.
+  - `PlayerBottomSheet.kt` and `PlayerSheetContainer.kt` mount expanded content only when
+    `expandedAlpha(progress) > 0f`, skip `measure` while hidden/alpha-0, disable
+    hardware `clip` at `progress == 1f`, quantize `PlayerSheetOutlineCache` keys to
+    `1/256` steps (`quantizeOutlineProgress`), and cache `Outline` + `Stroke` instances
+    across `graphicsLayer` and `drawWithContent` (`PlayerSheetContainerTest`).
+  - `PlayerSheetState.kt`, `MiniPlayer.kt`, and `MiniPlayerSwipe.kt` coalesce drag
+    `snapTo` updates to at most one dispatch per `withFrameNanos`.
+  - `PlayerTimelineLeaf.kt` introduces `rememberCrossfadeSweepHead` (`Animatable`
+    gated behind `isCrossfading`, replacing unconditional `rememberInfiniteTransition`
+    across Spotify, SoundCloud, Apple Music, and M3 Expressive) and wires
+    `quantizeToSeconds()` to M3E, Apple Music, and SoundCloud time/status leaves.
