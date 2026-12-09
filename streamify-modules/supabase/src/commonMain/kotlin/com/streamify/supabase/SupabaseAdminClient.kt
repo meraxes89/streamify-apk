@@ -3,7 +3,7 @@ package com.streamify.supabase
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
-import io.ktor.client.request.patch
+import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -80,20 +80,33 @@ object SupabaseAdminClient {
         return if (parts.size == 2) parts[1].toLongOrNull() ?: 0L else 0L
     }
 
+    /**
+     * Changes a listener's admin flag through the `set_user_admin_role` RPC
+     * (#527 cloud step): the RPC rejects self-demotion and writes the
+     * `admin_audit_log` row in the same transaction, so the client never
+     * PATCHes `profiles.is_admin` directly.
+     */
     suspend fun setUserAdminRole(userId: String, isAdmin: Boolean): Result<Boolean> = withContext(ioDispatcher) {
         try {
+            if (!SupabaseClient.isAdmin) {
+                return@withContext Result.failure(IllegalStateException("Admin privileges required"))
+            }
             val body = buildJsonObject {
-                put("is_admin", isAdmin)
+                put("target_user_id", userId)
+                put("new_admin_status", isAdmin)
             }.toString()
 
-            val resp = SupabaseClient.httpClient.patch("${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles") {
-                parameter("id", "eq.$userId")
+            val resp = SupabaseClient.httpClient.post("${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/set_user_admin_role") {
                 header("apikey", SupabaseConfig.ANON_KEY)
                 header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
                 contentType(ContentType.Application.Json)
                 setBody(body)
             }
-            Result.success(resp.status.isSuccess())
+            if (resp.status.isSuccess()) {
+                Result.success(resp.bodyAsText().trim() == "true")
+            } else {
+                Result.failure(Exception("HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
+            }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)

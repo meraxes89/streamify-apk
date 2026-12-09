@@ -255,4 +255,23 @@ class PlaneFCompanionClient(
 
     suspend fun getAdminFleetOverview(): RpcResult<JsonObject> =
         executor.invoke("get_admin_fleet_overview", "{}") { it }
+
+    /**
+     * Appends an audit row via `log_admin_action` (#527 cloud step). Role
+     * changes are already audited atomically inside `set_user_admin_role`;
+     * this is for future admin write paths that need their own trail entry.
+     * The actor is taken from `auth.uid()` server-side, never from params.
+     */
+    suspend fun logAdminAction(
+        action: String,
+        targetId: String? = null,
+        metadata: JsonObject = JsonObject(emptyMap()),
+    ): RpcResult<JsonObject> {
+        val body = buildJsonObject {
+            put("p_action", action)
+            put("p_target_id", targetId)
+            put("p_metadata", metadata)
+        }
+        return executor.invoke("log_admin_action", json.encodeToString(body)) { it }
+    }
 }

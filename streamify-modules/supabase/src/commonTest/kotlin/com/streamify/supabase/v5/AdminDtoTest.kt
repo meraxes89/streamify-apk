@@ -172,4 +172,25 @@ class AdminDtoTest {
         assertTrue(stats is RpcResult.Ok)
         assertEquals(5, (stats as RpcResult.Ok).data.users.dau24h)
     }
+
+    @Test
+    fun clientSendsAuditActionParams() = runTest {
+        val executor = FakeExecutor(
+            mapOf("log_admin_action" to """{"id":9,"created_at":"2026-12-09T10:00:00Z"}"""),
+        )
+        val client = PlaneFCompanionClient(executor)
+
+        val result = client.logAdminAction(
+            action = "admin_promoted",
+            targetId = "u-ada",
+            metadata = SupabaseRpcExecutor.DefaultJson.parseToJsonElement("""{"previous_is_admin":false}""").jsonObject,
+        )
+
+        assertTrue(result is RpcResult.Ok)
+        val sentBody = executor.calls.single { it.first == "log_admin_action" }.second
+        val sent = SupabaseRpcExecutor.DefaultJson.parseToJsonElement(sentBody).jsonObject
+        assertEquals("admin_promoted", sent["p_action"]?.jsonPrimitive?.content)
+        assertEquals("u-ada", sent["p_target_id"]?.jsonPrimitive?.content)
+        assertEquals("false", sent["p_metadata"]?.jsonObject?.get("previous_is_admin")?.jsonPrimitive?.content)
+    }
 }
