@@ -123,7 +123,7 @@ import com.maxrave.simpmusic.extension.rgbFactor
 import com.maxrave.simpmusic.extension.rememberPaletteColor
 import com.maxrave.simpmusic.extension.toSquareThumbnailUrl
 import com.maxrave.simpmusic.ui.component.AddToPlaylistModalBottomSheet
-import com.maxrave.simpmusic.ui.component.CenterLoadingBox
+import com.maxrave.simpmusic.ui.component.SeededListLoadingSkeleton
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
 import com.maxrave.simpmusic.ui.component.DescriptionView
 import com.maxrave.simpmusic.ui.component.EndOfPage
@@ -313,9 +313,11 @@ fun ArtistScreen(
         when (state) {
             is ArtistScreenState.Loading -> {
                 Box(Modifier.fillMaxSize()) {
-                    CenterLoadingBox(
-                        Modifier
-                            .align(Alignment.Center),
+                    SeededListLoadingSkeleton(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .padding(top = 12.dp),
                     )
                 }
             }

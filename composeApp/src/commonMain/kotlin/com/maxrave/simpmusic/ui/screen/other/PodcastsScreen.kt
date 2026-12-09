@@ -77,7 +77,7 @@ import com.maxrave.simpmusic.extension.angledGradientBackground
 import com.maxrave.simpmusic.extension.artworkScrimBrush
 import com.maxrave.simpmusic.extension.getColorFromPalette
 import com.maxrave.simpmusic.extension.rememberPaletteColor
-import com.maxrave.simpmusic.ui.component.CenterLoadingBox
+import com.maxrave.simpmusic.ui.component.SeededListLoadingSkeleton
 import com.maxrave.simpmusic.ui.component.DescriptionView
 import com.maxrave.simpmusic.ui.component.EndOfPage
 import com.maxrave.simpmusic.ui.component.HeartCheckBox
@@ -479,12 +479,12 @@ fun PodcastScreen(
             is PodcastUIState.Loading -> {
                 Box(
                     modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
                 ) {
-                    CenterLoadingBox(
+                    SeededListLoadingSkeleton(
                         modifier =
                             Modifier
-                                .fillMaxSize(),
+                                .fillMaxSize()
+                                .padding(top = 12.dp),
                     )
                 }
             }

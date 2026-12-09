@@ -36,7 +36,7 @@ import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.extension.ultraThinBarStyle
-import com.maxrave.simpmusic.ui.component.CenterLoadingBox
+import com.maxrave.simpmusic.ui.component.SeededListLoadingSkeleton
 import com.maxrave.simpmusic.ui.component.EndOfPage
 import com.maxrave.simpmusic.ui.component.HomeItemContentPlaylist
 import coil3.compose.AsyncImage
@@ -185,7 +185,7 @@ fun MoreAlbumsScreen(
             }
 
             MoreAlbumsUIState.Loading -> {
-                CenterLoadingBox(
+                SeededListLoadingSkeleton(
                     modifier =
                         Modifier
                             .fillMaxSize()

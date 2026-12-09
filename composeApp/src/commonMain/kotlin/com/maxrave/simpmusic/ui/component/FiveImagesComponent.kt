@@ -17,12 +17,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -148,18 +154,29 @@ private fun MosaicTile(
     image: ImageData,
     modifier: Modifier,
 ) {
+    var tileSizePx by remember(image.imageUrl) { mutableStateOf(IntSize.Zero) }
+    val context = LocalPlatformContext.current
+    val request =
+        remember(image.imageUrl, tileSizePx) {
+            ImageRequest
+                .Builder(context)
+                .data(image.imageUrl)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .diskCacheKey(image.imageUrl)
+                .crossfade(550)
+                .apply {
+                    if (tileSizePx.width > 0 && tileSizePx.height > 0) {
+                        size(tileSizePx.width, tileSizePx.height)
+                    }
+                }.build()
+        }
     Box(
-        modifier.clickable { image.onClick() },
+        modifier
+            .clickable { image.onClick() }
+            .onSizeChanged { tileSizePx = it },
     ) {
         AsyncImage(
-            model =
-                ImageRequest
-                    .Builder(LocalPlatformContext.current)
-                    .data(image.imageUrl)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .diskCacheKey(image.imageUrl)
-                    .crossfade(550)
-                    .build(),
+            model = request,
             contentDescription = "",
             contentScale = ContentScale.Crop,
             modifier =

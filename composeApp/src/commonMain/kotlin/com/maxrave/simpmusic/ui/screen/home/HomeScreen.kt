@@ -115,6 +115,7 @@ import coil3.request.SuccessResult
 import coil3.request.crossfade
 import com.eygraber.uri.Uri
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
+import com.maxrave.simpmusic.ui.theme.motionSpec
 import com.maxrave.simpmusic.ui.theme.ArtworkPaletteCache
 import com.maxrave.common.CHART_SUPPORTED_COUNTRY
 import com.maxrave.common.Config
@@ -143,6 +144,7 @@ import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.streamify.navigation.LocalNavAnimatedVisibilityScope
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.extension.angledGradientBackground
 import com.maxrave.simpmusic.extension.artworkScrimBrush
@@ -283,7 +285,7 @@ private val homeMoods =
 fun HomeScreen(
     onScrolling: (onTop: Boolean) -> Unit = {},
     viewModel: HomeViewModel =
-        koinViewModel(),
+        koinInject(),
     sharedViewModel: SharedViewModel =
         koinInject(),
     navController: NavController,
@@ -818,7 +820,7 @@ fun HomeScreen(
         PullToRefreshBox(
             modifier =
                 Modifier
-                    .then(if (LocalLiquidGlassEnabled.current && isInteractiveReady) Modifier.layerBackdrop(chipBackdrop) else Modifier),
+                    .then(if (LocalLiquidGlassEnabled.current && isInteractiveReady && LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true) Modifier.layerBackdrop(chipBackdrop) else Modifier),
             state = pullToRefreshState,
             onRefresh = onRefresh,
             isRefreshing = isRefreshing,
@@ -866,7 +868,7 @@ fun HomeScreen(
             val effectiveLoading = loading && !hasBrainShelves
             Crossfade(
                 targetState = effectiveLoading,
-                animationSpec = tween(350),
+                animationSpec = motionSpec(tween(350)),
                 label = "Home Shimmer",
             ) { isLoading ->
                 if (!isLoading) {
@@ -1662,7 +1664,7 @@ internal fun HomeItem.isSongCardShelf(): Boolean =
 fun QuickPicks(
     homeItem: HomeItem,
     navController: NavController,
-    viewModel: HomeViewModel = koinViewModel(),
+    viewModel: HomeViewModel = koinInject(),
 ) {
     val lazyListState = rememberLazyGridState()
     val snapperFlingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyGridState = lazyListState, snapPosition = SnapPosition.Start))

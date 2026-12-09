@@ -2,16 +2,37 @@ package com.streamify.motion
 
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
-
-private fun isPrefersReducedMotion(): Boolean =
-    js("Boolean(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)")
+import kotlinx.browser.window
+import org.w3c.dom.events.Event
 
 @Composable
 actual fun rememberPlatformMotionConfig(): MotionConfig {
-    val reduceMotion = remember { isPrefersReducedMotion() }
+    val mediaQuery = remember {
+        runCatching { window.matchMedia("(prefers-reduced-motion: reduce)") }.getOrNull()
+    }
+    var reduceMotion by remember(mediaQuery) {
+        mutableStateOf(mediaQuery?.matches ?: false)
+    }
+    DisposableEffect(mediaQuery) {
+        if (mediaQuery == null) {
+            onDispose {}
+        } else {
+            val listener: (Event) -> Unit = {
+                reduceMotion = mediaQuery.matches
+            }
+            mediaQuery.addEventListener("change", listener)
+            onDispose {
+                mediaQuery.removeEventListener("change", listener)
+            }
+        }
+    }
     return remember(reduceMotion) {
         MotionConfig(
             reduceMotion = reduceMotion,

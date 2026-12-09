@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import com.maxrave.simpmusic.ui.theme.motionSpec
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -114,6 +115,7 @@ import com.streamify.navigation.LocalNavAnimatedVisibilityScope
 import com.streamify.navigation.LocalNavigationSeedStore
 import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.LocalNavEntranceInfo
+import com.streamify.navigation.navigateGuarded
 import com.streamify.navigation.sharedHero
 import com.maxrave.simpmusic.ui.icon.MoreVert
 import com.maxrave.simpmusic.ui.icon.Pause
@@ -246,7 +248,7 @@ fun AlbumScreen(
     // Apple Music-style page background from the artwork's dominant tone, held and faded (see UIExt.rememberPaletteColor).
     val mutedPaletteBg = rememberPaletteColor(paletteState.palette, isDark = isDark, fallback = seededFallbackBg)
 
-    Crossfade(uiState.loadState, animationSpec = tween(150)) {
+    Crossfade(uiState.loadState, animationSpec = motionSpec(tween(150))) {
         when (it) {
             LocalPlaylistState.PlaylistLoadState.Success -> {
                 val entranceInfo = LocalNavEntranceInfo.current
@@ -290,7 +292,7 @@ fun AlbumScreen(
                                                     .height((screenInfo.hDP / 2).dp),
                                         ) {
                                             // Inner Box — backdrop SOURCE (artwork + overlays only, NO glass)
-                                            Box(modifier = Modifier.fillMaxSize().then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(artworkBackdrop) else Modifier)) {
+                                            Box(modifier = Modifier.fillMaxSize().then(if (LocalLiquidGlassEnabled.current && LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true) Modifier.layerBackdrop(artworkBackdrop) else Modifier)) {
                                                 AsyncImage(
                                                     model =
                                                         ImageRequest
@@ -358,7 +360,7 @@ fun AlbumScreen(
                                                         modifier =
                                                             Modifier.clickable {
                                                                 uiState.artist.id?.let { channelId ->
-                                                                    navController.navigate(
+                                                                    navController.navigateGuarded(navigator,
                                                                         ArtistDestination(
                                                                             channelId = channelId,
                                                                         ),
@@ -442,7 +444,7 @@ fun AlbumScreen(
                                                 modifier =
                                                     Modifier
                                                         .fillMaxWidth()
-                                                        .then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(headerBackdrop) else Modifier)
+                                                        .then(if (LocalLiquidGlassEnabled.current && LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true) Modifier.layerBackdrop(headerBackdrop) else Modifier)
                                                         .windowInsetsPadding(WindowInsets.statusBars)
                                                         .padding(horizontal = 32.dp, vertical = 16.dp),
                                             ) {
@@ -496,7 +498,7 @@ fun AlbumScreen(
                                                             modifier =
                                                                 Modifier.clickable {
                                                                     uiState.artist.id?.let { channelId ->
-                                                                        navController.navigate(
+                                                                        navController.navigateGuarded(navigator,
                                                                             ArtistDestination(
                                                                                 channelId = channelId,
                                                                             ),
@@ -974,7 +976,8 @@ fun AlbumScreen(
                                         HomeItemContentPlaylist(
                                             forceDark = isDark,
                                             onClick = {
-                                                navController.navigate(
+                                                navController.navigateGuarded(
+                                                    navigator,
                                                     AlbumDestination(
                                                         browseId = album.browseId,
                                                     ),
