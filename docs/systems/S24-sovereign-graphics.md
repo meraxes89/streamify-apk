@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 359693e4512abcb6177bf8b0d6856e14287ba48a -->
+<!-- doc-verified-against: 5f569ddf49f26b22a0234a0678b956db6aa8baee -->
 
 ---
 
@@ -532,3 +532,15 @@ python3 scripts/verify_docs.py
     (`LiquidGlass.kt`, `ShaderProvider.skiko.kt`), quantized blur-effect cache keys to
     `0.5.dp` (`ShaderProvider.android.kt`), and wrapped `Modifier.streamifyGlass.kt`
     frozen overloads in `remember(...)`.
+* **Liquid Glass Audit Phase 2 (Lazy Engines, Allocation Removal & EMA/Slot Fixes):**
+  - Switched `AndroidShaderProvider.engineFor` (`ShaderProvider.android.kt`) to lazy
+    per-tier engine construction and removed the throwaway `init` `RuntimeShader`
+    compile in `AgslShaderGlassEngine`.
+  - Eliminated per-draw allocations across `ShaderProvider.android.kt`,
+    `AcrylicScrimGlassEngine.kt`, and `GlassMaterialResolver.kt` by reusing `Path`
+    (`effectPath` / `outlinePath`), caching rim `Brush`/`Stroke`/`SolidColor`, removing
+    `floatArrayOf(...)` corner arrays, and memoizing `GlassMaterialResolver.resolve`
+    (verified by `GlassMaterialResolverTest`).
+  - Updated `LiquidGlassContainer.kt` to seed luminance EMA lazily in draw, replace
+    `onGloballyPositioned` `boundsInWindow()` `Rect` allocations with offset overlap math,
+    and remove the duplicate `tryAcquireFullOpticsSlot()` call in `DisposableEffect`.
