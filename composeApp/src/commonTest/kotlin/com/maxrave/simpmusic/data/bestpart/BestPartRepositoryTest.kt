@@ -150,7 +150,7 @@ class BestPartRepositoryTest {
             val start = repo.startFor(videoId, durationMs = 240_000L, lines = emptyList())
             assertNotNull(start)
             // The bump's foot, less the picker's one-second snap-back with no lyrics to snap to.
-            assertTrue("started at $start", start in (38 * segment - 1_000L)..(41 * segment))
+            assertTrue(start in (38 * segment - 1_000L)..(41 * segment), "started at $start")
             assertEquals(2, fetches)
         }
 

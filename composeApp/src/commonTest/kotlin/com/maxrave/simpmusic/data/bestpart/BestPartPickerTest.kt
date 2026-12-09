@@ -105,7 +105,7 @@ class BestPartPickerTest {
         val start = BestPartPicker.peakMs(decaying(40, 50), durationMs = 240_000L)
         assertNotNull(start)
         // Where the bump starts climbing, not its middle and not the opening.
-        assertTrue("started at $start", start!! in 38 * segment..41 * segment)
+        assertTrue(start!! in 38 * segment..41 * segment, "started at $start")
     }
 
     @Test
