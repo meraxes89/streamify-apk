@@ -1,5 +1,8 @@
 package com.maxrave.simpmusic.ui.component
 
+import com.maxrave.simpmusic.ui.icon.Pause
+import com.maxrave.simpmusic.ui.icon.PlayArrow
+import com.maxrave.simpmusic.ui.icon.SimpIcons
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -111,6 +114,34 @@ class PlayerTransportMotionTest {
             val outgoing = expandedSymbolAlpha(1f - step)
             assertTrue(incoming + outgoing in 0.49f..1.01f, "weight sum off at $step")
             step += 0.05f
+        }
+    }
+
+    @Test
+    fun morphContoursCoverBothHalvesAtFullChainResolution() {
+        // Streamify's Pause opens its right bar first; buildMorphContours must
+        // still return left/right chains (256 samples x2 coords per side)
+        // with finite coordinates inside the 24x24 viewport.
+        val contours = buildMorphContours(SimpIcons.PlayArrow, SimpIcons.Pause)
+        assertEquals(2, contours.size)
+        for ((from, to) in contours) {
+            assertEquals(512, from.size)
+            assertEquals(512, to.size)
+            for (value in from + to) {
+                assertTrue(value.isFinite(), "non-finite morph coordinate")
+                assertTrue(value in -1f..25f, "morph coordinate outside viewport: $value")
+            }
+        }
+    }
+
+    @Test
+    fun morphContoursAreDeterministicForTheSingletonIcons() {
+        val first = buildMorphContours(SimpIcons.PlayArrow, SimpIcons.Pause)
+        val second = buildMorphContours(SimpIcons.PlayArrow, SimpIcons.Pause)
+        assertEquals(first.size, second.size)
+        for (i in first.indices) {
+            assertTrue(first[i].first.contentEquals(second[i].first))
+            assertTrue(first[i].second.contentEquals(second[i].second))
         }
     }
 }
