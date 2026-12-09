@@ -625,7 +625,12 @@ private fun LibraryFilterRow(
         Row(
             Modifier
                 .weight(1f)
-                .chipStripEdgeFades(24.dp, start = { headFade }, end = { tailFade })
+                .chipStripEdgeFades(
+                    width = 24.dp,
+                    fadeColor = MaterialTheme.colorScheme.surface,
+                    start = { headFade },
+                    end = { tailFade },
+                )
                 .mouseDragScroll(chipScroll)
                 .horizontalScroll(chipScroll)
                 .padding(start = 16.dp, end = 8.dp),

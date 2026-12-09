@@ -1453,7 +1453,7 @@ internal fun Modifier.chipStripEdgeFades(
                         endX = fadePx,
                     ),
                 topLeft = Offset.Zero,
-                size = Size(fadePx, size.height),
+                size = size.copy(width = fadePx),
             )
         }
         val endFade = end()
@@ -1467,7 +1467,7 @@ internal fun Modifier.chipStripEdgeFades(
                         endX = size.width,
                     ),
                 topLeft = Offset(size.width - fadePx, 0f),
-                size = Size(fadePx, size.height),
+                size = size.copy(width = fadePx),
             )
         }
     }
