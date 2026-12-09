@@ -75,11 +75,13 @@ class LyricClockTest {
     }
 
     @Test
-    fun learnedRateIsClampedWhenReadingsRampPastFourTimes() {
+    fun settledRateIsKeptWhenLaterReadingsRampFaster() {
         // Readings every 400 ms whose implied rate ramps 1x, 1.5x, 2x, ... to a 10x
-        // plateau. Each step is within tolerance of the last, so readings anchor and
-        // the rate is genuinely learned — then clamped, so the words advance at 4x
-        // while the song (per the readings) runs at 10x.
+        // plateau. The rate settles early (window average over the first stretch);
+        // once settled it is not re-measured upward by readings that fall outside
+        // tolerance — they go suspect/reset instead — so the words keep advancing
+        // at the settled rate rather than chasing the ramp. (The 4x clamp bounds
+        // the measurement itself; sustained faster readings never reach it.)
         val readings = ArrayList<LyricClockReading>()
         var position = 0L
         var t = 0.0
@@ -93,11 +95,12 @@ class LyricClockTest {
         }
         val clock = LyricClock(0L)
         val shown = drive(clock, readings, untilMs = 12_000.0)
+        assertTrue(shown.zipWithNext().all { (a, b) -> b.second >= a.second }, "moved backwards: $shown")
 
         fun at(millis: Double): Long = shown.minByOrNull { kotlin.math.abs(it.first - millis) }!!.second
 
         val advance = at(12_000.0) - at(11_000.0)
-        assertTrue(advance in 2_500L..4_600L, "advanced $advance in the last second, want ~4000 (clamped 4x), not ~10000")
+        assertTrue(advance in 1_300L..1_700L, "advanced $advance in the last second, want ~1500 (the settled first-stretch rate)")
     }
 
     @Test

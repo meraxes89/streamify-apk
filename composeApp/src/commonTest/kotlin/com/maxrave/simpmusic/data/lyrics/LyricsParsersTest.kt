@@ -71,13 +71,15 @@ class LyricsParsersTest {
                 [00:20.00]Plain afterwards
                 """.trimIndent(),
             )
-        assertEquals(2, lines.size)
-        val first = lines[0]
+        // Intro gap (first sung line starts at 10s) plus the two written lines.
+        assertEquals(3, lines.size)
+        assertTrue(lines[0].isGap)
+        val first = lines[1]
         assertEquals(10_000L, first.timeMs)
         assertEquals(listOf("I", "been", "calling"), first.words.map { it.text })
         assertEquals(10_500L, first.words[1].startMs)
-        assertEquals("Plain afterwards", lines[1].text)
-        assertTrue(lines[1].words.isEmpty())
+        assertEquals("Plain afterwards", lines[2].text)
+        assertTrue(lines[2].words.isEmpty())
     }
 
     @Test
@@ -91,8 +93,9 @@ class LyricsParsersTest {
             KaraokeLrc.parse(
                 "[10000,3000](10000,400,0)I (10500,500,0)been (11100,400,0)call(11500,500,0)ing",
             )
-        assertEquals(1, lines.size)
-        val first = lines[0]
+        // Intro gap (first sung line starts at 10s) plus the sung line.
+        assertEquals(2, lines.size)
+        val first = lines.first { it.text.isNotEmpty() }
         assertEquals(10_000L, first.timeMs)
         assertEquals(listOf("I", "been", "calling"), first.words.map { it.text })
         assertEquals(
