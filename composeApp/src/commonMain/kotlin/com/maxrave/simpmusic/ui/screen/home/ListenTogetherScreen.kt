@@ -82,6 +82,7 @@ import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.extension.angledGradientBackground
 import com.maxrave.simpmusic.extension.artworkScrimBrush
@@ -227,7 +228,7 @@ fun ListenTogetherScreen(
         // Same arrangement as AlbumScreen's landscape header: a matchParentSize sibling that takes
         // part in no measurement, with the button kept OUTSIDE it — nesting the button inside the
         // source is the render-feedback loop that kills the RuntimeShader.
-        Box(Modifier.matchParentSize().layerBackdrop(backdrop)) {
+        Box(Modifier.matchParentSize().then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(backdrop) else Modifier)) {
             Box(Modifier.matchParentSize().background(bg))
             Box(
                 Modifier

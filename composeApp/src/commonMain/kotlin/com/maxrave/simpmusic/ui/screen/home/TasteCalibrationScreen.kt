@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.TipsAndUpdates
@@ -158,7 +159,7 @@ fun TasteCalibrationContent(
             latestArtworkUrl = latestArtworkUrl,
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(chromeBackdrop),
+                .then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chromeBackdrop) else Modifier),
         )
 
         if (isCompact) {

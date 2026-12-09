@@ -97,12 +97,25 @@ object SovereignGraphicsRuntime {
             ManualGlassTierOverride.TIER_4 -> SovereignGlassTier.TIER_4_SOLID_TINT
         }
 
+    @Volatile
+    private var cachedTier: RenderTier? = null
+
+    @Volatile
+    private var cachedRefreshRateHz: Double = -1.0
+
+    /** True while a platform FrameMetrics observer (e.g. Android API 24+) is attached. */
+    @Volatile
+    var hasPlatformFrameMetricsBridge: Boolean = false
+
     internal fun publishTier(tier: RenderTier?) {
+        cachedTier = tier
         _tierFlow.value = tier
     }
 
     /** Drops the cached draw-phase [SovereignGraphicsEngine] so the next draw re-resolves. */
     fun resetEngineCache() {
+        cachedTier = null
+        cachedRefreshRateHz = -1.0
         SovereignGraphicsEngineLocator.reset()
         publishTier(currentTier())
     }
@@ -111,11 +124,16 @@ object SovereignGraphicsRuntime {
      * Live [RenderTier] from the Koin-bound [TierGovernor], or `null` when Koin
      * is not yet started / `streamifyGraphicsModule` is absent.
      */
-    fun currentTier(): RenderTier? =
-        runCatching { getKoin().getOrNull<TierGovernor>()?.currentTier }.getOrNull()
+    fun currentTier(): RenderTier? {
+        cachedTier?.let { return it }
+        return runCatching { getKoin().getOrNull<TierGovernor>()?.currentTier }.getOrNull()
             .also { resolved ->
+                if (resolved != null) {
+                    cachedTier = resolved
+                }
                 if (resolved != _tierFlow.value) _tierFlow.value = resolved
             }
+    }
 
     /** Pure tier predicate matching [allowsBlurEffects]. */
     fun allowsBlurFor(tier: RenderTier?): Boolean =
@@ -149,7 +167,7 @@ object SovereignGraphicsRuntime {
             governor?.onCpuDrawDuration(cpuDrawDurationMs)
             koin.getOrNull<GraphicsTelemetry>()?.onCpuDrawObserved(cpuDrawDurationMs)
             if (governor != null && governor.currentTier != _tierFlow.value) {
-                _tierFlow.value = governor.currentTier
+                publishTier(governor.currentTier)
             }
         }
     }
@@ -173,7 +191,7 @@ object SovereignGraphicsRuntime {
             val bottleneck = governor?.lastBottleneck ?: WorkloadBottleneck.NONE
             koin.getOrNull<GraphicsTelemetry>()?.onFrameTiming(sample, bottleneck)
             if (governor != null && governor.currentTier != _tierFlow.value) {
-                _tierFlow.value = governor.currentTier
+                publishTier(governor.currentTier)
             }
         }
     }
@@ -225,7 +243,7 @@ object SovereignGraphicsRuntime {
             val governor = getKoin().getOrNull<TierGovernor>()
             governor?.onAgslFault(reason)
             if (governor != null && governor.currentTier != _tierFlow.value) {
-                _tierFlow.value = governor.currentTier
+                publishTier(governor.currentTier)
             }
         }
     }
@@ -263,7 +281,7 @@ object SovereignGraphicsRuntime {
             governor?.onThermalStatusChanged(status)
             koin.getOrNull<GraphicsTelemetry>()?.onThermalStatusChanged(status)
             if (governor != null && governor.currentTier != _tierFlow.value) {
-                _tierFlow.value = governor.currentTier
+                publishTier(governor.currentTier)
             }
         }
     }
@@ -274,7 +292,7 @@ object SovereignGraphicsRuntime {
             val governor = getKoin().getOrNull<TierGovernor>()
             governor?.onLowPowerModeEnabled(enabled)
             if (governor != null && governor.currentTier != _tierFlow.value) {
-                _tierFlow.value = governor.currentTier
+                publishTier(governor.currentTier)
             }
         }
     }
@@ -285,8 +303,9 @@ object SovereignGraphicsRuntime {
         runCatching {
             val governor = getKoin().getOrNull<TierGovernor>()
             governor?.onDisplayWorkloadChanged(pixelCount, refreshRateHz)
-            if (governor != null && governor.currentTier != _tierFlow.value) {
-                _tierFlow.value = governor.currentTier
+            if (governor != null) {
+                cachedRefreshRateHz = governor.refreshRateHz
+                publishTier(governor.currentTier)
             }
         }
     }
@@ -299,13 +318,25 @@ object SovereignGraphicsRuntime {
     fun reportDisplayRefreshRate(refreshRateHz: Double) {
         if (!refreshRateHz.isFinite() || refreshRateHz < 1.0) return
         runCatching {
-            getKoin().getOrNull<TierGovernor>()?.onDisplayRefreshRateChanged(refreshRateHz)
+            val governor = getKoin().getOrNull<TierGovernor>()
+            governor?.onDisplayRefreshRateChanged(refreshRateHz)
+            if (governor != null) {
+                cachedRefreshRateHz = governor.refreshRateHz
+            }
         }
     }
 
     /** Live display refresh rate (Hz) reported to [TierGovernor], or 60.0 when unbound. */
-    fun currentRefreshRateHz(): Double =
-        runCatching { getKoin().getOrNull<TierGovernor>()?.refreshRateHz }.getOrNull() ?: TierGovernor.DEFAULT_REFRESH_RATE_HZ
+    fun currentRefreshRateHz(): Double {
+        val cached = cachedRefreshRateHz
+        if (cached > 0.0) return cached
+        val resolved = runCatching { getKoin().getOrNull<TierGovernor>()?.refreshRateHz }.getOrNull()
+        if (resolved != null && resolved > 0.0) {
+            cachedRefreshRateHz = resolved
+            return resolved
+        }
+        return TierGovernor.DEFAULT_REFRESH_RATE_HZ
+    }
 
     /**
      * Collects a point-in-time diagnostics snapshot from Koin (`streamifyGraphicsModule`),

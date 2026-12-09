@@ -524,7 +524,8 @@ private class AgslRuntimeShaderEngine(
             0f
         } else {
             with(scope) {
-                (PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale * request.cropScale).coerceAtLeast(0f)
+                val quantizedDp = (kotlin.math.round((PrimitiveTokens.blurRadiusMedium.value * request.blurScale * request.cropScale) * 2f) * 0.5f).coerceAtLeast(0f)
+                quantizedDp.dp.toPx()
             }
         }
         if (entry.renderEffect == null || entry.blurRadiusPx != blurRadiusPx) {
@@ -703,7 +704,10 @@ private class RenderEffectBlurEngine : SovereignGraphicsEngine {
             drawGlassComposite(scope, request, tintFill = true, adaptiveScrim = true)
             return
         }
-        val radiusPx = with(scope) { PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale.coerceAtLeast(0f) }
+        val radiusPx = with(scope) {
+            val quantizedDp = (kotlin.math.round((PrimitiveTokens.blurRadiusMedium.value * request.blurScale.coerceAtLeast(0f)) * 2f) * 0.5f).coerceAtLeast(0f)
+            quantizedDp.dp.toPx()
+        }
         if (radiusPx <= 0f) {
             if (request.ownsBackdropLayer && request.backdrop.renderEffect != null) {
                 request.backdrop.renderEffect = null

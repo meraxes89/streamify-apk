@@ -106,6 +106,7 @@ import com.maxrave.simpmusic.extension.copy
 import com.maxrave.simpmusic.ui.component.AppBottomNavigationBar
 import com.maxrave.simpmusic.ui.component.AppNavigationRail
 import com.maxrave.simpmusic.ui.component.DesktopSidebar
+import com.maxrave.simpmusic.ui.component.LocalGlassSurfaceVisible
 import com.maxrave.simpmusic.ui.component.LiquidGlassAppBottomNavigationBar
 import com.maxrave.simpmusic.ui.component.LocalAppDialogOpen
 import com.maxrave.simpmusic.ui.component.LocalNowPlayingOpen
@@ -1093,6 +1094,12 @@ private fun MainAppContent(
             bottomBar = {
                 if (!isTablet) {
                     val isDockedMiniPlayerOnly = !isNavBarVisible && isShowMiniPlayer && chromePolicy.showMiniPlayer
+                    val isBottomBarGlassVisible by remember(isTabletLandscape, playerSheetState) {
+                        derivedStateOf {
+                            isTabletLandscape || (!playerSheetState.isSettledExpanded && playerSheetState.progress < 0.5f)
+                        }
+                    }
+                    CompositionLocalProvider(LocalGlassSurfaceVisible provides isBottomBarGlassVisible) {
                     Box(
                         contentAlignment = Alignment.BottomCenter,
                         modifier =
@@ -1234,6 +1241,7 @@ private fun MainAppContent(
                                 },
                             )
                         }
+                    }
                     }
                 }
             },

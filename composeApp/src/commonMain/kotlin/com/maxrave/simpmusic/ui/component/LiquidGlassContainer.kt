@@ -15,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -157,6 +158,7 @@ fun Modifier.liquidGlass(
     minScrim: Float = 0.12f,
     maxScrim: Float = 0.5f,
     glassRole: GlassRole = GlassRole.CHROME_BAR,
+    isVisible: Boolean = LocalGlassSurfaceVisible.current,
 ): Modifier {
     val isDark = LocalIsDarkTheme.current
     val interaction = rememberGlassInteraction()
@@ -174,6 +176,7 @@ fun Modifier.liquidGlass(
         minScrim = minScrim,
         maxScrim = maxScrim,
         glassRole = glassRole,
+        isVisible = isVisible,
     )
 }
 
@@ -277,6 +280,7 @@ fun Modifier.drawInteractiveGlass(
     pressProgressOverride: (() -> Float)? = null,
     localOffsetInParent: (() -> Offset)? = null,
     glassRole: GlassRole = GlassRole.CHROME_BAR,
+    isVisible: Boolean = LocalGlassSurfaceVisible.current,
 ): Modifier {
     if (!LocalSovereignGraphicsBeta.current) {
         return drawKyantInteractiveGlass(
@@ -309,6 +313,7 @@ fun Modifier.drawInteractiveGlass(
         pressProgressOverride = pressProgressOverride,
         localOffsetInParent = localOffsetInParent,
         glassRole = glassRole,
+        isVisible = isVisible,
     )
 }
 
@@ -410,9 +415,11 @@ internal fun rememberParentGlassBackdrop(
     }
 }
 
+val LocalGlassSurfaceVisible = compositionLocalOf { true }
+
 private class SovereignOffsetHolder {
     var offset: Offset = Offset.Zero
-    var isInViewport: Boolean = true
+    var isInViewport: Boolean = false
 }
 
 private class SovereignCropCache {
@@ -464,6 +471,7 @@ private fun Modifier.drawSovereignInteractiveGlass(
     pressProgressOverride: (() -> Float)?,
     localOffsetInParent: (() -> Offset)? = null,
     glassRole: GlassRole = GlassRole.CHROME_BAR,
+    isVisible: Boolean = LocalGlassSurfaceVisible.current,
 ): Modifier {
     val isAndroid = getPlatform() == Platform.Android
     val currentTier by SovereignGraphicsRuntime.tierFlow.collectAsState()
@@ -475,39 +483,39 @@ private fun Modifier.drawSovereignInteractiveGlass(
     }
     val parentBackdrop = LocalParentGlassBackdrop.current
     val isActivePill = glassRole == GlassRole.ACTIVE_PILL
-    val consumesOpticsSlot = !isActivePill && shouldConsumeFullOpticsSlot(parentBackdrop != null)
+    val consumesOpticsSlot = isVisible && !isActivePill && shouldConsumeFullOpticsSlot(parentBackdrop != null)
     val dedicatedSurfaceLayer = rememberGraphicsLayer()
     val offsetHolder = remember { SovereignOffsetHolder() }
     val cropCache = remember { SovereignCropCache() }
     val backdropState = SovereignBackdropRegistry.get(backdrop)
-    var hasFullOpticsSlot by remember(backdropState, consumesOpticsSlot) {
-        mutableStateOf(!consumesOpticsSlot || backdropState == null)
+    var hasFullOpticsSlot by remember(backdropState, consumesOpticsSlot, isVisible) {
+        mutableStateOf(isVisible && (!consumesOpticsSlot || backdropState == null))
     }
-    val slotRetryTick = if (consumesOpticsSlot && !hasFullOpticsSlot) {
+    val slotRetryTick = if (isVisible && consumesOpticsSlot && !hasFullOpticsSlot) {
         backdropState?.readOpticsSlotTick() ?: 0
     } else {
         0
     }
 
-    LaunchedEffect(backdropState, consumesOpticsSlot, slotRetryTick) {
-        if (consumesOpticsSlot && backdropState != null && !hasFullOpticsSlot) {
+    LaunchedEffect(backdropState, consumesOpticsSlot, slotRetryTick, isVisible) {
+        if (isVisible && consumesOpticsSlot && backdropState != null && !hasFullOpticsSlot) {
             if (backdropState.tryAcquireFullOpticsSlot()) {
                 hasFullOpticsSlot = true
             }
         }
     }
 
-    DisposableEffect(backdropState, consumesOpticsSlot, backdropLevel, isActivePill) {
-        if (consumesOpticsSlot && backdropState != null && !hasFullOpticsSlot) {
+    DisposableEffect(backdropState, consumesOpticsSlot, backdropLevel, isActivePill, isVisible) {
+        if (isVisible && consumesOpticsSlot && backdropState != null && !hasFullOpticsSlot) {
             if (backdropState.tryAcquireFullOpticsSlot()) {
                 hasFullOpticsSlot = true
             }
         }
-        if (!isActivePill) {
+        if (isVisible && !isActivePill) {
             backdropState?.acquireLevel(backdropLevel)
         }
         onDispose {
-            if (!isActivePill) {
+            if (isVisible && !isActivePill) {
                 backdropState?.releaseLevel(backdropLevel)
             }
             if (consumesOpticsSlot && hasFullOpticsSlot) {
@@ -660,7 +668,7 @@ private fun Modifier.drawSovereignInteractiveGlass(
         layer != null &&
         layer !== sourceLayer &&
         layer !== dedicatedSurfaceLayer
-    val prepared = if (useDedicatedAndroidLayer || needsSharedLayerRecord) {
+    val prepared = if (isVisible && (useDedicatedAndroidLayer || needsSharedLayerRecord)) {
         scaled.drawBehind {
             if (!offsetHolder.isInViewport || size.width <= 0.5f || size.height <= 0.5f) return@drawBehind
             val state = SovereignBackdropRegistry.get(backdrop)
@@ -742,6 +750,10 @@ private fun Modifier.drawSovereignInteractiveGlass(
         scaled
     }
 
+    if (!isVisible) {
+        return scaled
+    }
+
     val shadowed = if (resolvedShadowMaterial.outerShadowElevation > 0.dp && resolvedShadowMaterial.outerShadowAlpha > 0f) {
         val shadowColor = Color.Black.copy(alpha = resolvedShadowMaterial.outerShadowAlpha)
         prepared.sovereignShadow(
@@ -816,8 +828,12 @@ private fun Modifier.drawKyantInteractiveGlass(
                 lens(size.minDimension / 4f + 2f.dp.toPx() * press, size.minDimension / 2f, false)
             },
             onDrawBackdrop = { drawBackdrop ->
-                drawBackdrop()
-                layer?.record { drawBackdrop() }
+                if (layer != null) {
+                    layer.record { drawBackdrop() }
+                    drawLayer(layer)
+                } else {
+                    drawBackdrop()
+                }
             },
             onDrawSurface = {
                 // Stay "đục đen": darken more as the background brightens so the glass never washes

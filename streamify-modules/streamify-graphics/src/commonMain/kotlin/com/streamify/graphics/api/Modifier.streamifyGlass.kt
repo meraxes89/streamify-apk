@@ -1,6 +1,7 @@
 package com.streamify.graphics.api
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.BlendMode
@@ -60,6 +61,7 @@ import org.koin.mp.KoinPlatform.getKoin
  * @param scrimColor Direction the adaptive scrim darkens toward.
  * @param interaction Optional press/hold state driving the swell & glow.
  */
+@Composable
 fun Modifier.streamifyGlass(
     backdrop: GraphicsLayer,
     shape: Shape,
@@ -71,7 +73,9 @@ fun Modifier.streamifyGlass(
     // Built once per composition, reused across every draw pass — no per-frame
     // allocation in the draw phase. The luminance lambda is READ per draw, so
     // an adapting caller never recomposes this surface.
-    val request = GlassRenderRequest(backdrop = backdrop, shape = shape, tint = tint, luminance = luminance, scrimColor = scrimColor)
+    val request = remember(backdrop, shape, tint, luminance, scrimColor) {
+        GlassRenderRequest(backdrop = backdrop, shape = shape, tint = tint, luminance = luminance, scrimColor = scrimColor)
+    }
     return drawBehind {
         SovereignGraphicsEngineLocator.engine().applyGlass(this, request)
         if (interaction != null) {
@@ -183,6 +187,7 @@ private fun DrawScope.drawPressGlow(interaction: GlassInteraction, shape: Shape)
  * Scaling with a bilinear upscale on the Tier 2 UMA-iGPU lane. Callers
  * keep the exact same shape / tint contract as the frozen overload.
  */
+@Composable
 fun Modifier.streamifyGlass(
     snapshot: GlassBackdropSnapshot,
     shape: Shape,
@@ -190,12 +195,14 @@ fun Modifier.streamifyGlass(
 ): Modifier {
     // Built once per composition, reused across every draw pass — the
     // engine reads the holder's volatile latest snapshot per frame.
-    val request = GlassRenderRequest(
-        backdrop = snapshot.layer,
-        shape = shape,
-        tint = tint,
-        snapshot = snapshot,
-    )
+    val request = remember(snapshot, shape, tint) {
+        GlassRenderRequest(
+            backdrop = snapshot.layer,
+            shape = shape,
+            tint = tint,
+            snapshot = snapshot,
+        )
+    }
     return drawBehind {
         SovereignGraphicsEngineLocator.engine().applyGlass(this, request)
     }

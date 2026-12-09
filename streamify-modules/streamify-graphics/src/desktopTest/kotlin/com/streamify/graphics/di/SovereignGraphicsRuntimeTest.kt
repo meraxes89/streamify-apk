@@ -106,4 +106,34 @@ class SovereignGraphicsRuntimeTest {
         assertTrue(unboundDiag.isFallbackActive)
         assertNotSame(healthyDiag, unboundDiag)
     }
+
+    @Test
+    fun runtimeCachesTierAndRefreshRateAndResetsCleanly() {
+        startKoin { modules(streamifyGraphicsModule) }
+        val koin = KoinPlatform.getKoin()
+        val governor = koin.get<TierGovernor>()
+
+        assertEquals(governor.currentTier, SovereignGraphicsRuntime.currentTier())
+        assertEquals(governor.refreshRateHz, SovereignGraphicsRuntime.currentRefreshRateHz())
+
+        SovereignGraphicsRuntime.reportDisplayRefreshRate(120.0)
+        assertEquals(120.0, SovereignGraphicsRuntime.currentRefreshRateHz())
+
+        SovereignGraphicsRuntime.reportAgslFault("test-fault")
+        assertEquals(RenderTier.Tier3_Legacy, SovereignGraphicsRuntime.currentTier())
+
+        stopKoin()
+        SovereignGraphicsRuntime.resetEngineCache()
+        assertNull(SovereignGraphicsRuntime.currentTier())
+        assertEquals(TierGovernor.DEFAULT_REFRESH_RATE_HZ, SovereignGraphicsRuntime.currentRefreshRateHz())
+    }
+
+    @Test
+    fun platformFrameMetricsBridgeFlagDefaultsFalseAndTogglesCleanly() {
+        assertFalse(SovereignGraphicsRuntime.hasPlatformFrameMetricsBridge)
+        SovereignGraphicsRuntime.hasPlatformFrameMetricsBridge = true
+        assertTrue(SovereignGraphicsRuntime.hasPlatformFrameMetricsBridge)
+        SovereignGraphicsRuntime.hasPlatformFrameMetricsBridge = false
+        assertFalse(SovereignGraphicsRuntime.hasPlatformFrameMetricsBridge)
+    }
 }

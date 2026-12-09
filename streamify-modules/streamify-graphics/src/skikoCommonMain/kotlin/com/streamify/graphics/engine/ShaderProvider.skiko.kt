@@ -523,33 +523,8 @@ internal class SkikoRuntimeShaderEngine(
             }
         }
 
-        val inlineBlurPx = when {
-            resolvedMaterial != null && resolvedMaterial.inlineKawaseRadiusDp > 0f ->
-                with(scope) { resolvedMaterial.inlineKawaseRadiusDp.dp.toPx() * request.cropScale }.coerceAtLeast(1f)
-            resolvedMaterial != null -> 0f
-            request.inlineBlurPx > 0f -> request.inlineBlurPx * request.cropScale
-            inlineKawase && !request.backdropPreBlurred ->
-                with(scope) { 4.dp.toPx() * request.cropScale * request.blurScale }.coerceAtLeast(1f)
-            else -> 0f
-        }
-
-        runCatching {
-            program.bindUniforms(
-                width = scope.size.width * request.cropScale,
-                height = scope.size.height * request.cropScale,
-                chromaticSpread = if (effectiveGlassTier == SovereignGlassTier.TIER_1_FULL_GAUSSIAN) chromaticSpread else 0f,
-                tintColorR = tint.red,
-                tintColorG = tint.green,
-                tintColorB = tint.blue,
-                tintColorA = tint.alpha,
-                vibrancy = request.vibrancy,
-                darkenAmount = darkenAmount,
-                pressProgress = request.pressProgress(),
-                padPx = request.padPx * request.cropScale,
-                inlineBlurPx = inlineBlurPx,
-                adaptiveDarkStrength = if (resolvedMaterial != null) 0f else request.adaptiveDarkStrength,
-            )
-        }
+        // `drawGlassComposite` replays `request.backdrop` directly without reading `program`,
+        // so binding uniforms here would be dead work on every Skiko draw.
         drawGlassComposite(scope, request)
     }
 

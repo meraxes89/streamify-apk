@@ -247,6 +247,7 @@ internal class SovereignBackdropState(
  */
 internal object SovereignBackdropRegistry {
     private val entries = mutableListOf<Pair<LayerBackdrop, SovereignBackdropState>>()
+    private val disabledBackdrops = mutableListOf<LayerBackdrop>()
 
     var isScrollInProgress: Boolean = false
         private set
@@ -265,6 +266,7 @@ internal object SovereignBackdropRegistry {
     }
 
     fun register(backdrop: LayerBackdrop, state: SovereignBackdropState) {
+        unmarkDisabled(backdrop)
         val idx = entries.indexOfFirst { it.first === backdrop }
         if (idx >= 0) {
             entries[idx] = backdrop to state
@@ -277,12 +279,28 @@ internal object SovereignBackdropRegistry {
         entries.removeAll { it.first === backdrop && it.second === state }
     }
 
+    fun markDisabled(backdrop: LayerBackdrop) {
+        if (disabledBackdrops.none { it === backdrop }) {
+            disabledBackdrops.add(backdrop)
+        }
+    }
+
+    fun unmarkDisabled(backdrop: LayerBackdrop) {
+        disabledBackdrops.removeAll { it === backdrop }
+    }
+
+    fun isDisabled(backdrop: LayerBackdrop): Boolean =
+        disabledBackdrops.any { it === backdrop }
+
     fun get(backdrop: LayerBackdrop): SovereignBackdropState? =
         entries.firstOrNull { it.first === backdrop }?.second
 }
 
 /** Marks a composable as the source layer that sibling glass surfaces refract. */
 fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
+    if (SovereignBackdropRegistry.isDisabled(backdrop)) {
+        return this
+    }
     val sovereignState = SovereignBackdropRegistry.get(backdrop)
     if (sovereignState == null) {
         if (SovereignGraphicsRuntime.isTier4Safe()) {
@@ -297,9 +315,9 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
         .drawWithContent {
             // Read flushTick in draw phase so trailing-edge vsync flush invalidates draw cleanly.
             sovereignState.readFlushTick()
-            if (SovereignGraphicsRuntime.isTier4Safe()) {
+            if (sovereignState.isRecording || (!sovereignState.hasConsumers() && sovereignState.snapshot == null)) {
                 drawContent()
-            } else if (sovereignState.isRecording || (!sovereignState.hasConsumers() && sovereignState.snapshot == null)) {
+            } else if (SovereignGraphicsRuntime.isTier4Safe()) {
                 drawContent()
             } else {
                 val flingFrozen =
@@ -331,18 +349,22 @@ fun rememberBackdrop(color: Color): PlatformBackdrop {
         drawRect(color)
         drawContent()
     }
-    if (!LocalSovereignGraphicsBeta.current || !LocalLiquidGlassEnabled.current) {
+    if (!LocalLiquidGlassEnabled.current) {
+        DisposableEffect(native) {
+            SovereignBackdropRegistry.markDisabled(native)
+            onDispose { SovereignBackdropRegistry.unmarkDisabled(native) }
+        }
+        return native
+    }
+    if (!LocalSovereignGraphicsBeta.current) {
         return native
     }
     val pyramidSupported = remember { isSovereignPyramidSupported() }
     val sovereignLayer = rememberGraphicsLayer()
-    // Android AGSL / RenderEffect lanes consume GraphicsLayer directly on GPU;
-    // only Skiko targets need the offscreen ImageBitmap snapshot bridge.
-    val snapshot = if (getPlatform() != Platform.Android) {
-        rememberGlassBackdrop(sovereignLayer, captureOnDemand = true)
-    } else {
-        null
-    }
+    // Android AGSL / RenderEffect lanes consume GraphicsLayer directly on GPU, and all app
+    // consumers use `useMaterialResolver = true`, so the offscreen Skiko ImageBitmap snapshot
+    // bridge is not consumed and would otherwise allocate & rasterize a full-screen bitmap per tick.
+    val snapshot: GlassBackdropSnapshot? = null
     // Never key on `color` (async palette updates would recreate state and wipe sourceCoordinates).
     val state = remember(native, sovereignLayer, snapshot, pyramidSupported) {
         SovereignBackdropState(

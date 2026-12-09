@@ -325,7 +325,7 @@ fun MiniPlayer(
                     )
                     .then(
                         if (isLiquidGlassEnabled == DataStoreManager.TRUE) {
-                            Modifier.liquidGlass(backdrop, layer, luminance, miniPlayerShape, glassRole = GlassRole.CHROME_BAR)
+                            Modifier.liquidGlass(backdrop, layer, luminance, miniPlayerShape, glassRole = GlassRole.CHROME_BAR, isVisible = isVisible)
                         } else {
                             Modifier
                                 .sovereignShadow(
