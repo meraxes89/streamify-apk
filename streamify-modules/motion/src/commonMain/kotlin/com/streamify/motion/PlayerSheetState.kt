@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -379,10 +380,22 @@ fun rememberPlayerSheetState(
     }
     val currentDensity by rememberUpdatedState(density)
     val state = remember(coroutineScope, spatialSpec, expandSpatialSpec, isDismissible) {
+        var pendingDeltaPx = 0f
+        var dragFrameScheduled = false
         PlayerSheetState(
             draggableState = DraggableState { delta ->
-                coroutineScope.launch {
-                    animatable.snapTo(animatable.value - with(currentDensity) { delta.toDp() })
+                pendingDeltaPx += delta
+                if (!dragFrameScheduled) {
+                    dragFrameScheduled = true
+                    coroutineScope.launch {
+                        withFrameNanos { }
+                        val batchedDelta = pendingDeltaPx
+                        pendingDeltaPx = 0f
+                        dragFrameScheduled = false
+                        if (batchedDelta != 0f) {
+                            animatable.snapTo(animatable.value - with(currentDensity) { batchedDelta.toDp() })
+                        }
+                    }
                 }
             },
             onAnchorChanged = { previousAnchor = it },

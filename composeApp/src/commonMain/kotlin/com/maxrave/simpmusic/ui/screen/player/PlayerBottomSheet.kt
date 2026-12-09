@@ -32,7 +32,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -75,6 +74,7 @@ fun PlayerBottomSheet(
     preserveContentWhenCollapsed: Boolean = false,
     morphCollapsedContainer: Boolean = true,
     backHandlerEnabled: Boolean = true,
+    contentScale: () -> Float = { 1f },
     onPredictiveBackProgress: (Float) -> Unit = {},
     onPredictiveBackCancel: () -> Unit = {},
     content: @Composable BoxScope.() -> Unit,
@@ -108,6 +108,9 @@ fun PlayerBottomSheet(
 
     val isOpening by remember(state) { derivedStateOf { state.progress > 0f } }
     val handlesBack by remember(state) { derivedStateOf { state.progress > 0.2f && !state.isDismissed } }
+    val isContentAlphaVisible by remember(state, expandedAlpha) {
+        derivedStateOf { !state.isCollapsed && !state.isDismissed && expandedAlpha(state.progress) > 0f }
+    }
 
     PlatformPredictiveBackHandler(
         enabled = backHandlerEnabled && handlesBack,
@@ -183,11 +186,12 @@ fun PlayerBottomSheet(
     Box(
         modifier = modifier
             .layout { measurable, constraints ->
+                if (hasExternalCollapsedSurface && !isOpening && !state.isDragging) {
+                    return@layout layout(0, 0) {}
+                }
                 val placeable = measurable.measure(constraints)
                 layout(placeable.width, placeable.height) {
-                    if (!hasExternalCollapsedSurface || isOpening || state.isDragging) {
-                        placeable.placeRelative(0, 0)
-                    }
+                    placeable.placeRelative(0, 0)
                 }
             }
             .graphicsLayer {
@@ -229,7 +233,7 @@ fun PlayerBottomSheet(
                     } else {
                         0f
                     }
-                    clip = true
+                    clip = clampedProgress < 1f
                 } else {
                     shadowElevation = 0f
                     clip = false
@@ -247,18 +251,26 @@ fun PlayerBottomSheet(
                 val progress = state.progress.coerceIn(0f, 1f)
                 if (morphCollapsedContainer) {
                     val outline = if (bounds != null && style != null) {
-                        outlineCache.shape(bounds, style, progress).createOutline(size, layoutDirection, this)
+                        outlineCache.outline(bounds, style, progress, size, layoutDirection, this)
                     } else {
-                        RoundedCornerShape(
-                            if (state.isSettledExpanded) 0.dp else 16.dp * (1f - progress),
-                        ).createOutline(size, layoutDirection, this)
+                        outlineCache.fallbackOutline(
+                            cornerRadius = if (state.isSettledExpanded) 0.dp else 16.dp * (1f - progress),
+                            size = size,
+                            layoutDirection = layoutDirection,
+                            density = this,
+                        )
                     }
                     val baseColor = if (style != null) lerp(style.color.copy(alpha = 1f), expandedColor, progress) else expandedColor
                     val fillAlpha = if (hasExternalCollapsedSurface) externalContainerFillAlpha(progress) else 1f
                     drawOutline(outline, baseColor.copy(alpha = baseColor.alpha * fillAlpha))
                     drawContent()
                     if (style?.border != null && bounds != null && progress < 1f) {
-                        drawOutline(outline, style.border.brush, alpha = 1f - progress, style = Stroke(style.border.width.toPx() * 2f))
+                        drawOutline(
+                            outline,
+                            style.border.brush,
+                            alpha = 1f - progress,
+                            style = outlineCache.borderStroke(style.border.width.toPx() * 2f),
+                        )
                     }
                 } else {
                     drawContent()
@@ -272,15 +284,16 @@ fun PlayerBottomSheet(
                 },
             ),
     ) {
-        if (!state.isDismissed && (preserveContentWhenCollapsed || (isOpening && !state.isCollapsed && !state.isDragging))) {
+        if (!state.isDismissed && (preserveContentWhenCollapsed || (isContentAlphaVisible && !state.isDragging))) {
             Box(
                 modifier = Modifier
                     .layout { measurable, constraints ->
+                        if (state.isCollapsed || state.isDismissed || expandedAlpha(state.progress) <= 0f) {
+                            return@layout layout(0, 0) {}
+                        }
                         val placeable = measurable.measure(constraints)
                         layout(placeable.width, placeable.height) {
-                            if (!state.isCollapsed && !state.isDismissed && expandedAlpha(state.progress) > 0f) {
-                                placeable.placeRelative(0, 0)
-                            }
+                            placeable.placeRelative(0, 0)
                         }
                     }
                     .fillMaxSize()
@@ -292,6 +305,9 @@ fun PlayerBottomSheet(
                     .graphicsLayer {
                         val contentAlpha = expandedAlpha(state.progress).coerceIn(0f, 1f)
                         val bounds = container?.bounds
+                        val scale = contentScale()
+                        scaleX = scale
+                        scaleY = scale
                         translationY = if (hasExternalCollapsedSurface && bounds != null) {
                             externalContentTranslationY(bounds.top, state.progress)
                         } else {
@@ -312,11 +328,12 @@ fun PlayerBottomSheet(
         if (!state.isDismissed && collapsedContent != null) {
             val collapsedModifier = Modifier
                 .layout { measurable, constraints ->
+                    if (state.isExpanded || miniPlayerAlpha(state.progress) <= 0f) {
+                        return@layout layout(0, 0) {}
+                    }
                     val placeable = measurable.measure(constraints)
                     layout(placeable.width, placeable.height) {
-                        if (!state.isExpanded && miniPlayerAlpha(state.progress) > 0f) {
-                            placeable.placeRelative(0, 0)
-                        }
+                        placeable.placeRelative(0, 0)
                     }
                 }
                 .focusProperties {

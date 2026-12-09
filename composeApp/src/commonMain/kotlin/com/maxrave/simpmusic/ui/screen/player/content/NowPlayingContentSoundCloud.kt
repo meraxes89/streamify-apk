@@ -756,14 +756,10 @@ private fun NowPlayingSoundCloudLayout(
 @Composable
 private fun SoundCloudPlaybackStatus(state: NowPlayingContentState) = LeftToRight {
     val colors = MaterialTheme.colorScheme
-    val transition = rememberInfiniteTransition(label = "soundCloudCrossfadeSweep")
-    val sweepState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(animation = tween(3200, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-        label = "soundCloudSweepHead",
-    )
-    val statusTimeline by state.timelineFlow.collectAsStateWithLifecycle()
+    val statusTimeline by remember(state.timelineFlow) {
+        state.timelineFlow.quantizeToSeconds()
+    }.collectAsStateWithLifecycle(initialValue = state.timelineFlow.value)
+    val sweepState = rememberCrossfadeSweepHead(statusTimeline.isCrossfading)
     Crossfade(
         targetState = statusTimeline.isCrossfading to state.audioQualityLabel,
         animationSpec = tween(300),

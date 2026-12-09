@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PlayerSheetContainerTest {
@@ -81,5 +82,40 @@ class PlayerSheetContainerTest {
         assertEquals(800f, externalContentTranslationY(800f, 0f), 0.01f)
         assertEquals(400f, externalContentTranslationY(800f, 0.5f), 0.01f)
         assertEquals(0f, externalContentTranslationY(800f, 1f), 0.01f)
+    }
+
+    @Test
+    fun playerSheetOutlineCache_quantizesProgressAndReusesOutlineAndStroke() {
+        val cache = PlayerSheetOutlineCache()
+        val bounds = Rect(left = 16f, top = 700f, right = 384f, bottom = 764f)
+        val style = PlayerSheetContainerStyle(
+            color = Color.DarkGray,
+            cornerRadius = 16.dp,
+            elevation = 4.dp,
+            border = null,
+        )
+        val density = Density(1f)
+        val size = Size(400f, 800f)
+
+        assertEquals(0, quantizeOutlineProgress(-0.2f))
+        assertEquals(128, quantizeOutlineProgress(0.5f))
+        assertEquals(256, quantizeOutlineProgress(1.5f))
+
+        // Progress values inside the same 1/256 bucket reuse the same Shape and Outline instance
+        val p1 = 0.5f
+        val p2 = 0.5f + 0.0005f
+        assertEquals(quantizeOutlineProgress(p1), quantizeOutlineProgress(p2))
+
+        val shape1 = cache.shape(bounds, style, p1)
+        val shape2 = cache.shape(bounds, style, p2)
+        assertSame(shape1, shape2)
+
+        val outline1 = cache.outline(bounds, style, p1, size, LayoutDirection.Ltr, density)
+        val outline2 = cache.outline(bounds, style, p2, size, LayoutDirection.Ltr, density)
+        assertSame(outline1, outline2)
+
+        val stroke1 = cache.borderStroke(2f)
+        val stroke2 = cache.borderStroke(2f)
+        assertSame(stroke1, stroke2)
     }
 }

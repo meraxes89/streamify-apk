@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -266,9 +267,12 @@ fun MiniPlayerSwipeTrackViewport(
                 .onSizeChanged { viewportWidthPx = it.width.toFloat() }
                 .pointerInput(model.canSkipPrev, model.canSkipNext) {
                     val velocityTracker = VelocityTracker()
+                    var pendingSnapOffset: Float? = null
+                    var dragFrameScheduled = false
                     detectHorizontalDragGestures(
                         onDragStart = {
                             velocityTracker.resetTracking()
+                            pendingSnapOffset = null
                             isGesturingOrSettling = true
                             val pending = pendingCommitEpoch
                             pendingCommitEpoch = null
@@ -284,15 +288,28 @@ fun MiniPlayerSwipeTrackViewport(
                             val curModel = latestModel
                             val clamped =
                                 clampMiniPlayerDragOffset(
-                                    currentOffset = offsetX.value,
+                                    currentOffset = pendingSnapOffset ?: offsetX.value,
                                     dragAmount = dragAmount,
                                     viewportWidthPx = viewportWidthPx,
                                     canSkipPrev = curModel.canSkipPrev,
                                     canSkipNext = curModel.canSkipNext,
                                 )
-                            scope.launch { offsetX.snapTo(clamped) }
+                            pendingSnapOffset = clamped
+                            if (!dragFrameScheduled) {
+                                dragFrameScheduled = true
+                                scope.launch {
+                                    withFrameNanos { }
+                                    dragFrameScheduled = false
+                                    val target = pendingSnapOffset
+                                    pendingSnapOffset = null
+                                    if (target != null) {
+                                        offsetX.snapTo(target)
+                                    }
+                                }
+                            }
                         },
                         onDragCancel = {
+                            pendingSnapOffset = null
                             scope.launch {
                                 offsetX.animateTo(
                                     targetValue = 0f,
@@ -306,12 +323,14 @@ fun MiniPlayerSwipeTrackViewport(
                             }
                         },
                         onDragEnd = {
+                            val resolvedOffset = pendingSnapOffset ?: offsetX.value
+                            pendingSnapOffset = null
                             val curModel = latestModel
                             val vx = velocityTracker.calculateVelocity().x
                             val w = viewportWidthPx.coerceAtLeast(1f)
                             val outcome =
                                 resolveMiniPlayerSwipeOutcome(
-                                    offsetX = offsetX.value,
+                                    offsetX = resolvedOffset,
                                     velocityX = vx,
                                     viewportWidthPx = w,
                                     flingThresholdPx = flingThresholdPx,

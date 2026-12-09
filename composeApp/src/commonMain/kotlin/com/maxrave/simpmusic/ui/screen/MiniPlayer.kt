@@ -84,6 +84,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -353,6 +354,27 @@ fun MiniPlayer(
                                     velocityTracker.resetTracking()
                                     var verticalGesture: Boolean? = null
                                     var expandingSheet = false
+                                    var pendingOffsetYTarget: Float? = null
+                                    var offsetYFrameScheduled = false
+                                    fun scheduleOffsetYSnap(delta: Float) {
+                                        val base = pendingOffsetYTarget ?: offsetY.value
+                                        val next = base + delta
+                                        if (next > 0f) {
+                                            pendingOffsetYTarget = next
+                                            if (!offsetYFrameScheduled) {
+                                                offsetYFrameScheduled = true
+                                                coroutineScope.launch {
+                                                    withFrameNanos { }
+                                                    offsetYFrameScheduled = false
+                                                    val target = pendingOffsetYTarget
+                                                    pendingOffsetYTarget = null
+                                                    if (target != null) {
+                                                        offsetY.snapTo(target)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     val drag = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
                                         if (verticalGesture == null) {
                                             verticalGesture = abs(overSlop.y) > abs(overSlop.x)
@@ -364,10 +386,8 @@ fun MiniPlayer(
                                                 playerSheetState.isDragging = true
                                                 velocityTracker.addPointerInputChange(change)
                                                 playerSheetState.dispatchRawDelta(overSlop.y)
-                                            } else if (offsetY.value + overSlop.y > 0f) {
-                                                coroutineScope.launch {
-                                                    offsetY.snapTo(offsetY.value + overSlop.y)
-                                                }
+                                            } else if ((pendingOffsetYTarget ?: offsetY.value) + overSlop.y > 0f) {
+                                                scheduleOffsetYSnap(overSlop.y)
                                             }
                                         }
                                     } ?: return@awaitEachGesture
@@ -380,20 +400,19 @@ fun MiniPlayer(
                                                 velocityTracker.addPointerInputChange(change)
                                                 playerSheetState.dispatchRawDelta(dy)
                                                 change.consume()
-                                            } else if (playerSheetState != null && dy < 0f && offsetY.value <= 0f) {
+                                            } else if (playerSheetState != null && dy < 0f && (pendingOffsetYTarget ?: offsetY.value) <= 0f) {
                                                 expandingSheet = true
                                                 playerSheetState.isDragging = true
                                                 velocityTracker.addPointerInputChange(change)
                                                 playerSheetState.dispatchRawDelta(dy)
                                                 change.consume()
-                                            } else if (offsetY.value + dy > 0f) {
-                                                coroutineScope.launch {
-                                                    change.consume()
-                                                    offsetY.snapTo(offsetY.value + dy)
-                                                }
+                                            } else if ((pendingOffsetYTarget ?: offsetY.value) + dy > 0f) {
+                                                change.consume()
+                                                scheduleOffsetYSnap(dy)
                                             }
                                         }
                                     } finally {
+                                        pendingOffsetYTarget = null
                                         if (expandingSheet && playerSheetState != null) {
                                             playerSheetState.isDragging = false
                                             if (!completed) {

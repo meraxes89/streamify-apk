@@ -873,6 +873,11 @@ internal fun ColumnScope.ExpressivePlaybackControls(
             onSliderChangeFinished = progressState.onValueChangeFinished,
         )
     }
+    val timeLabelState =
+        rememberTimelineProgressState(
+            timelineFlow = state.timelineFlow,
+            quantizeToSeconds = true,
+        )
     Row(
         Modifier
             .fillMaxWidth()
@@ -880,27 +885,17 @@ internal fun ColumnScope.ExpressivePlaybackControls(
             .padding(horizontal = 20.dp),
     ) {
         Text(
-            text = progressState.timeline.elapsedLabel(progressState.sliderValue / 100f),
+            text = timeLabelState.timeline.elapsedLabel(timeLabelState.sliderValue / 100f),
             style = typo().bodyMedium,
             color = state.secondaryTextColor(),
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Left,
         )
-        val sweepTransition = rememberInfiniteTransition(label = "m3eCrossfadeSweep")
-        val crossfadeSweepState = sweepTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(3200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-            label = "m3eSweepHead",
-        )
+        val crossfadeSweepState = rememberCrossfadeSweepHead(timeLabelState.timeline.isCrossfading)
         AnimatedVisibility(
             enter = fadeIn(),
             exit = fadeOut(),
-            visible = progressState.timeline.isCrossfading,
+            visible = timeLabelState.timeline.isCrossfading,
         ) {
             val shimmerSpan = 140f
             val shimmerHead = crossfadeSweepState.value * (shimmerSpan * 3f) - shimmerSpan
@@ -923,7 +918,7 @@ internal fun ColumnScope.ExpressivePlaybackControls(
             )
         }
         Text(
-            text = progressState.timeline.lengthLabel(),
+            text = timeLabelState.timeline.lengthLabel(),
             style = typo().bodyMedium,
             color = state.secondaryTextColor(),
             modifier = Modifier.weight(1f),

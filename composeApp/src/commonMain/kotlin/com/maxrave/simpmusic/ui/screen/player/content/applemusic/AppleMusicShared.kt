@@ -600,20 +600,10 @@ internal fun AppleMusicTimesRow(
         // row and shoving the transport below it. Holding both keeps the height fixed. The
         // cross-fade looks identical — alpha is what fadeIn/fadeOut animated anyway.
         Box(contentAlignment = Alignment.Center) {
-            // Sweep head for the "Crossfading" shimmer, 0..1. Runs UNCONDITIONALLY — put behind the
-            // crossfade check it would restart from zero every time the label appears, which is the
-            // same reason the other two styles declare it outside their own visibility gate.
-            val sweepTransition = rememberInfiniteTransition(label = "appleMusicCrossfadeSweep")
-            val crossfadeSweepState = sweepTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec =
-                    infiniteRepeatable(
-                        animation = tween(3200, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart,
-                    ),
-                label = "appleMusicSweepHead",
-            )
+            val crossfadeSweepState =
+                com.maxrave.simpmusic.ui.screen.player.content.rememberCrossfadeSweepHead(
+                    isCrossfading = timeline.isCrossfading,
+                )
             val quality = state.audioQualityLabel
             val crossfadeLabelAlpha by animateFloatAsState(
                 targetValue = if (timeline.isCrossfading) 1f else 0f,
@@ -1025,10 +1015,15 @@ internal fun ColumnScope.AppleMusicPlaybackControls(
             modifier = Modifier.fillMaxWidth(),
         )
     }
+    val timeLabelState =
+        com.maxrave.simpmusic.ui.screen.player.content.rememberTimelineProgressState(
+            timelineFlow = state.timelineFlow,
+            quantizeToSeconds = true,
+        )
     AppleMusicTimesRow(
         state = state,
-        timeline = progressState.timeline,
-        sliderValue = progressState.sliderValue,
+        timeline = timeLabelState.timeline,
+        sliderValue = timeLabelState.sliderValue,
         typography = typography,
         modifier = Modifier.padding(top = 8.dp),
     )
