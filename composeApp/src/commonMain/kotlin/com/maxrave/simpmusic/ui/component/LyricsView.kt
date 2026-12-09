@@ -102,6 +102,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import simpmusic.composeapp.generated.resources.Res
 import org.koin.compose.koinInject
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -470,7 +471,7 @@ fun LyricsView(
                 LyricsSkeleton(modifier = Modifier.fillMaxSize())
             } else {
                 Text(
-                    text = stringResource(simpmusic.composeapp.generated.resources.Res.string.unavailable),
+                    text = stringResource(Res.string.lyricsUnavailable),
                     style = typo().bodyMedium,
                     color = Color.White,
                     modifier = Modifier.align(androidx.compose.ui.Alignment.Center),

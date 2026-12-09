@@ -62,6 +62,7 @@
     <string name="share_url">Share URL</string>
     <string name="available_online">Available online</string>
     <string name="unavailable">Unavailable</string>
+    <string name="lyrics_unavailable">Unavailable</string>
     <string name="you">You</string>
     <string name="good_morning">Good Morning</string>
     <string name="good_afternoon">Good Afternoon</string>
