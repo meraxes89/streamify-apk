@@ -515,8 +515,8 @@ fun NowPlayingScreenContent(
         snapshotFlow {
             val bmp = screenDataState.bitmap ?: return@snapshotFlow null
             val key =
-                screenDataState.thumbnailURL.takeIf { it.isNotBlank() }
-                    ?: screenDataState.songEntity?.videoId?.takeIf { it.isNotBlank() }
+                screenDataState.thumbnailURL?.takeIf { it.isNotBlank() }
+                    ?: screenDataState.nowPlayingTitle.takeIf { it.isNotBlank() }
                     ?: "bitmap:${bmp.width}x${bmp.height}"
             key to bmp
         }

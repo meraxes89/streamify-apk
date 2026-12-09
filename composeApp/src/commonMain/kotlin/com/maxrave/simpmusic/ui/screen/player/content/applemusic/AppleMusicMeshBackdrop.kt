@@ -203,10 +203,8 @@ internal class AppleMusicMeshBackdropState(
                     cachedScrimBrush!!
                 } else {
                     smoothScrimBrush(
-                        from = Color.Black.copy(alpha = 0f),
-                        to = Color.Black.copy(alpha = MESH_BOTTOM_SCRIM_ALPHA),
-                        startY = size.height * 0.42f,
-                        endY = size.height,
+                        from = Color.Black.copy(alpha = 0.06f),
+                        to = Color.Black.copy(alpha = 0.30f),
                     ).also {
                         cachedScrimHeight = size.height
                         cachedScrimBrush = it

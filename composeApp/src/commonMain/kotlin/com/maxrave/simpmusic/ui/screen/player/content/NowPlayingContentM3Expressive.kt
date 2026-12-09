@@ -181,8 +181,8 @@ internal fun NowPlayingExpressiveTheme(
     // sleeve came out green). The app seed stands in until it resolves, and for a colourless cover.
     val artwork = state.screenData.bitmap
     val trackSeedKey =
-        state.screenData.thumbnailURL.takeIf { it.isNotBlank() }
-            ?: state.screenData.songEntity?.videoId?.takeIf { it.isNotBlank() }
+        state.screenData.thumbnailURL?.takeIf { it.isNotBlank() }
+            ?: state.screenData.nowPlayingTitle.takeIf { it.isNotBlank() }
     val artworkSeed by produceState<Color?>(initialValue = null, artwork, trackSeedKey) {
         value =
             artwork?.let { image ->

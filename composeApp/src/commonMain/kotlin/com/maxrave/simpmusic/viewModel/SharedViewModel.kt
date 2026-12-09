@@ -2702,7 +2702,7 @@ class SharedViewModel(
 
     fun setBitmap(bitmap: ImageBitmap?) {
         _nowPlayingScreenData.update { current ->
-            val trackKey = "${current.songEntity?.videoId.orEmpty()}|${current.thumbnailURL}"
+            val trackKey = "${current.nowPlayingTitle}|${current.thumbnailURL.orEmpty()}"
             if (current.bitmap === bitmap) return@update current
             if (bitmap != null && current.bitmap != null && trackKey == lastBitmapTrackKey && trackKey != "|") {
                 return@update current

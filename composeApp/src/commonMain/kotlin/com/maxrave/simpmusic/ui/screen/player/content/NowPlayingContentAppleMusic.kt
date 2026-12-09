@@ -117,7 +117,9 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicTypog
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicFadeBetween
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicGradientColorAt
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicGradientStops
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicVerticalFadeEdges
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicMeshBackdropState
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.displayName
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicMesh
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicTypography
@@ -1065,11 +1067,12 @@ private fun AppleMusicArtworkPage(
     Box(modifier = Modifier.fillMaxSize()) {
         if (isCurrentPage) {
             var artworkUrl by remember(state.screenData.thumbnailURL) { mutableStateOf(state.screenData.thumbnailURL) }
+            val context = LocalPlatformContext.current
             val containerSize = LocalWindowInfo.current.containerSize
             val coverRequest =
-                remember(artworkUrl, containerSize.width, containerSize.height) {
+                remember(artworkUrl, context, containerSize.width, containerSize.height) {
                     ImageRequest
-                        .Builder(LocalPlatformContext.current)
+                        .Builder(context)
                         .data(artworkUrl)
                         .apply {
                             if (containerSize.width > 0 && containerSize.height > 0) {
