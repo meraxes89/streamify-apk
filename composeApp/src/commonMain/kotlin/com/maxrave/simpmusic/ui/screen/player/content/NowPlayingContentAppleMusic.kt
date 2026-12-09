@@ -3,7 +3,10 @@ package com.maxrave.simpmusic.ui.screen.player.content
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -35,6 +38,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -90,6 +94,7 @@ import com.maxrave.simpmusic.expect.ui.SovereignArtBlurCache
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberDeviceVolumeController
 import com.maxrave.simpmusic.expect.ui.sovereignBlur
@@ -122,6 +127,7 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicGradi
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicGradientStops
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicVerticalFadeEdges
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicMeshBackdropState
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.songInfoSlide
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.displayName
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicMesh
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicTypography
@@ -635,7 +641,12 @@ private fun AppleMusicMainView(
                                 with(localDensity) { coords.size.height.toDp().value.toInt() }
                         },
             ) {
-                AppleMusicMainTitleRow(state = state, actions = actions, typography = typography)
+                AppleMusicMainTitleRow(
+                    state = state,
+                    actions = actions,
+                    typography = typography,
+                    artworkPagerState = state.artworkPagerState,
+                )
                 Spacer(modifier = Modifier.height(20.dp))
                 AppleMusicLyricStrip(
                     state = state,
@@ -996,12 +1007,13 @@ internal fun AppleMusicMainTitleRow(
     state: NowPlayingContentState,
     actions: NowPlayingContentActions,
     typography: AppleMusicTypography,
+    artworkPagerState: PagerState,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).songInfoSlide(artworkPagerState)) {
             Text(
                 text = state.screenData.nowPlayingTitle,
                 style = typography.mainTitle,
@@ -1078,6 +1090,29 @@ private fun AppleMusicArtworkPage(
         label = "appleMusicAnimatedArtworkIn",
     )
 
+    // Pause-shrink (#538 P1, after BitChord's artScale): the sleeve eases to
+    // 0.86 while paused and back to 1.0 on play, read only inside the cover's
+    // graphicsLayer. Current page only — adjacent pager pages never shrink,
+    // and pages presenting the clip/fullscreen overlays keep 1.0 so those
+    // sibling layers stay registered with the cover underneath.
+    val reduceMotion = LocalReduceMotion.current
+    val artScale by
+        animateFloatAsState(
+            targetValue =
+                if (isCurrentPage && !pageShowsClip && !pageShowsFullscreen && !state.controllerState.isPlaying) {
+                    0.86f
+                } else {
+                    1f
+                },
+            animationSpec =
+                if (reduceMotion) {
+                    snap()
+                } else {
+                    spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)
+                },
+            label = "appleMusicArtScale",
+        )
+
     Box(modifier = Modifier.fillMaxSize()) {
         if (isCurrentPage) {
             var artworkUrl by remember(state.screenData.thumbnailURL) { mutableStateOf(state.screenData.thumbnailURL) }
@@ -1105,7 +1140,11 @@ private fun AppleMusicArtworkPage(
                         .align(Alignment.TopCenter)
                         .padding(top = topInset)
                         .fillMaxWidth()
-                        .height(artworkHeight),
+                        .height(artworkHeight)
+                        .graphicsLayer {
+                            scaleX = artScale
+                            scaleY = artScale
+                        },
             ) {
                 AsyncImage(
                     model = coverRequest,
