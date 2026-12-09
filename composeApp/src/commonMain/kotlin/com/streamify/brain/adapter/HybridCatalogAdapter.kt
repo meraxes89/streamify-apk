@@ -57,6 +57,7 @@ class HybridCatalogAdapter(
     private val homeRepository: HomeRepository,
     private val searchRepository: SearchRepository,
     private val playlistRepository: PlaylistRepository,
+    private val homeSingleFlight: HomeSingleFlightCache? = null,
 ) : CatalogPort {
     private val artistCacheMutex = Mutex()
     private val artistBrowseCache = LinkedHashMap<String, Pair<Long, ArtistBrowse>>()
@@ -190,7 +191,9 @@ class HybridCatalogAdapter(
         moodParams: String?,
         limit: Int,
     ): ProviderOutcome<List<GenreMixItem>> {
-        return when (val res = awaitResource("genreMixes", homeRepository.getMoodAndMomentsData())) {
+        val moodFlow = homeSingleFlight?.moodAndMoments { homeRepository.getMoodAndMomentsData() }
+            ?: homeRepository.getMoodAndMomentsData()
+        return when (val res = awaitResource("genreMixes", moodFlow)) {
             is ProviderOutcome.Ok -> {
                 val preferredLower = preferredGenres.map { it.value.trim().lowercase() }.toSet()
                 val allItems = res.data.sections.flatMap { sec ->
@@ -226,7 +229,9 @@ class HybridCatalogAdapter(
         limit: Int,
     ): ProviderOutcome<ChartSummary> {
         val code = regionCode.trim().uppercase().ifBlank { "US" }
-        return when (val res = awaitResource("regionalCharts", homeRepository.getChartData(code))) {
+        val chartFlow = homeSingleFlight?.chartData(code) { homeRepository.getChartData(code) }
+            ?: homeRepository.getChartData(code)
+        return when (val res = awaitResource("regionalCharts", chartFlow)) {
             is ProviderOutcome.Ok -> {
                 val chart = res.data
                 val chartArtists = chart.artists.itemArtists.take(limit).mapNotNull { artist ->
@@ -291,7 +296,10 @@ class HybridCatalogAdapter(
         val resolver = DefaultIdentityResolver()
         val newReleaseStr = safeString(Res.string.new_release, "New releases")
         val musicVideoStr = safeString(Res.string.music_video, "Music videos")
-        val res = awaitResource("newReleases", homeRepository.getNewRelease(newReleaseStr, musicVideoStr))
+        val newReleaseFlow = homeSingleFlight?.newRelease(newReleaseStr, musicVideoStr) {
+            homeRepository.getNewRelease(newReleaseStr, musicVideoStr)
+        } ?: homeRepository.getNewRelease(newReleaseStr, musicVideoStr)
+        val res = awaitResource("newReleases", newReleaseFlow)
         return when (res) {
             is ProviderOutcome.Ok -> {
                 val filterIds = artistFilter.orEmpty()
@@ -443,7 +451,10 @@ class HybridCatalogAdapter(
     ): ProviderOutcome<List<YtmPassthroughSection>> {
         val viewStr = resolveViewString()
         val songStr = resolveSongString()
-        return when (val res = awaitResource("ytmHome", homeRepository.getHomeData(moodParams, viewStr, songStr))) {
+        val homeFlow = homeSingleFlight?.homeData(moodParams, viewStr, songStr) {
+            homeRepository.getHomeData(moodParams, viewStr, songStr)
+        } ?: homeRepository.getHomeData(moodParams, viewStr, songStr)
+        return when (val res = awaitResource("ytmHome", homeFlow)) {
             is ProviderOutcome.Ok -> {
                 val sections = res.data.second.mapNotNull { homeItem ->
                     val items = homeItem.contents.filterNotNull().mapNotNull { it.toPassthroughItem() }

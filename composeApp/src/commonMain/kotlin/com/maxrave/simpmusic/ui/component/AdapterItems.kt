@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Shape
@@ -81,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
@@ -187,7 +189,12 @@ fun HomeItem(
             state = lazyListState,
             flingBehavior = snapperFlingBehavior,
         ) {
-            items(data.contents) { temp ->
+            itemsIndexed(
+                data.contents,
+                key = { idx, temp ->
+                    temp?.let { "${it.videoId ?: it.browseId ?: it.playlistId ?: it.title}_$idx" } ?: "null_$idx"
+                },
+            ) { _, temp ->
                 if (temp != null) {
                     HomeContentCard(
                         temp = temp,
@@ -962,7 +969,7 @@ fun HomeItemContentPlaylist(
                     textWidth
                         .wrapContentHeight(align = Alignment.CenterVertically)
                         .basicMarquee(
-                            initialDelayMillis = 2000,
+                            initialDelayMillis = 3500,
                             repeatDelayMillis = 2000,
                             velocity = 25.dp,
                         ),
@@ -972,6 +979,34 @@ fun HomeItemContentPlaylist(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
+private val THUMBNAIL_W120_REGEX = Regex("([wh])120")
+
+@Composable
+private fun rememberCardImageRequest(
+    url: String?,
+    widthPx: Int,
+    heightPx: Int = widthPx,
+    crossfadeMs: Int = 150,
+): ImageRequest {
+    val context = LocalPlatformContext.current
+    return remember(url, widthPx, heightPx, crossfadeMs, context) {
+        ImageRequest
+            .Builder(context)
+            .data(url)
+            .apply {
+                if (widthPx > 0 && heightPx > 0) {
+                    size(widthPx, heightPx)
+                }
+            }
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCacheKey(url)
+            .memoryCacheKey(url)
+            .crossfade(crossfadeMs)
+            .build()
+    }
+}
+
 @Composable
 fun QuickPicksItem(
     onClick: () -> Unit,
@@ -1004,15 +1039,10 @@ fun QuickPicksItem(
                     // 44dp artwork plus this padding is the grid's cell: 64dp, or 56dp on Android.
                     .padding(horizontal = 10.dp, vertical = if (compactCards) 6.dp else 10.dp),
         ) {
+            val thumbSizePx = with(LocalDensity.current) { 44.dp.roundToPx() }
+            val thumbUrl = data.thumbnails.lastOrNull()?.url
             AsyncImage(
-                model =
-                    ImageRequest
-                        .Builder(LocalPlatformContext.current)
-                        .data(data.thumbnails.lastOrNull()?.url)
-                        .crossfade(550)
-                        .diskCacheKey(data.thumbnails.lastOrNull()?.url)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .build(),
+                model = rememberCardImageRequest(url = thumbUrl, widthPx = thumbSizePx),
                 placeholder = rememberHolderPainter(),
                 contentDescription = stringResource(Res.string.description),
                 contentScale = ContentScale.Crop,
@@ -1049,7 +1079,7 @@ fun QuickPicksItem(
                                 bottom = 3.dp,
                             ).basicMarquee(
                                 iterations = Int.MAX_VALUE,
-                                initialDelayMillis = 2000,
+                                initialDelayMillis = 3500,
                                 repeatDelayMillis = 2000,
                                 velocity = 25.dp,
                             ),
@@ -1086,7 +1116,7 @@ fun QuickPicksItem(
                                     .fillMaxWidth()
                                     .wrapContentHeight(align = Alignment.CenterVertically)
                                     .basicMarquee(
-                                        initialDelayMillis = 2000,
+                                        initialDelayMillis = 3500,
                                         repeatDelayMillis = 2000,
                                         velocity = 25.dp,
                                     ),
@@ -1132,21 +1162,15 @@ fun HomeItemSong(
             val thumb =
                 data.thumbnails.lastOrNull()?.url?.let {
                     if (it.contains("w120")) {
-                        Regex("([wh])120").replace(it, "$1544")
+                        THUMBNAIL_W120_REGEX.replace(it, "$1544")
                     } else {
                         it
                     }
                 }
+            val thumbSizePx = if (fillMaxWidth) 0 else with(LocalDensity.current) { 160.dp.roundToPx() }
             Box(Modifier.align(Alignment.CenterHorizontally)) {
                 AsyncImage(
-                    model =
-                        ImageRequest
-                            .Builder(LocalPlatformContext.current)
-                            .data(thumb)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .diskCacheKey(thumb)
-                            .crossfade(550)
-                            .build(),
+                    model = rememberCardImageRequest(url = thumb, widthPx = thumbSizePx),
                     placeholder = rememberHolderPainter(),
                     error = rememberHolderPainter(),
                     contentDescription = null,
@@ -1203,7 +1227,7 @@ fun HomeItemSong(
                         textWidth
                             .wrapContentHeight(align = Alignment.CenterVertically)
                             .basicMarquee(
-                                initialDelayMillis = 2000,
+                                initialDelayMillis = 3500,
                                 repeatDelayMillis = 2000,
                                 velocity = 25.dp,
                             ).padding(vertical = 3.dp),
@@ -1246,16 +1270,11 @@ fun HomeItemVideo(
                     .heightIn(min = if (compactCards) 160.dp + cardTextBlockFloor() else 230.dp),
         ) {
             val thumb = data.thumbnails.lastOrNull()?.url
+            val thumbHeightPx = if (fillMaxWidth) 0 else with(LocalDensity.current) { 160.dp.roundToPx() }
+            val thumbWidthPx = if (fillMaxWidth) 0 else (thumbHeightPx * 16f / 9f).roundToInt()
             Box(Modifier.align(Alignment.CenterHorizontally)) {
                 AsyncImage(
-                    model =
-                        ImageRequest
-                            .Builder(LocalPlatformContext.current)
-                            .data(thumb)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .diskCacheKey(thumb)
-                            .crossfade(550)
-                            .build(),
+                    model = rememberCardImageRequest(url = thumb, widthPx = thumbWidthPx, heightPx = thumbHeightPx),
                     placeholder = rememberHolderPainter(),
                     error = rememberHolderPainter(),
                     contentDescription = null,
@@ -1310,7 +1329,7 @@ fun HomeItemVideo(
                             .weight(1f)
                             .wrapContentHeight(align = Alignment.CenterVertically)
                             .basicMarquee(
-                                initialDelayMillis = 2000,
+                                initialDelayMillis = 3500,
                                 repeatDelayMillis = 2000,
                                 velocity = 25.dp,
                             ),
@@ -1371,15 +1390,9 @@ fun HomeItemArtist(
                     .heightIn(min = if (compactCards) 160.dp + cardTextBlockFloor() else 230.dp),
         ) {
             val thumb = data.thumbnails.lastOrNull()?.url
+            val thumbSizePx = if (fillMaxWidth) 0 else with(LocalDensity.current) { 160.dp.roundToPx() }
             AsyncImage(
-                model =
-                    ImageRequest
-                        .Builder(LocalPlatformContext.current)
-                        .data(thumb)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .diskCacheKey(thumb)
-                        .crossfade(550)
-                        .build(),
+                model = rememberCardImageRequest(url = thumb, widthPx = thumbSizePx),
                 placeholder = rememberHolderPainter(),
                 error = rememberHolderPainter(),
                 contentDescription = null,
@@ -1420,7 +1433,7 @@ fun HomeItemArtist(
                     textWidth
                         .wrapContentHeight(align = Alignment.CenterVertically)
                         .basicMarquee(
-                            initialDelayMillis = 2000,
+                            initialDelayMillis = 3500,
                             repeatDelayMillis = 2000,
                             velocity = 25.dp,
                         ),
@@ -1494,15 +1507,9 @@ fun ItemVideoChart(
                     .padding(10.dp),
         ) {
             val thumb = data.thumbnails.lastOrNull()?.url
+            val thumbSizePx = with(LocalDensity.current) { 160.dp.roundToPx() }
             AsyncImage(
-                model =
-                    ImageRequest
-                        .Builder(LocalPlatformContext.current)
-                        .data(thumb)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .diskCacheKey(thumb)
-                        .crossfade(550)
-                        .build(),
+                model = rememberCardImageRequest(url = thumb, widthPx = thumbSizePx),
                 placeholder = rememberHolderPainter(),
                 error = rememberHolderPainter(),
                 contentDescription = null,
@@ -1559,7 +1566,7 @@ fun ItemVideoChart(
                                 .width(210.dp)
                                 .wrapContentHeight(align = Alignment.CenterVertically)
                                 .basicMarquee(
-                                    initialDelayMillis = 2000,
+                                    initialDelayMillis = 3500,
                                     repeatDelayMillis = 2000,
                                     velocity = 25.dp,
                                 ).padding(vertical = 3.dp),
@@ -1607,15 +1614,9 @@ fun ItemArtistChart(
                         .padding(end = 20.dp),
             )
             val thumb = data.thumbnails.lastOrNull()?.url
+            val thumbSizePx = with(LocalDensity.current) { 60.dp.roundToPx() }
             AsyncImage(
-                model =
-                    ImageRequest
-                        .Builder(LocalPlatformContext.current)
-                        .data(thumb)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .diskCacheKey(thumb)
-                        .crossfade(550)
-                        .build(),
+                model = rememberCardImageRequest(url = thumb, widthPx = thumbSizePx),
                 placeholder = rememberHolderPainter(),
                 error = rememberHolderPainter(),
                 contentDescription = null,
@@ -1662,7 +1663,7 @@ fun ItemArtistChart(
                         Modifier
                             .wrapContentHeight(align = Alignment.CenterVertically)
                             .basicMarquee(
-                                initialDelayMillis = 2000,
+                                initialDelayMillis = 3500,
                                 repeatDelayMillis = 2000,
                                 velocity = 25.dp,
                             ),
@@ -1769,7 +1770,7 @@ fun ItemTrackChart(
                             .fillMaxWidth()
                             .wrapContentHeight(align = Alignment.CenterVertically)
                             .basicMarquee(
-                                initialDelayMillis = 2000,
+                                initialDelayMillis = 3500,
                                 repeatDelayMillis = 2000,
                                 velocity = 25.dp,
                             ),
@@ -1819,7 +1820,13 @@ fun MoodAndGenresContentItem(
                     is Item -> (data).contents
                     else -> listOf()
                 }
-            items(itemList) { item ->
+            itemsIndexed(
+                itemList,
+                key = { idx, item ->
+                    val moodSong = item as? com.maxrave.domain.data.model.mood.moodmoments.Content
+                    "${moodSong?.videoId ?: moodSong?.title ?: item.hashCode()}_$idx"
+                },
+            ) { _, item ->
                 HomeItemContentPlaylist(onClick = {
                     // The "Songs" shelf mixes tracks into a list that is otherwise all playlists,
                     // so route by videoId: a track starts its radio, everything else opens a page.

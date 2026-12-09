@@ -35,6 +35,7 @@ import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.isSovereignFrostedBlurAllowed
 import com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -55,7 +57,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.DrawModifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
@@ -101,19 +106,57 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
+private val LocalShimmerPhase = staticCompositionLocalOf<State<Float>?> { null }
+
+/**
+ * Provides a single shared shimmer phase clock for all descendant [Modifier.shimmer] modifiers
+ * so skeleton screens run one animation clock instead of one per placeholder box.
+ */
+@Composable
+fun ShimmerClockProvider(content: @Composable () -> Unit) {
+    val active = LocalColdStartInteractiveReady.current && !LocalReduceMotion.current
+    val phase = remember { Animatable(0f) }
+    LaunchedEffect(active) {
+        if (!active) {
+            phase.snapTo(0f)
+            return@LaunchedEffect
+        }
+        phase.snapTo(0f)
+        phase.animateTo(
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(animation = tween(1000, easing = LinearEasing)),
+        )
+    }
+    CompositionLocalProvider(LocalShimmerPhase provides phase.asState(), content = content)
+}
+
 fun Modifier.shimmer(): Modifier =
     composed {
         val appColors = LocalAppColors.current
-        val active = LocalColdStartInteractiveReady.current
-        val phase = remember { Animatable(0f) }
-        LaunchedEffect(active) {
-            if (!active) return@LaunchedEffect
-            phase.snapTo(0f)
-            phase.animateTo(
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(animation = tween(1000, easing = LinearEasing)),
-            )
+        val reduceMotion = LocalReduceMotion.current
+        if (reduceMotion) {
+            return@composed drawBehind {
+                drawRect(color = appColors.shimmerBackground)
+            }
         }
+        val active = LocalColdStartInteractiveReady.current
+        val providedPhase = LocalShimmerPhase.current
+        val phaseState: State<Float> =
+            providedPhase ?: run {
+                val localPhase = remember { Animatable(0f) }
+                LaunchedEffect(active) {
+                    if (!active) {
+                        localPhase.snapTo(0f)
+                        return@LaunchedEffect
+                    }
+                    localPhase.snapTo(0f)
+                    localPhase.animateTo(
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(animation = tween(1000, easing = LinearEasing)),
+                    )
+                }
+                localPhase.asState()
+            }
         val colors =
             remember(appColors.shimmerBackground, appColors.shimmerLine) {
                 listOf(
@@ -123,18 +166,28 @@ fun Modifier.shimmer(): Modifier =
                 )
             }
 
-        drawBehind {
+        drawWithCache {
             val w = size.width
-            if (w > 0f) {
-                val startOffsetX = (-2f * w) + (4f * w * phase.value)
-                drawRect(
-                    brush =
-                        Brush.linearGradient(
-                            colors = colors,
-                            start = Offset(startOffsetX, 0f),
-                            end = Offset(startOffsetX + w, size.height),
-                        ),
-                )
+            val h = size.height
+            val brush =
+                if (w > 0f) {
+                    Brush.linearGradient(
+                        colors = colors,
+                        start = Offset.Zero,
+                        end = Offset(w, h),
+                    )
+                } else {
+                    null
+                }
+            onDrawBehind {
+                if (brush != null && w > 0f) {
+                    val startOffsetX = (-2f * w) + (4f * w * phaseState.value)
+                    clipRect {
+                        translate(left = startOffsetX) {
+                            drawRect(brush = brush)
+                        }
+                    }
+                }
             }
         }
     }

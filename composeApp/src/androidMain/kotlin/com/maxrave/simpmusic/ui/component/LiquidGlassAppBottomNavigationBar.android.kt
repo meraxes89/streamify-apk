@@ -73,7 +73,7 @@ import simpmusic.composeapp.generated.resources.search
 private const val TAG = "LiquidGlassAppBottomNavigationBar"
 
 // How long the bar takes to morph between the tab bar and the collapsed pill.
-private const val BAR_MORPH_MS = 300
+private const val BAR_MORPH_MS = 200
 private val BarEdgePadding = 16.dp
 private val SearchGap = 12.dp
 private val SearchSize = 56.dp
@@ -260,10 +260,18 @@ actual fun LiquidGlassAppBottomNavigationBar(
             } else {
                 flatTabBarWidth(barTabs.size, capsuleBudget)
             }
+        val animateBarMorph =
+            com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady.current &&
+                !com.maxrave.simpmusic.ui.theme.LocalReduceMotion.current
         ConstraintLayout(
             constraintSet = constraintSet,
             modifier = Modifier.fillMaxWidth(),
-            animateChangesSpec = tween(BAR_MORPH_MS),
+            animateChangesSpec =
+                if (animateBarMorph) {
+                    tween(BAR_MORPH_MS)
+                } else {
+                    androidx.compose.animation.core.snap()
+                },
         ) {
             /**
              * LTR: HOME -> MIX FOR YOU -> LIBRARY | SEARCH

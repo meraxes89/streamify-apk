@@ -71,11 +71,16 @@ fun animateColorScheme(
             fraction = if (enabled) progress.value else 1f,
             enabled = enabled,
         )
+    var hasSettledInitialChange by remember { mutableStateOf(false) }
     val current by rememberUpdatedState(displayed)
     LaunchedEffect(colorScheme, enabled, animationSpec) {
         start = current
         end = colorScheme
-        val animate = enabled && start !== end
+        val changed = start !== end
+        val animate = enabled && changed && hasSettledInitialChange
+        if (changed) {
+            hasSettledInitialChange = true
+        }
         progress.snapTo(if (animate) 0f else 1f)
         if (animate) {
             progress.animateTo(1f, animationSpec)
@@ -124,6 +129,7 @@ internal fun animateColorSchemePair(
             fraction = fraction,
             enabled = enabled,
         )
+    var hasSettledInitialChange by remember { mutableStateOf(false) }
     val currentPrimary by rememberUpdatedState(displayedPrimary)
     val currentDark by rememberUpdatedState(displayedDark)
     LaunchedEffect(primaryScheme, forcedDarkScheme, enabled, animationSpec) {
@@ -131,7 +137,11 @@ internal fun animateColorSchemePair(
         primaryEnd = primaryScheme
         darkStart = currentDark
         darkEnd = forcedDarkScheme
-        val animate = enabled && (primaryStart !== primaryEnd || darkStart !== darkEnd)
+        val changed = primaryStart !== primaryEnd || darkStart !== darkEnd
+        val animate = enabled && changed && hasSettledInitialChange
+        if (changed) {
+            hasSettledInitialChange = true
+        }
         progress.snapTo(if (animate) 0f else 1f)
         if (animate) {
             progress.animateTo(1f, animationSpec)

@@ -241,8 +241,12 @@ private fun ChipFrame(
     isAnimated: Boolean,
     content: @Composable () -> Unit,
 ) {
+    val active =
+        isAnimated &&
+            !com.maxrave.simpmusic.ui.theme.LocalReduceMotion.current &&
+            com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady.current
     InfiniteBorderAnimationView(
-        isAnimated = isAnimated,
+        isAnimated = active,
         brush = Brush.sweepGradient(listOf(Color.Gray, Color.White)),
         backgroundColor = Color.Transparent,
         contentPadding = 0.dp,

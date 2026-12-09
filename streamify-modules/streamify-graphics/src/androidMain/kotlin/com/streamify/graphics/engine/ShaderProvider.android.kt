@@ -276,8 +276,10 @@ private object Agsl33Isolated {
      * syntax rejection, anything — means unsupported, with the reason
      * recorded for telemetry and logs.
      */
+    private var precompiledShader: android.graphics.RuntimeShader? = null
+
     fun probeCompile(): CompileProbeResult = try {
-        android.graphics.RuntimeShader(AgslDialect.transpile(LiquidGlassSource.SKSL))
+        precompiledShader = android.graphics.RuntimeShader(AgslDialect.transpile(LiquidGlassSource.SKSL))
         CompileProbeResult(compiled = true, failureReason = null)
     } catch (t: Throwable) {
         // Swallowed deliberately: a broken vendor BSP must degrade the
@@ -285,6 +287,12 @@ private object Agsl33Isolated {
         // reason is recorded and surfaced through
         // CapabilityProbe.compileProbeFailureReason.
         CompileProbeResult(compiled = false, failureReason = "${t::class.simpleName ?: "Throwable"}: ${t.message}")
+    }
+
+    fun takePrecompiledShader(): android.graphics.RuntimeShader? {
+        val shader = precompiledShader
+        precompiledShader = null
+        return shader
     }
 
     /** Constructs the AGSL engine; a source compile failure throws and the
@@ -363,11 +371,18 @@ private class AgslRuntimeShaderEngine(
             glassSurfaceCache[request] = existing
             return existing
         }
+        var recycledShader: android.graphics.RuntimeShader? = null
         if (glassSurfaceCache.size >= MAX_GLASS_SURFACES) {
             val eldestKey = glassSurfaceCache.keys.firstOrNull()
-            if (eldestKey != null) glassSurfaceCache.remove(eldestKey)
+            if (eldestKey != null) {
+                recycledShader = glassSurfaceCache.remove(eldestKey)?.shader
+            }
         }
-        return AgslGlassSurfaceEntry(android.graphics.RuntimeShader(agslTranspiledSource)).also {
+        val shader =
+            recycledShader
+                ?: Agsl33Isolated.takePrecompiledShader()
+                ?: android.graphics.RuntimeShader(agslTranspiledSource)
+        return AgslGlassSurfaceEntry(shader).also {
             glassSurfaceCache[request] = it
         }
     }
