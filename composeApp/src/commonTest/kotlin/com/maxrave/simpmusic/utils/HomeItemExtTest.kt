@@ -94,4 +94,56 @@ class HomeItemExtTest {
 
         assertEquals(listOf("Quick picks", "Listen again", "Forgotten favorites"), merged.map { it.title })
     }
+
+    @Test
+    fun shouldResetHomeScrollToTopResetsOnlyWhenBrainArrivesBeforeUserScroll() {
+        assertTrue(
+            shouldResetHomeScrollToTop(
+                hasBrainShelves = true,
+                userHasScrolled = false,
+                firstVisibleItemIndex = 4,
+                firstVisibleItemScrollOffset = 0,
+            ),
+        )
+        assertTrue(
+            shouldResetHomeScrollToTop(
+                hasBrainShelves = true,
+                userHasScrolled = false,
+                firstVisibleItemIndex = 0,
+                firstVisibleItemScrollOffset = 24,
+            ),
+        )
+        assertFalse(
+            shouldResetHomeScrollToTop(
+                hasBrainShelves = false,
+                userHasScrolled = false,
+                firstVisibleItemIndex = 4,
+                firstVisibleItemScrollOffset = 0,
+            ),
+        )
+        assertFalse(
+            shouldResetHomeScrollToTop(
+                hasBrainShelves = true,
+                userHasScrolled = true,
+                firstVisibleItemIndex = 4,
+                firstVisibleItemScrollOffset = 0,
+            ),
+        )
+        assertFalse(
+            shouldResetHomeScrollToTop(
+                hasBrainShelves = true,
+                userHasScrolled = false,
+                firstVisibleItemIndex = 0,
+                firstVisibleItemScrollOffset = 0,
+            ),
+        )
+    }
+
+    @Test
+    fun resolveHomeBarExpandedFollowsScrollDirectionPastTop() {
+        assertTrue(resolveHomeBarExpanded(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0, isScrollingUp = false))
+        assertFalse(resolveHomeBarExpanded(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 40, isScrollingUp = false))
+        assertFalse(resolveHomeBarExpanded(firstVisibleItemIndex = 1, firstVisibleItemScrollOffset = 0, isScrollingUp = false))
+        assertTrue(resolveHomeBarExpanded(firstVisibleItemIndex = 2, firstVisibleItemScrollOffset = 120, isScrollingUp = true))
+    }
 }

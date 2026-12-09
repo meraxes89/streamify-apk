@@ -194,6 +194,13 @@ fun HomeItem(
                 key = { idx, temp ->
                     temp?.let { "${it.videoId ?: it.browseId ?: it.playlistId ?: it.title}_$idx" } ?: "null_$idx"
                 },
+                contentType = { _, temp ->
+                    when {
+                        temp == null -> "empty"
+                        !temp.videoId.isNullOrEmpty() -> "track_or_video"
+                        else -> "collection"
+                    }
+                },
             ) { _, temp ->
                 if (temp != null) {
                     HomeContentCard(
@@ -556,6 +563,9 @@ private fun cardTextBlockFloor(): Dp {
  */
 @Composable
 internal fun rememberCardHover(enabled: Boolean): Pair<Modifier, Boolean> {
+    if (!enabled || getPlatform() == Platform.Android) {
+        return Modifier to false
+    }
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val pressed by source.collectIsPressedAsState()
@@ -588,6 +598,9 @@ internal fun rememberCardHover(enabled: Boolean): Pair<Modifier, Boolean> {
  */
 @Composable
 internal fun Modifier.hoverZoom(active: Boolean): Modifier {
+    if (getPlatform() == Platform.Android) {
+        return this
+    }
     // (hoverZoom stays: it is the pointer-hover scale, unrelated to navigation heroes.)
     val scale by animateFloatAsState(
         targetValue = if (active) 1.06f else 1f,
@@ -606,6 +619,9 @@ internal fun BoxScope.HoverPlayButton(
     visible: Boolean,
     onClick: () -> Unit,
 ) {
+    if (getPlatform() == Platform.Android) {
+        return
+    }
     val progress by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(200),
@@ -1084,44 +1100,31 @@ fun QuickPicksItem(
                                 velocity = 25.dp,
                             ),
                 )
-                val subtitleRowState = rememberLazyListState()
-                LazyRow(
-                    modifier = Modifier.mouseDragScroll(subtitleRowState),
-                    state = subtitleRowState,
+                Row(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    item {
-                        androidx.compose.animation.AnimatedVisibility(visible = data.isExplicit == true) {
-                            ExplicitBadge(
-                                modifier =
-                                    Modifier
-                                        .size(20.dp)
-                                        .padding(end = 4.dp)
-                                        .weight(1f),
-                            )
-                        }
-                    }
-                    if (data.isLive) {
-                        item { LiveBadge(modifier = Modifier.padding(end = 6.dp)) }
-                    }
-                    item {
-                        Text(
-                            text = data.artists.toListName().connectArtists(),
-                            style = typo().bodySmall,
-                            minLines = 1,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    if (data.isExplicit == true) {
+                        ExplicitBadge(
                             modifier =
                                 Modifier
-                                    .fillMaxWidth()
-                                    .wrapContentHeight(align = Alignment.CenterVertically)
-                                    .basicMarquee(
-                                        initialDelayMillis = 3500,
-                                        repeatDelayMillis = 2000,
-                                        velocity = 25.dp,
-                                    ),
+                                    .size(20.dp)
+                                    .padding(end = 4.dp),
                         )
                     }
+                    if (data.isLive) {
+                        LiveBadge(modifier = Modifier.padding(end = 6.dp))
+                    }
+                    Text(
+                        text = data.artists.toListName().connectArtists(),
+                        style = typo().bodySmall,
+                        minLines = 1,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .wrapContentHeight(align = Alignment.CenterVertically),
+                    )
                 }
             }
         }
