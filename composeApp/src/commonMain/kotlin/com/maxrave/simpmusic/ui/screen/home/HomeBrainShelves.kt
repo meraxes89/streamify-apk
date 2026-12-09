@@ -144,7 +144,7 @@ private val BrainLandscapeGridItemMaxWidth = 400.dp
 
 /**
  * Parent-level debounced impression tracker driven by [LazyGridState.layoutInfo] rather than
- * per-item `onGloballyPositioned` / `findRootCoordinates()` calls.
+ * per-item layout coordinate queries.
  */
 @Composable
 private fun TrackGridImpressions(
