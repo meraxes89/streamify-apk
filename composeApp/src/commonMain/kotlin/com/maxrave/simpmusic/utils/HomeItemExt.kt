@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.utils
 
 import com.maxrave.domain.data.model.home.HomeItem
+import com.streamify.brain.api.HomeShelf
 
 fun HomeItem.isExactQuickPicksShelf(quickPicksTitle: String? = null): Boolean =
     (quickPicksTitle != null && title.equals(quickPicksTitle, ignoreCase = true)) ||
@@ -19,4 +20,49 @@ fun List<HomeItem>.pinQuickPicksToTop(quickPicksTitle: String? = null): List<Hom
     } else {
         this
     }
+}
+
+/**
+ * Filters [HomeItem] shelves rendered below `HomeBrain` in the hybrid Home feed so
+ * Quick Picks and any shelf already rendered by [brainShelves] are not duplicated.
+ */
+fun List<HomeItem>.filterForHybridBelowBrain(
+    brainShelves: List<HomeShelf>,
+    quickPicksTitle: String? = null,
+): List<HomeItem> {
+    if (brainShelves.isEmpty()) return this
+    val hasBrainQuickPicks = brainShelves.any { it is HomeShelf.QuickPicksShelf }
+    val brainTitles = brainShelves.mapNotNullTo(HashSet()) { shelf ->
+        shelf.title.trim().lowercase().takeIf { it.isNotEmpty() }
+    }
+    return filter { item ->
+        if (hasBrainQuickPicks && item.isExactQuickPicksShelf(quickPicksTitle)) {
+            return@filter false
+        }
+        val normalized = item.title.trim().lowercase()
+        normalized.isEmpty() || normalized !in brainTitles
+    }
+}
+
+private fun HomeItem.dedupeKey(): Pair<String, String> =
+    title.trim().lowercase() to (moreEndpoint?.browseId ?: channelId ?: "")
+
+/**
+ * Appends [newItems] onto this list while dropping shelves whose normalized title + endpoint/channel
+ * already exist in the feed, and keeps Quick Picks pinned at index 0.
+ */
+fun List<HomeItem>.appendDeduplicated(
+    newItems: List<HomeItem>,
+    quickPicksTitle: String? = null,
+): List<HomeItem> {
+    if (newItems.isEmpty()) return this
+    val seen = mapTo(HashSet(size)) { it.dedupeKey() }
+    val uniqueNew = ArrayList<HomeItem>(newItems.size)
+    for (item in newItems) {
+        if (seen.add(item.dedupeKey())) {
+            uniqueNew.add(item)
+        }
+    }
+    if (uniqueNew.isEmpty()) return this
+    return (this + uniqueNew).pinQuickPicksToTop(quickPicksTitle)
 }

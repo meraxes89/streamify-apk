@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.utils
 
 import com.maxrave.domain.data.model.home.HomeItem
+import com.streamify.brain.api.HomeShelf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -45,5 +46,52 @@ class HomeItemExtTest {
         val pinned = listOf(listenAgain, heardInShorts).pinQuickPicksToTop("Quick picks")
 
         assertEquals(listOf("Listen again", "Heard in Shorts"), pinned.map { it.title })
+    }
+
+    @Test
+    fun filterForHybridBelowBrainDropsQuickPicksAndMatchingTitles() {
+        val brainShelves = listOf(
+            HomeShelf.QuickPicksShelf(id = "qp", title = "Brain Picks", items = emptyList()),
+            HomeShelf.NewReleasesShelf(id = "nr", title = "New releases", items = emptyList()),
+        )
+        val homeItems = listOf(
+            shelf("Quick picks", itemsPerColumn = 4),
+            shelf("Trending songs", itemsPerColumn = 4),
+            shelf("new releases "),
+            shelf("Listen again"),
+        )
+
+        val filtered = homeItems.filterForHybridBelowBrain(brainShelves, quickPicksTitle = "Quick picks")
+
+        assertEquals(listOf("Trending songs", "Listen again"), filtered.map { it.title })
+    }
+
+    @Test
+    fun filterForHybridBelowBrainKeepsAllWhenBrainShelvesEmpty() {
+        val homeItems = listOf(
+            shelf("Quick picks", itemsPerColumn = 4),
+            shelf("Listen again"),
+        )
+
+        val filtered = homeItems.filterForHybridBelowBrain(emptyList(), quickPicksTitle = "Quick picks")
+
+        assertEquals(homeItems, filtered)
+    }
+
+    @Test
+    fun appendDeduplicatedDropsDuplicatesAndKeepsQuickPicksPinned() {
+        val initial = listOf(
+            shelf("Quick picks", itemsPerColumn = 4),
+            shelf("Listen again"),
+        )
+        val page1 = listOf(
+            shelf("Listen again "),
+            shelf("Forgotten favorites"),
+            shelf("Quick picks", itemsPerColumn = 4),
+        )
+
+        val merged = initial.appendDeduplicated(page1, quickPicksTitle = "Quick picks")
+
+        assertEquals(listOf("Quick picks", "Listen again", "Forgotten favorites"), merged.map { it.title })
     }
 }

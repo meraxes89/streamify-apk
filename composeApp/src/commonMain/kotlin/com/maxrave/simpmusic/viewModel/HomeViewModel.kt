@@ -16,6 +16,7 @@ import com.maxrave.domain.mediaservice.handler.PlaylistType
 import com.maxrave.domain.mediaservice.handler.QueueData
 import com.maxrave.domain.repository.HomeRepository
 import com.maxrave.domain.utils.Resource
+import com.maxrave.simpmusic.utils.appendDeduplicated
 import com.maxrave.simpmusic.utils.isExactQuickPicksShelf
 import com.maxrave.simpmusic.utils.pinQuickPicksToTop
 import com.maxrave.logger.Logger
@@ -104,6 +105,11 @@ class HomeViewModel(
     val accountInfo: StateFlow<Pair<String?, String?>?> = _accountInfo
 
     private var homeJob: Job? = null
+    private var preloadJob: Job? = null
+    private var paginationJob: Job? = null
+    private val paginationInProgress = MutableStateFlow(false)
+    private val requestedContinuations = HashSet<String>()
+    private val chipFeedPager = HomeChipFeedPager()
 
     private val _showSnackBarErrorState =
         MutableSharedFlow<String>(
@@ -244,15 +250,20 @@ class HomeViewModel(
         _loading.value = true
         _homeListState.value = ListState.LOADING
         homeJob?.cancel()
+        preloadJob?.cancel()
+        paginationJob?.cancel()
+        requestedContinuations.clear()
+        chipFeedPager.reset()
+        paginationInProgress.value = false
         homeJob =
             brainScope.launch {
                 language =
                     dataStoreManager.getString(SELECTED_LANGUAGE).first()
                         ?: SUPPORTED_LANGUAGE.codes.first()
                 regionCode = dataStoreManager.location.first()
-                val viewStr = resolveString(Res.string.view_count)
-                val songStr = resolveString(Res.string.song)
-                val quickPicksTitle = resolveString(Res.string.quick_picks)
+                val viewStr = resolveStringOrDefault(Res.string.view_count, "views")
+                val songStr = resolveStringOrDefault(Res.string.song, "song")
+                val quickPicksTitle = resolveStringOrDefault(Res.string.quick_picks, "Quick picks")
                 combine(
                     homeRepository.getHomeData(
                         params,
@@ -262,8 +273,8 @@ class HomeViewModel(
                     homeRepository.getMoodAndMomentsData(),
                     homeRepository.getChartData(dataStoreManager.chartKey.first()),
                     homeRepository.getNewRelease(
-                        resolveString(Res.string.new_release),
-                        resolveString(Res.string.music_video),
+                        resolveStringOrDefault(Res.string.new_release, "New release"),
+                        resolveStringOrDefault(Res.string.music_video, "Music video"),
                     ),
                 ) { home, exploreMood, exploreChart, newRelease ->
                     HomeDataCombine(home, exploreMood, exploreChart, newRelease)
@@ -283,13 +294,14 @@ class HomeViewModel(
                             var contPages = 0
                             while (items.none { it.isExactQuickPicksShelf(quickPicksTitle) } &&
                                 !nextCont.isNullOrEmpty() &&
-                                contPages < MAX_QUICK_PICKS_CONTINUATION_PAGES
+                                contPages < MAX_QUICK_PICKS_CONTINUATION_PAGES &&
+                                requestedContinuations.add(nextCont)
                             ) {
                                 val contRes = homeRepository
                                     .getHomeDataContinue(nextCont, viewStr, songStr)
                                     .firstOrNull()
                                 if (contRes is Resource.Success) {
-                                    nextCont = contRes.data?.first
+                                    nextCont = contRes.data?.first?.takeUnless { it.isEmpty() || it in requestedContinuations }
                                     contRes.data?.second?.let { items.addAll(it) }
                                 } else {
                                     break
@@ -299,6 +311,18 @@ class HomeViewModel(
                             _continuation.value = nextCont
                             _homeItemList.value = items.pinQuickPicksToTop(quickPicksTitle)
                             _homeBackground.value = home.data?.third
+                            if (!nextCont.isNullOrEmpty()) {
+                                preloadJob?.cancel()
+                                preloadJob = brainScope.launch {
+                                    loadContinuationPage(
+                                        token = nextCont,
+                                        viewStr = viewStr,
+                                        songStr = songStr,
+                                        quickPicksTitle = quickPicksTitle,
+                                        isPreload = true,
+                                    )
+                                }
+                            }
                         }
 
                         else -> {
@@ -306,11 +330,7 @@ class HomeViewModel(
                             _homeItemList.value = listOf()
                         }
                     }
-                    if (continuation.value.isNullOrEmpty()) {
-                        _homeListState.value = ListState.PAGINATION_EXHAUST
-                    } else {
-                        _homeListState.value = ListState.IDLE
-                    }
+                    _homeListState.value = idleOrExhaustState(isFiltered = params != null)
                     when (chart) {
                         is Resource.Success -> {
                             _chart.value = chart.data
@@ -372,46 +392,154 @@ class HomeViewModel(
         item.playAllEndpoint?.let { playFromEndpoint(it, item.title) }
     }
 
-    fun getContinueHomeItem(continuation: String?) {
-        viewModelScope.launch {
-            if (continuation.isNullOrEmpty()) {
-                _homeListState.value = ListState.PAGINATION_EXHAUST
-                return@launch
-            } else {
-                log("Get more home item with continuation: $continuation")
-                _homeListState.value = ListState.PAGINATING
-                homeRepository
-                    .getHomeDataContinue(
-                        continuation,
-                        resolveString(Res.string.view_count),
-                        resolveString(Res.string.song),
-                    ).collect { home ->
-                        when (home) {
-                            is Resource.Success -> {
-                                _continuation.value = home.data?.first
-                                val newItems = home.data?.second ?: listOf()
-                                val quickPicksTitle = resolveString(Res.string.quick_picks)
-                                _homeItemList.update { (it + newItems).pinQuickPicksToTop(quickPicksTitle) }
-                                if (home.data?.first.isNullOrEmpty()) {
-                                    _homeListState.value = ListState.PAGINATION_EXHAUST
-                                } else {
-                                    _homeListState.value = ListState.IDLE
-                                }
-                            }
+    private fun idleOrExhaustState(isFiltered: Boolean = _params.value != null): ListState =
+        if (!_continuation.value.isNullOrEmpty() || chipFeedPager.hasMore(isFiltered)) {
+            ListState.IDLE
+        } else {
+            ListState.PAGINATION_EXHAUST
+        }
 
-                            is Resource.Error -> {
-                                _continuation.value = null
-                                val errorMsg = home.message ?: "Unknown error"
-                                Logger.w(tag, "getContinueHomeItem: $errorMsg")
-                                _showSnackBarErrorState.tryEmit(errorMsg)
-                                makeToast(errorMsg)
-                                _homeListState.value = ListState.PAGINATION_EXHAUST
-                            }
-                        }
-                    }
+    fun getContinueHomeItem(continuation: String?) {
+        val isFiltered = _params.value != null
+        if (continuation.isNullOrEmpty() && !chipFeedPager.hasMore(isFiltered)) {
+            _homeListState.value = ListState.PAGINATION_EXHAUST
+            return
+        }
+        paginationJob = brainScope.launch {
+            val viewStr = resolveStringOrDefault(Res.string.view_count, "views")
+            val songStr = resolveStringOrDefault(Res.string.song, "song")
+            val quickPicksTitle = resolveStringOrDefault(Res.string.quick_picks, "Quick picks")
+            if (!continuation.isNullOrEmpty()) {
+                loadContinuationPage(
+                    token = continuation,
+                    viewStr = viewStr,
+                    songStr = songStr,
+                    quickPicksTitle = quickPicksTitle,
+                    isPreload = false,
+                )
+            } else {
+                loadNextChipFeedPage(
+                    viewStr = viewStr,
+                    songStr = songStr,
+                    quickPicksTitle = quickPicksTitle,
+                )
             }
         }
     }
+
+    private suspend fun loadContinuationPage(
+        token: String,
+        viewStr: String,
+        songStr: String,
+        quickPicksTitle: String,
+        isPreload: Boolean,
+    ) {
+        if (!paginationInProgress.compareAndSet(false, true)) return
+        try {
+            if (!requestedContinuations.add(token)) {
+                if (_continuation.value == token) {
+                    _continuation.value = null
+                    _homeListState.value = idleOrExhaustState()
+                }
+                return
+            }
+            log("Get more home item with continuation: $token (preload=$isPreload)")
+            if (!isPreload) {
+                _homeListState.value = ListState.PAGINATING
+            }
+            homeRepository
+                .getHomeDataContinue(
+                    token,
+                    viewStr,
+                    songStr,
+                ).collect { home ->
+                    when (home) {
+                        is Resource.Success -> {
+                            val nextToken = home.data?.first?.takeUnless { it.isEmpty() || it in requestedContinuations }
+                            _continuation.value = nextToken
+                            val newItems = home.data?.second ?: emptyList()
+                            _homeItemList.update { it.appendDeduplicated(newItems, quickPicksTitle) }
+                            _homeListState.value = idleOrExhaustState()
+                        }
+
+                        is Resource.Error -> {
+                            _continuation.value = null
+                            val errorMsg = home.message ?: "Unknown error"
+                            Logger.w(tag, "getContinueHomeItem: $errorMsg")
+                            if (!isPreload) {
+                                _showSnackBarErrorState.tryEmit(errorMsg)
+                                makeToast(errorMsg)
+                            }
+                            _homeListState.value = idleOrExhaustState()
+                        }
+                    }
+                }
+        } finally {
+            paginationInProgress.value = false
+        }
+    }
+
+    private suspend fun loadNextChipFeedPage(
+        viewStr: String,
+        songStr: String,
+        quickPicksTitle: String,
+    ) {
+        if (!paginationInProgress.compareAndSet(false, true)) return
+        try {
+            _homeListState.value = ListState.PAGINATING
+            var attempts = 0
+            while (attempts < 2) {
+                val request = chipFeedPager.nextRequest(isFiltered = _params.value != null) ?: break
+                val previousSize = _homeItemList.value.size
+                when (request) {
+                    is ChipFeedRequest.Initial -> {
+                        homeRepository.getHomeData(request.params, viewStr, songStr).collect { res ->
+                            when (res) {
+                                is Resource.Success -> {
+                                    chipFeedPager.onPageLoaded(res.data?.first)
+                                    val newItems = res.data?.second ?: emptyList()
+                                    _homeItemList.update { it.appendDeduplicated(newItems, quickPicksTitle) }
+                                }
+                                is Resource.Error -> {
+                                    chipFeedPager.onPageFailed()
+                                }
+                            }
+                        }
+                    }
+                    is ChipFeedRequest.Continue -> {
+                        homeRepository.getHomeDataContinue(request.token, viewStr, songStr).collect { res ->
+                            when (res) {
+                                is Resource.Success -> {
+                                    chipFeedPager.onPageLoaded(res.data?.first)
+                                    val newItems = res.data?.second ?: emptyList()
+                                    _homeItemList.update { it.appendDeduplicated(newItems, quickPicksTitle) }
+                                }
+                                is Resource.Error -> {
+                                    chipFeedPager.onPageFailed()
+                                }
+                            }
+                        }
+                    }
+                }
+                if (_homeItemList.value.size > previousSize) break
+                attempts++
+            }
+            _homeListState.value = idleOrExhaustState()
+        } finally {
+            paginationInProgress.value = false
+        }
+    }
+
+    private suspend fun resolveStringOrDefault(
+        resId: org.jetbrains.compose.resources.StringResource,
+        fallback: String,
+    ): String =
+        try {
+            resolveString(resId)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            fallback
+        }
 
     fun exploreChart(
         region: String,
@@ -612,6 +740,8 @@ class HomeViewModel(
     override fun onCleared() {
         flushBrainExposures()
         homeJob?.cancel()
+        preloadJob?.cancel()
+        paginationJob?.cancel()
         chartJob?.cancel()
         brainRefreshJob?.cancel()
         super.onCleared()
