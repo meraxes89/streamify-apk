@@ -1394,6 +1394,9 @@
         <item quantity="other">%1$s listeners</item>
     </plurals>
     <string name="admin_window_days">%1$d days</string>
+    <string name="log_capture_title">Capture app log</string>
+    <string name="log_capture_off_hint">Off. Turn on to save logs to a file for 1 hour; they appear here.</string>
+    <string name="log_capture_on_hint">Capturing until %1$s. Automatically stops after 1 hour.</string>
     <string name="admin_just_now">Just now</string>
     <string name="admin_tab_sdui">SDUI</string>
     <string name="admin_tab_brain">Brain</string>

@@ -198,7 +198,8 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         return
     }
     // Past the guard on purpose: a second instance must not open the same log files.
-    Logger.enableFileLogging(getHomeFolderPath(listOf(".simpmusic", "logs")))
+    // Capture stays off until the user turns it on in the App log screen (#527 follow-up).
+    com.maxrave.simpmusic.ui.screen.other.AppLogCapture.install(getHomeFolderPath(listOf(".simpmusic", "logs")))
 
     // First instance only: deliver our own deep link (non-macOS passes URI via args).
     if (!isMacOS) {

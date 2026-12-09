@@ -119,7 +119,8 @@ class SimpMusicApplication :
     override fun onCreate() {
         super.onCreate()
         // First, so the rest of startup reaches the App log too (Settings → Developer option).
-        Logger.enableFileLogging(File(filesDir, "logs").path)
+        // Capture stays off until the user turns it on in the App log screen (#527 follow-up).
+        com.maxrave.simpmusic.ui.screen.other.AppLogCapture.install(File(filesDir, "logs").path)
         // HomeBrain segmented store root (filesDir/home-brain) — before Koin resolves brain adapters.
         com.streamify.brain.adapter.AndroidBrainSegmentWriter.install(this)
         configCrashlytics(this, BuildKonfig.sentryDsn)

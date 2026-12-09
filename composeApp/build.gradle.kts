@@ -123,6 +123,8 @@ kotlin {
             implementation(libs.ktor.client.okhttp)
         }
         commonMain.dependencies {
+            implementation(libs.kermit.logging)
+            implementation(libs.kermit.io)
             implementation(libs.runtime)
             implementation(libs.foundation)
             implementation(libs.compose.material3)
