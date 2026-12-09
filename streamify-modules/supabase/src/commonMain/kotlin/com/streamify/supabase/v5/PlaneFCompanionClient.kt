@@ -70,6 +70,89 @@ data class GetHybridHomeShelvesResponse(
     @SerialName("shelves") val shelves: HybridHomeShelvesDataDto? = null,
 )
 
+/** `get_admin_dashboard_stats` users block (`admin_active_users_overview` view). */
+@Serializable
+data class AdminUsersDto(
+    @SerialName("online_5m") val online5m: Int = 0,
+    @SerialName("playing_now") val playingNow: Int = 0,
+    @SerialName("dau_24h") val dau24h: Int = 0,
+    @SerialName("wau_7d") val wau7d: Int = 0,
+    @SerialName("mau_30d") val mau30d: Int = 0,
+    @SerialName("stickiness_dau_mau_pct") val stickinessDauMauPct: Double = 0.0,
+    @SerialName("total_profiles") val totalProfiles: Long = 0L,
+)
+
+@Serializable
+data class AdminDevicesDto(
+    @SerialName("online_5m") val online5m: Int = 0,
+    @SerialName("playing_now") val playingNow: Int = 0,
+    @SerialName("active_24h") val active24h: Int = 0,
+    @SerialName("total_registered") val totalRegistered: Long = 0L,
+    @SerialName("revoked") val revoked: Int = 0,
+)
+
+@Serializable
+data class AdminPlaybackDto(
+    @SerialName("plays_24h") val plays24h: Long = 0L,
+    @SerialName("listening_seconds_24h") val listeningSeconds24h: Long = 0L,
+    @SerialName("plays_7d") val plays7d: Long = 0L,
+    @SerialName("listening_seconds_7d") val listeningSeconds7d: Long = 0L,
+    @SerialName("plays_30d") val plays30d: Long = 0L,
+    @SerialName("listening_seconds_30d") val listeningSeconds30d: Long = 0L,
+    @SerialName("lifetime_plays") val lifetimePlays: Long = 0L,
+    @SerialName("lifetime_listening_seconds") val lifetimeListeningSeconds: Long = 0L,
+)
+
+@Serializable
+data class AdminCatalogDto(
+    @SerialName("total_tracks") val totalTracks: Long = 0L,
+    @SerialName("verified_tracks") val verifiedTracks: Long = 0L,
+    @SerialName("zero_duration_tracks") val zeroDurationTracks: Long = 0L,
+    @SerialName("avg_quality_score") val avgQualityScore: Double = 0.0,
+)
+
+@Serializable
+data class AdminTrendDayDto(
+    @SerialName("date") val date: String = "",
+    @SerialName("dau") val dau: Int = 0,
+    @SerialName("plays") val plays: Long = 0L,
+    @SerialName("listening_seconds") val listeningSeconds: Long = 0L,
+)
+
+/** `get_admin_dashboard_stats` response. Field names mirror the SQL `jsonb_build_object`. */
+@Serializable
+data class AdminDashboardStatsDto(
+    @SerialName("computed_at") val computedAt: String? = null,
+    @SerialName("users") val users: AdminUsersDto = AdminUsersDto(),
+    @SerialName("devices") val devices: AdminDevicesDto = AdminDevicesDto(),
+    @SerialName("playback") val playback: AdminPlaybackDto = AdminPlaybackDto(),
+    @SerialName("catalog") val catalog: AdminCatalogDto = AdminCatalogDto(),
+    @SerialName("trend_14d") val trend14d: List<AdminTrendDayDto> = emptyList(),
+)
+
+@Serializable
+data class AdminTopTrackDto(
+    @SerialName("track_id") val trackId: String = "",
+    @SerialName("title") val title: String = "",
+    @SerialName("artist_name") val artistName: String = "",
+    @SerialName("album_name") val albumName: String? = null,
+    @SerialName("duration_sec") val durationSec: Int? = null,
+    @SerialName("thumb_url") val thumbUrl: String? = null,
+    @SerialName("metadata_authority") val metadataAuthority: Int = 0,
+    @SerialName("play_count") val playCount: Long = 0L,
+    @SerialName("unique_listeners") val uniqueListeners: Int = 0,
+    @SerialName("total_listened_sec") val totalListenedSec: Long = 0L,
+    @SerialName("last_played_at") val lastPlayedAt: String? = null,
+)
+
+/** `get_admin_top_tracks` response wrapper. */
+@Serializable
+data class AdminTopTracksResponseDto(
+    @SerialName("computed_at") val computedAt: String? = null,
+    @SerialName("window_days") val windowDays: Int = 30,
+    @SerialName("items") val items: List<AdminTopTrackDto> = emptyList(),
+)
+
 /**
  * Plane F Supabase RPC transport for companion handoff, k-anonymous home shelves,
  * and admin-gated analytics/fleet RPCs.
@@ -152,18 +235,22 @@ class PlaneFCompanionClient(
         }
     }
 
-    suspend fun getAdminDashboardStats(): RpcResult<JsonObject> =
-        executor.invoke("get_admin_dashboard_stats", "{}") { it }
+    suspend fun getAdminDashboardStats(): RpcResult<AdminDashboardStatsDto> =
+        executor.invoke("get_admin_dashboard_stats", "{}") { root ->
+            json.decodeFromJsonElement<AdminDashboardStatsDto>(root)
+        }
 
     suspend fun getAdminEdgeComputeStats(): RpcResult<JsonObject> =
         executor.invoke("get_admin_edge_compute_stats", "{}") { it }
 
-    suspend fun getAdminTopTracks(limit: Int = 25, windowDays: Int = 30): RpcResult<JsonObject> {
+    suspend fun getAdminTopTracks(limit: Int = 25, windowDays: Int = 30): RpcResult<AdminTopTracksResponseDto> {
         val body = buildJsonObject {
             put("p_limit", limit)
             put("p_window_days", windowDays)
         }
-        return executor.invoke("get_admin_top_tracks", json.encodeToString(body)) { it }
+        return executor.invoke("get_admin_top_tracks", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<AdminTopTracksResponseDto>(root)
+        }
     }
 
     suspend fun getAdminFleetOverview(): RpcResult<JsonObject> =

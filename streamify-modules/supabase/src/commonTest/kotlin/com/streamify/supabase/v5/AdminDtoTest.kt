@@ -1,0 +1,175 @@
+package com.streamify.supabase.v5
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Contract tests for the Plane F admin RPC DTOs (#527). Fixture shapes mirror
+ * the `jsonb_build_object` construction in
+ * `20261201000500_v5_plane_f_companions_and_shelves.sql` (`get_admin_dashboard_stats`
+ * :291-326, `get_admin_top_tracks` :448-473).
+ */
+class AdminDtoTest {
+
+    private val json = SupabaseRpcExecutor.DefaultJson
+
+    private fun decodeDashboard(body: String): AdminDashboardStatsDto =
+        json.decodeFromJsonElement<AdminDashboardStatsDto>(json.parseToJsonElement(body).jsonObject)
+
+    private fun decodeTopTracks(body: String): AdminTopTracksResponseDto =
+        json.decodeFromJsonElement<AdminTopTracksResponseDto>(json.parseToJsonElement(body).jsonObject)
+
+    @Test
+    fun dashboardStatsDecodeFullShape() {
+        val dto = decodeDashboard(
+            """
+            {
+              "computed_at": "2026-12-09T09:41:00.123456+00:00",
+              "users": {"online_5m": 42, "playing_now": 7, "dau_24h": 310, "wau_7d": 1200,
+                        "mau_30d": 5400, "stickiness_dau_mau_pct": 5.7, "total_profiles": 8123},
+              "devices": {"online_5m": 40, "playing_now": 7, "active_24h": 512,
+                          "total_registered": 9011, "revoked": 3},
+              "playback": {"plays_24h": 1823, "listening_seconds_24h": 411000,
+                           "plays_7d": 10240, "listening_seconds_7d": 2300000,
+                           "plays_30d": 40210, "listening_seconds_30d": 9100000,
+                           "lifetime_plays": 812345, "lifetime_listening_seconds": 180000000},
+              "catalog": {"total_tracks": 52310, "verified_tracks": 40112,
+                          "zero_duration_tracks": 318, "avg_quality_score": 87.5},
+              "trend_14d": [
+                {"date": "2026-12-08", "dau": 291, "plays": 1701, "listening_seconds": 388000},
+                {"date": "2026-12-09", "dau": 310, "plays": 1823, "listening_seconds": 411000}
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals("2026-12-09T09:41:00.123456+00:00", dto.computedAt)
+        assertEquals(42, dto.users.online5m)
+        assertEquals(7, dto.users.playingNow)
+        assertEquals(310, dto.users.dau24h)
+        assertEquals(1200, dto.users.wau7d)
+        assertEquals(5400, dto.users.mau30d)
+        assertEquals(5.7, dto.users.stickinessDauMauPct)
+        assertEquals(8123L, dto.users.totalProfiles)
+        assertEquals(9011L, dto.devices.totalRegistered)
+        assertEquals(3, dto.devices.revoked)
+        assertEquals(1823L, dto.playback.plays24h)
+        assertEquals(411000L, dto.playback.listeningSeconds24h)
+        assertEquals(812345L, dto.playback.lifetimePlays)
+        assertEquals(52310L, dto.catalog.totalTracks)
+        assertEquals(318L, dto.catalog.zeroDurationTracks)
+        assertEquals(87.5, dto.catalog.avgQualityScore)
+        assertEquals(2, dto.trend14d.size)
+        assertEquals("2026-12-09", dto.trend14d[1].date)
+        assertEquals(310, dto.trend14d[1].dau)
+        assertEquals(411000L, dto.trend14d[1].listeningSeconds)
+    }
+
+    @Test
+    fun dashboardStatsToleratesUnknownAndMissingKeys() {
+        val dto = decodeDashboard("""{"computed_at": "2026-12-09T00:00:00Z", "future_field": {"x": 1}}""")
+        assertEquals("2026-12-09T00:00:00Z", dto.computedAt)
+        assertEquals(0, dto.users.dau24h)
+        assertEquals(0L, dto.catalog.totalTracks)
+        assertTrue(dto.trend14d.isEmpty())
+
+        val empty = decodeDashboard("{}")
+        assertNull(empty.computedAt)
+        assertEquals(0L, dto.playback.lifetimePlays)
+    }
+
+    @Test
+    fun topTracksDecodeFullShapeWithNullableCatalogFields() {
+        val dto = decodeTopTracks(
+            """
+            {
+              "computed_at": "2026-12-09T09:41:00Z",
+              "window_days": 7,
+              "items": [
+                {"track_id": "t1", "title": "Song One", "artist_name": "Artist A",
+                 "album_name": "Album A", "duration_sec": 214, "thumb_url": "https://img/1.jpg",
+                 "metadata_authority": 83, "play_count": 954, "unique_listeners": 301,
+                 "total_listened_sec": 181000, "last_played_at": "2026-12-09T08:15:00Z"},
+                {"track_id": "t2", "title": "Unknown Track", "artist_name": "Unknown Artist",
+                 "album_name": null, "duration_sec": null, "thumb_url": null,
+                 "metadata_authority": 0, "play_count": 12, "unique_listeners": 4,
+                 "total_listened_sec": 900, "last_played_at": null}
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(7, dto.windowDays)
+        assertEquals(2, dto.items.size)
+        val first = dto.items[0]
+        assertEquals("t1", first.trackId)
+        assertEquals(214, first.durationSec)
+        assertEquals(83, first.metadataAuthority)
+        assertEquals(954L, first.playCount)
+        assertEquals(301, first.uniqueListeners)
+        assertEquals(181000L, first.totalListenedSec)
+        val second = dto.items[1]
+        assertNull(second.albumName)
+        assertNull(second.durationSec)
+        assertNull(second.lastPlayedAt)
+    }
+
+    @Test
+    fun topTracksDefaultsOnEmptyObject() {
+        val dto = decodeTopTracks("{}")
+        assertEquals(30, dto.windowDays)
+        assertTrue(dto.items.isEmpty())
+        assertNull(dto.computedAt)
+    }
+
+    private class FakeExecutor(
+        private val fixtures: Map<String, String>,
+    ) : SupabaseRpcExecutor(
+        httpClient = HttpClient(MockEngine { respond("", HttpStatusCode.OK) }),
+    ) {
+        val calls = mutableListOf<Pair<String, String>>()
+
+        override suspend fun <T> invoke(
+            rpcName: String,
+            bodyJson: String,
+            deviceId: String?,
+            decode: (JsonObject) -> T,
+        ): RpcResult<T> {
+            calls += rpcName to bodyJson
+            val root = SupabaseRpcExecutor.DefaultJson.parseToJsonElement(fixtures.getValue(rpcName)).jsonObject
+            return RpcResult.Ok(decode(root))
+        }
+    }
+
+    @Test
+    fun clientSendsWindowParamsAndDecodesTopTracks() = runTest {
+        val executor = FakeExecutor(
+            mapOf(
+                "get_admin_top_tracks" to """{"computed_at":"2026-12-09T00:00:00Z","window_days":90,"items":[]}""",
+                "get_admin_dashboard_stats" to """{"computed_at":"2026-12-09T00:00:00Z","users":{"dau_24h":5}}""",
+            ),
+        )
+        val client = PlaneFCompanionClient(executor)
+
+        val top = client.getAdminTopTracks(limit = 50, windowDays = 90)
+        assertTrue(top is RpcResult.Ok)
+        val sentBody = executor.calls.single { it.first == "get_admin_top_tracks" }.second
+        val sent = SupabaseRpcExecutor.DefaultJson.parseToJsonElement(sentBody).jsonObject
+        assertEquals("50", sent["p_limit"]?.jsonPrimitive?.content)
+        assertEquals("90", sent["p_window_days"]?.jsonPrimitive?.content)
+
+        val stats = client.getAdminDashboardStats()
+        assertTrue(stats is RpcResult.Ok)
+        assertEquals(5, (stats as RpcResult.Ok).data.users.dau24h)
+    }
+}
