@@ -209,3 +209,14 @@ class PlayerSheetMotion(
 
     fun collapsedAlpha(progress: Float): Float = alpha(1f - progress * 2f)
 }
+
+internal fun externalContainerFillAlpha(progress: Float): Float =
+    ((progress.coerceIn(0f, 1f) - 0.05f) / 0.35f).coerceIn(0f, 1f)
+
+internal fun externalExpandedAlpha(progress: Float): Float =
+    ((progress.coerceIn(0f, 1f) - 0.15f) / 0.50f).coerceIn(0f, 1f)
+
+internal fun externalContentTranslationY(
+    collapsedTopPx: Float,
+    progress: Float,
+): Float = collapsedTopPx * (1f - progress.coerceIn(0f, 1f))

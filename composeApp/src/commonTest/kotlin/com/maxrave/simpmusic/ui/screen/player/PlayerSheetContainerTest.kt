@@ -67,4 +67,19 @@ class PlayerSheetContainerTest {
         assertEquals(0f, motion.expandedAlpha(0.5f), 0.01f)
         assertEquals(1f, motion.expandedAlpha(1f), 0.01f)
     }
+
+    @Test
+    fun externalMorphHelpers_eliminateBlackDeadZoneAndTranslateContentWithSheet() {
+        assertEquals(0f, externalContainerFillAlpha(0f), 0.01f)
+        assertEquals(0f, externalContainerFillAlpha(0.05f), 0.01f)
+        assertEquals(1f, externalContainerFillAlpha(0.40f), 0.01f)
+
+        assertEquals(0f, externalExpandedAlpha(0.15f), 0.01f)
+        assertTrue(externalExpandedAlpha(0.40f) >= 0.5f)
+        assertEquals(1f, externalExpandedAlpha(0.65f), 0.01f)
+
+        assertEquals(800f, externalContentTranslationY(800f, 0f), 0.01f)
+        assertEquals(400f, externalContentTranslationY(800f, 0.5f), 0.01f)
+        assertEquals(0f, externalContentTranslationY(800f, 1f), 0.01f)
+    }
 }

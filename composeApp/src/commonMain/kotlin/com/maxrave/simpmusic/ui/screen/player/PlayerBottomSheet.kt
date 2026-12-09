@@ -89,10 +89,10 @@ fun PlayerBottomSheet(
     val outlineCache = remember { PlayerSheetOutlineCache() }
     val expandedColor = expandedBackgroundColor.copy(alpha = 1f)
 
-    val expandedAlpha: (Float) -> Float = if (morphCollapsedContainer && !motionConfig.reduceMotion) {
-        motion::expandedAlpha
-    } else {
-        { progress -> ((progress - 0.15f) * 4f).coerceIn(0f, 1f) }
+    val expandedAlpha: (Float) -> Float = when {
+        hasExternalCollapsedSurface && morphCollapsedContainer && !motionConfig.reduceMotion -> ::externalExpandedAlpha
+        morphCollapsedContainer && !motionConfig.reduceMotion -> motion::expandedAlpha
+        else -> { progress -> ((progress - 0.15f) * 4f).coerceIn(0f, 1f) }
     }
     val miniPlayerAlpha: (Float) -> Float = if (morphCollapsedContainer && !motionConfig.reduceMotion) {
         motion::collapsedAlpha
@@ -254,7 +254,7 @@ fun PlayerBottomSheet(
                         ).createOutline(size, layoutDirection, this)
                     }
                     val baseColor = if (style != null) lerp(style.color.copy(alpha = 1f), expandedColor, progress) else expandedColor
-                    val fillAlpha = if (hasExternalCollapsedSurface) (progress * 2.5f).coerceIn(0f, 1f) else 1f
+                    val fillAlpha = if (hasExternalCollapsedSurface) externalContainerFillAlpha(progress) else 1f
                     drawOutline(outline, baseColor.copy(alpha = baseColor.alpha * fillAlpha))
                     drawContent()
                     if (style?.border != null && bounds != null && progress < 1f) {
@@ -291,6 +291,12 @@ fun PlayerBottomSheet(
                     .focusGroup()
                     .graphicsLayer {
                         val contentAlpha = expandedAlpha(state.progress).coerceIn(0f, 1f)
+                        val bounds = container?.bounds
+                        translationY = if (hasExternalCollapsedSurface && bounds != null) {
+                            externalContentTranslationY(bounds.top, state.progress)
+                        } else {
+                            0f
+                        }
                         compositingStrategy = if (contentAlpha > 0f && contentAlpha < 1f) {
                             CompositingStrategy.Offscreen
                         } else {
