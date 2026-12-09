@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.utils
 
 import com.maxrave.domain.data.model.home.HomeItem
+import com.streamify.brain.api.HomeShelf
 
 fun HomeItem.isExactQuickPicksShelf(quickPicksTitle: String? = null): Boolean =
     (quickPicksTitle != null && title.equals(quickPicksTitle, ignoreCase = true)) ||
@@ -18,5 +19,27 @@ fun List<HomeItem>.pinQuickPicksToTop(quickPicksTitle: String? = null): List<Hom
         list
     } else {
         this
+    }
+}
+
+/**
+ * Filters [HomeItem] shelves rendered below `HomeBrain` in the hybrid Home feed so
+ * Quick Picks and any shelf already rendered by [brainShelves] are not duplicated.
+ */
+fun List<HomeItem>.filterForHybridBelowBrain(
+    brainShelves: List<HomeShelf>,
+    quickPicksTitle: String? = null,
+): List<HomeItem> {
+    if (brainShelves.isEmpty()) return this
+    val hasBrainQuickPicks = brainShelves.any { it is HomeShelf.QuickPicksShelf }
+    val brainTitles = brainShelves.mapNotNullTo(HashSet()) { shelf ->
+        shelf.title.trim().lowercase().takeIf { it.isNotEmpty() }
+    }
+    return filter { item ->
+        if (hasBrainQuickPicks && item.isExactQuickPicksShelf(quickPicksTitle)) {
+            return@filter false
+        }
+        val normalized = item.title.trim().lowercase()
+        normalized.isEmpty() || normalized !in brainTitles
     }
 }

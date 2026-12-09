@@ -126,6 +126,7 @@ import com.maxrave.domain.data.model.mood.Mood
 import com.maxrave.domain.extension.now
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
 import com.maxrave.simpmusic.utils.isQuickPicksShelf
+import com.maxrave.simpmusic.utils.filterForHybridBelowBrain
 import com.maxrave.simpmusic.utils.pinQuickPicksToTop
 import com.maxrave.domain.mediaservice.handler.PlaylistType
 import com.maxrave.domain.mediaservice.handler.QueueData
@@ -325,6 +326,10 @@ fun HomeScreen(
     val chartLoading by viewModel.loadingChart.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val homeFeed by viewModel.homeFeed.collectAsStateWithLifecycle()
+    val controlledHomeShelves =
+        remember(homeShelves, homeFeed.shelves, quickPicksTitle) {
+            homeShelves.filterForHybridBelowBrain(homeFeed.shelves, quickPicksTitle)
+        }
     val showDebugScores by viewModel.showDebugScores.collectAsStateWithLifecycle()
     val regionChart by viewModel.regionCodeChart.collectAsStateWithLifecycle()
     val reloadDestination by sharedViewModel.reloadDestination.collectAsStateWithLifecycle()
@@ -632,11 +637,11 @@ fun HomeScreen(
                         scrollState.layoutInfo.visibleItemsInfo
                             .lastOrNull()
                             ?.index ?: -9
-                    ) >= (scrollState.layoutInfo.totalItemsCount - 1)
+                    ) >= (scrollState.layoutInfo.totalItemsCount - 3)
             }
         }
 
-    LaunchedEffect(key1 = shouldStartPaginate.value) {
+    LaunchedEffect(shouldStartPaginate.value, homeListState, continuation) {
         Logger.d("HomeScreen", "shouldStartPaginate: ${shouldStartPaginate.value}")
         Logger.d("HomeScreen", "homeListState: $homeListState")
         Logger.d("HomeScreen", "Continuation: $continuation")
@@ -980,19 +985,20 @@ fun HomeScreen(
                                     }
                                 }
                             }
-                        } else {
-                            itemsIndexed(homeShelves, key = { _, item ->
+                        }
+                        if (controlledHomeShelves.isNotEmpty()) {
+                            itemsIndexed(controlledHomeShelves, key = { _, item ->
                                 "shelf_${item.title}_${item.channelId ?: item.moreEndpoint?.browseId ?: item.hashCode()}"
                             }) { index, item ->
                             Box(
                                 modifier =
-                                    if (index in 1..6) {
+                                    if (!hasBrainShelves && index in 1..6) {
                                         Modifier.staggeredEnter(index = index - 1)
                                     } else {
                                         Modifier
                                     },
                             ) {
-                                if (index == 0) {
+                                if (!hasBrainShelves && index == 0) {
                                     val glowGradient = remember(animatedColor, pageBackground) {
                                         listOf(animatedColor, pageBackground)
                                     }
@@ -1068,7 +1074,7 @@ fun HomeScreen(
                                         Modifier
                                             .padding(horizontal = 15.dp),
                                 ) {
-                                    if (index == 0) {
+                                    if (!hasBrainShelves && index == 0) {
                                         // The header's own height plus 8dp, so the first section does not
                                         // sit right under the chips.
                                         Spacer(
@@ -1133,91 +1139,89 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        if (homeListState == ListState.PAGINATION_EXHAUST) {
-                            itemsIndexed(newRelease, key = { idx, it -> "new_release_${it.title}_${it.channelId ?: it.moreEndpoint?.browseId ?: idx}" }) { _, it ->
-                                AnimatedVisibility(
-                                    visible = newRelease.isNotEmpty(),
+                        itemsIndexed(newRelease, key = { idx, it -> "new_release_${it.title}_${it.channelId ?: it.moreEndpoint?.browseId ?: idx}" }) { _, it ->
+                            AnimatedVisibility(
+                                visible = newRelease.isNotEmpty(),
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .padding(horizontal = 15.dp),
                                 ) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .padding(horizontal = 15.dp),
-                                    ) {
-                                        HomeItem(
+                                    HomeItem(
+                                        navController = navController,
+                                        data = it,
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            AnimatedVisibility(
+                                visible = moodMomentAndGenre != null,
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .padding(horizontal = 15.dp),
+                                ) {
+                                    moodMomentAndGenre?.let {
+                                        MoodMomentAndGenre(
+                                            mood = it,
                                             navController = navController,
-                                            data = it,
                                         )
                                     }
                                 }
                             }
+                        }
+                        if (homeFeed.shelves.none { it is HomeShelf.ChartShelf }) {
                             item {
-                                AnimatedVisibility(
-                                    visible = moodMomentAndGenre != null,
+                                Column(
+                                    Modifier
+                                        .padding(vertical = 10.dp)
+                                        .padding(horizontal = 15.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .padding(horizontal = 15.dp),
-                                    ) {
-                                        moodMomentAndGenre?.let {
-                                            MoodMomentAndGenre(
-                                                mood = it,
-                                                navController = navController,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            if (homeFeed.shelves.none { it is HomeShelf.ChartShelf }) {
-                                item {
-                                    Column(
-                                        Modifier
-                                            .padding(vertical = 10.dp)
-                                            .padding(horizontal = 15.dp),
-                                        verticalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        ChartTitle()
-                                        Spacer(modifier = Modifier.height(5.dp))
-                                        Crossfade(targetState = regionChart) {
-                                            if (it != null) {
-                                                DropdownButton(
-                                                    items = CHART_SUPPORTED_COUNTRY.itemsData.toList(),
-                                                    defaultSelected =
-                                                        CHART_SUPPORTED_COUNTRY.itemsData.getOrNull(
-                                                            CHART_SUPPORTED_COUNTRY.items.indexOf(it),
-                                                        )
-                                                            ?: CHART_SUPPORTED_COUNTRY.itemsData[1],
-                                                ) {
-                                                    viewModel.exploreChart(
-                                                        CHART_SUPPORTED_COUNTRY.items[
-                                                            CHART_SUPPORTED_COUNTRY.itemsData.indexOf(
-                                                                it,
-                                                            ),
-                                                        ],
+                                    ChartTitle()
+                                    Spacer(modifier = Modifier.height(5.dp))
+                                    Crossfade(targetState = regionChart) {
+                                        if (it != null) {
+                                            DropdownButton(
+                                                items = CHART_SUPPORTED_COUNTRY.itemsData.toList(),
+                                                defaultSelected =
+                                                    CHART_SUPPORTED_COUNTRY.itemsData.getOrNull(
+                                                        CHART_SUPPORTED_COUNTRY.items.indexOf(it),
                                                     )
-                                                }
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(5.dp))
-                                        Crossfade(
-                                            targetState = chartLoading,
-                                            label = "Chart",
-                                        ) { loading ->
-                                            if (!loading) {
-                                                chart?.let {
-                                                    ChartData(
-                                                        chart = it,
-                                                        navController = navController,
-                                                    )
-                                                }
-                                            } else {
-                                                CenterLoadingBox(
-                                                    modifier =
-                                                        Modifier
-                                                            .fillMaxWidth()
-                                                            .height(400.dp),
+                                                        ?: CHART_SUPPORTED_COUNTRY.itemsData[1],
+                                            ) {
+                                                viewModel.exploreChart(
+                                                    CHART_SUPPORTED_COUNTRY.items[
+                                                        CHART_SUPPORTED_COUNTRY.itemsData.indexOf(
+                                                            it,
+                                                        ),
+                                                    ],
                                                 )
                                             }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(5.dp))
+                                    Crossfade(
+                                        targetState = chartLoading,
+                                        label = "Chart",
+                                    ) { loading ->
+                                        if (!loading) {
+                                            chart?.let {
+                                                ChartData(
+                                                    chart = it,
+                                                    navController = navController,
+                                                )
+                                            }
+                                        } else {
+                                            CenterLoadingBox(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .height(400.dp),
+                                            )
                                         }
                                     }
                                 }
