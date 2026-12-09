@@ -143,6 +143,7 @@ import com.maxrave.simpmusic.ui.icon.Search
 import com.maxrave.simpmusic.ui.icon.Shuffle
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
+import com.maxrave.simpmusic.ui.theme.motionSpec
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.seed
@@ -187,6 +188,7 @@ import com.streamify.navigation.LocalNavAnimatedVisibilityScope
 import com.streamify.navigation.LocalNavigationSeedStore
 import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.LocalNavEntranceInfo
+import com.streamify.navigation.navigateGuarded
 import com.streamify.navigation.sharedHero
 
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalMaterial3Api::class)
@@ -406,7 +408,7 @@ fun PlaylistScreen(
     ) {
     Crossfade(
         targetState = uiState,
-        animationSpec = tween(150),
+        animationSpec = motionSpec(tween(150)),
     ) { state ->
         Logger.w(tag, "State hash: ${state.hashCode()}")
         when (state) {
@@ -487,7 +489,7 @@ fun PlaylistScreen(
                                         onSubtitleClick =
                                             if (data.author.id.isNotEmpty()) {
                                                 {
-                                                    navController.navigate(
+                                                    navController.navigateGuarded(navigator,
                                                         ArtistDestination(
                                                             data.author.id,
                                                         ),

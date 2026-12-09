@@ -10,6 +10,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.horizontalScroll
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -207,8 +209,9 @@ fun DesktopSidebar(
     }
 
     // The library sources are one-shot reads, not observed queries, so the list is read again whenever
-    // the user moves between screens, which is where a like, follow or new playlist happens.
-    LaunchedEffect(currentBackStackEntry?.id) { viewModel.refresh() }
+    // the user moves to a different destination, which is where a like, follow or new playlist happens.
+    // Keyed by route, not entry id: re-entering the same destination type does not re-read the sources.
+    LaunchedEffect(currentBackStackEntry?.destination?.route) { viewModel.refresh() }
     val collapsed by viewModel.collapsed.collectAsStateWithLifecycle()
     val overview by viewModel.overview.collectAsStateWithLifecycle()
     val libraryItems by viewModel.items.collectAsStateWithLifecycle()
@@ -435,7 +438,17 @@ private fun SidebarNavRow(
             .then(if (collapsed) Modifier.size(48.dp) else Modifier.fillMaxWidth().height(48.dp))
             .then(if (selected) Modifier.liquidGlass(backdrop, RoundedCornerShape(24.dp), highlight = SidebarGlassRim) else Modifier)
             .clip(RoundedCornerShape(24.dp))
-            .clickable(onClick = onClick)
+            .then(
+                if (collapsed) {
+                    Modifier.semantics { contentDescription = label }
+                } else {
+                    Modifier
+                },
+            ).selectable(
+                selected = selected,
+                role = Role.Tab,
+                onClick = onClick,
+            )
             .padding(horizontal = if (collapsed) 0.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(16.dp),

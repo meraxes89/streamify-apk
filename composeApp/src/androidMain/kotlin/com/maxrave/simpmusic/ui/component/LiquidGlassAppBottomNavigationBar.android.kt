@@ -32,6 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -61,6 +66,9 @@ import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.navigateTopLevelTab
 import com.streamify.graphics.material.GlassRole
 import kotlin.reflect.KClass
+import org.jetbrains.compose.resources.stringResource
+import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.search
 
 private const val TAG = "LiquidGlassAppBottomNavigationBar"
 
@@ -269,6 +277,7 @@ actual fun LiquidGlassAppBottomNavigationBar(
                 modifier = Modifier.layoutId("toolbar"),
                 content = {
                     // Exactly two children, in this order, for the measure policy below.
+                    val searchLabel = stringResource(Res.string.search)
                     if (liquidGlass) {
                         LiquidGlassTabBar(
                             tabs = barTabs,
@@ -294,7 +303,11 @@ actual fun LiquidGlassAppBottomNavigationBar(
                                         CircleShape,
                                         searchFabInteraction,
                                         glassRole = GlassRole.FLOATING_FAB,
-                                    ).clickable { selectTab(BottomNavScreen.Search.ordinal) },
+                                    ).semantics {
+                                        role = Role.Tab
+                                        this.selected = selectedIndex == BottomNavScreen.Search.ordinal
+                                        contentDescription = searchLabel
+                                    }.clickable { selectTab(BottomNavScreen.Search.ordinal) },
                             contentAlignment = Alignment.Center,
                         ) {
                             BottomNavScreen.Search.icon()

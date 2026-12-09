@@ -241,6 +241,10 @@ class NavigationRegressionTest {
             navHostSource.contains("entranceRegistry.record("),
             "StreamifyNavHost transition lambdas must stage() rather than mutating SnapshotStateMap",
         )
+        assertFalse(
+            navHostSource.contains("bindPendingHeroEntryId(targetState.id)"),
+            "StreamifyNavHost must bind pending hero outside transition lambdas, not mutate snapshot state there",
+        )
 
         val staggeredSource = repoFile("streamify-modules/motion/src/commonMain/kotlin/com/streamify/motion/StaggeredEntrance.kt")
         val graphicsBlock = staggeredSource.substringAfter("this.graphicsLayer {")
@@ -260,6 +264,14 @@ class NavigationRegressionTest {
         assertTrue(
             navGraphSource.contains("isTier4SoftwareRasterizer()"),
             "AppNavigationGraph must pass isTier4SoftwareRasterizer() into NavigationCapability.heroesAllowed",
+        )
+        assertTrue(
+            navGraphSource.contains("hasActiveHero = {"),
+            "AppNavigationGraph must thread heroesEnabled into StreamifyNavHost hasActiveHero",
+        )
+        assertTrue(
+            navGraphSource.contains("!= Orientation.LANDSCAPE"),
+            "AppNavigationGraph hasActiveHero gate must fall back to DepthPush in landscape",
         )
 
         val albumSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/AlbumScreen.kt")
@@ -321,6 +333,16 @@ class NavigationRegressionTest {
         assertTrue(
             skeletonSource.contains("seed?.entityId"),
             "SeededDetailLoadingSkeleton must consume DestinationSeed.entityId",
+        )
+
+        val viewModelModuleSource = repoFile(
+            "composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/di/ViewModelModule.kt",
+        )
+        assertTrue(
+            viewModelModuleSource.contains("single {\n            LibraryViewModel(") &&
+                viewModelModuleSource.contains("single {\n            HomeViewModel(") &&
+                viewModelModuleSource.contains("single {\n            AnalyticsViewModel("),
+            "Tab ViewModels must be Koin singles (like SearchViewModel) so tab switches keep their state",
         )
     }
 }

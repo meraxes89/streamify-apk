@@ -156,7 +156,7 @@ val viewModelModule =
                 get(),
             )
         }
-        viewModel {
+        single {
             LibraryViewModel(
                 get(),
                 get(),
@@ -189,7 +189,7 @@ val viewModelModule =
                 get(),
             )
         }
-        viewModel {
+        single {
             HomeViewModel(
                 dataStoreManager = get(),
                 homeRepository = get(),
@@ -310,7 +310,7 @@ val viewModelModule =
                 get(),
             )
         }
-        viewModel {
+        single {
             AnalyticsViewModel(
                 get(),
                 get(),

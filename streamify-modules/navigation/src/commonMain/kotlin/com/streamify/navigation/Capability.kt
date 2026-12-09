@@ -13,9 +13,4 @@ object NavigationCapability {
         reduceMotion: Boolean,
         tier4SoftwareRasterizer: Boolean,
     ): Boolean = !reduceMotion && !tier4SoftwareRasterizer
-
-    /**
-     * Route transition animations are disabled when the user requests reduced motion.
-     */
-    fun motionAllowed(reduceMotion: Boolean): Boolean = !reduceMotion
 }

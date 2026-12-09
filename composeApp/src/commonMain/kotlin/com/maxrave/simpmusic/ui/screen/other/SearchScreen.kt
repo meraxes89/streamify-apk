@@ -120,6 +120,7 @@ import com.maxrave.simpmusic.expect.ui.SongRecognitionSheet
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.expect.ui.LocalWindowBackdrop
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.streamify.navigation.LocalNavAnimatedVisibilityScope
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.extension.getScreenSizeInfo
 import com.maxrave.simpmusic.extension.ultraThinBarStyle
@@ -157,6 +158,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.PodcastDestination
 import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
+import com.maxrave.simpmusic.ui.theme.motionSpec
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.screen.home.ArtistCircleBrainCard
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
@@ -503,9 +505,9 @@ fun SearchScreen(
         // equal to the bar's measured height to keep its first item clear of it.
         Crossfade(
             targetState = searchUIType,
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+            animationSpec = motionSpec(tween(durationMillis = 200, easing = FastOutSlowInEasing)),
             label = "search_state_crossfade",
-            modifier = Modifier.fillMaxSize().then(if (windowBackdrop == null && LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier).hazeSource(hazeState),
+            modifier = Modifier.fillMaxSize().then(if (windowBackdrop == null && LocalLiquidGlassEnabled.current && LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true) Modifier.layerBackdrop(chipBackdrop) else Modifier).hazeSource(hazeState),
         ) {
             when (it) {
                 SearchUIType.SEARCH_SUGGESTIONS -> {
@@ -1632,7 +1634,7 @@ fun SearchScreen(
                         Crossfade(
                             targetState = isSearchPanelVisible,
                             modifier = Modifier.size(48.dp),
-                            animationSpec = tween(200),
+                            animationSpec = motionSpec(tween(200)),
                             label = "search_back_icon",
                         ) { showBack ->
                             Box(
@@ -2004,9 +2006,12 @@ fun TopResultHeroCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 val context = LocalPlatformContext.current
+                val density = LocalDensity.current
                 val imageRequest = remember(thumb, context) {
+                    val sizePx = with(density) { 72.dp.roundToPx() }
                     ImageRequest.Builder(context)
                         .data(thumb)
+                        .size(sizePx, sizePx)
                         .diskCachePolicy(CachePolicy.ENABLED)
                         .diskCacheKey(thumb)
                         .crossfade(true)

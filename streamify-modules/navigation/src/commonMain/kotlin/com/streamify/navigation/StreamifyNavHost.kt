@@ -14,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,12 +51,16 @@ fun StreamifyNavHost(
     val entranceRegistry = remember { NavEntranceRegistry() }
     val seedStore = LocalNavigationSeedStore.current
     val resolvedHasActiveHero = hasActiveHero ?: { seedStore.hasPendingHero() }
+    val resolvedHasActiveHeroState = rememberUpdatedState(resolvedHasActiveHero)
     val currentEntry by navController.currentBackStackEntryAsState()
     val visibleEntries by navController.visibleEntries.collectAsState()
 
-    // Clear pending hero only after a pop/transition settles on a non-hero destination,
-    // preserving the hero state during return popEnter/popExit transitions.
+    // Bind pending hero to the settled entry outside transition lambdas (no snapshot
+    // mutation during transition evaluation), then clear pending hero only after a
+    // pop/transition settles on a non-hero destination, preserving the hero state
+    // during return popEnter/popExit transitions.
     LaunchedEffect(currentEntry?.id, visibleEntries.size, seedStore) {
+        currentEntry?.id?.let(seedStore::bindPendingHeroEntryId)
         if (visibleEntries.size <= 1 && seedStore.hasPendingHero()) {
             val heroEntryId = seedStore.pendingHeroEntryId()
             if (heroEntryId == null || currentEntry?.id != heroEntryId) {
@@ -73,15 +78,12 @@ fun StreamifyNavHost(
             startDestination = startDestination,
             modifier = modifier,
             enterTransition = {
-                if (seedStore.hasPendingHero()) {
-                    seedStore.bindPendingHeroEntryId(targetState.id)
-                }
                 val spec = MotionResolver.resolve(
                     initial = policies.policyFor(initialState.destination),
                     target = policies.policyFor(targetState.destination),
                     pop = false,
                     reduceMotion = reduceMotion,
-                    hasActiveHero = resolvedHasActiveHero(),
+                    hasActiveHero = resolvedHasActiveHeroState.value(),
                 )
                 entranceRegistry.stage(targetState.id, spec)
                 MotionResolver.enterTransition(spec)
@@ -92,7 +94,7 @@ fun StreamifyNavHost(
                     target = policies.policyFor(targetState.destination),
                     pop = false,
                     reduceMotion = reduceMotion,
-                    hasActiveHero = resolvedHasActiveHero(),
+                    hasActiveHero = resolvedHasActiveHeroState.value(),
                 )
                 MotionResolver.exitTransition(spec)
             },
@@ -102,7 +104,7 @@ fun StreamifyNavHost(
                     target = policies.policyFor(targetState.destination),
                     pop = true,
                     reduceMotion = reduceMotion,
-                    hasActiveHero = resolvedHasActiveHero(),
+                    hasActiveHero = resolvedHasActiveHeroState.value(),
                 )
                 entranceRegistry.stage(targetState.id, spec)
                 MotionResolver.enterTransition(spec)
@@ -113,7 +115,7 @@ fun StreamifyNavHost(
                     target = policies.policyFor(targetState.destination),
                     pop = true,
                     reduceMotion = reduceMotion,
-                    hasActiveHero = resolvedHasActiveHero(),
+                    hasActiveHero = resolvedHasActiveHeroState.value(),
                 )
                 MotionResolver.exitTransition(spec)
             },

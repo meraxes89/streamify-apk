@@ -2,14 +2,33 @@ package com.streamify.motion
 
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIAccessibilityIsReduceMotionEnabled
+import platform.UIKit.UIAccessibilityReduceMotionStatusDidChangeNotification
 
 @Composable
 actual fun rememberPlatformMotionConfig(): MotionConfig {
-    val reduceMotion = remember { UIAccessibilityIsReduceMotionEnabled() }
+    var reduceMotion by remember { mutableStateOf(UIAccessibilityIsReduceMotionEnabled()) }
+    DisposableEffect(Unit) {
+        val observer = NSNotificationCenter.defaultCenter.addObserverForName(
+            name = UIAccessibilityReduceMotionStatusDidChangeNotification,
+            `object` = null,
+            queue = NSOperationQueue.mainQueue,
+        ) { _ ->
+            reduceMotion = UIAccessibilityIsReduceMotionEnabled()
+        }
+        onDispose {
+            NSNotificationCenter.defaultCenter.removeObserver(observer)
+        }
+    }
     return remember(reduceMotion) {
         MotionConfig(
             reduceMotion = reduceMotion,

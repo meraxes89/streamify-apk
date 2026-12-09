@@ -56,7 +56,8 @@ class MotionAndPolicyTest {
         val popSpec = MotionResolver.resolve(initial = wrapped, target = home, pop = true)
         assertEquals(MotionKind.SlideVertical, popSpec.kind)
         assertFalse(popSpec.forward)
-        assertEquals(MotionResolver.DEFAULT_DURATION_MS, popSpec.durationMillis)
+        assertEquals(MotionResolver.SLIDE_VERTICAL_EXIT_MS, popSpec.durationMillis)
+        assertTrue(popSpec.durationMillis < pushSpec.durationMillis)
     }
 
     @Test
@@ -122,9 +123,6 @@ class MotionAndPolicyTest {
         assertFalse(NavigationCapability.heroesAllowed(reduceMotion = true, tier4SoftwareRasterizer = false))
         assertFalse(NavigationCapability.heroesAllowed(reduceMotion = false, tier4SoftwareRasterizer = true))
         assertFalse(NavigationCapability.heroesAllowed(reduceMotion = true, tier4SoftwareRasterizer = true))
-
-        assertTrue(NavigationCapability.motionAllowed(reduceMotion = false))
-        assertFalse(NavigationCapability.motionAllowed(reduceMotion = true))
     }
 
     @Test
@@ -175,6 +173,10 @@ class MotionAndPolicyTest {
 
         val heroPush = MotionResolver.resolve(initial = home, target = detail, pop = false, hasActiveHero = true)
         assertTrue(heroPush.hasActiveHero)
+        assertEquals(MotionResolver.HERO_ENTER_FADE_MS, heroPush.durationMillis)
+        val heroPop = MotionResolver.resolve(initial = detail, target = home, pop = true, hasActiveHero = true)
+        assertEquals(MotionResolver.HERO_EXIT_FADE_MS, heroPop.durationMillis)
+        assertTrue(heroPop.durationMillis < heroPush.durationMillis)
         assertNotEquals(EnterTransition.None, MotionResolver.enterTransition(heroPush))
         assertNotEquals(ExitTransition.None, MotionResolver.exitTransition(heroPush))
 

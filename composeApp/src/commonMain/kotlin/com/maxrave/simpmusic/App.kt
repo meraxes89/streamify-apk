@@ -43,6 +43,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -805,6 +806,8 @@ private fun MainAppContent(
     }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val visibleNavEntries by navController.visibleEntries.collectAsState()
+    val isNavTransitionRunning = visibleNavEntries.size > 1
     val chromePolicy by rememberChromePolicy(navController, AppScreenPolicies.resolver)
     val isNavBarVisible = chromePolicy.showNavBar
     LaunchedEffect(navBackStackEntry) {
@@ -852,8 +855,8 @@ private fun MainAppContent(
             )
         }
     }
-    var isScrolledToTop by rememberSaveable {
-        mutableStateOf(false)
+    var isScrolledToTop by rememberSaveable(navBackStackEntry?.destination?.route) {
+        mutableStateOf(true)
     }
     val appWindowSizeClass = windowSize.toAppWindowSizeClass()
     val isTablet = !appWindowSizeClass.isCompact
@@ -1127,8 +1130,9 @@ private fun MainAppContent(
                             exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(120)),
                         ) {
                         // On Android both materials go through the folding bar, which draws the mini
-                        // player itself. Desktop keeps the always-open flat bar under its own one.
-                        val useFoldingBar = getPlatform() == Platform.Android || isLiquidGlassEnabled == TRUE
+                        // player itself. The liquid-glass bar has no non-Android actual, so other
+                        // platforms always use the flat bar (with its own docked mini player).
+                        val useFoldingBar = getPlatform() == Platform.Android
                         Box(
                             contentAlignment = Alignment.BottomCenter,
                         ) {
@@ -1158,7 +1162,7 @@ private fun MainAppContent(
                             )
                             Column {
                                 AnimatedVisibility(
-                                    isShowMiniPlayer && !useFoldingBar && isLiquidGlassEnabled == DataStoreManager.FALSE,
+                                    isShowMiniPlayer && !useFoldingBar,
                                     enter = fadeIn() + slideInHorizontally(),
                                     exit = fadeOut(),
                                 ) {
@@ -1323,7 +1327,7 @@ private fun MainAppContent(
                                     .then(
                                         // The Desktop capsule player's glass refracts this. Off, the capsule
                                         // draws flat and nothing reads the recording, so skip it.
-                                        if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && isDesktopShell && isTablet && !isInFullscreen) {
+                                        if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && isDesktopShell && isTablet && !isInFullscreen && !isNavTransitionRunning) {
                                             Modifier.layerBackdrop(backdrop, replayOnCapture = true)
                                         } else {
                                             Modifier
@@ -1379,7 +1383,7 @@ private fun MainAppContent(
                                                 // Box so `layerBackdrop(backdrop)` never migrates between two nodes
                                                 // when a phone rotates between Compact and Medium/Expanded widths;
                                                 // Desktop records it on the Row above, which includes the sidebar.
-                                                if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen && !isSheetOpening && !playerSheetState.isExpanded) {
+                                                if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen && !isSheetOpening && !playerSheetState.isExpanded && !isNavTransitionRunning) {
                                                     Modifier.layerBackdrop(backdrop, replayOnCapture = true)
                                                 } else {
                                                     Modifier

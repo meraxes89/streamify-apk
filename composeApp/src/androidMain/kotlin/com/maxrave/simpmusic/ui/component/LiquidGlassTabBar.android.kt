@@ -2,11 +2,12 @@ package com.maxrave.simpmusic.ui.component
 
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -347,8 +349,13 @@ fun LiquidGlassTabBar(
                             },
                         )
                 }
+                val blobAlpha by animateFloatAsState(
+                    targetValue = if (selectedTab >= 0) 1f else 0f,
+                    label = "liquidGlassBlobAlpha",
+                )
                 Box(
                     sovereignBlobModifier
+                        .alpha(blobAlpha)
                         .width(tabWidth)
                         .height(BlobHeight),
                 )
@@ -366,7 +373,7 @@ fun LiquidGlassTabBar(
                     tabs.forEachIndexed { position, screen ->
                         LiquidGlassTab(
                             screen = screen,
-                            selected = currentIndex == position,
+                            selected = selectedTab == position,
                             width = tabWidth,
                         ) {
                             if (position == currentIndex) {
@@ -430,7 +437,8 @@ private fun LiquidGlassTab(
             .width(width)
             .fillMaxHeight()
             .clip(CapsuleShape)
-            .clickable(
+            .selectable(
+                selected = selected,
                 interactionSource = null,
                 indication = null,
                 role = Role.Tab,

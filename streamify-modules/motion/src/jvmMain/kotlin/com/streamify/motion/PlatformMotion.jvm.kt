@@ -8,12 +8,13 @@ import androidx.compose.ui.unit.Dp
 
 @Composable
 actual fun rememberPlatformMotionConfig(): MotionConfig = remember {
+    val reduceMotion = java.lang.Boolean.getBoolean("streamify.reduceMotion")
     MotionConfig(
-        reduceMotion = false,
-        enableTactileScale = true,
+        reduceMotion = reduceMotion,
+        enableTactileScale = !reduceMotion,
         enableHaptics = false,
         enableControlHaptics = false,
-        enableStaggeredEntrance = true,
+        enableStaggeredEntrance = !reduceMotion,
     )
 }
 

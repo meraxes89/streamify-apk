@@ -73,7 +73,6 @@ import com.maxrave.simpmusic.ui.theme.ArtworkPaletteCache
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
 import com.streamify.navigation.DestinationSeed
-import com.streamify.navigation.HeroKeys
 import com.streamify.navigation.StreamifyNavigator
 import com.streamify.navigation.navigateGuarded
 import com.streamify.sdui.GraphicsCapabilityTier
@@ -437,7 +436,6 @@ class StreamifySduiComposePorts(
                 val seed = DestinationSeed(
                     entityId = action.route,
                     title = action.route,
-                    heroKey = HeroKeys.of("sdui", action.route),
                 )
                 if (navigator != null) {
                     navigator.navigate(

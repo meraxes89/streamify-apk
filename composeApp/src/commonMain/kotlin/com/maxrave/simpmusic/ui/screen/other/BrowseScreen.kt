@@ -66,7 +66,7 @@ import com.maxrave.simpmusic.extension.sovereignBarBlurStyle
 import com.maxrave.simpmusic.extension.rgbFactor
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.AmbientGlowHeight
-import com.maxrave.simpmusic.ui.component.CenterLoadingBox
+import com.maxrave.simpmusic.ui.component.SeededListLoadingSkeleton
 import com.maxrave.simpmusic.ui.component.EndOfPage
 import com.maxrave.simpmusic.ui.component.HomeContentCard
 import com.maxrave.simpmusic.ui.component.MoodMomentAndGenreHomeItem
@@ -283,7 +283,7 @@ fun BrowseScreen(
                     }
 
                     BrowseUIState.Loading -> {
-                        CenterLoadingBox(
+                        SeededListLoadingSkeleton(
                             modifier =
                                 Modifier
                                     .fillMaxSize()

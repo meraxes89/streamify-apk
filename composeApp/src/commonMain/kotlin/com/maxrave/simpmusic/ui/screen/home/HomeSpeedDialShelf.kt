@@ -77,7 +77,6 @@ import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.SpeedDialItem
 import com.streamify.brain.api.SpeedDialKind
 import com.streamify.navigation.DestinationSeed
-import com.streamify.navigation.HeroKeys
 import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.StreamifyNavigator
 import com.streamify.navigation.navigateGuarded
@@ -550,7 +549,6 @@ private fun openSpeedDialItem(
 ) {
     when (item.kind) {
         SpeedDialKind.ALBUM -> {
-            val heroKey = HeroKeys.of(origin = "album", id = item.id, mount = "home_speed_dial")
             navController.navigateGuarded(
                 navigator,
                 AlbumDestination(browseId = item.id),
@@ -566,7 +564,6 @@ private fun openSpeedDialItem(
                                 .peek(item.thumbnailUrl)
                                 ?.dominantColor
                                 ?.toArgb(),
-                        heroKey = heroKey,
                     ),
             )
         }
@@ -576,7 +573,6 @@ private fun openSpeedDialItem(
             if (numericId != null) {
                 navController.navigateGuarded(navigator, LocalPlaylistDestination(id = numericId))
             } else {
-                val heroKey = HeroKeys.of(origin = "playlist", id = item.id, mount = "home_speed_dial")
                 navController.navigateGuarded(
                     navigator,
                     PlaylistDestination(playlistId = item.id, isYourYouTubePlaylist = false),
@@ -592,7 +588,6 @@ private fun openSpeedDialItem(
                                     .peek(item.thumbnailUrl)
                                     ?.dominantColor
                                     ?.toArgb(),
-                            heroKey = heroKey,
                         ),
                 )
             }

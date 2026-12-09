@@ -3,6 +3,7 @@ package com.streamify.navigation
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidableCompositionLocal
@@ -78,6 +79,9 @@ fun StreamifySharedTransitionLayout(
                     modifier.sharedElement(
                         sharedContentState = rememberSharedContentState(key = key),
                         animatedVisibilityScope = animatedVisibilityScope,
+                        boundsTransform = { _, _ ->
+                            spring(dampingRatio = 0.95f, stiffness = 380f)
+                        },
                     )
                 }
             }
