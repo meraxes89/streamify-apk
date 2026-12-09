@@ -1329,4 +1329,84 @@
     <string name="more_for_item">More options for %1$s</string>
     <string name="add_song_to_playlist">Add %1$s to playlist</string>
     <string name="listen_together_live">Live</string>
+    <!-- Admin Command Center (#527) -->
+    <string name="admin_title">Admin</string>
+    <string name="admin_open_dashboard">Open admin dashboard</string>
+    <string name="admin_card_subtitle">Listener stats, top tracks, and diagnostics</string>
+    <string name="admin_updated_at">Updated %1$s · Request took %2$d ms</string>
+    <string name="admin_showing_stale_from">Couldn\'t update · Showing last known data from %1$s</string>
+    <string name="admin_loading">Loading</string>
+    <string name="admin_refresh">Refresh</string>
+    <string name="admin_retry">Retry</string>
+    <string name="admin_retry_listener_stats">Retry listener stats</string>
+    <string name="admin_retry_top_tracks">Retry top tracks</string>
+    <string name="admin_forbidden_title">Admin access required</string>
+    <string name="admin_forbidden_body">This dashboard is available only to the Streamify maintainer account.</string>
+    <string name="admin_tab_overview">Overview</string>
+    <string name="admin_tab_top_tracks">Top tracks</string>
+    <string name="admin_tab_listeners">Listeners</string>
+    <string name="admin_tab_diagnostics">Diagnostics</string>
+    <string name="admin_section_audience">Audience</string>
+    <string name="admin_section_playback">Playback</string>
+    <string name="admin_section_catalog">Catalog</string>
+    <string name="admin_metric_listeners_now">Listeners now</string>
+    <string name="admin_caption_playing_now">%1$s playing now</string>
+    <string name="admin_metric_active_24h">Active 24h</string>
+    <string name="admin_metric_active_7d">Active 7d</string>
+    <string name="admin_metric_active_30d">Active 30d</string>
+    <string name="admin_caption_last_day">Last 24 hours</string>
+    <string name="admin_caption_last_week">Last 7 days</string>
+    <string name="admin_caption_last_month">Last 30 days</string>
+    <string name="admin_metric_stickiness">Stickiness</string>
+    <string name="admin_caption_dau_mau">DAU / MAU</string>
+    <string name="admin_metric_total_listeners">Total listeners</string>
+    <string name="admin_caption_all_registered">All registered</string>
+    <string name="admin_metric_plays_24h">Plays 24h</string>
+    <string name="admin_metric_plays_7d">Plays 7d</string>
+    <string name="admin_metric_plays_30d">Plays 30d</string>
+    <string name="admin_metric_lifetime_plays">Lifetime plays</string>
+    <string name="admin_caption_listened_time">%1$s listened</string>
+    <string name="admin_caption_all_time">All time</string>
+    <string name="admin_metric_catalog_tracks">Catalog tracks</string>
+    <string name="admin_caption_indexed">Indexed tracks</string>
+    <string name="admin_metric_verified">Verified</string>
+    <string name="admin_caption_verified_tracks">%1$s of %2$s tracks</string>
+    <string name="admin_metric_zero_duration">Zero-duration tracks</string>
+    <string name="admin_caption_zero_duration_needs_metadata">Need metadata</string>
+    <string name="admin_metric_avg_quality">Average quality</string>
+    <string name="admin_caption_metadata_quality">Metadata quality score</string>
+    <string name="admin_error_listener_stats">Couldn\'t load listener stats</string>
+    <string name="admin_error_top_tracks">Couldn\'t load top tracks</string>
+    <string name="admin_error_offline">Check your connection and try again.</string>
+    <string name="admin_error_server">The server returned an error. Try again in a moment.</string>
+    <string name="admin_error_rate_limited">Too many requests. Wait a moment and try again.</string>
+    <string name="admin_error_generic">Something went wrong. Try again.</string>
+    <string name="admin_top_tracks_empty">No plays recorded in the last %1$d days. Plays appear here after listeners sync.</string>
+    <string name="admin_verified">Verified</string>
+    <string name="admin_no_duration">No duration</string>
+    <string name="admin_last_played">Last played %1$s</string>
+    <plurals name="admin_plays_count">
+        <item quantity="one">%1$s play</item>
+        <item quantity="other">%1$s plays</item>
+    </plurals>
+    <plurals name="admin_listeners_count">
+        <item quantity="one">%1$s listener</item>
+        <item quantity="other">%1$s listeners</item>
+    </plurals>
+    <string name="admin_window_days">%1$d days</string>
+    <string name="admin_just_now">Just now</string>
+    <string name="admin_tab_sdui">SDUI</string>
+    <string name="admin_tab_brain">Brain</string>
+    <plurals name="admin_minutes_ago">
+        <item quantity="one">%1$d minute ago</item>
+        <item quantity="other">%1$d minutes ago</item>
+    </plurals>
+    <plurals name="admin_hours_ago">
+        <item quantity="one">%1$d hour ago</item>
+        <item quantity="other">%1$d hours ago</item>
+    </plurals>
+    <plurals name="admin_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
 </resources>

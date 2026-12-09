@@ -1,14 +1,13 @@
 package com.maxrave.simpmusic.ui.screen.other
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,13 +18,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -46,75 +49,101 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
-import com.maxrave.simpmusic.ui.icon.CommentOutline
-import com.maxrave.simpmusic.ui.icon.Delete
+import com.maxrave.simpmusic.ui.icon.CheckCircle
+import com.maxrave.simpmusic.ui.icon.Error
 import com.maxrave.simpmusic.ui.icon.Groups
 import com.maxrave.simpmusic.ui.icon.Headphones
+import com.maxrave.simpmusic.ui.icon.History
+import com.maxrave.simpmusic.ui.icon.Info
 import com.maxrave.simpmusic.ui.icon.MusicNote
 import com.maxrave.simpmusic.ui.icon.PeopleAlt
 import com.maxrave.simpmusic.ui.icon.Person
-import com.maxrave.simpmusic.ui.icon.PlaylistAdd
 import com.maxrave.simpmusic.ui.icon.Refresh
 import com.maxrave.simpmusic.ui.icon.Search
-import com.maxrave.simpmusic.ui.icon.Send
 import com.maxrave.simpmusic.ui.icon.SimpIcons
-import com.streamify.supabase.AdminBroadcastItem
-import com.streamify.supabase.AdminCommentItem
-import com.streamify.supabase.AdminTelemetry
-import com.streamify.supabase.CloudListeningSession
-import com.streamify.supabase.CloudTrack
+import com.maxrave.simpmusic.ui.icon.TrendingUp
+import com.maxrave.simpmusic.ui.screen.home.analytics.formatListeningTime
+import com.maxrave.simpmusic.ui.screen.home.wrapped.formatCount
+import com.maxrave.simpmusic.ui.theme.motionSpec
+import com.maxrave.simpmusic.ui.theme.typo
+import com.maxrave.simpmusic.viewModel.AdminErrorKind
+import com.maxrave.simpmusic.viewModel.AdminSectionState
+import com.maxrave.simpmusic.viewModel.AdminUiState
+import com.maxrave.simpmusic.viewModel.AdminViewModel
 import com.streamify.supabase.SupabaseAdminClient
 import com.streamify.supabase.UserProfile
+import com.streamify.supabase.v5.AdminDashboardStatsDto
+import com.streamify.supabase.v5.AdminTopTrackDto
 import kotlinx.coroutines.launch
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.viewmodel.koinViewModel
+import simpmusic.composeapp.generated.resources.*
+import kotlin.time.Clock
+
+private val AdminCardShape = RoundedCornerShape(24.dp)
+private val AdminInnerShape = RoundedCornerShape(8.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminDashboardScreen(
     paddingValues: PaddingValues,
     navController: NavController,
+    viewModel: AdminViewModel = koinViewModel(),
 ) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var telemetry by remember { mutableStateOf<AdminTelemetry?>(null) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+
+    if (state.forbidden) {
+        AdminForbiddenContent(
+            paddingValues = paddingValues,
+            onBack = { navController.popBackStack() },
+        )
+        return
+    }
+
+    // Interim Listeners data until Phase 2 (#527): the tab below keeps its
+    // existing client-side filtering over this list.
     var users by remember { mutableStateOf<List<UserProfile>>(emptyList()) }
-    var jamSessions by remember { mutableStateOf<List<CloudListeningSession>>(emptyList()) }
-    var comments by remember { mutableStateOf<List<AdminCommentItem>>(emptyList()) }
-    var broadcasts by remember { mutableStateOf<List<AdminBroadcastItem>>(emptyList()) }
-    var topSongs by remember { mutableStateOf<List<CloudTrack>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var searchQuery by remember { mutableStateOf("") }
-    var newBroadcastText by remember { mutableStateOf("") }
-
-    fun refreshAll() {
-        scope.launch {
-            isLoading = true
-            telemetry = SupabaseAdminClient.getAdminTelemetry().getOrNull()
-            users = SupabaseAdminClient.getUsers().getOrDefault(emptyList())
-            jamSessions = SupabaseAdminClient.getJamSessions().getOrDefault(emptyList())
-            comments = SupabaseAdminClient.getRecentComments().getOrDefault(emptyList())
-            broadcasts = SupabaseAdminClient.getBroadcasts().getOrDefault(emptyList())
-            topSongs = SupabaseAdminClient.getTopSongs().getOrDefault(emptyList())
-            isLoading = false
-        }
-    }
-
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        refreshAll()
+        users = SupabaseAdminClient.getUsers().getOrDefault(emptyList())
     }
+
+    val tabs = listOf(
+        stringResource(Res.string.admin_tab_overview),
+        stringResource(Res.string.admin_tab_top_tracks),
+        stringResource(Res.string.admin_tab_listeners),
+        stringResource(Res.string.admin_tab_sdui),
+        stringResource(Res.string.admin_tab_brain),
+    )
 
     Scaffold(
         modifier = Modifier.fillMaxSize().padding(paddingValues),
@@ -124,65 +153,62 @@ fun AdminDashboardScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Admin Command Center",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = stringResource(Res.string.admin_title),
+                            style = typo().titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF1DB954))
-                            )
-                            Text(
-                                text = "Live • ${telemetry?.latencyMs ?: 24}ms latency",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = adminFreshnessSubtitle(state.overview),
+                            style = typo().bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(
                             imageVector = SimpIcons.ArrowBackIosNew,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
+                            contentDescription = stringResource(Res.string.back),
+                            tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 },
                 actions = {
-                    IconButton(onClick = { refreshAll() }) {
-                        Icon(
-                            imageVector = SimpIcons.Refresh,
-                            contentDescription = "Refresh",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    IconButton(
+                        onClick = { viewModel.refresh() },
+                        enabled = !state.isRefreshing,
+                    ) {
+                        if (state.isRefreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = SimpIcons.Refresh,
+                                contentDescription = stringResource(Res.string.admin_refresh),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
             )
-        }
+        },
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(innerPadding),
         ) {
-            val tabs = listOf("Overview", "Top Songs", "Listeners", "Jam Rooms", "Comments", "Broadcasts", "SDUI", "Brain")
-
             ScrollableTabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = MaterialTheme.colorScheme.background,
                 contentColor = MaterialTheme.colorScheme.primary,
                 edgePadding = 16.dp,
-                divider = {}
+                divider = {},
             ) {
                 tabs.forEachIndexed { index, title ->
                     Tab(
@@ -191,199 +217,430 @@ fun AdminDashboardScreen(
                         text = {
                             Text(
                                 text = title,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (selectedTab == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                style = typo().labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (selectedTab == index) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             )
-                        }
+                        },
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            when (selectedTab) {
-                0 -> AdminOverviewTab(telemetry = telemetry)
-                1 -> AdminTopSongsTab(topSongs = topSongs)
-                2 -> AdminUsersTab(
-                    users = users,
-                    searchQuery = searchQuery,
-                    onSearchChange = { searchQuery = it },
-                    onToggleAdmin = { user, newAdmin ->
-                        scope.launch {
-                            SupabaseAdminClient.setUserAdminRole(user.id, newAdmin)
-                            refreshAll()
-                        }
-                    }
-                )
-                3 -> AdminJamRoomsTab(
-                    sessions = jamSessions,
-                    onTerminate = { session ->
-                        scope.launch {
-                            SupabaseAdminClient.terminateJamSession(session.id)
-                            refreshAll()
-                        }
-                    }
-                )
-                4 -> AdminCommentsTab(
-                    comments = comments,
-                    onDelete = { comment ->
-                        scope.launch {
-                            SupabaseAdminClient.deleteComment(comment.id)
-                            refreshAll()
-                        }
-                    }
-                )
-                5 -> AdminBroadcastsTab(
-                    broadcasts = broadcasts,
-                    broadcastText = newBroadcastText,
-                    onBroadcastTextChange = { newBroadcastText = it },
-                    onSendBroadcast = { msg ->
-                        scope.launch {
-                            SupabaseAdminClient.createBroadcast(msg)
-                            newBroadcastText = ""
-                            refreshAll()
-                        }
-                    }
-                )
-                6 -> AdminSduiTab()
-                7 -> AdminBrainAffectTab()
+            Crossfade(
+                targetState = selectedTab,
+                animationSpec = motionSpec(tween(150)),
+                label = "admin_tab",
+                modifier = Modifier.fillMaxSize(),
+            ) { tab ->
+                when (tab) {
+                    0 -> AdminOverviewTab(
+                        overview = state.overview,
+                        onRetry = viewModel::retryOverview,
+                    )
+                    1 -> AdminTopTracksTab(
+                        topTracks = state.topTracks,
+                        windowDays = state.topWindowDays,
+                        onWindowChange = viewModel::setTopWindowDays,
+                        onRetry = viewModel::retryTopTracks,
+                    )
+                    2 -> AdminUsersTab(
+                        users = users,
+                        searchQuery = searchQuery,
+                        onSearchChange = { searchQuery = it },
+                        onToggleAdmin = { user, newAdmin ->
+                            scope.launch {
+                                SupabaseAdminClient.setUserAdminRole(user.id, newAdmin)
+                                users = SupabaseAdminClient.getUsers().getOrDefault(users)
+                            }
+                        },
+                    )
+                    3 -> AdminSduiTab()
+                    else -> AdminBrainAffectTab()
+                }
             }
         }
     }
 }
 
 @Composable
-private fun AdminOverviewTab(telemetry: AdminTelemetry?) {
-    val cardBg = MaterialTheme.colorScheme.surfaceContainerHigh
-    val cardBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(bottom = 32.dp)
+private fun AdminForbiddenContent(
+    paddingValues: PaddingValues,
+    onBack: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(paddingValues)
+            .padding(horizontal = 32.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        // System banner
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = SimpIcons.Error,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(48.dp),
+            )
+            Text(
+                text = stringResource(Res.string.admin_forbidden_title),
+                style = typo().titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(Res.string.admin_forbidden_body),
+                style = typo().bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = onBack) {
+                Text(text = stringResource(Res.string.back))
+            }
+        }
+    }
+}
+
+@Composable
+private fun adminFreshnessSubtitle(overview: AdminSectionState<AdminDashboardStatsDto>): String =
+    when (overview) {
+        is AdminSectionState.Loading -> stringResource(Res.string.admin_loading)
+        is AdminSectionState.Error -> stringResource(Res.string.admin_error_generic)
+        is AdminSectionState.Content -> {
+            val updated = overview.data.computedAt?.let { formatTimeOfDay(it) }.orEmpty()
+            if (overview.isStaleRefresh) {
+                stringResource(Res.string.admin_showing_stale_from, updated)
+            } else {
+                stringResource(
+                    Res.string.admin_updated_at,
+                    updated,
+                    overview.requestDurationMs ?: 0L,
+                )
+            }
+        }
+    }
+
+private fun formatTimeOfDay(isoInstant: String): String = runCatching {
+    val local = Instant.parse(isoInstant).toLocalDateTime(TimeZone.currentSystemDefault())
+    local.hour.toString().padStart(2, '0') + ":" + local.minute.toString().padStart(2, '0')
+}.getOrDefault("")
+
+private fun computedAtAgeMinutes(isoInstant: String?): Long? {
+    if (isoInstant == null) return null
+    val computedMs = runCatching { Instant.parse(isoInstant).toEpochMilliseconds() }.getOrNull() ?: return null
+    val ageMs = Clock.System.now().toEpochMilliseconds() - computedMs
+    return if (ageMs < 0) 0L else ageMs / 60_000L
+}
+
+@Composable
+private fun AdminOverviewTab(
+    overview: AdminSectionState<AdminDashboardStatsDto>,
+    onRetry: () -> Unit,
+) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 880.dp)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(32.dp),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
+        ) {
+            when (overview) {
+                is AdminSectionState.Loading -> {
+                    item {
+                        AdminSkeletonCards()
+                    }
+                }
+                is AdminSectionState.Error -> {
+                    item {
+                        AdminSectionErrorCard(
+                            title = stringResource(Res.string.admin_error_listener_stats),
+                            kind = overview.kind,
+                            retryLabel = stringResource(Res.string.admin_retry_listener_stats),
+                            onRetry = onRetry,
                         )
-                        Column {
-                            Text(
-                                text = "Database & Vector Engine",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = telemetry?.engineMode ?: "PostgreSQL 15 + pgvector",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                }
+                is AdminSectionState.Content -> {
+                    val data = overview.data
+                    val ageMinutes = computedAtAgeMinutes(data.computedAt)
+                    if (overview.isStaleRefresh || (ageMinutes != null && ageMinutes > 5)) {
+                        item {
+                            AdminStaleBanner(
+                                updatedAt = data.computedAt?.let { formatTimeOfDay(it) }.orEmpty(),
+                                onRetry = onRetry,
                             )
                         }
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                    ) {
-                        Text(
-                            text = "${telemetry?.latencyMs ?: 24} ms",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    item {
+                        AdminSectionHeading(stringResource(Res.string.admin_section_audience))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        AdminMetricGrid(
+                            cards = listOf(
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_listeners_now),
+                                    value = formatCount(data.users.online5m.toLong()),
+                                    caption = stringResource(
+                                        Res.string.admin_caption_playing_now,
+                                        formatCount(data.users.playingNow.toLong()),
+                                    ),
+                                    icon = SimpIcons.PeopleAlt,
+                                ),
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_active_24h),
+                                    value = formatCount(data.users.dau24h.toLong()),
+                                    caption = stringResource(Res.string.admin_caption_last_day),
+                                    icon = SimpIcons.Person,
+                                ),
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_active_7d),
+                                    value = formatCount(data.users.wau7d.toLong()),
+                                    caption = stringResource(Res.string.admin_caption_last_week),
+                                    icon = SimpIcons.Person,
+                                ),
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_active_30d),
+                                    value = formatCount(data.users.mau30d.toLong()),
+                                    caption = stringResource(Res.string.admin_caption_last_month),
+                                    icon = SimpIcons.Person,
+                                ),
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_stickiness),
+                                    value = formatPercent(data.users.stickinessDauMauPct),
+                                    caption = stringResource(Res.string.admin_caption_dau_mau),
+                                    icon = SimpIcons.TrendingUp,
+                                ),
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_total_listeners),
+                                    value = formatCount(data.users.totalProfiles),
+                                    caption = stringResource(Res.string.admin_caption_all_registered),
+                                    icon = SimpIcons.Groups,
+                                ),
+                            ),
+                        )
+                    }
+
+                    item {
+                        AdminSectionHeading(stringResource(Res.string.admin_section_playback))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        AdminMetricGrid(
+                            cards = listOf(
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_plays_24h),
+                                    value = formatCount(data.playback.plays24h),
+                                    caption = stringResource(
+                                        Res.string.admin_caption_listened_time,
+                                        formatListeningTime(data.playback.listeningSeconds24h),
+                                    ),
+                                    icon = SimpIcons.Headphones,
+                                ),
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_plays_7d),
+                                    value = formatCount(data.playback.plays7d),
+                                    caption = stringResource(
+                                        Res.string.admin_caption_listened_time,
+                                        formatListeningTime(data.playback.listeningSeconds7d),
+                                    ),
+                                    icon = SimpIcons.Headphones,
+                                ),
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_plays_30d),
+                                    value = formatCount(data.playback.plays30d),
+                                    caption = stringResource(
+                                        Res.string.admin_caption_listened_time,
+                                        formatListeningTime(data.playback.listeningSeconds30d),
+                                    ),
+                                    icon = SimpIcons.Headphones,
+                                ),
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_lifetime_plays),
+                                    value = formatCount(data.playback.lifetimePlays),
+                                    caption = stringResource(
+                                        Res.string.admin_caption_listened_time,
+                                        formatListeningTime(data.playback.lifetimeListeningSeconds),
+                                    ),
+                                    icon = SimpIcons.History,
+                                ),
+                            ),
+                        )
+                    }
+
+                    item {
+                        AdminSectionHeading(stringResource(Res.string.admin_section_catalog))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        AdminMetricGrid(
+                            cards = listOf(
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_catalog_tracks),
+                                    value = formatCount(data.catalog.totalTracks),
+                                    caption = stringResource(Res.string.admin_caption_indexed),
+                                    icon = SimpIcons.MusicNote,
+                                ),
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_verified),
+                                    value = formatCount(data.catalog.verifiedTracks),
+                                    caption = stringResource(
+                                        Res.string.admin_caption_verified_tracks,
+                                        formatCount(data.catalog.verifiedTracks),
+                                        formatCount(data.catalog.totalTracks),
+                                    ),
+                                    icon = SimpIcons.CheckCircle,
+                                ),
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_zero_duration),
+                                    value = formatCount(data.catalog.zeroDurationTracks),
+                                    caption = stringResource(Res.string.admin_caption_zero_duration_needs_metadata),
+                                    icon = SimpIcons.Error,
+                                    warning = true,
+                                ),
+                                AdminMetric(
+                                    label = stringResource(Res.string.admin_metric_avg_quality),
+                                    value = formatOneDecimal(data.catalog.avgQualityScore),
+                                    caption = stringResource(Res.string.admin_caption_metadata_quality),
+                                    icon = SimpIcons.Info,
+                                ),
+                            ),
                         )
                     }
                 }
             }
         }
+    }
+}
 
-        // Metrics grid
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                AdminMetricCard(
-                    title = "Users",
-                    value = "${telemetry?.totalUsers ?: 0}",
-                    subtitle = "${telemetry?.dau24h ?: 0} Active 24h",
-                    icon = SimpIcons.PeopleAlt,
-                    accent = Color(0xFF1DB954),
-                    modifier = Modifier.weight(1f)
-                )
-                AdminMetricCard(
-                    title = "Jam Rooms",
-                    value = "${telemetry?.activeJamSessions ?: 0}",
-                    subtitle = "Live Sessions",
-                    icon = SimpIcons.Groups,
-                    accent = Color(0xFF7358FF),
-                    modifier = Modifier.weight(1f)
-                )
+@Composable
+private fun AdminSectionHeading(text: String) {
+    Text(
+        text = text,
+        style = typo().titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.semantics { heading() },
+    )
+}
+
+@Composable
+private fun AdminStaleBanner(
+    updatedAt: String,
+    onRetry: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = AdminCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = SimpIcons.History,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = stringResource(Res.string.admin_showing_stale_from, updatedAt),
+                style = typo().bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRetry) {
+                Text(text = stringResource(Res.string.admin_retry))
             }
         }
+    }
+}
 
-        item {
+@Composable
+private fun AdminSectionErrorCard(
+    title: String,
+    kind: AdminErrorKind,
+    retryLabel: String,
+    onRetry: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = AdminCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                AdminMetricCard(
-                    title = "Cloud Tracks",
-                    value = "${telemetry?.totalTracks ?: 0}",
-                    subtitle = "Indexed Songs",
-                    icon = SimpIcons.MusicNote,
-                    accent = Color(0xFFE8115B),
-                    modifier = Modifier.weight(1f)
+                Icon(
+                    imageVector = SimpIcons.Error,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(20.dp),
                 )
-                AdminMetricCard(
-                    title = "Playlists",
-                    value = "${telemetry?.totalPlaylists ?: 0}",
-                    subtitle = "Cross-Device",
-                    icon = SimpIcons.PlaylistAdd,
-                    accent = Color(0xFFBC5900),
-                    modifier = Modifier.weight(1f)
+                Text(
+                    text = title,
+                    style = typo().titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
+            Text(
+                text = when (kind) {
+                    AdminErrorKind.Offline -> stringResource(Res.string.admin_error_offline)
+                    AdminErrorKind.RateLimited -> stringResource(Res.string.admin_error_rate_limited)
+                    AdminErrorKind.Server -> stringResource(Res.string.admin_error_server)
+                    AdminErrorKind.Unknown -> stringResource(Res.string.admin_error_generic)
+                },
+                style = typo().bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = onRetry) {
+                Text(text = retryLabel)
+            }
         }
+    }
+}
 
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                AdminMetricCard(
-                    title = "Comments",
-                    value = "${telemetry?.totalComments ?: 0}",
-                    subtitle = "Community Posts",
-                    icon = SimpIcons.CommentOutline,
-                    accent = Color(0xFF2E77D0),
-                    modifier = Modifier.weight(1f)
-                )
-                AdminMetricCard(
-                    title = "Global Streams",
-                    value = "${telemetry?.totalPlays ?: 0}",
-                    subtitle = "Plays Recorded",
-                    icon = SimpIcons.Headphones,
-                    accent = Color(0xFF10B981),
-                    modifier = Modifier.weight(1f)
-                )
+private data class AdminMetric(
+    val label: String,
+    val value: String,
+    val caption: String,
+    val icon: ImageVector,
+    val warning: Boolean = false,
+)
+
+@Composable
+private fun AdminMetricGrid(cards: List<AdminMetric>) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth < 340.dp) 1 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            cards.chunked(columns).forEach { rowCards ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    rowCards.forEach { card ->
+                        AdminMetricCard(
+                            metric = card,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (rowCards.size < columns) {
+                        Spacer(modifier = Modifier.weight((columns - rowCards.size).toFloat()))
+                    }
+                }
             }
         }
     }
@@ -391,125 +648,361 @@ private fun AdminOverviewTab(telemetry: AdminTelemetry?) {
 
 @Composable
 private fun AdminMetricCard(
-    title: String,
-    value: String,
-    subtitle: String,
-    icon: ImageVector,
-    accent: Color,
-    modifier: Modifier = Modifier
+    metric: AdminMetric,
+    modifier: Modifier = Modifier,
 ) {
+    val accent = if (metric.warning) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = AdminCardShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = title.uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = metric.label,
+                    style = typo().labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
                 Icon(
-                    imageVector = icon,
+                    imageVector = metric.icon,
                     contentDescription = null,
                     tint = accent,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(20.dp),
                 )
             }
-
             Spacer(modifier = Modifier.height(10.dp))
-
             Text(
-                text = value,
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = MaterialTheme.colorScheme.onSurface
+                text = metric.value,
+                style = typo().headlineMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurface,
             )
-
             Spacer(modifier = Modifier.height(4.dp))
-
             Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = accent
+                text = metric.caption,
+                style = typo().bodySmall,
+                color = accent,
+            )
+        }
+    }
+}
+
+private fun formatPercent(value: Double): String {
+    val rounded = kotlin.math.round(value * 10) / 10.0
+    return if (rounded % 1.0 == 0.0) "${rounded.toLong()}%" else "$rounded%"
+}
+
+private fun formatOneDecimal(value: Double): String {
+    val rounded = kotlin.math.round(value * 10) / 10.0
+    return if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
+}
+
+@Composable
+private fun AdminSkeletonCards() {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        repeat(3) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                repeat(2) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(112.dp)
+                            .clip(AdminCardShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminTopTracksTab(
+    topTracks: AdminSectionState<com.streamify.supabase.v5.AdminTopTracksResponseDto>,
+    windowDays: Int,
+    onWindowChange: (Int) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val options = listOf(7, 30, 90)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        item {
+            Column(modifier = Modifier.widthIn(max = 880.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    options.forEach { days ->
+                        val selected = days == windowDays
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    onClick = { onWindowChange(days) },
+                                ),
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.admin_window_days, days),
+                                    style = typo().labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        when (topTracks) {
+            is AdminSectionState.Loading -> {
+                item {
+                    Column(
+                        modifier = Modifier.widthIn(max = 880.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        repeat(5) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(72.dp)
+                                    .clip(AdminCardShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            )
+                        }
+                    }
+                }
+            }
+            is AdminSectionState.Error -> {
+                item {
+                    Column(modifier = Modifier.widthIn(max = 880.dp)) {
+                        AdminSectionErrorCard(
+                            title = stringResource(Res.string.admin_error_top_tracks),
+                            kind = topTracks.kind,
+                            retryLabel = stringResource(Res.string.admin_retry_top_tracks),
+                            onRetry = onRetry,
+                        )
+                    }
+                }
+            }
+            is AdminSectionState.Content -> {
+                val items = topTracks.data.items
+                if (items.isEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(Res.string.admin_top_tracks_empty, windowDays),
+                            style = typo().bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 32.dp),
+                        )
+                    }
+                } else {
+                    item {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 880.dp),
+                            shape = AdminCardShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Column {
+                                items.forEachIndexed { index, track ->
+                                    AdminTopTrackRow(track = track)
+                                    if (index < items.lastIndex) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminTopTrackRow(track: AdminTopTrackDto) {
+    val context = LocalPlatformContext.current
+    val density = LocalDensity.current
+    val coverPx = with(density) { 48.dp.roundToPx() }
+    val request = remember(track.trackId, track.thumbUrl, coverPx, context) {
+        ImageRequest.Builder(context)
+            .data(track.thumbUrl)
+            .size(coverPx, coverPx)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .diskCacheKey(track.thumbUrl)
+            .crossfade(true)
+            .build()
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (!track.thumbUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(AdminInnerShape),
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = typo().titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = track.artistName,
+                style = typo().bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                if (track.metadataAuthority >= 50) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = stringResource(Res.string.admin_verified),
+                            style = typo().labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                if (track.durationSec == null || track.durationSec <= 0) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.Error,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = stringResource(Res.string.admin_no_duration),
+                            style = typo().labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                val lastPlayed = track.lastPlayedAt?.let { relativeAgoLabel(it) }
+                if (lastPlayed != null) {
+                    Text(
+                        text = stringResource(Res.string.admin_last_played, lastPlayed),
+                        style = typo().labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = pluralStringResource(
+                    Res.plurals.admin_plays_count,
+                    track.playCount.toInt(),
+                    formatCount(track.playCount),
+                ),
+                style = typo().titleSmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = pluralStringResource(
+                    Res.plurals.admin_listeners_count,
+                    track.uniqueListeners,
+                    formatCount(track.uniqueListeners.toLong()),
+                ),
+                style = typo().bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = formatListeningTime(track.totalListenedSec),
+                style = typo().bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
 }
 
 @Composable
-private fun AdminTopSongsTab(topSongs: List<CloudTrack>) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 32.dp)
-    ) {
-        item {
-            Text(
-                text = "Cloud Top Songs (${topSongs.size})",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
-        }
-
-        items(topSongs) { track ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (track.coverUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = track.coverUrl,
-                            contentDescription = track.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(8.dp))
-                        )
-                    }
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track.title ?: "Unknown Track",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "${track.artist ?: "Unknown Artist"} • ${track.album ?: "Streamify"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    ) {
-                        Text(
-                            text = "${track.playCount} plays",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-        }
+private fun relativeAgoLabel(isoInstant: String): String {
+    val thenMs = runCatching { Instant.parse(isoInstant).toEpochMilliseconds() }.getOrNull()
+        ?: return ""
+    val diffMs = (Clock.System.now().toEpochMilliseconds() - thenMs).coerceAtLeast(0L)
+    val minutes = diffMs / 60_000L
+    return when {
+        minutes < 1 -> stringResource(Res.string.admin_just_now)
+        minutes < 60 -> pluralStringResource(Res.plurals.admin_minutes_ago, minutes.toInt(), minutes)
+        minutes < 60 * 24 -> pluralStringResource(
+            Res.plurals.admin_hours_ago,
+            (minutes / 60).toInt(),
+            minutes / 60,
+        )
+        else -> pluralStringResource(
+            Res.plurals.admin_days_ago,
+            (minutes / (60 * 24)).toInt(),
+            minutes / (60 * 24),
+        )
     }
 }
 
@@ -683,317 +1176,6 @@ private fun AdminUsersTab(
                             )
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminJamRoomsTab(
-    sessions: List<CloudListeningSession>,
-    onTerminate: (CloudListeningSession) -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 32.dp)
-    ) {
-        item {
-            Text(
-                text = "Live Listening Rooms (${sessions.size})",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
-        }
-
-        if (sessions.isEmpty()) {
-            item {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "No active Jam rooms currently broadcasting",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        items(sessions, key = { it.id }) { session ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(if (session.is_playing) Color(0xFF1DB954) else MaterialTheme.colorScheme.onSurfaceVariant)
-                            )
-                            Text(
-                                text = "Room: ${session.session_code}",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.error.copy(alpha = 0.15f),
-                                modifier = Modifier.clickable { onTerminate(session) }
-                            ) {
-                                Text(
-                                    text = "End",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    session.current_track_json?.let { track ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
-                                .padding(8.dp)
-                        ) {
-                            if (track.coverArtPath.isNotBlank()) {
-                                AsyncImage(
-                                    model = track.coverArtPath,
-                                    contentDescription = track.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp))
-                                )
-                            }
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = track.artist,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminCommentsTab(
-    comments: List<AdminCommentItem>,
-    onDelete: (AdminCommentItem) -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 32.dp)
-    ) {
-        item {
-            Text(
-                text = "Community Comments Feed (${comments.size})",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
-        }
-
-        if (comments.isEmpty()) {
-            item {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "No track comments to moderate",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        items(comments, key = { it.id }) { comment ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = comment.userName,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "@ ${(comment.timestampMs / 1000)}s",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = comment.commentText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    IconButton(onClick = { onDelete(comment) }) {
-                        Icon(
-                            imageVector = SimpIcons.Delete,
-                            contentDescription = "Delete",
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminBroadcastsTab(
-    broadcasts: List<AdminBroadcastItem>,
-    broadcastText: String,
-    onBroadcastTextChange: (String) -> Unit,
-    onSendBroadcast: (String) -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 32.dp)
-    ) {
-        // Composer Card
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "NEW SERVER ANNOUNCEMENT",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = broadcastText,
-                        onValueChange = onBroadcastTextChange,
-                        placeholder = { Text("Broadcast message to all Streamify listeners...") },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    ElevatedButton(
-                        onClick = { if (broadcastText.isNotBlank()) onSendBroadcast(broadcastText) },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.elevatedButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        modifier = Modifier.align(Alignment.End)
-                    ) {
-                        Icon(SimpIcons.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Broadcast Announcement", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
-        item {
-            Text(
-                text = "Past Announcements (${broadcasts.size})",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
-        }
-
-        items(broadcasts) { b ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = b.authorEmail.ifBlank { "System Admin" },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = b.createdAt.take(10),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = b.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
                 }
             }
         }
