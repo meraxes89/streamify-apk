@@ -887,6 +887,11 @@ fun HomeScreen(
             } else {
             val hasBrainShelves = homeFeed.shelves.isNotEmpty()
             val effectiveLoading = loading && !hasBrainShelves
+            val entranceInfo = com.streamify.navigation.LocalNavEntranceInfo.current
+            StaggeredEntranceHost(
+                entranceKey = entranceInfo?.entryId,
+                shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
+            ) {
             Crossfade(
                 targetState = effectiveLoading,
                 animationSpec = motionSpec(tween(150)),
@@ -907,15 +912,10 @@ fun HomeScreen(
                         )
                         return@Crossfade
                     }
-                    val entranceInfo = com.streamify.navigation.LocalNavEntranceInfo.current
-                    StaggeredEntranceHost(
-                        entranceKey = entranceInfo?.entryId,
-                        shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
+                    LazyColumn(
+                        state = scrollState,
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        LazyColumn(
-                            state = scrollState,
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
                         if (hasBrainShelves) {
                             itemsIndexed(
                                 items = homeFeed.shelves,
@@ -1162,8 +1162,8 @@ fun HomeScreen(
                         item(key = "home_paginating", contentType = "paginating") {
                             AnimatedVisibility(
                                 homeListState == ListState.PAGINATING,
-                                enter = expandVertically() + expandVertically(),
-                                exit = fadeOut() + shrinkVertically(),
+                                enter = fadeIn(com.maxrave.simpmusic.ui.theme.motionSpec(tween(150))),
+                                exit = fadeOut(com.maxrave.simpmusic.ui.theme.motionSpec(tween(120))),
                             ) {
                                 CenterLoadingBox(
                                     modifier =
@@ -1269,7 +1269,6 @@ fun HomeScreen(
                             EndOfPage()
                         }
                     }
-                    }
                     VerticalScrollBar(
                         scrollState = scrollState,
                         modifier =
@@ -1290,6 +1289,7 @@ fun HomeScreen(
                         HomeShimmer()
                     }
                 }
+            }
             }
             }
         }

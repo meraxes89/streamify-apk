@@ -312,10 +312,16 @@ class HomeViewModel(
                         is Resource.Success -> {
                             var nextCont = home.data?.first
                             val items = (home.data?.second ?: listOf()).toMutableList()
+                            // Publish page-0 immediately so Home paints on the first frame instead of
+                            // blocking on sequential continuation fetches.
+                            _continuation.value = nextCont
+                            _homeItemList.value = items.pinQuickPicksToTop(quickPicksTitle)
+                            _homeBackground.value = home.data?.third
                             // YouTube Music often places Quick picks on continuation page 1+ for
-                            // logged-in / dynamic feeds; eagerly pull up to 3 continuation pages
-                            // until Quick picks is found so it is pinned on launch and refresh.
+                            // logged-in / dynamic feeds; pull up to 3 continuation pages after
+                            // page-0 publish until Quick picks is found so it is pinned.
                             var contPages = 0
+                            var foundLateQuickPicks = false
                             while (items.none { it.isExactQuickPicksShelf(quickPicksTitle) } &&
                                 !nextCont.isNullOrEmpty() &&
                                 contPages < MAX_QUICK_PICKS_CONTINUATION_PAGES &&
@@ -326,15 +332,19 @@ class HomeViewModel(
                                     .firstOrNull()
                                 if (contRes is Resource.Success) {
                                     nextCont = contRes.data?.first?.takeUnless { it.isEmpty() || it in requestedContinuations }
-                                    contRes.data?.second?.let { items.addAll(it) }
+                                    contRes.data?.second?.let {
+                                        items.addAll(it)
+                                        foundLateQuickPicks = true
+                                    }
                                 } else {
                                     break
                                 }
                                 contPages++
                             }
-                            _continuation.value = nextCont
-                            _homeItemList.value = items.pinQuickPicksToTop(quickPicksTitle)
-                            _homeBackground.value = home.data?.third
+                            if (foundLateQuickPicks) {
+                                _continuation.value = nextCont
+                                _homeItemList.value = items.pinQuickPicksToTop(quickPicksTitle)
+                            }
                             if (!nextCont.isNullOrEmpty()) {
                                 preloadJob?.cancel()
                                 preloadJob = brainScope.launch {

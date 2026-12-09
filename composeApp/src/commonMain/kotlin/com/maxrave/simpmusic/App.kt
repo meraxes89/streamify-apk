@@ -254,7 +254,7 @@ fun App(
     LaunchedEffect(Unit) {
         ColdStartGate.advanceTo(BootStage.SPLASH_ACTIVE)
         // Safety ceiling: StreamifySplashScreen.onEntranceSettled normally advances earlier.
-        delay(1350L)
+        delay(840L)
         ColdStartGate.advanceTo(BootStage.SPLASH_PREMOUNT_SHELL)
     }
 
@@ -357,7 +357,7 @@ fun App(
             visible = isEntranceBlocking,
             enter = EnterTransition.None,
             exit = fadeOut(
-                animationSpec = if (splashReduceMotion) androidx.compose.animation.core.snap() else tween(500),
+                animationSpec = if (splashReduceMotion) androidx.compose.animation.core.snap() else tween(250),
             ),
         ) {
             AppTheme(
