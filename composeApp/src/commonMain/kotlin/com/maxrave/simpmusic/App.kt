@@ -158,6 +158,8 @@ import com.maxrave.simpmusic.ui.screen.player.PlayerBottomSheet
 import com.maxrave.simpmusic.ui.screen.player.PlayerSheetContainerState
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.maxrave.simpmusic.startup.BootStage
 import com.maxrave.simpmusic.startup.ColdStartGate
 import com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady
@@ -1346,10 +1348,11 @@ private fun MainAppContent(
                                                 },
                                             ),
                                     ) {
-                                        val isPlaying by viewModel.controllerState
-                                            .map { it.isPlaying }
-                                            .distinctUntilChanged()
-                                            .collectAsStateWithLifecycle(initialValue = false)
+                                        val isPlayingFlow =
+                                            remember(viewModel.controllerState) {
+                                                viewModel.controllerState.map { it.isPlaying }.distinctUntilChanged()
+                                            }
+                                        val isPlaying by isPlayingFlow.collectAsStateWithLifecycle(initialValue = false)
                                         CompositionLocalProvider(
                                             LocalAppDialogOpen provides appDialogOpen,
                                             LocalNowPlayingOpen provides isShowNowPlaylistScreen,
