@@ -197,6 +197,7 @@ val viewModelModule =
                 exposureStore = getOrNull(),
                 flushScope = getOrNull(HOME_BRAIN_SCOPE),
                 brainComputeDispatcher = getOrNull(HOME_BRAIN_COMPUTE_DISPATCHER) ?: kotlinx.coroutines.Dispatchers.Default,
+                homeSingleFlight = getOrNull(),
             )
         }
         viewModel {

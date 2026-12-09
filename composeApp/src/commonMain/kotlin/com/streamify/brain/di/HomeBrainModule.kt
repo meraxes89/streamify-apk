@@ -103,6 +103,7 @@ val homeBrainModule =
                 streamRepository = get(),
             )
         }
+        single { com.streamify.brain.adapter.HomeSingleFlightCache() }
         single<CatalogPort> {
             HybridCatalogAdapter(
                 dataStoreManager = get(),
@@ -111,6 +112,7 @@ val homeBrainModule =
                 homeRepository = get(),
                 searchRepository = get(),
                 playlistRepository = get(),
+                homeSingleFlight = getOrNull(),
             )
         }
         single<ExposureStorePort> {

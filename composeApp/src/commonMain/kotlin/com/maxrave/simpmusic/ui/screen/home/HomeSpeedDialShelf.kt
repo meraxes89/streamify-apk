@@ -55,8 +55,10 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.HorizontalScrollBar
 import com.maxrave.simpmusic.extension.mouseDragScroll
@@ -457,17 +459,22 @@ private fun SpeedDialArtwork(
         val context = LocalPlatformContext.current
         val isArtist = item.kind == SpeedDialKind.ARTIST
         val request =
-            remember(url, sizePx, isArtist) {
+            remember(url, sizePx, isArtist, context) {
                 ImageRequest
                     .Builder(context)
                     .data(url)
+                    .size(sizePx, sizePx)
                     .apply {
-                        // Match ArtistCircleBrainCard: avoid forcing square decode size on
-                        // artist avatars/photos so Coil doesn't upscale or over-crop them.
-                        if (!isArtist) {
-                            size(sizePx, sizePx)
+                        // Match ArtistCircleBrainCard: use INEXACT precision on artist avatars/photos
+                        // so Coil caps large decodes without upscaling or over-cropping.
+                        if (isArtist) {
+                            precision(Precision.INEXACT)
                         }
                     }
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCacheKey(url)
+                    .memoryCacheKey(url)
                     .crossfade(300)
                     .build()
             }
