@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import com.maxrave.simpmusic.expect.ui.isLiveRenderEffectBlurSupported
 import kotlin.math.abs
 
 /**
@@ -142,8 +143,9 @@ internal fun rememberExpandedPlayPauseMotion(
  * Original vectors at every frame, including exact endpoints. Coordinated
  * scale/blur/opacity conceals replacement at reduced size, never two crisp
  * full-size icons. One spring phase makes a reversal continuous in both layers.
- * Native RenderEffect blur is ignored before Android 12; scale/opacity remain
- * (the API 26–30 pre-blurred fallback lands with #538 P4).
+ * Below API 31 the native blur pass is skipped explicitly (#538 P4 — no
+ * `BlurEffect` is even built; the scale/opacity handoff carries the motion,
+ * and the shared contour morph needs no `RenderEffect` at all).
  */
 @Composable
 internal fun ExpandedPlayPauseGlyph(
@@ -156,6 +158,7 @@ internal fun ExpandedPlayPauseGlyph(
     modifier: Modifier = Modifier,
 ) {
     val pressed by interactionSource.collectIsPressedAsState()
+    val liveBlur = isLiveRenderEffectBlurSupported()
     val pressScale =
         animateFloatAsState(
             targetValue = if (pressed && motion.animates()) ExpandedPlayPauseSpec.PRESS_SCALE else 1f,
@@ -188,8 +191,9 @@ internal fun ExpandedPlayPauseGlyph(
                             val radius = size.width * expandedSymbolBlur(weight)
                             // Blur the scaled silhouette, not the whole player or
                             // its backdrop. Decal prevents edge-colour smearing.
+                            // Skipped outright below API 31 (no live path exists).
                             renderEffect =
-                                if (alpha > 0f && radius > 0f) {
+                                if (liveBlur && alpha > 0f && radius > 0f) {
                                     BlurEffect(radius, radius, TileMode.Decal)
                                 } else {
                                     null

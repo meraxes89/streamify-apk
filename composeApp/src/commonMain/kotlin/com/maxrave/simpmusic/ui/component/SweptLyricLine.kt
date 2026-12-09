@@ -1,9 +1,14 @@
 package com.maxrave.simpmusic.ui.component
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -21,11 +26,14 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.ResolvedTextDirection
@@ -39,6 +47,7 @@ import com.maxrave.simpmusic.data.lyrics.CharGrowth
 import com.maxrave.simpmusic.data.lyrics.GrowingWord
 import com.maxrave.simpmusic.data.lyrics.LyricLine
 import com.maxrave.simpmusic.data.lyrics.LyricWord
+import com.maxrave.simpmusic.expect.ui.isLiveRenderEffectBlurSupported
 import com.maxrave.simpmusic.extension.ParsedRichSyncLine
 import com.maxrave.simpmusic.ui.theme.typo
 
@@ -130,6 +139,13 @@ internal fun isRtlText(text: String): Boolean {
  * Deviations from BitChord (no Streamify counterpart): no particle layer
  * (`lyricParticles`) and no glow-layer outset — the glow copy uses a plain
  * alpha layer; [clipShiftedDown] is the common clip+translate form.
+ *
+ * API 26–30 depth of field (#538 P4): when [dofBlur] is positive and live
+ * blur is unavailable, the laid-out line is painted once into the
+ * [LyricsLineBlurCache] (0.25×, plain box blur) and crossfaded in over
+ * 300 ms — draw cost stays ~0.05 ms/frame with no `Modifier.blur` no-op.
+ * The held-letter glow takes the same pre-blurred route (masked per letter
+ * exactly as the live path masks its blurred copy).
  */
 @Composable
 internal fun SweptLyricLine(
@@ -143,6 +159,7 @@ internal fun SweptLyricLine(
     glowAlpha: Float = 0f,
     glowRadius: Dp = SWEEP_GLOW_RADIUS,
     glowRoom: Dp = 0.dp,
+    dofBlur: Dp = 0.dp,
     feather: Boolean = false,
     rise: Boolean = true,
     alignEnd: Boolean = false,
@@ -156,6 +173,51 @@ internal fun SweptLyricLine(
     // the same thread, so there is only ever one letter in hand. Held here
     // rather than allocated per frame.
     val growth = remember { CharGrowth() }
+
+    // API 26-30 pre-blurred depth of field (#538 P4): paint the measured line
+    // once at 0.25x, blur it in the cache, crossfade GPU alpha over 300ms.
+    // Colours are embedded in the Text styles below (not the `color` param)
+    // so the cached paint is exactly what the copies draw.
+    val liveBlur = isLiveRenderEffectBlurSupported()
+    val density = LocalDensity.current
+    val wantsDof = dofBlur > 0.dp && !liveBlur
+    var dofBitmap by remember(line) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(layout, wantsDof, dofBlur) {
+        val measured = layout ?: return@LaunchedEffect
+        dofBitmap =
+            if (wantsDof) {
+                LyricsLineBlurCache.getOrBlurText(
+                    measured,
+                    bitmapBlurRadiusPx(with(density) { dofBlur.toPx() }),
+                )
+            } else {
+                null
+            }
+    }
+    var glowBitmap by remember(line) { mutableStateOf<ImageBitmap?>(null) }
+    val wantsGlowBitmap = glowAlpha > 0.01f && !liveBlur
+    LaunchedEffect(layout, wantsGlowBitmap, glowRadius) {
+        val measured = layout ?: return@LaunchedEffect
+        glowBitmap =
+            if (wantsGlowBitmap) {
+                LyricsLineBlurCache.getOrBlurText(
+                    measured,
+                    bitmapBlurRadiusPx(with(density) { glowRadius.toPx() }),
+                )
+            } else {
+                null
+            }
+    }
+    val dofCross by
+        animateFloatAsState(
+            targetValue = if (dofBitmap != null) 1f else 0f,
+            animationSpec = tween(300),
+            label = "lyricDofCross",
+        )
+    val textSizeDp =
+        layout?.let {
+            with(density) { it.size.toDp() }
+        }
 
     // Where this line is in its own animation — not started, moving, or done.
     // The draw passes read the clock only while it says moving; on either
@@ -229,6 +291,19 @@ internal fun SweptLyricLine(
             }
         }
 
+    val glowMask =
+        Modifier.drawWithContent {
+            val measured = layout ?: return@drawWithContent
+            glowGrown(
+                layout = measured,
+                line = line,
+                positionMs = drawnAt(),
+                inset = glowRoom.toPx(),
+                peak = WORD_RISE.toPx(),
+                growth = growth,
+            )
+        }
+
     val right = alignsRight(line.text, alignEnd, laneLocked)
     Box(
         modifier = modifier,
@@ -236,45 +311,48 @@ internal fun SweptLyricLine(
     ) {
         Text(
             text = line.text,
-            style = style,
-            color = color.copy(alpha = dimAlpha),
+            style = style.copy(color = color.copy(alpha = dimAlpha * (1f - dofCross))),
             maxLines = maxLines,
             overflow = overflow,
             onTextLayout = { layout = it },
             modifier = riseAgainst(room),
         )
         if (glowAlpha > 0.01f) {
-            Text(
-                text = line.text,
-                style = style,
-                color = color,
-                maxLines = maxLines,
-                overflow = overflow,
-                modifier =
-                    Modifier
-                        .graphicsLayer { alpha = glowAlpha }
-                        .blur(glowRadius, BlurredEdgeTreatment.Unbounded)
-                        .then(room)
-                        // Each letter is masked to its own brightness with DstIn,
-                        // which needs a layer of its own to erase into.
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            val measured = layout ?: return@drawWithContent
-                            glowGrown(
-                                layout = measured,
-                                line = line,
-                                positionMs = drawnAt(),
-                                inset = glowRoom.toPx(),
-                                peak = WORD_RISE.toPx(),
-                                growth = growth,
-                            )
-                        },
-            )
+            val glowBmp = glowBitmap
+            if (!liveBlur && glowBmp != null && textSizeDp != null) {
+                // API 26-30: the pre-blurred bitmap takes the glow copy's place,
+                // masked per held letter exactly like the live blurred copy.
+                Image(
+                    bitmap = glowBmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier =
+                        Modifier
+                            .graphicsLayer { alpha = glowAlpha }
+                            .then(room)
+                            .size(textSizeDp.width, textSizeDp.height)
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .then(glowMask),
+                )
+            } else {
+                Text(
+                    text = line.text,
+                    style = style.copy(color = color),
+                    maxLines = maxLines,
+                    overflow = overflow,
+                    modifier =
+                        Modifier
+                            .graphicsLayer { alpha = glowAlpha }
+                            .blur(glowRadius, BlurredEdgeTreatment.Unbounded)
+                            .then(room)
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .then(glowMask),
+                )
+            }
         }
         Text(
             text = line.text,
-            style = style,
-            color = color,
+            style = style.copy(color = color),
             maxLines = maxLines,
             overflow = overflow,
             // The feather erases into this layer, so the layer has to exist —
@@ -289,10 +367,24 @@ internal fun SweptLyricLine(
                                 } else {
                                     CompositingStrategy.Auto
                                 }
+                            alpha = 1f - dofCross
                         }.then(room)
                         .then(sweep),
                 ),
         )
+        val dofBmp = dofBitmap
+        if (dofBmp != null && textSizeDp != null) {
+            Image(
+                bitmap = dofBmp,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier =
+                    Modifier
+                        .then(room)
+                        .size(textSizeDp.width, textSizeDp.height)
+                        .graphicsLayer { alpha = dofCross },
+            )
+        }
     }
 }
 

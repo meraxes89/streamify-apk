@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -50,14 +51,17 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -617,6 +621,7 @@ fun LyricsView(
                                 browsing = browsing,
                                 glowAlpha = glowAlpha,
                                 glowRoom = if (appleStyle) GLOW_ROOM else 0.dp,
+                                dofBlur = blurDp,
                                 alignEnd = alignEnd,
                                 laneLocked = duet,
                                 rise = true,
@@ -734,6 +739,7 @@ private fun PanelVoice(
     browsing: Boolean,
     glowAlpha: Float,
     glowRoom: Dp,
+    dofBlur: Dp = 0.dp,
     alignEnd: Boolean,
     laneLocked: Boolean,
     rise: Boolean,
@@ -755,6 +761,7 @@ private fun PanelVoice(
             modifier = modifier,
             glowAlpha = glowAlpha,
             glowRoom = glowRoom,
+            dofBlur = dofBlur,
             feather = isActive,
             rise = rise,
             alignEnd = alignEnd,
@@ -766,13 +773,52 @@ private fun PanelVoice(
                 targetValue = if (!synced || sung || isActive) 1f else pendingAlpha,
                 label = "lyricLit",
             )
-        Text(
-            text = line.text,
-            style = voice,
-            color = Color.White.copy(alpha = lit),
-            modifier = modifier,
-            overflow = TextOverflow.Clip,
-        )
+        // API 26-30 depth of field (#538 P4): same pre-blurred crossfade as
+        // the swept branch; the row's live blur is a no-op there.
+        val liveBlur = isLiveRenderEffectBlurSupported()
+        val wantsDof = dofBlur > 0.dp && !liveBlur
+        val density = LocalDensity.current
+        var plainLayout by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
+        var plainBitmap by remember(line) { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(plainLayout, wantsDof, dofBlur) {
+            val measured = plainLayout ?: return@LaunchedEffect
+            plainBitmap =
+                if (wantsDof) {
+                    LyricsLineBlurCache.getOrBlurText(
+                        measured,
+                        bitmapBlurRadiusPx(with(density) { dofBlur.toPx() }),
+                    )
+                } else {
+                    null
+                }
+        }
+        val cross by
+            animateFloatAsState(
+                targetValue = if (plainBitmap != null) 1f else 0f,
+                animationSpec = tween(300),
+                label = "plainDofCross",
+            )
+        Box(modifier = modifier) {
+            Text(
+                text = line.text,
+                style = voice.copy(color = Color.White.copy(alpha = lit * (1f - cross))),
+                overflow = TextOverflow.Clip,
+                onTextLayout = { plainLayout = it },
+            )
+            val bmp = plainBitmap
+            val measured = plainLayout
+            if (bmp != null && measured != null) {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier =
+                        Modifier
+                            .size(with(density) { measured.size.toDp() })
+                            .graphicsLayer { alpha = lit * cross },
+                )
+            }
+        }
     }
 }
 
