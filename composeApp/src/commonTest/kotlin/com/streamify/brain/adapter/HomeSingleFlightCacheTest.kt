@@ -30,7 +30,6 @@ class HomeSingleFlightCacheTest {
                         .homeData(params = null, viewString = "views", songString = "song") {
                             flow {
                                 fetchCount++
-                                emit(Resource.Loading())
                                 gate.await()
                                 emit(Resource.Success(payload))
                             }

@@ -1507,7 +1507,7 @@ fun ItemVideoChart(
                     .padding(10.dp),
         ) {
             val thumb = data.thumbnails.lastOrNull()?.url
-            val thumbSizePx = if (fillMaxWidth) 0 else with(LocalDensity.current) { 160.dp.roundToPx() }
+            val thumbSizePx = with(LocalDensity.current) { 160.dp.roundToPx() }
             AsyncImage(
                 model = rememberCardImageRequest(url = thumb, widthPx = thumbSizePx),
                 placeholder = rememberHolderPainter(),
@@ -1614,7 +1614,7 @@ fun ItemArtistChart(
                         .padding(end = 20.dp),
             )
             val thumb = data.thumbnails.lastOrNull()?.url
-            val thumbSizePx = if (fillMaxWidth) 0 else with(LocalDensity.current) { 160.dp.roundToPx() }
+            val thumbSizePx = with(LocalDensity.current) { 60.dp.roundToPx() }
             AsyncImage(
                 model = rememberCardImageRequest(url = thumb, widthPx = thumbSizePx),
                 placeholder = rememberHolderPainter(),

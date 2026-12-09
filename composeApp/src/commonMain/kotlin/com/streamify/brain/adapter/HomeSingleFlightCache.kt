@@ -38,7 +38,7 @@ class HomeSingleFlightCache(
     private val homeGroup = SingleFlightGroup<HomeKey, HomeDataPayload>(ttlMs, nowMs)
     private val moodGroup = SingleFlightGroup<Unit, Mood>(ttlMs, nowMs)
     private val chartGroup = SingleFlightGroup<String, Chart>(ttlMs, nowMs)
-    private val newReleaseGroup = SingleFlightGroup<NewReleaseKey, ArrayList<HomeItem>>(ttlMs, nowMs)
+    private val newReleaseGroup = SingleFlightGroup<NewReleaseKey, List<HomeItem>>(ttlMs, nowMs)
 
     fun homeData(
         params: String?,
@@ -62,8 +62,8 @@ class HomeSingleFlightCache(
     fun newRelease(
         newReleaseTitle: String,
         musicVideoTitle: String,
-        fetcher: () -> Flow<Resource<ArrayList<HomeItem>>>,
-    ): Flow<Resource<ArrayList<HomeItem>>> =
+        fetcher: () -> Flow<Resource<List<HomeItem>>>,
+    ): Flow<Resource<List<HomeItem>>> =
         newReleaseGroup.flow(NewReleaseKey(newReleaseTitle, musicVideoTitle), fetcher)
 
     suspend fun invalidateAll() {
@@ -120,9 +120,7 @@ class HomeSingleFlightCache(
                 var terminal: Resource<V>? = null
                 try {
                     fetcher().collect { item ->
-                        if (item !is Resource.Loading) {
-                            terminal = item
-                        }
+                        terminal = item
                     }
                     val result = terminal ?: Resource.Error("Empty response")
                     if (result is Resource.Success) {
