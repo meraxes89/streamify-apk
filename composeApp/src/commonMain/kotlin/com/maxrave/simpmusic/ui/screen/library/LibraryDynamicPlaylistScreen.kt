@@ -145,7 +145,7 @@ fun LibraryDynamicPlaylistScreen(
     navController: NavController,
     type: String,
     viewModel: LibraryDynamicPlaylistViewModel = koinViewModel(),
-    analyticsViewModel: AnalyticsViewModel = koinViewModel(),
+    analyticsViewModel: AnalyticsViewModel = koinInject(),
     sharedViewModel: SharedViewModel = koinInject(),
 ) {
     val parsedType = remember(type) { LibraryDynamicPlaylistType.toType(type) }

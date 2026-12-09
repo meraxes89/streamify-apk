@@ -81,6 +81,7 @@ import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.expect.ui.LocalWindowBackdrop
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.streamify.navigation.LocalNavAnimatedVisibilityScope
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.extension.copy
 import com.maxrave.simpmusic.extension.isScrollingUp
@@ -156,7 +157,7 @@ import simpmusic.composeapp.generated.resources.your_youtube_playlists
 @Composable
 fun LibraryScreen(
     innerPadding: PaddingValues,
-    viewModel: LibraryViewModel = koinViewModel(),
+    viewModel: LibraryViewModel = koinInject(),
     sharedViewModel: SharedViewModel = koinInject(),
     navController: NavController,
     onScrolling: (onTop: Boolean) -> Unit = {},
@@ -217,9 +218,15 @@ fun LibraryScreen(
             }
 
             LibraryChipType.YOUR_LIBRARY -> {
-                viewModel.getCanvasSong()
-                viewModel.getRecentlyAdded()
-                viewModel.getLocalPlaylist()
+                if (viewModel.listCanvasSong.value.data.isNullOrEmpty()) {
+                    viewModel.getCanvasSong()
+                }
+                if (viewModel.recentlyAdded.value.data.isNullOrEmpty()) {
+                    viewModel.getRecentlyAdded()
+                }
+                if (viewModel.yourLocalPlaylist.value.data.isNullOrEmpty()) {
+                    viewModel.getLocalPlaylist()
+                }
             }
 
             LibraryChipType.LOCAL_PLAYLIST -> {
@@ -262,7 +269,7 @@ fun LibraryScreen(
     Crossfade(
         modifier =
             Modifier
-                .then(if (windowBackdrop == null && LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier)
+                .then(if (windowBackdrop == null && LocalLiquidGlassEnabled.current && LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true) Modifier.layerBackdrop(chipBackdrop) else Modifier)
                 .hazeSource(hazeState)
                 .semantics {
                     traversalIndex = 1f

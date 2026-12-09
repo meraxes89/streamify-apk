@@ -184,7 +184,7 @@ private val LANDSCAPE_ARTWORK = 280.dp
 fun AnalyticsScreen(
     innerPadding: PaddingValues,
     navController: NavController,
-    analyticsViewModel: AnalyticsViewModel = koinViewModel(),
+    analyticsViewModel: AnalyticsViewModel = koinInject(),
     wrappedViewModel: WrappedViewModel = koinViewModel(),
     sharedViewModel: SharedViewModel = koinInject(),
 ) {
