@@ -18,7 +18,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -101,9 +100,7 @@ class PlayerSheetState(
     initialCollapsedBound: Dp,
     initialAnchor: Int = PlayerSheetAnchor.DISMISSED,
     private val spatialSpec: AnimationSpec<Dp>,
-    private val expandSpatialSpec: AnimationSpec<Dp> = spatialSpec,
     private val isDismissible: Boolean = true,
-    private val onCancelPendingDrag: () -> Unit = {},
 ) : DraggableState by draggableState {
     var collapsedBound by mutableStateOf(initialCollapsedBound)
         private set
@@ -207,7 +204,6 @@ class PlayerSheetState(
     }
 
     fun collapse(animationSpec: AnimationSpec<Dp> = spatialSpec): Job {
-        onCancelPendingDrag()
         onDismissComplete = null
         changeAnchor(PlayerSheetAnchor.COLLAPSED)
         return coroutineScope.launch {
@@ -215,8 +211,7 @@ class PlayerSheetState(
         }
     }
 
-    fun expand(animationSpec: AnimationSpec<Dp> = expandSpatialSpec): Job {
-        onCancelPendingDrag()
+    fun expand(animationSpec: AnimationSpec<Dp> = spatialSpec): Job {
         onDismissComplete = null
         changeAnchor(PlayerSheetAnchor.EXPANDED)
         return coroutineScope.launch {
@@ -229,7 +224,7 @@ class PlayerSheetState(
     }
 
     fun expandSoft() {
-        expand(expandSpatialSpec)
+        expand(spatialSpec)
     }
 
     fun dismiss(onComplete: (() -> Unit)? = null) {
@@ -237,7 +232,6 @@ class PlayerSheetState(
             collapseSoft()
             return
         }
-        onCancelPendingDrag()
         onDismissComplete = onComplete
         changeAnchor(PlayerSheetAnchor.DISMISSED)
         coroutineScope.launch {
@@ -249,7 +243,6 @@ class PlayerSheetState(
     }
 
     fun resumeAnimation() {
-        onCancelPendingDrag()
         coroutineScope.launch {
             val target = when (targetAnchor) {
                 PlayerSheetAnchor.EXPANDED -> expandedBound
@@ -257,14 +250,12 @@ class PlayerSheetState(
                 PlayerSheetAnchor.DISMISSED -> dismissedBound
                 else -> error("Unknown PlayerSheet anchor: $targetAnchor")
             }
-            val spec = if (targetAnchor == PlayerSheetAnchor.EXPANDED) expandSpatialSpec else spatialSpec
-            animatable.animateTo(target, spec)
+            animatable.animateTo(target, spatialSpec)
             if (targetAnchor == PlayerSheetAnchor.DISMISSED) completeDismissal()
         }
     }
 
     fun snapTo(value: Dp) {
-        onCancelPendingDrag()
         coroutineScope.launch {
             animatable.snapTo(value)
         }
@@ -361,7 +352,6 @@ fun rememberPlayerSheetState(
     collapsedBound: Dp = dismissedBound,
     initialAnchor: Int = PlayerSheetAnchor.DISMISSED,
     spatialSpec: AnimationSpec<Dp> = spring(dampingRatio = 0.88f, stiffness = 380f),
-    expandSpatialSpec: AnimationSpec<Dp> = spatialSpec,
     isDismissible: Boolean = true,
 ): PlayerSheetState {
     val density = LocalDensity.current
@@ -385,14 +375,11 @@ fun rememberPlayerSheetState(
         }
     }
     val currentDensity by rememberUpdatedState(density)
-    val state = remember(coroutineScope, spatialSpec, expandSpatialSpec, isDismissible) {
-        val dragBatcher = DragDeltaBatcher { batchedDelta ->
-            animatable.snapTo(animatable.value - with(currentDensity) { batchedDelta.toDp() })
-        }
+    val state = remember(coroutineScope, spatialSpec, isDismissible) {
         PlayerSheetState(
             draggableState = DraggableState { delta ->
-                dragBatcher.enqueue(delta, coroutineScope) {
-                    withFrameNanos { }
+                coroutineScope.launch {
+                    animatable.snapTo(animatable.value - with(currentDensity) { delta.toDp() })
                 }
             },
             onAnchorChanged = { previousAnchor = it },
@@ -401,52 +388,11 @@ fun rememberPlayerSheetState(
             initialCollapsedBound = collapsedBound,
             initialAnchor = previousAnchor,
             spatialSpec = spatialSpec,
-            expandSpatialSpec = expandSpatialSpec,
             isDismissible = isDismissible,
-            onCancelPendingDrag = { dragBatcher.cancelPending() },
         )
     }
     LaunchedEffect(state, dismissedBound, expandedBound, collapsedBound) {
         state.updateBounds(dismissedBound, expandedBound, collapsedBound, previousAnchor)
     }
     return state
-}
-
-/**
- * Coalesces per-pointer drag deltas into a single per-frame snap, and allows programmatic
- * animations/flings to cancel any pending frame snap so it cannot interrupt `animateTo`.
- */
-internal class DragDeltaBatcher(
-    private val onFlushDelta: suspend (Float) -> Unit,
-) {
-    private var pendingDeltaPx = 0f
-    private var scheduledJob: Job? = null
-
-    fun enqueue(
-        deltaPx: Float,
-        scope: CoroutineScope,
-        awaitFrame: suspend () -> Unit,
-    ) {
-        pendingDeltaPx += deltaPx
-        if (scheduledJob == null) {
-            scheduledJob = scope.launch {
-                try {
-                    awaitFrame()
-                    val batchedDelta = pendingDeltaPx
-                    pendingDeltaPx = 0f
-                    if (batchedDelta != 0f) {
-                        onFlushDelta(batchedDelta)
-                    }
-                } finally {
-                    scheduledJob = null
-                }
-            }
-        }
-    }
-
-    fun cancelPending() {
-        scheduledJob?.cancel()
-        scheduledJob = null
-        pendingDeltaPx = 0f
-    }
 }

@@ -71,6 +71,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import com.maxrave.simpmusic.ui.screen.player.LocalPlayerArtworkHandoff
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -711,16 +713,27 @@ internal fun ExpressiveTrackInfoRow(
         // verbatim (its shared NowPlayingTrackInfoRow does exactly this). Switched off by the
         // fullscreen lyrics landscape layout, which shows the full artwork right above the row.
         AnimatedVisibility(showCanvasThumbnail && state.screenData.fullscreenCanvas() != null) {
+            val artworkHandoff = LocalPlayerArtworkHandoff.current
+            val thumbnailUrl = state.screenData.thumbnailURL
+            val handoffPainter =
+                remember(artworkHandoff?.url, artworkHandoff?.bitmap, thumbnailUrl) {
+                    val bmp = artworkHandoff?.bitmap
+                    if (bmp != null && artworkHandoff.url == thumbnailUrl) {
+                        BitmapPainter(bmp)
+                    } else {
+                        null
+                    }
+                } ?: rememberHolderPainter(square = true)
             AsyncImage(
                 model =
                     ImageRequest
                         .Builder(LocalPlatformContext.current)
-                        .data(state.screenData.thumbnailURL)
+                        .data(thumbnailUrl)
                         .diskCachePolicy(CachePolicy.ENABLED)
-                        .diskCacheKey(state.screenData.thumbnailURL + "BIGGER")
+                        .diskCacheKey(thumbnailUrl + "BIGGER")
                         .crossfade(true)
                         .build(),
-                placeholder = rememberHolderPainter(square = true),
+                placeholder = handoffPainter,
                 error = rememberHolderPainter(square = true),
                 contentDescription = null,
                 contentScale = ContentScale.FillWidth,
