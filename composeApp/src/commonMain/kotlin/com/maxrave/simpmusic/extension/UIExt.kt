@@ -109,7 +109,7 @@ fun Modifier.shimmer(): Modifier =
         val active = LocalColdStartInteractiveReady.current
         val phaseSource: WeftAnimatedPhaseSource =
             rememberWeftPhaseSource(
-                key = "skeleton_shimmer",
+                tag = "skeleton_shimmer",
                 durationMs = 1000,
                 active = active,
             )
