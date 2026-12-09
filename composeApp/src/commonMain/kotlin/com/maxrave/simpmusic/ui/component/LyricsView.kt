@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +31,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +46,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -52,6 +59,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -69,19 +77,20 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
 import com.maxrave.domain.data.model.lyrics.RomanizationDictionaryState
 import com.maxrave.domain.data.model.lyrics.RomanizationLanguage
 import com.maxrave.domain.data.model.metadata.Lyrics
 import com.maxrave.domain.data.model.streams.TimeLine
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.repository.LyricsRomanizerRepository
-import com.maxrave.simpmusic.Res
 import com.maxrave.simpmusic.data.lyrics.LyricAlignment
 import com.maxrave.simpmusic.data.lyrics.LyricLine
 import com.maxrave.simpmusic.expect.ui.isLiveRenderEffectBlurSupported
 import com.maxrave.simpmusic.expect.ui.isLyricsBlurSupported
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.sovereignBlur
+import com.maxrave.simpmusic.extension.getScreenSizeInfo
 import com.maxrave.simpmusic.ui.screen.player.content.stripRichSyncTimestamps
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.ui.theme.typo
@@ -90,7 +99,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import simpmusic.composeapp.generated.resources.Res
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // Panel constants ported from BitChord's PlayerLyrics (#538 P3) unless noted.
 private val LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
@@ -384,7 +395,7 @@ fun LyricsView(
     LaunchedEffect(run.id) {
         val current = run
         if (current.id == 0) return@LaunchedEffect
-        animate(0f, current.spanMs, tween(current.spanMs.toInt(), LinearEasing)) { value, _ ->
+        animate(0f, current.spanMs, tween(durationMillis = current.spanMs.toInt(), easing = LinearEasing)) { value, _ ->
             since.floatValue = value
         }
     }
@@ -411,7 +422,7 @@ fun LyricsView(
             if (centered) {
                 val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusLine }
                 if (item != null) {
-                    listState.scrollBy(item.offset - focusOffsetPx(item.size))
+                    listState.scrollToItem(focusLine, -focusOffsetPx(item.size).toInt())
                 }
             }
             placed = true
@@ -422,7 +433,7 @@ fun LyricsView(
             val distance = visible.offset - focusOffsetPx(visible.size)
             if (distance != 0f) {
                 run = ScrollRun(run.id + 1, distance, span)
-                listState.animateScrollBy(distance, tween(span, LYRIC_EASING))
+                listState.animateScrollBy(distance, tween(durationMillis = span, easing = LYRIC_EASING))
             }
         } else {
             listState.animateScrollToItem(focusLine, -focusOffsetPx(0).toInt())
@@ -434,7 +445,7 @@ fun LyricsView(
                 if (item != null) {
                     listState.animateScrollBy(
                         item.offset - focusOffsetPx(item.size),
-                        tween(LYRIC_SETTLE_MS, LYRIC_EASING),
+                        tween(durationMillis = LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                     )
                 }
             }
@@ -507,7 +518,7 @@ fun LyricsView(
                                 browsing -> BROWSING_ALPHA
                                 else -> falloff[step]
                             },
-                        animationSpec = tween(400, LYRIC_EASING),
+                        animationSpec = tween(durationMillis = 400, easing = LYRIC_EASING),
                         label = "lyricAlpha",
                     )
                 // Depth-of-field blur is an Apple-style treatment in Streamify
@@ -520,7 +531,7 @@ fun LyricsView(
                             } else {
                                 0.dp
                             },
-                        animationSpec = tween(400, LYRIC_EASING),
+                        animationSpec = tween(durationMillis = 400, easing = LYRIC_EASING),
                         label = "lyricBlur",
                     )
                 val glowAlpha by
@@ -548,7 +559,7 @@ fun LyricsView(
                             } else {
                                 0.98f
                             },
-                        animationSpec = tween(if (pressed) 120 else 400, LYRIC_EASING),
+                        animationSpec = tween(durationMillis = if (pressed) 120 else 400, easing = LYRIC_EASING),
                         label = "lyricRowScale",
                     )
 
@@ -814,7 +825,7 @@ private fun PanelVoice(
                     contentScale = ContentScale.FillBounds,
                     modifier =
                         Modifier
-                            .size(with(density) { measured.size.toDp() })
+                            .size(with(density) { measured.size.width.toDp() }, with(density) { measured.size.height.toDp() })
                             .graphicsLayer { alpha = lit * cross },
                 )
             }
@@ -869,7 +880,7 @@ private fun BackingVoice(
                         snap()
                     }
                     wanted -> {
-                        tween(BACKING_OPEN_MS, LYRIC_EASING)
+                        tween(durationMillis = BACKING_OPEN_MS, easing = LYRIC_EASING)
                     }
                     else -> {
                         tween(
@@ -985,7 +996,7 @@ private fun GapRow(
     val swell by
         animateFloatAsState(
             targetValue = if (isActive) 1f else 0f,
-            animationSpec = tween(if (isActive) 400 else 350, LYRIC_EASING),
+            animationSpec = tween(durationMillis = if (isActive) 400 else 350, easing = LYRIC_EASING),
             label = "gapSwell",
         )
     Box(
@@ -999,7 +1010,7 @@ private fun GapRow(
                 Modifier
                     .sovereignBlur(blur, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(indication = null) { onClick() }
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClick() }
                     .padding(GLOW_ROOM)
                     .size(
                         width = GAP_DOT_SIZE * GAP_DOT_COUNT + GAP_DOT_GAP * (GAP_DOT_COUNT - 1),
@@ -1158,5 +1169,66 @@ private fun buildTranslatedByLineIndex(
             }
             if (bestDiff < 1000L) bestText else null
         }
+    }
+}
+
+/**
+ * Android's host for [FullscreenLyricsContent]: the page as a full-height bottom sheet. Desktop
+ * hosts the same content in a full-window Popup instead (NowPlayingScreenContent).
+ */
+@ExperimentalMaterial3Api
+@ExperimentalFoundationApi
+@Composable
+fun FullscreenLyricsSheet(
+    sharedViewModel: SharedViewModel,
+    navController: NavController,
+    color: Color = Color(0xFF242424),
+    state: NowPlayingContentState,
+    actions: NowPlayingContentActions,
+    nowPlayingStyle: String,
+    onDismiss: () -> Unit,
+) {
+    val sheetState =
+        rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+        )
+    val coroutineScope = rememberCoroutineScope()
+    // ModalBottomSheet caps its width at 640dp by default, which would squeeze the two-column
+    // landscape layout into a centred strip on a phone turned sideways. Portrait keeps the default.
+    val screenInfo = getScreenSizeInfo()
+    val isLandscape = screenInfo.wDP > screenInfo.hDP
+
+    ModalBottomSheet(
+        onDismissRequest = {
+            onDismiss()
+        },
+        containerColor = Color.Black,
+        contentColor = Color.Transparent,
+        dragHandle = {},
+        scrimColor = Color.Black.copy(alpha = .5f),
+        sheetMaxWidth = if (isLandscape) Dp.Unspecified else BottomSheetDefaults.SheetMaxWidth,
+        sheetState = sheetState,
+        modifier =
+            Modifier
+                .fillMaxHeight(),
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        shape = RectangleShape,
+    ) {
+        FullscreenLyricsContent(
+            sharedViewModel = sharedViewModel,
+            navController = navController,
+            color = color,
+            state = state,
+            actions = actions,
+            nowPlayingStyle = nowPlayingStyle,
+            // A dismiss the page asks for itself slides the sheet away before it leaves
+            // composition, instead of cutting it off mid-screen.
+            onDismiss = {
+                coroutineScope.launch {
+                    sheetState.hide()
+                    onDismiss()
+                }
+            },
+        )
     }
 }

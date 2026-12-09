@@ -216,7 +216,10 @@ internal fun SweptLyricLine(
         )
     val textSizeDp =
         layout?.let {
-            with(density) { it.size.toDp() }
+            with(density) {
+                androidx.compose.ui.unit
+                    .DpSize(it.size.width.toDp(), it.size.height.toDp())
+            }
         }
 
     // Where this line is in its own animation — not started, moving, or done.
@@ -800,7 +803,7 @@ internal fun RichSyncSweepLine(
                     },
             )
         }
-    val playhead = rememberSweepPlayhead(currentTimeMs = currentTimeMs, running = true, isPlaying = true)
+    val playhead = rememberSweepPlayhead(rawMs = currentTimeMs, running = true, isPlaying = true)
     Box(modifier = modifier.padding(vertical = verticalPadding)) {
         SweptLyricLine(
             line = line,

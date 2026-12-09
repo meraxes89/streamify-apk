@@ -114,7 +114,7 @@ fun rememberPlayerPlayPauseMotion(
     active: Boolean,
     reduceMotion: Boolean,
 ): PlayerPlayPauseMotion {
-    val foreground = rememberIsForeground()
+    val foreground by rememberIsForeground()
     val playingState = rememberUpdatedState(isPlaying)
     val visibleState = rememberUpdatedState(active && foreground)
     val reduceState = rememberUpdatedState(reduceMotion)

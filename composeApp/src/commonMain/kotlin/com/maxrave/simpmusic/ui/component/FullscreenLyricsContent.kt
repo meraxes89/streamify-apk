@@ -69,8 +69,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -96,22 +96,22 @@ import com.maxrave.simpmusic.extension.KeepScreenOn
 import com.maxrave.simpmusic.extension.LeftToRight
 import com.maxrave.simpmusic.extension.ensureLyricsBackdropContrast
 import com.maxrave.simpmusic.extension.formatDuration
-import com.maxrave.simpmusic.extension.lengthLabel
 import com.maxrave.simpmusic.extension.getScreenSizeInfo
 import com.maxrave.simpmusic.extension.hsvToColor
+import com.maxrave.simpmusic.extension.lengthLabel
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.lyrics.LyricsByCaption
 import com.maxrave.simpmusic.ui.component.lyrics.LyricsProviderSheetHost
 import com.maxrave.simpmusic.ui.component.lyrics.ShareLyricsSheet
 import com.maxrave.simpmusic.ui.component.lyrics.lyricsCaptionLabel
 import com.maxrave.simpmusic.ui.component.lyrics.toShareLyricsLines
+import com.maxrave.simpmusic.ui.icon.AvTimer
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Info
 import com.maxrave.simpmusic.ui.icon.MoreVert
 import com.maxrave.simpmusic.ui.icon.PictureInPictureAlt
 import com.maxrave.simpmusic.ui.icon.QueueMusic
 import com.maxrave.simpmusic.ui.icon.Share
-import com.maxrave.simpmusic.ui.icon.AvTimer
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.VolumeOff
 import com.maxrave.simpmusic.ui.icon.VolumeUp
@@ -127,11 +127,11 @@ import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingTrackInfoRow
 import com.maxrave.simpmusic.ui.screen.player.content.SpotifyPlaybackControls
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicPlaybackControls
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicTypography
+import com.maxrave.simpmusic.ui.screen.player.content.rememberCrossfadeTrackColor
+import com.maxrave.simpmusic.ui.screen.player.content.rememberTimelineProgressState
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.seed
-import com.maxrave.simpmusic.ui.screen.player.content.rememberCrossfadeTrackColor
-import com.maxrave.simpmusic.ui.screen.player.content.rememberTimelineProgressState
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.NowPlayingScreenData
 import com.maxrave.simpmusic.viewModel.SharedViewModel
@@ -505,95 +505,95 @@ fun FullscreenLyricsContent(
                         }
 
                         item {
-                                    // Control Buttons - Animated visibility
-                                    AnimatedVisibility(
-                                        visible = showControlButtons,
-                                        enter =
-                                            expandVertically(
-                                                tween(300),
-                                            ),
-                                        exit =
-                                            shrinkVertically(
-                                                tween(300),
-                                            ),
+                            // Control Buttons - Animated visibility
+                            AnimatedVisibility(
+                                visible = showControlButtons,
+                                enter =
+                                    expandVertically(
+                                        tween(300),
+                                    ),
+                                exit =
+                                    shrinkVertically(
+                                        tween(300),
+                                    ),
+                            ) {
+                                PlayerControlLayout(controllerState) {
+                                    sharedViewModel.onUIEvent(it)
+                                }
+                            }
+                            AnimatedVisibility(
+                                visible = showControlButtons,
+                                enter =
+                                    expandVertically(
+                                        tween(300),
+                                    ),
+                                exit =
+                                    shrinkVertically(
+                                        tween(300),
+                                    ),
+                            ) {
+                                // List Bottom Buttons
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .height(32.dp)
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 40.dp),
+                                ) {
+                                    IconButton(
+                                        modifier =
+                                            Modifier
+                                                .size(24.dp)
+                                                .aspectRatio(1f)
+                                                .align(Alignment.CenterStart)
+                                                .clip(
+                                                    CircleShape,
+                                                ),
+                                        onClick = {
+                                            showInfoBottomSheet = true
+                                            showControlButtons = true
+                                        },
                                     ) {
-                                        PlayerControlLayout(controllerState) {
-                                            sharedViewModel.onUIEvent(it)
-                                        }
+                                        Icon(imageVector = SimpIcons.Info, tint = Color.White, contentDescription = "")
                                     }
-                                    AnimatedVisibility(
-                                        visible = showControlButtons,
-                                        enter =
-                                            expandVertically(
-                                                tween(300),
-                                            ),
-                                        exit =
-                                            shrinkVertically(
-                                                tween(300),
-                                            ),
+                                    Row(
+                                        Modifier.align(Alignment.CenterEnd),
                                     ) {
-                                        // List Bottom Buttons
-                                        Box(
+                                        Spacer(modifier = Modifier.size(8.dp))
+                                        IconButton(
                                             modifier =
                                                 Modifier
-                                                    .height(32.dp)
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 40.dp),
+                                                    .size(24.dp)
+                                                    .aspectRatio(1f)
+                                                    .clip(
+                                                        CircleShape,
+                                                    ),
+                                            onClick = {
+                                                showQueueBottomSheet = true
+                                                showControlButtons = true
+                                            },
                                         ) {
-                                            IconButton(
-                                                modifier =
-                                                    Modifier
-                                                        .size(24.dp)
-                                                        .aspectRatio(1f)
-                                                        .align(Alignment.CenterStart)
-                                                        .clip(
-                                                            CircleShape,
-                                                        ),
-                                                onClick = {
-                                                    showInfoBottomSheet = true
-                                                    showControlButtons = true
-                                                },
-                                            ) {
-                                                Icon(imageVector = SimpIcons.Info, tint = Color.White, contentDescription = "")
-                                            }
-                                            Row(
-                                                Modifier.align(Alignment.CenterEnd),
-                                            ) {
-                                                Spacer(modifier = Modifier.size(8.dp))
-                                                IconButton(
-                                                    modifier =
-                                                        Modifier
-                                                            .size(24.dp)
-                                                            .aspectRatio(1f)
-                                                            .clip(
-                                                                CircleShape,
-                                                            ),
-                                                    onClick = {
-                                                        showQueueBottomSheet = true
-                                                        showControlButtons = true
-                                                    },
-                                                ) {
-                                                    Icon(
-                                                        imageVector = SimpIcons.QueueMusic,
-                                                        tint = Color.White,
-                                                        contentDescription = "",
-                                                    )
-                                                }
-                                            }
+                                            Icon(
+                                                imageVector = SimpIcons.QueueMusic,
+                                                tint = Color.White,
+                                                contentDescription = "",
+                                            )
                                         }
-                                        Spacer(modifier = Modifier.height(20.dp))
                                     }
                                 }
+                                Spacer(modifier = Modifier.height(20.dp))
                             }
                         }
                     }
-
-                    // When control buttons are hidden, add spacer to maintain proper spacing
-                    if (!showControlButtons) {
-                        Spacer(modifier = Modifier.height(20.dp))
-                    }
                 }
             }
+
+            // When control buttons are hidden, add spacer to maintain proper spacing
+            if (!showControlButtons) {
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+        }
+    }
     if (showQueueBottomSheet) {
         QueueBottomSheet(
             onDismiss = {
@@ -885,7 +885,7 @@ private fun FullscreenLyricsLandscape(
                         )
                         Spacer(modifier = Modifier.height(20.dp))
                         when (nowPlayingStyle) {
-                            DataStoreManager.NOW_PLAYING_STYLE_M3_EXPRESSIVE ->
+                            DataStoreManager.NOW_PLAYING_STYLE_M3_EXPRESSIVE -> {
                                 NowPlayingExpressiveTheme(state = state) {
                                     Column {
                                         ExpressiveTrackInfoRow(
@@ -903,10 +903,16 @@ private fun FullscreenLyricsLandscape(
                                         )
                                     }
                                 }
+                            }
 
                             DataStoreManager.NOW_PLAYING_STYLE_APPLE_MUSIC -> {
                                 val typography = rememberAppleMusicTypography()
-                                AppleMusicMainTitleRow(state = state, actions = actions, typography = typography)
+                                AppleMusicMainTitleRow(
+                                    state = state,
+                                    actions = actions,
+                                    typography = typography,
+                                    artworkPagerState = state.artworkPagerState,
+                                )
                                 Spacer(modifier = Modifier.height(16.dp))
                                 // The gutter and top inset AppleMusicBottomCluster gives these
                                 // controls on the Now Playing page; the controls leave both to
@@ -1198,36 +1204,39 @@ internal fun AnimatedLyricsGradientBackground(
     // Replaces the previous `while(true) { delay(16) }` loop with a Compose
     // infinite transition.
     val gradientTransition = rememberInfiniteTransition(label = "lyricsGradient")
-    val animatedAngleState = gradientTransition.animateFloat(
-        initialValue = -45f,
-        targetValue = 45f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 6000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "lyricsGradientAngle",
-    )
-    val animatedOffsetXState = gradientTransition.animateFloat(
-        initialValue = -1500f,
-        targetValue = 1500f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 8000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "lyricsGradientOffsetX",
-    )
-    val animatedOffsetYState = gradientTransition.animateFloat(
-        initialValue = -1000f,
-        targetValue = 1000f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 8000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "lyricsGradientOffsetY",
-    )
+    val animatedAngleState =
+        gradientTransition.animateFloat(
+            initialValue = -45f,
+            targetValue = 45f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(durationMillis = 6000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+            label = "lyricsGradientAngle",
+        )
+    val animatedOffsetXState =
+        gradientTransition.animateFloat(
+            initialValue = -1500f,
+            targetValue = 1500f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(durationMillis = 8000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+            label = "lyricsGradientOffsetX",
+        )
+    val animatedOffsetYState =
+        gradientTransition.animateFloat(
+            initialValue = -1000f,
+            targetValue = 1000f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(durationMillis = 8000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+            label = "lyricsGradientOffsetY",
+        )
 
     // Smooth color animation based on lyrics color
     LaunchedEffect(safeColor) {

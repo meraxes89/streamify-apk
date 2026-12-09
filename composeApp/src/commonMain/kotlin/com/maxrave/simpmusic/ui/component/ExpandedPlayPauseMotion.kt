@@ -105,7 +105,7 @@ internal fun rememberExpandedPlayPauseMotion(
     active: Boolean,
     reduceMotion: Boolean,
 ): ExpandedPlayPauseMotion {
-    val foreground = rememberIsForeground()
+    val foreground by rememberIsForeground()
     val playingState = rememberUpdatedState(isPlaying)
     val visibleState = rememberUpdatedState(active && foreground)
     val reduceState = rememberUpdatedState(reduceMotion)

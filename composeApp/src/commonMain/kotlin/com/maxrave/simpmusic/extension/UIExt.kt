@@ -62,8 +62,6 @@ import androidx.compose.ui.draw.DrawModifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
@@ -76,7 +74,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.boundsInWindow
@@ -91,8 +91,13 @@ import com.kmpalette.palette.graphics.Palette
 import com.maxrave.domain.data.model.ui.ScreenSizeInfo
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
+import com.maxrave.simpmusic.expect.ui.isSovereignFrostedBlurAllowed
 import com.maxrave.simpmusic.getPlatform
+import com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady
 import com.maxrave.simpmusic.ui.theme.LocalAppColors
+import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
@@ -329,7 +334,9 @@ private fun easedColorStops(
     return Array(total + 1) { i ->
         val segment = minOf(i / stepsPerSegment, segments - 1)
         val t = (i - segment * stepsPerSegment) / stepsPerSegment.toFloat()
-        i / total.toFloat() to androidx.compose.ui.graphics.lerp(colors[segment], colors[segment + 1], t * t * (3f - 2f * t))
+        i / total.toFloat() to
+            androidx.compose.ui.graphics
+                .lerp(colors[segment], colors[segment + 1], t * t * (3f - 2f * t))
     }
 }
 
@@ -548,6 +555,7 @@ fun NonLazyGrid(
     }
 }
 
+@Composable
 expect fun KeepScreenOn()
 
 @Composable
@@ -560,11 +568,12 @@ fun LazyListState.isScrollingUp(): State<Boolean> {
         snapshotFlow { firstVisibleItemIndex to firstVisibleItemScrollOffset }
             .collect { (currentIndex, currentOffset) ->
                 if (currentIndex > 0) {
-                    isScrollingUp.value = if (previousIndex != currentIndex) {
-                        previousIndex > currentIndex
-                    } else {
-                        previousScrollOffset >= currentOffset
-                    }
+                    isScrollingUp.value =
+                        if (previousIndex != currentIndex) {
+                            previousIndex > currentIndex
+                        } else {
+                            previousScrollOffset >= currentOffset
+                        }
                 } else {
                     isScrollingUp.value = true
                 }
@@ -586,11 +595,12 @@ fun LazyGridState.isScrollingUp(): State<Boolean> {
         snapshotFlow { firstVisibleItemIndex to firstVisibleItemScrollOffset }
             .collect { (currentIndex, currentOffset) ->
                 if (currentIndex > 0) {
-                    isScrollingUp.value = if (previousIndex != currentIndex) {
-                        previousIndex > currentIndex
-                    } else {
-                        previousScrollOffset >= currentOffset
-                    }
+                    isScrollingUp.value =
+                        if (previousIndex != currentIndex) {
+                            previousIndex > currentIndex
+                        } else {
+                            previousScrollOffset >= currentOffset
+                        }
                 } else {
                     isScrollingUp.value = true
                 }
@@ -652,12 +662,14 @@ fun Palette?.toImmersiveBackground(isDark: Boolean = true): Color {
     return if (isDark) {
         // Darken more for lighter artwork so the page stays dark enough for white text.
         val darkenFactor = 0.35f + 0.45f * luminance
-        androidx.compose.ui.graphics.lerp(base, Color.Black, darkenFactor)
+        androidx.compose.ui.graphics
+            .lerp(base, Color.Black, darkenFactor)
     } else {
         // In light mode, create an Apple Music-style luminous subtle pastel tinted background
         // Lighten towards neutral off-white so dark text and icons contrast cleanly
         val lightenFactor = (0.86f - 0.08f * luminance).coerceIn(0.80f, 0.94f)
-        androidx.compose.ui.graphics.lerp(base, Color(0xFFFAFAFA), lightenFactor)
+        androidx.compose.ui.graphics
+            .lerp(base, Color(0xFFFAFAFA), lightenFactor)
     }
 }
 
@@ -698,14 +710,18 @@ internal fun Color.ensureLyricsBackdropContrast(minContrastRatio: Float = 5.5f):
     var high = 1f
     repeat(16) {
         val mid = (low + high) * 0.5f
-        val candidate = androidx.compose.ui.graphics.lerp(opaque, Color.Black, mid)
+        val candidate =
+            androidx.compose.ui.graphics
+                .lerp(opaque, Color.Black, mid)
         if (wcagContrastRatio(Color.White, candidate) >= minContrastRatio) {
             high = mid
         } else {
             low = mid
         }
     }
-    val clamped = androidx.compose.ui.graphics.lerp(opaque, Color.Black, high)
+    val clamped =
+        androidx.compose.ui.graphics
+            .lerp(opaque, Color.Black, high)
     return if (alpha < 1f) clamped.copy(alpha = alpha) else clamped
 }
 
@@ -815,7 +831,9 @@ fun smoothScrimBrush(
             Array(steps + 1) { i ->
                 val t = i / steps.toFloat()
                 val position = startFraction + (endFraction - startFraction) * t
-                position to androidx.compose.ui.graphics.lerp(from, to, t * t * (3f - 2f * t))
+                position to
+                    androidx.compose.ui.graphics
+                        .lerp(from, to, t * t * (3f - 2f * t))
             },
         startY = startY,
         endY = endY,

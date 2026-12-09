@@ -180,7 +180,7 @@ class PlayerTransportMotionTest {
         // Sanity: split point must be the second contour's move, with nodes on
         // both sides (guards against a future icon re-export collapsing to one contour).
         val nodes = (SimpIcons.FastForward.root[0] as VectorPath).pathData
-        val moves = nodes.count { it is PathNode.MoveTo || it is PathNode.MoveToRelative }
+        val moves = nodes.count { it is PathNode.MoveTo || it is PathNode.RelativeMoveTo }
         assertEquals(2, moves)
     }
 }

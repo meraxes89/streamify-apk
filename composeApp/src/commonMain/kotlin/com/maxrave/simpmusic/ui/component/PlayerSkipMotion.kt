@@ -103,7 +103,7 @@ fun rememberPlayerSkipMotion(
     active: Boolean,
     reduceMotion: Boolean,
 ): PlayerSkipMotion {
-    val foreground = rememberIsForeground()
+    val foreground by rememberIsForeground()
     val activeState = rememberUpdatedState(active && foreground)
     val reduceMotionState = rememberUpdatedState(reduceMotion)
     val motion = remember { PlayerSkipMotion(activeState, reduceMotionState) }
@@ -273,7 +273,7 @@ internal class SkipArrows(
     val shiftY: Float
 
     init {
-        val split = nodes.indexOfLast { it is PathNode.MoveTo || it is PathNode.MoveToRelative }
+        val split = nodes.indexOfLast { it is PathNode.MoveTo || it is PathNode.RelativeMoveTo }
         val firstNodes = nodes.subList(0, split)
         val secondNodes = reanchoredSecondContour(firstNodes, nodes.subList(split, nodes.size))
         val firstPath = firstNodes.toPath()
@@ -299,7 +299,7 @@ private fun reanchoredSecondContour(
     firstNodes: List<PathNode>,
     secondNodes: List<PathNode>,
 ): List<PathNode> {
-    val head = secondNodes.firstOrNull() as? PathNode.MoveToRelative ?: return secondNodes
+    val head = secondNodes.firstOrNull() as? PathNode.RelativeMoveTo ?: return secondNodes
     val start = firstNodes.firstOrNull() as? PathNode.MoveTo ?: return secondNodes
     val anchored = PathNode.MoveTo(start.x + head.dx, start.y + head.dy)
     return listOf(anchored) + secondNodes.subList(1, secondNodes.size)
@@ -346,7 +346,7 @@ internal fun Modifier.playerPressCircle(
     minimumHoldMs: Int = 0,
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
-    val foreground = rememberIsForeground()
+    val foreground by rememberIsForeground()
     val opacity = remember { Animatable(0f) }
     val hold = remember { Animatable(0f) }
     var consumedTrigger by remember { mutableIntStateOf(trigger) }

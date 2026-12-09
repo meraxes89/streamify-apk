@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Density
 import com.maxrave.simpmusic.expect.ui.argbPixelsToImageBitmap
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +84,7 @@ internal object LyricsLineBlurCache {
             Size(width.toFloat(), height.toFloat()),
         ) {
             scale(PAINT_SCALE, PAINT_SCALE, pivot = androidx.compose.ui.geometry.Offset.Zero) {
-                layout.multiParagraph.draw(canvas)
+                drawText(layout, topLeft = androidx.compose.ui.geometry.Offset.Zero)
             }
         }
         val pixels = IntArray(width * height)
