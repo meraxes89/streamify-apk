@@ -91,6 +91,7 @@ import com.maxrave.simpmusic.expect.ui.DeviceVolumeController
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
 import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.maxrave.simpmusic.expect.ui.SovereignArtBlurCache
+import com.maxrave.simpmusic.expect.ui.isLiveRenderEffectBlurSupported
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
@@ -898,7 +899,10 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .build()
         }
-        if (LocalSovereignGraphicsBeta.current) {
+        // API 26-30 has no live RenderEffect blur (documented Modifier.blur no-op), so the
+        // pre-blurred cache path is unconditional there; on API 31+ it stays beta-gated and
+        // the sharp 0.25x copy below carries the live blur instead (#538 P2).
+        if (LocalSovereignGraphicsBeta.current || !isLiveRenderEffectBlurSupported()) {
             var blurredArtwork by remember { mutableStateOf<ImageBitmap?>(null) }
             LaunchedEffect(backdropUrl, backdropRequest) {
                 val url = backdropUrl ?: return@LaunchedEffect
@@ -1445,6 +1449,7 @@ internal fun AppleMusicAnimatedArtworkPage(
             topBandSolid = statusBarHeight,
             topBand = topBand,
             alpha = 1f,
+            topEdge = mesh?.topEdge,
             onStill = { still, height ->
                 clipStill = still
                 clipFrameHeight = height
@@ -1511,6 +1516,7 @@ private fun BoxScope.AnimatedArtworkFrame(
     alpha: Float,
     onStill: (ImageBitmap?, Dp) -> Unit,
     topInset: Dp = 0.dp,
+    topEdge: ImageBitmap? = null,
 ) {
     BoxWithConstraints(modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset).fillMaxWidth()) {
         var aspect by remember(canvas.url) { mutableFloatStateOf(DEFAULT_ANIMATED_ARTWORK_ASPECT) }
@@ -1559,7 +1565,7 @@ private fun BoxScope.AnimatedArtworkFrame(
             )
             // Nothing can blur the video surface itself, so its band is the still's, blurred: at 32dp
             // it is a wash of the clip's colours, which barely move in the strip under the status bar.
-            stillRequest?.let { TopBandBlur(model = it, solidTo = topBandSolid, fadeTo = topBand) }
+            stillRequest?.let { TopBandBlur(model = it, solidTo = topBandSolid, fadeTo = topBand, topEdge = topEdge) }
         }
     }
 }
@@ -1567,8 +1573,9 @@ private fun BoxScope.AnimatedArtworkFrame(
 /**
  * The band under the status bar and the grabber, blurred: a sharp, busy sleeve there fights their
  * glyphs. A Modifier.blur copy of the picture, solid down to [solidTo] and gone by [fadeTo] — the
- * artist page's technique. Below Android 12 blur is a no-op, the copy is then pixel-identical to
- * the picture under it, and only the page's dark wash remains. Nothing when [fadeTo] is zero.
+ * artist page's technique. Below Android 12 live blur is a no-op, so there the band draws the
+ * mesh [topEdge] when the caller has one, else the still pre-blurred through
+ * [SovereignArtBlurCache] (#538 P2) — never the sharp copy. Nothing when [fadeTo] is zero.
  */
 @Composable
 private fun TopBandBlur(
@@ -1576,8 +1583,13 @@ private fun TopBandBlur(
     solidTo: Dp,
     fadeTo: Dp,
     modifier: Modifier = Modifier,
+    topEdge: ImageBitmap? = null,
 ) {
     if (fadeTo <= 0.dp) return
+    if (!isLiveRenderEffectBlurSupported()) {
+        TopBandPreBlurred(model = model, solidTo = solidTo, fadeTo = fadeTo, topEdge = topEdge, modifier = modifier)
+        return
+    }
     Box(
         modifier =
             modifier
@@ -1597,6 +1609,60 @@ private fun TopBandBlur(
                     .fillMaxSize(0.25f)
                     .appleMusicFadeBetween(transparentAt = fadeTo * 0.25f, opaqueAt = solidTo * 0.25f)
                     .sovereignBlur(TOP_BAND_BLUR * 0.25f),
+        )
+    }
+}
+
+/**
+ * API 26–30 band: no live blur exists, so paint a pre-blurred still instead. Prefers the
+ * caller's mesh top edge (one blurred row stretched over the strip, zero extra decode);
+ * without one, executes the still request once through [SovereignArtBlurCache]. The sharp
+ * copy shows only while that decode is in flight (or for non-request models).
+ */
+@Composable
+private fun TopBandPreBlurred(
+    model: Any?,
+    solidTo: Dp,
+    fadeTo: Dp,
+    topEdge: ImageBitmap?,
+    modifier: Modifier = Modifier,
+) {
+    val fade =
+        Modifier.appleMusicFadeBetween(transparentAt = fadeTo, opaqueAt = solidTo)
+    if (topEdge != null) {
+        Image(
+            bitmap = topEdge,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.fillMaxSize().then(fade),
+        )
+        return
+    }
+    val context = LocalPlatformContext.current
+    val cacheKey = (model as? ImageRequest)?.data as? String
+    var blurred by remember(cacheKey) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(cacheKey) {
+        val request = model as? ImageRequest ?: return@LaunchedEffect
+        val key = cacheKey ?: return@LaunchedEffect
+        val result = SingletonImageLoader.get(context).execute(request)
+        if (result is SuccessResult) {
+            blurred = SovereignArtBlurCache.getOrBlur("topband:$key", result.image.toImageBitmap())
+        }
+    }
+    val bmp = blurred
+    if (bmp != null) {
+        Image(
+            bitmap = bmp,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.fillMaxSize().then(fade),
+        )
+    } else {
+        AsyncImage(
+            model = model,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.fillMaxSize().then(fade),
         )
     }
 }
