@@ -65,7 +65,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamify.navigation.PlatformPredictiveBackHandler
 import com.streamify.navigation.settlePredictiveRelease
 import androidx.navigation.NavController
-import com.kmpalette.rememberPaletteState
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.common.MERGING_DATA_TYPE
 import com.maxrave.domain.extension.isVideo
@@ -77,7 +76,7 @@ import com.maxrave.simpmusic.expect.ui.rememberVideoAspectRatio
 import com.maxrave.simpmusic.extension.GradientAngle
 import com.maxrave.simpmusic.extension.GradientOffset
 import com.maxrave.simpmusic.extension.KeepScreenOn
-import com.maxrave.simpmusic.extension.getColorFromPalette
+import com.maxrave.simpmusic.ui.theme.ArtworkPaletteCache
 import com.maxrave.simpmusic.extension.getScreenSizeInfo
 import com.maxrave.simpmusic.extension.hsvToColor
 import com.maxrave.simpmusic.extension.parseTimestampToMilliseconds
@@ -485,8 +484,6 @@ fun NowPlayingScreenContent(
     }
 
     // Palette state
-    val paletteState = rememberPaletteState()
-
     val startColor =
         remember {
             Animatable(Color.Black)
@@ -515,23 +512,26 @@ fun NowPlayingScreenContent(
     // "canvas songs are always cyan" bug). Canvas songs hit this deterministically because the
     // canvas fetch always lands after the artwork bitmap.
     LaunchedEffect(Unit) {
-        snapshotFlow { screenDataState.bitmap }
+        snapshotFlow {
+            val bmp = screenDataState.bitmap ?: return@snapshotFlow null
+            val key =
+                screenDataState.thumbnailURL?.takeIf { it.isNotBlank() }
+                    ?: screenDataState.nowPlayingTitle.takeIf { it.isNotBlank() }
+                    ?: "bitmap:${bmp.width}x${bmp.height}"
+            key to bmp
+        }
             .filterNotNull()
-            .distinctUntilChanged()
-            .collectLatest {
-                paletteState.generate(it)
-            }
-    }
-
-    LaunchedEffect(Unit) {
-        snapshotFlow { paletteState.palette }
-            .distinctUntilChanged()
-            .collectLatest {
-                spotShadowColor = it.getColorFromPalette()
-                startColor.animateTo(it.getColorFromPalette())
+            .distinctUntilChanged { old, new -> old.first == new.first && old.second === new.second }
+            .collectLatest { (cacheKey, bmp) ->
+                val extracted = ArtworkPaletteCache.shared.getOrExtract(cacheKey, bmp)
+                val dominant = extracted.dominantColor
+                spotShadowColor = dominant
+                startColor.animateTo(dominant)
                 // Lands on the same backdrop colour the fade and the area below the gradient
                 // use, so the palette ramp resolves into the surface instead of a black patch.
-                endColor.animateTo(PlayerBackdropColor)
+                if (endColor.targetValue != PlayerBackdropColor) {
+                    endColor.animateTo(PlayerBackdropColor)
+                }
             }
     }
 

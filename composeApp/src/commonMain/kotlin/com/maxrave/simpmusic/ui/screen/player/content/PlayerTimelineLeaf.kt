@@ -1,11 +1,16 @@
 package com.maxrave.simpmusic.ui.screen.player.content
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -98,7 +103,7 @@ internal fun Flow<TimeLine>.quantizeToSeconds(): Flow<TimeLine> =
 @Composable
 internal fun rememberTimelineProgressState(
     timelineFlow: StateFlow<TimeLine>,
-    onSeekCommit: (Float) -> Unit,
+    onSeekCommit: (Float) -> Unit = {},
     quantizeToSeconds: Boolean = false,
 ): TimelineProgressState {
     val throttledFlow =
@@ -157,6 +162,32 @@ internal fun rememberCrossfadeTrackColor(
         label = "sliderCrossfadeColor",
     )
     return animated
+}
+
+/**
+ * Crossfade shimmer sweep head (0f..1f) gated behind [isCrossfading] so idle/morphing
+ * player styles do not run an unconditional [rememberInfiniteTransition].
+ */
+@Composable
+internal fun rememberCrossfadeSweepHead(isCrossfading: Boolean): State<Float> {
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(isCrossfading) {
+        if (isCrossfading) {
+            sweep.snapTo(0f)
+            sweep.animateTo(
+                targetValue = 1f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(3200, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+            )
+        } else {
+            sweep.stop()
+            sweep.snapTo(0f)
+        }
+    }
+    return sweep.asState()
 }
 
 /**

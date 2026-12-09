@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: abc38a58c8407129239dc7d9e7fa27839c020ce4 -->
+<!-- doc-verified-against: 829735314ad1c1a87037eb1f507bb88e7908dc8d -->
 
 ---
 
@@ -456,3 +456,58 @@ python3 scripts/verify_docs.py
   - `AppleMusicLyricsLines.kt` quantizes `sovereignBlur` radii via `quantizeBlurDp`
     (`0.5.dp` buckets) to bound `RenderEffect` allocations during lyric transitions
     (verified by `NativePlayheadAndBlurTest`).
+* **Issue #515 Phase 1 — Mini-Player → Full-Screen Morph Optimizations:**
+  - `App.kt` gates `Modifier.layerBackdrop(backdrop)` on derived `!isSheetOpening`
+    (`playerSheetState.progress > 0f`) so backdrop recording stops immediately on sheet
+    open and resumes at collapse-settle; skips placement of alpha-0 `Scaffold` when
+    `isSettledExpanded` and alpha-0 `bottomBar` at `progress >= 0.5f`; derives
+    `isSheetHalfExpanded` (`progress > 0.5f`) instead of reading `progress` in shell
+    composition; and folds predictive back scale into `PlayerBottomSheet`'s `contentScale`.
+  - `PlayerBottomSheet.kt` and `PlayerSheetContainer.kt` mount expanded content only when
+    `expandedAlpha(progress) > 0f`, skip `measure` while hidden/alpha-0, disable
+    hardware `clip` at `progress == 1f`, quantize `PlayerSheetOutlineCache` keys to
+    `1/256` steps (`quantizeOutlineProgress`), and cache `Outline` + `Stroke` instances
+    across `graphicsLayer` and `drawWithContent` (`PlayerSheetContainerTest`).
+  - `PlayerSheetState.kt`, `MiniPlayer.kt`, and `MiniPlayerSwipe.kt` coalesce drag
+    `snapTo` updates to at most one dispatch per `withFrameNanos`.
+  - `PlayerTimelineLeaf.kt` introduces `rememberCrossfadeSweepHead` (`Animatable`
+    gated behind `isCrossfading`, replacing unconditional `rememberInfiniteTransition`
+    across Spotify, SoundCloud, Apple Music, and M3 Expressive) and wires
+    `quantizeToSeconds()` to M3E, Apple Music, and SoundCloud time/status leaves.
+* **Issue #515 Phase 2 — Per-Song Palette, Bitmap, & Theme Scheme Propagation:**
+  - `ArtworkSeedColor.kt` fixes the Coil `memoryCache` fast-path key check
+    (`"artwork-colors:$normalizedUrl"` fallback) and adds
+    `getOrExtractSampledThemeSeedColor` so M3E `112px` seed extraction shares
+    `ArtworkThemeSeedCache`; `NowPlayingScreen.kt` routes palette extraction through
+    `ArtworkPaletteCache.shared.getOrExtract(...)`, removes duplicate
+    `getColorFromPalette()` calls, and guards `endColor.animateTo(PlayerBackdropColor)`.
+  - `SharedViewModel.kt` (`setBitmap`) deduplicates emissions by bitmap identity and
+    `(videoId, thumbnailURL)` so dual Apple Music callbacks do not rebuild shell state.
+  - `ColorSchemeMotion.kt` and `Theme.kt` quantize color interpolation to `1/255`
+    steps (`quantizeColorSchemeFraction`, verified by `DynamicSongThemeTest`), alias
+    both locals to one `ColorScheme` in dark mode and share one `Animatable` in light
+    mode (`animateColorSchemePair`), remove `listOf(...)` allocations in `isLegible`,
+    and `remember` `resolveArtworkPaletteStyle` / `parseThemeColorHex`.
+  - `NowPlayingContentM3Expressive.kt` generates `targetScheme` once per resolved seed
+    and animates via `animateColorScheme` instead of ~48 HCT regenerations;
+    `NowPlayingContentAppleMusic.kt`, `NowPlayingContentSoundCloud.kt`, and
+    `FullscreenLyricsContent.kt` pass `seedColorProvider` to draw-phase leaves instead
+    of reading `startColor.value` in style roots.
+* **Issue #515 Phase 3 — Artwork Decoding, Blur/Mesh Layer Caching, & Brush Allocations:**
+  - `NowPlayingContentAppleMusic.kt` and `NowPlayingContentSoundCloud.kt` pass container
+    dimensions via `.size(...)` on player artwork/backdrop requests, unify `diskCacheKey`
+    (dropping the `"BIGGER"` suffix mismatch), and replace SoundCloud's second
+    full-screen `Offscreen`+`DstIn`+blur copy with a single `AsyncImage` + cached
+    `drawWithCache` gradient scrim.
+  - `NowPlayingContentAppleMusic.kt` scales the non-Sovereign frosted artwork backdrop
+    and `TopBandBlur` to `0.25×` (`fillMaxSize(0.25f)` + scaled blur radius + `4×`
+    outer layer scale) and draws `TOP_WASH_UNIT_BRUSH` with `alpha` in `drawBehind`.
+  - `AppleMusicMeshBackdrop.kt` adds `AppleMusicMeshCache` (8-entry LRU keyed by
+    artwork, seed, and orientation) and `AppleMusicMeshBackdropState` so simultaneous
+    backdrop instances share one `Animatable` + `0.25×` `GraphicsLayer` (`AppleMusicMeshBackdropTest`).
+  - `AppleMusicShared.kt` adds `appleMusicGradientStops` (running
+    `ensureLyricsBackdropContrast()` once per seed) and caches fade brushes in
+    `drawWithCache` (`appleMusicVerticalFadeEdges`, `appleMusicFadeBetween`);
+    `FullscreenLyricsContent.kt` (`AnimatedLyricsGradientBackground`) reads all
+    animated gradient floats in `drawBehind`, and `NowPlayingContentSpotify.kt` caches
+    its 25-stop `smoothScrimBrush` in `drawWithCache`.

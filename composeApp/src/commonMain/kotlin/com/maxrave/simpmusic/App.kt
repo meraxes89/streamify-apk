@@ -877,10 +877,14 @@ private fun MainAppContent(
             nextArtworkUrl = nextArtworkUrl,
         )
 
+    val parsedCustomThemeColor =
+        remember(customThemeColorHex) {
+            parseThemeColorHex(customThemeColorHex)
+        }
     AppTheme(
         themeMode = themeMode,
         themeColorSource = themeColorSource,
-        customThemeColor = parseThemeColorHex(customThemeColorHex),
+        customThemeColor = parsedCustomThemeColor,
         artworkSeedColor = artworkSeedColor,
         sovereignGraphicsBeta = isSovereignGraphicsBeta,
     ) {
@@ -1040,6 +1044,13 @@ private fun MainAppContent(
                 }
             }
 
+            val isSheetOpening by remember(playerSheetState) {
+                derivedStateOf { playerSheetState.progress > 0f }
+            }
+            val isSheetHalfExpanded by remember(playerSheetState) {
+                derivedStateOf { playerSheetState.progress > 0.5f }
+            }
+
             CompositionLocalProvider(
                 LocalPlayerSheetContainer provides if (!isTabletLandscape) sheetContainerState else null,
                 LocalPlayerSheetState provides if (!isTabletLandscape) playerSheetState else null,
@@ -1051,9 +1062,18 @@ private fun MainAppContent(
                 Modifier
                     .then(
                         if (!isTabletLandscape) {
-                            Modifier.graphicsLayer {
-                                alpha = if (playerSheetState.isSettledExpanded) 0f else 1f
-                            }
+                            Modifier
+                                .layout { measurable, constraints ->
+                                    val placeable = measurable.measure(constraints)
+                                    layout(placeable.width, placeable.height) {
+                                        if (!playerSheetState.isSettledExpanded) {
+                                            placeable.placeRelative(0, 0)
+                                        }
+                                    }
+                                }
+                                .graphicsLayer {
+                                    alpha = if (playerSheetState.isSettledExpanded) 0f else 1f
+                                }
                         } else {
                             Modifier
                         },
@@ -1077,9 +1097,18 @@ private fun MainAppContent(
                         contentAlignment = Alignment.BottomCenter,
                         modifier =
                             if (!isTabletLandscape) {
-                                Modifier.graphicsLayer {
-                                    alpha = (1f - playerSheetState.progress * 2f).coerceIn(0f, 1f)
-                                }
+                                Modifier
+                                    .layout { measurable, constraints ->
+                                        val placeable = measurable.measure(constraints)
+                                        layout(placeable.width, placeable.height) {
+                                            if (playerSheetState.progress < 0.5f) {
+                                                placeable.placeRelative(0, 0)
+                                            }
+                                        }
+                                    }
+                                    .graphicsLayer {
+                                        alpha = (1f - playerSheetState.progress * 2f).coerceIn(0f, 1f)
+                                    }
                             } else {
                                 Modifier
                             },
@@ -1341,7 +1370,7 @@ private fun MainAppContent(
                                                 // Box so `layerBackdrop(backdrop)` never migrates between two nodes
                                                 // when a phone rotates between Compact and Medium/Expanded widths;
                                                 // Desktop records it on the Row above, which includes the sidebar.
-                                                if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen && !playerSheetState.isExpanded) {
+                                                if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen && !isSheetOpening && !playerSheetState.isExpanded) {
                                                     Modifier.layerBackdrop(backdrop)
                                                 } else {
                                                     Modifier
@@ -1353,7 +1382,14 @@ private fun MainAppContent(
                                                 viewModel.controllerState.map { it.isPlaying }.distinctUntilChanged()
                                             }
                                         val isPlaying by isPlayingFlow.collectAsStateWithLifecycle(initialValue = false)
-                                        CompositionLocalProvider(
+                                        val isSheetOpening by remember(playerSheetState) {
+                derivedStateOf { playerSheetState.progress > 0f }
+            }
+            val isSheetHalfExpanded by remember(playerSheetState) {
+                derivedStateOf { playerSheetState.progress > 0.5f }
+            }
+
+            CompositionLocalProvider(
                                             LocalAppDialogOpen provides appDialogOpen,
                                             LocalNowPlayingOpen provides isShowNowPlaylistScreen,
                                             LocalUserStarted provides userStarted,
@@ -1740,6 +1776,7 @@ private fun MainAppContent(
                         state = playerSheetState,
                         externalContainerState = sheetContainerState,
                         preserveContentWhenCollapsed = false,
+                        contentScale = { predictiveSheetScale.value },
                         expandedBackgroundColor = Color.Black,
                         background = {
                             Box(
@@ -1764,28 +1801,19 @@ private fun MainAppContent(
                         },
                     ) {
                         ForceDarkContent {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        scaleX = predictiveSheetScale.value
-                                        scaleY = predictiveSheetScale.value
-                                    },
-                            ) {
-                                NowPlayingScreenContent(
-                                    sharedViewModel = viewModel,
-                                    navController = navController,
-                                    isExpanded = playerSheetState.progress > 0.5f,
-                                    dismissIcon = SimpIcons.KeyboardArrowDown,
-                                    onDismiss = {
-                                        sheetCoroutineScope.launch { predictiveSheetScale.snapTo(1f) }
-                                        playerSheetState.collapseSoft()
-                                    },
-                                )
-                                com.streamify.sdui.ui.SduiPlayerOverlayHost(
-                                    navController = navController,
-                                )
-                            }
+                            NowPlayingScreenContent(
+                                sharedViewModel = viewModel,
+                                navController = navController,
+                                isExpanded = isSheetHalfExpanded,
+                                dismissIcon = SimpIcons.KeyboardArrowDown,
+                                onDismiss = {
+                                    sheetCoroutineScope.launch { predictiveSheetScale.snapTo(1f) }
+                                    playerSheetState.collapseSoft()
+                                },
+                            )
+                            com.streamify.sdui.ui.SduiPlayerOverlayHost(
+                                navController = navController,
+                            )
                         }
                     }
                 }

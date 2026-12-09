@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -73,6 +74,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -225,8 +227,13 @@ private fun SoundCloudLyricsPage(
     actions: NowPlayingContentActions,
     onBack: () -> Unit,
 ) {
-    val paletteColor = state.startColor.value
-    val seedColor = if (paletteColor == Color.Black) seed else paletteColor
+    val seedColorProvider: () -> Color =
+        remember(state.startColor) {
+            {
+                val c = state.startColor.value
+                if (c == Color.Black) seed else c
+            }
+        }
     val localDensity = LocalDensity.current
     com.streamify.navigation.PlatformPredictiveBackHandler(
         enabled = true,
@@ -235,7 +242,7 @@ private fun SoundCloudLyricsPage(
         onCommit = onBack,
     )
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        AppleMusicArtworkBackdrop(state = state, actions = actions, seedColor = seedColor)
+        AppleMusicArtworkBackdrop(state = state, actions = actions, seedColorProvider = seedColorProvider)
         AppleMusicLyricsView(
             state = state,
             actions = actions,
@@ -756,14 +763,10 @@ private fun NowPlayingSoundCloudLayout(
 @Composable
 private fun SoundCloudPlaybackStatus(state: NowPlayingContentState) = LeftToRight {
     val colors = MaterialTheme.colorScheme
-    val transition = rememberInfiniteTransition(label = "soundCloudCrossfadeSweep")
-    val sweepState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(animation = tween(3200, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-        label = "soundCloudSweepHead",
-    )
-    val statusTimeline by state.timelineFlow.collectAsStateWithLifecycle()
+    val statusTimeline by remember(state.timelineFlow) {
+        state.timelineFlow.quantizeToSeconds()
+    }.collectAsStateWithLifecycle(initialValue = state.timelineFlow.value)
+    val sweepState = rememberCrossfadeSweepHead(statusTimeline.isCrossfading)
     Crossfade(
         targetState = statusTimeline.isCrossfading to state.audioQualityLabel,
         animationSpec = tween(300),
@@ -854,16 +857,26 @@ private fun SoundCloudArtwork(
             label = "soundCloudCover",
         )
         var artworkUrl by remember(thumbnailUrl) { mutableStateOf(thumbnailUrl) }
+        val context = LocalPlatformContext.current
+        val containerSize = LocalWindowInfo.current.containerSize
         val request =
-            ImageRequest
-                .Builder(LocalPlatformContext.current)
-                .data(artworkUrl)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .diskCacheKey(artworkUrl + "BIGGER")
-                .crossfade(550)
-                .build()
-        // Re-enter when a prefetched cover becomes current, even if its URL is unchanged, so the
-        // memory-cache success still hands the new track's bitmap to the shell.
+            remember(artworkUrl, context, containerSize.width, containerSize.height) {
+                ImageRequest
+                    .Builder(context)
+                    .data(artworkUrl)
+                    .apply {
+                        if (containerSize.width > 0 && containerSize.height > 0) {
+                            size(containerSize.width, containerSize.height)
+                        }
+                    }
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .diskCacheKey(artworkUrl)
+                    .crossfade(550)
+                    .build()
+            }
+        // Single full-screen AsyncImage draw with a cached gradient scrim over the lower block,
+        // avoiding a second full-screen decode/draw + Offscreen + DstIn + full-res blur copy.
+        val scrim = MaterialTheme.colorScheme.scrim
         key(isCurrentPage) {
             AsyncImage(
                 model = request,
@@ -876,35 +889,36 @@ private fun SoundCloudArtwork(
                 contentScale = ContentScale.Crop,
                 placeholder = rememberHolderPainter(),
                 error = rememberHolderPainter(),
-                modifier = Modifier.fillMaxSize().alpha(coverAlpha),
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .alpha(coverAlpha)
+                        .drawWithCache {
+                            val bandPx = LOWER_FADE_BAND.toPx()
+                            var cachedLineY = -1f
+                            var cachedBrush: Brush? = null
+                            onDrawWithContent {
+                                drawContent()
+                                val lineY = lyricLineY(lowerBlockHeight.intValue)
+                                val brush =
+                                    if (cachedBrush != null && cachedLineY == lineY) {
+                                        cachedBrush!!
+                                    } else {
+                                        smoothScrimBrush(
+                                            from = scrim.copy(alpha = 0f),
+                                            to = scrim.copy(alpha = 0.72f),
+                                            startY = lineY - bandPx,
+                                            endY = lineY,
+                                        ).also {
+                                            cachedLineY = lineY
+                                            cachedBrush = it
+                                        }
+                                    }
+                                drawRect(brush = brush)
+                            }
+                        },
             )
         }
-        // From the bottom up to the line of lyrics the cover melts into a blurred copy of itself, faded
-        // in by a DstIn mask on the smoothstep curve the scrim over it uses. At the top of the ramp the
-        // copy is fully transparent, so it leaves no seam (ArtistScreen's header does the same). It fades
-        // with the cover, so a canvas or a video that takes over gets the scrim alone. Below Android 12
-        // blur is a no-op and the copy matches the cover.
-        val allowLowerBlur = isSovereignBlurAllowed()
-        val scrim = MaterialTheme.colorScheme.scrim
-        val lowerBlur =
-            remember(lowerBlockHeight, scrim, allowLowerBlur) {
-                Modifier
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        val lineY = lyricLineY(lowerBlockHeight.intValue)
-                        drawRect(
-                            brush = smoothScrimBrush(from = scrim.copy(alpha = 0f), to = scrim, startY = lineY - LOWER_FADE_BAND.toPx(), endY = lineY),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    }.let { if (allowLowerBlur) it.blur(LOWER_BLUR) else it }
-            }
-        AsyncImage(
-            model = request,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().alpha(coverAlpha).then(lowerBlur),
-        )
         if (showCurrentVideo) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
                 // A frame of the video's own shape, as M3 Expressive and the Apple Music style give

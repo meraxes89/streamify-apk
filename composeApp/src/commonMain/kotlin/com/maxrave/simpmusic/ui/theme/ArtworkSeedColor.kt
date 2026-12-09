@@ -104,6 +104,28 @@ internal fun extractThemeSeedColor(
         bitmap.toReadableBitmap(sampleSize, sampleSize).themeColorOrNull()
     }.getOrNull()
 
+/**
+ * Extracts and caches a seed [Color] for [cacheKey] at [sampleSize], consulting
+ * [ArtworkThemeSeedCache] with `"$cacheKey#$sampleSize"` so M3E / adjacent pager pages
+ * do not re-run quantize + scoring on the same track.
+ */
+internal suspend fun getOrExtractSampledThemeSeedColor(
+    cacheKey: String,
+    bitmap: ImageBitmap,
+    sampleSize: Int,
+): Color? {
+    val scopedKey = "$cacheKey#$sampleSize"
+    ArtworkThemeSeedCache.peek(scopedKey)?.let { return it }
+    val extracted =
+        withContext(Dispatchers.Default) {
+            extractThemeSeedColor(bitmap, sampleSize)
+        }
+    if (extracted != null) {
+        ArtworkThemeSeedCache.put(scopedKey, extracted)
+    }
+    return extracted
+}
+
 private suspend fun extractAndCacheArtworkSeed(
     platformContext: PlatformContext,
     normalizedUrl: String,
@@ -113,7 +135,9 @@ private suspend fun extractAndCacheArtworkSeed(
     val imageLoader = SingletonImageLoader.get(platformContext)
     // Fast path: reuse an already-decoded bitmap from Coil's default memory cache
     // (populated by MiniPlayer / NowPlaying / Home) without triggering a second fetch.
-    val cachedImage = imageLoader.memoryCache?.get(MemoryCache.Key(normalizedUrl))?.image
+    val cachedImage =
+        imageLoader.memoryCache?.get(MemoryCache.Key("artwork-colors:$normalizedUrl"))?.image
+            ?: imageLoader.memoryCache?.get(MemoryCache.Key(normalizedUrl))?.image
     val rawBitmap =
         cachedImage?.toImageBitmap()
             ?: run {

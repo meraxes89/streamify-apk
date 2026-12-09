@@ -791,11 +791,17 @@ private fun FullscreenLyricsLandscape(
             if (nowPlayingStyle == DataStoreManager.NOW_PLAYING_STYLE_APPLE_MUSIC) {
                 // The same seed rule the Apple Music page applies: the shell's colour starts on black
                 // and only turns into the palette colour once the palette resolves.
-                val paletteColor = state.startColor.value
+                val seedColorProvider: () -> Color =
+                    remember(state.startColor) {
+                        {
+                            val c = state.startColor.value
+                            if (c == Color.Black) seed else c
+                        }
+                    }
                 AppleMusicArtworkBackdrop(
                     state = state,
                     actions = actions,
-                    seedColor = if (paletteColor == Color.Black) seed else paletteColor,
+                    seedColorProvider = seedColorProvider,
                 )
             } else {
                 AnimatedLyricsGradientBackground(color = color)
@@ -1177,7 +1183,7 @@ internal fun AnimatedLyricsGradientBackground(
     // Replaces the previous `while(true) { delay(16) }` loop with a Compose
     // infinite transition.
     val gradientTransition = rememberInfiniteTransition(label = "lyricsGradient")
-    val animatedAngle by gradientTransition.animateFloat(
+    val animatedAngleState = gradientTransition.animateFloat(
         initialValue = -45f,
         targetValue = 45f,
         animationSpec =
@@ -1187,7 +1193,7 @@ internal fun AnimatedLyricsGradientBackground(
             ),
         label = "lyricsGradientAngle",
     )
-    val animatedOffsetX by gradientTransition.animateFloat(
+    val animatedOffsetXState = gradientTransition.animateFloat(
         initialValue = -1500f,
         targetValue = 1500f,
         animationSpec =
@@ -1197,7 +1203,7 @@ internal fun AnimatedLyricsGradientBackground(
             ),
         label = "lyricsGradientOffsetX",
     )
-    val animatedOffsetY by gradientTransition.animateFloat(
+    val animatedOffsetYState = gradientTransition.animateFloat(
         initialValue = -1000f,
         targetValue = 1000f,
         animationSpec =
@@ -1207,9 +1213,6 @@ internal fun AnimatedLyricsGradientBackground(
             ),
         label = "lyricsGradientOffsetY",
     )
-    val gradientAngle = animatedAngle
-    val gradientOffsetX = animatedOffsetX
-    val gradientOffsetY = animatedOffsetY
 
     // Smooth color animation based on lyrics color
     LaunchedEffect(safeColor) {
@@ -1244,6 +1247,11 @@ internal fun AnimatedLyricsGradientBackground(
             modifier
                 .fillMaxSize()
                 .drawBehind {
+                    val gradientAngle = animatedAngleState.value
+                    val gradientOffsetX = animatedOffsetXState.value
+                    val gradientOffsetY = animatedOffsetYState.value
+                    val angleRad = gradientAngle * PI.toFloat() / 180f
+                    val oppAngleRad = (gradientAngle + 180f) * PI.toFloat() / 180f
                     drawRect(
                         brush =
                             Brush.linearGradient(
@@ -1257,13 +1265,13 @@ internal fun AnimatedLyricsGradientBackground(
                                     ),
                                 start =
                                     Offset(
-                                        x = gradientOffsetX + (cos(gradientAngle * PI.toFloat() / 180f) * 800f),
-                                        y = gradientOffsetY + (sin(gradientAngle * PI.toFloat() / 180f) * 800f),
+                                        x = gradientOffsetX + (cos(angleRad) * 800f),
+                                        y = gradientOffsetY + (sin(angleRad) * 800f),
                                     ),
                                 end =
                                     Offset(
-                                        x = gradientOffsetX + 2500f + (cos((gradientAngle + 180f) * PI.toFloat() / 180f) * 800f),
-                                        y = gradientOffsetY + 2500f + (sin((gradientAngle + 180f) * PI.toFloat() / 180f) * 800f),
+                                        x = gradientOffsetX + 2500f + (cos(oppAngleRad) * 800f),
+                                        y = gradientOffsetY + 2500f + (sin(oppAngleRad) * 800f),
                                     ),
                             ),
                     )

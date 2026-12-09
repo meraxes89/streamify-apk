@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.streamify.motion.PlayerSheetState
+import kotlin.math.roundToInt
 
 val LocalPlayerSheetContainer = staticCompositionLocalOf<PlayerSheetContainerState?> { null }
 val LocalPlayerSheetState = staticCompositionLocalOf<PlayerSheetState?> { null }
@@ -172,26 +174,107 @@ class PlayerSheetClipShape(
     }
 }
 
+internal fun quantizeOutlineProgress(progress: Float): Int =
+    (progress.coerceIn(0f, 1f) * 256f).roundToInt()
+
 class PlayerSheetOutlineCache {
     private var lastBounds: Rect? = null
     private var lastStyle: PlayerSheetContainerStyle? = null
-    private var lastProgress: Float = Float.NaN
+    private var lastQuantizedProgress: Int = -1
     private var lastShape: Shape? = null
+
+    private var lastOutlineSize: Size = Size.Unspecified
+    private var lastOutlineLayoutDirection: LayoutDirection? = null
+    private var lastOutlineDensity: Float = Float.NaN
+    private var lastOutlineShape: Shape? = null
+    private var lastOutline: Outline? = null
+
+    private var lastFallbackCornerPx: Float = Float.NaN
+    private var lastFallbackSize: Size = Size.Unspecified
+    private var lastFallbackLayoutDirection: LayoutDirection? = null
+    private var lastFallbackOutline: Outline? = null
+
+    private var lastBorderWidthPx: Float = Float.NaN
+    private var lastBorderStroke: Stroke? = null
 
     fun shape(
         bounds: Rect,
         style: PlayerSheetContainerStyle,
         progress: Float,
     ): Shape {
+        val qProgress = quantizeOutlineProgress(progress)
         val cached = lastShape
-        if (cached != null && lastBounds == bounds && lastStyle == style && lastProgress == progress) {
+        if (cached != null && lastBounds == bounds && lastStyle == style && lastQuantizedProgress == qProgress) {
             return cached
         }
-        return PlayerSheetClipShape(bounds, style, progress).also {
+        return PlayerSheetClipShape(bounds, style, qProgress / 256f).also {
             lastBounds = bounds
             lastStyle = style
-            lastProgress = progress
+            lastQuantizedProgress = qProgress
             lastShape = it
+        }
+    }
+
+    fun outline(
+        bounds: Rect,
+        style: PlayerSheetContainerStyle,
+        progress: Float,
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val targetShape = shape(bounds, style, progress)
+        val cached = lastOutline
+        if (
+            cached != null &&
+            lastOutlineShape === targetShape &&
+            lastOutlineSize == size &&
+            lastOutlineLayoutDirection == layoutDirection &&
+            lastOutlineDensity == density.density
+        ) {
+            return cached
+        }
+        return targetShape.createOutline(size, layoutDirection, density).also {
+            lastOutlineShape = targetShape
+            lastOutlineSize = size
+            lastOutlineLayoutDirection = layoutDirection
+            lastOutlineDensity = density.density
+            lastOutline = it
+        }
+    }
+
+    fun fallbackOutline(
+        cornerRadius: Dp,
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val cornerPx = with(density) { cornerRadius.toPx() }
+        val cached = lastFallbackOutline
+        if (
+            cached != null &&
+            lastFallbackCornerPx == cornerPx &&
+            lastFallbackSize == size &&
+            lastFallbackLayoutDirection == layoutDirection
+        ) {
+            return cached
+        }
+        return RoundedCornerShape(cornerRadius).createOutline(size, layoutDirection, density).also {
+            lastFallbackCornerPx = cornerPx
+            lastFallbackSize = size
+            lastFallbackLayoutDirection = layoutDirection
+            lastFallbackOutline = it
+        }
+    }
+
+    fun borderStroke(widthPx: Float): Stroke {
+        val cached = lastBorderStroke
+        if (cached != null && lastBorderWidthPx == widthPx) {
+            return cached
+        }
+        return Stroke(widthPx).also {
+            lastBorderWidthPx = widthPx
+            lastBorderStroke = it
         }
     }
 }

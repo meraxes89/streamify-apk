@@ -93,4 +93,28 @@ class AppleMusicMeshBackdropTest {
         assertEquals(16, tiny.width)
         assertEquals(16, tiny.height)
     }
+
+    @Test
+    fun appleMusicGradientStopsMatchGradientColorAtEndpointsAndMidpoint() {
+        val seed = androidx.compose.ui.graphics.Color(0xFF4488CC)
+        val (top, mid, bottom) = appleMusicGradientStops(seed)
+        assertEquals(appleMusicGradientColorAt(seed, 0f), top)
+        assertEquals(appleMusicGradientColorAt(seed, 0.48f), mid)
+        assertEquals(appleMusicGradientColorAt(seed, 1f), bottom)
+    }
+
+    @Test
+    fun appleMusicMeshCacheStoresAndRetrievesByArtworkSeedAndOrientation() {
+        val imgA = androidx.compose.ui.graphics.ImageBitmap(4, 4)
+        val imgB = androidx.compose.ui.graphics.ImageBitmap(4, 4)
+        val meshA = AppleMusicMesh(image = imgA, topLuminance = 0.5f, topEdge = imgA)
+        val meshB = AppleMusicMesh(image = imgB, topLuminance = 0.8f, topEdge = imgB)
+
+        AppleMusicMeshCache.put(imgA, seed = 1, isLandscape = false, mesh = meshA)
+        AppleMusicMeshCache.put(imgB, seed = 1, isLandscape = true, mesh = meshB)
+
+        assertEquals(meshA, AppleMusicMeshCache.get(imgA, seed = 1, isLandscape = false))
+        assertEquals(null, AppleMusicMeshCache.get(imgA, seed = 1, isLandscape = true))
+        assertEquals(meshB, AppleMusicMeshCache.get(imgB, seed = 1, isLandscape = true))
+    }
 }
