@@ -87,6 +87,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -286,40 +287,50 @@ fun NowPlayingContentSpotify(
                             // the gradient instead would stretch it across the entire content,
                             // which is what made it run on forever while scrolling.
                             .background(PlayerBackdropColor)
-                            .drawBehind {
-                                val gradientHeight = screenInfo.hPX.toFloat()
-                                val area = Size(size.width, gradientHeight)
-                                // Palette gradient, keeping its diagonal angle.
-                                drawRect(
-                                    brush =
-                                        Brush.linearGradient(
-                                            colors =
-                                                listOf(
-                                                    state.startColor.value,
-                                                    state.endColor.value,
-                                                ),
-                                            start = state.gradientOffset.start,
-                                            end = state.gradientOffset.end,
-                                        ),
-                                    size = area,
-                                )
-                                // Vertical fade to the backdrop colour, fully opaque from 90%
-                                // down, so the bottom edge meets the area underneath seamlessly
-                                // across the whole width. Adding the same colour as a stop to
-                                // the diagonal gradient above could not do that — it would only
-                                // arrive in one corner and leave a visible diagonal seam.
-                                drawRect(
-                                    brush =
-                                        smoothScrimBrush(
-                                            from = PlayerBackdropColor.copy(alpha = 0f),
-                                            to = PlayerBackdropColor,
-                                            startY = 0f,
-                                            // Reaches full opacity at 95% and is held there by Clamp,
-                                            // same as the old `0.95f to PlayerBackdropColor` stop.
-                                            endY = gradientHeight * 0.95f,
-                                        ),
-                                    size = area,
-                                )
+                            .drawWithCache {
+                                var cachedGradientHeight = -1f
+                                var cachedScrimBrush: Brush? = null
+                                onDrawBehind {
+                                    val gradientHeight = screenInfo.hPX.toFloat()
+                                    val area = Size(size.width, gradientHeight)
+                                    // Palette gradient, keeping its diagonal angle.
+                                    drawRect(
+                                        brush =
+                                            Brush.linearGradient(
+                                                colors =
+                                                    listOf(
+                                                        state.startColor.value,
+                                                        state.endColor.value,
+                                                    ),
+                                                start = state.gradientOffset.start,
+                                                end = state.gradientOffset.end,
+                                            ),
+                                        size = area,
+                                    )
+                                    val scrimBrush =
+                                        if (cachedScrimBrush != null && cachedGradientHeight == gradientHeight) {
+                                            cachedScrimBrush!!
+                                        } else {
+                                            smoothScrimBrush(
+                                                from = PlayerBackdropColor.copy(alpha = 0f),
+                                                to = PlayerBackdropColor,
+                                                startY = 0f,
+                                                // Reaches full opacity at 95% and is held there by Clamp,
+                                                // same as the old `0.95f to PlayerBackdropColor` stop.
+                                                endY = gradientHeight * 0.95f,
+                                            ).also {
+                                                cachedGradientHeight = gradientHeight
+                                                cachedScrimBrush = it
+                                            }
+                                        }
+                                    // Vertical fade to the backdrop colour, fully opaque from 90%
+                                    // down, so the bottom edge meets the area underneath seamlessly
+                                    // across the whole width.
+                                    drawRect(
+                                        brush = scrimBrush,
+                                        size = area,
+                                    )
+                                }
                             }
                     } else {
                         Modifier.background(Color.Black)

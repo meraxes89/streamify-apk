@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,8 +15,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -23,7 +27,9 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -76,20 +82,176 @@ internal class AppleMusicMesh(
  * same artwork always lands in the same arrangement. The previous mesh stays until the new one is
  * ready, so a skip crossfades between two colourings instead of flashing the fallback between them.
  */
+private data class MeshCacheKey(
+    val artwork: ImageBitmap,
+    val seed: Int,
+    val isLandscape: Boolean,
+)
+
+internal object AppleMusicMeshCache {
+    private const val MAX_ENTRIES = 8
+    private val entries = LinkedHashMap<MeshCacheKey, AppleMusicMesh>()
+    private val order = ArrayDeque<MeshCacheKey>()
+
+    fun get(
+        artwork: ImageBitmap,
+        seed: Int,
+        isLandscape: Boolean,
+    ): AppleMusicMesh? = entries[MeshCacheKey(artwork, seed, isLandscape)]
+
+    fun put(
+        artwork: ImageBitmap,
+        seed: Int,
+        isLandscape: Boolean,
+        mesh: AppleMusicMesh,
+    ) {
+        val key = MeshCacheKey(artwork, seed, isLandscape)
+        if (entries.containsKey(key)) {
+            entries[key] = mesh
+            order.remove(key)
+            order.addLast(key)
+            return
+        }
+        if (order.size >= MAX_ENTRIES) {
+            order.removeFirstOrNull()?.let { entries.remove(it) }
+        }
+        order.addLast(key)
+        entries[key] = mesh
+    }
+}
+
 @Composable
 internal fun rememberAppleMusicMesh(
     artwork: ImageBitmap?,
     seed: Int,
     isLandscape: Boolean = false,
 ): AppleMusicMesh? {
-    var mesh by remember { mutableStateOf<AppleMusicMesh?>(null) }
+    var mesh by remember(artwork, seed, isLandscape) {
+        mutableStateOf(artwork?.let { AppleMusicMeshCache.get(it, seed, isLandscape) })
+    }
     LaunchedEffect(artwork, seed, isLandscape) {
         val source = artwork ?: return@LaunchedEffect
+        AppleMusicMeshCache.get(source, seed, isLandscape)?.let {
+            mesh = it
+            return@LaunchedEffect
+        }
         // No suspension inside meshOf, so nothing here can swallow a cancellation.
         val read = withContext(Dispatchers.Default) { runCatching { meshOf(source, seed, isLandscape) }.getOrNull() }
-        if (read != null) mesh = read
+        if (read != null) {
+            AppleMusicMeshCache.put(source, seed, isLandscape, read)
+            mesh = read
+        }
     }
     return mesh
+}
+
+/**
+ * Shared cross-instance controller + offscreen 0.25x [GraphicsLayer] for [AppleMusicMeshBackdrop],
+ * so 2-3 simultaneous backdrop slots record once per frame instead of N times during crossfades.
+ */
+internal class AppleMusicMeshBackdropState(
+    internal val layer: GraphicsLayer,
+) {
+    var shown by mutableStateOf<AppleMusicMesh?>(null)
+    var incoming by mutableStateOf<AppleMusicMesh?>(null)
+    val fade = Animatable(0f)
+
+    private val drawPaint = Paint()
+    private var cachedScrimHeight: Float = -1f
+    private var cachedScrimBrush: Brush? = null
+    private var lastShown: AppleMusicMesh? = null
+    private var lastIncoming: AppleMusicMesh? = null
+    private var lastFadeValue: Float = -1f
+    private var lastSeamY: Float = -1f
+    private var lastTopHoldY: Float = -1f
+    private var lastSize: Size = Size.Unspecified
+
+    fun draw(
+        scope: DrawScope,
+        seam: Dp,
+        topHold: Dp,
+    ) = with(scope) {
+        val w = size.width.roundToInt()
+        val h = size.height.roundToInt()
+        if (w <= 0 || h <= 0) return
+        val qSize = quantizedAmbientSize(w, h)
+        val scaleXDown = qSize.width.toFloat() / size.width.coerceAtLeast(1f)
+        val scaleYDown = qSize.height.toFloat() / size.height.coerceAtLeast(1f)
+        val scaleXUp = size.width / qSize.width.toFloat().coerceAtLeast(1f)
+        val scaleYUp = size.height / qSize.height.toFloat().coerceAtLeast(1f)
+        val seamY = seam.toPx().coerceIn(0f, size.height)
+        val topHoldY = topHold.toPx().coerceIn(0f, seamY)
+        val fadeVal = fade.value
+        val activeIncoming = incoming
+        val activeShown = shown
+        val needsRecord =
+            lastSize != size ||
+                lastShown !== activeShown ||
+                lastIncoming !== activeIncoming ||
+                (activeIncoming != null && lastFadeValue != fadeVal) ||
+                lastSeamY != seamY ||
+                lastTopHoldY != topHoldY
+        if (needsRecord) {
+            lastSize = size
+            lastShown = activeShown
+            lastIncoming = activeIncoming
+            lastFadeValue = fadeVal
+            lastSeamY = seamY
+            lastTopHoldY = topHoldY
+            val scrimBrush =
+                if (cachedScrimBrush != null && cachedScrimHeight == size.height) {
+                    cachedScrimBrush!!
+                } else {
+                    smoothScrimBrush(
+                        from = Color.Black.copy(alpha = 0f),
+                        to = Color.Black.copy(alpha = MESH_BOTTOM_SCRIM_ALPHA),
+                        startY = size.height * 0.42f,
+                        endY = size.height,
+                    ).also {
+                        cachedScrimHeight = size.height
+                        cachedScrimBrush = it
+                    }
+                }
+            layer.record(size = qSize) {
+                scale(scaleXDown, scaleYDown, Offset.Zero) {
+                    activeShown?.let { drawMesh(it, seamY, topHoldY, alpha = 1f, paint = drawPaint) }
+                    activeIncoming?.let { drawMesh(it, seamY, topHoldY, alpha = fadeVal, paint = drawPaint) }
+                    drawRect(brush = scrimBrush)
+                }
+            }
+        }
+        scale(scaleXUp, scaleYUp, Offset.Zero) {
+            drawLayer(layer)
+        }
+    }
+}
+
+@Composable
+internal fun rememberAppleMusicMeshBackdropState(mesh: AppleMusicMesh?): AppleMusicMeshBackdropState {
+    val graphicsContext = LocalGraphicsContext.current
+    val state = remember(graphicsContext) {
+        AppleMusicMeshBackdropState(graphicsContext.createGraphicsLayer())
+    }
+    DisposableEffect(graphicsContext, state) {
+        onDispose { graphicsContext.releaseGraphicsLayer(state.layer) }
+    }
+    LaunchedEffect(mesh, state) {
+        val next = mesh ?: return@LaunchedEffect
+        state.incoming?.let { state.shown = it }
+        state.incoming = null
+        val current = state.shown
+        if (next === current) return@LaunchedEffect
+        if (current == null) {
+            state.shown = next
+            return@LaunchedEffect
+        }
+        state.incoming = next
+        state.fade.snapTo(0f)
+        state.fade.animateTo(1f, tween(durationMillis = MESH_FADE_MS, easing = FastOutSlowInEasing))
+        state.shown = next
+        state.incoming = null
+    }
+    return state
 }
 
 /**
@@ -107,7 +269,20 @@ internal fun AppleMusicMeshBackdrop(
     seam: Dp,
     modifier: Modifier = Modifier,
     topHold: Dp = 0.dp,
+    sharedState: AppleMusicMeshBackdropState? = null,
 ) {
+    if (sharedState != null) {
+        Box(
+            modifier =
+                modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .drawBehind {
+                        sharedState.draw(this, seam = seam, topHold = topHold)
+                    },
+        )
+        return
+    }
     // Two meshes rather than one animated colour: what crossfades here is a pair of pictures, and
     // the outgoing one has to stay drawable until the fade has finished with it.
     var shown by remember { mutableStateOf(mesh) }

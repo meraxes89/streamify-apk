@@ -55,14 +55,18 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -458,7 +462,8 @@ private fun AppleMusicMainView(
         // one colour into the other's dissolve.
         val topHold =
             if (topInset > 0.dp) topInset + topFade + ((shownHeight - topFade - artworkFade) / 2).coerceAtLeast(0.dp) else 0.dp
-        if (meshPage) AppleMusicMeshBackdrop(mesh = mesh, seam = meshSeam, topHold = topHold)
+        val sharedMeshState = if (meshPage) rememberAppleMusicMeshBackdropState(mesh = mesh) else null
+        if (meshPage) AppleMusicMeshBackdrop(mesh = mesh, seam = meshSeam, topHold = topHold, sharedState = sharedMeshState)
 
         // The band under the status bar and the grabber, darkened (the wash below) so their white
         // glyphs survive a bright top band. Android only — Desktop has neither, and its dismiss button
@@ -512,6 +517,7 @@ private fun AppleMusicMainView(
                 mesh = mesh,
                 seam = meshSeam,
                 topHold = topHold,
+                sharedState = sharedMeshState,
                 modifier =
                     Modifier.appleMusicFadeBetween(
                         transparentAt = topInset + clipFrameHeight - artworkFade,
@@ -524,6 +530,7 @@ private fun AppleMusicMainView(
                     mesh = mesh,
                     seam = meshSeam,
                     topHold = topHold,
+                    sharedState = sharedMeshState,
                     modifier = Modifier.appleMusicFadeBetween(transparentAt = topInset + topFade, opaqueAt = topInset),
                 )
             }
@@ -537,13 +544,14 @@ private fun AppleMusicMainView(
                 animationSpec = tween(TOP_WASH_FADE_MS),
                 label = "appleMusicTopWash",
             )
-            val washBrush = remember(topWashAlpha) { topWashBrush(topWashAlpha) }
             Box(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .height(topBand)
-                        .background(washBrush),
+                        .drawBehind {
+                            drawRect(brush = TOP_WASH_UNIT_BRUSH, alpha = topWashAlpha)
+                        },
             )
         }
 
@@ -848,10 +856,17 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
     // scaled far past its own resolution — at this blur that costs nothing visually.
     if (!backdropUrl.isNullOrBlank()) {
         val context = LocalPlatformContext.current
-        val backdropRequest = remember(backdropUrl, context) {
+        val containerSize = LocalWindowInfo.current.containerSize
+        val backdropRequest = remember(backdropUrl, context, containerSize.width, containerSize.height) {
             ImageRequest
                 .Builder(context)
                 .data(backdropUrl)
+                .apply {
+                    if (containerSize.width > 0 && containerSize.height > 0) {
+                        size(containerSize.width, containerSize.height)
+                    }
+                }
+                .diskCacheKey(backdropUrl)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .build()
@@ -889,19 +904,33 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
                 }
             }
         } else {
-            AsyncImage(
-                model = backdropRequest,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                onSuccess = { actions.onArtworkBitmap(it.result.image.toImageBitmap()) },
-                // Same fallback the artwork pager carries: maxresdefault is missing for plenty of
-                // videos, and without this the page would simply stay black.
-                onError = {
-                    val fallback = backdropUrl?.replace("maxresdefault", "hqdefault")
-                    if (fallback != null && fallback != backdropUrl) backdropUrl = fallback
-                },
-                modifier = Modifier.fillMaxSize().sovereignBlur(BACKDROP_BLUR_RADIUS, BlurredEdgeTreatment.Unbounded),
-            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 4f
+                            scaleY = 4f
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        },
+            ) {
+                AsyncImage(
+                    model = backdropRequest,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { actions.onArtworkBitmap(it.result.image.toImageBitmap()) },
+                    // Same fallback the artwork pager carries: maxresdefault is missing for plenty of
+                    // videos, and without this the page would simply stay black.
+                    onError = {
+                        val fallback = backdropUrl?.replace("maxresdefault", "hqdefault")
+                        if (fallback != null && fallback != backdropUrl) backdropUrl = fallback
+                    },
+                    modifier =
+                        Modifier
+                            .fillMaxSize(0.25f)
+                            .sovereignBlur(BACKDROP_BLUR_RADIUS * 0.25f, BlurredEdgeTreatment.Unbounded),
+                )
+            }
         }
     }
     // The tint still rides on top, but as a translucent wash rather than the whole background:
@@ -931,13 +960,13 @@ internal fun BoxScope.AppleMusicArtworkBackdrop(
                 Modifier
                     .fillMaxSize()
                     .drawBehind {
-                        val currentSeed = seedColorProvider()
+                        val (top, mid, bottom) = appleMusicGradientStops(seedColorProvider())
                         drawRect(
                             brush =
                                 Brush.verticalGradient(
-                                    0f to appleMusicGradientColorAt(currentSeed, 0f),
-                                    0.48f to appleMusicGradientColorAt(currentSeed, 0.48f),
-                                    1f to appleMusicGradientColorAt(currentSeed, 1f),
+                                    0f to top,
+                                    0.48f to mid,
+                                    1f to bottom,
                                 ),
                             alpha = BACKDROP_TINT_ALPHA,
                         )
@@ -1036,14 +1065,22 @@ private fun AppleMusicArtworkPage(
     Box(modifier = Modifier.fillMaxSize()) {
         if (isCurrentPage) {
             var artworkUrl by remember(state.screenData.thumbnailURL) { mutableStateOf(state.screenData.thumbnailURL) }
+            val containerSize = LocalWindowInfo.current.containerSize
             val coverRequest =
-                ImageRequest
-                    .Builder(LocalPlatformContext.current)
-                    .data(artworkUrl)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .diskCacheKey(artworkUrl + "BIGGER")
-                    .crossfade(550)
-                    .build()
+                remember(artworkUrl, containerSize.width, containerSize.height) {
+                    ImageRequest
+                        .Builder(LocalPlatformContext.current)
+                        .data(artworkUrl)
+                        .apply {
+                            if (containerSize.width > 0 && containerSize.height > 0) {
+                                size(containerSize.width, containerSize.height)
+                            }
+                        }
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .diskCacheKey(artworkUrl)
+                        .crossfade(550)
+                        .build()
+                }
             val coverAlpha = if (pageShowsFullscreen) 0f else 1f - clipAlpha
             Box(
                 modifier =
@@ -1485,34 +1522,42 @@ private fun TopBandBlur(
     modifier: Modifier = Modifier,
 ) {
     if (fadeTo <= 0.dp) return
-    AsyncImage(
-        model = model,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
+    Box(
         modifier =
             modifier
                 .fillMaxSize()
-                .appleMusicFadeBetween(transparentAt = fadeTo, opaqueAt = solidTo)
-                .sovereignBlur(TOP_BAND_BLUR),
-    )
+                .graphicsLayer {
+                    scaleX = 4f
+                    scaleY = 4f
+                    transformOrigin = TransformOrigin(0f, 0f)
+                },
+    ) {
+        AsyncImage(
+            model = model,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier =
+                Modifier
+                    .fillMaxSize(0.25f)
+                    .appleMusicFadeBetween(transparentAt = fadeTo * 0.25f, opaqueAt = solidTo * 0.25f)
+                    .sovereignBlur(TOP_BAND_BLUR * 0.25f),
+        )
+    }
 }
 
 // The status-bar gradient: alpha × (1 − p)^1.5, dark right at the top and falling off fast, drawn
-// at 24 stops so no step shows.
-private fun topWashBrush(alpha: Float): Brush =
+// at 24 stops so no step shows. Cached as a unit-alpha brush and drawn with drawRect(..., alpha).
+private val TOP_BAND_STRIP = 32.dp
+private const val TOP_WASH_STEPS = 24
+
+private val TOP_WASH_UNIT_BRUSH: Brush =
     Brush.verticalGradient(
         colorStops =
             Array(TOP_WASH_STEPS + 1) { i ->
                 val p = i / TOP_WASH_STEPS.toFloat()
-                p to Color.Black.copy(alpha = alpha * (1f - p).pow(1.5f))
+                p to Color.Black.copy(alpha = (1f - p).pow(1.5f))
             },
     )
-
-// The top band's length below the status bar, the wash's range (16% on a black sleeve to 65% on a
-// white one), its stops, its change on a skip (the mesh's own crossfade), and the band's blur (the
-// artist page's).
-private val TOP_BAND_STRIP = 32.dp
-private const val TOP_WASH_STEPS = 24
 private const val TOP_WASH_MIN_ALPHA = 0.16f
 private const val TOP_WASH_MAX_ALPHA = 0.65f
 private const val TOP_WASH_FADE_MS = 900

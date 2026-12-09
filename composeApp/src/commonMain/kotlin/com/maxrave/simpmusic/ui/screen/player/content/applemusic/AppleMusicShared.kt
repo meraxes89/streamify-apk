@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -129,17 +130,20 @@ internal enum class AppleMusicView { MAIN, LYRICS, QUEUE }
  * top, ~32%-darkened by mid-page (48%), ~78%-darkened at the bottom. Used to BUILD the gradient
  * and to land the artwork fade on the gradient's own colour at the exact Y where it ends.
  */
+internal fun appleMusicGradientStops(seedColor: Color): Triple<Color, Color, Color> {
+    val safeSeed = seedColor.ensureLyricsBackdropContrast()
+    return Triple(
+        lerp(safeSeed, Color.Black, 0.05f),
+        lerp(safeSeed, Color.Black, 0.32f),
+        lerp(safeSeed, Color.Black, 0.78f),
+    )
+}
+
 internal fun appleMusicGradientColorAt(
     seedColor: Color,
     fraction: Float,
 ): Color {
-    val safeSeed = seedColor.ensureLyricsBackdropContrast()
-    // Every stop is the SEED darkened, never a fixed near-black: the old bottom stop was a
-    // hardcoded warm black, so on the artwork view — where only the lower half of the gradient
-    // is visible under the artwork — the page read as plain black instead of tinted.
-    val top = lerp(safeSeed, Color.Black, 0.05f)
-    val mid = lerp(safeSeed, Color.Black, 0.32f)
-    val bottom = lerp(safeSeed, Color.Black, 0.78f)
+    val (top, mid, bottom) = appleMusicGradientStops(seedColor)
     return if (fraction <= 0.48f) {
         lerp(top, mid, (fraction / 0.48f).coerceIn(0f, 1f))
     } else {
@@ -221,16 +225,16 @@ internal fun Modifier.appleMusicVerticalFadeEdges(
     bottomFade: Dp,
 ): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
+        .drawWithCache {
             val topPx = topFade.toPx().coerceAtMost(size.height / 2f)
             val bottomPx = bottomFade.toPx().coerceAtMost(size.height / 2f)
             val topStop = if (size.height > 0f) topPx / size.height else 0f
             val bottomStop = if (size.height > 0f) 1f - bottomPx / size.height else 1f
-            drawRect(
-                brush = Brush.verticalGradient(colorStops = fadeEdgeStops(topStop, bottomStop)),
-                blendMode = BlendMode.DstIn,
-            )
+            val brush = Brush.verticalGradient(colorStops = fadeEdgeStops(topStop, bottomStop))
+            onDrawWithContent {
+                drawContent()
+                drawRect(brush = brush, blendMode = BlendMode.DstIn)
+            }
         }
 
 /**
@@ -243,20 +247,25 @@ internal fun Modifier.appleMusicFadeBetween(
     opaqueAt: Dp,
 ): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            drawRect(
-                brush =
-                    Brush.verticalGradient(
-                        colorStops = fadeEdgeStops(1f, 1f),
-                        startY = transparentAt.toPx(),
-                        endY = opaqueAt.toPx(),
-                    ),
-                blendMode = BlendMode.DstIn,
-            )
+        .drawWithCache {
+            val brush =
+                Brush.verticalGradient(
+                    colorStops = FADE_IN_STOPS,
+                    startY = transparentAt.toPx(),
+                    endY = opaqueAt.toPx(),
+                )
+            onDrawWithContent {
+                drawContent()
+                drawRect(brush = brush, blendMode = BlendMode.DstIn)
+            }
         }
 
 private const val FADE_EDGE_STEPS = 24
+private val FADE_IN_STOPS: Array<Pair<Float, Color>> =
+    Array(FADE_EDGE_STEPS + 1) { i ->
+        val t = i / FADE_EDGE_STEPS.toFloat()
+        t to Color.Black.copy(alpha = smoothstep(t))
+    }
 
 private fun smoothstep(t: Float): Float = t * t * (3f - 2f * t)
 
