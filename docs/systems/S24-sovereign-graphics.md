@@ -457,19 +457,22 @@ python3 scripts/verify_docs.py
     (`0.5.dp` buckets) to bound `RenderEffect` allocations during lyric transitions
     (verified by `NativePlayheadAndBlurTest`).
 * **Issue #515 Phase 1 — Mini-Player → Full-Screen Morph Optimizations:**
-  - `App.kt` gates `Modifier.layerBackdrop(backdrop)` on derived `!isSheetOpening`
-    (`playerSheetState.progress > 0f`) so backdrop recording stops immediately on sheet
-    open and resumes at collapse-settle; skips placement of alpha-0 `Scaffold` when
-    `isSettledExpanded` and alpha-0 `bottomBar` at `progress >= 0.5f`; derives
-    `isSheetHalfExpanded` (`progress > 0.5f`) instead of reading `progress` in shell
-    composition; and folds predictive back scale into `PlayerBottomSheet`'s `contentScale`.
-  - `PlayerBottomSheet.kt` and `PlayerSheetContainer.kt` mount expanded content only when
-    `expandedAlpha(progress) > 0f`, skip `measure` while hidden/alpha-0, disable
-    hardware `clip` at `progress == 1f`, quantize `PlayerSheetOutlineCache` keys to
-    `1/256` steps (`quantizeOutlineProgress`), and cache `Outline` + `Stroke` instances
-    across `graphicsLayer` and `drawWithContent` (`PlayerSheetContainerTest`).
-  - `PlayerSheetState.kt`, `MiniPlayer.kt`, and `MiniPlayerSwipe.kt` coalesce drag
-    `snapTo` updates to at most one dispatch per `withFrameNanos`.
+  - `App.kt` gates `Modifier.layerBackdrop(backdrop)` on derived `isBottomBarVisible`
+    (`!playerSheetState.isExpanded && sheetMotion.collapsedAlpha(progress) > 0f`) so
+    backdrop recording stays live while `bottomBar` fades out and stops once unplaced;
+    skips placement of alpha-0 `Scaffold` when `isSettledExpanded`; passes
+    `playerSheetState.isSettledExpanded` instead of mid-spring `isSheetHalfExpanded`;
+    and folds predictive back scale into `PlayerBottomSheet`'s `contentScale`.
+  - `PlayerBottomSheet.kt` and `PlayerSheetContainer.kt` preserve expanded content when
+    collapsed (`preserveContentWhenCollapsed = true`, measuring always and gating
+    placement), use `CompositingStrategy.Offscreen` while `0f < progress < 1f`, keep
+    `clip = true` when visible, route both paths through `PlayerSheetMotion` midpoint
+    alphas with full-alpha container fill, and cache exact-progress `MemoizedOutlineShape`
+    + `Outline` + `Stroke` instances across `graphicsLayer` and `drawWithContent`
+    (`PlayerSheetContainerTest`).
+  - `PlayerSheetState.kt` dispatches direct `DraggableState` `snapTo` updates (no
+    frame-batching lag) with a unified `spatialSpec`, while `MiniPlayer.kt` and
+    `MiniPlayerSwipe.kt` keep local swipe-dismissal batching.
   - `PlayerTimelineLeaf.kt` introduces `rememberCrossfadeSweepHead` (`Animatable`
     gated behind `isCrossfading`, replacing unconditional `rememberInfiniteTransition`
     across Spotify, SoundCloud, Apple Music, and M3 Expressive) and wires

@@ -93,6 +93,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import com.maxrave.simpmusic.ui.screen.player.LocalPlayerArtworkHandoff
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.layout.ContentScale
@@ -575,6 +577,16 @@ fun NowPlayingContentSpotify(
                                                         ambientColor = Color.Transparent,
                                                     ),
                                         ) {
+                                            val artworkHandoff = LocalPlayerArtworkHandoff.current
+                                            val handoffPainter =
+                                                remember(artworkHandoff?.url, artworkHandoff?.bitmap, artworkUrl) {
+                                                    val bmp = artworkHandoff?.bitmap
+                                                    if (bmp != null && artworkHandoff.url == artworkUrl) {
+                                                        BitmapPainter(bmp)
+                                                    } else {
+                                                        null
+                                                    }
+                                                } ?: rememberHolderPainter()
                                             AsyncImage(
                                                 model =
                                                     ImageRequest
@@ -595,7 +607,7 @@ fun NowPlayingContentSpotify(
                                                     if (fallback != null && fallback != artworkUrl) artworkUrl = fallback
                                                 },
                                                 contentScale = ContentScale.Crop,
-                                                placeholder = rememberHolderPainter(),
+                                                placeholder = handoffPainter,
                                                 error = rememberHolderPainter(),
                                                 modifier =
                                                     Modifier

@@ -102,6 +102,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import com.maxrave.simpmusic.ui.screen.player.LocalPlayerArtworkHandoff
 import com.maxrave.simpmusic.ui.screen.player.LocalPlayerSheetState
 import com.maxrave.simpmusic.ui.screen.player.reportPlayerSheetBounds
 import kotlin.math.abs
@@ -122,8 +123,10 @@ import androidx.navigation.NavController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.utils.connectArtists
@@ -735,13 +738,27 @@ fun MiniPlayer(
                                     .hoverable(artworkInteraction),
                             contentAlignment = Alignment.Center,
                         ) {
+                            val artworkHandoff = LocalPlayerArtworkHandoff.current
+                            val artworkUrl = songEntity?.thumbnails
+                            LaunchedEffect(artworkHandoff, artworkUrl) {
+                                artworkHandoff?.expect(artworkUrl)
+                            }
                             AsyncImage(
                                 model =
                                     ImageRequest
                                         .Builder(LocalPlatformContext.current)
-                                        .data(songEntity?.thumbnails)
+                                        .data(artworkUrl)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .apply {
+                                            if (artworkUrl != null) {
+                                                diskCacheKey(artworkUrl + "BIGGER")
+                                            }
+                                        }
                                         .crossfade(550)
                                         .build(),
+                                onSuccess = {
+                                    artworkHandoff?.publish(artworkUrl, it.result.image.toImageBitmap())
+                                },
                                 placeholder = rememberHolderPainter(),
                                 error = rememberHolderPainter(),
                                 contentDescription = null,

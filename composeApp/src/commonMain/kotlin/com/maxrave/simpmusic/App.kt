@@ -154,12 +154,15 @@ import com.maxrave.simpmusic.ui.screen.other.AppLogCapture
 import com.maxrave.simpmusic.ui.screen.other.StreamifySplashScreen
 import com.streamify.supabase.AuthState
 import com.streamify.supabase.StreamifyAuthManager
+import com.maxrave.simpmusic.ui.screen.player.LocalPlayerArtworkHandoff
 import com.maxrave.simpmusic.ui.screen.player.LocalPlayerSheetContainer
 import com.maxrave.simpmusic.ui.screen.player.LocalPlayerSheetState
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreenContent
+import com.maxrave.simpmusic.ui.screen.player.PlayerArtworkHandoff
 import com.maxrave.simpmusic.ui.screen.player.PlayerBottomSheet
 import com.maxrave.simpmusic.ui.screen.player.PlayerSheetContainerState
+import com.maxrave.simpmusic.ui.screen.player.PlayerSheetMotion
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1028,8 +1031,10 @@ private fun MainAppContent(
         // colorScheme.background carries the seed's hue, which the glass's saturation boost brings out.
         val backdrop = rememberBackdrop(if (isDesktopShell) desktopPanel else MaterialTheme.colorScheme.background)
         val sheetMotionScheme = remember { MotionScheme.expressive() }
+        val sheetMotion = remember(sheetMotionScheme) { PlayerSheetMotion(sheetMotionScheme) }
         val sheetCoroutineScope = rememberCoroutineScope()
         val sheetContainerState = remember { PlayerSheetContainerState() }
+        val artworkHandoff = remember { PlayerArtworkHandoff() }
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -1050,7 +1055,6 @@ private fun MainAppContent(
                     PlayerSheetAnchor.COLLAPSED
                 },
                 spatialSpec = sheetMotionScheme.defaultSpatialSpec(),
-                expandSpatialSpec = androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 260f),
                 isDismissible = false,
             )
 
@@ -1071,16 +1075,16 @@ private fun MainAppContent(
                 }
             }
 
-            val isSheetOpening by remember(playerSheetState) {
-                derivedStateOf { playerSheetState.progress > 0f }
-            }
-            val isSheetHalfExpanded by remember(playerSheetState) {
-                derivedStateOf { playerSheetState.progress > 0.5f }
+            val isBottomBarVisible by remember(playerSheetState, sheetMotion) {
+                derivedStateOf {
+                    !playerSheetState.isExpanded && sheetMotion.collapsedAlpha(playerSheetState.progress) > 0f
+                }
             }
 
             CompositionLocalProvider(
                 LocalPlayerSheetContainer provides if (!isTabletLandscape) sheetContainerState else null,
                 LocalPlayerSheetState provides if (!isTabletLandscape) playerSheetState else null,
+                LocalPlayerArtworkHandoff provides if (!isTabletLandscape) artworkHandoff else null,
             ) {
         Scaffold(
             // Watches for userStarted without consuming anything. Dialogs and sheets are windows or
@@ -1122,7 +1126,7 @@ private fun MainAppContent(
                     val isDockedMiniPlayerOnly = !isNavBarVisible && isShowMiniPlayer && chromePolicy.showMiniPlayer
                     val isBottomBarGlassVisible by remember(isTabletLandscape, playerSheetState) {
                         derivedStateOf {
-                            isTabletLandscape || (!playerSheetState.isSettledExpanded && playerSheetState.progress < 0.5f)
+                            isTabletLandscape || (!playerSheetState.isSettledExpanded && isBottomBarVisible)
                         }
                     }
                     CompositionLocalProvider(LocalGlassSurfaceVisible provides isBottomBarGlassVisible) {
@@ -1134,13 +1138,13 @@ private fun MainAppContent(
                                     .layout { measurable, constraints ->
                                         val placeable = measurable.measure(constraints)
                                         layout(placeable.width, placeable.height) {
-                                            if (playerSheetState.progress < 0.5f) {
+                                            if (sheetMotion.collapsedAlpha(playerSheetState.progress) > 0f) {
                                                 placeable.placeRelative(0, 0)
                                             }
                                         }
                                     }
                                     .graphicsLayer {
-                                        alpha = (1f - playerSheetState.progress * 2f).coerceIn(0f, 1f)
+                                        alpha = sheetMotion.collapsedAlpha(playerSheetState.progress).coerceIn(0f, 1f)
                                     }
                             } else {
                                 Modifier
@@ -1405,7 +1409,7 @@ private fun MainAppContent(
                                                 // Box so `layerBackdrop(backdrop)` never migrates between two nodes
                                                 // when a phone rotates between Compact and Medium/Expanded widths;
                                                 // Desktop records it on the Row above, which includes the sidebar.
-                                                if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen && !isSheetOpening && !playerSheetState.isExpanded && !isNavTransitionRunning) {
+                                                if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen && isBottomBarVisible && !isNavTransitionRunning) {
                                                     Modifier.layerBackdrop(backdrop, replayOnCapture = true)
                                                 } else {
                                                     Modifier
@@ -1807,7 +1811,7 @@ private fun MainAppContent(
                     PlayerBottomSheet(
                         state = playerSheetState,
                         externalContainerState = sheetContainerState,
-                        preserveContentWhenCollapsed = false,
+                        preserveContentWhenCollapsed = true,
                         contentScale = { predictiveSheetScale.value },
                         expandedBackgroundColor = Color.Black,
                         background = {
@@ -1836,7 +1840,7 @@ private fun MainAppContent(
                             NowPlayingScreenContent(
                                 sharedViewModel = viewModel,
                                 navController = navController,
-                                isExpanded = isSheetHalfExpanded,
+                                isExpanded = playerSheetState.isSettledExpanded,
                                 dismissIcon = SimpIcons.KeyboardArrowDown,
                                 onDismiss = {
                                     sheetCoroutineScope.launch { predictiveSheetScale.snapTo(1f) }

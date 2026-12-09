@@ -89,10 +89,10 @@ fun PlayerBottomSheet(
     val outlineCache = remember { PlayerSheetOutlineCache() }
     val expandedColor = expandedBackgroundColor.copy(alpha = 1f)
 
-    val expandedAlpha: (Float) -> Float = when {
-        hasExternalCollapsedSurface && morphCollapsedContainer && !motionConfig.reduceMotion -> ::externalExpandedAlpha
-        morphCollapsedContainer && !motionConfig.reduceMotion -> motion::expandedAlpha
-        else -> { progress -> ((progress - 0.15f) * 4f).coerceIn(0f, 1f) }
+    val expandedAlpha: (Float) -> Float = if (morphCollapsedContainer && !motionConfig.reduceMotion) {
+        motion::expandedAlpha
+    } else {
+        { progress -> ((progress - 0.15f) * 4f).coerceIn(0f, 1f) }
     }
     val miniPlayerAlpha: (Float) -> Float = if (morphCollapsedContainer && !motionConfig.reduceMotion) {
         motion::collapsedAlpha
@@ -233,7 +233,7 @@ fun PlayerBottomSheet(
                     } else {
                         0f
                     }
-                    clip = clampedProgress < 1f
+                    clip = true
                 } else {
                     shadowElevation = 0f
                     clip = false
@@ -261,8 +261,7 @@ fun PlayerBottomSheet(
                         )
                     }
                     val baseColor = if (style != null) lerp(style.color.copy(alpha = 1f), expandedColor, progress) else expandedColor
-                    val fillAlpha = if (hasExternalCollapsedSurface) externalContainerFillAlpha(progress) else 1f
-                    drawOutline(outline, baseColor.copy(alpha = baseColor.alpha * fillAlpha))
+                    drawOutline(outline, baseColor)
                     drawContent()
                     if (style?.border != null && bounds != null && progress < 1f) {
                         drawOutline(
@@ -288,12 +287,11 @@ fun PlayerBottomSheet(
             Box(
                 modifier = Modifier
                     .layout { measurable, constraints ->
-                        if (state.isCollapsed || state.isDismissed || expandedAlpha(state.progress) <= 0f) {
-                            return@layout layout(0, 0) {}
-                        }
                         val placeable = measurable.measure(constraints)
                         layout(placeable.width, placeable.height) {
-                            placeable.placeRelative(0, 0)
+                            if (!state.isCollapsed && !state.isDismissed && expandedAlpha(state.progress) > 0f) {
+                                placeable.placeRelative(0, 0)
+                            }
                         }
                     }
                     .fillMaxSize()
@@ -304,17 +302,11 @@ fun PlayerBottomSheet(
                     .focusGroup()
                     .graphicsLayer {
                         val contentAlpha = expandedAlpha(state.progress).coerceIn(0f, 1f)
-                        val bounds = container?.bounds
                         val scale = contentScale()
                         scaleX = scale
                         scaleY = scale
-                        translationY = if (hasExternalCollapsedSurface && bounds != null) {
-                            externalContentTranslationY(bounds.top, state.progress)
-                        } else {
-                            0f
-                        }
-                        compositingStrategy = if (contentAlpha > 0f && contentAlpha < 1f) {
-                            CompositingStrategy.ModulateAlpha
+                        compositingStrategy = if (state.progress > 0f && state.progress < 1f) {
+                            CompositingStrategy.Offscreen
                         } else {
                             CompositingStrategy.Auto
                         }

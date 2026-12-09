@@ -5,6 +5,7 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -12,6 +13,8 @@ import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -71,22 +74,7 @@ class PlayerSheetContainerTest {
     }
 
     @Test
-    fun externalMorphHelpers_eliminateBlackDeadZoneAndTranslateContentWithSheet() {
-        assertEquals(0f, externalContainerFillAlpha(0f), 0.01f)
-        assertEquals(0f, externalContainerFillAlpha(0.05f), 0.01f)
-        assertEquals(1f, externalContainerFillAlpha(0.40f), 0.01f)
-
-        assertEquals(0f, externalExpandedAlpha(0.15f), 0.01f)
-        assertTrue(externalExpandedAlpha(0.40f) >= 0.5f)
-        assertEquals(1f, externalExpandedAlpha(0.65f), 0.01f)
-
-        assertEquals(800f, externalContentTranslationY(800f, 0f), 0.01f)
-        assertEquals(400f, externalContentTranslationY(800f, 0.5f), 0.01f)
-        assertEquals(0f, externalContentTranslationY(800f, 1f), 0.01f)
-    }
-
-    @Test
-    fun playerSheetOutlineCache_quantizesProgressAndReusesOutlineAndStroke() {
+    fun playerSheetOutlineCache_cachesExactProgressAndReusesOutlineAndStroke() {
         val cache = PlayerSheetOutlineCache()
         val bounds = Rect(left = 16f, top = 700f, right = 384f, bottom = 764f)
         val style = PlayerSheetContainerStyle(
@@ -98,26 +86,42 @@ class PlayerSheetContainerTest {
         val density = Density(1f)
         val size = Size(400f, 800f)
 
-        assertEquals(0, quantizeOutlineProgress(-0.2f))
-        assertEquals(128, quantizeOutlineProgress(0.5f))
-        assertEquals(256, quantizeOutlineProgress(1.5f))
-
-        // Progress values inside the same 1/256 bucket reuse the same Shape and Outline instance
         val p1 = 0.5f
         val p2 = 0.5f + 0.0005f
-        assertEquals(quantizeOutlineProgress(p1), quantizeOutlineProgress(p2))
 
+        // Exact progress reuses the same Shape and Outline instance
         val shape1 = cache.shape(bounds, style, p1)
-        val shape2 = cache.shape(bounds, style, p2)
-        assertSame(shape1, shape2)
+        val shape1Again = cache.shape(bounds, style, p1)
+        assertSame(shape1, shape1Again)
 
         val outline1 = cache.outline(bounds, style, p1, size, LayoutDirection.Ltr, density)
-        val outline2 = cache.outline(bounds, style, p2, size, LayoutDirection.Ltr, density)
-        assertSame(outline1, outline2)
+        val outline1Again = cache.outline(bounds, style, p1, size, LayoutDirection.Ltr, density)
+        assertSame(outline1, outline1Again)
+
+        // Distinct progress values do not quantize to the same shape
+        val shape2 = cache.shape(bounds, style, p2)
+        assertNotSame(shape1, shape2)
 
         val stroke1 = cache.borderStroke(2f)
         val stroke2 = cache.borderStroke(2f)
         assertSame(stroke1, stroke2)
+    }
+
+    @Test
+    fun playerArtworkHandoff_tracksActiveUrlAndResetsOnTrackChange() {
+        val handoff = PlayerArtworkHandoff()
+        val bmp = ImageBitmap(4, 4)
+
+        handoff.expect("https://example.com/a.jpg")
+        assertNull(handoff.bitmap)
+
+        handoff.publish("https://example.com/a.jpg", bmp)
+        assertEquals("https://example.com/a.jpg", handoff.url)
+        assertSame(bmp, handoff.bitmap)
+
+        handoff.expect("https://example.com/b.jpg")
+        assertEquals("https://example.com/b.jpg", handoff.url)
+        assertNull(handoff.bitmap)
     }
 
     @Test

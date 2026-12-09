@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.streamify.motion.PlayerSheetState
-import kotlin.math.roundToInt
 
 val LocalPlayerSheetContainer = staticCompositionLocalOf<PlayerSheetContainerState?> { null }
 val LocalPlayerSheetState = staticCompositionLocalOf<PlayerSheetState?> { null }
@@ -174,20 +173,37 @@ class PlayerSheetClipShape(
     }
 }
 
-internal fun quantizeOutlineProgress(progress: Float): Int =
-    (progress.coerceIn(0f, 1f) * 256f).roundToInt()
+private class MemoizedOutlineShape(
+    private val delegate: Shape,
+) : Shape {
+    private var lastSize: Size = Size.Unspecified
+    private var lastLayoutDirection: LayoutDirection? = null
+    private var lastDensity: Float = Float.NaN
+    private var lastOutline: Outline? = null
+
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val cached = lastOutline
+        if (cached != null && lastSize == size && lastLayoutDirection == layoutDirection && lastDensity == density.density) {
+            return cached
+        }
+        return delegate.createOutline(size, layoutDirection, density).also {
+            lastSize = size
+            lastLayoutDirection = layoutDirection
+            lastDensity = density.density
+            lastOutline = it
+        }
+    }
+}
 
 class PlayerSheetOutlineCache {
     private var lastBounds: Rect? = null
     private var lastStyle: PlayerSheetContainerStyle? = null
-    private var lastQuantizedProgress: Int = -1
+    private var lastProgress: Float = Float.NaN
     private var lastShape: Shape? = null
-
-    private var lastOutlineSize: Size = Size.Unspecified
-    private var lastOutlineLayoutDirection: LayoutDirection? = null
-    private var lastOutlineDensity: Float = Float.NaN
-    private var lastOutlineShape: Shape? = null
-    private var lastOutline: Outline? = null
 
     private var lastFallbackCornerPx: Float = Float.NaN
     private var lastFallbackSize: Size = Size.Unspecified
@@ -202,15 +218,15 @@ class PlayerSheetOutlineCache {
         style: PlayerSheetContainerStyle,
         progress: Float,
     ): Shape {
-        val qProgress = quantizeOutlineProgress(progress)
+        val clamped = progress.coerceIn(0f, 1f)
         val cached = lastShape
-        if (cached != null && lastBounds == bounds && lastStyle == style && lastQuantizedProgress == qProgress) {
+        if (cached != null && lastBounds == bounds && lastStyle == style && lastProgress == clamped) {
             return cached
         }
-        return PlayerSheetClipShape(bounds, style, qProgress / 256f).also {
+        return MemoizedOutlineShape(PlayerSheetClipShape(bounds, style, clamped)).also {
             lastBounds = bounds
             lastStyle = style
-            lastQuantizedProgress = qProgress
+            lastProgress = clamped
             lastShape = it
         }
     }
@@ -222,26 +238,7 @@ class PlayerSheetOutlineCache {
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
-    ): Outline {
-        val targetShape = shape(bounds, style, progress)
-        val cached = lastOutline
-        if (
-            cached != null &&
-            lastOutlineShape === targetShape &&
-            lastOutlineSize == size &&
-            lastOutlineLayoutDirection == layoutDirection &&
-            lastOutlineDensity == density.density
-        ) {
-            return cached
-        }
-        return targetShape.createOutline(size, layoutDirection, density).also {
-            lastOutlineShape = targetShape
-            lastOutlineSize = size
-            lastOutlineLayoutDirection = layoutDirection
-            lastOutlineDensity = density.density
-            lastOutline = it
-        }
-    }
+    ): Outline = shape(bounds, style, progress).createOutline(size, layoutDirection, density)
 
     fun fallbackOutline(
         cornerRadius: Dp,
@@ -292,14 +289,3 @@ class PlayerSheetMotion(
 
     fun collapsedAlpha(progress: Float): Float = alpha(1f - progress * 2f)
 }
-
-internal fun externalContainerFillAlpha(progress: Float): Float =
-    ((progress.coerceIn(0f, 1f) - 0.05f) / 0.35f).coerceIn(0f, 1f)
-
-internal fun externalExpandedAlpha(progress: Float): Float =
-    ((progress.coerceIn(0f, 1f) - 0.15f) / 0.50f).coerceIn(0f, 1f)
-
-internal fun externalContentTranslationY(
-    collapsedTopPx: Float,
-    progress: Float,
-): Float = collapsedTopPx * (1f - progress.coerceIn(0f, 1f))
