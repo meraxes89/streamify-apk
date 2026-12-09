@@ -490,7 +490,12 @@ class AdminViewModel(
                 previous = _uiState.value.overview,
                 kind = AdminErrorKind.Offline,
                 applyError = { state, kind -> state.copy(overview = AdminSectionState.Error(kind)) },
-                applyStale = { state, prev -> state.copy(overview = prev.copy(isStaleRefresh = true)) },
+                applyStale = { state, prev ->
+                    @Suppress("UNCHECKED_CAST")
+                    state.copy(
+                        overview = (prev as AdminSectionState.Content<AdminDashboardStatsDto>).copy(isStaleRefresh = true),
+                    )
+                },
             )
         }
     }
@@ -526,7 +531,12 @@ class AdminViewModel(
                 previous = _uiState.value.topTracks,
                 kind = AdminErrorKind.Offline,
                 applyError = { state, kind -> state.copy(topTracks = AdminSectionState.Error(kind)) },
-                applyStale = { state, prev -> state.copy(topTracks = prev.copy(isStaleRefresh = true)) },
+                applyStale = { state, prev ->
+                    @Suppress("UNCHECKED_CAST")
+                    state.copy(
+                        topTracks = (prev as AdminSectionState.Content<AdminTopTracksResponseDto>).copy(isStaleRefresh = true),
+                    )
+                },
             )
         }
     }

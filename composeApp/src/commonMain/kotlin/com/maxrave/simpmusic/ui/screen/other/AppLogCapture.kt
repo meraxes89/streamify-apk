@@ -49,7 +49,6 @@ object AppLogCapture {
     /** Test seam: replaceable clock so expiry logic can be exercised deterministically. */
     var nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 
-    @Volatile
     private var installed = false
 
     fun install(directory: String) {

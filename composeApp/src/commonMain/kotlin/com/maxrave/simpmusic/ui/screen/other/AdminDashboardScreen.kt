@@ -663,16 +663,17 @@ private fun AdminTrendChart(trend: List<com.streamify.supabase.v5.AdminTrendDayD
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            val trendSummary = stringResource(
+                Res.string.admin_trend_summary,
+                formatCount(maxDau.toLong()),
+                formatCount(maxPlays),
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(152.dp)
                     .semantics(mergeDescendants = true) {
-                        contentDescription = stringResource(
-                            Res.string.admin_trend_summary,
-                            formatCount(maxDau.toLong()),
-                            formatCount(maxPlays),
-                        )
+                        contentDescription = trendSummary
                     },
             ) {
                 Row(
@@ -822,13 +823,20 @@ internal fun trendBarFraction(value: Long, max: Long): Float {
     return (value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
 }
 
-@Composable
-private fun trendDateShort(raw: String): String =
-    runCatching { formatChartDayShort(kotlinx.datetime.LocalDate.parse(raw)) }.getOrDefault(raw)
+private fun parseTrendDate(raw: String): kotlinx.datetime.LocalDate? =
+    runCatching { kotlinx.datetime.LocalDate.parse(raw) }.getOrNull()
 
 @Composable
-private fun trendDateFull(raw: String): String =
-    runCatching { formatChartDay(kotlinx.datetime.LocalDate.parse(raw)) }.getOrDefault(raw)
+private fun trendDateShort(raw: String): String {
+    val parsed = parseTrendDate(raw) ?: return raw
+    return formatChartDayShort(parsed)
+}
+
+@Composable
+private fun trendDateFull(raw: String): String {
+    val parsed = parseTrendDate(raw) ?: return raw
+    return formatChartDay(parsed)
+}
 
 @Composable
 private fun AdminSectionHeading(text: String) {
@@ -1241,7 +1249,8 @@ private fun AdminTopTrackRow(track: AdminTopTrackDto) {
                         )
                     }
                 }
-                if (track.durationSec == null || track.durationSec <= 0) {
+                val durationSec = track.durationSec
+                if (durationSec == null || durationSec <= 0) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1715,10 +1724,11 @@ private fun AdminListenerDetailSheet(
                 label = stringResource(Res.string.admin_favorite_genre),
                 value = user.favoriteGenre,
             )
-            if (!user.topTrack.isNullOrBlank()) {
+            val topTrack = user.topTrack
+            if (!topTrack.isNullOrBlank()) {
                 AdminDetailRow(
                     label = stringResource(Res.string.admin_top_track_label),
-                    value = user.topTrack,
+                    value = topTrack,
                 )
             }
 
@@ -1842,8 +1852,8 @@ private fun AdminDetailRow(
 private fun formatJoinedDate(createdAt: String): String {
     if (createdAt.isBlank()) return "—"
     val datePart = createdAt.take(10)
-    return runCatching { formatChartDay(kotlinx.datetime.LocalDate.parse(datePart)) }
-        .getOrDefault(datePart)
+    val parsed = runCatching { kotlinx.datetime.LocalDate.parse(datePart) }.getOrNull() ?: return datePart
+    return formatChartDay(parsed)
 }
 
 @Composable
