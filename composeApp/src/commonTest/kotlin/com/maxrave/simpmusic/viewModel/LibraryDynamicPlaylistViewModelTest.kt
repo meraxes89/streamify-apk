@@ -403,7 +403,7 @@ class LibraryDynamicPlaylistViewModelTest {
             emptyFlow()
 
         override suspend fun getPeriodStats(startTimestamp: LocalDateTime, endTimestamp: LocalDateTime): AnalyticsPeriodStats =
-            AnalyticsPeriodStats(0, 0, 0L, 0L)
+            AnalyticsPeriodStats()
     }
 
     private open class FakeCacheRepository : CacheRepository {
