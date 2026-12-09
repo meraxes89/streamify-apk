@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import dev.weft.WeftConfig
+import dev.weft.compose.morph.WeftWarmSheetSlot
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -272,23 +273,11 @@ fun PlayerBottomSheet(
                 },
             ),
     ) {
-        val mountExpandedContent =
-            if (!preserveContentWhenCollapsed && WeftConfig.enableSheetMorphProxy) {
-                !state.isDismissed && state.isExpanded && !state.isDragging
-            } else {
-                !state.isDismissed && (preserveContentWhenCollapsed || (isOpening && !state.isCollapsed))
-            }
-        if (mountExpandedContent) {
-            Box(
+        val isExpandedVisible = !state.isCollapsed && !state.isDismissed && expandedAlpha(state.progress) > 0f
+        if (!preserveContentWhenCollapsed && WeftConfig.enableWarmSheetSlot) {
+            WeftWarmSheetSlot(
+                isVisible = isExpandedVisible,
                 modifier = Modifier
-                    .layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
-                        layout(placeable.width, placeable.height) {
-                            if (!state.isCollapsed && !state.isDismissed && expandedAlpha(state.progress) > 0f) {
-                                placeable.placeRelative(0, 0)
-                            }
-                        }
-                    }
                     .fillMaxSize()
                     .focusProperties {
                         onEnter = { if (!state.isExpanded) cancelFocusChange() }
@@ -306,6 +295,43 @@ fun PlayerBottomSheet(
                     },
             ) {
                 content()
+            }
+        } else {
+            val mountExpandedContent =
+                if (!preserveContentWhenCollapsed && WeftConfig.enableSheetMorphProxy) {
+                    !state.isDismissed && state.isExpanded && !state.isDragging
+                } else {
+                    !state.isDismissed && (preserveContentWhenCollapsed || (isOpening && !state.isCollapsed))
+                }
+            if (mountExpandedContent) {
+                Box(
+                    modifier = Modifier
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            layout(placeable.width, placeable.height) {
+                                if (isExpandedVisible) {
+                                    placeable.placeRelative(0, 0)
+                                }
+                            }
+                        }
+                        .fillMaxSize()
+                        .focusProperties {
+                            onEnter = { if (!state.isExpanded) cancelFocusChange() }
+                            onExit = { if (state.isExpanded) cancelFocusChange() }
+                        }
+                        .focusGroup()
+                        .graphicsLayer {
+                            val contentAlpha = expandedAlpha(state.progress).coerceIn(0f, 1f)
+                            compositingStrategy = if (contentAlpha > 0f && contentAlpha < 1f) {
+                                CompositingStrategy.ModulateAlpha
+                            } else {
+                                CompositingStrategy.Auto
+                            }
+                            alpha = contentAlpha
+                        },
+                ) {
+                    content()
+                }
             }
         }
 

@@ -1,0 +1,2 @@
+200
+{"customerMessage":"Your session has ended. Sign in again.","failureType":"2002","pings":[],"cancel-purchase-batch":true,"m-allowed":false,"status":-1002}

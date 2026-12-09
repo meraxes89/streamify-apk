@@ -1,0 +1,83 @@
+{
+  "data": [
+    {
+      "id": "1542842761",
+      "type": "songs",
+      "href": "/v1/catalog/us/songs/1542842761?l=en-US",
+      "attributes": {
+        "albumArtistName": "The Weeknd & ROSALÍA",
+        "albumName": "Blinding Lights (Remix) - Single",
+        "artistName": "The Weeknd & ROSALÍA",
+        "artwork": {
+          "bgColor": "061529",
+          "hasP3": false,
+          "height": 3000,
+          "textColor1": "88bee0",
+          "textColor2": "96bccf",
+          "textColor3": "6e9cbb",
+          "textColor4": "799aae",
+          "url": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/61/e7/3f/61e73f94-018d-5f50-50ec-8521952bc72e/20UM1IM11629.rgb.jpg/{w}x{h}bb.jpg",
+          "width": 3000
+        },
+        "audioLocale": "es-ES",
+        "audioTraits": [
+          "lossless",
+          "lossy-stereo"
+        ],
+        "composerName": "Max Martin, Oscar Holter, Abel Tesfaye, Ahmad Balshe, Jason 'Daheala' Quenneville & ROSALÍA",
+        "discNumber": 1,
+        "durationInMillis": 216123,
+        "genreNames": [
+          "R&B/Soul",
+          "Music"
+        ],
+        "hasLyrics": true,
+        "hasTimeSyncedLyrics": true,
+        "isAppleDigitalMaster": true,
+        "isMasteredForItunes": true,
+        "isVocalAttenuationAllowed": true,
+        "isrc": "USUG12004507",
+        "name": "Blinding Lights (Remix)",
+        "playParams": {
+          "id": "1542842761",
+          "kind": "song"
+        },
+        "previews": [
+          {
+            "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/12/73/ca/1273ca46-233a-5331-189b-25ac1d656533/mzaf_16203322949754335855.plus.aac.ep.m4a"
+          }
+        ],
+        "releaseDate": "2020-12-04",
+        "trackNumber": 1,
+        "url": "https://music.apple.com/us/album/blinding-lights-remix/1542842760?i=1542842761"
+      },
+      "relationships": {
+        "albums": {
+          "href": "/v1/catalog/us/songs/1542842761/albums?l=en-US",
+          "data": [
+            {
+              "id": "1542842760",
+              "type": "albums",
+              "href": "/v1/catalog/us/albums/1542842760?l=en-US"
+            }
+          ]
+        },
+        "artists": {
+          "href": "/v1/catalog/us/songs/1542842761/artists?l=en-US",
+          "data": [
+            {
+              "id": "479756766",
+              "type": "artists",
+              "href": "/v1/catalog/us/artists/479756766?l=en-US"
+            },
+            {
+              "id": "313845115",
+              "type": "artists",
+              "href": "/v1/catalog/us/artists/313845115?l=en-US"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

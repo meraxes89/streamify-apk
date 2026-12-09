@@ -1,0 +1,50 @@
+[
+  {
+    "label": "edge-song-extend-asset",
+    "method": "GET",
+    "url": "https://amp-api-edge.music.apple.com/v1/catalog/us/songs/1542842761",
+    "status": 200,
+    "bytes": 3595,
+    "body": "{\"data\":[{\"id\":\"1542842761\",\"type\":\"songs\",\"href\":\"/v1/catalog/us/songs/1542842761?l=en-US\",\"attributes\":{\"albumArtistName\":\"The Weeknd & ROSALÍA\",\"albumName\":\"Blinding Lights (Remix) - Single\",\"artistName\":\"The Weeknd & ROSALÍA\",\"artwork\":{\"bgColor\":\"061529\",\"hasP3\":false,\"height\":3000,\"textColor1\":\"88bee0\",\"textColor2\":\"96bccf\",\"textColor3\":\"6e9cbb\",\"textColor4\":\"799aae\",\"url\":\"https://is1-ssl"
+  },
+  {
+    "label": "edge-playback",
+    "method": "GET",
+    "url": "https://amp-api-edge.music.apple.com/v1/catalog/us/songs/1542842761/playback",
+    "status": 400,
+    "bytes": 160,
+    "body": "{\"errors\":[{\"id\":\"THOAUBH5HCOUNQTPCTWNTLHDZ4\",\"title\":\"Invalid Path Value\",\"detail\":\"No relationship found matching 'playback'\",\"status\":\"400\",\"code\":\"40008\"}]}"
+  },
+  {
+    "label": "amp-playback",
+    "method": "GET",
+    "url": "https://amp-api.music.apple.com/v1/catalog/us/songs/1542842761/playback",
+    "status": 400,
+    "bytes": 160,
+    "body": "{\"errors\":[{\"id\":\"RKNX5BBIHTL7QKYP42ZVP5RWUY\",\"title\":\"Invalid Path Value\",\"detail\":\"No relationship found matching 'playback'\",\"status\":\"400\",\"code\":\"40008\"}]}"
+  },
+  {
+    "label": "edge-me-playback",
+    "method": "POST",
+    "url": "https://amp-api-edge.music.apple.com/v1/me/playback",
+    "status": 405,
+    "bytes": 52,
+    "body": "{\"code\":405,\"message\":\"HTTP 405 Method Not Allowed\"}"
+  },
+  {
+    "label": "mzplay-webPlayback",
+    "method": "POST",
+    "url": "https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/webPlayback",
+    "status": 200,
+    "bytes": 143,
+    "body": "{\"failureType\":\"2002\", \"pings\":[], \"customerMessage\":\"Your session has ended. Sign in again.\", \"cancel-purchase-batch\":true, \"m-allowed\":false}"
+  },
+  {
+    "label": "mzplay-acquireLicense",
+    "method": "POST",
+    "url": "https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/acquireWebPlaybackLicense",
+    "status": 400,
+    "bytes": 0,
+    "body": ""
+  }
+]

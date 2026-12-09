@@ -1,0 +1,998 @@
+{
+  "results": {
+    "albums": {
+      "href": "/v1/catalog/us/search?l=en-US&limit=10&term=Blinding+Lights&types=albums",
+      "data": [
+        {
+          "id": "1542842760",
+          "type": "albums",
+          "href": "/v1/catalog/us/albums/1542842760?l=en-US",
+          "attributes": {
+            "artistName": "The Weeknd & ROSALÍA",
+            "artwork": {
+              "bgColor": "061529",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "88bee0",
+              "textColor2": "96bccf",
+              "textColor3": "6e9cbb",
+              "textColor4": "799aae",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/61/e7/3f/61e73f94-018d-5f50-50ec-8521952bc72e/20UM1IM11629.rgb.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "copyright": "℗ 2020 The Weeknd XO, Inc., marketed by Republic Records, a division of UMG Recordings, Inc.",
+            "genreNames": [
+              "Pop",
+              "Music",
+              "R&B/Soul",
+              "Rock"
+            ],
+            "isCompilation": false,
+            "isComplete": true,
+            "isMasteredForItunes": true,
+            "isPrerelease": false,
+            "isSingle": true,
+            "name": "Blinding Lights (Remix) - Single",
+            "playParams": {
+              "id": "1542842760",
+              "kind": "album"
+            },
+            "recordLabel": "Republic Records",
+            "releaseDate": "2020-12-04",
+            "trackCount": 1,
+            "upc": "00602435610238",
+            "url": "https://music.apple.com/us/album/blinding-lights-remix-single/1542842760"
+          }
+        },
+        {
+          "id": "1735024497",
+          "type": "albums",
+          "href": "/v1/catalog/us/albums/1735024497?l=en-US",
+          "attributes": {
+            "artistName": "Tebey",
+            "artwork": {
+              "bgColor": "f96e39",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "170a0d",
+              "textColor2": "291211",
+              "textColor3": "441e16",
+              "textColor4": "522419",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/0c/08/60/0c08603c-2eff-4dc7-4393-7cb1182bd666/198391497544.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "copyright": "℗ 2024 Jayward Artist Group Inc.",
+            "genreNames": [
+              "Country",
+              "Music"
+            ],
+            "isCompilation": false,
+            "isComplete": true,
+            "isMasteredForItunes": false,
+            "isPrerelease": false,
+            "isSingle": true,
+            "name": "Blinding Lights (Country Version) - Single",
+            "playParams": {
+              "id": "1735024497",
+              "kind": "album"
+            },
+            "recordLabel": "Jayward Artist Group Inc.",
+            "releaseDate": "2024-03-09",
+            "trackCount": 1,
+            "upc": "198391497544",
+            "url": "https://music.apple.com/us/album/blinding-lights-country-version-single/1735024497"
+          }
+        },
+        {
+          "id": "1513133938",
+          "type": "albums",
+          "href": "/v1/catalog/us/albums/1513133938?l=en-US",
+          "attributes": {
+            "artistName": "Teddy Swims",
+            "artwork": {
+              "bgColor": "0f0f0f",
+              "hasP3": false,
+              "height": 1425,
+              "textColor1": "f49536",
+              "textColor2": "d79f4b",
+              "textColor3": "c67a2e",
+              "textColor4": "af823f",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/8a/e6/47/8ae64750-3dcf-ac4d-b0f6-c70c92893494/054391934000.jpg/{w}x{h}bb.jpg",
+              "width": 1425
+            },
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "copyright": "℗ 2020 SWIMS Int. under exclusive license to Warner Records, Inc.",
+            "genreNames": [
+              "Pop",
+              "Music"
+            ],
+            "isCompilation": false,
+            "isComplete": true,
+            "isMasteredForItunes": false,
+            "isPrerelease": false,
+            "isSingle": true,
+            "name": "Blinding Lights - Single",
+            "playParams": {
+              "id": "1513133938",
+              "kind": "album"
+            },
+            "recordLabel": "Warner Records",
+            "releaseDate": "2020-05-15",
+            "trackCount": 1,
+            "upc": "054391934000",
+            "url": "https://music.apple.com/us/album/blinding-lights-single/1513133938"
+          }
+        },
+        {
+          "id": "1660209631",
+          "type": "albums",
+          "href": "/v1/catalog/us/albums/1660209631?l=en-US",
+          "attributes": {
+            "artistName": "Saint Asonia",
+            "artwork": {
+              "bgColor": "0d0d0d",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "d4c0b7",
+              "textColor2": "c0c4c0",
+              "textColor3": "ac9c95",
+              "textColor4": "9c9f9c",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/e7/cd/ad/e7cdad1c-9c72-e1d5-2903-4b0e6abaa54c/5400863105310_cover.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "copyright": "℗ 2021 St. Asteria Music LLC under exclusive licence to Universal Music Operations Limited",
+            "genreNames": [
+              "Rock",
+              "Music"
+            ],
+            "isCompilation": false,
+            "isComplete": true,
+            "isMasteredForItunes": false,
+            "isPrerelease": false,
+            "isSingle": true,
+            "name": "Blinding Lights - Single",
+            "playParams": {
+              "id": "1660209631",
+              "kind": "album"
+            },
+            "recordLabel": "Spinefarm",
+            "releaseDate": "2021-11-18",
+            "trackCount": 1,
+            "upc": "5400863105310",
+            "url": "https://music.apple.com/us/album/blinding-lights-single/1660209631"
+          }
+        },
+        {
+          "id": "1627610405",
+          "type": "albums",
+          "href": "/v1/catalog/us/albums/1627610405?l=en-US",
+          "attributes": {
+            "artistName": "All Time Low",
+            "artwork": {
+              "bgColor": "26171e",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "f6b3f2",
+              "textColor2": "c8a7eb",
+              "textColor3": "cc93c8",
+              "textColor4": "a88ac2",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/10/7a/52/107a52d6-0f4e-44c2-7f7c-1671ecd05345/075679740731.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "copyright": "℗ 2022 Fueled By Ramen LLC",
+            "genreNames": [
+              "Alternative",
+              "Music"
+            ],
+            "isCompilation": false,
+            "isComplete": true,
+            "isMasteredForItunes": false,
+            "isPrerelease": false,
+            "isSingle": true,
+            "name": "Blinding Lights - Single",
+            "playParams": {
+              "id": "1627610405",
+              "kind": "album"
+            },
+            "recordLabel": "Fueled By Ramen",
+            "releaseDate": "2022-06-06",
+            "trackCount": 1,
+            "upc": "075679740731",
+            "url": "https://music.apple.com/us/album/blinding-lights-single/1627610405"
+          }
+        },
+        {
+          "id": "1508046217",
+          "type": "albums",
+          "href": "/v1/catalog/us/albums/1508046217?l=en-US",
+          "attributes": {
+            "artistName": "The Weeknd",
+            "artwork": {
+              "bgColor": "d77520",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "070005",
+              "textColor2": "080005",
+              "textColor3": "31170a",
+              "textColor4": "31180a",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music123/v4/c7/fe/ec/c7feec6a-36df-9c30-f5f5-200e1015e0ad/20UMGIM28108.rgb.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "copyright": "℗ 2020 The Weeknd XO, Inc., marketed by Republic Records, a division of UMG Recordings, Inc.",
+            "genreNames": [
+              "Pop",
+              "Music"
+            ],
+            "isCompilation": false,
+            "isComplete": true,
+            "isMasteredForItunes": true,
+            "isPrerelease": false,
+            "isSingle": true,
+            "name": "Blinding Lights (Major Lazer Remix) [feat. Major Lazer] - Single",
+            "playParams": {
+              "id": "1508046217",
+              "kind": "album"
+            },
+            "recordLabel": "Republic Records",
+            "releaseDate": "2020-03-31",
+            "trackCount": 1,
+            "upc": "00602507122355",
+            "url": "https://music.apple.com/us/album/blinding-lights-major-lazer-remix-feat-major-lazer-single/1508046217"
+          }
+        },
+        {
+          "id": "1556108136",
+          "type": "albums",
+          "href": "/v1/catalog/us/albums/1556108136?l=en-US",
+          "attributes": {
+            "artistName": "X Ambassadors",
+            "artwork": {
+              "bgColor": "211510",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "dfdcc3",
+              "textColor2": "d2d1c6",
+              "textColor3": "b9b49f",
+              "textColor4": "aeaba1",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/25/86/75/2586751e-538c-9a96-9d84-02d27f57cba3/21UMGIM17253.rgb.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "copyright": "℗ 2021 KIDinaKORNER/Interscope Records",
+            "genreNames": [
+              "Alternative",
+              "Music"
+            ],
+            "isCompilation": false,
+            "isComplete": true,
+            "isMasteredForItunes": false,
+            "isPrerelease": false,
+            "isSingle": true,
+            "name": "Blinding Lights - Single",
+            "playParams": {
+              "id": "1556108136",
+              "kind": "album"
+            },
+            "recordLabel": "KIDinaKORNER/Interscope Records",
+            "releaseDate": "2021-03-09",
+            "trackCount": 1,
+            "upc": "00602435924939",
+            "url": "https://music.apple.com/us/album/blinding-lights-single/1556108136"
+          }
+        },
+        {
+          "id": "1499378108",
+          "type": "albums",
+          "href": "/v1/catalog/us/albums/1499378108?l=en-US",
+          "attributes": {
+            "artistName": "The Weeknd",
+            "artwork": {
+              "bgColor": "161211",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "b9dabe",
+              "textColor2": "b3c397",
+              "textColor3": "99b29c",
+              "textColor4": "939f7c",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/6f/bc/e6/6fbce6c4-c38c-72d8-4fd0-66cfff32f679/20UMGIM12176.rgb.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioTraits": [
+              "atmos",
+              "lossless",
+              "lossy-stereo",
+              "spatial"
+            ],
+            "contentRating": "explicit",
+            "copyright": "℗ 2020 The Weeknd XO, Inc., marketed by Republic Records, a division of UMG Recordings, Inc.",
+            "editorialNotes": {
+              "short": "Clever production illuminates the singer’s dark and absorbing fourth LP.",
+              "standard": "<i>“You can find love, fear, friends, enemies, violence, dancing, sex, demons, angels, loneliness, and togetherness all in the After Hours of the night.” —The Weeknd</i>\n\nEver since The Weeknd emerged in 2011 with the mysterious and mesmerizing <i>House of Balloons</i>, the Toronto native has kept us on our toes: There was a trio of druggy, lo-fi R&B mixtapes, the Top 40 cake-topper “Can’t Feel My Face,” and the glossy, Daft Punk-assisted rebirth that came with 2016’s <i>Starboy</i>. On <i>After Hours</i>, his fourth studio album, the singer returns to early-era Abel Tesfaye—the fragile falsetto, the smoky atmospheres, the whispered confessions. But here, they’re bolstered by some seriously brilliant beatmaking: muted, shuffling drum ’n’ bass (“Hardest to Love”), whistling sirens and staccato trap textures (“Escape From LA\"), and flickers of French touch, warped dubstep, and Chicago drill that have been stretched and bent into abstractions. It’s as if Tesfaye spent the past four years scouring underground warehouse parties for rhythms that could make his low-lit R&B balladry feel hedonistic, thrilling, and alive (and the above statement he sent Apple Music about the album seems to confirm that). When the album does lift into moments of brightness, they’re downright radiant: “Scared to Live” is sweeping and sentimental, fit for the final scene in a romantic comedy, and “Blinding Lights”—a Max Martin-produced megahit boosted by a Mercedes-Benz commercial—is about as glitzy, glamorous, and gloriously ’80s as it gets."
+            },
+            "genreNames": [
+              "R&B/Soul",
+              "Music",
+              "Contemporary R&B"
+            ],
+            "isCompilation": false,
+            "isComplete": true,
+            "isMasteredForItunes": true,
+            "isPrerelease": false,
+            "isSingle": false,
+            "name": "After Hours",
+            "playParams": {
+              "id": "1499378108",
+              "kind": "album"
+            },
+            "recordLabel": "Republic Records",
+            "releaseDate": "2020-03-20",
+            "trackCount": 14,
+            "upc": "00602508831041",
+            "url": "https://music.apple.com/us/album/after-hours/1499378108"
+          }
+        },
+        {
+          "id": "1531252579",
+          "type": "albums",
+          "href": "/v1/catalog/us/albums/1531252579?l=en-US",
+          "attributes": {
+            "artistName": "KIDZ BOP Kids",
+            "artwork": {
+              "bgColor": "4191f3",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "161516",
+              "textColor2": "161614",
+              "textColor3": "1e2d42",
+              "textColor4": "1f2f40",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/a3/5f/07/a35f074c-a9cd-a148-3d05-5ec1988f6c99/20CRGIM24141.rgb.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "copyright": "℗ 2020 Kidz Bop Enterprises LLC, Distributed by Concord.",
+            "editorialNotes": {
+              "short": "\"Blinding Lights,\" \"Savage Love,\" and \"Toosie Slide\" get the KIDZ treatment."
+            },
+            "genreNames": [
+              "Children's Music",
+              "Music"
+            ],
+            "isCompilation": false,
+            "isComplete": true,
+            "isMasteredForItunes": true,
+            "isPrerelease": false,
+            "isSingle": false,
+            "name": "KIDZ BOP 2021",
+            "playParams": {
+              "id": "1531252579",
+              "kind": "album"
+            },
+            "recordLabel": "Kidz Bop",
+            "releaseDate": "2020-10-23",
+            "trackCount": 44,
+            "upc": "00888072200500",
+            "url": "https://music.apple.com/us/album/kidz-bop-2021/1531252579"
+          }
+        },
+        {
+          "id": "1660393301",
+          "type": "albums",
+          "href": "/v1/catalog/us/albums/1660393301?l=en-US",
+          "attributes": {
+            "artistName": "Saint Asonia",
+            "artwork": {
+              "bgColor": "020202",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "f1f1f1",
+              "textColor2": "ededed",
+              "textColor3": "c1c1c1",
+              "textColor4": "bebebe",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/5b/58/7e/5b587e76-26d6-d78f-3f9b-62fb3068cc7c/5400863105334_cover.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "copyright": "℗ 2022 St. Asteria Music LLC under exclusive licence to Universal Music Operations Limited",
+            "genreNames": [
+              "Rock",
+              "Music"
+            ],
+            "isCompilation": false,
+            "isComplete": true,
+            "isMasteredForItunes": false,
+            "isPrerelease": false,
+            "isSingle": false,
+            "name": "Introvert",
+            "playParams": {
+              "id": "1660393301",
+              "kind": "album"
+            },
+            "recordLabel": "Spinefarm",
+            "releaseDate": "2022-01-07",
+            "trackCount": 7,
+            "upc": "5400863105334",
+            "url": "https://music.apple.com/us/album/introvert/1660393301"
+          }
+        }
+      ]
+    },
+    "songs": {
+      "href": "/v1/catalog/us/search?l=en-US&limit=10&term=Blinding+Lights&types=songs",
+      "data": [
+        {
+          "id": "1542842761",
+          "type": "songs",
+          "href": "/v1/catalog/us/songs/1542842761?l=en-US",
+          "attributes": {
+            "albumArtistName": "The Weeknd & ROSALÍA",
+            "albumName": "Blinding Lights (Remix) - Single",
+            "artistName": "The Weeknd & ROSALÍA",
+            "artwork": {
+              "bgColor": "061529",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "88bee0",
+              "textColor2": "96bccf",
+              "textColor3": "6e9cbb",
+              "textColor4": "799aae",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/61/e7/3f/61e73f94-018d-5f50-50ec-8521952bc72e/20UM1IM11629.rgb.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioLocale": "es-ES",
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "composerName": "Max Martin, Oscar Holter, Abel Tesfaye, Ahmad Balshe, Jason 'Daheala' Quenneville & ROSALÍA",
+            "discNumber": 1,
+            "durationInMillis": 216123,
+            "genreNames": [
+              "R&B/Soul",
+              "Music"
+            ],
+            "hasLyrics": true,
+            "hasTimeSyncedLyrics": true,
+            "isAppleDigitalMaster": true,
+            "isMasteredForItunes": true,
+            "isVocalAttenuationAllowed": true,
+            "isrc": "USUG12004507",
+            "name": "Blinding Lights (Remix)",
+            "playParams": {
+              "id": "1542842761",
+              "kind": "song"
+            },
+            "previews": [
+              {
+                "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/12/73/ca/1273ca46-233a-5331-189b-25ac1d656533/mzaf_16203322949754335855.plus.aac.ep.m4a"
+              }
+            ],
+            "releaseDate": "2020-12-04",
+            "trackNumber": 1,
+            "url": "https://music.apple.com/us/album/blinding-lights-remix/1542842760?i=1542842761"
+          }
+        },
+        {
+          "id": "1513133940",
+          "type": "songs",
+          "href": "/v1/catalog/us/songs/1513133940?l=en-US",
+          "attributes": {
+            "albumArtistName": "Teddy Swims",
+            "albumName": "Blinding Lights - Single",
+            "artistName": "Teddy Swims",
+            "artwork": {
+              "bgColor": "0f0f0f",
+              "hasP3": false,
+              "height": 1425,
+              "textColor1": "f49536",
+              "textColor2": "d79f4b",
+              "textColor3": "c67a2e",
+              "textColor4": "af823f",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/8a/e6/47/8ae64750-3dcf-ac4d-b0f6-c70c92893494/054391934000.jpg/{w}x{h}bb.jpg",
+              "width": 1425
+            },
+            "audioLocale": "en-US",
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "composerName": "Abel Tesfaye, Ahmad Balshe, Jason Matthew Quenneville, Martin Karl Sandberg & Oscar Holter",
+            "discNumber": 1,
+            "durationInMillis": 214875,
+            "genreNames": [
+              "Pop",
+              "Music"
+            ],
+            "hasLyrics": true,
+            "hasTimeSyncedLyrics": true,
+            "isAppleDigitalMaster": false,
+            "isMasteredForItunes": false,
+            "isVocalAttenuationAllowed": true,
+            "isrc": "USWB12001485",
+            "name": "Blinding Lights",
+            "playParams": {
+              "id": "1513133940",
+              "kind": "song"
+            },
+            "previews": [
+              {
+                "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/19/15/36/191536a4-ac87-627a-8564-54fd9de112b7/mzaf_6354692793588114200.plus.aac.ep.m4a"
+              }
+            ],
+            "releaseDate": "2020-05-15",
+            "trackNumber": 1,
+            "url": "https://music.apple.com/us/album/blinding-lights/1513133938?i=1513133940"
+          }
+        },
+        {
+          "id": "1735024505",
+          "type": "songs",
+          "href": "/v1/catalog/us/songs/1735024505?l=en-US",
+          "attributes": {
+            "albumArtistName": "Tebey",
+            "albumName": "Blinding Lights (Country Version) - Single",
+            "artistName": "Tebey",
+            "artwork": {
+              "bgColor": "f96e39",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "170a0d",
+              "textColor2": "291211",
+              "textColor3": "441e16",
+              "textColor4": "522419",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/0c/08/60/0c08603c-2eff-4dc7-4393-7cb1182bd666/198391497544.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioLocale": "en-US",
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "composerName": "Ahmad Balshe, Abel Tesfaye, Jason Matthew Quenneville, Martin Karl Sandberg & Oscar Holter",
+            "discNumber": 1,
+            "durationInMillis": 186009,
+            "genreNames": [
+              "Country",
+              "Music"
+            ],
+            "hasLyrics": true,
+            "hasTimeSyncedLyrics": true,
+            "isAppleDigitalMaster": false,
+            "isMasteredForItunes": false,
+            "isVocalAttenuationAllowed": true,
+            "isrc": "CALZP2400006",
+            "name": "Blinding Lights (Country Version)",
+            "playParams": {
+              "id": "1735024505",
+              "kind": "song"
+            },
+            "previews": [
+              {
+                "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/ef/e1/89/efe18921-b08c-5a7e-961a-0b467cad8f62/mzaf_14667632681515647338.plus.aac.ep.m4a"
+              }
+            ],
+            "releaseDate": "2024-03-09",
+            "trackNumber": 1,
+            "url": "https://music.apple.com/us/album/blinding-lights-country-version/1735024497?i=1735024505"
+          }
+        },
+        {
+          "id": "1660394165",
+          "type": "songs",
+          "href": "/v1/catalog/us/songs/1660394165?l=en-US",
+          "attributes": {
+            "albumArtistName": "Saint Asonia",
+            "albumName": "Introvert",
+            "artistName": "Saint Asonia",
+            "artwork": {
+              "bgColor": "020202",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "f1f1f1",
+              "textColor2": "ededed",
+              "textColor3": "c1c1c1",
+              "textColor4": "bebebe",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/5b/58/7e/5b587e76-26d6-d78f-3f9b-62fb3068cc7c/5400863105334_cover.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioLocale": "en-US",
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "composerName": "Max Martin, Oscar Holter, Abel Tesfaye, Ahmad Balshe & Jason 'Daheala' Quenneville",
+            "discNumber": 1,
+            "durationInMillis": 183357,
+            "genreNames": [
+              "Rock",
+              "Music"
+            ],
+            "hasLyrics": true,
+            "hasTimeSyncedLyrics": true,
+            "isAppleDigitalMaster": false,
+            "isMasteredForItunes": false,
+            "isVocalAttenuationAllowed": true,
+            "isrc": "GBUM72107472",
+            "name": "Blinding Lights",
+            "playParams": {
+              "id": "1660394165",
+              "kind": "song"
+            },
+            "previews": [
+              {
+                "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/8a/11/b2/8a11b2db-2b74-a8f8-c8c6-568eebf39d59/mzaf_940301648329043157.plus.aac.ep.m4a"
+              }
+            ],
+            "releaseDate": "2021-11-18",
+            "trackNumber": 7,
+            "url": "https://music.apple.com/us/album/blinding-lights/1660393301?i=1660394165"
+          }
+        },
+        {
+          "id": "1531252590",
+          "type": "songs",
+          "href": "/v1/catalog/us/songs/1531252590?l=en-US",
+          "attributes": {
+            "albumArtistName": "KIDZ BOP Kids",
+            "albumName": "KIDZ BOP 2021",
+            "artistName": "KIDZ BOP Kids",
+            "artwork": {
+              "bgColor": "4191f3",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "161516",
+              "textColor2": "161614",
+              "textColor3": "1e2d42",
+              "textColor4": "1f2f40",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/a3/5f/07/a35f074c-a9cd-a148-3d05-5ec1988f6c99/20CRGIM24141.rgb.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioLocale": "en-US",
+            "audioTraits": [
+              "atmos",
+              "lossless",
+              "lossy-stereo",
+              "spatial"
+            ],
+            "composerName": "The Weeknd, Ahmad Balshe, Jason 'Daheala' Quenneville & Max Martin",
+            "discNumber": 1,
+            "durationInMillis": 179247,
+            "genreNames": [
+              "Children's Music",
+              "Music"
+            ],
+            "hasLyrics": true,
+            "hasTimeSyncedLyrics": true,
+            "isAppleDigitalMaster": true,
+            "isMasteredForItunes": true,
+            "isVocalAttenuationAllowed": true,
+            "isrc": "USAB02001322",
+            "name": "Blinding Lights",
+            "playParams": {
+              "id": "1531252590",
+              "kind": "song"
+            },
+            "previews": [
+              {
+                "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/d3/8f/18/d38f1864-d92e-ef5d-4915-2a5548fcf946/mzaf_13513602547308625260.plus.aac.ep.m4a"
+              }
+            ],
+            "releaseDate": "2020-04-17",
+            "trackNumber": 1,
+            "url": "https://music.apple.com/us/album/blinding-lights/1531252579?i=1531252590"
+          }
+        },
+        {
+          "id": "6776738786",
+          "type": "songs",
+          "href": "/v1/catalog/us/songs/6776738786?l=en-US",
+          "attributes": {
+            "albumArtistName": "Canpulse",
+            "albumName": "Blinding Lights - Single",
+            "artistName": "Canpulse",
+            "artwork": {
+              "bgColor": "030a3c",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "9de4fd",
+              "textColor2": "71d5f8",
+              "textColor3": "7eb9d6",
+              "textColor4": "5bacd2",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/21/d4/d3/21d4d3e9-cd50-da5b-8895-d24c886169a6/196874497913.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioLocale": "en-US",
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "composerName": "Max Martin, Oscar Holter, Abel Tesfaye, Ahmad Balshe & Jason 'Daheala' Quenneville",
+            "discNumber": 1,
+            "durationInMillis": 133257,
+            "genreNames": [
+              "Dance",
+              "Music"
+            ],
+            "hasLyrics": true,
+            "hasTimeSyncedLyrics": true,
+            "isAppleDigitalMaster": false,
+            "isMasteredForItunes": false,
+            "isVocalAttenuationAllowed": true,
+            "isrc": "FR9W12625846",
+            "name": "Blinding Lights",
+            "playParams": {
+              "id": "6776738786",
+              "kind": "song"
+            },
+            "previews": [
+              {
+                "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/f4/a1/f3/f4a1f344-1157-7b4a-6419-7097c500be71/mzaf_14385553428831941322.plus.aac.p.m4a"
+              }
+            ],
+            "releaseDate": "2026-06-19",
+            "trackNumber": 1,
+            "url": "https://music.apple.com/us/album/blinding-lights/6776738781?i=6776738786"
+          }
+        },
+        {
+          "id": "1499378607",
+          "type": "songs",
+          "href": "/v1/catalog/us/songs/1499378607?l=en-US",
+          "attributes": {
+            "albumArtistName": "The Weeknd",
+            "albumName": "After Hours",
+            "artistName": "The Weeknd",
+            "artwork": {
+              "bgColor": "161211",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "b9dabe",
+              "textColor2": "b3c397",
+              "textColor3": "99b29c",
+              "textColor4": "939f7c",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/6f/bc/e6/6fbce6c4-c38c-72d8-4fd0-66cfff32f679/20UMGIM12176.rgb.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioLocale": "en-US",
+            "audioTraits": [
+              "atmos",
+              "lossless",
+              "lossy-stereo",
+              "spatial"
+            ],
+            "composerName": "Max Martin, Oscar Holter, Abel Tesfaye, Ahmad Balshe & Jason 'Daheala' Quenneville",
+            "discNumber": 1,
+            "durationInMillis": 200046,
+            "genreNames": [
+              "R&B/Soul",
+              "Music"
+            ],
+            "hasLyrics": true,
+            "hasTimeSyncedLyrics": true,
+            "isAppleDigitalMaster": true,
+            "isMasteredForItunes": true,
+            "isVocalAttenuationAllowed": true,
+            "isrc": "USUG11904206",
+            "name": "Blinding Lights",
+            "playParams": {
+              "id": "1499378607",
+              "kind": "song"
+            },
+            "previews": [
+              {
+                "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/19/d6/60/19d660ff-e3a9-8377-15a3-ce4b28e89cac/mzaf_7838036723178550658.plus.aac.ep.m4a"
+              }
+            ],
+            "releaseDate": "2019-11-29",
+            "trackNumber": 9,
+            "url": "https://music.apple.com/us/album/blinding-lights/1499378108?i=1499378607"
+          }
+        },
+        {
+          "id": "1505683988",
+          "type": "songs",
+          "href": "/v1/catalog/us/songs/1505683988?l=en-US",
+          "attributes": {
+            "albumArtistName": "The Weeknd",
+            "albumName": "After Hours (Deluxe)",
+            "artistName": "The Weeknd",
+            "artwork": {
+              "bgColor": "621a04",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "efeff1",
+              "textColor2": "f2c6bf",
+              "textColor3": "d3c5c2",
+              "textColor4": "d5a39a",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/03/e1/67/03e167d6-ee05-eb32-55e9-c5040f55a8bf/20UMGIM21166.rgb.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioLocale": "en-US",
+            "audioTraits": [
+              "atmos",
+              "lossless",
+              "lossy-stereo",
+              "spatial"
+            ],
+            "composerName": "Max Martin, Oscar Holter, Abel Tesfaye, Ahmad Balshe & Jason 'Daheala' Quenneville",
+            "discNumber": 1,
+            "durationInMillis": 200046,
+            "genreNames": [
+              "R&B/Soul",
+              "Music"
+            ],
+            "hasLyrics": true,
+            "hasTimeSyncedLyrics": true,
+            "isAppleDigitalMaster": true,
+            "isMasteredForItunes": true,
+            "isVocalAttenuationAllowed": true,
+            "isrc": "USUG11904206",
+            "name": "Blinding Lights",
+            "playParams": {
+              "id": "1505683988",
+              "kind": "song"
+            },
+            "previews": [
+              {
+                "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/1d/44/0d/1d440dbc-9832-08e6-080d-aa1e1bacf40c/mzaf_649259513162946966.plus.aac.ep.m4a"
+              }
+            ],
+            "releaseDate": "2019-11-29",
+            "trackNumber": 9,
+            "url": "https://music.apple.com/us/album/blinding-lights/1505683705?i=1505683988"
+          }
+        },
+        {
+          "id": "1505963224",
+          "type": "songs",
+          "href": "/v1/catalog/us/songs/1505963224?l=en-US",
+          "attributes": {
+            "albumArtistName": "Flying Fingers & Piano Tribute Players",
+            "albumName": "Blinding Lights (Piano Version) - Single",
+            "artistName": "Flying Fingers & Piano Tribute Players",
+            "artwork": {
+              "bgColor": "a7c4b2",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "1a1609",
+              "textColor2": "1c190d",
+              "textColor3": "36392b",
+              "textColor4": "383b2e",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music123/v4/e2/b9/4e/e2b94e18-3ec0-cbf3-8b31-58d656fea2fa/886448385127.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioLocale": "zxx",
+            "audioTraits": [
+              "atmos",
+              "lossless",
+              "lossy-stereo",
+              "spatial"
+            ],
+            "composerName": "Max Martin, Abel Tesfaye, Ahmad Balshe, Oscar Holter & Jason 'Daheala' Quenneville",
+            "discNumber": 1,
+            "durationInMillis": 121000,
+            "genreNames": [
+              "Easy Listening",
+              "Music"
+            ],
+            "hasLyrics": false,
+            "hasTimeSyncedLyrics": false,
+            "isAppleDigitalMaster": false,
+            "isMasteredForItunes": false,
+            "isVocalAttenuationAllowed": false,
+            "isrc": "SEBGA2000253",
+            "name": "Blinding Lights (Piano Version)",
+            "playParams": {
+              "id": "1505963224",
+              "kind": "song"
+            },
+            "previews": [
+              {
+                "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/05/17/de/0517de0f-bd5d-b8a3-b366-77b564043a6f/mzaf_191583028278416152.plus.aac.p.m4a"
+              }
+            ],
+            "releaseDate": "2020-04-17",
+            "trackNumber": 1,
+            "url": "https://music.apple.com/us/album/blinding-lights-piano-version/1505963213?i=1505963224"
+          }
+        },
+        {
+          "id": "1580838580",
+          "type": "songs",
+          "href": "/v1/catalog/us/songs/1580838580?l=en-US",
+          "attributes": {
+            "albumArtistName": "Lullapop",
+            "albumName": "Lullapop 4",
+            "artistName": "Lullapop",
+            "artwork": {
+              "bgColor": "0b0b09",
+              "hasP3": false,
+              "height": 3000,
+              "textColor1": "ffd5dd",
+              "textColor2": "01aee8",
+              "textColor3": "ceacb2",
+              "textColor4": "038dbb",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/d7/45/cb/d745cbd5-9f6c-4e06-6ac6-6b4257040f9a/21CRGIM27718.rgb.jpg/{w}x{h}bb.jpg",
+              "width": 3000
+            },
+            "audioLocale": "zxx",
+            "audioTraits": [
+              "lossless",
+              "lossy-stereo"
+            ],
+            "composerName": "The Weeknd, Ahmad Balshe, Jason 'Daheala' Quenneville & Max Martin",
+            "discNumber": 1,
+            "durationInMillis": 198944,
+            "genreNames": [
+              "Children's Music",
+              "Music"
+            ],
+            "hasLyrics": false,
+            "hasTimeSyncedLyrics": false,
+            "isAppleDigitalMaster": true,
+            "isMasteredForItunes": true,
+            "isVocalAttenuationAllowed": false,
+            "isrc": "USAB02101641",
+            "name": "Blinding Lights",
+            "playParams": {
+              "id": "1580838580",
+              "kind": "song"
+            },
+            "previews": [
+              {
+                "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/a3/98/97/a39897e5-67ed-4a90-1e14-f03ecb7d0f34/mzaf_3838072598265350626.plus.aac.ep.m4a"
+              }
+            ],
+            "releaseDate": "2021-05-07",
+            "trackNumber": 4,
+            "url": "https://music.apple.com/us/album/blinding-lights/1580838094?i=1580838580"
+          }
+        }
+      ]
+    }
+  },
+  "meta": {
+    "results": {
+      "order": [
+        "songs",
+        "albums"
+      ],
+      "rawOrder": [
+        "songs",
+        "albums"
+      ]
+    },
+    "metrics": {}
+  }
+}

@@ -188,7 +188,7 @@ fun WavySeekBar(
                                 } else {
                                     wavePath.rewind()
                                     val phase = (positionMs % 1600L) * (2.0 * PI / 1600.0)
-                                    val stepPx = 4f
+                                    val stepPx = (wavelengthPx / 8f).coerceAtLeast(8f)
                                     var x = 0f
                                     var first = true
                                     while (x <= activeEnd) {

@@ -1,0 +1,90 @@
+{
+  "data": [
+    {
+      "id": "1542842761",
+      "type": "songs",
+      "href": "/v1/catalog/us/songs/1542842761?l=en-US",
+      "attributes": {
+        "albumArtistName": "The Weeknd & ROSAL\u00cdA",
+        "albumName": "Blinding Lights (Remix) - Single",
+        "artistName": "The Weeknd & ROSAL\u00cdA",
+        "artwork": {
+          "bgColor": "061529",
+          "hasP3": false,
+          "height": 3000,
+          "textColor1": "88bee0",
+          "textColor2": "96bccf",
+          "textColor3": "6e9cbb",
+          "textColor4": "799aae",
+          "url": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/61/e7/3f/61e73f94-018d-5f50-50ec-8521952bc72e/20UM1IM11629.rgb.jpg/{w}x{h}bb.jpg",
+          "width": 3000
+        },
+        "audioLocale": "es-ES",
+        "audioTraits": [
+          "lossless",
+          "lossy-stereo"
+        ],
+        "composerName": "Max Martin, Oscar Holter, Abel Tesfaye, Ahmad Balshe, Jason 'Daheala' Quenneville & ROSAL\u00cdA",
+        "discNumber": 1,
+        "durationInMillis": 216123,
+        "extendedAssetUrls": {
+          "enhancedHls": "https://aod.itunes.apple.com/itunes-assets/HLSMusic221/v4/25/ac/57/25ac571a-8a3f-4d7c-6851-87af339b1f70/P1488602108_lossless.m3u8",
+          "lightweight": "https://streamingaudio.itunes.apple.com/itunes-assets/Music221/v4/e6/16/0a/e6160aac-a310-516f-33fe-6de59f0f77b7/mzaf_11513296588948071389.lw.aac.a.m4p?accessKey=1799136408_1101973002345304606_S4x1qzNzkccx1%2BGTdiSh4FKfxy%2FBH3LmaKsL0T90l%2FDBCTkxajhXYBJZALm6UQOlREIgwaX%2Bsm%2F2pUb%2B2Cha%2FJv3PW1lMzei3mydeQ%2F%2B8kveIhnNloL9CwWEXzDNiEIxOPE4QRBEsJYQGFyomSCNlbD0gJmw%2F6Ipv4TAfsUUtY1wgqgkILy89K%2BGAp01bJGv",
+          "lightweightPlus": "https://streamingaudio.itunes.apple.com/itunes-assets/Music221/v4/e6/16/0a/e6160aac-a310-516f-33fe-6de59f0f77b7/mzaf_13659268581275047723.lwhq.aac.a.m4p?accessKey=1799136408_1592875642833605124_axggXR5IQr%2BRGDmtOOciOQChUD9YuK90GSW5a2j5wnK4tWZ2Tiq8ZwuhEqKdchRBfjlVH4VLgDWHHNB3gf60Z9rbp0i7ZFnE4SuVFqr%2BQnPn9H%2BuL37R%2B%2BFuivD1hs4viT%2BPAEQTTXeb6UrdBfAALXmMOPiwC%2BG9ATGskOLAcTUAI6BU1UKY8F4BoGWicvn6",
+          "plus": "https://streamingaudio.itunes.apple.com/itunes-assets/Music221/v4/e6/16/0a/e6160aac-a310-516f-33fe-6de59f0f77b7/mzaf_7794571795755033543.plus.aac.a.m4p?accessKey=1799136408_2015236646025461638_89hwpq6D8xRxYLtsIRm0li4s%2B2mLr1%2B9swSI9drYVtG3h%2FjVb7SVjbpHJdFrlnsBeR2onXBw%2BLftax4kktB7%2BIEC25Qmt9CkalBivni2r6xrOW3td4bqBQpwU7hLQnlOMSyw4hEz7DFAmNlfevqM4vaSiLtk9%2FPoKZnAoo9J7wQVBCsnv4L6jkGlLAFJQ9pK",
+          "superLightweight": "https://streamingaudio.itunes.apple.com/itunes-assets/Music221/v4/e6/16/0a/e6160aac-a310-516f-33fe-6de59f0f77b7/mzaf_12683621485885090773.slw.aac.a.m4p?accessKey=1799136408_6914761315032467638_xqqRPl6HvXpJuNfRAyHawSm3YGmu2tIvIsAffeC8wgdzdfbGhngUdeQobiEVhXdesU7%2Bia0l%2FvZvAbq4R2A3YB1EDMw3qAfXKnM5VRwvJOfMsWWIZZR2IMrVu%2BoLRn5qjeIihNRo1AFBS0tl%2BH820SL33pSf7rdAfIWV3mBytDJ%2B8rpMqn0lgz3V8N3KkDpC"
+        },
+        "genreNames": [
+          "R&B/Soul",
+          "Music"
+        ],
+        "hasLyrics": true,
+        "hasTimeSyncedLyrics": true,
+        "isAppleDigitalMaster": true,
+        "isMasteredForItunes": true,
+        "isVocalAttenuationAllowed": true,
+        "isrc": "USUG12004507",
+        "name": "Blinding Lights (Remix)",
+        "playParams": {
+          "id": "1542842761",
+          "kind": "song"
+        },
+        "previews": [
+          {
+            "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/12/73/ca/1273ca46-233a-5331-189b-25ac1d656533/mzaf_16203322949754335855.plus.aac.ep.m4a"
+          }
+        ],
+        "releaseDate": "2020-12-04",
+        "trackNumber": 1,
+        "url": "https://music.apple.com/us/album/blinding-lights-remix/1542842760?i=1542842761"
+      },
+      "relationships": {
+        "albums": {
+          "href": "/v1/catalog/us/songs/1542842761/albums?l=en-US",
+          "data": [
+            {
+              "id": "1542842760",
+              "type": "albums",
+              "href": "/v1/catalog/us/albums/1542842760?l=en-US"
+            }
+          ]
+        },
+        "artists": {
+          "href": "/v1/catalog/us/songs/1542842761/artists?l=en-US",
+          "data": [
+            {
+              "id": "479756766",
+              "type": "artists",
+              "href": "/v1/catalog/us/artists/479756766?l=en-US"
+            },
+            {
+              "id": "313845115",
+              "type": "artists",
+              "href": "/v1/catalog/us/artists/313845115?l=en-US"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

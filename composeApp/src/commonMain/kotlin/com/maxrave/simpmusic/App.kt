@@ -1314,14 +1314,8 @@ private fun MainAppContent(
                                                 // Box so `layerBackdrop(backdrop)` never migrates between two nodes
                                                 // when a phone rotates between Compact and Medium/Expanded widths;
                                                 // Desktop records it on the Row above, which includes the sidebar.
-                                                if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen) {
+                                                if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen && !playerSheetState.isExpanded) {
                                                     Modifier.layerBackdrop(backdrop)
-                                                } else {
-                                                    Modifier
-                                                },
-                                            ).then(
-                                                if (bootStage == BootStage.INTERACTIVE_READY) {
-                                                    Modifier.hazeSource(hazeState)
                                                 } else {
                                                     Modifier
                                                 },

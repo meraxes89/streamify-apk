@@ -99,7 +99,7 @@ conveyor = "2.0"
 # Login sync: QR encode (Desktop) + decode (Android), and the Android scanner's camera
 zxing = "3.5.4"
 camerax = "1.6.2"
-weft = "0.5.0"
+weft = "0.6.0"
 
 [libraries]
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }

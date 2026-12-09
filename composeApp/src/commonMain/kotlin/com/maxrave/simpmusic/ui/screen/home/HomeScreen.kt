@@ -1371,7 +1371,12 @@ fun HomeScreen(
                             modifier =
                                 Modifier
                                     .fillMaxHeight()
-                                    .chipStripEdgeFades(32.dp, start = { chipHeadFade }, end = { chipTailFade })
+                                    .chipStripEdgeFades(
+                                        width = 32.dp,
+                                        fadeColor = MaterialTheme.colorScheme.background,
+                                        start = { chipHeadFade },
+                                        end = { chipTailFade },
+                                    )
                                     .mouseDragScroll(chipRowState)
                                     .horizontalScroll(chipRowState)
                                     .widthIn(min = maxWidth)
@@ -1430,33 +1435,42 @@ fun HomeScreen(
  */
 internal fun Modifier.chipStripEdgeFades(
     width: Dp,
+    fadeColor: Color,
     start: () -> Float,
     end: () -> Float,
 ): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            val fadePx = width.toPx().coerceAtMost(size.width / 2f)
-            val startFade = start()
-            if (startFade > 0f) {
-                drawRect(
-                    brush = Brush.horizontalGradient(colorStops = chipFadeStops(startFade, fadingOut = false), startX = 0f, endX = fadePx),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-            val endFade = end()
-            if (endFade > 0f) {
-                drawRect(
-                    brush =
-                        Brush.horizontalGradient(
-                            colorStops = chipFadeStops(endFade, fadingOut = true),
-                            startX = size.width - fadePx,
-                            endX = size.width,
-                        ),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
+    drawWithContent {
+        drawContent()
+        val fadePx = width.toPx().coerceAtMost(size.width / 2f)
+        val startFade = start()
+        if (startFade > 0f && fadePx > 0f) {
+            drawRect(
+                brush =
+                    Brush.horizontalGradient(
+                        0f to fadeColor.copy(alpha = startFade),
+                        1f to fadeColor.copy(alpha = 0f),
+                        startX = 0f,
+                        endX = fadePx,
+                    ),
+                topLeft = Offset.Zero,
+                size = Size(fadePx, size.height),
+            )
         }
+        val endFade = end()
+        if (endFade > 0f && fadePx > 0f) {
+            drawRect(
+                brush =
+                    Brush.horizontalGradient(
+                        0f to fadeColor.copy(alpha = 0f),
+                        1f to fadeColor.copy(alpha = endFade),
+                        startX = size.width - fadePx,
+                        endX = size.width,
+                    ),
+                topLeft = Offset(size.width - fadePx, 0f),
+                size = Size(fadePx, size.height),
+            )
+        }
+    }
 
 // Opaque → transparent left to right when [fadingOut], the other way round otherwise; [fade] scales
 // how far towards transparent the far end goes.

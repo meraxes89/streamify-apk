@@ -1,0 +1,91 @@
+[
+  {
+    "Version": 1,
+    "Scheme": 1,
+    "BagVersion": "db5b7d8",
+    "ConfigurationList": {
+      "DefaultPostURL": {
+        "PostURLs": [
+          "https://coremedia-analytics-flume-itms5-pv50.itunes.apple.com/rtcjs/v1"
+        ]
+      },
+      "ProdPostURL": {
+        "PostURLs": [
+          "https://cma.itunes.apple.com/rtcjs/v1"
+        ]
+      },
+      "NewProdPostURL": {
+        "PostURLs": [
+          "https://cma2.itunes.apple.com/rtcjs/v1"
+        ]
+      },
+      "DefaultFilters": {
+        "Filters": {
+          "Remove": [
+            "URI",
+            "AssetID",
+            "MediaControlTimestamps"
+          ]
+        }
+      },
+      "TVFilters": {
+        "Filters": {
+          "Remove": [
+            "URI",
+            "AssetID",
+            "MediaControlTimestamps"
+          ]
+        }
+      },
+      "Config100Percent": {
+        "EventThreshold": 50,
+        "SamplingThreshold": 1,
+        "BatchSizeThreshold": 61439
+      },
+      "Config50Percent": {
+        "EventThreshold": 50,
+        "SamplingThreshold": 0.5,
+        "BatchSizeThreshold": 61439
+      },
+      "FlushEventInterval60": {
+        "FlushEventsInterval": 60
+      }
+    },
+    "BagList": {
+      "AMUW_QA": {
+        "ClientName": "AMUW",
+        "ServiceName": "com.apple.hlsjs.amuw",
+        "ServiceNameList": [
+          "com.apple.hlsjs.amuw"
+        ],
+        "ApplicationNameList": [
+          "applemusiceverywhere"
+        ],
+        "Configurations": [
+          "Config100Percent",
+          "DefaultPostURL",
+          "DefaultFilters",
+          "FlushEventInterval60"
+        ]
+      },
+      "AMUW": {
+        "ClientName": "AMUW",
+        "ServiceName": "com.apple.hlsjs.amuw",
+        "ServiceNameList": [
+          "app.music.subscription",
+          "app.music.subscription.video",
+          "app.music.tilt"
+        ],
+        "ApplicationNameList": [
+          "applemusiceverywhere"
+        ],
+        "Configurations": [
+          "Config100Percent",
+          "ProdPostURL",
+          "TVFilters",
+          "FlushEventInterval60"
+        ]
+      }
+    }
+  }
+]

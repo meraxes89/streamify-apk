@@ -1,0 +1,1445 @@
+package com.maxrave.simpmusic
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_MEDIUM_LOWER_BOUND
+import com.maxrave.common.LibraryChipType
+import com.maxrave.domain.data.player.GenericMediaItem
+import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+import com.maxrave.logger.Logger
+import com.maxrave.simpmusic.data.update.UpdateSanitizer
+import com.maxrave.simpmusic.data.update.UpdateStateHolder
+import com.maxrave.simpmusic.data.update.resolveDeviceBinary
+import com.maxrave.simpmusic.expect.Orientation
+import com.maxrave.simpmusic.expect.currentOrientation
+import com.maxrave.simpmusic.expect.openUrl
+import com.maxrave.simpmusic.expect.ui.BindNavigationBackHandler
+import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.maxrave.simpmusic.expect.ui.rememberBackdrop
+import com.maxrave.simpmusic.expect.ui.rememberIsReducedMotionEnabled
+import com.maxrave.simpmusic.expect.ui.rememberStartupPermissionRequester
+import com.maxrave.simpmusic.expect.ui.shouldPromptStartupPermissions
+import com.maxrave.simpmusic.expect.ui.shouldPromptUnknownSourcesPermission
+import com.maxrave.simpmusic.extension.copy
+import com.maxrave.simpmusic.ui.component.AppBottomNavigationBar
+import com.maxrave.simpmusic.ui.component.AppNavigationRail
+import com.maxrave.simpmusic.ui.component.DesktopSidebar
+import com.maxrave.simpmusic.ui.component.LiquidGlassAppBottomNavigationBar
+import com.maxrave.simpmusic.ui.component.LocalAppDialogOpen
+import com.maxrave.simpmusic.ui.component.LocalNowPlayingOpen
+import com.maxrave.simpmusic.ui.component.LocalUserStarted
+import com.maxrave.simpmusic.ui.component.StreamifyUpdateDialog
+import com.maxrave.simpmusic.ui.component.UpdateDockedPill
+import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
+import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
+import com.maxrave.simpmusic.ui.screen.home.TasteCalibrationScreen
+import com.streamify.brain.adapter.DataStoreBrainConfigSource
+import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDestination
+import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
+import com.maxrave.simpmusic.ui.navigation.destination.library.MixForYouDestination
+import com.maxrave.simpmusic.ui.navigation.destination.list.AlbumDestination
+import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
+import com.maxrave.simpmusic.ui.navigation.destination.list.PlaylistDestination
+import com.maxrave.simpmusic.ui.navigation.destination.player.FullscreenDestination
+import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
+import com.maxrave.simpmusic.ui.navigation.DestinationClassIndex
+import com.maxrave.simpmusic.ui.navigation.ScreenPolicyRegistry
+import com.maxrave.simpmusic.ui.navigation.SpatialCapability
+import com.maxrave.simpmusic.ui.navigation.LocalSharedTransitionScope
+import com.maxrave.simpmusic.ui.navigation.SharedTransitionScopeHolder
+import com.maxrave.simpmusic.ui.navigation.TransitionKind
+import com.maxrave.simpmusic.ui.navigation.graph.AppNavigationGraph
+import com.maxrave.simpmusic.ui.screen.MiniPlayer
+import com.maxrave.simpmusic.expect.ui.rememberPlatformContext
+import com.maxrave.simpmusic.ui.screen.login.GoogleOnboardingAuthScreen
+import com.maxrave.simpmusic.ui.screen.other.StreamifySplashScreen
+import com.streamify.supabase.AuthState
+import com.streamify.supabase.StreamifyAuthManager
+import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
+import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreenContent
+import com.maxrave.simpmusic.ui.theme.AppTheme
+import com.maxrave.simpmusic.ui.theme.toAppWindowSizeClass
+import com.maxrave.simpmusic.ui.theme.ForceDarkContent
+import com.maxrave.simpmusic.ui.theme.desktopPanelDark
+import com.maxrave.simpmusic.ui.theme.desktopWindowDark
+import com.maxrave.simpmusic.ui.theme.desktopWindowLight
+import com.maxrave.simpmusic.ui.theme.fontFamily
+import com.maxrave.simpmusic.ui.theme.parseThemeColorHex
+import com.maxrave.simpmusic.ui.theme.typo
+import com.maxrave.simpmusic.utils.VersionManager
+import com.maxrave.simpmusic.utils.isAppLinkAvailable
+import com.maxrave.simpmusic.utils.libraryTabOf
+import com.maxrave.simpmusic.viewModel.SharedViewModel
+import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.markdownTypography
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.format
+import kotlinx.datetime.format.MonthNames
+import kotlinx.datetime.format.char
+import kotlinx.datetime.toLocalDateTime
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
+import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.cancel
+import simpmusic.composeapp.generated.resources.do_not_show_again
+import simpmusic.composeapp.generated.resources.download
+import simpmusic.composeapp.generated.resources.good_night
+import simpmusic.composeapp.generated.resources.notification
+import simpmusic.composeapp.generated.resources.settings
+import simpmusic.composeapp.generated.resources.sleep_timer_off
+import simpmusic.composeapp.generated.resources.this_app_needs_to_access_your_notification
+import simpmusic.composeapp.generated.resources.this_link_is_not_supported
+import simpmusic.composeapp.generated.resources.unknown
+import simpmusic.composeapp.generated.resources.update_available
+import simpmusic.composeapp.generated.resources.update_message
+import simpmusic.composeapp.generated.resources.yes
+import kotlin.time.ExperimentalTime
+
+/**
+ * The destination class of the current entry, used ONLY for policy lookup. Null when
+ * the graph has not settled yet (splash) — the registry then answers the default.
+ */
+fun currentDestinationClass(entry: androidx.navigation.NavBackStackEntry?): kotlin.reflect.KClass<*>? {
+    val route = entry?.destination?.route ?: return null
+    return DestinationClassIndex.classFor(route)
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class)
+@Composable
+fun App(
+    viewModel: SharedViewModel = koinInject(),
+    showDesktopNotificationPermissionDialog: Boolean = false,
+    onDismissDesktopNotificationPermissionDialog: (doNotShowAgain: Boolean) -> Unit = {},
+    onOpenDesktopNotificationSettings: (doNotShowAgain: Boolean) -> Unit = {},
+) {
+    val windowSize = currentWindowAdaptiveInfo().windowSizeClass
+    val navController = rememberNavController()
+    BindNavigationBackHandler(navController)
+    val isDesktopShell = getPlatform() == Platform.Desktop
+    val platformContext = rememberPlatformContext()
+
+    val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
+    val nowPlayingData by viewModel.nowPlayingState.collectAsStateWithLifecycle()
+    val updateData by viewModel.updateResponse.collectAsStateWithLifecycle()
+    val intent by viewModel.intent.collectAsStateWithLifecycle()
+    val intentSeq by viewModel.intentSeq.collectAsStateWithLifecycle()
+    val showNotificationPermissionDialog by viewModel.showNotificationPermissionDialog.collectAsStateWithLifecycle()
+
+    val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.FALSE)
+    // RFC-003 §3.1: the spatial navigation beta. One flag gates transitions, heroes and
+    // predictive back; the NavHost tree itself is never swapped (zero-breakage rollout).
+    val isSpatialNavigationEnabled by viewModel.getEnableSpatialNavigation().collectAsStateWithLifecycle(DataStoreManager.FALSE)
+    // Hero morphing additionally needs the capability gate: Tier 4 software rasterizers
+    // (RFC-001 §3) and reduced-motion settings get the flag's transitions but no morphs.
+    val reduceMotion = rememberIsReducedMotionEnabled()
+    val heroesAllowed = SpatialCapability.heroesAllowed(
+        betaEnabled = isSpatialNavigationEnabled == TRUE,
+        reduceMotion = reduceMotion,
+    )
+    // Analytics only makes sense with local tracking on, so its tab follows that setting (enabled by default).
+    val isLocalTrackingEnabled by viewModel.getLocalTrackingEnabled().collectAsStateWithLifecycle(DataStoreManager.TRUE)
+    val showAnalyticsTab = isLocalTrackingEnabled != DataStoreManager.FALSE
+    // Mix for you comes from the signed-in YouTube account, so its tab follows the session — the
+    // same condition that used to hide the chip inside Library.
+    val isYouTubeLoggedIn by viewModel.getYouTubeLoggedIn().collectAsStateWithLifecycle(DataStoreManager.FALSE)
+    val showMixForYouTab = isYouTubeLoggedIn == TRUE
+
+    val themeMode by viewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_SYSTEM)
+    val themeColorSource by viewModel.getThemeColorSource().collectAsStateWithLifecycle(
+        if (com.maxrave.simpmusic.expect.ui.isWallpaperDynamicColorSupported()) {
+            DataStoreManager.THEME_COLOR_WALLPAPER
+        } else {
+            DataStoreManager.THEME_COLOR_DEFAULT
+        },
+    )
+    val customThemeColorHex by viewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
+    val isOfficialBuild by viewModel.isOfficialBuild.collectAsStateWithLifecycle()
+    // MiniPlayer visibility: derived, never stored.
+    //
+    // This used to be a rememberSaveable Boolean written by a LaunchedEffect. Two things went
+    // wrong with that. The effect only runs AFTER the first composition, so the first frame drew
+    // whatever the initial value said — and rememberSaveable RESTORES a previously saved value,
+    // so flipping that initial value from true to false changed nothing on a process that had
+    // already saved true. The bar therefore showed, hid, and showed again on every start.
+    //
+    // Reading it straight from nowPlayingData removes both failure modes: there is no first-frame
+    // guess to be wrong, and no saved copy to disagree with the source.
+    val isShowMiniPlayer by remember {
+        derivedStateOf {
+            val item = nowPlayingData?.mediaItem
+            item != null && item != GenericMediaItem.EMPTY
+        }
+    }
+
+    // Now playing screen
+    var isShowNowPlaylistScreen by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    // Fullscreen
+    var isInFullscreen by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    // Reactive chrome (RFC-003 §3.2): the bar/rail visibility is DERIVED below from the
+    // current entry's ScreenPolicy, never set by screens, so a cancelled predictive back
+    // gesture cannot desync it.
+
+    var shouldShowUpdateDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    val autoInstallCountdownSeconds by viewModel.autoInstallCountdownSeconds.collectAsStateWithLifecycle()
+
+    var hasSkippedUpdateDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    var isSplashVisible by rememberSaveable {
+        mutableStateOf(true)
+    }
+
+    val streamifyAuthState by StreamifyAuthManager.authState.collectAsStateWithLifecycle()
+    val brainConfigSource: DataStoreBrainConfigSource = koinInject()
+    val hasCompletedTasteCalibration by brainConfigSource.hasCompletedCalibration.collectAsStateWithLifecycle(initialValue = null)
+    val isEntranceBlocking = isSplashVisible || streamifyAuthState is AuthState.Loading
+    val needsTasteCalibration =
+        streamifyAuthState is AuthState.Authenticated &&
+            !isEntranceBlocking &&
+            hasCompletedTasteCalibration == false
+
+    val startupPermissionRequester = rememberStartupPermissionRequester()
+    var hasCheckedStartupPermissions by rememberSaveable {
+        mutableStateOf(false)
+    }
+    var showUnknownSourcesDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+    var hasCheckedUnknownSources by rememberSaveable {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(isEntranceBlocking) {
+        if (shouldPromptStartupPermissions(
+                isEntranceBlocking = isEntranceBlocking,
+                hasAllPermissions = startupPermissionRequester.hasAllRequiredPermissions(),
+                doNotAskAgain = viewModel.getString("notification_permission_do_not_ask") == "true",
+                alreadyCheckedThisSession = hasCheckedStartupPermissions,
+            )
+        ) {
+            hasCheckedStartupPermissions = true
+            viewModel.showNotificationPermissionDialog()
+        } else if (!isEntranceBlocking) {
+            hasCheckedStartupPermissions = true
+        }
+    }
+    LaunchedEffect(
+        isEntranceBlocking,
+        showNotificationPermissionDialog,
+        showDesktopNotificationPermissionDialog,
+        shouldShowUpdateDialog,
+        autoInstallCountdownSeconds,
+    ) {
+        val otherDialogOpen =
+            showNotificationPermissionDialog ||
+                showDesktopNotificationPermissionDialog ||
+                shouldShowUpdateDialog ||
+                autoInstallCountdownSeconds != null
+        if (shouldPromptUnknownSourcesPermission(
+                isEntranceBlocking = isEntranceBlocking,
+                otherDialogOpen = otherDialogOpen,
+                needsPermission = startupPermissionRequester.needsUnknownSourcesPermission(),
+                doNotAskAgain = viewModel.getString("unknown_sources_permission_do_not_ask") == "true",
+                alreadyCheckedThisSession = hasCheckedUnknownSources,
+            )
+        ) {
+            hasCheckedUnknownSources = true
+            showUnknownSourcesDialog = true
+        } else if (!isEntranceBlocking && !otherDialogOpen) {
+            hasCheckedUnknownSources = true
+        }
+    }
+
+    // Every dialog this file raises on its own, plus blocking entrance animations.
+    // Child screens (HomeScreen) wait until none is up; see LocalAppDialogOpen.
+    val appDialogOpen =
+        isEntranceBlocking ||
+            needsTasteCalibration ||
+            (streamifyAuthState is AuthState.Authenticated && hasCompletedTasteCalibration == null) ||
+            sleepTimerState.isDone ||
+            autoInstallCountdownSeconds != null ||
+            shouldShowUpdateDialog ||
+            showNotificationPermissionDialog ||
+            showDesktopNotificationPermissionDialog ||
+            showUnknownSourcesDialog ||
+            isShowNowPlaylistScreen
+
+    // Set by the first press or wheel scroll anywhere in the app this launch, or by opening Now
+    // Playing. A launch banner that has not had its turn yet then waits for a later launch.
+    var userStarted by remember {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(isShowNowPlaylistScreen) {
+        if (isShowNowPlaylistScreen) userStarted = true
+    }
+
+    val hazeState =
+        rememberHazeState()
+
+    LaunchedEffect(intent, intentSeq, streamifyAuthState) {
+        val intent = intent ?: return@LaunchedEffect
+        val data = intent.data
+        Logger.d("MainActivity", "onCreate: $data")
+        if (data != null) {
+            if (data.scheme == "streamify" && data.host == "callback") {
+                // Supabase web OAuth callback (e.g. Google Sign-In fallback on Vivo or non-GMS devices):
+                // Dispatch to StreamifyAuthManager's own SupervisorJob scope BEFORE clearing intent,
+                // because setIntent(null) recomposes LaunchedEffect(intent, ...) and would cancel
+                // an inline suspend handleAuthCallback() mid-exchange.
+                val uriString = data.toString()
+                Logger.d("MainActivity", "Streamify auth callback: $uriString")
+                viewModel.setIntent(null)
+                StreamifyAuthManager.submitAuthCallback(uriString, platformContext)
+            } else if (data.scheme == "wordbyword" && data.host == "lastfm-auth") {
+                // Last.fm sends the user back here after they approve access, carrying the request
+                // token: wordbyword://lastfm-auth?token=xxx. The callback is fixed on the API
+                // account, which is why the scheme is not "simpmusic".
+                val token = data.getQueryParameter("token")
+                Logger.d("MainActivity", "Last.fm callback, token present: ${!token.isNullOrEmpty()}")
+                viewModel.setIntent(null)
+                // Deliberately no navigation: the login screen is almost certainly already open —
+                // the browser was opened from it — and navigating would stack a second copy on top
+                // of it. The token is handed straight to the shared view model, and the screen
+                // closes itself when it sees a session key appear.
+                token?.let { viewModel.completeLastfmLogin(it) }
+            } else if (data.scheme == "simpmusic" && data.host == "discord-auth") {
+                // Discord sends the user back here after they approve SimpMusic (Full builds):
+                // simpmusic://discord-auth?code=…&state=…. No navigation, as with Last.fm: the login
+                // screen is already open and closes itself once the login is stored.
+                Logger.d("MainActivity", "Discord callback, code present: ${!data.getQueryParameter("code").isNullOrEmpty()}")
+                viewModel.setIntent(null)
+                viewModel.completeDiscordLogin(data.toString())
+            } else if (streamifyAuthState !is AuthState.Authenticated) {
+                // Defer navigation deep links until AppNavigationGraph is mounted.
+                return@LaunchedEffect
+            } else if (data.scheme == "simpmusic" && data.host == "notification") {
+                viewModel.setIntent(null)
+                navController.navigate(
+                    NotificationDestination,
+                )
+            } else if (data.host == "simpmusic.org" || data.scheme == "simpmusic") {
+                // https://simpmusic.org/app/watch?v=VIDEO_ID
+                // https://simpmusic.org/app/playlist?list=PLAYLIST_ID
+                // https://simpmusic.org/app/channel/CHANNEL_ID
+                // simpmusic://watch?v=VIDEO_ID  (host="watch", no path)
+                // simpmusic://playlist?list=PLAYLIST_ID
+                // simpmusic://channel/CHANNEL_ID
+                val segments = data.pathSegments
+                // For simpmusic.org: segments = ["app", "watch"] → appPath = segments[1]
+                // For simpmusic://: host IS the appPath (e.g. host="watch"), segments = []
+                val appPath =
+                    if (data.scheme == "simpmusic") {
+                        data.host
+                    } else {
+                        segments.getOrNull(1)
+                    }
+                Logger.d("MainActivity", "simpmusic.org deep link, appPath: $appPath")
+                // A path added to the when below must also go into APP_LINK_PATHS in AppLinks.kt.
+                // Some screens exist only with local tracking on or while signed in to YouTube; see
+                // isAppLinkAvailable. Read before setIntent(null): clearing the intent changes this
+                // effect's key, and the next frame cancels the effect wherever it is suspended, which
+                // would lose a navigation waiting on these reads.
+                val localTrackingOn = viewModel.getLocalTrackingEnabled().first() == TRUE
+                val youTubeLoggedIn = viewModel.getYouTubeLoggedIn().first() == TRUE
+                viewModel.setIntent(null)
+                when (appPath) {
+                    "notification" -> {
+                        navController.navigate(NotificationDestination)
+                    }
+
+                    "watch" -> {
+                        data.getQueryParameter("v")?.let { videoId ->
+                            viewModel.loadSharedMediaItem(videoId)
+                        }
+                    }
+
+                    "playlist" -> {
+                        data.getQueryParameter("list")?.let { playlistId ->
+                            if (playlistId.startsWith("OLAK5uy_")) {
+                                navController.navigate(AlbumDestination(browseId = playlistId))
+                            } else if (playlistId.startsWith("VL")) {
+                                navController.navigate(PlaylistDestination(playlistId = playlistId))
+                            } else {
+                                navController.navigate(PlaylistDestination(playlistId = "VL$playlistId"))
+                            }
+                        }
+                    }
+
+                    "channel", "c" -> {
+                        // simpmusic://channel/UCxxx → segments = ["UCxxx"]
+                        // simpmusic.org/app/channel/UCxxx → segments = ["app", "channel", "UCxxx"]
+                        val artistId =
+                            if (data.scheme == "simpmusic") {
+                                segments.firstOrNull()
+                            } else {
+                                segments.getOrNull(2)
+                            }
+                        artistId?.let {
+                            if (it.startsWith("UC")) {
+                                navController.navigate(ArtistDestination(channelId = it))
+                            } else {
+                                viewModel.makeToast(getString(Res.string.this_link_is_not_supported))
+                            }
+                        }
+                    }
+
+                    "album" -> {
+                        data.getQueryParameter("id")?.let { albumId ->
+                            navController.navigate(AlbumDestination(browseId = albumId))
+                        }
+                    }
+
+                    // simpmusic://library                     → the Library tab
+                    // simpmusic://library?type=favorite       → one of its collections
+                    // Added for the Playlists widget, whose shortcuts have to reach these
+                    // screens from the home screen without the app already running.
+                    "library" -> {
+                        val type = data.getQueryParameter("type")
+                        if (type.isNullOrBlank()) {
+                            // simpmusic://library?tab=wrapped → the Library tab on one of its chips,
+                            // named as LibraryChipType stores them (a launch banner points at Wrapped).
+                            val tab = libraryTabOf(data)
+                            if (!isAppLinkAvailable(appPath, tab, localTrackingOn, youTubeLoggedIn)) {
+                                viewModel.makeToast(getString(Res.string.this_link_is_not_supported))
+                            } else {
+                                viewModel.requestLibraryTab(tab)
+                                navController.navigate(LibraryDestination)
+                            }
+                        } else {
+                            navController.navigate(LibraryDynamicPlaylistDestination(type = type))
+                        }
+                    }
+
+                    // simpmusic://analytics — added for the launch banners.
+                    "analytics" -> {
+                        if (isAppLinkAvailable(appPath, null, localTrackingOn, youTubeLoggedIn)) {
+                            navController.navigate(AnalyticsDestination)
+                        } else {
+                            viewModel.makeToast(getString(Res.string.this_link_is_not_supported))
+                        }
+                    }
+
+                    // simpmusic://taste — the AI taste card, which sits on Your library. A link of its
+                    // own rather than library?tab=your_library, so it can say that the card exists only
+                    // while local tracking is on.
+                    "taste" -> {
+                        if (isAppLinkAvailable(appPath, null, localTrackingOn, youTubeLoggedIn)) {
+                            viewModel.requestLibraryTab(LibraryChipType.YOUR_LIBRARY)
+                            navController.navigate(LibraryDestination)
+                        } else {
+                            viewModel.makeToast(getString(Res.string.this_link_is_not_supported))
+                        }
+                    }
+
+                    // simpmusic://recognize — the Quick Settings tile (Android only): Search with the
+                    // song recognition sheet open.
+                    "recognize" -> {
+                        if (isAppLinkAvailable(appPath, null, localTrackingOn, youTubeLoggedIn)) {
+                            viewModel.requestSongRecognition(true)
+                            // Single top: already on Search, that screen opens the sheet. A second
+                            // copy would race the one leaving for the request.
+                            navController.navigate(SearchDestination) { launchSingleTop = true }
+                        } else {
+                            viewModel.makeToast(getString(Res.string.this_link_is_not_supported))
+                        }
+                    }
+
+                    else -> {
+                        viewModel.makeToast(getString(Res.string.this_link_is_not_supported))
+                    }
+                }
+            } else {
+                Logger.d("MainActivity", "onCreate: $data")
+                when (val path = data.pathSegments.firstOrNull()) {
+                    "playlist" -> {
+                        data
+                            .getQueryParameter("list")
+                            ?.let { playlistId ->
+                                viewModel.setIntent(null)
+                                if (playlistId.startsWith("OLAK5uy_")) {
+                                    navController.navigate(
+                                        AlbumDestination(
+                                            browseId = playlistId,
+                                        ),
+                                    )
+                                } else if (playlistId.startsWith("VL")) {
+                                    navController.navigate(
+                                        PlaylistDestination(
+                                            playlistId = playlistId,
+                                        ),
+                                    )
+                                } else {
+                                    navController.navigate(
+                                        PlaylistDestination(
+                                            playlistId = "VL$playlistId",
+                                        ),
+                                    )
+                                }
+                            }
+                    }
+
+                    "channel", "c" -> {
+                        data.lastPathSegment?.let { artistId ->
+                            if (artistId.startsWith("UC")) {
+                                viewModel.setIntent(null)
+                                navController.navigate(
+                                    ArtistDestination(
+                                        channelId = artistId,
+                                    ),
+                                )
+                            } else {
+                                viewModel.makeToast(
+                                    getString(
+                                        Res.string.this_link_is_not_supported,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        when {
+                            path == "watch" -> data.getQueryParameter("v")
+                            data.host == "youtu.be" -> path
+                            else -> null
+                        }?.let { videoId ->
+                            viewModel.loadSharedMediaItem(videoId)
+                        }
+                    }
+                }
+                viewModel.setIntent(null)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(3_600_000L)
+            viewModel.checkForUpdate(force = false)
+        }
+    }
+
+    LaunchedEffect(updateData) {
+        val response = updateData ?: return@LaunchedEffect
+        // An update is offered if UpdateResolver verified an update manifest (code/hash/revocation)
+        // or if legacy tag string comparison isBehind is true.
+        if (viewModel.showedUpdateDialog && (UpdateStateHolder.latestManifest != null || VersionManager.isBehind(response.tagName))) {
+            shouldShowUpdateDialog = true
+        }
+    }
+
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    // The one place chrome is decided: the policy of the CURRENT destination. Sheets that
+    // live outside the NavHost (Now Playing) still suppress the bar through the existing
+    // isInFullscreen / isShowNowPlaylistScreen reads below.
+    val currentPolicy by remember {
+        derivedStateOf { ScreenPolicyRegistry.policyFor(currentDestinationClass(navBackStackEntry)) }
+    }
+    val isNavBarVisible = currentPolicy.chrome.showNavBar && !isShowNowPlaylistScreen
+    LaunchedEffect(navBackStackEntry) {
+        Logger.d("MainActivity", "Current destination: ${navBackStackEntry?.destination?.route}")
+        if (navBackStackEntry?.destination?.hierarchy?.any {
+                it.hasRoute(FullscreenDestination::class)
+            } == true
+        ) {
+            isShowNowPlaylistScreen = false
+        }
+        // Wrapped counts as fullscreen for the same reason the video player does: it is a
+        // full-bleed reel, and the rail and the mini player would sit on top of the card the user
+        // is meant to be reading — and on top of every card captured as a share image.
+        isInFullscreen = navBackStackEntry?.destination?.hierarchy?.any {
+            it.hasRoute(FullscreenDestination::class) || it.hasRoute(WrappedDestination::class)
+        } == true
+    }
+    LaunchedEffect(showAnalyticsTab) {
+        // Turning tracking off removes the Analytics tab, so leaving the user standing on it would
+        // strand them on a screen no tab points at anymore.
+        if (!showAnalyticsTab &&
+            navBackStackEntry?.destination?.hierarchy?.any {
+                it.hasRoute(AnalyticsDestination::class)
+            } == true
+        ) {
+            navController.navigate(HomeDestination) {
+                popUpTo(navController.graph.startDestinationId) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+    LaunchedEffect(showMixForYouTab) {
+        // Same for signing out of YouTube: the Mix for you tab goes away, so nobody may be left
+        // standing on a screen that has no mixes to show and no tab pointing at it.
+        if (!showMixForYouTab &&
+            navBackStackEntry?.destination?.hierarchy?.any {
+                it.hasRoute(MixForYouDestination::class)
+            } == true
+        ) {
+            navController.navigate(HomeDestination) {
+                popUpTo(navController.graph.startDestinationId) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+    var isScrolledToTop by rememberSaveable {
+        mutableStateOf(false)
+    }
+    val appWindowSizeClass = windowSize.toAppWindowSizeClass()
+    val isTablet = !appWindowSizeClass.isCompact
+    val isTabletLandscape = isTablet && currentOrientation() == Orientation.LANDSCAPE
+
+    AppTheme(
+        themeMode = themeMode,
+        themeColorSource = themeColorSource,
+        customThemeColor = parseThemeColorHex(customThemeColorHex),
+        // The setting governs Desktop too, the same as Android: off, every glass surface draws flat.
+        liquidGlassEnabled = isLiquidGlassEnabled == TRUE,
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass provides appWindowSizeClass,
+        ) {
+        LaunchedEffect(platformContext) {
+            StreamifyAuthManager.init(platformContext)
+            com.streamify.lyrics.slyr.BluetoothLatencyTracker.init(platformContext)
+            com.maxrave.simpmusic.data.RemoteGreetingManager.syncRemoteConfig()
+        }
+        LaunchedEffect(streamifyAuthState) {
+            val v5Coordinator = org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.sync.v5.SyncCoordinator>()
+            when (val auth = streamifyAuthState) {
+                is AuthState.Authenticated -> {
+                    com.streamify.sync.StreamifySyncEngine.onAuthenticatedUser(auth.user.id)
+                    com.streamify.sync.StreamifySyncEngine.triggerSync(auth.user.id)
+                    if (v5Coordinator != null) {
+                        val info = com.streamify.supabase.resolvePlatformDeviceInfo()
+                        val deviceId = com.streamify.sync.StreamifySyncEngine.getOrCreateDeviceId()
+                        v5Coordinator.onAccountAuthenticated(
+                            userId = auth.user.id,
+                            deviceMeta = com.streamify.sync.v5.planec.DeviceMetadata(
+                                deviceId = deviceId,
+                                deviceName = info.deviceModel,
+                                platform = info.platform,
+                                appVersion = com.maxrave.simpmusic.BuildKonfig.versionName,
+                                versionCode = 0,
+                            ),
+                        )
+                        v5Coordinator.triggerPlaneASync(deviceId)
+                    }
+                }
+                is AuthState.Unauthenticated -> {
+                    com.streamify.sync.StreamifySyncEngine.resetForAccountSwitch()
+                    v5Coordinator?.onAccountSignedOut(com.streamify.sync.v5.SignOutReason.USER_SIGN_OUT)
+                }
+                else -> Unit
+            }
+        }
+
+        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF060608))) {
+            when (streamifyAuthState) {
+                is AuthState.Unauthenticated -> {
+                    GoogleOnboardingAuthScreen(
+                        onAuthenticated = {
+                            val current = StreamifyAuthManager.authState.value
+                            if (current is AuthState.Authenticated) {
+                                com.streamify.sync.StreamifySyncEngine.triggerSync(current.user.id)
+                            }
+                        },
+                    )
+                }
+                is AuthState.Loading -> {
+                    // Holding state while reading cached credentials from storage:
+                    // Render clean background matching theme to prevent main Scaffold flash/thrash
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background),
+                    )
+                }
+                is AuthState.Authenticated -> {
+                    // Read inside AppTheme so MaterialTheme reflects the resolved scheme.
+                    val isLightScheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
+
+        // The desktop shell is a window colour with panels floating on it. The two schemes mirror
+        // each other: the window takes the extreme (pure black / pure white) and the panel steps
+        // one shade back towards the middle, so the panels read as raised either way.
+        val desktopWindow = if (isLightScheme) desktopWindowLight else desktopWindowDark
+        val desktopPanel =
+            if (isLightScheme) MaterialTheme.colorScheme.surfaceContainer else desktopPanelDark
+
+        // Backdrop base must match the page, so glass over an empty area reads as the page itself.
+        // On Desktop the page is the panel: its colour is painted outside the recorded layer, and
+        // colorScheme.background carries the seed's hue, which the glass's saturation boost brings out.
+        val backdrop = rememberBackdrop(if (isDesktopShell) desktopPanel else MaterialTheme.colorScheme.background)
+        Scaffold(
+            // Watches for userStarted without consuming anything. Dialogs and sheets are windows or
+            // layers of their own, so a press inside one (closing the update dialog, say) does not count.
+            modifier =
+                Modifier.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (!userStarted) {
+                            val type = awaitPointerEvent(PointerEventPass.Initial).type
+                            if (type == PointerEventType.Press || type == PointerEventType.Scroll) {
+                                userStarted = true
+                            }
+                        }
+                    }
+                },
+            containerColor =
+                if (isDesktopShell) desktopWindow else MaterialTheme.colorScheme.background,
+            bottomBar = {
+                if (!isTablet) {
+                    AnimatedVisibility(
+                        isNavBarVisible,
+                        enter = fadeIn() + slideInHorizontally(),
+                        exit = fadeOut(),
+                    ) {
+                        // On Android both materials go through the folding bar, which draws the mini
+                        // player itself. Desktop keeps the always-open flat bar under its own one.
+                        val useFoldingBar = getPlatform() == Platform.Android || isLiquidGlassEnabled == TRUE
+                        Box(
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            // Under-scrim bottom dissolve: softly fades feed items before they slide behind the player bar
+                            if (isLiquidGlassEnabled != TRUE) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .matchParentSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(
+                                                        Color.Transparent,
+                                                        MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
+                                                        MaterialTheme.colorScheme.background.copy(alpha = 0.95f),
+                                                    ),
+                                                ),
+                                            ),
+                                )
+                            }
+                            Column {
+                                AnimatedVisibility(
+                                    isShowMiniPlayer && !useFoldingBar && isLiquidGlassEnabled == DataStoreManager.FALSE,
+                                    enter = fadeIn() + slideInHorizontally(),
+                                    exit = fadeOut(),
+                                ) {
+                                    MiniPlayer(
+                                        Modifier
+                                            // 56dp card + the 4dp gap below.
+                                            .height(60.dp)
+                                            .fillMaxWidth()
+                                            .padding(
+                                                // The bottom bar's own 16dp, so both edges line up.
+                                                horizontal = 16.dp,
+                                            ).padding(
+                                                bottom = 4.dp,
+                                            ),
+                                        backdrop = backdrop,
+                                        navController = navController,
+                                        onClick = {
+                                            isShowNowPlaylistScreen = true
+                                        },
+                                        onClose = {
+                                            viewModel.stopPlayer()
+                                            viewModel.setServiceRunning(false)
+                                        },
+                                    )
+                                }
+                                if (useFoldingBar) {
+                                    LiquidGlassAppBottomNavigationBar(
+                                        navController = navController,
+                                        backdrop = backdrop,
+                                        viewModel = viewModel,
+                                        onOpenNowPlaying = { isShowNowPlaylistScreen = true },
+                                        isScrolledToTop = isScrolledToTop,
+                                        showAnalyticsTab = showAnalyticsTab,
+                                        showMixForYouTab = showMixForYouTab,
+                                        liquidGlass = isLiquidGlassEnabled == TRUE,
+                                    ) { klass ->
+                                        viewModel.reloadDestination(klass)
+                                    }
+                                } else {
+                                    AppBottomNavigationBar(
+                                        navController = navController,
+                                        showAnalyticsTab = showAnalyticsTab,
+                                        showMixForYouTab = showMixForYouTab,
+                                    ) { klass ->
+                                        viewModel.reloadDestination(klass)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            content = { innerPadding ->
+                Box(
+                    Modifier.fillMaxSize(),
+                ) {
+                    val tabletMiniPlayer: @Composable (Modifier) -> Unit = { modifier ->
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = isShowMiniPlayer && isTablet && currentPolicy.chrome.showMiniPlayer,
+                            modifier = modifier,
+                            enter = fadeIn() + slideInHorizontally(),
+                            exit = fadeOut(),
+                        ) {
+                            MiniPlayer(
+                                if (getPlatform() == Platform.Android) {
+                                    Modifier
+                                        // Glass keeps its 52dp card; the flat one is 56dp.
+                                        .height(if (isLiquidGlassEnabled == TRUE) 56.dp else 60.dp)
+                                        .fillMaxWidth(0.8f)
+                                        .padding(
+                                            horizontal = 12.dp,
+                                        ).padding(
+                                            bottom = 4.dp,
+                                        )
+                                } else {
+                                    // Floating capsule, Apple Music style: a fixed size so it never
+                                    // stretches to the window width, and no haze at all — the capsule
+                                    // paints its own liquid glass. Layering haze underneath blurs the
+                                    // same pixels twice and reads as a dark smear, not glass.
+                                    // padding BEFORE height: the other way round the bottom margin
+                                    // eats into the 72dp and the capsule ends up 52dp tall.
+                                    // 60dp is the floor for this layout: the content row is centred
+                                    // on the capsule's axis and the 16dp progress box hangs off the
+                                    // bottom, so the height has to cover the taller of the artwork
+                                    // (32dp) and the two text lines (~33dp), plus that 16dp, plus a
+                                    // gap. Going lower means shrinking the artwork again.
+                                    Modifier
+                                        .wrapContentWidth()
+                                        .padding(bottom = 20.dp)
+                                        .height(60.dp)
+                                },
+                                backdrop = backdrop,
+                                navController = navController,
+                                onClick = {
+                                    isShowNowPlaylistScreen = true
+                                },
+                                onClose = {
+                                    viewModel.stopPlayer()
+                                    viewModel.setServiceRunning(false)
+                                },
+                                // The page lives in the Now Playing panel, so the panel opens with it.
+                                onOpenFullscreenLyrics = {
+                                    viewModel.requestFullscreenLyrics()
+                                    isShowNowPlaylistScreen = true
+                                },
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxSize(),
+                    ) {
+                        // Everything left of Now Playing. On Desktop the capsule player sits on the centre of
+                        // this whole area, sidebar included, so it lives here rather than in the content panel,
+                        // which is both narrower than the capsule and clipped; and the area is what its glass
+                        // records, so the part over the sidebar refracts the sidebar instead of nothing.
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        ) {
+                            Row(
+                                Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        // The Desktop capsule player's glass refracts this. Off, the capsule
+                                        // draws flat and nothing reads the recording, so skip it.
+                                        if (isLiquidGlassEnabled == TRUE && isDesktopShell && isTablet && !isInFullscreen) {
+                                            Modifier.layerBackdrop(backdrop)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            ) {
+                                if (isTablet && currentPolicy.chrome.showNavBar) {
+                                    if (isDesktopShell) {
+                                        DesktopSidebar(
+                                            navController = navController,
+                                            containerColor = desktopPanel,
+                                            showAnalyticsTab = showAnalyticsTab,
+                                            showMixForYouTab = showMixForYouTab,
+                                            // No end padding: the content panel's own 8dp is the gap between the two.
+                                            modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
+                                        ) { klass ->
+                                            viewModel.reloadDestination(klass)
+                                        }
+                                    } else {
+                                        AppNavigationRail(
+                                            navController = navController,
+                                            showAnalyticsTab = showAnalyticsTab,
+                                            showMixForYouTab = showMixForYouTab,
+                                        ) { klass ->
+                                            viewModel.reloadDestination(klass)
+                                        }
+                                    }
+                                }
+                                // Desktop only: the content sits in its own rounded panel floating on a
+                                // pure black window, Spotify style, while the rail stays flat black
+                                // outside it. Phones keep one continuous surface — the inset only reads
+                                // as deliberate when there is a window frame around it.
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .weight(1f)
+                                        .then(
+                                            if (isDesktopShell) {
+                                                Modifier
+                                                    .padding(8.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(desktopPanel)
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .then(
+                                                // Android (phone + tablet) records the glass backdrop on this single
+                                                // Box so `layerBackdrop(backdrop)` never migrates between two nodes
+                                                // when a phone rotates between Compact and Medium/Expanded widths;
+                                                // Desktop records it on the Row above, which includes the sidebar.
+                                                if (isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen) {
+                                                    Modifier.layerBackdrop(backdrop)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ).hazeSource(hazeState),
+                                    ) {
+                                        @OptIn(ExperimentalSharedTransitionApi::class)
+                                        SharedTransitionLayout {
+                                            val sharedScope = this
+                                            val sharedScopeHolder = remember(sharedScope) {
+                                                object : SharedTransitionScopeHolder {
+                                                    @Composable
+                                                    override fun sharedElement(
+                                                        modifier: Modifier,
+                                                        key: Any,
+                                                        animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope,
+                                                    ): Modifier = with(sharedScope) {
+                                                        modifier.sharedElement(
+                                                            sharedContentState = rememberSharedContentState(key = key),
+                                                            animatedVisibilityScope = animatedVisibilityScope,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            CompositionLocalProvider(
+                                                LocalAppDialogOpen provides appDialogOpen,
+                                                LocalNowPlayingOpen provides isShowNowPlaylistScreen,
+                                                LocalUserStarted provides userStarted,
+                                                LocalSharedTransitionScope provides if (heroesAllowed) sharedScopeHolder else null,
+                                            ) {
+                                                AppNavigationGraph(
+                                                    innerPadding = innerPadding,
+                                                    navController = navController,
+                                                    spatialEnabled = isSpatialNavigationEnabled == TRUE,
+                                                    showNowPlayingSheet = {
+                                                        isShowNowPlaylistScreen = true
+                                                    },
+                                                    onScrolling = {
+                                                        isScrolledToTop = it
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (!isDesktopShell) {
+                                        tabletMiniPlayer(Modifier.padding(innerPadding).align(Alignment.BottomCenter))
+                                    }
+                                }
+                            }
+                            if (isDesktopShell) {
+                                tabletMiniPlayer(Modifier.padding(innerPadding).align(Alignment.BottomCenter))
+                            }
+                        }
+                        if (isTablet && isTabletLandscape && !isInFullscreen) {
+                            AnimatedVisibility(
+                                isShowNowPlaylistScreen,
+                                enter = expandHorizontally() + fadeIn(),
+                                exit = fadeOut() + shrinkHorizontally(),
+                            ) {
+                                Row(
+                                    Modifier
+                                        .fillMaxHeight()
+                                        // The width Now Playing has always had: `fillMaxWidth(0.35f)` of what the
+                                        // 80dp NavigationRail left in this Row. The rail and the sidebar now sit
+                                        // inside the weighted Box, so that share is taken by hand from the Row's
+                                        // own width; otherwise it would follow the sidebar. On Desktop it is 8dp
+                                        // less, the spacer it no longer has, so the card keeps its exact size.
+                                        .layout { measurable, constraints ->
+                                            val width =
+                                                (
+                                                    ((constraints.maxWidth - 80.dp.roundToPx()) * 0.35f).roundToInt() -
+                                                        if (isDesktopShell) 8.dp.roundToPx() else 0
+                                                ).coerceIn(0, constraints.maxWidth)
+                                            val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                                            layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+                                        },
+                                ) {
+                                    // On Desktop the content panel's own 8dp end padding is already the gap,
+                                    // the same 8dp it keeps from the sidebar; a spacer here doubled it.
+                                    if (!isDesktopShell) Spacer(Modifier.width(8.dp))
+                                    Box(
+                                        Modifier
+                                            .padding(
+                                                innerPadding.copy(
+                                                    start = 0.dp,
+                                                    top = 0.dp,
+                                                    bottom = 0.dp,
+                                                ),
+                                            ).then(
+                                                // Matches the inset of the content panel so the two
+                                                // read as a pair of floating cards, not one panel
+                                                // with a seam down the middle.
+                                                if (isDesktopShell) {
+                                                    Modifier.padding(top = 8.dp, end = 8.dp, bottom = 8.dp)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ).clip(
+                                                RoundedCornerShape(12.dp),
+                                            ).then(
+                                                if (isDesktopShell) {
+                                                    Modifier.background(desktopPanel)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
+                                    ) {
+                                        ForceDarkContent {
+                                            NowPlayingScreenContent(
+                                                navController = navController,
+                                                sharedViewModel = viewModel,
+                                                isExpanded = true,
+                                                dismissIcon = SimpIcons.ArrowForwardIos,
+                                            ) {
+                                                isShowNowPlaylistScreen = false
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (hasSkippedUpdateDialog && !shouldShowUpdateDialog && !isShowNowPlaylistScreen) {
+                        val response = updateData
+                        if (response != null && (UpdateStateHolder.latestManifest != null || VersionManager.isBehind(response.tagName))) {
+                            UpdateDockedPill(
+                                targetVersion = response.tagName,
+                                onClick = {
+                                    shouldShowUpdateDialog = true
+                                },
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(
+                                            top = if (isDesktopShell) 12.dp else 48.dp,
+                                            end = 16.dp,
+                                        ),
+                            )
+                        }
+                    }
+                }
+
+                if (isShowNowPlaylistScreen && !isTabletLandscape) {
+                    ForceDarkContent {
+                        NowPlayingScreen(
+                            navController = navController,
+                        ) {
+                            isShowNowPlaylistScreen = false
+                        }
+                    }
+                }
+
+                if (!isEntranceBlocking) {
+                    if (sleepTimerState.isDone) {
+                        Logger.w("MainActivity", "Sleep Timer Done: $sleepTimerState")
+                        AlertDialog(
+                            properties =
+                                DialogProperties(
+                                    dismissOnBackPress = false,
+                                    dismissOnClickOutside = false,
+                                ),
+                            onDismissRequest = {
+                                viewModel.stopSleepTimer()
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    viewModel.stopSleepTimer()
+                                }) {
+                                    Text(
+                                        stringResource(Res.string.yes),
+                                        style = typo().bodySmall,
+                                    )
+                                }
+                            },
+                            text = {
+                                Text(
+                                    stringResource(Res.string.sleep_timer_off),
+                                    style = typo().labelSmall,
+                                )
+                            },
+                            title = {
+                                Text(
+                                    stringResource(Res.string.good_night),
+                                    style = typo().bodySmall,
+                                )
+                            },
+                        )
+                    } else if (autoInstallCountdownSeconds != null) {
+                        val sec = autoInstallCountdownSeconds ?: 0
+                        val targetLabel = updateData?.tagName?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+                        AlertDialog(
+                            onDismissRequest = {
+                                if (sec > 0) viewModel.cancelPendingAutoInstall()
+                            },
+                            title = {
+                                Text(text = "Installing Streamify$targetLabel")
+                            },
+                            text = {
+                                Text(
+                                    text =
+                                        if (sec > 0) {
+                                            "Update verified. Installing in ${sec}s — the app will close briefly to apply the update."
+                                        } else {
+                                            "Installing verified update… Please wait."
+                                        },
+                                )
+                            },
+                            confirmButton = {
+                                if (sec > 0) {
+                                    TextButton(onClick = { viewModel.cancelPendingAutoInstall() }) {
+                                        Text(text = "Postpone")
+                                    }
+                                }
+                            },
+                        )
+                    } else if (shouldShowUpdateDialog) {
+                        val response = updateData ?: return@Scaffold
+                        val updatePolicyState by UpdateStateHolder.state.collectAsStateWithLifecycle()
+                        val manifest = updatePolicyState.latestManifest
+                        val binary = remember(response.tagName) {
+                            resolveDeviceBinary(
+                                tag = response.tagName,
+                                artifacts = manifest?.artifacts ?: emptyMap(),
+                            )
+                        }
+                        val downloadState by com.maxrave.simpmusic.data.update.PlatformUpdater.state.collectAsStateWithLifecycle()
+                        val currentVersion = remember { VersionManager.getVersionName() }
+                        StreamifyUpdateDialog(
+                            targetVersion = response.tagName,
+                            currentVersion = currentVersion,
+                            releaseDate = response.releaseTime,
+                            changelog = response.body,
+                            binary = binary,
+                            isBreaking = updatePolicyState.isBreaking,
+                            urgency = updatePolicyState.urgency,
+                            remainingHours = updatePolicyState.remainingHours,
+                            downloadState = downloadState,
+                            onRetryDownload = {
+                                val sha = manifest?.artifacts?.values?.firstOrNull { it.url == binary.downloadUrl }?.sha256.orEmpty()
+                                com.maxrave.simpmusic.data.update.PlatformUpdater.startDownload(
+                                    tag = response.tagName,
+                                    url = binary.downloadUrl,
+                                    expectedSha256 = sha,
+                                )
+                            },
+                            onConfirmUpdate = {
+                                if (downloadState is com.maxrave.simpmusic.data.update.UpdateDownloadState.Ready) {
+                                    com.maxrave.simpmusic.data.update.PlatformUpdater.installOrApply(
+                                        onFallbackOpenUrl = { url -> openUrl(url) },
+                                        fallbackUrl = binary.downloadUrl,
+                                    )
+                                } else {
+                                    val sha = manifest?.artifacts?.values?.firstOrNull { it.url == binary.downloadUrl }?.sha256.orEmpty()
+                                    com.maxrave.simpmusic.data.update.PlatformUpdater.startDownload(
+                                        tag = response.tagName,
+                                        url = binary.downloadUrl,
+                                        expectedSha256 = sha,
+                                    )
+                                }
+                            },
+                            onSkipLaunch = {
+                                shouldShowUpdateDialog = false
+                                viewModel.setShowedUpdateDialog(false)
+                                hasSkippedUpdateDialog = true
+                            },
+                        )
+                    } else if (showNotificationPermissionDialog || showDesktopNotificationPermissionDialog) {
+                    var doNotShowAgain by remember { mutableStateOf(false) }
+                    val dismissPermissionDialog = {
+                        if (showDesktopNotificationPermissionDialog) {
+                            onDismissDesktopNotificationPermissionDialog(doNotShowAgain)
+                        } else {
+                            viewModel.dismissNotificationPermissionDialog(doNotShowAgain)
+                        }
+                    }
+                    AlertDialog(
+                        onDismissRequest = {
+                            dismissPermissionDialog()
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    if (showDesktopNotificationPermissionDialog) {
+                                        onOpenDesktopNotificationSettings(doNotShowAgain)
+                                    } else {
+                                        viewModel.dismissNotificationPermissionDialog(doNotShowAgain)
+                                        startupPermissionRequester.requestMissingPermissions()
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (showDesktopNotificationPermissionDialog) {
+                                            Res.string.settings
+                                        } else {
+                                            Res.string.yes
+                                        },
+                                    ),
+                                    style = typo().bodySmall,
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = dismissPermissionDialog) {
+                                Text(
+                                    stringResource(Res.string.cancel),
+                                    style = typo().bodySmall,
+                                )
+                            }
+                        },
+                        title = {
+                            Text(
+                                stringResource(Res.string.notification),
+                                style = typo().labelSmall,
+                            )
+                        },
+                        text = {
+                            Column {
+                                Text(
+                                    stringResource(Res.string.this_app_needs_to_access_your_notification),
+                                    style = typo().bodySmall,
+                                )
+                                if (!showDesktopNotificationPermissionDialog) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        "Also allows access to local audio files on your device for offline library playback.",
+                                        style = typo().bodySmall,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier =
+                                        Modifier
+                                            .clickable { doNotShowAgain = !doNotShowAgain }
+                                            .fillMaxWidth(),
+                                ) {
+                                    Checkbox(
+                                        checked = doNotShowAgain,
+                                        onCheckedChange = { doNotShowAgain = it },
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        stringResource(Res.string.do_not_show_again),
+                                        style = typo().bodySmall,
+                                    )
+                                }
+                            }
+                        },
+                    )
+                } else if (showUnknownSourcesDialog) {
+                    var doNotShowAgain by remember { mutableStateOf(false) }
+                    val dismissUnknownSources = {
+                        showUnknownSourcesDialog = false
+                        if (doNotShowAgain) {
+                            viewModel.putString("unknown_sources_permission_do_not_ask", "true")
+                        }
+                    }
+                    AlertDialog(
+                        onDismissRequest = dismissUnknownSources,
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    dismissUnknownSources()
+                                    startupPermissionRequester.requestUnknownSourcesPermission()
+                                },
+                            ) {
+                                Text(
+                                    stringResource(Res.string.settings),
+                                    style = typo().bodySmall,
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = dismissUnknownSources) {
+                                Text(
+                                    stringResource(Res.string.cancel),
+                                    style = typo().bodySmall,
+                                )
+                            }
+                        },
+                        title = {
+                            Text(
+                                "Install app updates",
+                                style = typo().labelSmall,
+                            )
+                        },
+                        text = {
+                            Column {
+                                Text(
+                                    "Allow Streamify to install unknown apps so nightly builds and automatic updates can install directly.",
+                                    style = typo().bodySmall,
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier =
+                                        Modifier
+                                            .clickable { doNotShowAgain = !doNotShowAgain }
+                                            .fillMaxWidth(),
+                                ) {
+                                    Checkbox(
+                                        checked = doNotShowAgain,
+                                        onCheckedChange = { doNotShowAgain = it },
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        stringResource(Res.string.do_not_show_again),
+                                        style = typo().bodySmall,
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            },
+        )
+        }
+    }
+}
+
+        AnimatedVisibility(
+            visible = needsTasteCalibration,
+            enter = fadeIn(animationSpec = tween(280)),
+            exit = fadeOut(animationSpec = tween(280)),
+        ) {
+            ForceDarkContent {
+                TasteCalibrationScreen(
+                    isEditMode = false,
+                    onCompleted = {
+                        // Completion updates DataStoreBrainConfigSource.hasCompletedCalibration reactively.
+                    },
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isEntranceBlocking,
+            enter = EnterTransition.None,
+            exit = fadeOut(animationSpec = tween(500)),
+        ) {
+            StreamifySplashScreen(
+                onDismiss = {
+                    isSplashVisible = false
+                },
+            )
+        }
+    }
+}
+}
