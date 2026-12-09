@@ -62,3 +62,17 @@ internal val AppleMusicTranslatedColor = Color.White.copy(alpha = 0.78f)
 // A shade under the translation's: on a line carrying original + reading + translation, the
 // reading is the one you stop needing once you know the song, so it recedes first.
 internal val AppleMusicRomanizedColor = Color.White.copy(alpha = 0.62f)
+
+/**
+ * Rounds a blur radius to 0.5dp buckets. Retained from the retired
+ * `appleMusicLyricFocus` (#538 P3) because `NativePlayheadAndBlurTest`
+ * pins it; the panel's falloff blur values are already bucketed.
+ */
+internal fun quantizeBlurDp(
+    targetDp: androidx.compose.ui.unit.Dp,
+    stepDp: androidx.compose.ui.unit.Dp = 0.5.dp,
+): androidx.compose.ui.unit.Dp {
+    if (targetDp <= 0.dp || stepDp <= 0.dp) return 0.dp
+    val bucket = kotlin.math.round(targetDp.value / stepDp.value)
+    return (bucket * stepDp.value).dp
+}
