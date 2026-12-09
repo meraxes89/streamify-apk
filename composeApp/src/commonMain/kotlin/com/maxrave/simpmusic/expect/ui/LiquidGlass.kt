@@ -79,6 +79,13 @@ internal class SovereignPyramidPacer(
         sceneVersion++
     }
 
+    /** Advances [sceneVersion] for downstream consumers after a capture without re-dirtying the pacer. */
+    fun markSceneCaptured() {
+        sceneVersion++
+        lastPyramidVersion = sceneVersion
+        skippedWhileDirty = false
+    }
+
     /**
      * Returns `true` if the crop should re-record on this frame, or `false`
      * if it is clean or paced-skipped (scheduling a single trailing vsync flush
@@ -227,6 +234,10 @@ internal class SovereignBackdropState(
     }
 
     fun readFlushTick(): Int = flushTick.intValue
+
+    fun requestTrailingFlush() {
+        flushTick.intValue++
+    }
 }
 
 /**
@@ -236,6 +247,22 @@ internal class SovereignBackdropState(
  */
 internal object SovereignBackdropRegistry {
     private val entries = mutableListOf<Pair<LayerBackdrop, SovereignBackdropState>>()
+
+    var isScrollInProgress: Boolean = false
+        private set
+
+    fun setScrollInProgress(active: Boolean) {
+        if (isScrollInProgress == active) return
+        isScrollInProgress = active
+        if (!active) {
+            entries.forEach { (_, state) ->
+                if (state.hasConsumers()) {
+                    state.pacer.markSceneDirty()
+                    state.requestTrailingFlush()
+                }
+            }
+        }
+    }
 
     fun register(backdrop: LayerBackdrop, state: SovereignBackdropState) {
         val idx = entries.indexOfFirst { it.first === backdrop }
@@ -275,21 +302,25 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
             } else if (sovereignState.isRecording || (!sovereignState.hasConsumers() && sovereignState.snapshot == null)) {
                 drawContent()
             } else {
-                sovereignState.evaluateFramePacing()
-                if (sovereignState.captureAllowedThisFrame || sovereignState.pacer.lastPyramidVersion < 0L) {
-                    sovereignState.isRecording = true
-                    try {
-                        sovereignState.layer.record {
-                            drawRect(sovereignState.backgroundColor)
-                            this@drawWithContent.drawContent()
+                val flingFrozen =
+                    SovereignBackdropRegistry.isScrollInProgress && sovereignState.pacer.lastPyramidVersion >= 0L
+                if (!flingFrozen) {
+                    sovereignState.evaluateFramePacing()
+                    if (sovereignState.captureAllowedThisFrame || sovereignState.pacer.lastPyramidVersion < 0L) {
+                        sovereignState.isRecording = true
+                        try {
+                            sovereignState.layer.record {
+                                drawRect(sovereignState.backgroundColor)
+                                this@drawWithContent.drawContent()
+                            }
+                            sovereignState.pacer.markSceneCaptured()
+                            sovereignState.snapshot?.requestCapture()
+                        } finally {
+                            sovereignState.isRecording = false
                         }
-                        sovereignState.pacer.markSceneDirty()
-                        sovereignState.snapshot?.requestCapture()
-                    } finally {
-                        sovereignState.isRecording = false
                     }
                 }
-                drawLayer(sovereignState.layer)
+                drawContent()
             }
         }
 }

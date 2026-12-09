@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.component
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,7 +9,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -62,19 +66,22 @@ fun AudioPlayingIndicator(
     modifier: Modifier = Modifier,
     color: Color = AudioIndicatorCyan,
 ) {
-    val transition = rememberInfiniteTransition(label = "audioPlaying")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = AUDIO_CYCLE_MS, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "phase",
-    )
+    val active = LocalPlaybackActive.current
+    val phase = remember { Animatable(0f) }
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        phase.animateTo(
+            targetValue = 1f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(durationMillis = AUDIO_CYCLE_MS, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+        )
+    }
 
     Canvas(modifier = modifier) {
+        val currentPhase = phase.value
         val scale = minOf(size.width / AUDIO_COMP_WIDTH, size.height / AUDIO_COMP_HEIGHT)
         val originX = (size.width - AUDIO_COMP_WIDTH * scale) / 2f
         val originY = (size.height - AUDIO_COMP_HEIGHT * scale) / 2f
@@ -83,7 +90,7 @@ fun AudioPlayingIndicator(
         val capRadius = strokeWidth / 2f
 
         AUDIO_BAR_X.forEachIndexed { bar, barX ->
-            val height = audioBarHeight(bar, phase) * scale
+            val height = audioBarHeight(bar, currentPhase) * scale
             // Round caps extend half a stroke past each end, so the drawn segment is the bar minus
             // its two caps — otherwise every bar renders one full stroke width too tall.
             val half = (height / 2f - capRadius).coerceAtLeast(0f)

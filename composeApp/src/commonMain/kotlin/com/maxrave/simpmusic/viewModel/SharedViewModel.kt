@@ -2,6 +2,7 @@ package com.maxrave.simpmusic.viewModel
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.viewModelScope
+import com.maxrave.simpmusic.ui.theme.NativePlayheadClock
 import com.maxrave.common.AppIdentity
 import com.maxrave.common.Config
 import com.maxrave.common.Config.ALBUM_CLICK
@@ -326,6 +327,8 @@ class SharedViewModel(
     private val _getVideo: MutableStateFlow<Boolean> = MutableStateFlow(false)
     val getVideo: StateFlow<Boolean> = _getVideo
 
+    val playheadClock = NativePlayheadClock()
+
     private var _timeline =
         MutableStateFlow<TimeLine>(
             TimeLine(
@@ -505,7 +508,7 @@ class SharedViewModel(
         viewModelScope.launch {
             mediaPlayerHandler.nowPlayingState
                 .distinctUntilChangedBy {
-                    it.songEntity?.videoId to it.songEntity?.thumbnails
+                    it.songEntity?.videoId
                 }.collectLatest { state ->
                     canvasJob?.cancel()
                     _nowPlayingState.value = state
@@ -652,32 +655,52 @@ class SharedViewModel(
                                         loading = true,
                                     )
                                 }
+                                playheadClock.update(
+                                    positionMs = _timeline.value.current,
+                                    durationMs = _timeline.value.total,
+                                    isPlaying = controllerState.value.isPlaying,
+                                    isBuffering = true,
+                                )
                             }
 
                             SimpleMediaState.Initial -> {
                                 _timeline.update { it.copy(loading = true) }
+                                playheadClock.update(
+                                    positionMs = 0L,
+                                    durationMs = _timeline.value.total,
+                                    isPlaying = false,
+                                    isBuffering = true,
+                                )
                             }
 
                             SimpleMediaState.Ended -> {
                                 com.streamify.sync.StreamifySyncEngine.flushActivePlaybackSession()
                                 playbackBrainObserver?.onPlaybackEnded()
-                                // Park at the end of the track rather than at -1. The only formatter
-                                // for these fields renders any negative as "NA:NA", and nothing here
-                                // is guaranteed to follow: at the end of the queue the player simply
-                                // stays ended, so a -1 written here stays on screen. Worse, the
-                                // Progress branch below ignores negative values and the Loading
-                                // branch restores `total` without touching `current`, which is how
-                                // the player ends up showing a correct duration next to "NA:NA".
+                                val endPos = _timeline.value.total.coerceAtLeast(0L)
                                 _timeline.update {
                                     it.copy(
-                                        current = it.total.coerceAtLeast(0L),
+                                        current = endPos,
                                         bufferedPercent = 0,
                                         loading = false,
                                     )
                                 }
+                                playheadClock.update(
+                                    positionMs = endPos,
+                                    durationMs = _timeline.value.total,
+                                    isPlaying = false,
+                                    isBuffering = false,
+                                )
                             }
 
                             is SimpleMediaState.Progress -> {
+                                val resolvedDuration =
+                                    mediaPlayerHandler.getPlayerDuration().takeIf { d -> d > 0L } ?: _timeline.value.total
+                                playheadClock.update(
+                                    positionMs = mediaState.progress,
+                                    durationMs = resolvedDuration,
+                                    isPlaying = controllerState.value.isPlaying,
+                                    isBuffering = false,
+                                )
                                 if (mediaState.progress >= 0L && mediaState.progress != _timeline.value.current) {
                                     nowPlayingState.value?.songEntity?.let { activeTrack ->
                                         if (controllerState.value.isPlaying) {

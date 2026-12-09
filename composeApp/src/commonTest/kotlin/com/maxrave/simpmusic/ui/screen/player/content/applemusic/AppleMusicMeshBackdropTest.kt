@@ -81,4 +81,16 @@ class AppleMusicMeshBackdropTest {
         assertEquals(MESH_TEX_SHORT, topPixels.size)
         assertEquals(0xFF, (topPixels[0] ushr 24) and 0xFF)
     }
+
+    @Test
+    fun quantizedAmbientSizeRoundsDownToQuarterAndAlignsToStep() {
+        val q = quantizedAmbientSize(widthPx = 1080, heightPx = 2400)
+        // 1080 * 0.25 = 270 -> ceil-aligned to 16 = 272; 2400 * 0.25 = 600 -> ceil-aligned to 16 = 608
+        assertEquals(272, q.width)
+        assertEquals(608, q.height)
+
+        val tiny = quantizedAmbientSize(widthPx = 0, heightPx = 0)
+        assertEquals(16, tiny.width)
+        assertEquals(16, tiny.height)
+    }
 }

@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: cc53c2338a6e1b68ec48070c43adf62281163036 -->
+<!-- doc-verified-against: abc38a58c8407129239dc7d9e7fa27839c020ce4 -->
 
 ---
 
@@ -415,3 +415,44 @@ python3 scripts/verify_docs.py
   drawn with `Paint(isDither = true, filterQuality = FilterQuality.Low)` for
   1-tap GPU bilinear upscaling without OLED banding or API < 31 / Tier 3–4
   unblurred fallback (`AppleMusicMeshBackdropTest`).
+* **Native Performance Parity Phase 1 (Zero External Dependencies):**
+  - `SovereignPyramidPacer.markSceneCaptured()` in `LiquidGlass.kt` eliminates
+    the self-induced trailing VSYNC re-record loop after `layer.record`, and
+    `Modifier.layerBackdrop` draws live `drawContent()` while freezing backdrop
+    captures during `SovereignBackdropRegistry.isScrollInProgress` (wired from
+    `HomeScreen.kt`) with a single trailing flush on scroll settle (`SovereignBackdropPyramidTest`).
+  - `App.kt` gates `Modifier.layerBackdrop(backdrop)` with `!playerSheetState.isExpanded`
+    and drops the unused `Modifier.hazeSource(hazeState)`; `NowPlayingContentAppleMusic.kt`
+    gates `panelBackdrop` `layerBackdrop` to `Platform.Desktop` only.
+  - `HomeScreen.kt` (`chipStripEdgeFades`) replaces `CompositingStrategy.Offscreen` +
+    `BlendMode.DstIn` with direct gradient edge scrims, and caps Home artwork
+    decodes (`HomeScreen.kt`, `HomeBrainShelves.kt`) to `360px`.
+  - `SharedViewModel.kt` deduplicates `nowPlayingState` by `videoId` only, and
+    `PlayerTimelineLeaf.kt` provides `Flow<TimeLine>.quantizeToSeconds()` (`1 Hz`
+    text recomposition, verified by `PlayerTimelineRecompositionTest`) plus `~15 Hz`
+    crossfade hue stepping.
+* **Native Performance Parity Phase 2 (Sheet, Mesh Cache, & Draw-Phase Shimmer):**
+  - `PlayerBottomSheet.kt` switches `CompositingStrategy.Offscreen` to
+    `CompositingStrategy.ModulateAlpha` during sheet alpha fades and defers mounting
+    expanded `NowPlayingScreen` content while `state.isDragging` (`App.kt` sets
+    `preserveContentWhenCollapsed = false`).
+  - `AppleMusicMeshBackdrop.kt` caches the blurred mesh + scrim in a `0.25×`
+    quantized `GraphicsLayer` (`quantizedAmbientSize`, verified by
+    `AppleMusicMeshBackdropTest`), re-recording only when `incoming != null` or
+    mesh/seam inputs change.
+  - `UIExt.kt` (`Modifier.shimmer()`) and `FullscreenLyricsContent.kt`
+    (`AnimatedLyricsGradientBackground`) move `Brush` creation and animation reads
+    into `drawBehind`, eliminating `onGloballyPositioned` and per-frame composition
+    invalidations.
+* **Native Performance Parity Phase 3 (AutoPark Loops, `NativePlayheadClock`, & Quantized Blur):**
+  - `MotionLocals.kt` introduces `LocalPlaybackActive` (provided in `App.kt` from
+    `controllerState.isPlaying`), `NativePlayheadClock` (updated by `SharedViewModel.kt`
+    on `SimpleMediaState` transitions for zero-recomposition draw-phase extrapolation),
+    and `findActiveLyricIndex` (binary-search lyric index helper).
+  - `PlaybackIndicators.kt` (`AudioPlayingIndicator`), `SireenBrandingBadge.kt`, and
+    `WrappedHomeCard.kt` replace unconditional `rememberInfiniteTransition` with
+    `Animatable` gated on `LocalPlaybackActive` / `LocalReduceMotion`, parking idle
+    loops at `0 Hz` when paused and reading `.value` only in draw/graphics layers.
+  - `AppleMusicLyricsLines.kt` quantizes `sovereignBlur` radii via `quantizeBlurDp`
+    (`0.5.dp` buckets) to bound `RenderEffect` allocations during lyric transitions
+    (verified by `NativePlayheadAndBlurTest`).

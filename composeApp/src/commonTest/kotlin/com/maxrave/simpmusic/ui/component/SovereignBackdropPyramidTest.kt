@@ -248,4 +248,22 @@ class SovereignBackdropPyramidTest {
             ),
         )
     }
+
+    @Test
+    fun markSceneCapturedPreventsSelfInvalidationTrailingFlush() {
+        val pendingCallbacks = mutableListOf<() -> Unit>()
+        var flushCount = 0
+        val pacer = SovereignPyramidPacer(
+            scheduleVsync = { cb -> pendingCallbacks.add(cb) },
+            onFlushRequested = { flushCount++ },
+        )
+
+        pacer.markSceneCaptured()
+        assertEquals(1L, pacer.sceneVersion)
+        assertEquals(1L, pacer.lastPyramidVersion)
+        assertFalse(pacer.skippedWhileDirty)
+        assertFalse(pacer.shouldUpdatePyramid(paceAt60Hz = true))
+        assertEquals(0, pendingCallbacks.size)
+        assertEquals(0, flushCount)
+    }
 }

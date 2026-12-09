@@ -158,6 +158,8 @@ import com.maxrave.simpmusic.ui.screen.player.PlayerBottomSheet
 import com.maxrave.simpmusic.ui.screen.player.PlayerSheetContainerState
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.maxrave.simpmusic.startup.BootStage
 import com.maxrave.simpmusic.startup.ColdStartGate
 import com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady
@@ -166,6 +168,7 @@ import com.maxrave.simpmusic.ui.theme.AppTheme
 import com.maxrave.simpmusic.ui.theme.THEME_COLOR_ALBUM_ART
 import com.maxrave.simpmusic.ui.theme.rememberArtworkSeedColor
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
+import com.maxrave.simpmusic.ui.theme.LocalPlaybackActive
 import com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController
 import com.maxrave.simpmusic.ui.theme.SovereignGraphicsFrameMonitor
 import com.maxrave.simpmusic.ui.theme.sovereignFrameTiming
@@ -1338,23 +1341,23 @@ private fun MainAppContent(
                                                 // Box so `layerBackdrop(backdrop)` never migrates between two nodes
                                                 // when a phone rotates between Compact and Medium/Expanded widths;
                                                 // Desktop records it on the Row above, which includes the sidebar.
-                                                if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen) {
+                                                if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen && !playerSheetState.isExpanded) {
                                                     Modifier.layerBackdrop(backdrop)
-                                                } else {
-                                                    Modifier
-                                                },
-                                            ).then(
-                                                if (bootStage == BootStage.INTERACTIVE_READY) {
-                                                    Modifier.hazeSource(hazeState)
                                                 } else {
                                                     Modifier
                                                 },
                                             ),
                                     ) {
+                                        val isPlayingFlow =
+                                            remember(viewModel.controllerState) {
+                                                viewModel.controllerState.map { it.isPlaying }.distinctUntilChanged()
+                                            }
+                                        val isPlaying by isPlayingFlow.collectAsStateWithLifecycle(initialValue = false)
                                         CompositionLocalProvider(
                                             LocalAppDialogOpen provides appDialogOpen,
                                             LocalNowPlayingOpen provides isShowNowPlaylistScreen,
                                             LocalUserStarted provides userStarted,
+                                            LocalPlaybackActive provides isPlaying,
                                         ) {
                                             AppNavigationGraph(
                                                 innerPadding = innerPadding,
@@ -1736,7 +1739,7 @@ private fun MainAppContent(
                     PlayerBottomSheet(
                         state = playerSheetState,
                         externalContainerState = sheetContainerState,
-                        preserveContentWhenCollapsed = isShowMiniPlayer,
+                        preserveContentWhenCollapsed = false,
                         expandedBackgroundColor = Color.Black,
                         background = {
                             Box(
