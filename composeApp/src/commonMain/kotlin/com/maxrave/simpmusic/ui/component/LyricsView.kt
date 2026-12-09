@@ -1,9 +1,9 @@
 package com.maxrave.simpmusic.ui.component
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -91,15 +91,18 @@ import com.maxrave.simpmusic.expect.ui.isLyricsBlurSupported
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.sovereignBlur
 import com.maxrave.simpmusic.extension.getScreenSizeInfo
+import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingContentActions
+import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingContentState
 import com.maxrave.simpmusic.ui.screen.player.content.stripRichSyncTimestamps
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.NowPlayingScreenData
+import com.maxrave.simpmusic.viewModel.SharedViewModel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
-import simpmusic.composeapp.generated.resources.Res
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -392,10 +395,19 @@ fun LyricsView(
     var run by remember(lines) { mutableStateOf(ScrollRun(0, 0f, LYRIC_SETTLE_MS)) }
     val since = remember(lines) { mutableFloatStateOf(0f) }
     var placed by remember(lines) { mutableStateOf(false) }
+    val scrollAnim =
+        remember(run.id) {
+            androidx.compose.animation.core
+                .Animatable(0f)
+        }
     LaunchedEffect(run.id) {
         val current = run
         if (current.id == 0) return@LaunchedEffect
-        animate(0f, current.spanMs, tween(durationMillis = current.spanMs.toInt(), easing = LinearEasing)) { value, _ ->
+        scrollAnim.snapTo(0f)
+        scrollAnim.animateTo(
+            targetValue = current.spanMs,
+            animationSpec = tween(durationMillis = current.spanMs.toInt(), easing = LinearEasing),
+        ) {
             since.floatValue = value
         }
     }
@@ -458,7 +470,7 @@ fun LyricsView(
                 LyricsSkeleton(modifier = Modifier.fillMaxSize())
             } else {
                 Text(
-                    text = stringResource(Res.string.unavailable),
+                    text = stringResource(simpmusic.composeapp.generated.resources.Res.string.unavailable),
                     style = typo().bodyMedium,
                     color = Color.White,
                     modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
