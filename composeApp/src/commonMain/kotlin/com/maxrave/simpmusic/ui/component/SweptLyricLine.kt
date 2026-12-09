@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableLongState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -130,7 +130,7 @@ internal fun isRtlText(text: String): Boolean {
 @Composable
 internal fun SweptLyricLine(
     line: LyricLine,
-    clock: MutableLongState,
+    clock: State<Long>,
     style: TextStyle,
     dimAlpha: Float,
     modifier: Modifier = Modifier,
@@ -160,12 +160,12 @@ internal fun SweptLyricLine(
     val phase =
         remember(line, clock) {
             derivedStateOf(structuralEqualityPolicy()) {
-                lyricLinePhase(line, clock.longValue)
+                lyricLinePhase(line, clock.value)
             }
         }
     val drawnAt: () -> Long = {
         when (phase.value) {
-            PHASE_MOVING -> clock.longValue
+            PHASE_MOVING -> clock.value
             PHASE_BEFORE -> line.animatesFromMs - 1
             else -> line.animatesUntilMs + 1
         }
