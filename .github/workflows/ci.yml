@@ -119,7 +119,7 @@ jobs:
               - 'room-wasm-stub/**'
               - 'lastfm/**'
               - 'lastfm-empty/**'
-              - 'core.patch'
+              - 'patches/core/**'
               - '.github/workflows/_ci-wasm.yml'
             supabase:
               - 'supabase/**'

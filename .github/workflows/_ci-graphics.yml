@@ -34,7 +34,7 @@
 #
 # Mirrors the _ci-android.yml jvm-unit lane's proven setup: recursive
 # submodule checkout (settings.gradle.kts maps :common/:data/:domain/...
-# into core/), core.patch application, JDK 21, cached NDK+CMake for AGP
+# into core/), patches/core/*.patch application, JDK 21, cached NDK+CMake for AGP
 # sync, and -PskipExternalNativeBuild so no Rust/C++ lane ever runs here.
 # ============================================================================
 name: Graphics Engine Verification
@@ -57,9 +57,11 @@ jobs:
 
       - name: Apply core submodule patch if present
         run: |
-          if [ -f core.patch ]; then
-            git -C core apply --ignore-space-change --ignore-whitespace ../core.patch
-            echo "Successfully applied core.patch to core submodule"
+          if [ -d patches/core ]; then
+            for p in patches/core/*.patch; do
+              git -C core apply --ignore-space-change --ignore-whitespace "../$p"
+            done
+            echo "Successfully applied patches/core/*.patch to core submodule"
           fi
 
       - name: Set up JDK 21
@@ -176,9 +178,11 @@ jobs:
 
       - name: Apply core submodule patch if present
         run: |
-          if [ -f core.patch ]; then
-            git -C core apply --ignore-space-change --ignore-whitespace ../core.patch
-            echo "Successfully applied core.patch to core submodule"
+          if [ -d patches/core ]; then
+            for p in patches/core/*.patch; do
+              git -C core apply --ignore-space-change --ignore-whitespace "../$p"
+            done
+            echo "Successfully applied patches/core/*.patch to core submodule"
           fi
 
       - name: Set up JDK 21

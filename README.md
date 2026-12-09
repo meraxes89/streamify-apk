@@ -8,7 +8,8 @@ Desktop; there is no native DSP core in the shipped app
 ([ADR-009](docs/adr/ADR-009-kotlin-only-audio-pipeline.md)). Start exploring at
 the [23-subsystem index](docs/SYSTEMS.md). The project descends from SimpMusic;
 the shared data/domain modules arrive through the `core` git submodule
-(`maxrave-dev/core`) with a local patch (`core.patch`) applied on top.
+(`maxrave-dev/core`) with the ordered local patch series in
+`patches/core/` applied on top (see [`patches/core/README.md`](patches/core/README.md)).
 
 ## UI showcase — Liquid Glass (BETA)
 
@@ -78,7 +79,7 @@ Prerequisites: JDK 21, Android SDK with compileSdk 37, git. The Gradle wrapper
 ```bash
 git clone --recursive https://github.com/meraxes89/streamify-apk.git
 cd streamify-apk
-git -C core apply ../core.patch     # same patch CI applies to the submodule
+for p in patches/core/*.patch; do git -C core apply --ignore-space-change --ignore-whitespace "../$p"; done  # same series CI applies
 ./gradlew :androidApp:assembleDebug
 # androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```

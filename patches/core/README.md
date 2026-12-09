@@ -1,0 +1,45 @@
+# `patches/core/` — ordered patch series for the `core` submodule
+
+Streamify diverges from upstream `maxrave-dev/core` through a numbered,
+append-only patch series instead of editing `core/` directly (the submodule
+pin never moves as part of a patch change). Patches apply in filename order
+to a pristine checkout of the pinned submodule commit:
+
+- Pinned base: `8413a257cbe45d102a9f101f2760e35b549e4d9e` (`core (heads/multiplatform)`)
+- Decision record: [ADR-023](../../docs/adr/ADR-023-core-patch-series-jiosaavn.md)
+
+## Applying
+
+CI (all shards) and local builds apply every patch in sorted order:
+
+```bash
+for p in patches/core/*.patch; do
+  git -C core apply --ignore-space-change --ignore-whitespace "../$p"
+done
+```
+
+## Adding or regenerating a patch
+
+1. Start from a clean `core/` at the pinned commit with the existing series
+   applied (loop above), then make the `core/` edits. Never commit the
+   submodule working tree or move the pin.
+2. Capture the new change as the next numbered file, applying
+   `add`/`-A` explicitly so new files are included:
+
+   ```bash
+   git -C core add -A
+   git -C core diff --cached > patches/core/NNNN-<slug>.patch
+   ```
+
+3. Restore `core/` to pristine (`git -C core reset --hard HEAD`, plus
+   `git -C core clean -fd` for generated untracked files) and verify the
+   whole series with `git apply --check` in order on the pristine tree.
+4. Append one inventory row below in the same commit. Numbers are
+   append-only: never renumber or reorder shipped patches, since order is
+   part of each patch's context.
+
+## Patch inventory
+
+| Patch | Purpose | Affected `core/` modules/files | Removal / upstream status |
+|---|---|---|---|
+| `0001-base-core.patch` | Baseline Streamify divergence from upstream core — the pre-#541 monolithic `core.patch`, moved verbatim (byte-identical) when the series was adopted | `common` (Config, playback telemetry), `data` (DataStore, Room DAOs/datasources, sync engine, DI, media handlers, `defaultNowPlayingStyle` expect/actuals), `domain` (DataStoreManager, repository interfaces), `media/media3` (extractors, crossfade, audio processors, download service), `media/media-jvm` (MPV adapter), `service/kotlinYtmusicScraper` (extractors/ciphers), `service/discord`, `service/ktorExt` — 70 files | Active. Retire hunks individually only when an upstream sync absorbs them; the file itself is removed (and the series renumbered in a dedicated commit) only when the submodule pin is rebuilt |
