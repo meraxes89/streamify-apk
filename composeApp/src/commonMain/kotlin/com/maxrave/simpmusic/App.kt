@@ -1730,7 +1730,7 @@ private fun MainAppContent(
                     PlayerBottomSheet(
                         state = playerSheetState,
                         externalContainerState = sheetContainerState,
-                        preserveContentWhenCollapsed = isShowMiniPlayer,
+                        preserveContentWhenCollapsed = false,
                         expandedBackgroundColor = Color.Black,
                         background = {
                             Box(

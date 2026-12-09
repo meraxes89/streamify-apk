@@ -272,7 +272,7 @@ fun PlayerBottomSheet(
                 },
             ),
     ) {
-        if (!state.isDismissed && (preserveContentWhenCollapsed || (isOpening && !state.isCollapsed))) {
+        if (!state.isDismissed && (preserveContentWhenCollapsed || (isOpening && !state.isCollapsed && !state.isDragging))) {
             Box(
                 modifier = Modifier
                     .layout { measurable, constraints ->
@@ -298,7 +298,7 @@ fun PlayerBottomSheet(
                             0f
                         }
                         compositingStrategy = if (contentAlpha > 0f && contentAlpha < 1f) {
-                            CompositingStrategy.Offscreen
+                            CompositingStrategy.ModulateAlpha
                         } else {
                             CompositingStrategy.Auto
                         }
