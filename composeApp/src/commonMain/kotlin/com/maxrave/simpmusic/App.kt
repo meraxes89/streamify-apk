@@ -1395,12 +1395,6 @@ private fun MainAppContent(
                                                 viewModel.controllerState.map { it.isPlaying }.distinctUntilChanged()
                                             }
                                         val isPlaying by isPlayingFlow.collectAsStateWithLifecycle(initialValue = false)
-                                        val isSheetOpening by remember(playerSheetState) {
-                derivedStateOf { playerSheetState.progress > 0f }
-            }
-            val isSheetHalfExpanded by remember(playerSheetState) {
-                derivedStateOf { playerSheetState.progress > 0.5f }
-            }
 
             CompositionLocalProvider(
                                             LocalAppDialogOpen provides appDialogOpen,
