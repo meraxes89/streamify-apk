@@ -92,4 +92,22 @@ class LyricsPanelLogicTest {
         assertEquals(PHASE_MOVING, lyricLinePhase(once, 2_699L))
         assertEquals(PHASE_AFTER, lyricLinePhase(once, 2_701L))
     }
+
+    @Test
+    fun rtlDetectionFollowsMajorityWithPresentationShortCircuit() {
+        assertTrue(isRtlText("مرحبا بالعالم"))
+        assertTrue(isRtlText("שלום עולם"))
+        assertTrue(!isRtlText("hello world"))
+        assertTrue(!isRtlText("hello مرحبا"))
+        assertTrue(isRtlText("abcיִ")) // Hebrew presentation form short-circuits
+        assertTrue(!isRtlText(""))
+    }
+
+    @Test
+    fun alignsRightHonoursLaneLockOnlyWhenLocked() {
+        assertTrue(alignsRight("abc", alignEnd = true, laneLocked = true))
+        assertTrue(!alignsRight("abc", alignEnd = true, laneLocked = false))
+        assertTrue(alignsRight("مرحبا", alignEnd = false, laneLocked = false))
+        assertTrue(!alignsRight("مرحبا", alignEnd = false, laneLocked = true))
+    }
 }
