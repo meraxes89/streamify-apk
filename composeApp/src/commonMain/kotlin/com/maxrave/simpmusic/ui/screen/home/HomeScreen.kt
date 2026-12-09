@@ -131,6 +131,7 @@ import com.maxrave.simpmusic.utils.isQuickPicksShelf
 import com.maxrave.simpmusic.utils.filterForHybridBelowBrain
 import com.maxrave.simpmusic.utils.pinQuickPicksToTop
 import com.maxrave.simpmusic.utils.resolveHomeBarExpanded
+import com.maxrave.simpmusic.utils.shouldCaptureHomeChipBackdrop
 import com.maxrave.simpmusic.utils.shouldResetHomeScrollToTop
 import kotlinx.coroutines.flow.distinctUntilChanged
 import com.maxrave.domain.mediaservice.handler.PlaylistType
@@ -857,11 +858,22 @@ fun HomeScreen(
         )
     }
 
+    val hasBrainShelves = homeFeed.shelves.isNotEmpty()
+    val effectiveLoading = loading && !hasBrainShelves
+    val captureChipBackdrop =
+        shouldCaptureHomeChipBackdrop(
+            windowBackdropPresent = windowBackdrop != null,
+            liquidGlassEnabled = LocalLiquidGlassEnabled.current,
+            interactiveReady = isInteractiveReady,
+            transitionRunning = LocalNavAnimatedVisibilityScope.current?.transition?.isRunning == true,
+            isLoading = effectiveLoading && sduiState !is com.streamify.sdui.SduiScreenUiState.Ready,
+        )
+
     Box {
         PullToRefreshBox(
             modifier =
                 Modifier
-                    .then(if (windowBackdrop == null && LocalLiquidGlassEnabled.current && isInteractiveReady && LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true) Modifier.layerBackdrop(chipBackdrop) else Modifier),
+                    .then(if (captureChipBackdrop) Modifier.layerBackdrop(chipBackdrop) else Modifier),
             state = pullToRefreshState,
             onRefresh = onRefresh,
             isRefreshing = isRefreshing,
@@ -905,7 +917,6 @@ fun HomeScreen(
                     )
                 }
             } else {
-            val hasBrainShelves = homeFeed.shelves.isNotEmpty()
             LaunchedEffect(hasBrainShelves, scrollState.firstVisibleItemIndex, scrollState.firstVisibleItemScrollOffset) {
                 if (
                     shouldResetHomeScrollToTop(
@@ -918,7 +929,6 @@ fun HomeScreen(
                     scrollState.scrollToItem(0)
                 }
             }
-            val effectiveLoading = loading && !hasBrainShelves
             val entranceInfo = com.streamify.navigation.LocalNavEntranceInfo.current
             StaggeredEntranceHost(
                 entranceKey = entranceInfo?.entryId,

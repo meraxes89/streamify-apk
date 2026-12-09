@@ -6,22 +6,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.maxrave.simpmusic.extension.ShimmerClockProvider
 import com.maxrave.simpmusic.extension.shimmer
+import com.maxrave.simpmusic.extension.shimmerContainer
 import com.maxrave.simpmusic.ui.theme.LocalAppColors
 
 @Composable
@@ -32,13 +33,19 @@ fun HomeItemShimmer() {
                 .width(150.dp)
                 .height(36.dp)
                 .padding(vertical = 8.dp)
+                .clip(RoundedCornerShape(10))
                 .background(
                     color = LocalAppColors.current.shimmerBackground,
-                ).clip(RoundedCornerShape(10))
-                .shimmer(),
+                ),
         )
-        LazyRow(userScrollEnabled = false) {
-            items(10) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .wrapContentWidth(Alignment.Start, unbounded = true),
+        ) {
+            repeat(4) {
                 PlaylistShimmer()
             }
         }
@@ -59,7 +66,7 @@ fun PlaylistShimmer() {
                     RoundedCornerShape(10),
                 ).background(
                     color = LocalAppColors.current.shimmerBackground,
-                ).shimmer(),
+                ),
         )
         Spacer(modifier = Modifier.size(10.dp))
         Box(
@@ -70,7 +77,7 @@ fun PlaylistShimmer() {
                     RoundedCornerShape(10),
                 ).background(
                     color = LocalAppColors.current.shimmerBackground,
-                ).shimmer(),
+                ),
         )
         Spacer(modifier = Modifier.size(10.dp))
         Box(
@@ -81,7 +88,7 @@ fun PlaylistShimmer() {
                     RoundedCornerShape(10),
                 ).background(
                     color = LocalAppColors.current.shimmerBackground,
-                ).shimmer(),
+                ),
         )
     }
 }
@@ -97,8 +104,7 @@ fun QuickPicksShimmerItem() {
             Modifier
                 .size(50.dp)
                 .clip(RoundedCornerShape(10))
-                .background(LocalAppColors.current.shimmerBackground)
-                .shimmer(),
+                .background(LocalAppColors.current.shimmerBackground),
         )
         Column(
             Modifier
@@ -111,8 +117,7 @@ fun QuickPicksShimmerItem() {
                     .width(300.dp)
                     .height(21.dp)
                     .clip(RoundedCornerShape(10))
-                    .background(LocalAppColors.current.shimmerBackground)
-                    .shimmer(),
+                    .background(LocalAppColors.current.shimmerBackground),
             )
             Spacer(modifier = Modifier.height(3.dp))
             Box(
@@ -120,8 +125,7 @@ fun QuickPicksShimmerItem() {
                     .width(260.dp)
                     .height(21.dp)
                     .clip(RoundedCornerShape(10))
-                    .background(LocalAppColors.current.shimmerBackground)
-                    .shimmer(),
+                    .background(LocalAppColors.current.shimmerBackground),
             )
         }
     }
@@ -135,10 +139,10 @@ fun QuickPicksShimmer() {
                 .width(150.dp)
                 .height(36.dp)
                 .padding(vertical = 8.dp)
+                .clip(RoundedCornerShape(10))
                 .background(
                     color = LocalAppColors.current.shimmerBackground,
-                ).clip(RoundedCornerShape(10))
-                .shimmer(),
+                ),
         )
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             repeat(4) {
@@ -150,16 +154,16 @@ fun QuickPicksShimmer() {
 
 @Composable
 fun HomeShimmer() {
-    ShimmerClockProvider {
-        Column(
-            Modifier.padding(horizontal = 15.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            QuickPicksShimmer()
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                repeat(3) {
-                    HomeItemShimmer()
-                }
+    Column(
+        Modifier
+            .padding(horizontal = 15.dp)
+            .shimmerContainer(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        QuickPicksShimmer()
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            repeat(3) {
+                HomeItemShimmer()
             }
         }
     }
