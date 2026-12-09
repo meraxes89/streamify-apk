@@ -3,14 +3,22 @@ package com.maxrave.simpmusic.viewModel
 import androidx.lifecycle.viewModelScope
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import com.streamify.supabase.AdminUsersPage
+import com.streamify.supabase.SupabaseAdminClient
 import com.streamify.supabase.SupabaseClient
+import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.AdminDashboardStatsDto
 import com.streamify.supabase.v5.AdminTopTracksResponseDto
 import com.streamify.supabase.v5.PlaneFCompanionClient
 import com.streamify.supabase.v5.RpcResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -35,16 +43,43 @@ sealed interface AdminSectionState<out T> {
     data class Error(val kind: AdminErrorKind) : AdminSectionState<Nothing>
 }
 
+data class ListenersContent(
+    val users: List<UserProfile>,
+    val totalCount: Long,
+    val query: String,
+)
+
+data class PendingRoleChange(
+    val user: UserProfile,
+    val newIsAdmin: Boolean,
+)
+
+sealed interface AdminEvent {
+    data class RolePromoted(val userId: String, val name: String) : AdminEvent
+    data class RoleRemoved(val name: String) : AdminEvent
+    data class RoleChangeFailed(val name: String) : AdminEvent
+}
+
 data class AdminUiState(
     val forbidden: Boolean = false,
     val overview: AdminSectionState<AdminDashboardStatsDto> = AdminSectionState.Loading,
     val topTracks: AdminSectionState<AdminTopTracksResponseDto> = AdminSectionState.Loading,
     val topWindowDays: Int = DEFAULT_TOP_WINDOW_DAYS,
     val isRefreshing: Boolean = false,
+    val listeners: AdminSectionState<ListenersContent> = AdminSectionState.Loading,
+    val listenersQuery: String = "",
+    val listenersLoadingMore: Boolean = false,
+    val listenersLoadMoreFailed: Boolean = false,
+    val detailUser: UserProfile? = null,
+    val detailIsSelf: Boolean = false,
+    val pendingRoleChange: PendingRoleChange? = null,
+    val roleActionInFlight: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_TOP_WINDOW_DAYS: Int = 7
         const val TOP_TRACKS_LIMIT: Int = 50
+        const val LISTENERS_PAGE_SIZE: Int = 50
+        const val LISTENERS_SEARCH_DEBOUNCE_MS: Long = 300L
     }
 }
 
@@ -59,10 +94,20 @@ data class AdminUiState(
 class AdminViewModel(
     private val planeF: PlaneFCompanionClient,
     private val isAdminProvider: () -> Boolean = { SupabaseClient.isAdmin },
+    private val usersLoader: suspend (query: String, offset: Int, limit: Int) -> Result<AdminUsersPage> =
+        { query, offset, limit -> SupabaseAdminClient.getUsersPage(query, offset, limit) },
+    private val roleSetter: suspend (userId: String, isAdmin: Boolean) -> Result<Boolean> =
+        { userId, isAdmin -> SupabaseAdminClient.setUserAdminRole(userId, isAdmin) },
+    private val currentUserIdProvider: () -> String? = { SupabaseClient.currentUser.value?.id },
 ) : BaseViewModel() {
 
     private val _uiState = MutableStateFlow(AdminUiState())
     val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
+
+    private val _events = MutableSharedFlow<AdminEvent>(extraBufferCapacity = 4)
+    val events: SharedFlow<AdminEvent> = _events.asSharedFlow()
+
+    private var listenersSearchJob: Job? = null
 
     init {
         if (isAdminProvider()) {
@@ -79,6 +124,7 @@ class AdminViewModel(
             try {
                 loadOverview()
                 loadTopTracks(_uiState.value.topWindowDays)
+                loadListeners(_uiState.value.listenersQuery, offset = 0, append = false)
             } finally {
                 _uiState.update { it.copy(isRefreshing = false) }
             }
@@ -101,6 +147,207 @@ class AdminViewModel(
         }
         _uiState.update { it.copy(topWindowDays = days) }
         viewModelScope.launch { loadTopTracks(days) }
+    }
+
+    fun onListenersQueryChange(query: String) {
+        _uiState.update { it.copy(listenersQuery = query, listenersLoadMoreFailed = false) }
+        listenersSearchJob?.cancel()
+        listenersSearchJob = viewModelScope.launch {
+            delay(AdminUiState.LISTENERS_SEARCH_DEBOUNCE_MS)
+            loadListeners(query, offset = 0, append = false)
+        }
+    }
+
+    fun loadMoreListeners() {
+        val current = _uiState.value
+        val content = current.listeners as? AdminSectionState.Content ?: return
+        if (current.listenersLoadingMore || content.data.users.size >= content.data.totalCount) return
+        _uiState.update { it.copy(listenersLoadingMore = true, listenersLoadMoreFailed = false) }
+        viewModelScope.launch {
+            loadListeners(current.listenersQuery, offset = content.data.users.size, append = true)
+        }
+    }
+
+    fun retryListeners() {
+        if (_uiState.value.forbidden) return
+        viewModelScope.launch { loadListeners(_uiState.value.listenersQuery, offset = 0, append = false) }
+    }
+
+    fun openListenerDetail(user: UserProfile) {
+        _uiState.update {
+            it.copy(detailUser = user, detailIsSelf = user.id == currentUserIdProvider())
+        }
+    }
+
+    fun closeListenerDetail() {
+        if (!_uiState.value.roleActionInFlight) {
+            _uiState.update { it.copy(detailUser = null, detailIsSelf = false) }
+        }
+    }
+
+    fun requestRoleChange(user: UserProfile, newIsAdmin: Boolean) {
+        // Self-demotion is blocked here as well as in the UI (server guard lands with the audit migration).
+        if (!newIsAdmin && user.id == currentUserIdProvider()) return
+        _uiState.update { it.copy(pendingRoleChange = PendingRoleChange(user, newIsAdmin)) }
+    }
+
+    fun cancelRoleChange() {
+        if (!_uiState.value.roleActionInFlight) {
+            _uiState.update { it.copy(pendingRoleChange = null) }
+        }
+    }
+
+    fun confirmRoleChange() {
+        val pending = _uiState.value.pendingRoleChange ?: return
+        if (_uiState.value.roleActionInFlight) return
+        _uiState.update { it.copy(roleActionInFlight = true) }
+        viewModelScope.launch {
+            val updated = try {
+                roleSetter(pending.user.id, pending.newIsAdmin).getOrDefault(false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(TAG, "Role change failed", e)
+                false
+            }
+            _uiState.update { state ->
+                val next = state.copy(
+                    pendingRoleChange = null,
+                    roleActionInFlight = false,
+                )
+                if (updated) {
+                    next.copy(
+                        listeners = flipAdminInListeners(next.listeners, pending.user.id, pending.newIsAdmin),
+                        detailUser = next.detailUser?.takeIf { it.id == pending.user.id }?.copy(isAdmin = pending.newIsAdmin)
+                            ?: next.detailUser,
+                    )
+                } else {
+                    next
+                }
+            }
+            if (updated) {
+                _events.tryEmit(
+                    if (pending.newIsAdmin) {
+                        AdminEvent.RolePromoted(userId = pending.user.id, name = pending.user.displayName)
+                    } else {
+                        AdminEvent.RoleRemoved(name = pending.user.displayName)
+                    },
+                )
+            } else {
+                _events.tryEmit(AdminEvent.RoleChangeFailed(name = pending.user.displayName))
+            }
+        }
+    }
+
+    /** Reverses a just-made promotion from the snackbar Undo; confirmed-free by design. */
+    fun undoRoleChange(userId: String, name: String) {
+        if (_uiState.value.roleActionInFlight) return
+        _uiState.update { it.copy(roleActionInFlight = true) }
+        viewModelScope.launch {
+            val updated = try {
+                roleSetter(userId, false).getOrDefault(false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(TAG, "Undo role change failed", e)
+                false
+            }
+            _uiState.update { state ->
+                val next = state.copy(roleActionInFlight = false)
+                if (updated) {
+                    next.copy(
+                        listeners = flipAdminInListeners(next.listeners, userId, false),
+                        detailUser = next.detailUser?.takeIf { it.id == userId }?.copy(isAdmin = false)
+                            ?: next.detailUser,
+                    )
+                } else {
+                    next
+                }
+            }
+            _events.tryEmit(
+                if (updated) AdminEvent.RoleRemoved(name = name) else AdminEvent.RoleChangeFailed(name = name),
+            )
+        }
+    }
+
+    private fun flipAdminInListeners(
+        listeners: AdminSectionState<ListenersContent>,
+        userId: String,
+        newIsAdmin: Boolean,
+    ): AdminSectionState<ListenersContent> {
+        val content = listeners as? AdminSectionState.Content ?: return listeners
+        return content.copy(
+            data = content.data.copy(
+                users = content.data.users.map { user ->
+                    if (user.id == userId) user.copy(isAdmin = newIsAdmin) else user
+                },
+            ),
+        )
+    }
+
+    private suspend fun loadListeners(query: String, offset: Int, append: Boolean) {
+        if (!append && _uiState.value.listeners !is AdminSectionState.Content) {
+            _uiState.update { it.copy(listeners = AdminSectionState.Loading) }
+        }
+        val result = try {
+            usersLoader(query, offset, AdminUiState.LISTENERS_PAGE_SIZE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(TAG, "Listeners load failed", e)
+            Result.failure(e)
+        }
+        result.fold(
+            onSuccess = { page ->
+                _uiState.update { state ->
+                    val previous = state.listeners as? AdminSectionState.Content
+                    val merged = if (append && previous != null) {
+                        previous.data.users + page.users
+                    } else {
+                        page.users
+                    }
+                    state.copy(
+                        listeners = AdminSectionState.Content(
+                            ListenersContent(users = merged, totalCount = page.totalCount, query = query),
+                        ),
+                        listenersLoadingMore = false,
+                        listenersLoadMoreFailed = false,
+                    )
+                }
+            },
+            onFailure = { error ->
+                if (error.message?.contains("Admin privileges required", ignoreCase = true) == true) {
+                    _uiState.update { it.copy(forbidden = true) }
+                    return@fold
+                }
+                val kind = error.toListenersErrorKind()
+                _uiState.update { state ->
+                    val previous = state.listeners as? AdminSectionState.Content
+                    when {
+                        append && previous != null ->
+                            state.copy(listenersLoadingMore = false, listenersLoadMoreFailed = true)
+                        !append && previous != null && previous.data.query == query ->
+                            state.copy(listenersLoadMoreFailed = false)
+                        else ->
+                            state.copy(
+                                listeners = AdminSectionState.Error(kind),
+                                listenersLoadingMore = false,
+                                listenersLoadMoreFailed = false,
+                            )
+                    }
+                }
+            },
+        )
+    }
+
+    private fun Throwable.toListenersErrorKind(): AdminErrorKind {
+        val message = message.orEmpty()
+        return when {
+            message.contains("429") -> AdminErrorKind.RateLimited
+            message.contains("HTTP 5") -> AdminErrorKind.Server
+            message.startsWith("HTTP ") -> AdminErrorKind.Unknown
+            else -> AdminErrorKind.Offline
+        }
     }
 
     private suspend fun loadOverview() {

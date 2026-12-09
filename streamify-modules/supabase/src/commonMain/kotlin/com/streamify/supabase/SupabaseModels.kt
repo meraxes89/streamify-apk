@@ -32,6 +32,12 @@ data class UserProfile(
     val lastActiveAt: String = ""
 )
 
+/** One server page of listener profiles plus the exact total from `content-range`. */
+data class AdminUsersPage(
+    val users: List<UserProfile>,
+    val totalCount: Long,
+)
+
 @Serializable
 data class CloudTrack(
     val id: String = "",

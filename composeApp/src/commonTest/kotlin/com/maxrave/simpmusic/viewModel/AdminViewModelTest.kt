@@ -1,5 +1,7 @@
 package com.maxrave.simpmusic.viewModel
 
+import com.streamify.supabase.AdminUsersPage
+import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.PlaneFCompanionClient
 import com.streamify.supabase.v5.RpcResult
 import com.streamify.supabase.v5.SupabaseRpcExecutor
@@ -9,8 +11,11 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -79,6 +84,7 @@ class AdminViewModelTest {
     ): AdminViewModel = AdminViewModel(
         planeF = PlaneFCompanionClient(executor),
         isAdminProvider = { isAdmin },
+        usersLoader = { _, _, _ -> Result.success(AdminUsersPage(users = emptyList(), totalCount = 0)) },
     )
 
     @Test
@@ -170,5 +176,130 @@ class AdminViewModelTest {
         advanceUntilIdle()
         assertEquals(30, vm.uiState.value.topWindowDays)
         assertTrue(executor.calls.any { it.first == "get_admin_top_tracks" && it.second.contains("\"p_window_days\":30") })
+    }
+
+    private val listenerAda = UserProfile(id = "u-ada", email = "ada@streamify.app", displayName = "Ada")
+    private val listenerBo = UserProfile(id = "u-bo", email = "bo@streamify.app", displayName = "Bo", isAdmin = true)
+    private val listenerCy = UserProfile(id = "u-cy", email = "cy@streamify.app", displayName = "Cy")
+
+    private fun listenersViewModel(
+        executor: FakeExecutor,
+        usersLoader: suspend (String, Int, Int) -> Result<AdminUsersPage>,
+        roleSetter: suspend (String, Boolean) -> Result<Boolean> = { _, _ -> Result.success(true) },
+        currentUserId: String? = "u-admin-self",
+    ): AdminViewModel = AdminViewModel(
+        planeF = PlaneFCompanionClient(executor),
+        isAdminProvider = { true },
+        usersLoader = usersLoader,
+        roleSetter = roleSetter,
+        currentUserIdProvider = { currentUserId },
+    )
+
+    @Test
+    fun listenersSearchIsDebounced() = runTest(testDispatcher) {
+        val queries = mutableListOf<String>()
+        val vm = listenersViewModel(FakeExecutor()) { query, _, _ ->
+            queries += query
+            Result.success(AdminUsersPage(users = listOf(listenerAda), totalCount = 1))
+        }
+        advanceUntilIdle()
+        queries.clear()
+
+        vm.onListenersQueryChange("a")
+        vm.onListenersQueryChange("ada")
+        runCurrent()
+        assertTrue(queries.isEmpty(), "search must not fire before the debounce window")
+
+        advanceUntilIdle()
+        assertEquals(listOf("ada"), queries)
+        val content = vm.uiState.value.listeners as AdminSectionState.Content
+        assertEquals("ada", content.data.query)
+    }
+
+    @Test
+    fun listenersLoadMoreAppendsUntilTotal() = runTest(testDispatcher) {
+        val vm = listenersViewModel(FakeExecutor()) { _, offset, _ ->
+            val page = when (offset) {
+                0 -> listOf(listenerAda, listenerBo)
+                else -> listOf(listenerCy)
+            }
+            Result.success(AdminUsersPage(users = page, totalCount = 3))
+        }
+        advanceUntilIdle()
+        var content = vm.uiState.value.listeners as AdminSectionState.Content
+        assertEquals(2, content.data.users.size)
+        assertEquals(3L, content.data.totalCount)
+
+        vm.loadMoreListeners()
+        advanceUntilIdle()
+        content = vm.uiState.value.listeners as AdminSectionState.Content
+        assertEquals(listOf("u-ada", "u-bo", "u-cy"), content.data.users.map { it.id })
+        assertFalse(vm.uiState.value.listenersLoadingMore)
+    }
+
+    @Test
+    fun confirmPromoteFlipsRoleAndEmitsEvent() = runTest(testDispatcher) {
+        val roleCalls = mutableListOf<Pair<String, Boolean>>()
+        val vm = listenersViewModel(
+            FakeExecutor(),
+            usersLoader = { _, _, _ -> Result.success(AdminUsersPage(users = listOf(listenerAda), totalCount = 1)) },
+            roleSetter = { id, isAdmin ->
+                roleCalls += id to isAdmin
+                Result.success(true)
+            },
+        )
+        advanceUntilIdle()
+
+        vm.openListenerDetail(listenerAda)
+        vm.requestRoleChange(listenerAda, newIsAdmin = true)
+        assertEquals(PendingRoleChange(listenerAda, true), vm.uiState.value.pendingRoleChange)
+
+        val event = async { vm.events.first() }
+        vm.confirmRoleChange()
+        advanceUntilIdle()
+
+        assertEquals(listOf("u-ada" to true), roleCalls)
+        assertEquals(AdminEvent.RolePromoted(userId = "u-ada", name = "Ada"), event.await())
+        val content = vm.uiState.value.listeners as AdminSectionState.Content
+        assertTrue(content.data.users.single().isAdmin)
+        assertTrue(vm.uiState.value.detailUser?.isAdmin == true)
+        assertEquals(null, vm.uiState.value.pendingRoleChange)
+    }
+
+    @Test
+    fun selfDemotionIsBlockedInViewModel() = runTest(testDispatcher) {
+        val self = listenerAda.copy(id = "u-admin-self", isAdmin = true)
+        val vm = listenersViewModel(
+            FakeExecutor(),
+            usersLoader = { _, _, _ -> Result.success(AdminUsersPage(users = listOf(self), totalCount = 1)) },
+            currentUserId = "u-admin-self",
+        )
+        advanceUntilIdle()
+
+        vm.openListenerDetail(self)
+        assertTrue(vm.uiState.value.detailIsSelf)
+
+        vm.requestRoleChange(self, newIsAdmin = false)
+        assertEquals(null, vm.uiState.value.pendingRoleChange)
+    }
+
+    @Test
+    fun failedRoleChangeEmitsFailureAndLeavesStateUnchanged() = runTest(testDispatcher) {
+        val vm = listenersViewModel(
+            FakeExecutor(),
+            usersLoader = { _, _, _ -> Result.success(AdminUsersPage(users = listOf(listenerAda), totalCount = 1)) },
+            roleSetter = { _, _ -> Result.failure(Exception("HTTP 500")) },
+        )
+        advanceUntilIdle()
+
+        vm.requestRoleChange(listenerAda, newIsAdmin = true)
+        val event = async { vm.events.first() }
+        vm.confirmRoleChange()
+        advanceUntilIdle()
+
+        assertEquals(AdminEvent.RoleChangeFailed(name = "Ada"), event.await())
+        val content = vm.uiState.value.listeners as AdminSectionState.Content
+        assertFalse(content.data.users.single().isAdmin)
+        assertFalse(vm.uiState.value.roleActionInFlight)
     }
 }

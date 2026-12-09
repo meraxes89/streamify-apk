@@ -17,7 +17,7 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 - `AdminDashboardScreen` (entered from the Settings entry card, gated on `SupabaseClient.isAdmin`): Overview, Top tracks, Listeners (interim), SDUI, and Brain tabs. The destination is `AdminDashboardDestination` with the secondary policy (`AppScreenPolicies`, Fade motion, no bottom bar).
 - `AdminViewModel`: per-section state for the `get_admin_dashboard_stats` and `get_admin_top_tracks` RPCs, real per-call latency measurement, entry gate (non-admin renders the forbidden state with zero data calls; a server 42501 maps to the same state), and stale-on-refresh-failure semantics.
 - Typed DTOs for the four Plane F admin RPCs in `PlaneFCompanionClient` (`AdminDashboardStatsDto`, `AdminTopTracksResponseDto`; fleet/edge remain raw `JsonObject` until their tabs exist).
-- `SupabaseAdminClient`: only `getUsers` and `setUserAdminRole` remain (PostgREST, no RPC equivalent yet).
+- `SupabaseAdminClient`: only `getUsersPage` (paginated PostgREST search) and `setUserAdminRole` remain.
 
 ## Does not own
 
@@ -30,7 +30,7 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 - `AdminViewModel` keeps independent per-section state (`Loading` / `Content` / `Error(AdminErrorKind)`): the Overview health/audience/playback/catalog groups and Top tracks render server data with real `computed_at` freshness and measured request duration — no fabricated latency, no hand-summed profile pages, no structural zeros. A failed refresh keeps the last good data marked stale (`admin_showing_stale_from`) instead of blanking.
 - Entry is gated twice: the Settings card (`AdminCommandCenterCard`) renders only for `SupabaseClient.isAdmin`, and the screen re-checks before any RPC fires. Route registration itself is unconditional, so the screen-level gate is load-bearing.
 - Top tracks uses `get_admin_top_tracks` (plays, unique listeners, listened seconds, last played, metadata authority) with a 7/30/90-day window selector; the old REST `getTopSongs` was deleted with the migration.
-- The Listeners tab is interim until Phase 2 of #527: it still loads via `getUsers()` with client-side search filtering and the legacy one-tap Promote/Demote chip. Phase 2 replaces it with server-side paginated search, a detail sheet, confirmed role actions with undo, and the `admin_audit_log` migration (server-side, intentionally deferred until after the client redesign).
+- The Listeners tab loads through `SupabaseAdminClient.getUsersPage` (server-side `ilike` search over display name/email, `limit`/`offset` paging, exact total via `content-range`, 300 ms debounced queries) with a detail sheet (untruncated, copyable fields). Role changes follow the confirmation pattern: verb-first button → confirm dialog naming listener and consequence → pending state → Polite announcement + snackbar, with Undo after a promotion. Self-demotion is blocked in the ViewModel and UI; the server-side rejection and the `admin_audit_log` migration + `log_admin_action` RPC are intentionally deferred to the final cloud step after the client redesign (Phase 2 client behavior is complete without them).
 - SDUI and Brain tabs keep their pre-redesign bodies in Phase 1 and merge into one Diagnostics tab in Phase 3.
 
 ## Interfaces
@@ -45,7 +45,6 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 ## Known limits / debt
 
 - Rendered contrast pairs, TalkBack traversal, and 320dp/200%-font rendering are implementation-time checks (Phase 4), not yet verified on device.
-- The Listeners tab truncates at the PostgREST page cap until Phase 2 lands server-side search/pagination.
-- `getUsers`/`setUserAdminRole` have no client-side admin gate (server RLS is the enforcement); the screen gate covers the UI entry path only.
+- `getUsersPage`/`setUserAdminRole` rely on server RLS plus the screen gate; `setUserAdminRole` has no client-side admin check of its own, and no audit entry is written until the Phase 2 cloud migration lands.
 
 <!-- doc-verified-against: 4e282c7b67e73cc53636f83163fe3e0e377437c5 -->

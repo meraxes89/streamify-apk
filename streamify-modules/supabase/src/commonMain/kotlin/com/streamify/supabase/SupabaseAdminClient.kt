@@ -33,24 +33,51 @@ object SupabaseAdminClient {
         coerceInputValues = true
     }
 
-    suspend fun getUsers(): Result<List<UserProfile>> = withContext(ioDispatcher) {
-        try {
-            val resp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles") {
-                parameter("select", "id,email,display_name,avatar_url,bio,is_admin,total_plays,listening_seconds,favorite_genre,top_track,last_active_at")
-                parameter("order", "last_active_at.desc.nullslast")
-                header("apikey", SupabaseConfig.ANON_KEY)
-                header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
+    /**
+     * One server page of listener profiles (#527 Phase 2): [query] is matched
+     * server-side with `ilike` over display name and email, [offset]/[limit]
+     * page through the result, and the exact total comes back in
+     * [AdminUsersPage.totalCount] via `Prefer: count=exact`.
+     */
+    suspend fun getUsersPage(query: String, offset: Int, limit: Int = 50): Result<AdminUsersPage> =
+        withContext(ioDispatcher) {
+            try {
+                if (!SupabaseClient.isAdmin) {
+                    return@withContext Result.failure(IllegalStateException("Admin privileges required"))
+                }
+                val sanitized = sanitizeSearchQuery(query)
+                val resp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles") {
+                    parameter("select", "id,email,display_name,avatar_url,bio,is_admin,total_plays,listening_seconds,favorite_genre,top_track,created_at,last_active_at")
+                    parameter("order", "last_active_at.desc.nullslast")
+                    parameter("limit", limit.toString())
+                    parameter("offset", offset.coerceAtLeast(0).toString())
+                    if (sanitized.isNotEmpty()) {
+                        parameter("or", "(display_name.ilike.*$sanitized*,email.ilike.*$sanitized*)")
+                    }
+                    header("apikey", SupabaseConfig.ANON_KEY)
+                    header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
+                    header("Prefer", "count=exact")
+                }
+                if (resp.status.isSuccess()) {
+                    val users = json.decodeFromString<List<UserProfile>>(resp.bodyAsText())
+                    Result.success(AdminUsersPage(users = users, totalCount = parseContentRangeCount(resp.headers["content-range"])))
+                } else {
+                    Result.failure(Exception("HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Result.failure(e)
             }
-            if (resp.status.isSuccess()) {
-                val users = json.decodeFromString<List<UserProfile>>(resp.bodyAsText())
-                Result.success(users)
-            } else {
-                Result.failure(Exception("HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Result.failure(e)
         }
+
+    /** Strips PostgREST `or`/`ilike` syntax characters so user input cannot break the filter. */
+    private fun sanitizeSearchQuery(query: String): String =
+        query.trim().filterNot { it in setOf('%', '_', '*', ',', '(', ')', '\\') }
+
+    private fun parseContentRangeCount(headerVal: String?): Long {
+        if (headerVal == null) return 0L
+        val parts = headerVal.split("/")
+        return if (parts.size == 2) parts[1].toLongOrNull() ?: 0L else 0L
     }
 
     suspend fun setUserAdminRole(userId: String, isAdmin: Boolean): Result<Boolean> = withContext(ioDispatcher) {
