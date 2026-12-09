@@ -184,37 +184,25 @@ actual object ShaderProvider {
     }.getOrNull()
 
     /**
-     * Cached per-tier engines — [engineFor] runs on **every draw pass**, so
-     * after the one-time construction it is a plain array lookup (zero
-     * allocation, no locks on the hot path).
+     * Cached per-tier engines — populated lazily on first [engineFor] call so
+     * unused tiers never eagerly compile AGSL shaders at startup.
      */
-    private val enginesByTier: Array<SovereignGraphicsEngine?> by lazy { buildEngines() }
+    private val enginesByTier = arrayOfNulls<SovereignGraphicsEngine>(RenderTier.entries.size)
 
-    actual fun engineFor(tier: RenderTier): SovereignGraphicsEngine =
-        enginesByTier[tier.ordinal] ?: LegacyRedirectGlassEngine
-
-    /**
-     * One-time construction of all four tier lanes. Strategy comes from the
-     * common ladder; a lane whose program fails to build (e.g. an OEM AGSL
-     * compiler rejecting the source) degrades to the scrim engine instead of
-     * throwing — the Shader Compilation Failure Fallback shape of
-     * docs/gpu/CI_TESTING_SPEC.md section 2, Job 5.
-     */
-    private fun buildEngines(): Array<SovereignGraphicsEngine?> {
+    actual fun engineFor(tier: RenderTier): SovereignGraphicsEngine {
+        enginesByTier[tier.ordinal]?.let { return it }
         val probe = cachedProbe
-        val engines = arrayOfNulls<SovereignGraphicsEngine>(RenderTier.entries.size)
-        for (tier in RenderTier.entries) {
-            val plan = ShaderTierLadder.planFor(tier, probe.shaderCapability)
-            engines[tier.ordinal] = try {
-                engineForStrategy(plan.strategy)
-            } catch (t: Throwable) {
-                // A program that fails to build degrades the lane, never the
-                // process: the scrim engine renders every tier without a
-                // single platform shader class reference.
-                AcrylicScrimGlassEngine
-            }
+        val plan = ShaderTierLadder.planFor(tier, probe.shaderCapability)
+        val created = try {
+            engineForStrategy(plan.strategy)
+        } catch (t: Throwable) {
+            // A program that fails to build degrades the lane, never the
+            // process: the scrim engine renders every tier without a
+            // single platform shader class reference.
+            AcrylicScrimGlassEngine
         }
-        return engines
+        enginesByTier[tier.ordinal] = created
+        return created
     }
 
     private fun engineForStrategy(strategy: GlassRenderStrategy): SovereignGraphicsEngine =
@@ -369,12 +357,6 @@ private class AgslRuntimeShaderEngine(
     private val effectPath = Path()
     private val agslTranspiledSource: String = AgslDialect.transpile(LiquidGlassSource.SKSL)
 
-    init {
-        // Validate AGSL compilation eagerly on construction so buildEngines() still
-        // degrades broken OEM compilers to AcrylicScrimGlassEngine upfront.
-        android.graphics.RuntimeShader(agslTranspiledSource)
-    }
-
     private fun surfaceFor(request: GlassRenderRequest): AgslGlassSurfaceEntry {
         val existing = glassSurfaceCache.remove(request)
         if (existing != null) {
@@ -452,17 +434,21 @@ private class AgslRuntimeShaderEngine(
         val padPx = (request.padPx * request.cropScale).coerceAtLeast(0f)
         val outline = request.shape.createOutline(scopeSize, scope.layoutDirection, scope)
         val maxR = minOf(scopeSize.width, scopeSize.height) * 0.5f
-        val (tr, br, bl, tl) = when (outline) {
-            is Outline.Rounded -> {
-                val rr = outline.roundRect
-                floatArrayOf(
-                    rr.topRightCornerRadius.x.coerceIn(0f, maxR) * request.cropScale,
-                    rr.bottomRightCornerRadius.x.coerceIn(0f, maxR) * request.cropScale,
-                    rr.bottomLeftCornerRadius.x.coerceIn(0f, maxR) * request.cropScale,
-                    rr.topLeftCornerRadius.x.coerceIn(0f, maxR) * request.cropScale,
-                )
-            }
-            else -> floatArrayOf(0f, 0f, 0f, 0f)
+        val tr: Float
+        val br: Float
+        val bl: Float
+        val tl: Float
+        if (outline is Outline.Rounded) {
+            val rr = outline.roundRect
+            tr = rr.topRightCornerRadius.x.coerceIn(0f, maxR) * request.cropScale
+            br = rr.bottomRightCornerRadius.x.coerceIn(0f, maxR) * request.cropScale
+            bl = rr.bottomLeftCornerRadius.x.coerceIn(0f, maxR) * request.cropScale
+            tl = rr.topLeftCornerRadius.x.coerceIn(0f, maxR) * request.cropScale
+        } else {
+            tr = 0f
+            br = 0f
+            bl = 0f
+            tl = 0f
         }
         val rimWidthPx = (with(scope) { 14.dp.toPx() } * request.cropScale).coerceAtLeast(1f)
         val refractPx = (with(scope) { request.refractDepthDp.dp.toPx() } * request.cropScale).coerceAtLeast(0f)
@@ -524,7 +510,8 @@ private class AgslRuntimeShaderEngine(
             0f
         } else {
             with(scope) {
-                (PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale * request.cropScale).coerceAtLeast(0f)
+                val quantizedDp = (kotlin.math.round((PrimitiveTokens.blurRadiusMedium.value * request.blurScale * request.cropScale) * 2f) * 0.5f).coerceAtLeast(0f)
+                quantizedDp.dp.toPx()
             }
         }
         if (entry.renderEffect == null || entry.blurRadiusPx != blurRadiusPx) {
@@ -550,6 +537,12 @@ private class AgslRuntimeShaderEngine(
             // On S < 0.70 (EcoGlass / 0.55x crops), draw a crisp 0.5.dp outer bevel
             // on the 1.0x host canvas so the perimeter stays razor-sharp at 400+ PPI.
             val drawVectorBevel = request.cropScale in 0.01f..<0.70f
+            effectPath.reset()
+            when (outline) {
+                is Outline.Rectangle -> effectPath.addRect(outline.rect)
+                is Outline.Rounded -> effectPath.addRoundRect(outline.roundRect)
+                is Outline.Generic -> effectPath.addPath(outline.path)
+            }
             drawGlassComposite(
                 scope = scope,
                 request = request,
@@ -557,6 +550,8 @@ private class AgslRuntimeShaderEngine(
                 adaptiveScrim = false,
                 rimStroke = drawVectorBevel,
                 rimStrokeWidthDp = 0.5f,
+                precomputedOutline = outline,
+                reusedOutlinePath = effectPath,
             )
         } finally {
             // Dedicated widget-owned layers keep renderEffect attached through HWUI
@@ -703,7 +698,10 @@ private class RenderEffectBlurEngine : SovereignGraphicsEngine {
             drawGlassComposite(scope, request, tintFill = true, adaptiveScrim = true)
             return
         }
-        val radiusPx = with(scope) { PrimitiveTokens.blurRadiusMedium.toPx() * request.blurScale.coerceAtLeast(0f) }
+        val radiusPx = with(scope) {
+            val quantizedDp = (kotlin.math.round((PrimitiveTokens.blurRadiusMedium.value * request.blurScale.coerceAtLeast(0f)) * 2f) * 0.5f).coerceAtLeast(0f)
+            quantizedDp.dp.toPx()
+        }
         if (radiusPx <= 0f) {
             if (request.ownsBackdropLayer && request.backdrop.renderEffect != null) {
                 request.backdrop.renderEffect = null
@@ -755,6 +753,10 @@ private class RenderEffectBlurEngine : SovereignGraphicsEngine {
  * `false` because its `darkenAmount` uniform already applies the identical
  * curve inside `LiquidGlassCore.sksl`.
  */
+private val specularRimBrush = SolidColor(SemanticTokens.specularBorderHighlight)
+private var cachedRimStrokePx: Float = -1f
+private var cachedRimStroke: Stroke = Stroke(width = 1f)
+
 private fun drawGlassComposite(
     scope: DrawScope,
     request: GlassRenderRequest,
@@ -762,8 +764,10 @@ private fun drawGlassComposite(
     adaptiveScrim: Boolean,
     rimStroke: Boolean = true,
     rimStrokeWidthDp: Float = -1f,
+    precomputedOutline: Outline? = null,
+    reusedOutlinePath: Path? = null,
 ) {
-    val outline = request.shape.createOutline(
+    val outline = precomputedOutline ?: request.shape.createOutline(
         size = scope.size,
         layoutDirection = scope.layoutDirection,
         density = scope,
@@ -772,11 +776,15 @@ private fun drawGlassComposite(
     // This Compose revision has no clipOutline on DrawScope — flatten the
     // outline to a Path (shapes resolve to exactly one of three variants)
     // and clip through the proven clipPath lane instead.
-    val outlinePath = Path().apply {
-        when (outline) {
-            is Outline.Rectangle -> addRect(outline.rect)
-            is Outline.Rounded -> addRoundRect(outline.roundRect)
-            is Outline.Generic -> addPath(outline.path)
+    val outlinePath = if (reusedOutlinePath != null) {
+        reusedOutlinePath
+    } else {
+        Path().apply {
+            when (outline) {
+                is Outline.Rectangle -> addRect(outline.rect)
+                is Outline.Rounded -> addRoundRect(outline.roundRect)
+                is Outline.Generic -> addPath(outline.path)
+            }
         }
     }
 
@@ -817,10 +825,18 @@ private fun drawGlassComposite(
             } else {
                 PrimitiveTokens.specularStrokeWidth.toPx()
             }
+            val stroke = if (cachedRimStrokePx == strokePx) {
+                cachedRimStroke
+            } else {
+                Stroke(width = strokePx).also {
+                    cachedRimStrokePx = strokePx
+                    cachedRimStroke = it
+                }
+            }
             drawOutline(
                 outline,
-                SolidColor(SemanticTokens.specularBorderHighlight),
-                style = Stroke(width = strokePx),
+                specularRimBrush,
+                style = stroke,
             )
         }
     }

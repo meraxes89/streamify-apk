@@ -93,6 +93,7 @@ import com.maxrave.domain.utils.toArrayListTrack
 import com.maxrave.domain.utils.toTrack
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.extension.getScreenSizeInfo
@@ -318,7 +319,7 @@ fun AnalyticsScreen(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .layerBackdrop(headerBackdrop),
+                    .then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(headerBackdrop) else Modifier),
             // A LazyColumn puts NOTHING between its items. The old screen hid that by giving every
             // section header its own `.padding(top = 12.dp)`; the shared SectionHeader dropped it,
             // and every section went flush against the one above.

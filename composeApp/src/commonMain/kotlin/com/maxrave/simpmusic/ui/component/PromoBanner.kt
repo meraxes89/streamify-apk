@@ -23,6 +23,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.SimpIcons
@@ -95,7 +96,7 @@ fun PromoBanner(
                         Modifier
                             .fillMaxWidth()
                             .clip(MaterialTheme.shapes.extraLarge)
-                            .layerBackdrop(backdrop)
+                            .then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(backdrop) else Modifier)
                             .clickable(onClick = onOpen),
                 )
                 // A sibling of the picture, never inside it: the glass samples what lies under it.

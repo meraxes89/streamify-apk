@@ -70,6 +70,19 @@ object GlassMaterialResolver {
                 }
         }
 
+    private class MaterialCacheEntry(
+        val role: GlassRole,
+        val isDarkTheme: Boolean,
+        val anchorBits: ULong,
+        val lumaBits: Int,
+        val tier: SovereignGlassTier,
+        val value: ResolvedGlassMaterial,
+    )
+
+    private const val CACHE_SIZE = 16
+    private val cache = arrayOfNulls<MaterialCacheEntry>(CACHE_SIZE)
+    private var cacheCursor = 0
+
     fun resolve(
         role: GlassRole,
         isDarkTheme: Boolean,
@@ -78,6 +91,33 @@ object GlassMaterialResolver {
         tier: SovereignGlassTier,
     ): ResolvedGlassMaterial {
         val luma = backdropLuma.coerceIn(0f, 1f)
+        val anchorBits = surfaceAnchor.value
+        val lumaBits = if (role == GlassRole.ACTIVE_PILL) 0 else luma.toRawBits()
+        for (i in 0 until CACHE_SIZE) {
+            val entry = cache[i] ?: continue
+            if (entry.role == role &&
+                entry.isDarkTheme == isDarkTheme &&
+                entry.anchorBits == anchorBits &&
+                entry.lumaBits == lumaBits &&
+                entry.tier == tier
+            ) {
+                return entry.value
+            }
+        }
+        val resolved = resolveUncached(role, isDarkTheme, surfaceAnchor, luma, tier)
+        val idx = cacheCursor % CACHE_SIZE
+        cacheCursor = (idx + 1) % CACHE_SIZE
+        cache[idx] = MaterialCacheEntry(role, isDarkTheme, anchorBits, lumaBits, tier, resolved)
+        return resolved
+    }
+
+    private fun resolveUncached(
+        role: GlassRole,
+        isDarkTheme: Boolean,
+        surfaceAnchor: Color,
+        luma: Float,
+        tier: SovereignGlassTier,
+    ): ResolvedGlassMaterial {
 
         // ACTIVE_PILL inside CHROME_BAR: never dark-on-dark, never a second FBO.
         if (role == GlassRole.ACTIVE_PILL) {

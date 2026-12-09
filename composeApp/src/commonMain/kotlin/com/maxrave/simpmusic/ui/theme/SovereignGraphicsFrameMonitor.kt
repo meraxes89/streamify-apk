@@ -33,7 +33,7 @@ fun SovereignGraphicsFrameMonitor(enabled: Boolean) {
  * metrics (issue #405).
  */
 fun Modifier.sovereignFrameTiming(enabled: Boolean): Modifier {
-    if (!enabled) return this
+    if (!enabled || SovereignGraphicsRuntime.hasPlatformFrameMetricsBridge) return this
     return this.drawWithContent {
         val mark = TimeSource.Monotonic.markNow()
         drawContent()

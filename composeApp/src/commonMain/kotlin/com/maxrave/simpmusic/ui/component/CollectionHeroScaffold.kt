@@ -56,6 +56,7 @@ import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.domain.data.entities.DownloadState
 import com.maxrave.simpmusic.data.discography.IndexingProgress
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.extension.artworkScrimBrush
@@ -126,7 +127,7 @@ fun CollectionHeroHeader(
                         .fillMaxWidth()
                         .height((state.screenHeightDp / 2).dp),
             ) {
-                Box(modifier = Modifier.fillMaxSize().layerBackdrop(artworkBackdrop)) {
+                Box(modifier = Modifier.fillMaxSize().then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(artworkBackdrop) else Modifier)) {
                     AsyncImage(
                         model =
                             ImageRequest
@@ -296,7 +297,7 @@ fun CollectionHeroHeader(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .layerBackdrop(headerBackdrop)
+                            .then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(headerBackdrop) else Modifier)
                             .windowInsetsPadding(WindowInsets.statusBars)
                             .padding(horizontal = 32.dp, vertical = 16.dp),
                 ) {

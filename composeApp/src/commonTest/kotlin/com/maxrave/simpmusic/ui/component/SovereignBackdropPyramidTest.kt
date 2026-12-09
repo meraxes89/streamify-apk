@@ -2,6 +2,7 @@ package com.maxrave.simpmusic.ui.component
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
+import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
 import com.maxrave.simpmusic.expect.ui.SovereignBackdropState
 import com.maxrave.simpmusic.expect.ui.SovereignPyramidPacer
 import com.streamify.graphics.api.GlassBackdropLevel
@@ -262,8 +263,33 @@ class SovereignBackdropPyramidTest {
         assertEquals(1L, pacer.sceneVersion)
         assertEquals(1L, pacer.lastPyramidVersion)
         assertFalse(pacer.skippedWhileDirty)
+        assertFalse(pacer.trailingFlushScheduled)
         assertFalse(pacer.shouldUpdatePyramid(paceAt60Hz = true))
         assertEquals(0, pendingCallbacks.size)
         assertEquals(0, flushCount)
+    }
+
+    @Test
+    fun markSceneCapturedResetsTrailingFlushLatchWhenNoOpVsyncUsed() {
+        val pacer = SovereignPyramidPacer(
+            scheduleVsync = { /* no-op callback, e.g. iOS/Wasm */ },
+            onFlushRequested = {},
+        )
+        pacer.markSceneDirty()
+        assertTrue(pacer.shouldUpdatePyramid(paceAt60Hz = true, scrollCaptureHz = 30))
+        pacer.markSceneDirty()
+        assertFalse(pacer.shouldUpdatePyramid(paceAt60Hz = true, scrollCaptureHz = 30))
+        assertTrue(pacer.trailingFlushScheduled)
+
+        pacer.markSceneCaptured()
+        assertFalse(pacer.trailingFlushScheduled)
+    }
+
+    @Test
+    fun scrollFreezeRegistryResetsCleanlyToFalse() {
+        SovereignBackdropRegistry.setScrollInProgress(true)
+        assertTrue(SovereignBackdropRegistry.isScrollInProgress)
+        SovereignBackdropRegistry.setScrollInProgress(false)
+        assertFalse(SovereignBackdropRegistry.isScrollInProgress)
     }
 }

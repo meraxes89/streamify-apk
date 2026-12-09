@@ -89,6 +89,7 @@ import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.maxrave.simpmusic.expect.ui.SovereignArtBlurCache
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberDeviceVolumeController
 import com.maxrave.simpmusic.expect.ui.sovereignBlur
@@ -241,7 +242,13 @@ fun NowPlayingContentAppleMusic(
             modifier =
                 Modifier
                     .matchParentSize()
-                    .then(if (getPlatform() == Platform.Desktop) Modifier.layerBackdrop(panelBackdrop) else Modifier),
+                    .then(
+                        if (getPlatform() == Platform.Desktop && LocalLiquidGlassEnabled.current) {
+                            Modifier.layerBackdrop(panelBackdrop)
+                        } else {
+                            Modifier
+                        },
+                    ),
         ) {
             AppleMusicArtworkBackdrop(state = state, actions = actions, seedColorProvider = seedColorProvider)
             // Flat black only for a CANVAS (it fills the screen). A video letterboxes, so a black page

@@ -108,6 +108,7 @@ import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.expect.shareUrl
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
+import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.expect.ui.sovereignBlur
@@ -368,7 +369,7 @@ fun ArtistScreen(
                                             ),
                                 ) {
                                     // Inner Box — backdrop SOURCE (artwork + video + overlays, NO glass)
-                                    Box(modifier = Modifier.fillMaxSize().clipToBounds().layerBackdrop(artworkBackdrop)) {
+                                    Box(modifier = Modifier.fillMaxSize().clipToBounds().then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(artworkBackdrop) else Modifier)) {
                                         // Media layer (video + artwork). The video draws a black shutter
                                         // until its first frame, so the artwork stays ON TOP of it until
                                         // then and only fades out after — hiding the artwork the moment the
