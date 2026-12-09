@@ -36,6 +36,9 @@ import com.maxrave.simpmusic.expect.ui.isSovereignFrostedBlurAllowed
 import com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -106,6 +109,16 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
+/**
+ * Returns true when shimmer animations should actively tick: cold-start interactive readiness has
+ * been reached, reduce-motion is disabled, and the host lifecycle is currently [Lifecycle.State.RESUMED].
+ */
+fun resolveShimmerActive(
+    interactiveReady: Boolean,
+    reduceMotion: Boolean,
+    isResumed: Boolean,
+): Boolean = interactiveReady && !reduceMotion && isResumed
+
 private val LocalShimmerPhase = staticCompositionLocalOf<State<Float>?> { null }
 
 /**
@@ -114,7 +127,13 @@ private val LocalShimmerPhase = staticCompositionLocalOf<State<Float>?> { null }
  */
 @Composable
 fun ShimmerClockProvider(content: @Composable () -> Unit) {
-    val active = LocalColdStartInteractiveReady.current && !LocalReduceMotion.current
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active =
+        resolveShimmerActive(
+            interactiveReady = LocalColdStartInteractiveReady.current,
+            reduceMotion = LocalReduceMotion.current,
+            isResumed = lifecycleState == Lifecycle.State.RESUMED,
+        )
     val phase = remember { Animatable(0f) }
     LaunchedEffect(active) {
         if (!active) {
@@ -128,6 +147,85 @@ fun ShimmerClockProvider(content: @Composable () -> Unit) {
         )
     }
     CompositionLocalProvider(LocalShimmerPhase provides phase.asState(), content = content)
+}
+
+/**
+ * Single-pass container shimmer that composites all descendant skeleton shapes onto an offscreen
+ * layer and sweeps one highlight gradient over them with [BlendMode.SrcAtop], avoiding per-box
+ * `Modifier.composed` allocations and per-box draw invalidations.
+ */
+@Composable
+fun Modifier.shimmerContainer(): Modifier {
+    val appColors = LocalAppColors.current
+    val reduceMotion = LocalReduceMotion.current
+    if (reduceMotion) return this
+
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active =
+        resolveShimmerActive(
+            interactiveReady = LocalColdStartInteractiveReady.current,
+            reduceMotion = false,
+            isResumed = lifecycleState == Lifecycle.State.RESUMED,
+        )
+    val providedPhase = LocalShimmerPhase.current
+    val phaseState: State<Float> =
+        providedPhase ?: run {
+            val localPhase = remember { Animatable(0f) }
+            LaunchedEffect(active) {
+                if (!active) {
+                    localPhase.snapTo(0f)
+                    return@LaunchedEffect
+                }
+                localPhase.snapTo(0f)
+                localPhase.animateTo(
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(animation = tween(1000, easing = LinearEasing)),
+                )
+            }
+            localPhase.asState()
+        }
+    val highlightColors =
+        remember(appColors.shimmerLine) {
+            listOf(
+                Color.Transparent,
+                appColors.shimmerLine.copy(alpha = 0.72f),
+                Color.Transparent,
+            )
+        }
+
+    return this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithCache {
+            val w = size.width
+            val h = size.height
+            val span = max(w * 0.45f, 120f)
+            val brush =
+                if (w > 0f) {
+                    Brush.linearGradient(
+                        colors = highlightColors,
+                        start = Offset.Zero,
+                        end = Offset(span, h * 0.35f),
+                    )
+                } else {
+                    null
+                }
+            onDrawWithContent {
+                drawContent()
+                if (active && brush != null && w > 0f) {
+                    val travel = w + span * 2f
+                    val startOffsetX = -span + travel * phaseState.value
+                    clipRect {
+                        translate(left = startOffsetX) {
+                            drawRect(
+                                brush = brush,
+                                size = androidx.compose.ui.geometry.Size(span, h),
+                                blendMode = BlendMode.SrcAtop,
+                            )
+                        }
+                    }
+                }
+            }
+        }
 }
 
 fun Modifier.shimmer(): Modifier =

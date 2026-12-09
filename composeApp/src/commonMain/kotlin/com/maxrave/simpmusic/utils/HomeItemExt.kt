@@ -95,3 +95,21 @@ fun resolveHomeBarExpanded(
     } else {
         isScrollingUp
     }
+
+/**
+ * Returns true when HomeScreen should record its content into `chipBackdrop` for Liquid Glass
+ * chip refraction. Skipped while the loading skeleton is visible so 60/120fps shimmer sweeps do
+ * not force per-frame backdrop re-captures and blur shader passes at cold start.
+ */
+fun shouldCaptureHomeChipBackdrop(
+    windowBackdropPresent: Boolean,
+    liquidGlassEnabled: Boolean,
+    interactiveReady: Boolean,
+    transitionRunning: Boolean,
+    isLoading: Boolean,
+): Boolean =
+    !windowBackdropPresent &&
+        liquidGlassEnabled &&
+        interactiveReady &&
+        !transitionRunning &&
+        !isLoading

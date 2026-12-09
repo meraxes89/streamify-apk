@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.utils
 
 import com.maxrave.domain.data.model.home.HomeItem
+import com.maxrave.simpmusic.extension.resolveShimmerActive
 import com.streamify.brain.api.HomeShelf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -145,5 +146,62 @@ class HomeItemExtTest {
         assertFalse(resolveHomeBarExpanded(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 40, isScrollingUp = false))
         assertFalse(resolveHomeBarExpanded(firstVisibleItemIndex = 1, firstVisibleItemScrollOffset = 0, isScrollingUp = false))
         assertTrue(resolveHomeBarExpanded(firstVisibleItemIndex = 2, firstVisibleItemScrollOffset = 120, isScrollingUp = true))
+    }
+
+    @Test
+    fun shouldCaptureHomeChipBackdropSkipsDuringLoadingAndTransitions() {
+        assertTrue(
+            shouldCaptureHomeChipBackdrop(
+                windowBackdropPresent = false,
+                liquidGlassEnabled = true,
+                interactiveReady = true,
+                transitionRunning = false,
+                isLoading = false,
+            ),
+        )
+        assertFalse(
+            shouldCaptureHomeChipBackdrop(
+                windowBackdropPresent = false,
+                liquidGlassEnabled = true,
+                interactiveReady = true,
+                transitionRunning = false,
+                isLoading = true,
+            ),
+        )
+        assertFalse(
+            shouldCaptureHomeChipBackdrop(
+                windowBackdropPresent = true,
+                liquidGlassEnabled = true,
+                interactiveReady = true,
+                transitionRunning = false,
+                isLoading = false,
+            ),
+        )
+        assertFalse(
+            shouldCaptureHomeChipBackdrop(
+                windowBackdropPresent = false,
+                liquidGlassEnabled = true,
+                interactiveReady = false,
+                transitionRunning = false,
+                isLoading = false,
+            ),
+        )
+        assertFalse(
+            shouldCaptureHomeChipBackdrop(
+                windowBackdropPresent = false,
+                liquidGlassEnabled = true,
+                interactiveReady = true,
+                transitionRunning = true,
+                isLoading = false,
+            ),
+        )
+    }
+
+    @Test
+    fun resolveShimmerActiveRequiresInteractiveReadyResumedAndMotionEnabled() {
+        assertTrue(resolveShimmerActive(interactiveReady = true, reduceMotion = false, isResumed = true))
+        assertFalse(resolveShimmerActive(interactiveReady = false, reduceMotion = false, isResumed = true))
+        assertFalse(resolveShimmerActive(interactiveReady = true, reduceMotion = true, isResumed = true))
+        assertFalse(resolveShimmerActive(interactiveReady = true, reduceMotion = false, isResumed = false))
     }
 }
