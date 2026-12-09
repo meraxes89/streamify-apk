@@ -35,10 +35,11 @@ data class MotionSpec(
  */
 object MotionResolver {
     const val DEFAULT_DURATION_MS: Int = 340
+    const val SLIDE_VERTICAL_EXIT_MS: Int = 240
     const val HERO_ENTER_FADE_MS: Int = 200
-    const val HERO_EXIT_FADE_MS: Int = 240
-    const val DEPTH_PUSH_ENTER_MS: Int = 280
-    const val DEPTH_PUSH_POP_MS: Int = 240
+    const val HERO_EXIT_FADE_MS: Int = 160
+    const val DEPTH_PUSH_ENTER_MS: Int = 220
+    const val DEPTH_PUSH_POP_MS: Int = 180
     const val DEPTH_PUSH_PARALLAX_FRACTION: Float = 0.12f
     private const val TAB_FADE_DURATION_MS: Int = 150
     private const val TAB_LIFT_DURATION_MS: Int = 200
@@ -71,7 +72,7 @@ object MotionResolver {
                 if (forward) DEPTH_PUSH_ENTER_MS else DEPTH_PUSH_POP_MS
             }
             MotionKind.Fade -> TAB_LIFT_DURATION_MS
-            MotionKind.SlideVertical -> DEFAULT_DURATION_MS
+            MotionKind.SlideVertical -> if (forward) DEFAULT_DURATION_MS else SLIDE_VERTICAL_EXIT_MS
         }
         return MotionSpec(
             kind = governing.motion,

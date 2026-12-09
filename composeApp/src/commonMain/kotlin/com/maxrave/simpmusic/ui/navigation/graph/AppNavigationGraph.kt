@@ -9,6 +9,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import com.maxrave.simpmusic.expect.Orientation
+import com.maxrave.simpmusic.expect.currentOrientation
 import com.maxrave.simpmusic.expect.ui.isTier4SoftwareRasterizer
 import com.maxrave.simpmusic.ui.navigation.AppScreenPolicies
 import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
@@ -16,6 +18,7 @@ import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.WrappedDestination
 import com.maxrave.simpmusic.ui.theme.ForceDarkContent
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
+import com.streamify.navigation.LocalNavigationSeedStore
 import com.streamify.navigation.LocalStreamifyNavigator
 import com.streamify.navigation.NavigationCapability
 import com.streamify.navigation.StreamifyNavHost
@@ -52,6 +55,7 @@ fun AppNavigationGraph(
         tier4SoftwareRasterizer = isTier4SoftwareRasterizer(),
     )
     val navigator = LocalStreamifyNavigator.current ?: rememberStreamifyNavigator(navController)
+    val seedStore = LocalNavigationSeedStore.current
     CompositionLocalProvider(
         LocalNavInnerPadding provides innerPadding,
         LocalStreamifyNavigator provides navigator,
@@ -63,6 +67,11 @@ fun AppNavigationGraph(
                 policies = AppScreenPolicies.resolver,
                 reduceMotion = reduceMotion,
                 containerColor = MaterialTheme.colorScheme.background,
+                hasActiveHero = {
+                    heroesEnabled &&
+                        currentOrientation() != Orientation.LANDSCAPE &&
+                        seedStore.hasPendingHero()
+                },
             ) {
             // Bottom bar destinations
             streamifyComposable<HomeDestination> {

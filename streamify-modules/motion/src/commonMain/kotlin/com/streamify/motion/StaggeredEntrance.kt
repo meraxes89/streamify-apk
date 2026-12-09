@@ -97,7 +97,9 @@ fun Modifier.staggeredEnter(
     val asyncTimedOut = remember(hostState?.entranceKey, index) {
         hostState?.isAsyncTimedOut(asyncCutoffMs) ?: false
     }
-    val progress = remember(hostState?.entranceKey, index) { Animatable(0f) }
+    val progress = remember(hostState?.entranceKey, index) {
+        Animatable(if (asyncTimedOut) 1f else 0f)
+    }
 
     LaunchedEffect(hostState?.entranceKey, index) {
         if (!asyncTimedOut) {
