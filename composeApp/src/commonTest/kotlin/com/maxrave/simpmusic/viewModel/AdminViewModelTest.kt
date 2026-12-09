@@ -1,5 +1,20 @@
 package com.maxrave.simpmusic.viewModel
 
+import com.streamify.brain.api.AnchorArtist
+import com.streamify.brain.api.ArtistId
+import com.streamify.brain.api.BrainDiagnosticsSnapshot
+import com.streamify.brain.api.GenreId
+import com.streamify.brain.api.HomeBrain
+import com.streamify.brain.api.HomeEvent
+import com.streamify.brain.api.HomeFeedSnapshot
+import com.streamify.brain.api.Signal
+import com.streamify.brain.api.TasteCore
+import com.streamify.brain.api.TasteSnapshot
+import com.streamify.brain.affect.AffectDiagnosticsSnapshot
+import com.streamify.brain.affect.GoalPosterior
+import com.streamify.brain.affect.IsoPhase
+import com.streamify.brain.affect.RegulationGoal
+import com.streamify.brain.config.HomeBrainConfig
 import com.streamify.supabase.AdminUsersPage
 import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.PlaneFCompanionClient
@@ -12,6 +27,8 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -281,6 +298,134 @@ class AdminViewModelTest {
 
         vm.requestRoleChange(self, newIsAdmin = false)
         assertEquals(null, vm.uiState.value.pendingRoleChange)
+    }
+
+    private class FakeHomeBrain : HomeBrain {
+        var config: HomeBrainConfig = HomeBrainConfig()
+        var brainFixture: BrainDiagnosticsSnapshot? = BrainDiagnosticsSnapshot(
+            priorVersion = 7,
+            priorLoadMs = 120,
+            priorRamBytes = 2048,
+            droppedSignalCount = 3,
+            examinedImpressionRate = 0.42,
+            activePolicyArm = "ucb",
+            rollingEss30d = 812.0,
+            drEstimateVsBaseline = 0.012,
+            forceStaticPolicyV1 = false,
+        )
+        var affectFixture: AffectDiagnosticsSnapshot? = AffectDiagnosticsSnapshot(
+            goalPosterior = GoalPosterior(
+                distribution = mapOf(RegulationGoal.FOCUS to 0.7, RegulationGoal.COMFORT to 0.3),
+                confidence = 0.7,
+            ),
+            psychologyWeight = 0.0,
+            moodAwareRankingEnabled = true,
+            cravingTraps = emptyList(),
+            safeHarbors = emptyList(),
+            dormantNostalgiaCount = 2,
+            lastSession = null,
+            isoPhase = IsoPhase.PROBE,
+            antiRuminationActive = false,
+        )
+
+        override val feed: StateFlow<HomeFeedSnapshot> = MutableStateFlow(HomeFeedSnapshot.Empty)
+        override val tasteCore: TasteCore = object : TasteCore {
+            override val snapshot: StateFlow<TasteSnapshot> = MutableStateFlow(TasteSnapshot())
+            override fun scoreArtist(id: ArtistId): Double = 0.0
+            override fun scoreGenre(id: GenreId): Double = 0.0
+            override fun relatedArtists(limit: Int): List<ArtistId> = emptyList()
+            override fun circadianBoost(artistIds: List<ArtistId>, genres: List<GenreId>, hourOfDay: Int): Double = 0.0
+            override suspend fun ingest(signal: Signal) = Unit
+            override suspend fun syncFromLog() = Unit
+            override suspend fun rebuild() = Unit
+        }
+
+        override fun currentConfig(): HomeBrainConfig = config
+        override fun onEvent(event: HomeEvent) = Unit
+        override suspend fun refresh(forceRemote: Boolean) = Unit
+        override suspend fun applyStagedRefresh() = Unit
+        override suspend fun saveCalibration(artists: List<AnchorArtist>, genres: List<GenreId>) = Unit
+        override fun updateConfig(transform: (HomeBrainConfig) -> HomeBrainConfig) {
+            config = transform(config)
+        }
+        override fun affectDiagnostics(): AffectDiagnosticsSnapshot? = affectFixture
+        override suspend fun brainDiagnostics(): BrainDiagnosticsSnapshot? = brainFixture
+    }
+
+    private fun diagnosticsViewModel(fakeBrain: FakeHomeBrain): AdminViewModel = AdminViewModel(
+        planeF = PlaneFCompanionClient(FakeExecutor()),
+        isAdminProvider = { true },
+        usersLoader = { _, _, _ -> Result.success(AdminUsersPage(users = emptyList(), totalCount = 0)) },
+        homeBrain = fakeBrain,
+    )
+
+    @Test
+    fun refreshDiagnosticsPopulatesSnapshotsAndDefaults() = runTest(testDispatcher) {
+        val fakeBrain = FakeHomeBrain()
+        val vm = diagnosticsViewModel(fakeBrain)
+
+        vm.refreshDiagnostics()
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertTrue(state.diagnosticsLoaded)
+        assertEquals(7L, state.brainDiagnostics?.priorVersion)
+        assertEquals("ucb", state.brainDiagnostics?.activePolicyArm)
+        assertEquals(RegulationGoal.FOCUS, state.affectDiagnostics?.goalPosterior?.dominant())
+        assertFalse(state.forceStaticPolicyV1)
+        assertFalse(state.affectEnabled)
+        assertTrue(state.sduiScreenEnabled.isNotEmpty())
+        assertTrue(state.sduiScreenEnabled.values.all { it })
+    }
+
+    @Test
+    fun forceStaticToggleUpdatesConfigAndAnnounces() = runTest(testDispatcher) {
+        val fakeBrain = FakeHomeBrain()
+        val vm = diagnosticsViewModel(fakeBrain)
+        advanceUntilIdle()
+
+        val event = async { vm.events.first() }
+        vm.setForceStaticPolicyV1(true)
+        advanceUntilIdle()
+
+        assertTrue(fakeBrain.config.adaptation.forceStaticPolicyV1)
+        assertTrue(vm.uiState.value.forceStaticPolicyV1)
+        assertEquals(
+            AdminEvent.DiagnosticAnnounced(DiagnosticAnnouncementKind.ForceStaticOn),
+            event.await(),
+        )
+    }
+
+    @Test
+    fun affectToggleKillAndEnableMirrorLegacyButtons() = runTest(testDispatcher) {
+        val fakeBrain = FakeHomeBrain().apply {
+            config = config.copy(
+                affect = config.affect.copy(psychologyWeight = 0.3, moodAwareRankingEnabled = true),
+            )
+        }
+        val vm = diagnosticsViewModel(fakeBrain)
+        vm.refreshDiagnostics()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.affectEnabled)
+
+        val offEvent = async { vm.events.first() }
+        vm.setAffectEnabled(false)
+        advanceUntilIdle()
+        assertEquals(0.0, fakeBrain.config.affect.psychologyWeight)
+        assertFalse(fakeBrain.config.affect.moodAwareRankingEnabled)
+        assertEquals(
+            AdminEvent.DiagnosticAnnounced(DiagnosticAnnouncementKind.AffectOff),
+            offEvent.await(),
+        )
+
+        val onEvent = async { vm.events.first() }
+        vm.setAffectEnabled(true)
+        advanceUntilIdle()
+        assertEquals(fakeBrain.config.affect.maxPsychologyWeight, fakeBrain.config.affect.psychologyWeight)
+        assertEquals(
+            AdminEvent.DiagnosticAnnounced(DiagnosticAnnouncementKind.AffectOn),
+            onEvent.await(),
+        )
     }
 
     @Test

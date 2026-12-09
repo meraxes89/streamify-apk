@@ -3,6 +3,13 @@ package com.maxrave.simpmusic.viewModel
 import androidx.lifecycle.viewModelScope
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import com.streamify.brain.api.BrainDiagnosticsSnapshot
+import com.streamify.brain.api.HomeBrain
+import com.streamify.brain.affect.AffectDiagnosticsSnapshot
+import com.streamify.sdui.SduiRuntimeConfig
+import com.streamify.sdui.SduiScreenCoordinator
+import com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector
+import com.streamify.sdui.core.diagnostics.SduiDiagnosticsSnapshot
 import com.streamify.supabase.AdminUsersPage
 import com.streamify.supabase.SupabaseAdminClient
 import com.streamify.supabase.SupabaseClient
@@ -54,10 +61,20 @@ data class PendingRoleChange(
     val newIsAdmin: Boolean,
 )
 
+enum class DiagnosticAnnouncementKind {
+    ForceStaticOn,
+    ForceStaticOff,
+    AffectOn,
+    AffectOff,
+    SduiCacheReset,
+    SduiTriggersReset,
+}
+
 sealed interface AdminEvent {
     data class RolePromoted(val userId: String, val name: String) : AdminEvent
     data class RoleRemoved(val name: String) : AdminEvent
     data class RoleChangeFailed(val name: String) : AdminEvent
+    data class DiagnosticAnnounced(val kind: DiagnosticAnnouncementKind) : AdminEvent
 }
 
 data class AdminUiState(
@@ -74,6 +91,14 @@ data class AdminUiState(
     val detailIsSelf: Boolean = false,
     val pendingRoleChange: PendingRoleChange? = null,
     val roleActionInFlight: Boolean = false,
+    val sduiSnapshot: SduiDiagnosticsSnapshot? = null,
+    val sduiActiveRuntimes: Int = 0,
+    val sduiScreenEnabled: Map<String, Boolean> = emptyMap(),
+    val brainDiagnostics: BrainDiagnosticsSnapshot? = null,
+    val affectDiagnostics: AffectDiagnosticsSnapshot? = null,
+    val forceStaticPolicyV1: Boolean = false,
+    val affectEnabled: Boolean = false,
+    val diagnosticsLoaded: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_TOP_WINDOW_DAYS: Int = 7
@@ -99,6 +124,9 @@ class AdminViewModel(
     private val roleSetter: suspend (userId: String, isAdmin: Boolean) -> Result<Boolean> =
         { userId, isAdmin -> SupabaseAdminClient.setUserAdminRole(userId, isAdmin) },
     private val currentUserIdProvider: () -> String? = { SupabaseClient.currentUser.value?.id },
+    private val homeBrain: HomeBrain? = null,
+    private val sduiCollector: SduiDiagnosticsCollector? = null,
+    private val sduiCoordinator: SduiScreenCoordinator? = null,
 ) : BaseViewModel() {
 
     private val _uiState = MutableStateFlow(AdminUiState())
@@ -283,6 +311,91 @@ class AdminViewModel(
                 },
             ),
         )
+    }
+
+    fun refreshDiagnostics() {
+        if (_uiState.value.forbidden) return
+        viewModelScope.launch {
+            val snapshot = runCatchingCancellable { sduiCollector?.snapshot() }
+            val brain = runCatchingCancellable { homeBrain?.brainDiagnostics() }
+            val affect = runCatchingCancellable { homeBrain?.affectDiagnostics() }
+            val config = homeBrain?.currentConfig()
+            _uiState.update { state ->
+                state.copy(
+                    sduiSnapshot = snapshot,
+                    sduiActiveRuntimes = sduiCoordinator?.activeRuntimeCount() ?: 0,
+                    sduiScreenEnabled = SduiRuntimeConfig.SCREEN_SPECS.associate { spec ->
+                        spec.screenId to (sduiCoordinator?.isScreenEnabled(spec.screenId) ?: true)
+                    },
+                    brainDiagnostics = brain,
+                    affectDiagnostics = affect,
+                    forceStaticPolicyV1 = brain?.forceStaticPolicyV1
+                        ?: config?.adaptation?.forceStaticPolicyV1 ?: false,
+                    affectEnabled = config?.affect?.let { it.psychologyWeight > 0.0 } ?: false,
+                    diagnosticsLoaded = true,
+                )
+            }
+        }
+    }
+
+    fun setSduiScreenEnabled(screenId: String, enabled: Boolean) {
+        sduiCoordinator?.setScreenEnabled(screenId, enabled)
+        _uiState.update { state ->
+            state.copy(sduiScreenEnabled = state.sduiScreenEnabled + (screenId to enabled))
+        }
+    }
+
+    fun resetSduiCache() {
+        viewModelScope.launch {
+            runCatchingCancellable { sduiCoordinator?.resetCache() }
+            refreshDiagnostics()
+            _events.tryEmit(AdminEvent.DiagnosticAnnounced(DiagnosticAnnouncementKind.SduiCacheReset))
+        }
+    }
+
+    fun resetSduiTriggers() {
+        viewModelScope.launch {
+            runCatchingCancellable { sduiCoordinator?.resetTriggers() }
+            refreshDiagnostics()
+            _events.tryEmit(AdminEvent.DiagnosticAnnounced(DiagnosticAnnouncementKind.SduiTriggersReset))
+        }
+    }
+
+    fun setForceStaticPolicyV1(enabled: Boolean) {
+        homeBrain?.updateConfig { cfg ->
+            cfg.copy(adaptation = cfg.adaptation.copy(forceStaticPolicyV1 = enabled))
+        }
+        _uiState.update { it.copy(forceStaticPolicyV1 = enabled) }
+        _events.tryEmit(
+            AdminEvent.DiagnosticAnnounced(
+                if (enabled) DiagnosticAnnouncementKind.ForceStaticOn else DiagnosticAnnouncementKind.ForceStaticOff,
+            ),
+        )
+    }
+
+    fun setAffectEnabled(enabled: Boolean) {
+        homeBrain?.updateConfig { cfg ->
+            if (enabled) {
+                cfg.copy(affect = cfg.affect.copy(psychologyWeight = cfg.affect.maxPsychologyWeight))
+            } else {
+                cfg.copy(affect = cfg.affect.copy(psychologyWeight = 0.0, moodAwareRankingEnabled = false))
+            }
+        }
+        _uiState.update { it.copy(affectEnabled = enabled) }
+        _events.tryEmit(
+            AdminEvent.DiagnosticAnnounced(
+                if (enabled) DiagnosticAnnouncementKind.AffectOn else DiagnosticAnnouncementKind.AffectOff,
+            ),
+        )
+    }
+
+    private suspend fun <T> runCatchingCancellable(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.e(TAG, "Diagnostics load failed", e)
+        null
     }
 
     private suspend fun loadListeners(query: String, offset: Int, append: Boolean) {

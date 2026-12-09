@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -73,6 +75,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -108,12 +111,14 @@ import com.maxrave.simpmusic.ui.screen.home.wrapped.formatCount
 import com.maxrave.simpmusic.ui.theme.motionSpec
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.AdminErrorKind
+import com.maxrave.simpmusic.viewModel.DiagnosticAnnouncementKind
 import com.maxrave.simpmusic.viewModel.AdminEvent
 import com.maxrave.simpmusic.viewModel.AdminSectionState
 import com.maxrave.simpmusic.viewModel.AdminUiState
 import com.maxrave.simpmusic.viewModel.AdminViewModel
 import com.maxrave.simpmusic.viewModel.ListenersContent
 import com.maxrave.simpmusic.viewModel.PendingRoleChange
+import com.streamify.sdui.SduiRuntimeConfig
 import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.AdminDashboardStatsDto
 import com.streamify.supabase.v5.AdminTopTrackDto
@@ -148,6 +153,14 @@ fun AdminDashboardScreen(
         is AdminEvent.RolePromoted -> stringResource(Res.string.admin_promoted, event.name)
         is AdminEvent.RoleRemoved -> stringResource(Res.string.admin_removed)
         is AdminEvent.RoleChangeFailed -> stringResource(Res.string.admin_role_failed, event.name)
+        is AdminEvent.DiagnosticAnnounced -> when (event.kind) {
+            DiagnosticAnnouncementKind.ForceStaticOn -> stringResource(Res.string.admin_ann_force_static_on)
+            DiagnosticAnnouncementKind.ForceStaticOff -> stringResource(Res.string.admin_ann_force_static_off)
+            DiagnosticAnnouncementKind.AffectOn -> stringResource(Res.string.admin_ann_affect_on)
+            DiagnosticAnnouncementKind.AffectOff -> stringResource(Res.string.admin_ann_affect_off)
+            DiagnosticAnnouncementKind.SduiCacheReset -> stringResource(Res.string.admin_ann_sdui_cache_reset)
+            DiagnosticAnnouncementKind.SduiTriggersReset -> stringResource(Res.string.admin_ann_sdui_triggers_reset)
+        }
         null -> ""
     }
     val undoLabel = stringResource(Res.string.admin_undo)
@@ -178,9 +191,14 @@ fun AdminDashboardScreen(
         stringResource(Res.string.admin_tab_overview),
         stringResource(Res.string.admin_tab_top_tracks),
         stringResource(Res.string.admin_tab_listeners),
-        stringResource(Res.string.admin_tab_sdui),
-        stringResource(Res.string.admin_tab_brain),
+        stringResource(Res.string.admin_tab_diagnostics),
     )
+    // Saved tab indices from the pre-redesign 8-tab layout (SDUI=6/Brain=7, interim 4-tab Brain=4)
+    // clamp onto Diagnostics instead of indexing past the new row.
+    val effectiveTab = minOf(selectedTab, tabs.lastIndex)
+    LaunchedEffect(effectiveTab) {
+        if (effectiveTab == 3) viewModel.refreshDiagnostics()
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize().padding(paddingValues),
@@ -242,7 +260,7 @@ fun AdminDashboardScreen(
                 .padding(innerPadding),
         ) {
             ScrollableTabRow(
-                selectedTabIndex = selectedTab,
+                selectedTabIndex = effectiveTab,
                 containerColor = MaterialTheme.colorScheme.background,
                 contentColor = MaterialTheme.colorScheme.primary,
                 edgePadding = 16.dp,
@@ -268,7 +286,7 @@ fun AdminDashboardScreen(
             }
 
             Crossfade(
-                targetState = selectedTab,
+                targetState = effectiveTab,
                 animationSpec = motionSpec(tween(150)),
                 label = "admin_tab",
                 modifier = Modifier.fillMaxSize(),
@@ -294,8 +312,14 @@ fun AdminDashboardScreen(
                         onLoadMore = viewModel::loadMoreListeners,
                         onOpenDetail = viewModel::openListenerDetail,
                     )
-                    3 -> AdminSduiTab()
-                    else -> AdminBrainAffectTab()
+                    else -> AdminDiagnosticsTab(
+                        state = state,
+                        onSduiScreenEnabled = viewModel::setSduiScreenEnabled,
+                        onResetSduiCache = viewModel::resetSduiCache,
+                        onResetSduiTriggers = viewModel::resetSduiTriggers,
+                        onForceStaticChange = viewModel::setForceStaticPolicyV1,
+                        onAffectEnabledChange = viewModel::setAffectEnabled,
+                    )
                 }
             }
 
@@ -1650,263 +1674,427 @@ private fun AdminRoleConfirmDialog(
     )
 }
 
+private enum class AdminDiagConfirm {
+    ResetCache,
+    ResetTriggers,
+    AffectOff,
+}
+
 @Composable
-private fun AdminSduiTab() {
-    val scope = rememberCoroutineScope()
-    val koin = remember { org.koin.mp.KoinPlatform.getKoin() }
-    val collector = remember { koin.getOrNull<com.streamify.sdui.core.diagnostics.SduiDiagnosticsCollector>() }
-    val coordinator = remember { koin.getOrNull<com.streamify.sdui.SduiScreenCoordinator>() }
-    var snapshot by remember { mutableStateOf<com.streamify.sdui.core.diagnostics.SduiDiagnosticsSnapshot?>(null) }
-    var activeRuntimes by remember { mutableIntStateOf(0) }
-    var refreshTick by remember { mutableIntStateOf(0) }
+private fun AdminDiagnosticsTab(
+    state: AdminUiState,
+    onSduiScreenEnabled: (String, Boolean) -> Unit,
+    onResetSduiCache: () -> Unit,
+    onResetSduiTriggers: () -> Unit,
+    onForceStaticChange: (Boolean) -> Unit,
+    onAffectEnabledChange: (Boolean) -> Unit,
+) {
+    var pendingConfirm by remember { mutableStateOf<AdminDiagConfirm?>(null) }
 
-    LaunchedEffect(collector, coordinator, refreshTick) {
-        snapshot = collector?.snapshot()
-        activeRuntimes = coordinator?.activeRuntimeCount() ?: 0
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        val current = snapshot
-        if (current != null) {
-            item(key = "sdui_diagnostics_card") {
-                com.streamify.sdui.compose.diagnostics.SduiDiagnosticsCard(
-                    snapshot = current,
-                    onResetSduiCache = {
-                        scope.launch {
-                            coordinator?.resetCache()
-                            refreshTick++
-                        }
-                    },
-                    onResetPromosAndNudges = {
-                        scope.launch {
-                            coordinator?.resetTriggers()
-                            refreshTick++
-                        }
-                    },
-                )
-            }
-        } else {
-            item(key = "sdui_diagnostics_unavailable") {
-                Text(
-                    text = "SDUI diagnostics unavailable.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (coordinator != null) {
-            item(key = "sdui_runtime_meta") {
-                Text(
-                    text = "Active LRU runtimes: $activeRuntimes / ${com.streamify.sdui.contract.SduiLimits.MAX_ACTIVE_RUNTIMES}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            items(
-                items = com.streamify.sdui.SduiRuntimeConfig.SCREEN_SPECS,
-                key = { it.screenId },
-            ) { spec ->
-                var enabled by remember(spec.screenId, refreshTick) {
-                    mutableStateOf(coordinator.isScreenEnabled(spec.screenId))
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = spec.screenId,
-                            style = MaterialTheme.typography.titleSmall,
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 880.dp)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(32.dp),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
+        ) {
+            item {
+                Column {
+                    AdminSectionHeading(stringResource(Res.string.admin_section_sdui))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (!state.diagnosticsLoaded) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp)
+                                .clip(AdminCardShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         )
+                    } else if (state.sduiSnapshot != null) {
+                        com.streamify.sdui.compose.diagnostics.SduiDiagnosticsCard(
+                            snapshot = state.sduiSnapshot,
+                            onResetSduiCache = { pendingConfirm = AdminDiagConfirm.ResetCache },
+                            onResetPromosAndNudges = { pendingConfirm = AdminDiagConfirm.ResetTriggers },
+                        )
+                    } else {
                         Text(
-                            text = "Preload tier: ${spec.preloadTier.name}",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = stringResource(Res.string.admin_diag_unavailable),
+                            style = typo().bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(
-                        checked = enabled,
-                        onCheckedChange = { next ->
-                            enabled = next
-                            coordinator.setScreenEnabled(spec.screenId, next)
-                            refreshTick++
-                        },
-                    )
+                }
+            }
+
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = AdminCardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        AdminDetailRow(
+                            label = stringResource(Res.string.admin_active_runtimes),
+                            value = "${formatCount(state.sduiActiveRuntimes.toLong())} / " +
+                                formatCount(SduiRuntimeConfig.SCREEN_SPECS.size.toLong()),
+                        )
+                        SduiRuntimeConfig.SCREEN_SPECS.forEachIndexed { index, spec ->
+                            if (index > 0) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                            AdminSwitchRow(
+                                label = spec.screenId,
+                                caption = stringResource(Res.string.admin_preload_tier, spec.preloadTier.name),
+                                checked = state.sduiScreenEnabled[spec.screenId] ?: true,
+                                onCheckedChange = { enabled -> onSduiScreenEnabled(spec.screenId, enabled) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Column {
+                    AdminSectionHeading(stringResource(Res.string.admin_section_brain))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = AdminCardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            if (!state.diagnosticsLoaded) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(120.dp)
+                                        .clip(AdminInnerShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                )
+                            } else if (state.brainDiagnostics == null && state.affectDiagnostics == null) {
+                                Text(
+                                    text = stringResource(Res.string.admin_diag_unavailable),
+                                    style = typo().bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                val brain = state.brainDiagnostics
+                                if (brain != null) {
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_prior_version),
+                                        value = formatCount(brain.priorVersion),
+                                    )
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_prior_load_time),
+                                        value = stringResource(Res.string.admin_diag_ms, formatCount(brain.priorLoadMs)),
+                                    )
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_prior_memory),
+                                        value = stringResource(Res.string.admin_diag_kb, formatCount(brain.priorRamBytes / 1024)),
+                                    )
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_dropped_signals),
+                                        value = formatCount(brain.droppedSignalCount),
+                                    )
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_active_arm),
+                                        value = brain.activePolicyArm,
+                                    )
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_ess),
+                                        value = formatCount(brain.rollingEss30d.toLong()),
+                                    )
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_dr_estimate),
+                                        value = ((brain.drEstimateVsBaseline * 1000).toInt() / 1000.0).toString(),
+                                    )
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_examined),
+                                        value = formatPercent(brain.examinedImpressionRate * 100),
+                                    )
+                                    AdminSwitchRow(
+                                        label = stringResource(Res.string.admin_force_static_label),
+                                        checked = state.forceStaticPolicyV1,
+                                        onCheckedChange = onForceStaticChange,
+                                    )
+                                }
+
+                                val affect = state.affectDiagnostics
+                                if (affect != null) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                        modifier = Modifier.padding(vertical = 12.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(Res.string.admin_section_affect),
+                                        style = typo().titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .padding(bottom = 4.dp)
+                                            .semantics { heading() },
+                                    )
+                                    AdminSwitchRow(
+                                        label = stringResource(Res.string.admin_affect_scoring_label),
+                                        checked = state.affectEnabled,
+                                        onCheckedChange = { enabled ->
+                                            if (enabled) {
+                                                onAffectEnabledChange(true)
+                                            } else {
+                                                pendingConfirm = AdminDiagConfirm.AffectOff
+                                            }
+                                        },
+                                    )
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_psychology_weight),
+                                        value = affect.psychologyWeight.toString(),
+                                    )
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_mood_aware),
+                                        value = stringResource(
+                                            if (affect.moodAwareRankingEnabled) Res.string.admin_on else Res.string.admin_off,
+                                        ),
+                                    )
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_anti_rumination),
+                                        value = stringResource(
+                                            if (affect.antiRuminationActive) Res.string.admin_on else Res.string.admin_off,
+                                        ),
+                                    )
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_iso_phase),
+                                        value = affect.isoPhase.name,
+                                    )
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_dormant_nostalgia),
+                                        value = formatCount(affect.dormantNostalgiaCount.toLong()),
+                                    )
+
+                                    Text(
+                                        text = stringResource(Res.string.admin_diag_goal_posterior),
+                                        style = typo().bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                                    )
+                                    affect.goalPosterior.distribution.entries
+                                        .sortedByDescending { it.value }
+                                        .forEach { (goal, probability) ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                Text(
+                                                    text = goal.name,
+                                                    style = typo().bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.width(132.dp),
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(8.dp)
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxHeight()
+                                                            .fillMaxWidth(probability.toFloat().coerceIn(0f, 1f))
+                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .background(MaterialTheme.colorScheme.primary),
+                                                    )
+                                                }
+                                                Text(
+                                                    text = formatPercent(probability * 100),
+                                                    style = typo().bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                            }
+                                        }
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_confidence),
+                                        value = formatPercent(affect.goalPosterior.confidence * 100),
+                                    )
+
+                                    val session = affect.lastSession
+                                    if (session == null) {
+                                        AdminDetailRow(
+                                            label = stringResource(Res.string.admin_diag_last_session),
+                                            value = stringResource(Res.string.admin_diag_no_session),
+                                        )
+                                    } else {
+                                        AdminDetailRow(
+                                            label = stringResource(Res.string.admin_diag_peak_end),
+                                            value = formatPercent(session.peakEndScore * 100),
+                                        )
+                                        AdminDetailRow(
+                                            label = stringResource(Res.string.admin_diag_tracks),
+                                            value = formatCount(session.trackCount.toLong()),
+                                        )
+                                        AdminDetailRow(
+                                            label = stringResource(Res.string.admin_diag_dominant_goal),
+                                            value = session.dominantGoal.name,
+                                        )
+                                        AdminDetailRow(
+                                            label = stringResource(Res.string.admin_diag_skip_storm),
+                                            value = stringResource(
+                                                if (session.endedInSkipStorm) Res.string.admin_on else Res.string.admin_off,
+                                            ),
+                                        )
+                                    }
+
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_craving_traps),
+                                        value = formatCount(affect.cravingTraps.size.toLong()),
+                                    )
+                                    if (affect.cravingTraps.isNotEmpty()) {
+                                        Text(
+                                            text = affect.cravingTraps.joinToString { it.trackKey.value },
+                                            style = typo().bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(start = 144.dp, bottom = 4.dp),
+                                        )
+                                    }
+                                    AdminDetailRow(
+                                        label = stringResource(Res.string.admin_diag_safe_harbors),
+                                        value = formatCount(affect.safeHarbors.size.toLong()),
+                                    )
+                                    if (affect.safeHarbors.isNotEmpty()) {
+                                        Text(
+                                            text = affect.safeHarbors.joinToString { it.trackKey.value },
+                                            style = typo().bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(start = 144.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    when (pendingConfirm) {
+        AdminDiagConfirm.ResetCache -> AdminDiagnosticsConfirmDialog(
+            title = stringResource(Res.string.admin_reset_cache_title),
+            body = stringResource(Res.string.admin_reset_cache_body),
+            confirmLabel = stringResource(Res.string.admin_reset_action),
+            destructive = false,
+            onConfirm = {
+                pendingConfirm = null
+                onResetSduiCache()
+            },
+            onCancel = { pendingConfirm = null },
+        )
+        AdminDiagConfirm.ResetTriggers -> AdminDiagnosticsConfirmDialog(
+            title = stringResource(Res.string.admin_reset_triggers_title),
+            body = stringResource(Res.string.admin_reset_triggers_body),
+            confirmLabel = stringResource(Res.string.admin_reset_action),
+            destructive = false,
+            onConfirm = {
+                pendingConfirm = null
+                onResetSduiTriggers()
+            },
+            onCancel = { pendingConfirm = null },
+        )
+        AdminDiagConfirm.AffectOff -> AdminDiagnosticsConfirmDialog(
+            title = stringResource(Res.string.admin_affect_off_title),
+            body = stringResource(Res.string.admin_affect_off_body),
+            confirmLabel = stringResource(Res.string.admin_affect_off_action),
+            destructive = true,
+            onConfirm = {
+                pendingConfirm = null
+                onAffectEnabledChange(false)
+            },
+            onCancel = { pendingConfirm = null },
+        )
+        null -> Unit
     }
 }
 
 @Composable
-private fun AdminBrainAffectTab() {
-    val koin = remember { org.koin.mp.KoinPlatform.getKoin() }
-    val homeBrain = remember { koin.getOrNull<com.streamify.brain.api.HomeBrain>() }
-    var snapshot by remember { mutableStateOf<com.streamify.brain.affect.AffectDiagnosticsSnapshot?>(null) }
-    var brainDiag by remember { mutableStateOf<com.streamify.brain.api.BrainDiagnosticsSnapshot?>(null) }
-    var refreshTick by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(homeBrain, refreshTick) {
-        snapshot = homeBrain?.affectDiagnostics()
-        brainDiag = homeBrain?.brainDiagnostics()
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item(key = "brain_ope_diagnostics") {
-            val diag = brainDiag
-            var localForceStatic by remember(diag?.forceStaticPolicyV1) {
-                mutableStateOf(diag?.forceStaticPolicyV1 ?: false)
-            }
-            val headerSummary = remember(diag) {
-                if (diag == null) {
-                    null
-                } else {
-                    "Prior v${diag.priorVersion} (${diag.priorLoadMs} ms, ${diag.priorRamBytes / 1024} KB) · " +
-                        "dropped signals: ${diag.droppedSignalCount}"
-                }
-            }
-            val policySummary = remember(diag) {
-                if (diag == null) {
-                    null
-                } else {
-                    "Active arm: ${diag.activePolicyArm} · ESS(30d): ${diag.rollingEss30d.toInt()} · " +
-                        "DR lift: ${((diag.drEstimateVsBaseline * 1000).toInt() / 1000.0)} · " +
-                        "examined: ${(diag.examinedImpressionRate * 100).toInt()}%"
-                }
-            }
-            val onForceStaticToggle: (Boolean) -> Unit = remember(homeBrain) {
-                { forced ->
-                    localForceStatic = forced
-                    homeBrain?.updateConfig { cfg ->
-                        cfg.copy(adaptation = cfg.adaptation.copy(forceStaticPolicyV1 = forced))
-                    }
-                    refreshTick++
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "HomeBrain OPE & Prior Forensics",
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                if (headerSummary != null && policySummary != null) {
-                    Text(
-                        text = headerSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        text = policySummary,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "Force static-v1 kill switch",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Switch(
-                            checked = localForceStatic,
-                            onCheckedChange = onForceStaticToggle,
-                        )
-                    }
-                }
-            }
-        }
-        item(key = "brain_affect_header") {
-            Text(
-                text = "HomeBrain affect layer (on-device, shadow by default)",
-                style = MaterialTheme.typography.titleSmall,
+private fun AdminSwitchRow(
+    label: String,
+    caption: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val onText = stringResource(Res.string.admin_on)
+    val offText = stringResource(Res.string.admin_off)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
             )
-        }
-        val current = snapshot
-        if (current == null) {
-            item(key = "brain_affect_unavailable") {
+            .semantics { stateDescription = if (checked) onText else offText }
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = typo().bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (caption != null) {
                 Text(
-                    text = "Affect diagnostics unavailable.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = caption,
+                    style = typo().bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        } else {
-            item(key = "brain_affect_weights") {
-                Text(
-                    text = "Psychology weight: ${current.psychologyWeight} · " +
-                        "mood-aware: ${current.moodAwareRankingEnabled} · " +
-                        "anti-rumination: ${current.antiRuminationActive}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            item(key = "brain_affect_goals") {
-                val goals = current.goalPosterior.distribution.entries
-                    .sortedByDescending { it.value }
-                    .joinToString { "${it.key}=${(it.value * 100).toInt()}%" }
-                Text(
-                    text = "Goal posterior: $goals " +
-                        "(confidence ${(current.goalPosterior.confidence * 100).toInt()}%)",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            item(key = "brain_affect_iso") {
-                Text(
-                    text = "Iso phase: ${current.isoPhase} · dormant nostalgia: ${current.dormantNostalgiaCount}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            item(key = "brain_affect_session") {
-                val session = current.lastSession
-                Text(
-                    text = if (session == null) {
-                        "No session appraisal yet."
-                    } else {
-                        "Last session: peak-end ${(session.peakEndScore * 100).toInt()}% · " +
-                            "tracks ${session.trackCount} · goal ${session.dominantGoal} · " +
-                            "skip-storm ${session.endedInSkipStorm}"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            item(key = "brain_affect_traps") {
-                Text(
-                    text = "Craving traps: ${current.cravingTraps.joinToString { it.trackKey.value }}",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            item(key = "brain_affect_safe") {
-                Text(
-                    text = "Safe harbors: ${current.safeHarbors.joinToString { it.trackKey.value }}",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
         }
-        item(key = "brain_affect_kill") {
-            ElevatedButton(onClick = {
-                homeBrain?.updateConfig { cfg ->
-                    cfg.copy(affect = cfg.affect.copy(psychologyWeight = 0.0, moodAwareRankingEnabled = false))
-                }
-                refreshTick++
-            }) {
-                Text("Kill switch (λ = 0, mood-aware off)")
-            }
-        }
-        item(key = "brain_affect_enable") {
-            ElevatedButton(onClick = {
-                homeBrain?.updateConfig { cfg ->
-                    cfg.copy(affect = cfg.affect.copy(psychologyWeight = cfg.affect.maxPsychologyWeight))
-                }
-                refreshTick++
-            }) {
-                Text("Enable affect scoring (λ = max)")
-            }
-        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+        )
     }
+}
+
+@Composable
+private fun AdminDiagnosticsConfirmDialog(
+    title: String,
+    body: String,
+    confirmLabel: String,
+    destructive: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(text = title) },
+        text = { Text(text = body) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                colors = if (destructive) {
+                    ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                } else {
+                    ButtonDefaults.textButtonColors()
+                },
+            ) {
+                Text(text = confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) {
+                Text(text = stringResource(Res.string.cancel))
+            }
+        },
+    )
 }

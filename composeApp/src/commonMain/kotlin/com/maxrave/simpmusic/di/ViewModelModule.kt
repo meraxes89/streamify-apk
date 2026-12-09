@@ -325,7 +325,10 @@ val viewModelModule =
         }
         viewModel {
             AdminViewModel(
-                get(),
+                planeF = get(),
+                homeBrain = getOrNull(),
+                sduiCollector = getOrNull(),
+                sduiCoordinator = getOrNull(),
             )
         }
         viewModel {
