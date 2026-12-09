@@ -294,13 +294,14 @@ class HomeViewModel(
                             var contPages = 0
                             while (items.none { it.isExactQuickPicksShelf(quickPicksTitle) } &&
                                 !nextCont.isNullOrEmpty() &&
-                                contPages < MAX_QUICK_PICKS_CONTINUATION_PAGES
+                                contPages < MAX_QUICK_PICKS_CONTINUATION_PAGES &&
+                                requestedContinuations.add(nextCont)
                             ) {
                                 val contRes = homeRepository
                                     .getHomeDataContinue(nextCont, viewStr, songStr)
                                     .firstOrNull()
                                 if (contRes is Resource.Success) {
-                                    nextCont = contRes.data?.first
+                                    nextCont = contRes.data?.first?.takeUnless { it.isEmpty() || it in requestedContinuations }
                                     contRes.data?.second?.let { items.addAll(it) }
                                 } else {
                                     break

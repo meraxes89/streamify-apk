@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -360,7 +361,7 @@ class HomeViewModelTest {
             when (method.name) {
                 "getHomeData" -> flowOf(
                     Resource.Success(
-                        Triple("cont_1", listOf(testShelf("Listen again")), null),
+                        Triple("cont_1", listOf(testShelf("Quick picks"), testShelf("Listen again")), null),
                     ),
                 )
                 "getHomeDataContinue" -> {
@@ -389,9 +390,16 @@ class HomeViewModelTest {
             )
 
             vm.getHomeItemList(params = null, refreshBrain = false)
+            withTimeout(5_000L) {
+                vm.continuation.first { it == "cont_2" }
+                vm.homeListState.first { it != ListState.LOADING && it != ListState.PAGINATING }
+            }
 
             assertEquals(listOf("cont_1"), continueCalls)
-            assertEquals(listOf("Listen again", "Page 1 Shelf"), vm.homeItemList.value.map { it.title })
+            assertEquals(
+                listOf("Quick picks", "Listen again", "Page 1 Shelf"),
+                vm.homeItemList.value.map { it.title },
+            )
             assertEquals("cont_2", vm.continuation.value)
             assertEquals(ListState.IDLE, vm.homeListState.value)
         } finally {
@@ -410,7 +418,7 @@ class HomeViewModelTest {
             when (method.name) {
                 "getHomeData" -> flowOf(
                     Resource.Success(
-                        Triple("cont_1", listOf(testShelf("Initial")), null),
+                        Triple("cont_1", listOf(testShelf("Quick picks")), null),
                     ),
                 )
                 "getHomeDataContinue" -> {
@@ -436,8 +444,15 @@ class HomeViewModelTest {
             )
 
             vm.getHomeItemList(params = null, refreshBrain = false)
+            withTimeout(5_000L) {
+                vm.continuation.first { it == "cont_loop" }
+            }
             // Eager preload already consumed cont_1 -> continuation is now cont_loop.
             vm.getContinueHomeItem("cont_loop")
+            withTimeout(5_000L) {
+                vm.continuation.first { it == null }
+                vm.homeListState.first { it != ListState.PAGINATING }
+            }
             // Calling again with the same already-requested token must not re-fetch.
             vm.getContinueHomeItem("cont_loop")
 
@@ -512,9 +527,16 @@ class HomeViewModelTest {
             )
 
             vm.getHomeItemList(params = null, refreshBrain = false)
+            withTimeout(5_000L) {
+                vm.homeListState.first { it != ListState.LOADING }
+            }
             assertEquals(ListState.IDLE, vm.homeListState.value)
 
             vm.getContinueHomeItem(null)
+            withTimeout(5_000L) {
+                vm.homeItemList.first { it.size >= 2 }
+                vm.homeListState.first { it != ListState.PAGINATING }
+            }
             assertEquals(2, requestedParams.size)
             val chosenChip = requestedParams[1]
             assertTrue(chosenChip != null && chosenChip in HomeChipFeedPager.DEFAULT_CHIP_POOL)
@@ -554,6 +576,9 @@ class HomeViewModelTest {
 
             vm.setParams(HomeViewModel.HOME_PARAMS_FOCUS)
             vm.getHomeItemList(params = HomeViewModel.HOME_PARAMS_FOCUS, refreshBrain = false)
+            withTimeout(5_000L) {
+                vm.homeListState.first { it != ListState.LOADING }
+            }
             assertEquals(ListState.PAGINATION_EXHAUST, vm.homeListState.value)
 
             vm.getContinueHomeItem(null)
