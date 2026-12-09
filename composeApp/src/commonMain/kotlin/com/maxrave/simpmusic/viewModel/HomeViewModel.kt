@@ -109,6 +109,7 @@ class HomeViewModel(
     private var paginationJob: Job? = null
     private val paginationInProgress = MutableStateFlow(false)
     private val requestedContinuations = HashSet<String>()
+    private val chipFeedPager = HomeChipFeedPager()
 
     private val _showSnackBarErrorState =
         MutableSharedFlow<String>(
@@ -252,6 +253,7 @@ class HomeViewModel(
         preloadJob?.cancel()
         paginationJob?.cancel()
         requestedContinuations.clear()
+        chipFeedPager.reset()
         paginationInProgress.value = false
         homeJob =
             brainScope.launch {
@@ -327,11 +329,7 @@ class HomeViewModel(
                             _homeItemList.value = listOf()
                         }
                     }
-                    if (continuation.value.isNullOrEmpty()) {
-                        _homeListState.value = ListState.PAGINATION_EXHAUST
-                    } else {
-                        _homeListState.value = ListState.IDLE
-                    }
+                    _homeListState.value = idleOrExhaustState(isFiltered = params != null)
                     when (chart) {
                         is Resource.Success -> {
                             _chart.value = chart.data
@@ -393,8 +391,16 @@ class HomeViewModel(
         item.playAllEndpoint?.let { playFromEndpoint(it, item.title) }
     }
 
+    private fun idleOrExhaustState(isFiltered: Boolean = _params.value != null): ListState =
+        if (!_continuation.value.isNullOrEmpty() || chipFeedPager.hasMore(isFiltered)) {
+            ListState.IDLE
+        } else {
+            ListState.PAGINATION_EXHAUST
+        }
+
     fun getContinueHomeItem(continuation: String?) {
-        if (continuation.isNullOrEmpty()) {
+        val isFiltered = _params.value != null
+        if (continuation.isNullOrEmpty() && !chipFeedPager.hasMore(isFiltered)) {
             _homeListState.value = ListState.PAGINATION_EXHAUST
             return
         }
@@ -402,13 +408,21 @@ class HomeViewModel(
             val viewStr = resolveStringOrDefault(Res.string.view_count, "views")
             val songStr = resolveStringOrDefault(Res.string.song, "song")
             val quickPicksTitle = resolveStringOrDefault(Res.string.quick_picks, "Quick picks")
-            loadContinuationPage(
-                token = continuation,
-                viewStr = viewStr,
-                songStr = songStr,
-                quickPicksTitle = quickPicksTitle,
-                isPreload = false,
-            )
+            if (!continuation.isNullOrEmpty()) {
+                loadContinuationPage(
+                    token = continuation,
+                    viewStr = viewStr,
+                    songStr = songStr,
+                    quickPicksTitle = quickPicksTitle,
+                    isPreload = false,
+                )
+            } else {
+                loadNextChipFeedPage(
+                    viewStr = viewStr,
+                    songStr = songStr,
+                    quickPicksTitle = quickPicksTitle,
+                )
+            }
         }
     }
 
@@ -424,7 +438,7 @@ class HomeViewModel(
             if (!requestedContinuations.add(token)) {
                 if (_continuation.value == token) {
                     _continuation.value = null
-                    _homeListState.value = ListState.PAGINATION_EXHAUST
+                    _homeListState.value = idleOrExhaustState()
                 }
                 return
             }
@@ -444,12 +458,7 @@ class HomeViewModel(
                             _continuation.value = nextToken
                             val newItems = home.data?.second ?: emptyList()
                             _homeItemList.update { it.appendDeduplicated(newItems, quickPicksTitle) }
-                            _homeListState.value =
-                                if (nextToken.isNullOrEmpty()) {
-                                    ListState.PAGINATION_EXHAUST
-                                } else {
-                                    ListState.IDLE
-                                }
+                            _homeListState.value = idleOrExhaustState()
                         }
 
                         is Resource.Error -> {
@@ -460,10 +469,61 @@ class HomeViewModel(
                                 _showSnackBarErrorState.tryEmit(errorMsg)
                                 makeToast(errorMsg)
                             }
-                            _homeListState.value = ListState.PAGINATION_EXHAUST
+                            _homeListState.value = idleOrExhaustState()
                         }
                     }
                 }
+        } finally {
+            paginationInProgress.value = false
+        }
+    }
+
+    private suspend fun loadNextChipFeedPage(
+        viewStr: String,
+        songStr: String,
+        quickPicksTitle: String,
+    ) {
+        if (!paginationInProgress.compareAndSet(false, true)) return
+        try {
+            _homeListState.value = ListState.PAGINATING
+            var attempts = 0
+            while (attempts < 2) {
+                val request = chipFeedPager.nextRequest(isFiltered = _params.value != null) ?: break
+                val previousSize = _homeItemList.value.size
+                when (request) {
+                    is ChipFeedRequest.Initial -> {
+                        homeRepository.getHomeData(request.params, viewStr, songStr).collect { res ->
+                            when (res) {
+                                is Resource.Success -> {
+                                    chipFeedPager.onPageLoaded(res.data?.first)
+                                    val newItems = res.data?.second ?: emptyList()
+                                    _homeItemList.update { it.appendDeduplicated(newItems, quickPicksTitle) }
+                                }
+                                is Resource.Error -> {
+                                    chipFeedPager.onPageFailed()
+                                }
+                            }
+                        }
+                    }
+                    is ChipFeedRequest.Continue -> {
+                        homeRepository.getHomeDataContinue(request.token, viewStr, songStr).collect { res ->
+                            when (res) {
+                                is Resource.Success -> {
+                                    chipFeedPager.onPageLoaded(res.data?.first)
+                                    val newItems = res.data?.second ?: emptyList()
+                                    _homeItemList.update { it.appendDeduplicated(newItems, quickPicksTitle) }
+                                }
+                                is Resource.Error -> {
+                                    chipFeedPager.onPageFailed()
+                                }
+                            }
+                        }
+                    }
+                }
+                if (_homeItemList.value.size > previousSize) break
+                attempts++
+            }
+            _homeListState.value = idleOrExhaustState()
         } finally {
             paginationInProgress.value = false
         }
