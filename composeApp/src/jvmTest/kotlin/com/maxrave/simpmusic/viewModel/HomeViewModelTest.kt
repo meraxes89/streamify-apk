@@ -1,7 +1,9 @@
 package com.maxrave.simpmusic.viewModel
 
+import com.maxrave.domain.data.model.home.HomeItem
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.repository.HomeRepository
+import com.maxrave.domain.utils.Resource
 import com.streamify.brain.api.AnchorArtist
 import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.GenreId
@@ -26,6 +28,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.lang.reflect.Proxy
@@ -313,6 +317,273 @@ class HomeViewModelTest {
             assertEquals(1, calls)
         } finally {
             flushScope.cancel()
+            workScope.cancel()
+        }
+    }
+
+    private fun testDataStore(): DataStoreManager {
+        val backing = HashMap<String, MutableStateFlow<String?>>()
+        val emptyTextFlow = MutableStateFlow("")
+        return Proxy.newProxyInstance(
+            DataStoreManager::class.java.classLoader,
+            arrayOf(DataStoreManager::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getString" -> {
+                    val key = args[0] as String
+                    backing.getOrPut(key) { MutableStateFlow(null) }
+                }
+                "putString" -> {
+                    val key = args[0] as String
+                    val value = args[1] as String
+                    backing.getOrPut(key) { MutableStateFlow(null) }.value = value
+                    Unit
+                }
+                "getLocation", "getChartKey", "getCookie" -> emptyTextFlow
+                else -> emptyTextFlow
+            }
+        } as DataStoreManager
+    }
+
+    private fun testShelf(title: String): HomeItem = HomeItem(
+        contents = emptyList(),
+        title = title,
+    )
+
+    @Test
+    fun getHomeItemListEagerlyPreloadsFirstContinuationAndDeduplicatesShelves() = runBlocking {
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val continueCalls = ArrayList<String>()
+        val repo = Proxy.newProxyInstance(
+            HomeRepository::class.java.classLoader,
+            arrayOf(HomeRepository::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getHomeData" -> flowOf(
+                    Resource.Success(
+                        Triple("cont_1", listOf(testShelf("Quick picks"), testShelf("Listen again")), null),
+                    ),
+                )
+                "getHomeDataContinue" -> {
+                    val token = args[0] as String
+                    continueCalls.add(token)
+                    flowOf(
+                        Resource.Success(
+                            Pair("cont_2", listOf(testShelf("Listen again"), testShelf("Page 1 Shelf"))),
+                        ),
+                    )
+                }
+                "getMoodAndMomentsData" -> flowOf(Resource.Error<Any>("skip"))
+                "getChartData" -> flowOf(Resource.Error<Any>("skip"))
+                "getNewRelease" -> flowOf(Resource.Error<Any>("skip"))
+                else -> emptyFlow<Any>()
+            }
+        } as HomeRepository
+
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = testDataStore(),
+                homeRepository = repo,
+                homeBrain = FakeHomeBrain(),
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            vm.getHomeItemList(params = null, refreshBrain = false)
+            withTimeout(5_000L) {
+                vm.continuation.first { it == "cont_2" }
+                vm.homeListState.first { it != ListState.LOADING && it != ListState.PAGINATING }
+            }
+
+            assertEquals(listOf("cont_1"), continueCalls)
+            assertEquals(
+                listOf("Quick picks", "Listen again", "Page 1 Shelf"),
+                vm.homeItemList.value.map { it.title },
+            )
+            assertEquals("cont_2", vm.continuation.value)
+            assertEquals(ListState.IDLE, vm.homeListState.value)
+        } finally {
+            workScope.cancel()
+        }
+    }
+
+    @Test
+    fun getContinueHomeItemPreventsDuplicateContinuationLoops() = runBlocking {
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val continueCalls = ArrayList<String>()
+        val repo = Proxy.newProxyInstance(
+            HomeRepository::class.java.classLoader,
+            arrayOf(HomeRepository::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getHomeData" -> flowOf(
+                    Resource.Success(
+                        Triple("cont_1", listOf(testShelf("Quick picks")), null),
+                    ),
+                )
+                "getHomeDataContinue" -> {
+                    val token = args[0] as String
+                    continueCalls.add(token)
+                    when (token) {
+                        "cont_1" -> flowOf(Resource.Success(Pair("cont_loop", listOf(testShelf("Page 1")))))
+                        else -> flowOf(Resource.Success(Pair("cont_loop", listOf(testShelf("Loop Shelf")))))
+                    }
+                }
+                "getMoodAndMomentsData", "getChartData", "getNewRelease" -> flowOf(Resource.Error<Any>("skip"))
+                else -> emptyFlow<Any>()
+            }
+        } as HomeRepository
+
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = testDataStore(),
+                homeRepository = repo,
+                homeBrain = FakeHomeBrain(),
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            vm.getHomeItemList(params = null, refreshBrain = false)
+            withTimeout(5_000L) {
+                vm.continuation.first { it == "cont_loop" }
+            }
+            // Eager preload already consumed cont_1 -> continuation is now cont_loop.
+            vm.getContinueHomeItem("cont_loop")
+            withTimeout(5_000L) {
+                vm.continuation.first { it == null }
+                vm.homeListState.first { it != ListState.PAGINATING }
+            }
+            // Calling again with the same already-requested token must not re-fetch.
+            vm.getContinueHomeItem("cont_loop")
+
+            assertEquals(listOf("cont_1", "cont_loop"), continueCalls)
+            assertEquals(null, vm.continuation.value)
+            assertEquals(ListState.IDLE, vm.homeListState.value)
+        } finally {
+            workScope.cancel()
+        }
+    }
+
+    @Test
+    fun homeChipFeedPagerContinuesActiveChipThenCyclesPoolAndResets() {
+        val pager = HomeChipFeedPager(
+            chipPool = listOf("chip_a", "chip_b"),
+            random = kotlin.random.Random(0),
+        )
+        assertTrue(pager.hasMore(isFiltered = false))
+        assertFalse(pager.hasMore(isFiltered = true))
+
+        val first = pager.nextRequest(isFiltered = false) as ChipFeedRequest.Initial
+        pager.onPageLoaded("chip_cont_1")
+        assertTrue(pager.hasMore(isFiltered = false))
+
+        val second = pager.nextRequest(isFiltered = false) as ChipFeedRequest.Continue
+        assertEquals(first.params, second.params)
+        assertEquals("chip_cont_1", second.token)
+        pager.onPageLoaded(null)
+
+        val third = pager.nextRequest(isFiltered = false) as ChipFeedRequest.Initial
+        assertTrue(third.params != first.params)
+        pager.onPageLoaded(null)
+
+        assertFalse(pager.hasMore(isFiltered = false))
+        assertEquals(null, pager.nextRequest(isFiltered = false))
+
+        pager.reset()
+        assertTrue(pager.hasMore(isFiltered = false))
+    }
+
+    @Test
+    fun unfilteredHomeChainsIntoMoodChipsWhenMainContinuationExhausts() = runBlocking {
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val requestedParams = ArrayList<String?>()
+        val repo = Proxy.newProxyInstance(
+            HomeRepository::class.java.classLoader,
+            arrayOf(HomeRepository::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getHomeData" -> {
+                    val param = args[0] as String?
+                    requestedParams.add(param)
+                    if (param == null) {
+                        flowOf(Resource.Success(Triple(null, listOf(testShelf("Main Shelf")), null)))
+                    } else {
+                        flowOf(Resource.Success(Triple(null, listOf(testShelf("Chip $param")), null)))
+                    }
+                }
+                "getHomeDataContinue" -> flowOf(Resource.Success(Pair(null, emptyList<HomeItem>())))
+                "getMoodAndMomentsData", "getChartData", "getNewRelease" -> flowOf(Resource.Error<Any>("skip"))
+                else -> emptyFlow<Any>()
+            }
+        } as HomeRepository
+
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = testDataStore(),
+                homeRepository = repo,
+                homeBrain = FakeHomeBrain(),
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            vm.getHomeItemList(params = null, refreshBrain = false)
+            withTimeout(5_000L) {
+                vm.homeListState.first { it != ListState.LOADING }
+            }
+            assertEquals(ListState.IDLE, vm.homeListState.value)
+
+            vm.getContinueHomeItem(null)
+            withTimeout(5_000L) {
+                vm.homeItemList.first { it.size >= 2 }
+                vm.homeListState.first { it != ListState.PAGINATING }
+            }
+            assertEquals(2, requestedParams.size)
+            val chosenChip = requestedParams[1]
+            assertTrue(chosenChip != null && chosenChip in HomeChipFeedPager.DEFAULT_CHIP_POOL)
+            assertEquals(listOf("Main Shelf", "Chip $chosenChip"), vm.homeItemList.value.map { it.title })
+            assertEquals(ListState.IDLE, vm.homeListState.value)
+        } finally {
+            workScope.cancel()
+        }
+    }
+
+    @Test
+    fun filteredHomeDoesNotChainIntoOtherMoodChips() = runBlocking {
+        val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val requestedParams = ArrayList<String?>()
+        val repo = Proxy.newProxyInstance(
+            HomeRepository::class.java.classLoader,
+            arrayOf(HomeRepository::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getHomeData" -> {
+                    requestedParams.add(args[0] as String?)
+                    flowOf(Resource.Success(Triple(null, listOf(testShelf("Focus Shelf")), null)))
+                }
+                "getMoodAndMomentsData", "getChartData", "getNewRelease" -> flowOf(Resource.Error<Any>("skip"))
+                else -> emptyFlow<Any>()
+            }
+        } as HomeRepository
+
+        try {
+            val vm = HomeViewModel(
+                dataStoreManager = testDataStore(),
+                homeRepository = repo,
+                homeBrain = FakeHomeBrain(),
+                workScope = workScope,
+                autoInit = false,
+            )
+
+            vm.setParams(HomeViewModel.HOME_PARAMS_FOCUS)
+            vm.getHomeItemList(params = HomeViewModel.HOME_PARAMS_FOCUS, refreshBrain = false)
+            withTimeout(5_000L) {
+                vm.homeListState.first { it != ListState.LOADING }
+            }
+            assertEquals(ListState.PAGINATION_EXHAUST, vm.homeListState.value)
+
+            vm.getContinueHomeItem(null)
+            assertEquals(listOf<String?>(HomeViewModel.HOME_PARAMS_FOCUS), requestedParams)
+        } finally {
             workScope.cancel()
         }
     }
