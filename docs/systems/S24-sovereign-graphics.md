@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: a71f0a3621201f0f4b29e08c0be27537f33e09d4 -->
+<!-- doc-verified-against: 829735314ad1c1a87037eb1f507bb88e7908dc8d -->
 
 ---
 
@@ -493,3 +493,21 @@ python3 scripts/verify_docs.py
     `NowPlayingContentAppleMusic.kt`, `NowPlayingContentSoundCloud.kt`, and
     `FullscreenLyricsContent.kt` pass `seedColorProvider` to draw-phase leaves instead
     of reading `startColor.value` in style roots.
+* **Issue #515 Phase 3 — Artwork Decoding, Blur/Mesh Layer Caching, & Brush Allocations:**
+  - `NowPlayingContentAppleMusic.kt` and `NowPlayingContentSoundCloud.kt` pass container
+    dimensions via `.size(...)` on player artwork/backdrop requests, unify `diskCacheKey`
+    (dropping the `"BIGGER"` suffix mismatch), and replace SoundCloud's second
+    full-screen `Offscreen`+`DstIn`+blur copy with a single `AsyncImage` + cached
+    `drawWithCache` gradient scrim.
+  - `NowPlayingContentAppleMusic.kt` scales the non-Sovereign frosted artwork backdrop
+    and `TopBandBlur` to `0.25×` (`fillMaxSize(0.25f)` + scaled blur radius + `4×`
+    outer layer scale) and draws `TOP_WASH_UNIT_BRUSH` with `alpha` in `drawBehind`.
+  - `AppleMusicMeshBackdrop.kt` adds `AppleMusicMeshCache` (8-entry LRU keyed by
+    artwork, seed, and orientation) and `AppleMusicMeshBackdropState` so simultaneous
+    backdrop instances share one `Animatable` + `0.25×` `GraphicsLayer` (`AppleMusicMeshBackdropTest`).
+  - `AppleMusicShared.kt` adds `appleMusicGradientStops` (running
+    `ensureLyricsBackdropContrast()` once per seed) and caches fade brushes in
+    `drawWithCache` (`appleMusicVerticalFadeEdges`, `appleMusicFadeBetween`);
+    `FullscreenLyricsContent.kt` (`AnimatedLyricsGradientBackground`) reads all
+    animated gradient floats in `drawBehind`, and `NowPlayingContentSpotify.kt` caches
+    its 25-stop `smoothScrimBrush` in `drawWithCache`.
