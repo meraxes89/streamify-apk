@@ -215,7 +215,13 @@ fun MiniPlayer(
             settledTrackId = songEntity?.videoId
         }
     }
-    val luminance = rememberGlassLuminance(layer, enabled = useGlassSurface && isVisible, trigger = settledTrackId)
+    val interactiveReady = com.maxrave.simpmusic.startup.LocalColdStartInteractiveReady.current
+    val luminance =
+        rememberGlassLuminance(
+            layer,
+            enabled = useGlassSurface && isVisible && interactiveReady,
+            trigger = settledTrackId,
+        )
 
     val isDarkTheme = LocalIsDarkTheme.current
     val textColor by animateColorAsState(

@@ -986,7 +986,7 @@ private fun rememberCardImageRequest(
     url: String?,
     widthPx: Int,
     heightPx: Int = widthPx,
-    crossfadeMs: Int = 550,
+    crossfadeMs: Int = 150,
 ): ImageRequest {
     val context = LocalPlatformContext.current
     return remember(url, widthPx, heightPx, crossfadeMs, context) {

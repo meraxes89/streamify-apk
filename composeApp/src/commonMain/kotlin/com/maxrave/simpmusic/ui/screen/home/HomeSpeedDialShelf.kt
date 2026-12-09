@@ -475,7 +475,7 @@ private fun SpeedDialArtwork(
                     .memoryCachePolicy(CachePolicy.ENABLED)
                     .diskCacheKey(url)
                     .memoryCacheKey(url)
-                    .crossfade(300)
+                    .crossfade(150)
                     .build()
             }
         AsyncImage(

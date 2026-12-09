@@ -486,7 +486,23 @@ fun HomeScreen(
     var topHeaderColor by remember(initialTopHeaderColor) {
         mutableStateOf(initialTopHeaderColor)
     }
-    val animatedColor by animateColorAsState(topHeaderColor, tween(500))
+    var hasSnappedHeaderTint by remember { mutableStateOf(false) }
+    val headerTintSpec: androidx.compose.animation.core.AnimationSpec<Color> =
+        if (!hasSnappedHeaderTint && initialTopHeaderColor == backgroundColor) {
+            androidx.compose.animation.core.snap()
+        } else {
+            com.maxrave.simpmusic.ui.theme.motionSpec(tween(500))
+        }
+    val animatedColor by animateColorAsState(
+        targetValue = topHeaderColor,
+        animationSpec = headerTintSpec,
+        finishedListener = {
+            if (!hasSnappedHeaderTint && it != backgroundColor) {
+                hasSnappedHeaderTint = true
+            }
+        },
+        label = "HomeHeaderTint",
+    )
 
     val platformContext = LocalPlatformContext.current
     val isInteractiveReady = LocalColdStartInteractiveReady.current
@@ -873,7 +889,7 @@ fun HomeScreen(
             val effectiveLoading = loading && !hasBrainShelves
             Crossfade(
                 targetState = effectiveLoading,
-                animationSpec = motionSpec(tween(350)),
+                animationSpec = motionSpec(tween(150)),
                 label = "Home Shimmer",
             ) { isLoading ->
                 if (!isLoading) {
