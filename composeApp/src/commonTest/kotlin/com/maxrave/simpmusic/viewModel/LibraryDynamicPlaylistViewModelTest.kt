@@ -25,6 +25,7 @@ import com.maxrave.domain.data.model.streams.YouTubeWatchEndpoint
 import com.maxrave.domain.repository.AlbumRepository
 import com.maxrave.domain.repository.AnalyticsRepository
 import com.maxrave.domain.repository.ArtistRepository
+import com.maxrave.domain.repository.ArtistSongsPage
 import com.maxrave.domain.repository.CacheRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.Resource
@@ -341,6 +342,8 @@ class LibraryDynamicPlaylistViewModelTest {
         override suspend fun updateArtistInLibrary(inLibrary: LocalDateTime, channelId: String) {}
 
         override fun getArtistData(channelId: String): Flow<Resource<ArtistBrowse>> = emptyFlow()
+
+        override suspend fun getArtistSongsContinuation(continuation: String): Resource<ArtistSongsPage> = Resource.Error("unused")
     }
 
     private class FakeAnalyticsRepository : AnalyticsRepository {
@@ -350,6 +353,8 @@ class LibraryDynamicPlaylistViewModelTest {
             albumBrowseId: String?,
             durationSecond: Long,
             listenedSecond: Long,
+            syncId: String?,
+            recordSync: Boolean,
         ): Flow<Long> = emptyFlow()
 
         override suspend fun getPlaybackEventsByOffset(offset: Int, limit: Int): Flow<List<PlaybackEventEntity>> = emptyFlow()
@@ -398,7 +403,7 @@ class LibraryDynamicPlaylistViewModelTest {
             emptyFlow()
 
         override suspend fun getPeriodStats(startTimestamp: LocalDateTime, endTimestamp: LocalDateTime): AnalyticsPeriodStats =
-            AnalyticsPeriodStats(0L, 0L, 0L, 0L)
+            AnalyticsPeriodStats(0, 0, 0L, 0L)
     }
 
     private open class FakeCacheRepository : CacheRepository {
