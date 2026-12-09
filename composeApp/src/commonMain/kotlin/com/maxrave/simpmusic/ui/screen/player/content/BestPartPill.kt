@@ -63,6 +63,7 @@ internal fun BestPartPill(
     actions: NowPlayingContentActions,
     modifier: Modifier = Modifier,
 ) {
+    if (!state.showBestPartPill) return
     val startMs = state.bestPartStartMs ?: return
     val timeline by state.timelineFlow.collectAsStateWithLifecycle()
 

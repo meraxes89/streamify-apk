@@ -155,6 +155,8 @@ data class NowPlayingContentState(
      * `data/bestpart/BestPartRepository`.
      */
     val bestPartStartMs: Long? = null,
+    /** The user's Best Part pill setting (persisted in `BestPartRepository`); false hides every pill. */
+    val showBestPartPill: Boolean = true,
 )
 
 /**

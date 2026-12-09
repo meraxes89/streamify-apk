@@ -621,8 +621,9 @@ fun NowPlayingScreenContent(
                 }
             }
         }
+    val showBestPartPill by BestPartRepository.shared.showPill.collectAsStateWithLifecycle()
     val bestPartStartMs by
-        produceState<Long?>(null, commentsVideoId, bestPartLines) {
+        produceState<Long?>(null, commentsVideoId, bestPartLines, showBestPartPill) {
             value =
                 runCatching {
                     BestPartRepository.shared.startFor(
@@ -663,6 +664,7 @@ fun NowPlayingScreenContent(
             videoAspectRatio = rememberVideoAspectRatio(MAIN_PLAYER) ?: 16f / 9,
             videoId = commentsVideoId,
             bestPartStartMs = bestPartStartMs,
+            showBestPartPill = showBestPartPill,
         )
     val currentScreenDataState by rememberUpdatedState(screenDataState)
     val currentBestPartStartMs by rememberUpdatedState(bestPartStartMs)

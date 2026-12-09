@@ -521,6 +521,10 @@ private fun NowPlayingM3ExpressiveLayout(
                             }
                         }
 
+                        // Best Part pill: between the lyric gap and the info block, only
+                        // while the best part is still ahead. See BestPartPill.
+                        BestPartPill(state = state, actions = actions)
+
                         // === 6. Info block ===
                         Box {
                             Column(

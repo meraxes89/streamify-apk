@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.data.bestpart
 
+import com.streamify.brain.adapter.BrainSegmentWriter
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -100,7 +102,7 @@ class BestPartRepositoryTest {
         }
 
     @Test
-    fun aNonYouTubeIdNeverFetches() =
+    fun aNonYouTubeTrackResolvesFromChorusWithoutFetching() =
         runTest {
             var fetches = 0
             val repo =
@@ -108,8 +110,11 @@ class BestPartRepositoryTest {
                     answer = { heatAnswer() },
                     fetches = { fetches++ },
                 )
-            assertNull(repo.startFor("content://media/audio/123", durationMs = 180_000L, lines = chorusLines))
+            // No id, or a non-YouTube id (SoundCloud, local file): no curve exists to
+            // fetch, but the chorus in the synced lyrics still counts.
             assertNull(repo.startFor(null, durationMs = 180_000L, lines = chorusLines))
+            assertEquals(29_750L, repo.startFor("content://media/audio/123", durationMs = 180_000L, lines = chorusLines))
+            assertNull(repo.startFor("content://media/audio/123", durationMs = 180_000L, lines = emptyList()))
             assertEquals(0, fetches)
         }
 
@@ -148,4 +153,119 @@ class BestPartRepositoryTest {
             assertTrue("started at $start", start in (38 * segment - 1_000L)..(41 * segment))
             assertEquals(2, fetches)
         }
+
+    @Test
+    fun heatsArePersistedAcrossInstances() =
+        runTest {
+            var fetches = 0
+            val writer = FakeSegmentWriter()
+            val first =
+                BestPartRepository(
+                    fetchNext = {
+                        fetches++
+                        heatAnswer()
+                    },
+                    nowMs = { 1_000L },
+                    writer = writer,
+                )
+            val start = first.startFor(videoId, durationMs = 240_000L, lines = emptyList())
+            assertNotNull(start)
+
+            // A fresh repository over the same store (the next app run) reuses the
+            // persisted curve instead of fetching again.
+            val relaunched =
+                BestPartRepository(
+                    fetchNext = {
+                        fetches++
+                        heatAnswer()
+                    },
+                    nowMs = { 2_000L },
+                    writer = writer,
+                )
+            assertEquals(start, relaunched.startFor(videoId, durationMs = 240_000L, lines = emptyList()))
+            assertEquals(1, fetches)
+        }
+
+    @Test
+    fun theTogglePersistsAndSuppressesResolution() =
+        runTest {
+            var fetches = 0
+            val writer = FakeSegmentWriter()
+            val repo =
+                BestPartRepository(
+                    fetchNext = {
+                        fetches++
+                        noCurveAnswer()
+                    },
+                    nowMs = { 1_000L },
+                    writer = writer,
+                )
+            repo.setShowPill(false)
+
+            val relaunched =
+                BestPartRepository(
+                    fetchNext = {
+                        fetches++
+                        noCurveAnswer()
+                    },
+                    nowMs = { 2_000L },
+                    writer = writer,
+                )
+            relaunched.ensureLoaded()
+            assertFalse(relaunched.showPill.value)
+            assertNull(relaunched.startFor(videoId, durationMs = 180_000L, lines = chorusLines))
+            assertEquals(0, fetches)
+        }
+
+    @Test
+    fun aCorruptSnapshotIsQuarantinedNotFatal() =
+        runTest {
+            val writer =
+                FakeSegmentWriter().apply {
+                    snapshots[BestPartRepository.SEGMENT_HEATS] = "not json{"
+                }
+            val repo =
+                BestPartRepository(
+                    fetchNext = { noCurveAnswer() },
+                    nowMs = { 1_000L },
+                    writer = writer,
+                )
+            assertEquals(29_750L, repo.startFor(videoId, durationMs = 180_000L, lines = chorusLines))
+            assertTrue(writer.snapshots.containsKey("${BestPartRepository.SEGMENT_HEATS}_corrupt"))
+        }
+}
+
+/** In-memory [BrainSegmentWriter]: snapshots and logs kept in plain maps. */
+private class FakeSegmentWriter : BrainSegmentWriter {
+    val snapshots = mutableMapOf<String, String>()
+    private val logs = mutableMapOf<String, MutableList<String>>()
+
+    override suspend fun appendLine(
+        segment: String,
+        line: String,
+    ): Long {
+        val lines = logs.getOrPut(segment) { mutableListOf() }
+        lines += line
+        return lines.size.toLong()
+    }
+
+    override suspend fun writeSnapshot(
+        segment: String,
+        json: String,
+    ) {
+        snapshots[segment] = json
+    }
+
+    override suspend fun readSnapshot(segment: String): String? = snapshots[segment]
+
+    override suspend fun readLines(segment: String): List<String> = logs[segment].orEmpty()
+
+    override suspend fun clearSegment(segment: String) {
+        snapshots.remove(segment)
+        logs.remove(segment)
+    }
+
+    override suspend fun truncateLog(segment: String) {
+        logs[segment]?.clear()
+    }
 }

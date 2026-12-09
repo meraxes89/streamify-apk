@@ -641,6 +641,9 @@ private fun AppleMusicMainView(
                     typography = typography,
                     onClick = { onSelectView(AppleMusicView.LYRICS) },
                 )
+                // Best Part pill: under the lyric strip, above the bottom cluster,
+                // only while the best part is still ahead. See BestPartPill.
+                BestPartPill(state = state, actions = actions)
                 AppleMusicBottomCluster(
                     state = state,
                     actions = actions,
