@@ -1427,9 +1427,12 @@ private fun MainAppContent(
                                             LocalNowPlayingOpen provides isShowNowPlaylistScreen,
                                             LocalUserStarted provides userStarted,
                                             LocalPlaybackActive provides isPlaying,
-                                            LocalWindowBackdrop provides (
-                                                if (!isDesktopShell && isLiquidGlassEnabled == TRUE) backdrop else null
-                                            ),
+                                            // Do not pass the outer layerBackdrop(backdrop) down via LocalWindowBackdrop:
+                                            // HomeScreen, SearchScreen, and LibraryScreen live inside that Box, so
+                                            // sampling it from their top glass chips creates a RenderNode cycle
+                                            // (RenderNode::prepareTreeImpl stack overflow). Each screen falls back
+                                            // to its own sibling rememberBackdrop on the scrolling feed only.
+                                            LocalWindowBackdrop provides null,
                                         ) {
                                             AppNavigationGraph(
                                                 innerPadding = innerPadding,
