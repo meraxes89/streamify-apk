@@ -157,6 +157,8 @@ data class NowPlayingContentState(
     val bestPartStartMs: Long? = null,
     /** The user's Best Part pill setting (persisted in `BestPartRepository`); false hides every pill. */
     val showBestPartPill: Boolean = true,
+    /** Display label for the "Lyrics by …" caption, or null while there are no lyrics to caption. */
+    val lyricsCaptionLabel: String? = null,
 )
 
 /**
@@ -197,4 +199,6 @@ class NowPlayingContentActions(
     val onQueueItemMore: (index: Int, track: Track) -> Unit,
     /** Seeks to [NowPlayingContentState.bestPartStartMs]; a no-op in styles that show no pill. */
     val onBestPartClick: () -> Unit = {},
+    /** Opens the lyrics provider sheet (the shell hosts it, once, for every style). */
+    val onShowLyricsProviders: () -> Unit = {},
 )

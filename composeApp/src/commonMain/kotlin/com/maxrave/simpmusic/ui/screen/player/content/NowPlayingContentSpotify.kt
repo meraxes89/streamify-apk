@@ -131,6 +131,7 @@ import com.maxrave.simpmusic.extension.parseTimestampToMilliseconds
 import com.maxrave.simpmusic.extension.smoothScrimBrush
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.LyricText
+import com.maxrave.simpmusic.ui.component.lyrics.LyricsByCaption
 import com.maxrave.simpmusic.ui.component.AIBadge
 import com.maxrave.simpmusic.ui.component.DescriptionView
 import com.maxrave.simpmusic.ui.component.ExplicitBadge
@@ -1039,6 +1040,9 @@ fun NowPlayingContentSpotify(
                                 }
                             }
 
+                            // "Lyrics by …" caption: taps open the provider sheet.
+                            LyricsByCaption(label = state.lyricsCaptionLabel, onClick = actions.onShowLyricsProviders)
+
                             // Best Part pill: under the artwork, above the info layout,
                             // only while the best part is still ahead. See BestPartPill.
                             BestPartPill(state = state, actions = actions)
@@ -1449,6 +1453,7 @@ fun NowPlayingContentSpotify(
                                                 onLineClick = { f ->
                                                     actions.onUIEvent(UIEvent.UpdateProgress(f))
                                                 },
+                                                isPlaying = state.controllerState.isPlaying,
                                             )
                                         }
                                     }

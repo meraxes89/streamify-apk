@@ -146,6 +146,7 @@ import com.maxrave.simpmusic.ui.component.LoadingDialog
 import com.maxrave.simpmusic.ui.component.RippleIconButton
 import com.maxrave.simpmusic.ui.component.SettingGroup
 import com.maxrave.simpmusic.data.bestpart.BestPartRepository
+import com.maxrave.simpmusic.ui.component.lyrics.LyricsSourcesConfigurator
 import com.maxrave.simpmusic.ui.component.SettingItem
 import com.maxrave.simpmusic.ui.icon.*
 import com.maxrave.simpmusic.ui.navigation.destination.home.AdminDashboardDestination
@@ -167,7 +168,6 @@ import com.maxrave.simpmusic.viewModel.SettingAlertState
 import com.maxrave.simpmusic.viewModel.SettingBasicAlertState
 import com.maxrave.simpmusic.viewModel.SettingsViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
-import com.maxrave.simpmusic.viewModel.YtAtvSlyrLyricsPipeline
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.api.HomeEvent
 import com.streamify.brain.api.TasteSnapshot
@@ -393,6 +393,7 @@ import simpmusic.composeapp.generated.resources.romanization_serbian
 import simpmusic.composeapp.generated.resources.romanization_ukrainian
 import simpmusic.composeapp.generated.resources.lyrics_style_apple_music
 import simpmusic.composeapp.generated.resources.lyrics_style_classic
+import simpmusic.composeapp.generated.resources.lyrics_sources
 import simpmusic.composeapp.generated.resources.main_lyrics_provider
 import simpmusic.composeapp.generated.resources.manage_your_youtube_accounts
 import simpmusic.composeapp.generated.resources.maxrave_dev
@@ -751,6 +752,9 @@ fun SettingScreen(
     val customThemeColorHex by sharedViewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
     val nowPlayingStyle by sharedViewModel.getNowPlayingStyle().collectAsStateWithLifecycle(DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY)
     val showBestPart by BestPartRepository.shared.showPill.collectAsStateWithLifecycle()
+    val lyricsLadderSettings by sharedViewModel.lyricsLadderSettings.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { sharedViewModel.loadLyricsLadderSettings() }
+    var showLyricsSourcesConfigurator by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { BestPartRepository.shared.ensureLoaded() }
     val lyricsStyle by sharedViewModel.getLyricsStyle().collectAsStateWithLifecycle(DataStoreManager.LYRICS_STYLE_CLASSIC)
     val romanizationStored by sharedViewModel.getRomanizationLanguages().collectAsStateWithLifecycle("")
@@ -2147,56 +2151,38 @@ fun SettingScreen(
                     collapsible = true,
                     initiallyExpanded = true,
                     forceExpanded = forceExpandGroups,
-                    summary = stringResource(Res.string.main_lyrics_provider),
+                    summary = stringResource(Res.string.lyrics_sources),
                 ) {
+                // Ladder configurator replaces the old single-provider picker: the stored
+                // legacy provider key no longer selects the path (it maps to the ladder).
                 SettingItem(
-                    title = stringResource(Res.string.main_lyrics_provider),
+                    title = stringResource(Res.string.lyrics_sources),
                     subtitle =
-                        when (mainLyricsProvider) {
-                            YtAtvSlyrLyricsPipeline.PROVIDER_KEY -> YtAtvSlyrLyricsPipeline.PROVIDER_DISPLAY_NAME
-                            DataStoreManager.SIMPMUSIC -> stringResource(Res.string.simpmusic_lyrics)
-                            DataStoreManager.YOUTUBE -> stringResource(Res.string.youtube_transcript)
-                            DataStoreManager.LRCLIB -> stringResource(Res.string.lrclib)
-                            DataStoreManager.BETTER_LYRICS -> stringResource(Res.string.better_lyrics)
-                            else -> stringResource(Res.string.unknown)
-                        },
-                    onClick = {
-                        viewModel.setAlertData(
-                            SettingAlertState(
-                                title = runBlocking { getString(Res.string.main_lyrics_provider) },
-                                selectOne =
-                                    SettingAlertState.SelectData(
-                                        listSelect =
-                                            listOf(
-                                                (mainLyricsProvider == YtAtvSlyrLyricsPipeline.PROVIDER_KEY) to
-                                                    YtAtvSlyrLyricsPipeline.PROVIDER_DISPLAY_NAME,
-                                                (mainLyricsProvider == DataStoreManager.SIMPMUSIC) to
-                                                    runBlocking { getString(Res.string.simpmusic_lyrics) },
-                                                (mainLyricsProvider == DataStoreManager.YOUTUBE) to
-                                                    runBlocking { getString(Res.string.youtube_transcript) },
-                                                (mainLyricsProvider == DataStoreManager.LRCLIB) to runBlocking { getString(Res.string.lrclib) },
-                                                (mainLyricsProvider == DataStoreManager.BETTER_LYRICS) to
-                                                    runBlocking { getString(Res.string.better_lyrics) },
-                                            ),
-                                    ),
-                                confirm =
-                                    runBlocking { getString(Res.string.change) } to { state ->
-                                        viewModel.setLyricsProvider(
-                                            when (state.selectOne?.getSelectedIndex()) {
-                                                0 -> YtAtvSlyrLyricsPipeline.PROVIDER_KEY
-                                                1 -> DataStoreManager.SIMPMUSIC
-                                                2 -> DataStoreManager.YOUTUBE
-                                                3 -> DataStoreManager.LRCLIB
-                                                4 -> DataStoreManager.BETTER_LYRICS
-                                                else -> YtAtvSlyrLyricsPipeline.PROVIDER_KEY
-                                            },
-                                        )
-                                    },
-                                dismiss = runBlocking { getString(Res.string.cancel) },
-                            ),
-                        )
-                    },
+                        lyricsLadderSettings.sequence.firstOrNull()?.label.orEmpty() +
+                            if (lyricsLadderSettings.sequence.size > 1) {
+                                " +${lyricsLadderSettings.sequence.size - 1}"
+                            } else {
+                                ""
+                            },
+                    onClick = { showLyricsSourcesConfigurator = true },
                 )
+
+                if (showLyricsSourcesConfigurator) {
+                    ModalBottomSheet(
+                        onDismissRequest = { showLyricsSourcesConfigurator = false },
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.lyrics_sources),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(start = 20.dp, top = 8.dp),
+                        )
+                        LyricsSourcesConfigurator(
+                            settings = lyricsLadderSettings,
+                            onSettingsChange = { sharedViewModel.saveLyricsLadderSettings(it) },
+                        )
+                    }
+                }
 
                 SettingItem(
                     title = stringResource(Res.string.lyrics_offset),
