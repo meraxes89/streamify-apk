@@ -76,6 +76,7 @@ import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.data.lyrics.LyricLine
 import com.maxrave.simpmusic.data.lyrics.LyricsFetcher
 import com.maxrave.simpmusic.data.lyrics.LyricsLadderSettingsStore
+import com.maxrave.simpmusic.data.lyrics.LyricsLadderSettings
 import com.maxrave.simpmusic.data.lyrics.LyricsMapper
 import com.maxrave.simpmusic.data.lyrics.LyricsProviderState
 import com.maxrave.simpmusic.data.lyrics.LyricsQuery
@@ -198,6 +199,17 @@ class SharedViewModel(
     private val _lyricsProviderStates = MutableStateFlow<Map<LyricsSource, LyricsProviderState>>(emptyMap())
     val lyricsProviderStates: StateFlow<Map<LyricsSource, LyricsProviderState>> = _lyricsProviderStates.asStateFlow()
     private val _ladderResults = MutableStateFlow<Map<LyricsSource, LyricsRepository.Result>>(emptyMap())
+
+    /** Ladder order/enablement/priority, persisted in the segment snapshot (Phase 3 UI). */
+    val lyricsLadderSettings: StateFlow<LyricsLadderSettings> get() = lyricsLadderStore.settings
+
+    fun loadLyricsLadderSettings() {
+        viewModelScope.launch { lyricsLadderStore.ensureLoaded() }
+    }
+
+    fun saveLyricsLadderSettings(settings: LyricsLadderSettings) {
+        viewModelScope.launch { lyricsLadderStore.save(settings) }
+    }
     private val ladderGeneration = MutableStateFlow(0L)
     @Volatile private var ladderQuery: LyricsQuery? = null
     @Volatile private var selectedLadderSource: LyricsSource? = null

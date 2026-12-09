@@ -41,6 +41,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.manager.DataStoreManager
@@ -244,11 +245,14 @@ internal fun AppleMusicLyricsView(
                             )
                             val provider = appleMusicLyricsProviderText(lyricsData)
                             if (provider.isNotBlank()) {
+                                // Tappable: opens the provider sheet (hosted by the shell).
                                 Text(
                                     text = provider,
                                     style = typography.footer,
                                     textAlign = TextAlign.End,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    textDecoration = TextDecoration.Underline,
+                                    modifier =
+                                        Modifier.fillMaxWidth().clickable { actions.onShowLyricsProviders() },
                                 )
                             }
                         }

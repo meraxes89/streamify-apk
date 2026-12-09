@@ -86,6 +86,8 @@ import com.maxrave.simpmusic.extension.parseTimestampToMilliseconds
 import com.maxrave.simpmusic.extension.rememberIsInPipMode
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.AddLyricsSheet
+import com.maxrave.simpmusic.ui.component.lyrics.LyricsProviderSheetHost
+import com.maxrave.simpmusic.ui.component.lyrics.lyricsCaptionLabel
 import com.maxrave.simpmusic.ui.component.AddToPlaylistModalBottomSheet
 import com.maxrave.simpmusic.ui.component.FullscreenLyricsContent
 import com.maxrave.simpmusic.ui.component.FullscreenLyricsSheet
@@ -622,6 +624,8 @@ fun NowPlayingScreenContent(
             }
         }
     val showBestPartPill by BestPartRepository.shared.showPill.collectAsStateWithLifecycle()
+    val lyricsLadderSourceState by sharedViewModel.lyricsLadderSource.collectAsStateWithLifecycle()
+    val showLyricsProvidersState = rememberSaveable { mutableStateOf(false) }
     val bestPartStartMs by
         produceState<Long?>(null, commentsVideoId, bestPartLines, showBestPartPill) {
             value =
@@ -665,6 +669,12 @@ fun NowPlayingScreenContent(
             videoId = commentsVideoId,
             bestPartStartMs = bestPartStartMs,
             showBestPartPill = showBestPartPill,
+            lyricsCaptionLabel =
+                if (screenDataState.lyricsData != null) {
+                    lyricsCaptionLabel(lyricsLadderSourceState, screenDataState.lyricsData.lyricsProvider)
+                } else {
+                    null
+                },
         )
     val currentScreenDataState by rememberUpdatedState(screenDataState)
     val currentBestPartStartMs by rememberUpdatedState(bestPartStartMs)
@@ -731,6 +741,7 @@ fun NowPlayingScreenContent(
                     mediaPlayerHandler.removeMediaItem(index)
                 },
                 onQueueItemMore = { index, track -> queueMoreFor = index to track },
+                onShowLyricsProviders = { showLyricsProvidersState.value = true },
                 onBestPartClick = {
                     currentBestPartStartMs?.let { ms ->
                         sharedViewModel.onUIEvent(UIEvent.SeekToPositionMs(ms))
@@ -1019,5 +1030,12 @@ fun NowPlayingScreenContent(
                     actions = actions,
                 )
         }
+    }
+
+    if (showLyricsProvidersState.value) {
+        LyricsProviderSheetHost(
+            sharedViewModel = sharedViewModel,
+            onDismiss = { showLyricsProvidersState.value = false },
+        )
     }
 }

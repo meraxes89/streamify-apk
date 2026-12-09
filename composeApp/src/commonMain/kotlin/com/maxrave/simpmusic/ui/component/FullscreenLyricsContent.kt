@@ -99,7 +99,10 @@ import com.maxrave.simpmusic.extension.lengthLabel
 import com.maxrave.simpmusic.extension.getScreenSizeInfo
 import com.maxrave.simpmusic.extension.hsvToColor
 import com.maxrave.simpmusic.getPlatform
+import com.maxrave.simpmusic.ui.component.lyrics.LyricsByCaption
+import com.maxrave.simpmusic.ui.component.lyrics.LyricsProviderSheetHost
 import com.maxrave.simpmusic.ui.component.lyrics.ShareLyricsSheet
+import com.maxrave.simpmusic.ui.component.lyrics.lyricsCaptionLabel
 import com.maxrave.simpmusic.ui.component.lyrics.toShareLyricsLines
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Info
@@ -1095,6 +1098,14 @@ private fun FullscreenLyricsList(
 ) {
     val lyricsOffsetMs by sharedViewModel.getLyricsOffsetMs().collectAsStateWithLifecycle(0)
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
+    val ladderSource by sharedViewModel.lyricsLadderSource.collectAsStateWithLifecycle()
+    var showLyricsProviders by remember { mutableStateOf(false) }
+    if (showLyricsProviders) {
+        LyricsProviderSheetHost(
+            sharedViewModel = sharedViewModel,
+            onDismiss = { showLyricsProviders = false },
+        )
+    }
     Box(modifier = Modifier.fillMaxSize()) {
         Crossfade(
             targetState = lyricsData != null,
@@ -1112,6 +1123,12 @@ private fun FullscreenLyricsList(
                         modifier = Modifier.fillMaxSize(),
                         showScrollShadows = true,
                         backgroundColor = color,
+                        footerContent = {
+                            LyricsByCaption(
+                                label = lyricsCaptionLabel(ladderSource, lyrics.lyricsProvider),
+                                onClick = { showLyricsProviders = true },
+                            )
+                        },
                     )
                 }
             } else {
