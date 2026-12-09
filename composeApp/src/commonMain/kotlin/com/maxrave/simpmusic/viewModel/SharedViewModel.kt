@@ -209,10 +209,12 @@ class SharedViewModel(
     fun saveLyricsLadderSettings(settings: LyricsLadderSettings) {
         viewModelScope.launch { lyricsLadderStore.save(settings) }
     }
+
     private val ladderGeneration = MutableStateFlow(0L)
-    private var ladderQuery: LyricsQuery? = null
-    private var selectedLadderSource: LyricsSource? = null
+    private val ladderQuery = MutableStateFlow<LyricsQuery?>(null)
+    private val selectedLadderSource = MutableStateFlow<LyricsSource?>(null)
     private var ladderManualFetchJob: Job? = null
+    private var ladderJob: Job? = null
     private var artUpgradeJob: Job? = null
 
     private val _autoInstallCountdownSeconds = MutableStateFlow<Int?>(null)
@@ -2008,31 +2010,33 @@ class SharedViewModel(
         // A fetch in flight is not "no lyrics": switching the provider re-fetches the same song, and
         // Add lyrics offered meanwhile could be saved over the lyrics the new provider finds.
         _nowPlayingScreenData.update { it.copy(lyricsNotFound = false) }
-        viewModelScope.launch {
-            val videoId = song.videoId
-            log("Get Lyrics From Format for $videoId", LogLevel.WARN)
-            val artistName = song.artistName
-            val artist =
-                if (artistName?.firstOrNull() != null &&
-                    artistName
-                        .firstOrNull()
-                        ?.contains("Various Artists") == false
-                ) {
-                    artistName.firstOrNull()
-                } else {
-                    mediaPlayerHandler.nowPlaying
-                        .first()
-                        ?.metadata
-                        ?.artist
-                        ?: ""
-                }
-            resetLyricsVoteState()
-            // The ladder is the default path now: every enabled source races live, and any
-            // stored legacy provider key (including ytm_atv) simply maps to its default order.
-            // Room-saved lyrics only win when the ladder finds nothing. The per-provider
-            // fetchers below stay for targeted sheet fetches and their internal fallbacks.
-            runLadderLyrics(song, (artist ?: ""), duration)
-        }
+        ladderJob?.cancel()
+        ladderJob =
+            viewModelScope.launch {
+                val videoId = song.videoId
+                log("Get Lyrics From Format for $videoId", LogLevel.WARN)
+                val artistName = song.artistName
+                val artist =
+                    if (artistName?.firstOrNull() != null &&
+                        artistName
+                            .firstOrNull()
+                            ?.contains("Various Artists") == false
+                    ) {
+                        artistName.firstOrNull()
+                    } else {
+                        mediaPlayerHandler.nowPlaying
+                            .first()
+                            ?.metadata
+                            ?.artist
+                            ?: ""
+                    }
+                resetLyricsVoteState()
+                // The ladder is the default path now: every enabled source races live, and any
+                // stored legacy provider key (including ytm_atv) simply maps to its default order.
+                // Room-saved lyrics only win when the ladder finds nothing. The per-provider
+                // fetchers below stay for targeted sheet fetches and their internal fallbacks.
+                runLadderLyrics(song, (artist ?: ""), duration)
+            }
     }
 
     // ── Lyrics ladder ────────────────────────────────────────────────────────
@@ -2049,14 +2053,14 @@ class SharedViewModel(
         lyricsLadderStore.ensureLoaded()
         val settings = lyricsLadderStore.settings.value
 
-        ladderQuery =
+        ladderQuery.value =
             LyricsQuery(
                 videoId = videoId,
                 title = song.title,
                 artist = artist,
                 durationMs = durationSeconds.coerceAtLeast(0) * 1000L,
             )
-        selectedLadderSource = null
+        selectedLadderSource.value = null
         ladderManualFetchJob?.cancel()
         _ladderResults.value = emptyMap()
         _lyricsLadderSource.value = null
@@ -2076,6 +2080,8 @@ class SharedViewModel(
                 onSourceCancelled = { providerCancelled(generation, it) },
             )
         if (generation != ladderGeneration.value) return
+        // A manual pick made while this race was running wins over its automatic outcome.
+        if (selectedLadderSource.value != null) return
         if (result != null) {
             applyLadderResult(result, durationSeconds)
         } else {
@@ -2104,8 +2110,8 @@ class SharedViewModel(
         _ladderResults.update { it + (source to result) }
         _lyricsProviderStates.update { it + (source to LyricsProviderState.FOUND) }
         // A targeted fetch the user picked applies itself; the initial race applies on return.
-        if (selectedLadderSource == source) {
-            val seconds = (ladderQuery?.durationMs ?: 0L) / 1000L
+        if (selectedLadderSource.value == source) {
+            val seconds = (ladderQuery.value?.durationMs ?: 0L) / 1000L
             applyLadderResult(result, seconds.toInt())
         }
     }
@@ -2123,7 +2129,7 @@ class SharedViewModel(
             }
         }
         // The user tapped this provider and then lost it as a race loser: fetch it on its own.
-        if (selectedLadderSource == source) {
+        if (selectedLadderSource.value == source) {
             fetchLyricsProvider(source, generation)
         }
     }
@@ -2133,9 +2139,9 @@ class SharedViewModel(
      * cache when it already answered, toast-free targeted fetch otherwise.
      */
     fun selectLyricsProvider(source: LyricsSource) {
-        selectedLadderSource = source
+        selectedLadderSource.value = source
         val cached = _ladderResults.value[source]
-        val seconds = ((ladderQuery?.durationMs ?: 0L) / 1000L).toInt()
+        val seconds = ((ladderQuery.value?.durationMs ?: 0L) / 1000L).toInt()
         when {
             cached != null -> applyLadderResult(cached, seconds)
             _lyricsProviderStates.value[source] == LyricsProviderState.FETCHING -> Unit
@@ -2147,8 +2153,9 @@ class SharedViewModel(
         source: LyricsSource,
         generation: Long,
     ) {
-        val query = ladderQuery ?: return
-        if (ladderManualFetchJob?.isActive == true) return
+        val query = ladderQuery.value ?: return
+        // Latest tap wins: a still-running targeted fetch for another source is superseded.
+        ladderManualFetchJob?.cancel()
         ladderManualFetchJob =
             viewModelScope.launch {
                 lyricsLadderRepository.lyrics(
@@ -2172,7 +2179,7 @@ class SharedViewModel(
         result: LyricsRepository.Result,
         durationSeconds: Int,
     ) {
-        val query = ladderQuery ?: return
+        val query = ladderQuery.value ?: return
         val currentId =
             _nowPlayingState.value?.songEntity?.videoId
                 ?: _nowPlayingState.value?.mediaItem?.mediaId

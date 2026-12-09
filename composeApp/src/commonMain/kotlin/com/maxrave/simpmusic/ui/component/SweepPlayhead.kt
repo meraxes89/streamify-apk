@@ -24,7 +24,7 @@ import kotlin.time.TimeSource
 internal fun rememberIsForeground(): State<Boolean> {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val foreground = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    return remember(foreground) { mutableStateOf(foreground) }
+    return rememberUpdatedState(foreground)
 }
 
 /**
@@ -79,12 +79,9 @@ private class RawJumpTracker {
     }
 }
 
-private fun monotonicNowMs(): Double =
-    TimeSource.Monotonic
-        .markNow()
-        .elapsedNow()
-        .inWholeMilliseconds
-        .toDouble()
+private val MONOTONIC_ORIGIN = TimeSource.Monotonic.markNow()
+
+private fun monotonicNowMs(): Double = MONOTONIC_ORIGIN.elapsedNow().inWholeNanoseconds / 1_000_000.0
 
 /**
  * Frame-clocked lyric playhead shared by the Classic and Apple Music

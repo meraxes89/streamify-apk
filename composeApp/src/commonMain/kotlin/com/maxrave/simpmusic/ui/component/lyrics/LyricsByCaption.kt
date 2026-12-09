@@ -61,7 +61,7 @@ internal fun LyricsByCaption(
     Text(
         text = stringResource(Res.string.lyrics_by, label),
         style = MaterialTheme.typography.labelSmall,
-        color = Color.White.copy(alpha = 0.65f),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         textDecoration = if (onClick != null) TextDecoration.Underline else null,
         maxLines = 1,

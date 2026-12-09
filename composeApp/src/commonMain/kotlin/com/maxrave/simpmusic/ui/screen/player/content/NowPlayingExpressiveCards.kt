@@ -94,6 +94,7 @@ import com.maxrave.simpmusic.ui.component.ExplicitBadge
 import com.maxrave.simpmusic.ui.component.HeartCheckBox
 import com.maxrave.simpmusic.ui.component.LyricsOffsetBar
 import com.maxrave.simpmusic.ui.component.LyricsView
+import com.maxrave.simpmusic.ui.component.lyrics.LyricsByCaption
 import com.maxrave.simpmusic.ui.component.PlayPauseButton
 import com.maxrave.simpmusic.ui.component.hasTiming
 import com.maxrave.simpmusic.ui.component.lyrics.ShareLyricsSheet
@@ -688,6 +689,12 @@ internal fun ExpressiveBelowTheFold(
                                 },
                                 isPlaying = state.controllerState.isPlaying,
                                 backgroundColor = colorScheme.surfaceContainer,
+                                footerContent = {
+                                    LyricsByCaption(
+                                        label = state.lyricsCaptionLabel,
+                                        onClick = actions.onShowLyricsProviders,
+                                    )
+                                },
                             )
                         }
                     }

@@ -16,6 +16,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -121,93 +122,95 @@ internal fun LyricsSourcesConfigurator(
         }
 
         liveOrder.forEachIndexed { _, source ->
-            val isDragging = draggingSource == source
-            val isEnabled = source in enabled
-            val canDisable = enabled.size > 1
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .onGloballyPositioned { coordinates ->
-                            if (rowHeightPx == 0) rowHeightPx = coordinates.size.height
-                        }.zIndex(if (isDragging) 1f else 0f)
-                        .graphicsLayer { translationY = if (isDragging) dragOffsetPx else 0f }
-                        .padding(vertical = 10.dp),
-            ) {
-                Icon(
-                    imageVector = SimpIcons.DragHandle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            key(source) {
+                val isDragging = draggingSource == source
+                val isEnabled = source in enabled
+                val canDisable = enabled.size > 1
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier =
-                        Modifier.pointerInput(source) {
-                            detectDragGestures(
-                                onDragStart = {
-                                    draggingSource = source
-                                    orderAtDragStart = latestOrder
-                                    dragOffsetPx = 0f
-                                },
-                                onDragEnd = {
-                                    draggingSource = null
-                                    dragOffsetPx = 0f
-                                    commit()
-                                },
-                                onDragCancel = {
-                                    liveOrder = orderAtDragStart
-                                    draggingSource = null
-                                    dragOffsetPx = 0f
-                                },
-                            ) { change, amount ->
-                                change.consume()
-                                dragOffsetPx += amount.y
-                                val rowHeight = rowHeightPx.coerceAtLeast(1).toFloat()
-                                // Swap once the drag passes most of a row, and carry
-                                // the remainder so one long drag walks row by row.
-                                // Read through latestOrder: keying the gesture on the
-                                // order would restart it at the first swap.
-                                while (dragOffsetPx > rowHeight * 0.6f) {
-                                    val index = latestOrder.indexOf(source)
-                                    if (index < 0 || index >= latestOrder.lastIndex) break
-                                    liveOrder = movedSource(latestOrder, source, index + 1)
-                                    dragOffsetPx -= rowHeight
+                        Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coordinates ->
+                                if (rowHeightPx == 0) rowHeightPx = coordinates.size.height
+                            }.zIndex(if (isDragging) 1f else 0f)
+                            .graphicsLayer { translationY = if (isDragging) dragOffsetPx else 0f }
+                            .padding(vertical = 10.dp),
+                ) {
+                    Icon(
+                        imageVector = SimpIcons.DragHandle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier =
+                            Modifier.pointerInput(source) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        draggingSource = source
+                                        orderAtDragStart = latestOrder
+                                        dragOffsetPx = 0f
+                                    },
+                                    onDragEnd = {
+                                        draggingSource = null
+                                        dragOffsetPx = 0f
+                                        commit()
+                                    },
+                                    onDragCancel = {
+                                        liveOrder = orderAtDragStart
+                                        draggingSource = null
+                                        dragOffsetPx = 0f
+                                    },
+                                ) { change, amount ->
+                                    change.consume()
+                                    dragOffsetPx += amount.y
+                                    val rowHeight = rowHeightPx.coerceAtLeast(1).toFloat()
+                                    // Swap once the drag passes most of a row, and carry
+                                    // the remainder so one long drag walks row by row.
+                                    // Read through latestOrder: keying the gesture on the
+                                    // order would restart it at the first swap.
+                                    while (dragOffsetPx > rowHeight * 0.6f) {
+                                        val index = latestOrder.indexOf(source)
+                                        if (index < 0 || index >= latestOrder.lastIndex) break
+                                        liveOrder = movedSource(latestOrder, source, index + 1)
+                                        dragOffsetPx -= rowHeight
+                                    }
+                                    while (dragOffsetPx < -rowHeight * 0.6f) {
+                                        val index = latestOrder.indexOf(source)
+                                        if (index <= 0) break
+                                        liveOrder = movedSource(latestOrder, source, index - 1)
+                                        dragOffsetPx += rowHeight
+                                    }
                                 }
-                                while (dragOffsetPx < -rowHeight * 0.6f) {
-                                    val index = latestOrder.indexOf(source)
-                                    if (index <= 0) break
-                                    liveOrder = movedSource(latestOrder, source, index - 1)
-                                    dragOffsetPx += rowHeight
-                                }
-                            }
-                        },
-                )
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = source.label,
-                        style = MaterialTheme.typography.bodyLarge,
+                            },
                     )
-                    Text(
-                        text = source.detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = source.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = source.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = isEnabled,
+                        enabled = isEnabled.not() || canDisable,
+                        onCheckedChange = { checked ->
+                            enabled =
+                                if (checked) {
+                                    enabled + source
+                                } else if (canDisable) {
+                                    enabled - source
+                                } else {
+                                    enabled
+                                }
+                            commit()
+                        },
                     )
                 }
-                Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = isEnabled,
-                    enabled = isEnabled.not() || canDisable,
-                    onCheckedChange = { checked ->
-                        enabled =
-                            if (checked) {
-                                enabled + source
-                            } else if (canDisable) {
-                                enabled - source
-                            } else {
-                                enabled
-                            }
-                        commit()
-                    },
-                )
             }
         }
         Spacer(Modifier.height(16.dp))

@@ -315,9 +315,9 @@ internal class LyricsRepository(
                     inFlight.getOrPut(url) { scope.async(Dispatchers.IO) { http.get(url) } }
                 }.await()
 
-        fun cancel() {
-            // Snapshot first: callers may still be registering downloads.
-            inFlight.values.forEach { it.cancel() }
+        suspend fun cancel() {
+            // Snapshot under the lock first: callers may still be registering downloads.
+            lock.withLock { inFlight.values.toList() }.forEach { it.cancel() }
         }
     }
 
