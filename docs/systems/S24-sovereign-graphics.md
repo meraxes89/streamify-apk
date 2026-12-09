@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 5f569ddf49f26b22a0234a0678b956db6aa8baee -->
+<!-- doc-verified-against: 37f45d883a99af958905bde16cfa1dd6e735324b -->
 
 ---
 
@@ -544,3 +544,17 @@ python3 scripts/verify_docs.py
   - Updated `LiquidGlassContainer.kt` to seed luminance EMA lazily in draw, replace
     `onGloballyPositioned` `boundsInWindow()` `Rect` allocations with offset overlap math,
     and remove the duplicate `tryAcquireFullOpticsSlot()` call in `DisposableEffect`.
+* **Liquid Glass Audit Phase 3 (Capture Replay, Split Ticks & Nested Source Unification):**
+  - Split `SovereignBackdropState` invalidation into `sourceFlushTick` (trailing-flush source
+    wakeups) and `captureTick` (bumped only on actual `layer.record` captures via
+    `markCaptured()`), and added `replayOnCapture` on `Modifier.layerBackdrop` for opaque
+    root captures in `App.kt` (`drawLayer(sovereignState.layer)` instead of a second live
+    `drawContent()`).
+  - Provided `LocalWindowBackdrop` from `App.kt` so `SearchScreen.kt` and
+    `LibraryScreen.kt` sample the shared window-level capture instead of recording duplicate
+    full-screen subtrees.
+  - Added a viewport guard to `rememberParentGlassBackdrop` (`LiquidGlassContainer.kt`),
+    reset `trailingFlushScheduled` inside `markSceneCaptured()` and wired JVM
+    `SwingUtilities.invokeLater` in `SovereignEnvironmentMonitor.jvm.kt` (verified by
+    `SovereignBackdropPyramidTest`), added `DisposableEffect` scroll-freeze reset in
+    `HomeScreen.kt`, and removed unused `LocalContentScrollInProgress`.
