@@ -328,6 +328,7 @@ fun HomeSectionHeader(
 @Composable
 fun SectionHeaderButton(
     text: String,
+    contentDescription: String? = null,
     onClick: () -> Unit,
 ) {
     val isPlayAll = text == stringResource(Res.string.play_all)
@@ -335,11 +336,20 @@ fun SectionHeaderButton(
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.75f),
-            modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable(
-                onClickLabel = text,
-                role = Role.Button,
-                onClick = onClick,
-            ),
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .then(
+                        if (contentDescription != null) {
+                            Modifier.semantics { this.contentDescription = contentDescription }
+                        } else {
+                            Modifier
+                        },
+                    ).clickable(
+                        onClickLabel = contentDescription ?: text,
+                        role = Role.Button,
+                        onClick = onClick,
+                    ),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

@@ -37,6 +37,13 @@ fun ListenTogetherIconButton(onClick: () -> Unit) {
         RippleIconButton(
             imageVector = SimpIcons.Groups,
             tint = MaterialTheme.colorScheme.onBackground,
+            contentDescription = org.jetbrains.compose.resources.stringResource(simpmusic.composeapp.generated.resources.Res.string.listen_together),
+            stateDescription =
+                if (room.inRoom) {
+                    org.jetbrains.compose.resources.stringResource(simpmusic.composeapp.generated.resources.Res.string.listen_together_live)
+                } else {
+                    null
+                },
             onClick = onClick,
         )
         if (room.inRoom) LiveRoomDot()

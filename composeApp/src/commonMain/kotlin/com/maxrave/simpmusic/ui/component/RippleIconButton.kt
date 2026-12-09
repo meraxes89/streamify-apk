@@ -10,6 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
@@ -25,6 +27,7 @@ fun RippleIconButton(
     fillMaxSize: Boolean = false,
     tint: Color = Color.White,
     contentDescription: String? = null,
+    stateDescription: String? = null,
     tier: TactileTier = TactileTier.Icon,
     onClick: () -> Unit,
 ) {
@@ -32,7 +35,16 @@ fun RippleIconButton(
     IconButton(
         onClick = onClick,
         interactionSource = interactionSource,
-        modifier = modifier.tactilePress(interactionSource, tier = tier),
+        modifier =
+            modifier
+                .tactilePress(interactionSource, tier = tier)
+                .then(
+                    if (stateDescription != null) {
+                        Modifier.semantics { this.stateDescription = stateDescription }
+                    } else {
+                        Modifier
+                    },
+                ),
     ) {
         Icon(
             imageVector,

@@ -212,7 +212,7 @@ private fun SingleArtworkCover(
     }
     AsyncImage(
         model = imageRequest,
-        contentDescription = title,
+        contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = modifier.fillMaxSize(),
         onSuccess = { onSuccessBitmap?.invoke(it.result.image.toImageBitmap()) },

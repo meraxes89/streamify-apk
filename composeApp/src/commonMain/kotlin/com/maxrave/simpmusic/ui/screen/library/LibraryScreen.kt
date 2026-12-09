@@ -58,6 +58,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -253,7 +258,14 @@ fun LibraryScreen(
         shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
     ) {
     Crossfade(
-        modifier = Modifier.then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier).hazeSource(hazeState),
+        modifier =
+            Modifier
+                .then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier)
+                .hazeSource(hazeState)
+                .semantics {
+                    traversalIndex = 1f
+                    liveRegion = LiveRegionMode.Polite
+                },
         targetState = currentFilter,
     ) { filter ->
         when (filter) {
@@ -384,6 +396,7 @@ fun LibraryScreen(
     Column(
         Modifier
             .background(Color.Transparent)
+            .semantics { traversalIndex = -1f }
             .hazeBlur(HazeInput.Sources(hazeState), ultraThinBarStyle()).onGloballyPositioned { coordinates ->
                 topAppBarHeight = with(density) { coordinates.size.height.toDp() }
             },
@@ -394,6 +407,7 @@ fun LibraryScreen(
                     text = stringResource(Res.string.library),
                     style = typo().titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.semantics { heading() },
                 )
             },
             colors =
@@ -669,11 +683,12 @@ private fun YourLibraryTabContent(
                                     style = typo().titleLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).semantics { heading() },
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SectionHeaderButton(
                                         text = "+",
+                                        contentDescription = stringResource(simpmusic.composeapp.generated.resources.Res.string.create_playlist),
                                         onClick = onShowAddSheet,
                                     )
                                     if (!localPlaylistsList.isNullOrEmpty()) {

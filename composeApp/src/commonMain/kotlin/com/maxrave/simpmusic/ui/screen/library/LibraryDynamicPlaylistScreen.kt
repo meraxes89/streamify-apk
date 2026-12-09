@@ -37,6 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -197,7 +202,13 @@ fun LibraryDynamicPlaylistScreen(
     val listState = rememberLazyListState()
     LazyColumn(
         state = listState,
-        modifier = Modifier.hazeSource(hazeState),
+        modifier =
+            Modifier
+                .hazeSource(hazeState)
+                .semantics {
+                    traversalIndex = 1f
+                    liveRegion = LiveRegionMode.Polite
+                },
         contentPadding = innerPadding,
     ) {
         item(key = "top_spacer") {
@@ -569,6 +580,7 @@ fun LibraryDynamicPlaylistScreen(
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.semantics { traversalIndex = -1f },
     ) {
         val type = parsedType
         val isSongType =
@@ -608,7 +620,7 @@ fun LibraryDynamicPlaylistScreen(
         Box {
             TopAppBar(
                 title = {
-                    Column {
+                    Column(modifier = Modifier.semantics { heading() }) {
                         Text(
                             text = type.title(),
                             style = typo().titleMedium,
@@ -634,6 +646,7 @@ fun LibraryDynamicPlaylistScreen(
                                 .size(32.dp),
                             true,
                             tint = MaterialTheme.colorScheme.onBackground,
+                            contentDescription = stringResource(simpmusic.composeapp.generated.resources.Res.string.back),
                         ) {
                             navController.navigateUp()
                         }
@@ -647,9 +660,10 @@ fun LibraryDynamicPlaylistScreen(
                                 .size(48.dp),
                             fillMaxSize = true,
                             tint = MaterialTheme.colorScheme.onBackground,
+                            contentDescription = stringResource(simpmusic.composeapp.generated.resources.Res.string.play),
                         ) {
                             if (type is LibraryDynamicPlaylistType.TopTracks) {
-                                val data = analyticsUIState.topTracks.data
+                                val data = analyticsViewModel.analyticsUIState.value.topTracks.data
                                 if (!data.isNullOrEmpty()) {
                                     val first = data.first().second
                                     sharedViewModel.setQueueData(
@@ -677,9 +691,10 @@ fun LibraryDynamicPlaylistScreen(
                             Modifier.size(32.dp),
                             true,
                             tint = MaterialTheme.colorScheme.onBackground,
+                            contentDescription = stringResource(simpmusic.composeapp.generated.resources.Res.string.shuffle),
                         ) {
                             if (type is LibraryDynamicPlaylistType.TopTracks) {
-                                val data = analyticsUIState.topTracks.data
+                                val data = analyticsViewModel.analyticsUIState.value.topTracks.data
                                 if (!data.isNullOrEmpty()) {
                                     val shuffled = data.shuffled()
                                     val first = shuffled.first().second
@@ -711,6 +726,14 @@ fun LibraryDynamicPlaylistScreen(
                                 .size(32.dp),
                             true,
                             tint = MaterialTheme.colorScheme.onBackground,
+                            contentDescription =
+                                stringResource(
+                                    if (showSearchBar) {
+                                        simpmusic.composeapp.generated.resources.Res.string.cancel
+                                    } else {
+                                        simpmusic.composeapp.generated.resources.Res.string.search
+                                    },
+                                ),
                         ) {
                             showSearchBar = !showSearchBar
                         }
@@ -730,36 +753,44 @@ fun LibraryDynamicPlaylistScreen(
                 SongSelectionTopAppBar(
                     state = selectionState,
                     onSelectAll = {
+                        val activeFilterQuery = if (showSearchBar && debouncedQuery.isNotEmpty()) debouncedQuery else ""
                         val visible =
                             when (type) {
-                                is LibraryDynamicPlaylistType.TopTracks ->
-                                    (
-                                        if (query.isNotEmpty() && showSearchBar) {
-                                            tempTopTracks
-                                        } else {
-                                            analyticsUIState.topTracks.data ?: emptyList()
-                                        }
-                                    ).map { it.second.videoId }
+                                is LibraryDynamicPlaylistType.TopTracks -> {
+                                    val data = analyticsViewModel.analyticsUIState.value.topTracks.data ?: emptyList()
+                                    (if (activeFilterQuery.isEmpty()) data else data.filter { it.second.matches(activeFilterQuery) })
+                                        .map { it.second.videoId }
+                                }
 
-                                LibraryDynamicPlaylistType.Downloaded ->
-                                    (if (query.isNotEmpty() && showSearchBar) tempDownloaded else downloaded)
+                                LibraryDynamicPlaylistType.Downloaded -> {
+                                    val data = viewModel.listDownloadedSong.value
+                                    (if (activeFilterQuery.isEmpty()) data else data.filter { it.matches(activeFilterQuery) })
                                         .map { it.videoId }
+                                }
 
-                                LibraryDynamicPlaylistType.Cached ->
-                                    (if (query.isNotEmpty() && showSearchBar) tempCached else cached)
+                                LibraryDynamicPlaylistType.Cached -> {
+                                    val data = viewModel.listCachedSong.value
+                                    (if (activeFilterQuery.isEmpty()) data else data.filter { it.matches(activeFilterQuery) })
                                         .map { it.videoId }
+                                }
 
-                                LibraryDynamicPlaylistType.Favorite ->
-                                    (if (query.isNotEmpty() && showSearchBar) tempFavorite else favorite)
+                                LibraryDynamicPlaylistType.Favorite -> {
+                                    val data = viewModel.listFavoriteSong.value
+                                    (if (activeFilterQuery.isEmpty()) data else data.filter { it.matches(activeFilterQuery) })
                                         .map { it.videoId }
+                                }
 
-                                LibraryDynamicPlaylistType.MostPlayed ->
-                                    (if (query.isNotEmpty() && showSearchBar) tempMostPlayed else mostPlayed)
+                                LibraryDynamicPlaylistType.MostPlayed -> {
+                                    val data = viewModel.listMostPlayedSong.value
+                                    (if (activeFilterQuery.isEmpty()) data else data.filter { it.matches(activeFilterQuery) })
                                         .map { it.videoId }
+                                }
 
-                                is LibraryDynamicPlaylistType.ArtistLiked ->
-                                    (if (query.isNotEmpty() && showSearchBar) tempArtistLiked else artistLiked)
+                                is LibraryDynamicPlaylistType.ArtistLiked -> {
+                                    val data = viewModel.listArtistLikedSong.value
+                                    (if (activeFilterQuery.isEmpty()) data else data.filter { it.matches(activeFilterQuery) })
                                         .map { it.videoId }
+                                }
 
                                 else -> emptyList()
                             }

@@ -84,6 +84,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -266,6 +274,18 @@ fun LocalPlaylistScreen(
     )
     val downloadedMessage = stringResource(Res.string.downloaded)
     val downloadingMessage = stringResource(Res.string.downloading)
+    val backLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.back)
+    val searchInPlaylistLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.search_in_playlist)
+    val moreLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.more)
+    val shuffleLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.shuffle)
+    val playLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.play)
+    val pauseLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.pause)
+    val downloadLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.download)
+    val suggestLabel = stringResource(Res.string.suggest)
+    val suggestionsShownLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.suggestions_shown)
+    val suggestionsHiddenLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.suggestions_hidden)
+    val moveUpLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.move_up)
+    val moveDownLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.move_down)
     var shouldHideTopBar by rememberSaveable { mutableStateOf(false) }
 
     val selectionState = rememberSongSelectionState()
@@ -610,6 +630,7 @@ fun LocalPlaylistScreen(
                                             color = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                             maxLines = 2,
                                             textAlign = TextAlign.Center,
+                                            modifier = Modifier.semantics { heading(); traversalIndex = 1f },
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
@@ -638,12 +659,14 @@ fun LocalPlaylistScreen(
                                             .align(Alignment.TopCenter)
                                             .fillMaxWidth()
                                             .padding(horizontal = 12.dp, vertical = 4.dp)
-                                            .windowInsetsPadding(WindowInsets.statusBars),
+                                            .windowInsetsPadding(WindowInsets.statusBars)
+                                            .semantics { traversalIndex = -1f },
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     LiquidGlassIconButton(
                                         backdrop = artworkBackdrop,
                                         imageVector = SimpIcons.ArrowBackIosNew,
+                                        contentDescription = backLabel,
                                         modifier =
                                             Modifier
                                                 .size(48.dp),
@@ -664,6 +687,12 @@ fun LocalPlaylistScreen(
                                                 onClick = {
                                                     shouldShowSuggestions = !shouldShowSuggestions
                                                 },
+                                                modifier =
+                                                    Modifier.semantics {
+                                                        contentDescription = suggestLabel
+                                                        stateDescription =
+                                                            if (shouldShowSuggestions) suggestionsShownLabel else suggestionsHiddenLabel
+                                                    },
                                             ) {
                                                 Box(
                                                     modifier =
@@ -705,7 +734,7 @@ fun LocalPlaylistScreen(
                                         ) {
                                             Icon(
                                                 imageVector = SimpIcons.Search,
-                                                contentDescription = "Search in playlist",
+                                                contentDescription = searchInPlaylistLabel,
                                                 tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                             )
                                         }
@@ -714,7 +743,7 @@ fun LocalPlaylistScreen(
                                         ) {
                                             Icon(
                                                 imageVector = SimpIcons.MoreVert,
-                                                contentDescription = "More",
+                                                contentDescription = moreLabel,
                                                 tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                             )
                                         }
@@ -772,6 +801,7 @@ fun LocalPlaylistScreen(
                                                 style = typo().headlineSmall,
                                                 color = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 2,
+                                                modifier = Modifier.semantics { heading(); traversalIndex = 1f },
                                             )
                                             Spacer(modifier = Modifier.height(4.dp))
                                             Text(
@@ -814,14 +844,17 @@ fun LocalPlaylistScreen(
                                                             .size(48.dp)
                                                             .clip(CircleShape)
                                                             .background(if (isDark) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerHighest)
-                                                            .clickable {
+                                                            .clickable(
+                                                                role = Role.Button,
+                                                                onClickLabel = shuffleLabel,
+                                                            ) {
                                                                 viewModel.onUIEvent(LocalPlaylistUIEvent.ShuffleClick)
-                                                             },
+                                                            },
                                                     contentAlignment = Alignment.Center,
                                                 ) {
                                                     Icon(
                                                         imageVector = SimpIcons.Shuffle,
-                                                        contentDescription = "Shuffle",
+                                                        contentDescription = shuffleLabel,
                                                         tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                                         modifier = Modifier.size(22.dp),
                                                     )
@@ -833,7 +866,10 @@ fun LocalPlaylistScreen(
                                                             .widthIn(min = 110.dp)
                                                             .clip(CircleShape)
                                                             .background(if (isDark) Color.White else MaterialTheme.colorScheme.primary)
-                                                            .clickable {
+                                                            .clickable(
+                                                                role = Role.Button,
+                                                                onClickLabel = if (isThisPlaying) pauseLabel else playLabel,
+                                                            ) {
                                                                 if (isThisPlaying) {
                                                                     sharedViewModel.onUIEvent(UIEvent.PlayPause)
                                                                 } else {
@@ -856,7 +892,7 @@ fun LocalPlaylistScreen(
                                                         )
                                                         Spacer(modifier = Modifier.width(4.dp))
                                                         Text(
-                                                            text = if (isThisPlaying) "Pause" else "Play",
+                                                            text = if (isThisPlaying) pauseLabel else playLabel,
                                                             color = if (isDark) Color.Black else MaterialTheme.colorScheme.onPrimary,
                                                             style = typo().labelLarge,
                                                         )
@@ -877,7 +913,13 @@ fun LocalPlaylistScreen(
                                                                     modifier =
                                                                         Modifier
                                                                             .fillMaxSize()
-                                                                            .clickable {
+                                                                            .semantics {
+                                                                                contentDescription = downloadLabel
+                                                                                stateDescription = downloadedMessage
+                                                                            }.clickable(
+                                                                                role = Role.Button,
+                                                                                onClickLabel = downloadedMessage,
+                                                                            ) {
                                                                                 viewModel.makeToast(downloadedMessage)
                                                                             },
                                                                     contentAlignment = Alignment.Center,
@@ -885,7 +927,7 @@ fun LocalPlaylistScreen(
                                                                     Icon(
                                                                         painter = painterResource(Res.drawable.baseline_downloaded),
                                                                         tint = Color(0xFF00A0CB),
-                                                                        contentDescription = "",
+                                                                        contentDescription = null,
                                                                         modifier = Modifier.size(22.dp),
                                                                     )
                                                                 }
@@ -896,7 +938,13 @@ fun LocalPlaylistScreen(
                                                                     modifier =
                                                                         Modifier
                                                                             .fillMaxSize()
-                                                                            .clickable {
+                                                                            .semantics {
+                                                                                contentDescription = downloadLabel
+                                                                                stateDescription = downloadingMessage
+                                                                            }.clickable(
+                                                                                role = Role.Button,
+                                                                                onClickLabel = downloadingMessage,
+                                                                            ) {
                                                                                 viewModel.makeToast(downloadingMessage)
                                                                             },
                                                                     contentAlignment = Alignment.Center,
@@ -912,7 +960,10 @@ fun LocalPlaylistScreen(
                                                                     modifier =
                                                                         Modifier
                                                                             .fillMaxSize()
-                                                                            .clickable {
+                                                                            .clickable(
+                                                                                role = Role.Button,
+                                                                                onClickLabel = downloadLabel,
+                                                                            ) {
                                                                                 Logger.w("PlaylistScreen", "downloadState: $downloadState")
                                                                                 viewModel.downloadFullPlaylist()
                                                                             },
@@ -921,7 +972,7 @@ fun LocalPlaylistScreen(
                                                                     Icon(
                                                                         imageVector = SimpIcons.DownloadForOffline,
                                                                         tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
-                                                                        contentDescription = "Download",
+                                                                        contentDescription = downloadLabel,
                                                                         modifier = Modifier.size(22.dp),
                                                                     )
                                                                 }
@@ -934,10 +985,11 @@ fun LocalPlaylistScreen(
                                     }
                                 }
                                 // Glass overlays — siblings of the source, over the strip the column reserved.
-                                Box(Modifier.padding(start = 12.dp)) {
+                                Box(Modifier.padding(start = 12.dp).semantics { traversalIndex = -1f }) {
                                     LiquidGlassIconButton(
                                         backdrop = headerBackdrop,
                                         imageVector = SimpIcons.ArrowBackIosNew,
+                                        contentDescription = backLabel,
                                         shape = RoundedCornerShape(24.dp),
                                         // Same directional style as the like/⋯ pill, a touch thicker. The default
                                         // width of 0.5.dp becomes a ~2px stroke (HighlightModifier: ceil(width.toPx()) * 2),
@@ -961,7 +1013,8 @@ fun LocalPlaylistScreen(
                                             .windowInsetsPadding(WindowInsets.statusBars)
                                             .padding(end = 32.dp, top = 16.dp)
                                             .height(48.dp)
-                                            .liquidGlass(headerBackdrop, RoundedCornerShape(24.dp)),
+                                            .liquidGlass(headerBackdrop, RoundedCornerShape(24.dp))
+                                            .semantics { traversalIndex = -1f },
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     // AI Suggest — only when synced with YouTube
@@ -970,6 +1023,12 @@ fun LocalPlaylistScreen(
                                             onClick = {
                                                 shouldShowSuggestions = !shouldShowSuggestions
                                             },
+                                            modifier =
+                                                Modifier.semantics {
+                                                    contentDescription = suggestLabel
+                                                    stateDescription =
+                                                        if (shouldShowSuggestions) suggestionsShownLabel else suggestionsHiddenLabel
+                                                },
                                         ) {
                                             Box(
                                                 modifier =
@@ -1011,7 +1070,7 @@ fun LocalPlaylistScreen(
                                     ) {
                                         Icon(
                                             imageVector = SimpIcons.Search,
-                                            contentDescription = "Search in playlist",
+                                            contentDescription = searchInPlaylistLabel,
                                             tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
@@ -1020,7 +1079,7 @@ fun LocalPlaylistScreen(
                                     ) {
                                         Icon(
                                             imageVector = SimpIcons.MoreVert,
-                                            contentDescription = "More",
+                                            contentDescription = moreLabel,
                                             tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
@@ -1057,14 +1116,17 @@ fun LocalPlaylistScreen(
                                                     .size(48.dp)
                                                     .clip(CircleShape)
                                                     .background(if (isDark) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerHighest)
-                                                    .clickable {
+                                                    .clickable(
+                                                        role = Role.Button,
+                                                        onClickLabel = shuffleLabel,
+                                                    ) {
                                                         viewModel.onUIEvent(LocalPlaylistUIEvent.ShuffleClick)
                                                     },
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
                                                 imageVector = SimpIcons.Shuffle,
-                                                contentDescription = "Shuffle",
+                                                contentDescription = shuffleLabel,
                                                 tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                                 modifier = Modifier.size(22.dp),
                                             )
@@ -1076,7 +1138,10 @@ fun LocalPlaylistScreen(
                                                     .widthIn(min = 110.dp)
                                                     .clip(CircleShape)
                                                     .background(if (isDark) Color.White else MaterialTheme.colorScheme.primary)
-                                                    .clickable {
+                                                    .clickable(
+                                                        role = Role.Button,
+                                                        onClickLabel = if (isThisPlaying) pauseLabel else playLabel,
+                                                    ) {
                                                         if (isThisPlaying) {
                                                             sharedViewModel.onUIEvent(UIEvent.PlayPause)
                                                         } else {
@@ -1099,7 +1164,7 @@ fun LocalPlaylistScreen(
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text(
-                                                    text = if (isThisPlaying) "Pause" else "Play",
+                                                    text = if (isThisPlaying) pauseLabel else playLabel,
                                                     color = if (isDark) Color.Black else MaterialTheme.colorScheme.onPrimary,
                                                     style = typo().labelLarge,
                                                 )
@@ -1120,7 +1185,13 @@ fun LocalPlaylistScreen(
                                                             modifier =
                                                                 Modifier
                                                                     .fillMaxSize()
-                                                                    .clickable {
+                                                                    .semantics {
+                                                                        contentDescription = downloadLabel
+                                                                        stateDescription = downloadedMessage
+                                                                    }.clickable(
+                                                                        role = Role.Button,
+                                                                        onClickLabel = downloadedMessage,
+                                                                    ) {
                                                                         viewModel.makeToast(downloadedMessage)
                                                                     },
                                                             contentAlignment = Alignment.Center,
@@ -1128,7 +1199,7 @@ fun LocalPlaylistScreen(
                                                             Icon(
                                                                 painter = painterResource(Res.drawable.baseline_downloaded),
                                                                 tint = Color(0xFF00A0CB),
-                                                                contentDescription = "",
+                                                                contentDescription = null,
                                                                 modifier = Modifier.size(22.dp),
                                                             )
                                                         }
@@ -1139,7 +1210,13 @@ fun LocalPlaylistScreen(
                                                             modifier =
                                                                 Modifier
                                                                     .fillMaxSize()
-                                                                    .clickable {
+                                                                    .semantics {
+                                                                        contentDescription = downloadLabel
+                                                                        stateDescription = downloadingMessage
+                                                                    }.clickable(
+                                                                        role = Role.Button,
+                                                                        onClickLabel = downloadingMessage,
+                                                                    ) {
                                                                         viewModel.makeToast(downloadingMessage)
                                                                     },
                                                             contentAlignment = Alignment.Center,
@@ -1155,7 +1232,10 @@ fun LocalPlaylistScreen(
                                                             modifier =
                                                                 Modifier
                                                                     .fillMaxSize()
-                                                                    .clickable {
+                                                                    .clickable(
+                                                                        role = Role.Button,
+                                                                        onClickLabel = downloadLabel,
+                                                                    ) {
                                                                         Logger.w("PlaylistScreen", "downloadState: $downloadState")
                                                                         viewModel.downloadFullPlaylist()
                                                                     },
@@ -1164,7 +1244,7 @@ fun LocalPlaylistScreen(
                                                             Icon(
                                                                 imageVector = SimpIcons.DownloadForOffline,
                                                                 tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
-                                                                contentDescription = "Download",
+                                                                contentDescription = downloadLabel,
                                                                 modifier = Modifier.size(22.dp),
                                                             )
                                                         }
@@ -1361,6 +1441,35 @@ fun LocalPlaylistScreen(
                                     { onItemMoreClick(it) }
                                 },
                             onSelectToggle = { selectionState.toggle(it) },
+                            extraCustomActions =
+                                if (changingOrder) {
+                                    buildList {
+                                        if (index > 0) {
+                                            add(
+                                                CustomAccessibilityAction(moveUpLabel) {
+                                                    coroutineScope.launch {
+                                                        viewModel.changeLocalPlaylistItemPosition(index, index - 1)
+                                                        trackPagingItems.refresh()
+                                                    }
+                                                    true
+                                                },
+                                            )
+                                        }
+                                        if (index < trackPagingItems.itemCount - 1) {
+                                            add(
+                                                CustomAccessibilityAction(moveDownLabel) {
+                                                    coroutineScope.launch {
+                                                        viewModel.changeLocalPlaylistItemPosition(index, index + 1)
+                                                        trackPagingItems.refresh()
+                                                    }
+                                                    true
+                                                },
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    emptyList()
+                                },
                             modifier = mod,
                         )
                     } else {
@@ -1391,6 +1500,35 @@ fun LocalPlaylistScreen(
                                     { onItemMoreClick(it) }
                                 },
                             onSelectToggle = { selectionState.toggle(it) },
+                            extraCustomActions =
+                                if (changingOrder) {
+                                    buildList {
+                                        if (index > 0) {
+                                            add(
+                                                CustomAccessibilityAction(moveUpLabel) {
+                                                    coroutineScope.launch {
+                                                        viewModel.changeLocalPlaylistItemPosition(index, index - 1)
+                                                        trackPagingItems.refresh()
+                                                    }
+                                                    true
+                                                },
+                                            )
+                                        }
+                                        if (index < trackPagingItems.itemCount - 1) {
+                                            add(
+                                                CustomAccessibilityAction(moveDownLabel) {
+                                                    coroutineScope.launch {
+                                                        viewModel.changeLocalPlaylistItemPosition(index, index + 1)
+                                                        trackPagingItems.refresh()
+                                                    }
+                                                    true
+                                                },
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    emptyList()
+                                },
                             modifier = mod,
                         )
                     }
@@ -1645,7 +1783,11 @@ fun LocalPlaylistScreen(
                             viewModel.setSearchQuery("")
                         },
                     ) {
-                        Icon(SimpIcons.Close, null, tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface)
+                        Icon(
+                            SimpIcons.Close,
+                            contentDescription = stringResource(Res.string.cancel),
+                            tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             }
@@ -1711,6 +1853,7 @@ fun LocalPlaylistScreen(
                         Modifier
                             .size(32.dp),
                         true,
+                        contentDescription = backLabel,
                     ) {
                         navController.navigateUp()
                     }

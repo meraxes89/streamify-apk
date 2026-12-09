@@ -35,6 +35,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -191,6 +194,7 @@ fun MixForYouScreen(
     ) { atTop ->
         Column(
             Modifier
+                .semantics { traversalIndex = -1f }
                 .then(
                     if (atTop) {
                         Modifier.background(Color.Transparent)
@@ -208,6 +212,7 @@ fun MixForYouScreen(
                         text = stringResource(Res.string.mix_for_you),
                         style = typo().titleMedium,
                         color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.semantics { heading() },
                     )
                 },
                 colors =
