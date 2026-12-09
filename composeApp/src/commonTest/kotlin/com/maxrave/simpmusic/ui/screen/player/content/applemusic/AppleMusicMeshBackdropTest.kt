@@ -117,4 +117,27 @@ class AppleMusicMeshBackdropTest {
         assertEquals(null, AppleMusicMeshCache.get(imgA, seed = 1, isLandscape = true))
         assertEquals(meshB, AppleMusicMeshCache.get(imgB, seed = 1, isLandscape = true))
     }
+
+    @Test
+    fun computeMeshDrawBoundsScalesIntoQuantizedLayerWithoutClippingBottom() {
+        val fullW = 1080f
+        val fullH = 2400f
+        val q = quantizedAmbientSize(fullW.toInt(), fullH.toInt())
+        val scaleYDown = q.height.toFloat() / fullH
+        val seamY = 1152f
+        val topHoldY = 460f
+
+        val bounds = computeMeshDrawBounds(
+            targetWidthPx = q.width.toFloat(),
+            targetHeightPx = q.height.toFloat(),
+            seamY = seamY * scaleYDown,
+            topHoldY = topHoldY * scaleYDown,
+        )
+
+        assertEquals(q.width, bounds.width)
+        assertEquals(q.height, bounds.height)
+        assertTrue(bounds.seam in 1 until bounds.height)
+        assertTrue(bounds.topHold in 1 until bounds.seam)
+        assertEquals(bounds.height - bounds.seam, bounds.bottomHeight)
+    }
 }

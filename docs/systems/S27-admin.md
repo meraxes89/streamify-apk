@@ -48,4 +48,4 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 - Rendered contrast pairs, TalkBack traversal, and 320dp/200%-font rendering are implementation-time checks (Phase 4), not yet verified on device.
 - `getUsersPage` relies on server RLS plus the screen gate (its client-side admin check returns the same "Admin privileges required" failure the ViewModel maps to the forbidden state); role changes are enforced and audited server-side in `set_user_admin_role`. The audit-log viewer UI is backlog (#527 §6), not part of the client yet.
 
-<!-- doc-verified-against: 12abbaa18e8ea08f3a24bdd80190f5e66795c404 -->
+<!-- doc-verified-against: eac8ea63ed4e4301ff24d005b6f4b7ab4376dd98 -->
