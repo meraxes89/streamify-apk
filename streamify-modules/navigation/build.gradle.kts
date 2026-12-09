@@ -34,7 +34,7 @@ kotlin {
                 implementation(libs.runtime)
                 implementation(libs.foundation)
                 implementation(libs.compose.ui)
-                api(libs.navigation.compose)
+                implementation(libs.navigation.compose)
             }
         }
         commonTest {
