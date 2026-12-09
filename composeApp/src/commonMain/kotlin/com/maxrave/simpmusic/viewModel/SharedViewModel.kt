@@ -73,6 +73,15 @@ import com.maxrave.domain.utils.toTrack
 import com.maxrave.logger.LogLevel
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.data.lyrics.LyricLine
+import com.maxrave.simpmusic.data.lyrics.LyricsFetcher
+import com.maxrave.simpmusic.data.lyrics.LyricsLadderSettingsStore
+import com.maxrave.simpmusic.data.lyrics.LyricsMapper
+import com.maxrave.simpmusic.data.lyrics.LyricsProviderState
+import com.maxrave.simpmusic.data.lyrics.LyricsQuery
+import com.maxrave.simpmusic.data.lyrics.LyricsRepository
+import com.maxrave.simpmusic.data.lyrics.LyricsSource
+import com.maxrave.simpmusic.data.lyrics.ProviderHit
 import com.maxrave.simpmusic.expect.getDownloadFolderPath
 import com.maxrave.simpmusic.expect.isOnUnmeteredNetwork
 import com.maxrave.simpmusic.expect.ui.toByteArray
@@ -83,8 +92,10 @@ import com.maxrave.simpmusic.utils.decodeLyricsPromos
 import com.maxrave.simpmusic.utils.decodePromos
 import com.maxrave.simpmusic.utils.shownPromoIds
 import com.maxrave.simpmusic.utils.withShownPromo
+import com.maxrave.simpmusic.ui.screen.player.content.stripRichSyncTimestamps
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import com.streamify.amazon.catalog.AmazonCatalogApi
+import com.streamify.brain.adapter.createPlatformBrainSegmentWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
@@ -107,6 +118,7 @@ import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -170,6 +182,26 @@ class SharedViewModel(
     }
     private val artUpgradeResolver by lazy { AmazonArtUpgradeResolver(amazonCatalog) }
     private val ytAtvSlyrPipeline by lazy { YtAtvSlyrLyricsPipeline(amazonCatalog) }
+    private val lyricsLadderStore by lazy {
+        LyricsLadderSettingsStore(runCatching { createPlatformBrainSegmentWriter() }.getOrNull())
+    }
+    private val lyricsLadderRepository by lazy {
+        LyricsRepository(
+            extraFetchers =
+                mapOf(
+                    LyricsSource.YOUTUBE_MUSIC to LyricsFetcher { query, _, _ -> fetchCaptionHit(query.videoId) },
+                ),
+        )
+    }
+    private val _lyricsLadderSource = MutableStateFlow<LyricsSource?>(null)
+    val lyricsLadderSource: StateFlow<LyricsSource?> = _lyricsLadderSource.asStateFlow()
+    private val _lyricsProviderStates = MutableStateFlow<Map<LyricsSource, LyricsProviderState>>(emptyMap())
+    val lyricsProviderStates: StateFlow<Map<LyricsSource, LyricsProviderState>> = _lyricsProviderStates.asStateFlow()
+    private val _ladderResults = MutableStateFlow<Map<LyricsSource, LyricsRepository.Result>>(emptyMap())
+    private val ladderGeneration = MutableStateFlow(0L)
+    @Volatile private var ladderQuery: LyricsQuery? = null
+    @Volatile private var selectedLadderSource: LyricsSource? = null
+    private var ladderManualFetchJob: Job? = null
     private var artUpgradeJob: Job? = null
 
     private val _autoInstallCountdownSeconds = MutableStateFlow<Int?>(null)
@@ -2017,53 +2049,212 @@ class SharedViewModel(
                         ?: ""
                 }
             resetLyricsVoteState()
-            val lyricsProvider = dataStoreManager.lyricsProvider.first()
-            when (lyricsProvider) {
-                YtAtvSlyrLyricsPipeline.PROVIDER_KEY -> {
-                    getYtAtvSlyrLyrics(
-                        videoId,
-                        song,
-                        (artist ?: ""),
-                        duration,
-                    )
-                }
-
-                DataStoreManager.SIMPMUSIC -> {
-                    getSimpMusicLyrics(
-                        videoId,
-                        song,
-                        (artist ?: ""),
-                        duration,
-                    )
-                }
-
-                DataStoreManager.LRCLIB -> {
-                    getLrclibLyrics(
-                        song,
-                        (artist ?: ""),
-                        duration,
-                    )
-                }
-
-                DataStoreManager.YOUTUBE -> {
-                    getYouTubeCaption(
-                        videoId,
-                        song,
-                        (artist ?: ""),
-                        duration,
-                    )
-                }
-
-                DataStoreManager.BETTER_LYRICS -> {
-                    getBetterLyrics(
-                        song,
-                        (artist ?: "").toString(),
-                        duration,
-                    )
-                }
-            }
+            // The ladder is the default path now: every enabled source races live, and any
+            // stored legacy provider key (including ytm_atv) simply maps to its default order.
+            // Room-saved lyrics only win when the ladder finds nothing. The per-provider
+            // fetchers below stay for targeted sheet fetches and their internal fallbacks.
+            runLadderLyrics(song, (artist ?: ""), duration)
         }
     }
+
+    // ── Lyrics ladder ────────────────────────────────────────────────────────
+
+    private fun nextLadderGeneration(): Long = ladderGeneration.updateAndGet { it + 1 }
+
+    private suspend fun runLadderLyrics(
+        song: SongEntity,
+        artist: String,
+        durationSeconds: Int,
+    ) {
+        val videoId = song.videoId
+        val generation = nextLadderGeneration()
+        lyricsLadderStore.ensureLoaded()
+        val settings = lyricsLadderStore.settings.value
+
+        ladderQuery =
+            LyricsQuery(
+                videoId = videoId,
+                title = song.title,
+                artist = artist,
+                durationMs = durationSeconds.coerceAtLeast(0) * 1000L,
+            )
+        selectedLadderSource = null
+        ladderManualFetchJob?.cancel()
+        _ladderResults.value = emptyMap()
+        _lyricsLadderSource.value = null
+        _lyricsProviderStates.value = settings.sequence.associateWith { LyricsProviderState.NOT_FETCHED }
+
+        val result =
+            lyricsLadderRepository.lyrics(
+                videoId = videoId,
+                title = song.title,
+                artist = artist,
+                durationMs = durationSeconds.coerceAtLeast(0) * 1000L,
+                sources = settings.enabledSources,
+                order = settings.order,
+                prioritizeSyllableSync = settings.prioritizeSyllableSync,
+                onSourceStarted = { providerStarted(generation, it) },
+                onSourceResult = { source, found -> providerFinished(generation, source, found) },
+                onSourceCancelled = { providerCancelled(generation, it) },
+            )
+        if (generation != ladderGeneration.value) return
+        if (result != null) {
+            applyLadderResult(result, durationSeconds)
+        } else {
+            applySavedLyricsFallback(videoId, durationSeconds)
+        }
+    }
+
+    private fun providerStarted(
+        generation: Long,
+        source: LyricsSource,
+    ) {
+        if (generation != ladderGeneration.value) return
+        _lyricsProviderStates.update { it + (source to LyricsProviderState.FETCHING) }
+    }
+
+    private fun providerFinished(
+        generation: Long,
+        source: LyricsSource,
+        result: LyricsRepository.Result?,
+    ) {
+        if (generation != ladderGeneration.value) return
+        if (result == null) {
+            _lyricsProviderStates.update { it + (source to LyricsProviderState.NOT_FOUND) }
+            return
+        }
+        _ladderResults.update { it + (source to result) }
+        _lyricsProviderStates.update { it + (source to LyricsProviderState.FOUND) }
+        // A targeted fetch the user picked applies itself; the initial race applies on return.
+        if (selectedLadderSource == source) {
+            val seconds = (ladderQuery?.durationMs ?: 0L) / 1000L
+            applyLadderResult(result, seconds.toInt())
+        }
+    }
+
+    private fun providerCancelled(
+        generation: Long,
+        source: LyricsSource,
+    ) {
+        if (generation != ladderGeneration.value) return
+        _lyricsProviderStates.update { states ->
+            if (states[source] == LyricsProviderState.FETCHING) {
+                states + (source to LyricsProviderState.NOT_FETCHED)
+            } else {
+                states
+            }
+        }
+        // The user tapped this provider and then lost it as a race loser: fetch it on its own.
+        if (selectedLadderSource == source) {
+            fetchLyricsProvider(source, generation)
+        }
+    }
+
+    /**
+     * Selects [source] as the showing provider: instant from the in-memory
+     * cache when it already answered, toast-free targeted fetch otherwise.
+     */
+    fun selectLyricsProvider(source: LyricsSource) {
+        selectedLadderSource = source
+        val cached = _ladderResults.value[source]
+        val seconds = ((ladderQuery?.durationMs ?: 0L) / 1000L).toInt()
+        when {
+            cached != null -> applyLadderResult(cached, seconds)
+            _lyricsProviderStates.value[source] == LyricsProviderState.FETCHING -> Unit
+            else -> fetchLyricsProvider(source, ladderGeneration.value)
+        }
+    }
+
+    private fun fetchLyricsProvider(
+        source: LyricsSource,
+        generation: Long,
+    ) {
+        val query = ladderQuery ?: return
+        if (ladderManualFetchJob?.isActive == true) return
+        ladderManualFetchJob =
+            viewModelScope.launch {
+                lyricsLadderRepository.lyrics(
+                    videoId = query.videoId,
+                    title = query.title,
+                    artist = query.artist,
+                    durationMs = query.durationMs,
+                    album = query.album,
+                    sources = setOf(source),
+                    order = listOf(source),
+                    prioritizeSyllableSync = false,
+                    isrc = query.isrc,
+                    onSourceStarted = { providerStarted(generation, it) },
+                    onSourceResult = { foundSource, found -> providerFinished(generation, foundSource, found) },
+                    onSourceCancelled = { providerCancelled(generation, it) },
+                )
+            }
+    }
+
+    private fun applyLadderResult(
+        result: LyricsRepository.Result,
+        durationSeconds: Int,
+    ) {
+        val query = ladderQuery ?: return
+        val currentId =
+            _nowPlayingState.value?.songEntity?.videoId
+                ?: _nowPlayingState.value?.mediaItem?.mediaId
+                ?: return
+        if (currentId != query.videoId) return
+        val domain = LyricsMapper.toDomain(result)
+        _lyricsLadderSource.value = result.source
+        updateLyrics(
+            query.videoId,
+            durationSeconds,
+            domain,
+            false,
+            ladderLyricsProvider(result.source),
+        )
+        getAITranslationLyrics(query.videoId, domain)
+    }
+
+    /** The ladder found nothing: the Room-saved sheet (or Add lyrics) is the last word. */
+    private suspend fun applySavedLyricsFallback(
+        videoId: String,
+        durationSeconds: Int,
+    ) {
+        val entity =
+            runCatching { lyricsCanvasRepository.getSavedLyrics(videoId).first() }.getOrNull()
+        if (entity != null) {
+            val domain = entity.toLyrics()
+            updateLyrics(videoId, durationSeconds, domain, false, LyricsProvider.OFFLINE)
+            getAITranslationLyrics(videoId, domain)
+        } else if (_nowPlayingState.value?.songEntity?.videoId == videoId) {
+            _nowPlayingScreenData.update { it.copy(lyricsNotFound = true) }
+        }
+    }
+
+    /** The ladder's YouTube Music entry, backed by the existing caption fetch. */
+    private suspend fun fetchCaptionHit(videoId: String): ProviderHit? {
+        val response =
+            lyricsCanvasRepository
+                .getYouTubeCaption(dataStoreManager.youtubeSubtitleLanguage.first(), videoId)
+                .first()
+        val data = (response as? Resource.Success)?.data ?: return null
+        val lines =
+            data.first.lines.orEmpty().mapNotNull { line ->
+                val start = line.startTimeMs.toLongOrNull() ?: return@mapNotNull null
+                LyricLine(
+                    timeMs = start,
+                    text = line.words.stripRichSyncTimestamps(),
+                    sungUntilMs = line.endTimeMs.toLongOrNull()?.takeIf { it > start },
+                )
+            }
+        return ProviderHit(lines).takeIf { it.lines.isNotEmpty() }
+    }
+
+    private fun ladderLyricsProvider(source: LyricsSource): LyricsProvider =
+        when (source) {
+            LyricsSource.SIMP_MUSIC -> LyricsProvider.SIMPMUSIC
+            LyricsSource.YOUTUBE_MUSIC, LyricsSource.YOUTUBE_TRANSCRIPT -> LyricsProvider.YOUTUBE
+            LyricsSource.BETTER_LYRICS, LyricsSource.BETTER_LYRICS_PORTATO -> LyricsProvider.BETTER_LYRICS
+            LyricsSource.LRCLIB -> LyricsProvider.LRCLIB
+            else -> LyricsProvider.YTM_ATV
+        }
 
     private suspend fun getYtAtvSlyrLyrics(
         videoId: String,
