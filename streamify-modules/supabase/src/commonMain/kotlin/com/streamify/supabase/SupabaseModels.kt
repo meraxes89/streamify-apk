@@ -32,6 +32,12 @@ data class UserProfile(
     val lastActiveAt: String = ""
 )
 
+/** One server page of listener profiles plus the exact total from `content-range`. */
+data class AdminUsersPage(
+    val users: List<UserProfile>,
+    val totalCount: Long,
+)
+
 @Serializable
 data class CloudTrack(
     val id: String = "",
@@ -291,53 +297,6 @@ data class WrappedCloudSnapshot(
     val personaHeadline: String = "",
     val personaSummary: String = "",
     val updatedAt: Long
-)
-
-@Serializable
-data class AdminCommentItem(
-    val id: String,
-    @SerialName("track_id")
-    val trackId: String = "",
-    @SerialName("user_id")
-    val userId: String = "",
-    @SerialName("user_name")
-    val userName: String = "Listener",
-    @SerialName("user_avatar")
-    val userAvatar: String = "",
-    @SerialName("comment_text")
-    val commentText: String = "",
-    @SerialName("timestamp_ms")
-    val timestampMs: Long = 0L,
-    @SerialName("created_at")
-    val createdAt: String = ""
-)
-
-@Serializable
-data class AdminBroadcastItem(
-    val id: String = "",
-    val message: String = "",
-    @SerialName("author_email")
-    val authorEmail: String = "",
-    @SerialName("is_active")
-    val isActive: Boolean = true,
-    @SerialName("created_at")
-    val createdAt: String = ""
-)
-
-@Serializable
-data class AdminTelemetry(
-    val totalUsers: Int,
-    val totalTracks: Int,
-    val totalPlaylists: Int,
-    val activeJamSessions: Int,
-    val totalComments: Int,
-    val totalLikes: Int,
-    val totalPlays: Long,
-    val dau24h: Int,
-    val serverStatus: String,
-    val rpcHealthy: Boolean,
-    val engineMode: String,
-    val latencyMs: Long
 )
 
 @Serializable

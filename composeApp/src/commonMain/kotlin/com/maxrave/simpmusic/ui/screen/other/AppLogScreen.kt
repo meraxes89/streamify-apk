@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -52,11 +54,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.copyToClipboard
@@ -92,6 +97,7 @@ import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
 import multiplatform.network.cmptoast.ToastGravity
 import multiplatform.network.cmptoast.showToast
+import org.koin.compose.koinInject
 import org.jetbrains.compose.resources.Font
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
@@ -101,6 +107,9 @@ import simpmusic.composeapp.generated.resources.copied_to_clipboard
 import simpmusic.composeapp.generated.resources.error
 import simpmusic.composeapp.generated.resources.log_empty
 import simpmusic.composeapp.generated.resources.log_errors
+import simpmusic.composeapp.generated.resources.log_capture_off_hint
+import simpmusic.composeapp.generated.resources.log_capture_on_hint
+import simpmusic.composeapp.generated.resources.log_capture_title
 import simpmusic.composeapp.generated.resources.log_export_failed
 import simpmusic.composeapp.generated.resources.log_hide_stack_trace
 import simpmusic.composeapp.generated.resources.log_level_info
@@ -123,20 +132,35 @@ private val WarnDark = Color(0xFFFFCF6B)
 private val WarnLight = Color(0xFF8C5E00)
 
 /**
- * The on-disk app log that [Logger.enableFileLogging] writes, read back for a person.
+ * The on-disk app log, read back for a person.
  *
  * Nothing here holds the log while the screen is closed: the files are the log, and this page only
- * follows them (`tail -f` style) while it is open.
+ * follows them (`tail -f` style) while it is open. File capture is off by default and only runs
+ * while the capture switch below is on (it stops by itself after 1 hour, see [AppLogCapture]).
  */
 @Composable
 fun AppLogScreen(
     paddingValues: PaddingValues,
     navController: NavController,
+    dataStoreManager: DataStoreManager = koinInject(),
 ) {
     val scope = rememberCoroutineScope()
     val mono = FontFamily(Font(Res.font.space_mono_regular))
     val onSurface = MaterialTheme.colorScheme.onSurface
     val isDesktop = getPlatform() == Platform.Desktop
+
+    val captureDeadline by AppLogCapture.enabledUntilMs.collectAsStateWithLifecycle()
+    val isCapturing = captureDeadline > AppLogCapture.nowMs()
+    val onCaptureToggle: (Boolean) -> Unit = { enabled ->
+        scope.launch {
+            if (enabled) {
+                AppLogCapture.persistDeadline(dataStoreManager, AppLogCapture.enableForOneHour())
+            } else {
+                AppLogCapture.disable()
+                AppLogCapture.persistDeadline(dataStoreManager, 0L)
+            }
+        }
+    }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var minLevel by rememberSaveable { mutableStateOf('I') }
@@ -282,6 +306,12 @@ fun AppLogScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            )
+            AppLogCaptureRow(
+                capturing = isCapturing,
+                deadlineMs = captureDeadline,
+                onToggle = onCaptureToggle,
+                modifier = Modifier.padding(horizontal = if (wide) 20.dp else 16.dp, vertical = 10.dp),
             )
             LogTabs(
                 selected = tab,
@@ -697,5 +727,50 @@ private fun ErrorCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AppLogCaptureRow(
+    capturing: Boolean,
+    deadlineMs: Long,
+    onToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = capturing,
+                role = Role.Switch,
+                onValueChange = onToggle,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(Res.string.log_capture_title),
+                style = typo().titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text =
+                    if (capturing) {
+                        stringResource(
+                            Res.string.log_capture_on_hint,
+                            AppLogCapture.formatDeadlineTime(deadlineMs),
+                        )
+                    } else {
+                        stringResource(Res.string.log_capture_off_hint)
+                    },
+                style = typo().bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = capturing,
+            onCheckedChange = null,
+        )
     }
 }

@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.di
 
+import com.maxrave.simpmusic.viewModel.AdminViewModel
 import com.maxrave.simpmusic.viewModel.AlbumViewModel
 import com.maxrave.simpmusic.utils.VersionManager
 import com.maxrave.simpmusic.viewModel.AnalyticsViewModel
@@ -321,6 +322,14 @@ val viewModelModule =
                 getOrNull(),
                 getOrNull(),
                 getOrNull(),
+            )
+        }
+        viewModel {
+            AdminViewModel(
+                planeF = get(),
+                homeBrain = getOrNull(),
+                sduiCollector = getOrNull(),
+                sduiCoordinator = getOrNull(),
             )
         }
         viewModel {

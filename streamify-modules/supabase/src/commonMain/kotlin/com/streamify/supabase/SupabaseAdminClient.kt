@@ -1,10 +1,8 @@
 package com.streamify.supabase
 
-import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
-import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -16,14 +14,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.Instant
-import kotlin.time.TimeSource
 
 /**
  * Privileged Admin Operations client.
- * Calls backend PostgREST endpoints and Edge Functions guarded by server-side verification.
+ *
+ * Dashboard stats and top tracks come from the `is_admin()`-gated Plane F RPCs
+ * (`PlaneFCompanionClient.getAdminDashboardStats` / `getAdminTopTracks`); this
+ * client keeps only the PostgREST reads/writes with no RPC equivalent. Jam
+ * rooms, track comments, and broadcasts moved to MetroServer, Innertube, and
+ * signed `RemoteAnnouncementSource` respectively — their stub functions were
+ * removed with the Admin Command Center redesign (#527).
  */
 object SupabaseAdminClient {
 
@@ -33,197 +33,82 @@ object SupabaseAdminClient {
         coerceInputValues = true
     }
 
-    suspend fun getAdminTelemetry(): Result<AdminTelemetry> = withContext(ioDispatcher) {
-        if (!SupabaseClient.isAdmin || !SupabaseClient.hasValidUserSession()) {
-            return@withContext Result.failure(IllegalStateException("Admin privileges required"))
+    /**
+     * One server page of listener profiles (#527 Phase 2): [query] is matched
+     * server-side with `ilike` over display name and email, [offset]/[limit]
+     * page through the result, and the exact total comes back in
+     * [AdminUsersPage.totalCount] via `Prefer: count=exact`.
+     */
+    suspend fun getUsersPage(query: String, offset: Int, limit: Int = 50): Result<AdminUsersPage> =
+        withContext(ioDispatcher) {
+            try {
+                if (!SupabaseClient.isAdmin) {
+                    return@withContext Result.failure(IllegalStateException("Admin privileges required"))
+                }
+                val sanitized = sanitizeSearchQuery(query)
+                val resp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles") {
+                    parameter("select", "id,email,display_name,avatar_url,bio,is_admin,total_plays,listening_seconds,favorite_genre,top_track,created_at,last_active_at")
+                    parameter("order", "last_active_at.desc.nullslast")
+                    parameter("limit", limit.toString())
+                    parameter("offset", offset.coerceAtLeast(0).toString())
+                    if (sanitized.isNotEmpty()) {
+                        parameter("or", "(display_name.ilike.*$sanitized*,email.ilike.*$sanitized*)")
+                    }
+                    header("apikey", SupabaseConfig.ANON_KEY)
+                    header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
+                    header("Prefer", "count=exact")
+                }
+                if (resp.status.isSuccess()) {
+                    val users = json.decodeFromString<List<UserProfile>>(resp.bodyAsText())
+                    Result.success(AdminUsersPage(users = users, totalCount = parseContentRangeCount(resp.headers["content-range"])))
+                } else {
+                    Result.failure(Exception("HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Result.failure(e)
+            }
         }
 
-        try {
-            val requestMark = TimeSource.Monotonic.markNow()
+    /** Strips PostgREST `or`/`ilike` syntax characters so user input cannot break the filter. */
+    private fun sanitizeSearchQuery(query: String): String =
+        query.trim().filterNot { it in setOf('%', '_', '*', ',', '(', ')', '\\') }
 
-            // 1. Fetch user count & plays
-            val usersResp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles") {
-                parameter("select", "id,total_plays,last_active_at")
-                header("apikey", SupabaseConfig.ANON_KEY)
-                header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
-            }
-
-            // 2. Fetch tracks count
-            val tracksResp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/tracks") {
-                parameter("select", "id")
-                parameter("limit", "1")
-                header("apikey", SupabaseConfig.ANON_KEY)
-                header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
-                header("Prefer", "count=exact")
-            }
-
-            // 3. Fetch playlists count
-            val playlistsResp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/playlists") {
-                parameter("select", "id")
-                parameter("limit", "1")
-                header("apikey", SupabaseConfig.ANON_KEY)
-                header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
-                header("Prefer", "count=exact")
-            }
-
-            // 4. Collaborative Jam sessions now handled via MetroServer WebSockets
-            val jamList = emptyList<CloudListeningSession>()
-
-            // 5. Song comments handled natively via Innertube / YouTube Music
-            val commentsList = emptyList<AdminCommentItem>()
-
-            // 6. Fetch user likes count
-            val likesResp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/user_likes") {
-                parameter("select", "user_id")
-                parameter("limit", "1")
-                header("apikey", SupabaseConfig.ANON_KEY)
-                header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
-                header("Prefer", "count=exact")
-            }
-
-            val latency = requestMark.elapsedNow().inWholeMilliseconds.coerceAtLeast(0L)
-
-            val usersOk = usersResp.status.isSuccess()
-            val tracksOk = tracksResp.status.isSuccess()
-            val playlistsOk = playlistsResp.status.isSuccess()
-            val likesOk = likesResp.status.isSuccess()
-
-            if (!usersOk && !tracksOk && !playlistsOk && !likesOk) {
-                return@withContext Result.failure(
-                    Exception(
-                        "Admin telemetry failed across all queries " +
-                            "(profiles=${usersResp.status.value}, tracks=${tracksResp.status.value}, " +
-                            "playlists=${playlistsResp.status.value}, likes=${likesResp.status.value})"
-                    )
-                )
-            }
-
-            val profilesList = if (usersOk) {
-                json.decodeFromString<List<UserProfile>>(usersResp.bodyAsText())
-            } else emptyList()
-
-            val cutoff24h = Clock.System.now() - 24.hours
-            val totalPlays = profilesList.sumOf { it.totalPlays.toLong() }
-            val dau24h = profilesList.count { profile ->
-                val raw = profile.lastActiveAt.trim()
-                if (raw.isBlank()) return@count false
-                runCatching { Instant.parse(raw) >= cutoff24h }.getOrDefault(false)
-            }
-
-            fun parseContentRangeCount(headerVal: String?): Int {
-                if (headerVal == null) return 0
-                val parts = headerVal.split("/")
-                return if (parts.size == 2) parts[1].toIntOrNull() ?: 0 else 0
-            }
-
-            val totalTracks = if (tracksOk) parseContentRangeCount(tracksResp.headers["content-range"]) else 0
-            val totalPlaylists = if (playlistsOk) parseContentRangeCount(playlistsResp.headers["content-range"]) else 0
-            val totalLikes = if (likesOk) parseContentRangeCount(likesResp.headers["content-range"]) else 0
-            val allHealthy = usersOk && tracksOk && playlistsOk && likesOk
-
-            Result.success(
-                AdminTelemetry(
-                    totalUsers = profilesList.size,
-                    totalTracks = totalTracks,
-                    totalPlaylists = totalPlaylists,
-                    activeJamSessions = jamList.size,
-                    totalComments = commentsList.size,
-                    totalLikes = totalLikes,
-                    totalPlays = totalPlays,
-                    dau24h = dau24h,
-                    serverStatus = if (allHealthy) "Operational" else "Degraded",
-                    rpcHealthy = allHealthy,
-                    engineMode = "PostgreSQL 15 + pgvector",
-                    latencyMs = latency
-                )
-            )
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Result.failure(e)
-        }
+    private fun parseContentRangeCount(headerVal: String?): Long {
+        if (headerVal == null) return 0L
+        val parts = headerVal.split("/")
+        return if (parts.size == 2) parts[1].toLongOrNull() ?: 0L else 0L
     }
 
-    suspend fun getUsers(): Result<List<UserProfile>> = withContext(ioDispatcher) {
-        try {
-            val resp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles") {
-                parameter("select", "id,email,display_name,avatar_url,bio,is_admin,total_plays,listening_seconds,favorite_genre,top_track,last_active_at")
-                parameter("order", "last_active_at.desc.nullslast")
-                header("apikey", SupabaseConfig.ANON_KEY)
-                header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
-            }
-            if (resp.status.isSuccess()) {
-                val users = json.decodeFromString<List<UserProfile>>(resp.bodyAsText())
-                Result.success(users)
-            } else {
-                Result.failure(Exception("HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
+    /**
+     * Changes a listener's admin flag through the `set_user_admin_role` RPC
+     * (#527 cloud step): the RPC rejects self-demotion and writes the
+     * `admin_audit_log` row in the same transaction, so the client never
+     * PATCHes `profiles.is_admin` directly.
+     */
     suspend fun setUserAdminRole(userId: String, isAdmin: Boolean): Result<Boolean> = withContext(ioDispatcher) {
         try {
+            if (!SupabaseClient.isAdmin) {
+                return@withContext Result.failure(IllegalStateException("Admin privileges required"))
+            }
             val body = buildJsonObject {
-                put("is_admin", isAdmin)
+                put("target_user_id", userId)
+                put("new_admin_status", isAdmin)
             }.toString()
 
-            val resp = SupabaseClient.httpClient.patch("${SupabaseConfig.SUPABASE_URL}/rest/v1/profiles") {
-                parameter("id", "eq.$userId")
+            val resp = SupabaseClient.httpClient.post("${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/set_user_admin_role") {
                 header("apikey", SupabaseConfig.ANON_KEY)
                 header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
                 contentType(ContentType.Application.Json)
                 setBody(body)
             }
-            Result.success(resp.status.isSuccess())
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun getJamSessions(): Result<List<CloudListeningSession>> = withContext(ioDispatcher) {
-        // Collaborative playback migrated to MetroServer WebSockets
-        Result.success(emptyList())
-    }
-
-    suspend fun terminateJamSession(sessionId: String): Result<Boolean> = withContext(ioDispatcher) {
-        Result.success(true)
-    }
-
-    suspend fun getRecentComments(limit: Int = 50): Result<List<AdminCommentItem>> = withContext(ioDispatcher) {
-        // Track comments migrated natively to Innertube / YouTube Music
-        Result.success(emptyList())
-    }
-
-    suspend fun deleteComment(commentId: String): Result<Boolean> = withContext(ioDispatcher) {
-        Result.success(true)
-    }
-
-    suspend fun getBroadcasts(): Result<List<AdminBroadcastItem>> = withContext(ioDispatcher) {
-        // App announcements migrated to cryptographically signed RemoteAnnouncementSource
-        Result.success(emptyList())
-    }
-
-    suspend fun createBroadcast(message: String): Result<Boolean> = withContext(ioDispatcher) {
-        Result.success(true)
-    }
-
-    suspend fun getTopSongs(limit: Int = 30): Result<List<CloudTrack>> = withContext(ioDispatcher) {
-        try {
-            val resp = SupabaseClient.httpClient.get("${SupabaseConfig.SUPABASE_URL}/rest/v1/tracks") {
-                parameter("select", "id,title,artist,album,duration_sec,cover_url,play_count,like_count")
-                parameter("order", "play_count.desc,like_count.desc")
-                parameter("limit", limit.toString())
-                header("apikey", SupabaseConfig.ANON_KEY)
-                header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
-            }
             if (resp.status.isSuccess()) {
-                val list = json.decodeFromString<List<CloudTrack>>(resp.bodyAsText())
-                Result.success(list)
+                Result.success(resp.bodyAsText().trim() == "true")
             } else {
-                Result.failure(Exception("HTTP ${resp.status.value}"))
+                Result.failure(Exception("HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }

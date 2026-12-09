@@ -150,6 +150,7 @@ import com.streamify.navigation.settlePredictiveRelease
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
 import com.maxrave.simpmusic.expect.ui.rememberPlatformContext
 import com.maxrave.simpmusic.ui.screen.login.GoogleOnboardingAuthScreen
+import com.maxrave.simpmusic.ui.screen.other.AppLogCapture
 import com.maxrave.simpmusic.ui.screen.other.StreamifySplashScreen
 import com.streamify.supabase.AuthState
 import com.streamify.supabase.StreamifyAuthManager
@@ -417,6 +418,21 @@ private fun MainAppContent(
     val sovereignGraphicsBetaController: SovereignGraphicsBetaController = koinInject()
     LaunchedEffect(sovereignGraphicsBetaController) {
         sovereignGraphicsBetaController.observeDataStore()
+    }
+    // App-log capture is off by default and self-expires after 1 hour (#527 follow-up):
+    // restore any still-valid persisted deadline at startup, then flip the gate off at expiry.
+    val dataStoreManager: DataStoreManager = koinInject()
+    val appLogCaptureDeadline by AppLogCapture.enabledUntilMs.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        AppLogCapture.restoreFrom(dataStoreManager)
+    }
+    LaunchedEffect(appLogCaptureDeadline) {
+        val deadline = appLogCaptureDeadline
+        if (deadline > 0L) {
+            val remaining = deadline - AppLogCapture.nowMs()
+            if (remaining > 0L) delay(remaining)
+            AppLogCapture.expireIfDue()
+        }
     }
     val isSovereignGraphicsBeta by sovereignGraphicsBetaController.sovereignGraphicsBeta.collectAsStateWithLifecycle(true)
     val reduceMotion = rememberIsReducedMotionEnabled()

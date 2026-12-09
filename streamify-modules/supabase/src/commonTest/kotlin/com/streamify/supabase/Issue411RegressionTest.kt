@@ -32,7 +32,6 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.hours
 
 class Issue411RegressionTest {
 
@@ -400,53 +399,6 @@ class Issue411RegressionTest {
         assertEquals("Real Song", activity[0].trackTitle)
         assertEquals("Real Artist", activity[0].trackArtist)
         assertNull(activity[0].jamCode)
-    }
-
-    // ── Finding 5: No fabricated admin telemetry ──
-
-    @Test
-    fun getAdminTelemetryFailsOnTotalBackendOutage() = runTest {
-        signIn(adminUser)
-        installMockClient { _, _ ->
-            HttpStatusCode.InternalServerError to ("backend down" to emptyMap())
-        }
-
-        val res = SupabaseAdminClient.getAdminTelemetry()
-        assertTrue(res.isFailure, "Total backend failure must return failure instead of fabricated metrics")
-    }
-
-    @Test
-    fun getAdminTelemetryComputes24hDauAndReportsDegradedOnPartialFailure() = runTest {
-        signIn(adminUser)
-        val recentIso = (Clock.System.now() - 2.hours).toString()
-        val staleIso = (Clock.System.now() - 72.hours).toString()
-
-        installMockClient { url, _ ->
-            when {
-                url.contains("/rest/v1/profiles") -> HttpStatusCode.OK to (
-                    """
-                    [
-                      {"id":"u1","total_plays":5,"last_active_at":"$recentIso"},
-                      {"id":"u2","total_plays":3,"last_active_at":"$staleIso"},
-                      {"id":"u3","total_plays":0,"last_active_at":""}
-                    ]
-                    """.trimIndent() to emptyMap()
-                )
-                url.contains("/rest/v1/tracks") -> HttpStatusCode.InternalServerError to ("err" to emptyMap())
-                url.contains("/rest/v1/playlists") -> HttpStatusCode.OK to ("[]" to mapOf("content-range" to "0-0/7"))
-                url.contains("/rest/v1/user_likes") -> HttpStatusCode.OK to ("[]" to mapOf("content-range" to "0-0/19"))
-                else -> HttpStatusCode.NotFound to ("{}" to emptyMap())
-            }
-        }
-
-        val telemetry = SupabaseAdminClient.getAdminTelemetry().getOrThrow()
-        assertEquals(3, telemetry.totalUsers)
-        assertEquals(1, telemetry.dau24h)
-        assertEquals(0, telemetry.totalTracks)
-        assertEquals(7, telemetry.totalPlaylists)
-        assertEquals(19, telemetry.totalLikes)
-        assertFalse(telemetry.rpcHealthy)
-        assertEquals("Degraded", telemetry.serverStatus)
     }
 
     // ── Finding 6: Fail closed when signed out / no DEFAULT_USER fallback ──
