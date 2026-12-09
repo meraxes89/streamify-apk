@@ -1,0 +1,95 @@
+package com.maxrave.simpmusic.ui.component
+
+import com.maxrave.simpmusic.data.lyrics.LyricLine
+import com.maxrave.simpmusic.data.lyrics.LyricWord
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Pure panel derivations (#538 P3): scroll lead, active rows, line phase. */
+class LyricsPanelLogicTest {
+    private fun line(
+        timeMs: Long,
+        endMs: Long? = null,
+        text: String = "la",
+    ) = LyricLine(
+        timeMs = timeMs,
+        text = text,
+        sungUntilMs = endMs,
+    )
+
+    @Test
+    fun scrollLeadBeforeFirstLineIsMinimum() {
+        val lines = listOf(line(10_000, 11_000), line(20_000, 21_000))
+        assertEquals(350L, scrollLead(lines, 0L))
+        assertEquals(350L, scrollLead(lines, 9_999L))
+    }
+
+    @Test
+    fun scrollLeadClampsGapToRange() {
+        // Gap of 9000ms clamps to max; gap of 100ms clamps to min.
+        val sparse = listOf(line(0L, 1_000L), line(10_000L, 11_000L))
+        assertEquals(500L, scrollLead(sparse, 500L))
+        val tight = listOf(line(0L, 1_900L), line(2_000L, 3_000L))
+        assertEquals(350L, scrollLead(tight, 500L))
+        // Mid gap passes through.
+        val mid = listOf(line(0L, 1_000L), line(1_425L, 2_000L))
+        assertEquals(425L, scrollLead(mid, 500L))
+    }
+
+    @Test
+    fun scrollLeadOnLastLineIsMinimum() {
+        val lines = listOf(line(0L, 1_000L), line(2_000L, 3_000L))
+        assertEquals(350L, scrollLead(lines, 2_500L))
+    }
+
+    @Test
+    fun activeRowsEmptyBeforeFirstLine() {
+        val lines = listOf(line(5_000, 6_000))
+        assertTrue(activeLyricRows(lines, 0L).isEmpty())
+        assertTrue(activeLyricRows(emptyList(), 100L).isEmpty())
+    }
+
+    @Test
+    fun activeRowsLatestAlwaysIncludedEvenPastItsEnd() {
+        // Latest survives past its own end until the next line stamps in.
+        val lines = listOf(line(0L, 1_000L), line(5_000L, 6_000L))
+        assertEquals(listOf(0), activeLyricRows(lines, 4_999L))
+        assertEquals(listOf(1), activeLyricRows(lines, 6_000L))
+        assertEquals(listOf(1), activeLyricRows(lines, 60_000L))
+    }
+
+    @Test
+    fun activeRowsIncludeOverlappingUnfinishedLine() {
+        // Line 0 (sungUntil 8000) overlaps line 1's start: both lit at 3000.
+        val lines = listOf(line(0L, 8_000L), line(2_000L, 3_000L))
+        assertEquals(listOf(0, 1), activeLyricRows(lines, 3_000L))
+        // Once line 0's known end passes, only the latest remains.
+        assertEquals(listOf(1), activeLyricRows(lines, 9_000L))
+    }
+
+    @Test
+    fun activeRowsExcludeGapsAndUnknownEndOverlaps() {
+        val gap = LyricLine(timeMs = 1_000L, text = "")
+        val unknownEnd = line(0L, null)
+        val known = line(2_000L, 3_000L)
+        val lines = listOf(unknownEnd, gap, known)
+        // At 2500: gap (index 1) never lit as overlap; line 0 has no known end.
+        assertEquals(listOf(2), activeLyricRows(lines, 2_500L))
+        // But the gap IS the latest between 1000 and 2000, so it is included then.
+        assertEquals(listOf(1), activeLyricRows(lines, 1_500L))
+    }
+
+    @Test
+    fun phaseBoundariesFollowAnimateWindow() {
+        val word = LyricWord(startMs = 1_100L, endMs = 2_000L, text = "golden")
+        val once = LyricLine(timeMs = 1_000L, text = "golden hour", words = listOf(word))
+        // animatesFrom = min(timeMs, first word start) = 1000.
+        assertEquals(PHASE_BEFORE, lyricLinePhase(once, 999L))
+        assertEquals(PHASE_MOVING, lyricLinePhase(once, 1_000L))
+        assertEquals(PHASE_MOVING, lyricLinePhase(once, 2_000L))
+        // animatesUntil >= last word end + 700ms settled tail.
+        assertEquals(PHASE_MOVING, lyricLinePhase(once, 2_699L))
+        assertEquals(PHASE_AFTER, lyricLinePhase(once, 2_701L))
+    }
+}
