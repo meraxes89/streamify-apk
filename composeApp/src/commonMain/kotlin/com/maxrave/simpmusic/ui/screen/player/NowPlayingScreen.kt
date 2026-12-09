@@ -851,7 +851,6 @@ fun NowPlayingScreenContent(
             },
             song = null, // Auto set now playing
             setSleepTimerEnable = true,
-            changeMainLyricsProviderEnable = true,
             // Offered only once every provider and the offline cache came back empty for this song.
             onAddLyrics =
                 nowPlayingState

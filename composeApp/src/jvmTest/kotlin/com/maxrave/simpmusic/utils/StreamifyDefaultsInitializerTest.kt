@@ -3,7 +3,6 @@ package com.maxrave.simpmusic.utils
 import com.maxrave.common.QUALITY
 import com.maxrave.common.VIDEO_QUALITY
 import com.maxrave.domain.manager.DataStoreManager
-import com.maxrave.simpmusic.viewModel.YtAtvSlyrLyricsPipeline
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -13,13 +12,15 @@ import kotlin.test.assertEquals
 
 class StreamifyDefaultsInitializerTest {
     @Test
-    fun freshInstallSetsYtmAtvAsDefaultLyricsProvider() = runBlocking {
+    fun freshInstallDoesNotWriteLegacyLyricsProvider() = runBlocking {
         val state = FakePrefsState()
         val ds = fakeDataStore(state)
 
         StreamifyDefaultsInitializer.initialize(ds)
 
-        assertEquals(YtAtvSlyrLyricsPipeline.PROVIDER_KEY, ds.lyricsProvider.first())
+        // No legacy provider key is written any more: the ladder is the path, and
+        // the fake store's untouched value (SIMPMUSIC) is what remains stored.
+        assertEquals(DataStoreManager.SIMPMUSIC, ds.lyricsProvider.first())
         assertEquals(DataStoreManager.TRUE, state.strings["streamify_defaults_v2_applied"])
         assertEquals(DataStoreManager.TRUE, ds.enableLiquidGlass.first())
         assertEquals(DataStoreManager.TRUE, state.strings[StreamifyDefaultsInitializer.LIQUID_GLASS_DEFAULT_V1_KEY])

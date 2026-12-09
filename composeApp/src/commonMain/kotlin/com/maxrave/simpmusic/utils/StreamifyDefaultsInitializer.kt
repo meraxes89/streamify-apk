@@ -7,7 +7,6 @@ import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.expect.ui.isWallpaperDynamicColorSupported
 import com.maxrave.simpmusic.startup.BootStage
 import com.maxrave.simpmusic.startup.ColdStartGate
-import com.maxrave.simpmusic.viewModel.YtAtvSlyrLyricsPipeline
 import kotlinx.coroutines.flow.first
 
 /**
@@ -69,7 +68,6 @@ object StreamifyDefaultsInitializer {
                 dataStoreManager.setThemeMode(DataStoreManager.THEME_MODE_SYSTEM)
                 dataStoreManager.setThemeColorSource(com.maxrave.simpmusic.ui.theme.THEME_COLOR_ALBUM_ART)
                 dataStoreManager.setNormalizeVolume(true)
-                dataStoreManager.setLyricsProvider(YtAtvSlyrLyricsPipeline.PROVIDER_KEY)
                 dataStoreManager.putString(DEFAULTS_V2_KEY, DataStoreManager.TRUE)
             }
             if (dataStoreManager.getString(LIQUID_GLASS_DEFAULT_V1_KEY).first() != DataStoreManager.TRUE) {
