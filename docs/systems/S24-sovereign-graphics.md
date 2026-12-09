@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 829735314ad1c1a87037eb1f507bb88e7908dc8d -->
+<!-- doc-verified-against: 359693e4512abcb6177bf8b0d6856e14287ba48a -->
 
 ---
 
@@ -511,3 +511,24 @@ python3 scripts/verify_docs.py
     `FullscreenLyricsContent.kt` (`AnimatedLyricsGradientBackground`) reads all
     animated gradient floats in `drawBehind`, and `NowPlayingContentSpotify.kt` caches
     its 25-stop `smoothScrimBrush` in `drawWithCache`.
+* **Liquid Glass Audit Phase 1 (Zero-Overhead Off-State, Visibility Gating & Hot-Path Cleanup):**
+  - Gated all remaining `Modifier.layerBackdrop(...)` call sites (`AlbumScreen`, `ArtistScreen`,
+    `CollectionHeroScaffold`, `FullscreenLyricsContent`, `AnalyticsScreen`,
+    `TasteCalibrationScreen`, `LocalPlaylistScreen`, `NowPlayingContentAppleMusic`,
+    `PromoBanner`, `ListenTogetherSettingsScreen`, `ListenTogetherScreen`) on
+    `LocalLiquidGlassEnabled.current`, plus a central `SovereignBackdropRegistry` disabled
+    safeguard in `LiquidGlass.kt` and single-record Kyant `onDrawBackdrop` in
+    `LiquidGlassContainer.kt`.
+  - Added `LocalGlassSurfaceVisible` + `isVisible` gating in `LiquidGlassContainer.kt`
+    (wired from `MiniPlayer.kt` and `App.kt`'s `bottomBar`) so `Gone`/alpha-0 glass
+    surfaces release optics slots and skip crop/shader draws; initialized
+    `SovereignOffsetHolder.isInViewport = false` until first positioned overlap.
+  - Cached `currentTier()` and `currentRefreshRateHz()` in volatile fields in
+    `SovereignGraphicsRuntime.kt`, reordered clean early-outs before `isTier4Safe()` in
+    `LiquidGlass.kt`, and skipped the duplicate root `sovereignFrameTiming` wrapper when
+    `Android24FrameMetricsBridge` is attached (`hasPlatformFrameMetricsBridge`, verified by
+    `SovereignGraphicsRuntimeTest`).
+  - Removed the unused Skiko offscreen `ImageBitmap` snapshot & dead `bindUniforms` work
+    (`LiquidGlass.kt`, `ShaderProvider.skiko.kt`), quantized blur-effect cache keys to
+    `0.5.dp` (`ShaderProvider.android.kt`), and wrapped `Modifier.streamifyGlass.kt`
+    frozen overloads in `remember(...)`.
