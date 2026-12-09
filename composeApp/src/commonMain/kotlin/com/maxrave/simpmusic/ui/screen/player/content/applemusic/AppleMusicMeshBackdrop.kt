@@ -175,7 +175,6 @@ internal class AppleMusicMeshBackdropState(
         val h = size.height.roundToInt()
         if (w <= 0 || h <= 0) return
         val qSize = quantizedAmbientSize(w, h)
-        val scaleXDown = qSize.width.toFloat() / size.width.coerceAtLeast(1f)
         val scaleYDown = qSize.height.toFloat() / size.height.coerceAtLeast(1f)
         val scaleXUp = size.width / qSize.width.toFloat().coerceAtLeast(1f)
         val scaleYUp = size.height / qSize.height.toFloat().coerceAtLeast(1f)
@@ -211,11 +210,11 @@ internal class AppleMusicMeshBackdropState(
                     }
                 }
             layer.record(size = qSize) {
-                scale(scaleXDown, scaleYDown, Offset.Zero) {
-                    activeShown?.let { drawMesh(it, seamY, topHoldY, alpha = 1f, paint = drawPaint) }
-                    activeIncoming?.let { drawMesh(it, seamY, topHoldY, alpha = fadeVal, paint = drawPaint) }
-                    drawRect(brush = scrimBrush)
-                }
+                val scaledSeamY = seamY * scaleYDown
+                val scaledTopHoldY = topHoldY * scaleYDown
+                activeShown?.let { drawMesh(it, scaledSeamY, scaledTopHoldY, alpha = 1f, paint = drawPaint) }
+                activeIncoming?.let { drawMesh(it, scaledSeamY, scaledTopHoldY, alpha = fadeVal, paint = drawPaint) }
+                drawRect(brush = scrimBrush)
             }
         }
         scale(scaleXUp, scaleYUp, Offset.Zero) {
@@ -326,7 +325,6 @@ internal fun AppleMusicMeshBackdrop(
                 .background(MeshFallback)
                 .drawWithCache {
                     val qSize = quantizedAmbientSize(size.width.roundToInt(), size.height.roundToInt())
-                    val scaleXDown = qSize.width.toFloat() / size.width.coerceAtLeast(1f)
                     val scaleYDown = qSize.height.toFloat() / size.height.coerceAtLeast(1f)
                     val scaleXUp = size.width / qSize.width.toFloat().coerceAtLeast(1f)
                     val scaleYUp = size.height / qSize.height.toFloat().coerceAtLeast(1f)
@@ -343,11 +341,11 @@ internal fun AppleMusicMeshBackdrop(
                             lastSeamY = seamY
                             lastTopHoldY = topHoldY
                             ambientLayer.record(size = qSize) {
-                                scale(scaleXDown, scaleYDown, Offset.Zero) {
-                                    shown?.let { drawMesh(it, seamY, topHoldY, alpha = 1f, paint = drawPaint) }
-                                    incoming?.let { drawMesh(it, seamY, topHoldY, alpha = fade.value, paint = drawPaint) }
-                                    drawRect(brush = scrimBrush)
-                                }
+                                val scaledSeamY = seamY * scaleYDown
+                                val scaledTopHoldY = topHoldY * scaleYDown
+                                shown?.let { drawMesh(it, scaledSeamY, scaledTopHoldY, alpha = 1f, paint = drawPaint) }
+                                incoming?.let { drawMesh(it, scaledSeamY, scaledTopHoldY, alpha = fade.value, paint = drawPaint) }
+                                drawRect(brush = scrimBrush)
                             }
                         }
                         scale(scaleXUp, scaleYUp, Offset.Zero) {
@@ -371,6 +369,28 @@ internal fun quantizedAmbientSize(
     return IntSize(qW.coerceAtLeast(1), qH.coerceAtLeast(1))
 }
 
+internal data class MeshDrawBounds(
+    val width: Int,
+    val height: Int,
+    val seam: Int,
+    val topHold: Int,
+    val bottomHeight: Int,
+)
+
+internal fun computeMeshDrawBounds(
+    targetWidthPx: Float,
+    targetHeightPx: Float,
+    seamY: Float,
+    topHoldY: Float,
+): MeshDrawBounds {
+    val width = targetWidthPx.roundToInt().coerceAtLeast(1)
+    val height = targetHeightPx.roundToInt().coerceAtLeast(1)
+    val seam = seamY.roundToInt().coerceIn(0, height)
+    val topHold = topHoldY.roundToInt().coerceIn(0, seam)
+    val bottomHeight = (height - seam).coerceAtLeast(1)
+    return MeshDrawBounds(width = width, height = height, seam = seam, topHold = topHold, bottomHeight = bottomHeight)
+}
+
 private fun DrawScope.drawMesh(
     mesh: AppleMusicMesh,
     seamY: Float,
@@ -379,30 +399,28 @@ private fun DrawScope.drawMesh(
     paint: Paint,
 ) {
     if (alpha <= 0.001f) return
-    val width = size.width.roundToInt().coerceAtLeast(1)
-    val seam = seamY.roundToInt()
-    val topHold = topHoldY.roundToInt().coerceIn(0, seam)
+    val bounds = computeMeshDrawBounds(size.width, size.height, seamY, topHoldY)
     val texW = mesh.image.width
     val texH = mesh.image.height
     drawIntoCanvas { canvas ->
         paint.alpha = alpha
-        if (topHold > 0) {
+        if (bounds.topHold > 0) {
             canvas.drawImageRect(
                 image = mesh.topEdge,
                 srcOffset = IntOffset.Zero,
                 srcSize = IntSize(texW, 1),
                 dstOffset = IntOffset.Zero,
-                dstSize = IntSize(width, topHold),
+                dstSize = IntSize(bounds.width, bounds.topHold),
                 paint = paint,
             )
         }
-        if (seam > topHold) {
+        if (bounds.seam > bounds.topHold) {
             canvas.drawImageRect(
                 image = mesh.image,
                 srcOffset = IntOffset.Zero,
                 srcSize = IntSize(texW, 1),
-                dstOffset = IntOffset(0, topHold),
-                dstSize = IntSize(width, seam - topHold),
+                dstOffset = IntOffset(0, bounds.topHold),
+                dstSize = IntSize(bounds.width, bounds.seam - bounds.topHold),
                 paint = paint,
             )
         }
@@ -410,8 +428,8 @@ private fun DrawScope.drawMesh(
             image = mesh.image,
             srcOffset = IntOffset.Zero,
             srcSize = IntSize(texW, texH),
-            dstOffset = IntOffset(0, seam),
-            dstSize = IntSize(width, (size.height.roundToInt() - seam).coerceAtLeast(1)),
+            dstOffset = IntOffset(0, bounds.seam),
+            dstSize = IntSize(bounds.width, bounds.bottomHeight),
             paint = paint,
         )
     }
