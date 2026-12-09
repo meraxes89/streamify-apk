@@ -84,6 +84,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -188,34 +196,43 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.format
 import kotlinx.datetime.format.MonthNames
 import kotlinx.datetime.format.char
-import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.album_length
+import simpmusic.composeapp.generated.resources.back
 import simpmusic.composeapp.generated.resources.baseline_downloaded
 import simpmusic.composeapp.generated.resources.cancel
 import simpmusic.composeapp.generated.resources.created_at
+import simpmusic.composeapp.generated.resources.download
 import simpmusic.composeapp.generated.resources.downloaded
 import simpmusic.composeapp.generated.resources.downloading
+import simpmusic.composeapp.generated.resources.more
+import simpmusic.composeapp.generated.resources.move_down
+import simpmusic.composeapp.generated.resources.move_up
+import simpmusic.composeapp.generated.resources.pause
+import simpmusic.composeapp.generated.resources.play
 import simpmusic.composeapp.generated.resources.reload
 import simpmusic.composeapp.generated.resources.remove_from_playlist
+import simpmusic.composeapp.generated.resources.search
+import simpmusic.composeapp.generated.resources.search_in_playlist
+import simpmusic.composeapp.generated.resources.shuffle
 import simpmusic.composeapp.generated.resources.sort_by
 import simpmusic.composeapp.generated.resources.suggest
+import simpmusic.composeapp.generated.resources.suggestions_hidden
+import simpmusic.composeapp.generated.resources.suggestions_shown
 import simpmusic.composeapp.generated.resources.sync_playlist_warning
 import simpmusic.composeapp.generated.resources.synced_playlist_cannot_change_order
 import simpmusic.composeapp.generated.resources.unsync_playlist_warning
 import simpmusic.composeapp.generated.resources.warning
 import simpmusic.composeapp.generated.resources.yes
 import simpmusic.composeapp.generated.resources.your_playlist
-import simpmusic.composeapp.generated.resources.search
 
 private const val TAG = "LocalPlaylistScreen"
 
@@ -236,18 +253,24 @@ fun LocalPlaylistScreen(
 
     val aiPainter = rememberVectorPainter(SimpIcons.TipsAndUpdates)
     val limit = 1.5f
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val progressAnimated by transition.animateFloat(
-        initialValue = -limit,
-        targetValue = limit,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(5000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "shimmer",
-    )
-
+    var shouldShowSuggestButton by rememberSaveable { mutableStateOf(false) }
+    var shouldShowSuggestions by rememberSaveable { mutableStateOf(false) }
+    val progressAnimated =
+        if (shouldShowSuggestButton) {
+            val transition = rememberInfiniteTransition(label = "shimmer")
+            transition.animateFloat(
+                initialValue = -limit,
+                targetValue = limit,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(5000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                label = "shimmer",
+            ).value
+        } else {
+            0f
+        }
 
     val lazyState = rememberLazyListState()
     val firstItemVisible by remember {
@@ -255,17 +278,33 @@ fun LocalPlaylistScreen(
             lazyState.firstVisibleItemIndex == 0
         }
     }
-    val downloadState by viewModel.uiState.map { it.downloadState }.collectAsStateWithLifecycle(
+    val downloadStateFlow =
+        remember(viewModel) {
+            viewModel.uiState.map { it.downloadState }.distinctUntilChanged()
+        }
+    val downloadState by downloadStateFlow.collectAsStateWithLifecycle(
         initialValue = DownloadState.STATE_NOT_DOWNLOADED,
     )
+    val downloadedMessage = stringResource(Res.string.downloaded)
+    val downloadingMessage = stringResource(Res.string.downloading)
+    val backLabel = stringResource(Res.string.back)
+    val searchInPlaylistLabel = stringResource(Res.string.search_in_playlist)
+    val moreLabel = stringResource(Res.string.more)
+    val shuffleLabel = stringResource(Res.string.shuffle)
+    val playLabel = stringResource(Res.string.play)
+    val pauseLabel = stringResource(Res.string.pause)
+    val downloadLabel = stringResource(Res.string.download)
+    val suggestLabel = stringResource(Res.string.suggest)
+    val suggestionsShownLabel = stringResource(Res.string.suggestions_shown)
+    val suggestionsHiddenLabel = stringResource(Res.string.suggestions_hidden)
+    val moveUpLabel = stringResource(Res.string.move_up)
+    val moveDownLabel = stringResource(Res.string.move_down)
     var shouldHideTopBar by rememberSaveable { mutableStateOf(false) }
-    var shouldShowSuggestions by rememberSaveable { mutableStateOf(false) }
 
     val selectionState = rememberSongSelectionState()
     val selectionViewModel: SongSelectionViewModel = koinViewModel()
     var showSelectionSheet by rememberSaveable { mutableStateOf(false) }
     var showSelectionAddToPlaylist by rememberSaveable { mutableStateOf(false) }
-    var shouldShowSuggestButton by rememberSaveable { mutableStateOf(false) }
 
     val playingTrack by remember(sharedViewModel) {
         sharedViewModel.nowPlayingState
@@ -362,7 +401,7 @@ fun LocalPlaylistScreen(
             firstTimeGetLocalPlaylist = true
         }
     }
-    LaunchedEffect(key1 = uiState) {
+    LaunchedEffect(uiState.ytPlaylistId, uiState.syncState) {
         shouldShowSuggestButton =
             !uiState.ytPlaylistId.isNullOrEmpty() &&
             uiState.syncState == LocalPlaylistEntity.YouTubeSyncState.Synced
@@ -381,11 +420,20 @@ fun LocalPlaylistScreen(
     var paletteGeneratedFor by remember {
         mutableStateOf<String?>(null)
     }
-    val trackThumbnails = remember(trackPagingItems.itemCount) {
-        trackPagingItems.itemSnapshotList.items
-            .mapNotNull { it.first.thumbnails }
-            .filter { it.isNotBlank() }
-    }
+    val trackThumbnails =
+        remember(trackPagingItems.itemCount) {
+            val snapshot = trackPagingItems.itemSnapshotList
+            val collected = ArrayList<String>(4)
+            val seen = HashSet<String>(8)
+            for (i in 0 until snapshot.size) {
+                val thumb = snapshot[i]?.first?.thumbnails ?: continue
+                if (thumb.isNotBlank() && seen.add(thumb)) {
+                    collected.add(thumb)
+                    if (collected.size == 4) break
+                }
+            }
+            collected
+        }
     val paletteKey = uiState.thumbnail ?: "${uiState.id}_${trackThumbnails.firstOrNull().orEmpty()}"
 
     LaunchedEffect(bitmap) {
@@ -432,6 +480,14 @@ fun LocalPlaylistScreen(
             fallback = if (isDark) lerp(titleBase, Color.Black, 0.3f) else lerp(titleBase, Color.White, 0.85f),
         )
 
+    val formattedCreatedAt =
+        remember(uiState.inLibrary) {
+            uiState.inLibrary?.format(LOCAL_PLAYLIST_DATE_FORMAT) ?: ""
+        }
+    val mutedScrimBrush =
+        remember(mutedPaletteBg) {
+            artworkScrimBrush(mutedPaletteBg)
+        }
     // Loading dialog
     val showLoadingDialog by viewModel.showLoadingDialog.collectAsStateWithLifecycle()
     if (showLoadingDialog.first) {
@@ -553,7 +609,9 @@ fun LocalPlaylistScreen(
                                         resolvedThumbnails = trackThumbnails,
                                         shape = RectangleShape,
                                         onSuccessBitmap = {
-                                            bitmap = it
+                                            if (paletteGeneratedFor != paletteKey) {
+                                                bitmap = it
+                                            }
                                         },
                                         modifier =
                                             Modifier
@@ -568,7 +626,7 @@ fun LocalPlaylistScreen(
                                                 .fillMaxWidth()
                                                 .height((screenInfo.hDP * 0.35f).dp)
                                                 .align(Alignment.BottomCenter)
-                                                .background(artworkScrimBrush(mutedPaletteBg)),
+                                                .background(mutedScrimBrush),
                                     )
                                     Column(
                                         modifier =
@@ -585,6 +643,7 @@ fun LocalPlaylistScreen(
                                             color = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                             maxLines = 2,
                                             textAlign = TextAlign.Center,
+                                            modifier = Modifier.semantics { heading(); traversalIndex = 1f },
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
@@ -598,21 +657,7 @@ fun LocalPlaylistScreen(
                                             text =
                                                 stringResource(
                                                     Res.string.created_at,
-                                                    uiState.inLibrary?.format(
-                                                        LocalDateTime.Format {
-                                                            hour()
-                                                            char(':')
-                                                            minute()
-                                                            chars(" - ")
-                                                            day()
-                                                            char(' ')
-                                                            monthName(
-                                                                MonthNames.ENGLISH_FULL,
-                                                            )
-                                                            char(' ')
-                                                            year()
-                                                        },
-                                                    ) ?: "",
+                                                    formattedCreatedAt,
                                                 ),
                                             style = typo().bodyMedium,
                                             color = Color(0xC4FFFFFF),
@@ -627,12 +672,14 @@ fun LocalPlaylistScreen(
                                             .align(Alignment.TopCenter)
                                             .fillMaxWidth()
                                             .padding(horizontal = 12.dp, vertical = 4.dp)
-                                            .windowInsetsPadding(WindowInsets.statusBars),
+                                            .windowInsetsPadding(WindowInsets.statusBars)
+                                            .semantics { traversalIndex = -1f },
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     LiquidGlassIconButton(
                                         backdrop = artworkBackdrop,
                                         imageVector = SimpIcons.ArrowBackIosNew,
+                                        contentDescription = backLabel,
                                         modifier =
                                             Modifier
                                                 .size(48.dp),
@@ -653,6 +700,12 @@ fun LocalPlaylistScreen(
                                                 onClick = {
                                                     shouldShowSuggestions = !shouldShowSuggestions
                                                 },
+                                                modifier =
+                                                    Modifier.semantics {
+                                                        contentDescription = suggestLabel
+                                                        stateDescription =
+                                                            if (shouldShowSuggestions) suggestionsShownLabel else suggestionsHiddenLabel
+                                                    },
                                             ) {
                                                 Box(
                                                     modifier =
@@ -694,7 +747,7 @@ fun LocalPlaylistScreen(
                                         ) {
                                             Icon(
                                                 imageVector = SimpIcons.Search,
-                                                contentDescription = "Search in playlist",
+                                                contentDescription = searchInPlaylistLabel,
                                                 tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                             )
                                         }
@@ -703,7 +756,7 @@ fun LocalPlaylistScreen(
                                         ) {
                                             Icon(
                                                 imageVector = SimpIcons.MoreVert,
-                                                contentDescription = "More",
+                                                contentDescription = moreLabel,
                                                 tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                             )
                                         }
@@ -744,7 +797,9 @@ fun LocalPlaylistScreen(
                                             resolvedThumbnails = trackThumbnails,
                                             shape = ArtworkShape,
                                             onSuccessBitmap = {
-                                                bitmap = it
+                                                if (paletteGeneratedFor != paletteKey) {
+                                                    bitmap = it
+                                                }
                                             },
                                             modifier =
                                                 Modifier
@@ -759,6 +814,7 @@ fun LocalPlaylistScreen(
                                                 style = typo().headlineSmall,
                                                 color = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 2,
+                                                modifier = Modifier.semantics { heading(); traversalIndex = 1f },
                                             )
                                             Spacer(modifier = Modifier.height(4.dp))
                                             Text(
@@ -772,21 +828,7 @@ fun LocalPlaylistScreen(
                                                 text =
                                                     stringResource(
                                                         Res.string.created_at,
-                                                        uiState.inLibrary?.format(
-                                                            LocalDateTime.Format {
-                                                                hour()
-                                                                char(':')
-                                                                minute()
-                                                                chars(" - ")
-                                                                day()
-                                                                char(' ')
-                                                                monthName(
-                                                                    MonthNames.ENGLISH_FULL,
-                                                                )
-                                                                char(' ')
-                                                                year()
-                                                            },
-                                                        ) ?: "",
+                                                        formattedCreatedAt,
                                                     ),
                                                 style = typo().bodyMedium,
                                                 color = if (isDark) Color(0xC4FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -815,14 +857,17 @@ fun LocalPlaylistScreen(
                                                             .size(48.dp)
                                                             .clip(CircleShape)
                                                             .background(if (isDark) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerHighest)
-                                                            .clickable {
+                                                            .clickable(
+                                                                role = Role.Button,
+                                                                onClickLabel = shuffleLabel,
+                                                            ) {
                                                                 viewModel.onUIEvent(LocalPlaylistUIEvent.ShuffleClick)
-                                                             },
+                                                            },
                                                     contentAlignment = Alignment.Center,
                                                 ) {
                                                     Icon(
                                                         imageVector = SimpIcons.Shuffle,
-                                                        contentDescription = "Shuffle",
+                                                        contentDescription = shuffleLabel,
                                                         tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                                         modifier = Modifier.size(22.dp),
                                                     )
@@ -834,7 +879,10 @@ fun LocalPlaylistScreen(
                                                             .widthIn(min = 110.dp)
                                                             .clip(CircleShape)
                                                             .background(if (isDark) Color.White else MaterialTheme.colorScheme.primary)
-                                                            .clickable {
+                                                            .clickable(
+                                                                role = Role.Button,
+                                                                onClickLabel = if (isThisPlaying) pauseLabel else playLabel,
+                                                            ) {
                                                                 if (isThisPlaying) {
                                                                     sharedViewModel.onUIEvent(UIEvent.PlayPause)
                                                                 } else {
@@ -857,7 +905,7 @@ fun LocalPlaylistScreen(
                                                         )
                                                         Spacer(modifier = Modifier.width(4.dp))
                                                         Text(
-                                                            text = if (isThisPlaying) "Pause" else "Play",
+                                                            text = if (isThisPlaying) pauseLabel else playLabel,
                                                             color = if (isDark) Color.Black else MaterialTheme.colorScheme.onPrimary,
                                                             style = typo().labelLarge,
                                                         )
@@ -878,17 +926,21 @@ fun LocalPlaylistScreen(
                                                                     modifier =
                                                                         Modifier
                                                                             .fillMaxSize()
-                                                                            .clickable {
-                                                                                viewModel.makeToast(
-                                                                                    runBlocking { getString(Res.string.downloaded) },
-                                                                                )
+                                                                            .semantics {
+                                                                                contentDescription = downloadLabel
+                                                                                stateDescription = downloadedMessage
+                                                                            }.clickable(
+                                                                                role = Role.Button,
+                                                                                onClickLabel = downloadedMessage,
+                                                                            ) {
+                                                                                viewModel.makeToast(downloadedMessage)
                                                                             },
                                                                     contentAlignment = Alignment.Center,
                                                                 ) {
                                                                     Icon(
                                                                         painter = painterResource(Res.drawable.baseline_downloaded),
                                                                         tint = Color(0xFF00A0CB),
-                                                                        contentDescription = "",
+                                                                        contentDescription = null,
                                                                         modifier = Modifier.size(22.dp),
                                                                     )
                                                                 }
@@ -899,10 +951,14 @@ fun LocalPlaylistScreen(
                                                                     modifier =
                                                                         Modifier
                                                                             .fillMaxSize()
-                                                                            .clickable {
-                                                                                viewModel.makeToast(
-                                                                                    runBlocking { getString(Res.string.downloading) },
-                                                                                )
+                                                                            .semantics {
+                                                                                contentDescription = downloadLabel
+                                                                                stateDescription = downloadingMessage
+                                                                            }.clickable(
+                                                                                role = Role.Button,
+                                                                                onClickLabel = downloadingMessage,
+                                                                            ) {
+                                                                                viewModel.makeToast(downloadingMessage)
                                                                             },
                                                                     contentAlignment = Alignment.Center,
                                                                 ) {
@@ -917,7 +973,10 @@ fun LocalPlaylistScreen(
                                                                     modifier =
                                                                         Modifier
                                                                             .fillMaxSize()
-                                                                            .clickable {
+                                                                            .clickable(
+                                                                                role = Role.Button,
+                                                                                onClickLabel = downloadLabel,
+                                                                            ) {
                                                                                 Logger.w("PlaylistScreen", "downloadState: $downloadState")
                                                                                 viewModel.downloadFullPlaylist()
                                                                             },
@@ -926,7 +985,7 @@ fun LocalPlaylistScreen(
                                                                     Icon(
                                                                         imageVector = SimpIcons.DownloadForOffline,
                                                                         tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
-                                                                        contentDescription = "Download",
+                                                                        contentDescription = downloadLabel,
                                                                         modifier = Modifier.size(22.dp),
                                                                     )
                                                                 }
@@ -939,10 +998,11 @@ fun LocalPlaylistScreen(
                                     }
                                 }
                                 // Glass overlays — siblings of the source, over the strip the column reserved.
-                                Box(Modifier.padding(start = 12.dp)) {
+                                Box(Modifier.padding(start = 12.dp).semantics { traversalIndex = -1f }) {
                                     LiquidGlassIconButton(
                                         backdrop = headerBackdrop,
                                         imageVector = SimpIcons.ArrowBackIosNew,
+                                        contentDescription = backLabel,
                                         shape = RoundedCornerShape(24.dp),
                                         // Same directional style as the like/⋯ pill, a touch thicker. The default
                                         // width of 0.5.dp becomes a ~2px stroke (HighlightModifier: ceil(width.toPx()) * 2),
@@ -966,7 +1026,8 @@ fun LocalPlaylistScreen(
                                             .windowInsetsPadding(WindowInsets.statusBars)
                                             .padding(end = 32.dp, top = 16.dp)
                                             .height(48.dp)
-                                            .liquidGlass(headerBackdrop, RoundedCornerShape(24.dp)),
+                                            .liquidGlass(headerBackdrop, RoundedCornerShape(24.dp))
+                                            .semantics { traversalIndex = -1f },
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     // AI Suggest — only when synced with YouTube
@@ -975,6 +1036,12 @@ fun LocalPlaylistScreen(
                                             onClick = {
                                                 shouldShowSuggestions = !shouldShowSuggestions
                                             },
+                                            modifier =
+                                                Modifier.semantics {
+                                                    contentDescription = suggestLabel
+                                                    stateDescription =
+                                                        if (shouldShowSuggestions) suggestionsShownLabel else suggestionsHiddenLabel
+                                                },
                                         ) {
                                             Box(
                                                 modifier =
@@ -1016,7 +1083,7 @@ fun LocalPlaylistScreen(
                                     ) {
                                         Icon(
                                             imageVector = SimpIcons.Search,
-                                            contentDescription = "Search in playlist",
+                                            contentDescription = searchInPlaylistLabel,
                                             tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
@@ -1025,7 +1092,7 @@ fun LocalPlaylistScreen(
                                     ) {
                                         Icon(
                                             imageVector = SimpIcons.MoreVert,
-                                            contentDescription = "More",
+                                            contentDescription = moreLabel,
                                             tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
@@ -1062,14 +1129,17 @@ fun LocalPlaylistScreen(
                                                     .size(48.dp)
                                                     .clip(CircleShape)
                                                     .background(if (isDark) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerHighest)
-                                                    .clickable {
+                                                    .clickable(
+                                                        role = Role.Button,
+                                                        onClickLabel = shuffleLabel,
+                                                    ) {
                                                         viewModel.onUIEvent(LocalPlaylistUIEvent.ShuffleClick)
                                                     },
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
                                                 imageVector = SimpIcons.Shuffle,
-                                                contentDescription = "Shuffle",
+                                                contentDescription = shuffleLabel,
                                                 tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
                                                 modifier = Modifier.size(22.dp),
                                             )
@@ -1081,7 +1151,10 @@ fun LocalPlaylistScreen(
                                                     .widthIn(min = 110.dp)
                                                     .clip(CircleShape)
                                                     .background(if (isDark) Color.White else MaterialTheme.colorScheme.primary)
-                                                    .clickable {
+                                                    .clickable(
+                                                        role = Role.Button,
+                                                        onClickLabel = if (isThisPlaying) pauseLabel else playLabel,
+                                                    ) {
                                                         if (isThisPlaying) {
                                                             sharedViewModel.onUIEvent(UIEvent.PlayPause)
                                                         } else {
@@ -1104,7 +1177,7 @@ fun LocalPlaylistScreen(
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text(
-                                                    text = if (isThisPlaying) "Pause" else "Play",
+                                                    text = if (isThisPlaying) pauseLabel else playLabel,
                                                     color = if (isDark) Color.Black else MaterialTheme.colorScheme.onPrimary,
                                                     style = typo().labelLarge,
                                                 )
@@ -1125,17 +1198,21 @@ fun LocalPlaylistScreen(
                                                             modifier =
                                                                 Modifier
                                                                     .fillMaxSize()
-                                                                    .clickable {
-                                                                        viewModel.makeToast(
-                                                                            runBlocking { getString(Res.string.downloaded) },
-                                                                        )
+                                                                    .semantics {
+                                                                        contentDescription = downloadLabel
+                                                                        stateDescription = downloadedMessage
+                                                                    }.clickable(
+                                                                        role = Role.Button,
+                                                                        onClickLabel = downloadedMessage,
+                                                                    ) {
+                                                                        viewModel.makeToast(downloadedMessage)
                                                                     },
                                                             contentAlignment = Alignment.Center,
                                                         ) {
                                                             Icon(
                                                                 painter = painterResource(Res.drawable.baseline_downloaded),
                                                                 tint = Color(0xFF00A0CB),
-                                                                contentDescription = "",
+                                                                contentDescription = null,
                                                                 modifier = Modifier.size(22.dp),
                                                             )
                                                         }
@@ -1146,10 +1223,14 @@ fun LocalPlaylistScreen(
                                                             modifier =
                                                                 Modifier
                                                                     .fillMaxSize()
-                                                                    .clickable {
-                                                                        viewModel.makeToast(
-                                                                            runBlocking { getString(Res.string.downloading) },
-                                                                        )
+                                                                    .semantics {
+                                                                        contentDescription = downloadLabel
+                                                                        stateDescription = downloadingMessage
+                                                                    }.clickable(
+                                                                        role = Role.Button,
+                                                                        onClickLabel = downloadingMessage,
+                                                                    ) {
+                                                                        viewModel.makeToast(downloadingMessage)
                                                                     },
                                                             contentAlignment = Alignment.Center,
                                                         ) {
@@ -1164,7 +1245,10 @@ fun LocalPlaylistScreen(
                                                             modifier =
                                                                 Modifier
                                                                     .fillMaxSize()
-                                                                    .clickable {
+                                                                    .clickable(
+                                                                        role = Role.Button,
+                                                                        onClickLabel = downloadLabel,
+                                                                    ) {
                                                                         Logger.w("PlaylistScreen", "downloadState: $downloadState")
                                                                         viewModel.downloadFullPlaylist()
                                                                     },
@@ -1173,7 +1257,7 @@ fun LocalPlaylistScreen(
                                                             Icon(
                                                                 imageVector = SimpIcons.DownloadForOffline,
                                                                 tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
-                                                                contentDescription = "Download",
+                                                                contentDescription = downloadLabel,
                                                                 modifier = Modifier.size(22.dp),
                                                             )
                                                         }
@@ -1370,6 +1454,35 @@ fun LocalPlaylistScreen(
                                     { onItemMoreClick(it) }
                                 },
                             onSelectToggle = { selectionState.toggle(it) },
+                            extraCustomActions =
+                                if (changingOrder) {
+                                    buildList {
+                                        if (index > 0) {
+                                            add(
+                                                CustomAccessibilityAction(moveUpLabel) {
+                                                    coroutineScope.launch {
+                                                        viewModel.changeLocalPlaylistItemPosition(index, index - 1)
+                                                        trackPagingItems.refresh()
+                                                    }
+                                                    true
+                                                },
+                                            )
+                                        }
+                                        if (index < trackPagingItems.itemCount - 1) {
+                                            add(
+                                                CustomAccessibilityAction(moveDownLabel) {
+                                                    coroutineScope.launch {
+                                                        viewModel.changeLocalPlaylistItemPosition(index, index + 1)
+                                                        trackPagingItems.refresh()
+                                                    }
+                                                    true
+                                                },
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    emptyList()
+                                },
                             modifier = mod,
                         )
                     } else {
@@ -1400,6 +1513,35 @@ fun LocalPlaylistScreen(
                                     { onItemMoreClick(it) }
                                 },
                             onSelectToggle = { selectionState.toggle(it) },
+                            extraCustomActions =
+                                if (changingOrder) {
+                                    buildList {
+                                        if (index > 0) {
+                                            add(
+                                                CustomAccessibilityAction(moveUpLabel) {
+                                                    coroutineScope.launch {
+                                                        viewModel.changeLocalPlaylistItemPosition(index, index - 1)
+                                                        trackPagingItems.refresh()
+                                                    }
+                                                    true
+                                                },
+                                            )
+                                        }
+                                        if (index < trackPagingItems.itemCount - 1) {
+                                            add(
+                                                CustomAccessibilityAction(moveDownLabel) {
+                                                    coroutineScope.launch {
+                                                        viewModel.changeLocalPlaylistItemPosition(index, index + 1)
+                                                        trackPagingItems.refresh()
+                                                    }
+                                                    true
+                                                },
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    emptyList()
+                                },
                             modifier = mod,
                         )
                     }
@@ -1467,54 +1609,19 @@ fun LocalPlaylistScreen(
         )
     }
     if (showSelectionSheet) {
-        val selectedIds = selectionState.selected.toList()
-        val removeLabel = stringResource(Res.string.remove_from_playlist)
-        SelectedSongsBottomSheet(
-            count = selectedIds.size,
+        LocalPlaylistSelectionSheetHost(
+            playlistId = uiState.id,
+            selectionState = selectionState,
+            selectionViewModel = selectionViewModel,
             onDismiss = { showSelectionSheet = false },
-            onPlayNext = {
-                selectionViewModel.playNext(selectedIds)
-                selectionState.exit()
-            },
-            onAddToQueue = {
-                selectionViewModel.addToQueue(selectedIds)
-                selectionState.exit()
-            },
             onAddToPlaylist = { showSelectionAddToPlaylist = true },
-            onDownload = {
-                selectionViewModel.download(selectedIds)
-                selectionState.exit()
-            },
-            onAddToFavorite = {
-                selectionViewModel.addToFavorite(selectedIds)
-                selectionState.exit()
-            },
-            extraActions =
-                listOf(
-                    SongSelectionAction(
-                        icon = SimpIcons.Delete,
-                        label = removeLabel,
-                        tint = Color.Red,
-                    ) {
-                        selectionViewModel.removeFromLocalPlaylist(uiState.id, selectedIds)
-                        selectionState.exit()
-                    },
-                ),
         )
     }
     if (showSelectionAddToPlaylist) {
-        val selectedIds = selectionState.selected.toList()
-        val localPlaylists by selectionViewModel.listLocalPlaylist.collectAsStateWithLifecycle()
-        AddToPlaylistModalBottomSheet(
-            isBottomSheetVisible = true,
-            listLocalPlaylist = localPlaylists,
-            listYouTubePlaylist = emptyList(),
+        LocalPlaylistAddToPlaylistHost(
+            selectionState = selectionState,
+            selectionViewModel = selectionViewModel,
             onDismiss = { showSelectionAddToPlaylist = false },
-            onClick = { playlist ->
-                selectionViewModel.addToPlaylist(playlist.id, selectedIds)
-                selectionState.exit()
-            },
-            onYTPlaylistClick = {},
         )
     }
     if (itemBottomSheetShow && currentItem != null) {
@@ -1689,7 +1796,11 @@ fun LocalPlaylistScreen(
                             viewModel.setSearchQuery("")
                         },
                     ) {
-                        Icon(SimpIcons.Close, null, tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface)
+                        Icon(
+                            SimpIcons.Close,
+                            contentDescription = stringResource(Res.string.cancel),
+                            tint = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             }
@@ -1755,6 +1866,7 @@ fun LocalPlaylistScreen(
                         Modifier
                             .size(32.dp),
                         true,
+                        contentDescription = backLabel,
                     ) {
                         navController.navigateUp()
                     }
@@ -1768,4 +1880,83 @@ fun LocalPlaylistScreen(
                 Modifier.hazeBlur(HazeInput.Sources(hazeState), sovereignBarBlurStyle(mutedPaletteBg, 0.55f)),
         )
     }
+}
+
+private val LOCAL_PLAYLIST_DATE_FORMAT =
+    LocalDateTime.Format {
+        hour()
+        char(':')
+        minute()
+        chars(" - ")
+        day()
+        char(' ')
+        monthName(MonthNames.ENGLISH_FULL)
+        char(' ')
+        year()
+    }
+
+@Composable
+private fun LocalPlaylistSelectionSheetHost(
+    playlistId: Long,
+    selectionState: com.maxrave.simpmusic.ui.component.selection.SongSelectionState,
+    selectionViewModel: SongSelectionViewModel,
+    onDismiss: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+) {
+    val selectedIds = selectionState.selected.toList()
+    val removeLabel = stringResource(Res.string.remove_from_playlist)
+    SelectedSongsBottomSheet(
+        count = selectedIds.size,
+        onDismiss = onDismiss,
+        onPlayNext = {
+            selectionViewModel.playNext(selectedIds)
+            selectionState.exit()
+        },
+        onAddToQueue = {
+            selectionViewModel.addToQueue(selectedIds)
+            selectionState.exit()
+        },
+        onAddToPlaylist = onAddToPlaylist,
+        onDownload = {
+            selectionViewModel.download(selectedIds)
+            selectionState.exit()
+        },
+        onAddToFavorite = {
+            selectionViewModel.addToFavorite(selectedIds)
+            selectionState.exit()
+        },
+        extraActions =
+            listOf(
+                SongSelectionAction(
+                    icon = SimpIcons.Delete,
+                    label = removeLabel,
+                    tint = Color.Red,
+                ) {
+                    selectionViewModel.removeFromLocalPlaylist(playlistId, selectedIds)
+                    selectionState.exit()
+                },
+            ),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LocalPlaylistAddToPlaylistHost(
+    selectionState: com.maxrave.simpmusic.ui.component.selection.SongSelectionState,
+    selectionViewModel: SongSelectionViewModel,
+    onDismiss: () -> Unit,
+) {
+    val selectedIds = selectionState.selected.toList()
+    val localPlaylists by selectionViewModel.listLocalPlaylist.collectAsStateWithLifecycle()
+    AddToPlaylistModalBottomSheet(
+        isBottomSheetVisible = true,
+        listLocalPlaylist = localPlaylists,
+        listYouTubePlaylist = emptyList(),
+        onDismiss = onDismiss,
+        onClick = { playlist ->
+            selectionViewModel.addToPlaylist(playlist.id, selectedIds)
+            selectionState.exit()
+        },
+        onYTPlaylistClick = {},
+    )
 }

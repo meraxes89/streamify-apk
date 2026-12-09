@@ -5,7 +5,8 @@ import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.focusable
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -143,7 +145,7 @@ fun LibraryItem(
                             .basicMarquee(
                                 iterations = Int.MAX_VALUE,
                                 animationMode = MarqueeAnimationMode.Immediately,
-                            ).focusable(),
+                            ).semantics { heading() },
                 )
             }
             Crossfade(targetState = state.isLoading, label = "Loading") { isLoading ->
@@ -323,7 +325,7 @@ fun LibraryItem(
                                                     ).basicMarquee(
                                                         iterations = Int.MAX_VALUE,
                                                         animationMode = MarqueeAnimationMode.Immediately,
-                                                    ).focusable(),
+                                                    ),
                                         )
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             androidx.compose.animation.AnimatedVisibility(visible = song.isExplicit) {
@@ -347,7 +349,7 @@ fun LibraryItem(
                                                         ).basicMarquee(
                                                             iterations = Int.MAX_VALUE,
                                                             animationMode = MarqueeAnimationMode.Immediately,
-                                                        ).focusable(),
+                                                        ),
                                             )
                                         }
                                         Spacer(Modifier.height(8.dp))
@@ -441,6 +443,159 @@ fun LibraryItem(
                         contentAlignment = Alignment.Center,
                     ) {
                         CenterLoadingBox(Modifier.wrapContentSize())
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun LazyListScope.recentlyAddedSection(
+    recentlyItems: List<RecentlyType>,
+    isLoading: Boolean,
+    playingVideoId: String,
+    viewModel: LibraryViewModel,
+    sharedViewModel: SharedViewModel,
+    navController: NavController,
+    selectionState: SongSelectionState? = null,
+    onMoreSongClick: (SongEntity) -> Unit,
+) {
+    item(key = "recently_added_header", contentType = "recently_added_header") {
+        Row(
+            modifier = Modifier.padding(top = 15.dp, start = 10.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(Res.string.recently_added),
+                style = typo().titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .wrapContentHeight(align = Alignment.CenterVertically)
+                        .weight(1f)
+                        .basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            animationMode = MarqueeAnimationMode.Immediately,
+                        ).semantics { heading() },
+            )
+        }
+    }
+    if (isLoading) {
+        item(key = "recently_added_loading", contentType = "recently_added_loading") {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(130.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CenterLoadingBox(Modifier.wrapContentSize())
+            }
+        }
+    } else {
+        items(
+            items = recentlyItems,
+            key = { item ->
+                when (item) {
+                    is SongEntity -> "recent_song_${item.videoId}"
+                    is ArtistEntity -> "recent_artist_${item.channelId}"
+                    is AlbumEntity -> "recent_album_${item.browseId}"
+                    is PlaylistEntity -> "recent_playlist_${item.id}"
+                    is PodcastsEntity -> "recent_podcast_${item.podcastId}"
+                    else -> "recent_other_${item.objectType()}_${item.hashCode()}"
+                }
+            },
+            contentType = { item -> item.objectType() },
+        ) { item ->
+            when (item.objectType()) {
+                RecentlyType.Type.SONG -> {
+                    val song = item as SongEntity
+                    val radioText = stringResource(Res.string.radio)
+                    SongFullWidthItems(
+                        songEntity = song,
+                        isPlaying = song.videoId == playingVideoId,
+                        modifier = Modifier,
+                        onMoreClickListener = { onMoreSongClick(song) },
+                        onClickListener = {
+                            viewModel.setQueueData(
+                                QueueData.Data(
+                                    listTracks = arrayListOf(song.toTrack()),
+                                    firstPlayedTrack = song.toTrack(),
+                                    playlistId = "RDAMVM${song.videoId}",
+                                    playlistName = "\"${song.title}\" $radioText",
+                                    playlistType = DomainPlaylistType.RADIO,
+                                    continuation = null,
+                                ),
+                            )
+                            viewModel.loadMediaItem(
+                                song,
+                                type = Config.SONG_CLICK,
+                                index = 0,
+                            )
+                        },
+                        selectionMode = selectionState?.isActive == true,
+                        isSelected = selectionState?.isSelected(song.videoId) == true,
+                        onLongClick =
+                            selectionState?.let { sel -> { id: String -> sel.start(id) } },
+                        onSelectToggle =
+                            selectionState?.let { sel -> { id: String -> sel.toggle(id) } },
+                        onAddToQueue = { _ ->
+                            sharedViewModel.addListToQueue(
+                                arrayListOf(song.toTrack()),
+                            )
+                        },
+                    )
+                }
+
+                RecentlyType.Type.ARTIST -> {
+                    val artist = item as? ArtistEntity ?: return@items
+                    ArtistFullWidthItems(
+                        data = artist,
+                        onClickListener = {
+                            navController.navigate(
+                                ArtistDestination(
+                                    channelId = artist.channelId,
+                                ),
+                            )
+                        },
+                    )
+                }
+
+                else -> {
+                    if (item is PlaylistType) {
+                        PlaylistFullWidthItems(
+                            data = item,
+                            onClickListener = {
+                                when (item) {
+                                    is AlbumEntity -> {
+                                        navController.navigate(
+                                            AlbumDestination(
+                                                item.browseId,
+                                            ),
+                                        )
+                                    }
+
+                                    is PlaylistEntity -> {
+                                        navController.navigate(
+                                            PlaylistDestination(
+                                                item.id,
+                                            ),
+                                        )
+                                    }
+
+                                    is PodcastsEntity -> {
+                                        navController.navigate(
+                                            PodcastDestination(
+                                                podcastId = item.podcastId,
+                                            ),
+                                        )
+                                    }
+                                }
+                            },
+                        )
                     }
                 }
             }

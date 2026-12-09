@@ -37,6 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -103,7 +108,9 @@ import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.album_length
 import simpmusic.composeapp.generated.resources.albums
 import simpmusic.composeapp.generated.resources.artists
+import simpmusic.composeapp.generated.resources.back
 import simpmusic.composeapp.generated.resources.cached
+import simpmusic.composeapp.generated.resources.cancel
 import simpmusic.composeapp.generated.resources.downloaded
 import simpmusic.composeapp.generated.resources.favorite
 import simpmusic.composeapp.generated.resources.followed
@@ -112,9 +119,11 @@ import simpmusic.composeapp.generated.resources.liked_songs_count
 import simpmusic.composeapp.generated.resources.lower_plays
 import simpmusic.composeapp.generated.resources.most_played
 import simpmusic.composeapp.generated.resources.no_album
+import simpmusic.composeapp.generated.resources.play
 import simpmusic.composeapp.generated.resources.remove_download
 import simpmusic.composeapp.generated.resources.search
 import simpmusic.composeapp.generated.resources.seconds
+import simpmusic.composeapp.generated.resources.shuffle
 import simpmusic.composeapp.generated.resources.songs
 import simpmusic.composeapp.generated.resources.wrapped
 import simpmusic.composeapp.generated.resources.wrapped_recap_month
@@ -139,40 +148,28 @@ fun LibraryDynamicPlaylistScreen(
     analyticsViewModel: AnalyticsViewModel = koinViewModel(),
     sharedViewModel: SharedViewModel = koinInject(),
 ) {
+    val parsedType = remember(type) { LibraryDynamicPlaylistType.toType(type) }
+
     val nowPlayingVideoId by viewModel.nowPlayingVideoId.collectAsStateWithLifecycle()
 
     var chosenSong: SongEntity? by remember { mutableStateOf(null) }
     var showBottomSheet by rememberSaveable { mutableStateOf(false) }
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    var debouncedQuery by rememberSaveable { mutableStateOf("") }
 
     val selectionState = rememberSongSelectionState()
     val selectionViewModel: SongSelectionViewModel = koinViewModel()
     var showSelectionSheet by rememberSaveable { mutableStateOf(false) }
     var showSelectionAddToPlaylist by rememberSaveable { mutableStateOf(false) }
 
-    val favorite by viewModel.listFavoriteSong.collectAsStateWithLifecycle()
-    var tempFavorite by remember { mutableStateOf(emptyList<SongEntity>()) }
-    val favoriteAlbums by viewModel.listFavoriteAlbums.collectAsStateWithLifecycle()
-    var tempFavoriteAlbums by remember { mutableStateOf(emptyList<AlbumEntity>()) }
     var selectedFavoriteTab by rememberSaveable { mutableStateOf(FavoriteTab.Songs) }
-    val followed by viewModel.listFollowedArtist.collectAsStateWithLifecycle()
-    var tempFollowed by remember { mutableStateOf(emptyList<ArtistEntity>()) }
-    val mostPlayed by viewModel.listMostPlayedSong.collectAsStateWithLifecycle()
-    var tempMostPlayed by remember { mutableStateOf(emptyList<SongEntity>()) }
-    val downloaded by viewModel.listDownloadedSong.collectAsStateWithLifecycle()
-    var tempDownloaded by remember { mutableStateOf(emptyList<SongEntity>()) }
-    val cached by viewModel.listCachedSong.collectAsStateWithLifecycle()
-    var tempCached by remember { mutableStateOf(emptyList<SongEntity>()) }
-    val monthlyRecap by viewModel.listMonthlyRecapSong.collectAsStateWithLifecycle()
-    var tempMonthlyRecap by remember { mutableStateOf(emptyList<SongEntity>()) }
-    val artistLiked by viewModel.listArtistLikedSong.collectAsStateWithLifecycle()
-    val artistLikedName by viewModel.artistLikedName.collectAsStateWithLifecycle()
-    var tempArtistLiked by remember { mutableStateOf(emptyList<SongEntity>()) }
-    val analyticsUIState by analyticsViewModel.analyticsUIState.collectAsStateWithLifecycle()
-    var tempTopTracks by remember { mutableStateOf(analyticsUIState.topTracks.data ?: emptyList()) }
-    var tempTopArtists by remember { mutableStateOf(analyticsUIState.topArtists.data ?: emptyList()) }
-    var tempTopAlbums by remember { mutableStateOf(analyticsUIState.topAlbums.data ?: emptyList()) }
+    val artistLikedName =
+        if (parsedType is LibraryDynamicPlaylistType.ArtistLiked) {
+            viewModel.artistLikedName.collectAsStateWithLifecycle().value
+        } else {
+            null
+        }
     val hazeState =
         rememberHazeState()
 
@@ -181,80 +178,139 @@ fun LibraryDynamicPlaylistScreen(
     // which month. Keyed on the route argument rather than the parsed type so re-entering the same
     // month does not re-query.
     LaunchedEffect(type) {
-        val parsed = LibraryDynamicPlaylistType.toType(type)
-        if (parsed is LibraryDynamicPlaylistType.MonthlyRecap) {
-            viewModel.getMonthlyRecapSong(parsed)
+        if (parsedType is LibraryDynamicPlaylistType.MonthlyRecap) {
+            viewModel.getMonthlyRecapSong(parsedType)
         }
-        if (parsed is LibraryDynamicPlaylistType.ArtistLiked) {
-            viewModel.getArtistLikedSong(parsed)
+        if (parsedType is LibraryDynamicPlaylistType.ArtistLiked) {
+            viewModel.getArtistLikedSong(parsedType)
         }
         // Read afresh on every visit: the player cache is not a table anything can observe.
-        if (parsed == LibraryDynamicPlaylistType.Cached) {
+        if (parsedType == LibraryDynamicPlaylistType.Cached) {
             viewModel.getCachedSong()
         }
         // A top list opened from an older period. This screen gets its own analytics view model,
         // which starts on the latest period, so without this every older period opened as the
         // newest one.
-        parsed.topListRange()?.let { (start, end) -> analyticsViewModel.showRange(start, end) }
+        parsedType.topListRange()?.let { (start, end) -> analyticsViewModel.showRange(start, end) }
     }
 
-    // Keyed on the downloaded list as well: a download removed while searching has to leave the
-    // filtered list too, not only the full one.
-    LaunchedEffect(query, downloaded, favoriteAlbums) {
-        tempFavorite = favorite.filter { it.matches(query) }
-        tempFavoriteAlbums =
-            favoriteAlbums.filter { album ->
-                album.title.contains(query, ignoreCase = true) ||
-                    album.artistName?.any { it.contains(query, ignoreCase = true) } == true
-            }
-        tempFollowed = followed.filter { it.name.contains(query, ignoreCase = true) }
-        tempMostPlayed = mostPlayed.filter { it.matches(query) }
-        tempDownloaded = downloaded.filter { it.matches(query) }
-        tempCached = cached.filter { it.matches(query) }
-        tempMonthlyRecap = monthlyRecap.filter { it.matches(query) }
-        tempArtistLiked = artistLiked.filter { it.matches(query) }
-        tempTopTracks =
-            analyticsUIState.topTracks.data
-                ?.filter { it.second.matches(query) }
-                ?: emptyList()
-        tempTopArtists =
-            analyticsUIState.topArtists.data
-                ?.filter { it.second.name.contains(query, ignoreCase = true) }
-                ?: emptyList()
-        tempTopAlbums =
-            analyticsUIState.topAlbums.data
-                ?.filter { matchesQuery(it.second.title, it.second.artistName, query) }
-                ?: emptyList()
+    LaunchedEffect(query, showSearchBar) {
+        if (!showSearchBar || query.isEmpty()) {
+            debouncedQuery = ""
+        } else {
+            kotlinx.coroutines.delay(150)
+            debouncedQuery = query
+        }
     }
+
+    val activeQuery = if (showSearchBar && debouncedQuery.isNotEmpty()) debouncedQuery else ""
+    val activeFollowed =
+        if (parsedType == LibraryDynamicPlaylistType.Followed) {
+            viewModel.listFollowedArtist.collectAsStateWithLifecycle().value
+        } else {
+            emptyList()
+        }
+    val activeFavoriteAlbums =
+        if (parsedType == LibraryDynamicPlaylistType.Favorite) {
+            viewModel.listFavoriteAlbums.collectAsStateWithLifecycle().value
+        } else {
+            emptyList()
+        }
+    val activeAnalyticsUIState =
+        if (parsedType is LibraryDynamicPlaylistType.TopArtists ||
+            parsedType is LibraryDynamicPlaylistType.TopAlbums ||
+            parsedType is LibraryDynamicPlaylistType.TopTracks
+        ) {
+            analyticsViewModel.analyticsUIState.collectAsStateWithLifecycle().value
+        } else {
+            null
+        }
+    val activeSongs: List<SongEntity> =
+        when (parsedType) {
+            LibraryDynamicPlaylistType.Downloaded -> viewModel.listDownloadedSong.collectAsStateWithLifecycle().value
+            LibraryDynamicPlaylistType.Cached -> viewModel.listCachedSong.collectAsStateWithLifecycle().value
+            LibraryDynamicPlaylistType.Favorite -> viewModel.listFavoriteSong.collectAsStateWithLifecycle().value
+            LibraryDynamicPlaylistType.MostPlayed -> viewModel.listMostPlayedSong.collectAsStateWithLifecycle().value
+            is LibraryDynamicPlaylistType.MonthlyRecap -> viewModel.listMonthlyRecapSong.collectAsStateWithLifecycle().value
+            is LibraryDynamicPlaylistType.ArtistLiked -> viewModel.listArtistLikedSong.collectAsStateWithLifecycle().value
+            else -> emptyList()
+        }
+    val displayFollowed =
+        remember(activeQuery, activeFollowed) {
+            if (activeQuery.isEmpty()) {
+                activeFollowed
+            } else {
+                activeFollowed.filter { it.name.contains(activeQuery, ignoreCase = true) }
+            }
+        }
+    val displayFavoriteAlbums =
+        remember(activeQuery, activeFavoriteAlbums) {
+            if (activeQuery.isEmpty()) {
+                activeFavoriteAlbums
+            } else {
+                activeFavoriteAlbums.filter { album ->
+                    album.title.contains(activeQuery, ignoreCase = true) ||
+                        album.artistName?.any { it.contains(activeQuery, ignoreCase = true) } == true
+                }
+            }
+        }
+    val displaySongs =
+        remember(activeQuery, activeSongs) {
+            if (activeQuery.isEmpty()) {
+                activeSongs
+            } else {
+                activeSongs.filter { it.matches(activeQuery) }
+            }
+        }
+    val topArtistsData = (activeAnalyticsUIState?.topArtists as? LocalResource.Success)?.data
+    val displayTopArtists =
+        remember(activeQuery, topArtistsData) {
+            val data = topArtistsData ?: return@remember emptyList()
+            if (activeQuery.isEmpty()) data else data.filter { it.second.name.contains(activeQuery, ignoreCase = true) }
+        }
+    val topAlbumsData = (activeAnalyticsUIState?.topAlbums as? LocalResource.Success)?.data
+    val displayTopAlbums =
+        remember(activeQuery, topAlbumsData) {
+            val data = topAlbumsData ?: return@remember emptyList()
+            if (activeQuery.isEmpty()) data else data.filter { matchesQuery(it.second.title, it.second.artistName, activeQuery) }
+        }
+    val topTracksData = (activeAnalyticsUIState?.topTracks as? LocalResource.Success)?.data
+    val displayTopTracks =
+        remember(activeQuery, topTracksData) {
+            val data = topTracksData ?: return@remember emptyList()
+            if (activeQuery.isEmpty()) data else data.filter { it.second.matches(activeQuery) }
+        }
 
     val listState = rememberLazyListState()
     LazyColumn(
         state = listState,
-        modifier = Modifier.hazeSource(hazeState),
+        modifier =
+            Modifier
+                .hazeSource(hazeState)
+                .semantics {
+                    traversalIndex = 1f
+                    liveRegion = LiveRegionMode.Polite
+                },
         contentPadding = innerPadding,
     ) {
-        item {
+        item(key = "top_spacer") {
             Spacer(Modifier.height(64.dp))
         }
-        item {
+        item(key = "search_spacer") {
             AnimatedVisibility(showSearchBar) {
                 Spacer(Modifier.height(55.dp))
             }
         }
-        if (LibraryDynamicPlaylistType.toType(type) == LibraryDynamicPlaylistType.Favorite) {
-            item {
+        if (parsedType == LibraryDynamicPlaylistType.Favorite) {
+            item(key = "favorite_tabs_spacer") {
                 Spacer(Modifier.height(48.dp))
             }
         }
-        val type = LibraryDynamicPlaylistType.toType(type)
-        if (type == LibraryDynamicPlaylistType.Followed) {
+        if (parsedType == LibraryDynamicPlaylistType.Followed) {
             items(
-                if (query.isNotEmpty() && showSearchBar) {
-                    tempFollowed
-                } else {
-                    followed
-                },
+                displayFollowed,
                 key = { it.channelId },
+                contentType = { "artist" },
             ) { artist ->
                 ArtistFullWidthItems(
                     artist,
@@ -267,17 +323,12 @@ fun LibraryDynamicPlaylistScreen(
                     },
                 )
             }
-        } else if (type is LibraryDynamicPlaylistType.TopArtists) {
-            when (analyticsUIState.topArtists) {
-                is LocalResource.Success if (!analyticsUIState.topArtists.data.isNullOrEmpty()) -> {
-                    val data = analyticsUIState.topArtists.data ?: emptyList()
+        } else if (parsedType is LibraryDynamicPlaylistType.TopArtists) {
+            if (!topArtistsData.isNullOrEmpty()) {
                     items(
-                        if (query.isNotEmpty() && showSearchBar) {
-                            tempTopArtists
-                        } else {
-                            data
-                        },
+                        displayTopArtists,
                         key = { it.second.channelId },
+                        contentType = { "top_artist" },
                     ) { artist ->
                         ArtistFullWidthItems(
                             artist.second,
@@ -298,21 +349,13 @@ fun LibraryDynamicPlaylistScreen(
                             },
                         )
                     }
-                }
-
-                else -> {}
             }
-        } else if (type is LibraryDynamicPlaylistType.TopAlbums) {
-            when (analyticsUIState.topAlbums) {
-                is LocalResource.Success if (!analyticsUIState.topAlbums.data.isNullOrEmpty()) -> {
-                    val data = analyticsUIState.topAlbums.data ?: emptyList()
+        } else if (parsedType is LibraryDynamicPlaylistType.TopAlbums) {
+            if (!topAlbumsData.isNullOrEmpty()) {
                     items(
-                        if (query.isNotEmpty() && showSearchBar) {
-                            tempTopAlbums
-                        } else {
-                            data
-                        },
+                        displayTopAlbums,
                         key = { it.second.browseId },
+                        contentType = { "top_album" },
                     ) { album ->
                         PlaylistFullWidthItems(
                             album.second,
@@ -333,21 +376,14 @@ fun LibraryDynamicPlaylistScreen(
                             },
                         )
                     }
-                }
-
-                else -> {}
             }
-        } else if (type is LibraryDynamicPlaylistType.TopTracks) {
-            when (analyticsUIState.topTracks) {
-                is LocalResource.Success if (!analyticsUIState.topTracks.data.isNullOrEmpty()) -> {
-                    val data = analyticsUIState.topTracks.data ?: emptyList()
+        } else if (parsedType is LibraryDynamicPlaylistType.TopTracks) {
+            if (!topTracksData.isNullOrEmpty()) {
+                    val data = topTracksData
                     items(
-                        if (query.isNotEmpty() && showSearchBar) {
-                            tempTopTracks
-                        } else {
-                            data
-                        },
+                        displayTopTracks,
                         key = { it.second.videoId },
+                        contentType = { "top_track" },
                     ) { song ->
                         SongFullWidthItems(
                             songEntity = song.second,
@@ -413,14 +449,10 @@ fun LibraryDynamicPlaylistScreen(
                         )
                     }
                 }
-
-                else -> {}
-            }
         } else {
-            if (type == LibraryDynamicPlaylistType.Favorite && selectedFavoriteTab == FavoriteTab.Albums) {
-                val displayAlbums = if (query.isNotEmpty() && showSearchBar) tempFavoriteAlbums else favoriteAlbums
-                if (displayAlbums.isEmpty()) {
-                    item {
+            if (parsedType == LibraryDynamicPlaylistType.Favorite && selectedFavoriteTab == FavoriteTab.Albums) {
+                if (displayFavoriteAlbums.isEmpty()) {
+                    item(key = "no_album") {
                         Box(
                             modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
                             contentAlignment = Alignment.Center,
@@ -434,8 +466,9 @@ fun LibraryDynamicPlaylistScreen(
                     }
                 } else {
                     items(
-                        displayAlbums,
+                        displayFavoriteAlbums,
                         key = { it.browseId },
+                        contentType = { "album" },
                     ) { album ->
                         PlaylistFullWidthItems(
                             data = album,
@@ -452,62 +485,9 @@ fun LibraryDynamicPlaylistScreen(
                 }
             } else {
                 items(
-                    when (type) {
-                        LibraryDynamicPlaylistType.Downloaded -> {
-                            if (query.isNotEmpty() && showSearchBar) {
-                                tempDownloaded
-                            } else {
-                                downloaded
-                            }
-                        }
-
-                        LibraryDynamicPlaylistType.Cached -> {
-                            if (query.isNotEmpty() && showSearchBar) {
-                                tempCached
-                            } else {
-                                cached
-                            }
-                        }
-
-                        LibraryDynamicPlaylistType.Favorite -> {
-                            if (query.isNotEmpty() && showSearchBar) {
-                                tempFavorite
-                            } else {
-                                favorite
-                            }
-                        }
-
-                        LibraryDynamicPlaylistType.MostPlayed -> {
-                            if (query.isNotEmpty() && showSearchBar) {
-                                tempMostPlayed
-                            } else {
-                                mostPlayed
-                            }
-                        }
-
-                        // Kept as an explicit branch rather than an `else`: the three cases above are
-                        // reachable only because the `if` chain around this block has already ruled
-                        // out every other object, and an `else` here would silently swallow the next
-                        // case someone adds to the sealed class.
-                        is LibraryDynamicPlaylistType.MonthlyRecap -> {
-                            if (query.isNotEmpty() && showSearchBar) {
-                                tempMonthlyRecap
-                            } else {
-                                monthlyRecap
-                            }
-                        }
-
-                        is LibraryDynamicPlaylistType.ArtistLiked -> {
-                            if (query.isNotEmpty() && showSearchBar) {
-                                tempArtistLiked
-                            } else {
-                                artistLiked
-                            }
-                        }
-
-                        else -> emptyList()
-                    },
+                    displaySongs,
                     key = { it.videoId },
+                    contentType = { "song" },
                 ) { song ->
                     SongFullWidthItems(
                         songEntity = song,
@@ -518,7 +498,7 @@ fun LibraryDynamicPlaylistScreen(
                             showBottomSheet = true
                         },
                         onClickListener = { videoId ->
-                            viewModel.playSong(videoId, type = type)
+                            viewModel.playSong(videoId, type = parsedType)
                         },
                         onAddToQueue = {
                             sharedViewModel.addListToQueue(
@@ -550,64 +530,20 @@ fun LibraryDynamicPlaylistScreen(
         modifier = Modifier.padding(top = innerPadding.calculateTopPadding(), bottom = DesktopMiniPlayerClearance),
     )
     if (showSelectionSheet) {
-        val selectedIds = selectionState.selected.toList()
-        val isDownloadedList = LibraryDynamicPlaylistType.toType(type) == LibraryDynamicPlaylistType.Downloaded
-        val removeDownloadLabel = stringResource(Res.string.remove_download)
-        SelectedSongsBottomSheet(
-            count = selectedIds.size,
+        DynamicPlaylistSelectionSheetHost(
+            isDownloadedList = parsedType == LibraryDynamicPlaylistType.Downloaded,
+            selectionState = selectionState,
+            selectionViewModel = selectionViewModel,
+            viewModel = viewModel,
             onDismiss = { showSelectionSheet = false },
-            onPlayNext = {
-                selectionViewModel.playNext(selectedIds)
-                selectionState.exit()
-            },
-            onAddToQueue = {
-                selectionViewModel.addToQueue(selectedIds)
-                selectionState.exit()
-            },
             onAddToPlaylist = { showSelectionAddToPlaylist = true },
-            // Everything in the Downloaded list is downloaded already, so Download would do nothing.
-            onDownload =
-                if (isDownloadedList) {
-                    null
-                } else {
-                    {
-                        selectionViewModel.download(selectedIds)
-                        selectionState.exit()
-                    }
-                },
-            onAddToFavorite = {
-                selectionViewModel.addToFavorite(selectedIds)
-                selectionState.exit()
-            },
-            extraActions =
-                if (isDownloadedList) {
-                    listOf(
-                        SongSelectionAction(
-                            icon = SimpIcons.Delete,
-                            label = removeDownloadLabel,
-                        ) {
-                            viewModel.removeDownloads(selectedIds)
-                            selectionState.exit()
-                        },
-                    )
-                } else {
-                    emptyList()
-                },
         )
     }
     if (showSelectionAddToPlaylist) {
-        val selectedIds = selectionState.selected.toList()
-        val localPlaylists by selectionViewModel.listLocalPlaylist.collectAsStateWithLifecycle()
-        AddToPlaylistModalBottomSheet(
-            isBottomSheetVisible = true,
-            listLocalPlaylist = localPlaylists,
-            listYouTubePlaylist = emptyList(),
+        DynamicPlaylistAddToPlaylistHost(
+            selectionState = selectionState,
+            selectionViewModel = selectionViewModel,
             onDismiss = { showSelectionAddToPlaylist = false },
-            onClick = { playlist ->
-                selectionViewModel.addToPlaylist(playlist.id, selectedIds)
-                selectionState.exit()
-            },
-            onYTPlaylistClick = {},
         )
     }
     if (showBottomSheet) {
@@ -620,7 +556,7 @@ fun LibraryDynamicPlaylistScreen(
             navController = navController,
             song = song,
             onRemoveFromCache =
-                if (LibraryDynamicPlaylistType.toType(type) == LibraryDynamicPlaylistType.Cached) {
+                if (parsedType == LibraryDynamicPlaylistType.Cached) {
                     { viewModel.removeFromCache(song.videoId) }
                 } else {
                     null
@@ -629,8 +565,9 @@ fun LibraryDynamicPlaylistScreen(
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.semantics { traversalIndex = -1f },
     ) {
-        val type = LibraryDynamicPlaylistType.toType(type)
+        val type = parsedType
         val isSongType =
             type != LibraryDynamicPlaylistType.Followed &&
                 type !is LibraryDynamicPlaylistType.TopArtists &&
@@ -641,23 +578,23 @@ fun LibraryDynamicPlaylistScreen(
             when (type) {
                 LibraryDynamicPlaylistType.Favorite ->
                     if (selectedFavoriteTab == FavoriteTab.Songs) {
-                        stringResource(Res.string.album_length, favorite.size.toString(), "")
+                        stringResource(Res.string.album_length, activeSongs.size.toString(), "")
                     } else {
-                        "${favoriteAlbums.size} ${stringResource(Res.string.albums)}"
+                        "${activeFavoriteAlbums.size} ${stringResource(Res.string.albums)}"
                     }
                 LibraryDynamicPlaylistType.MostPlayed ->
-                    stringResource(Res.string.album_length, mostPlayed.size.toString(), "")
+                    stringResource(Res.string.album_length, activeSongs.size.toString(), "")
                 LibraryDynamicPlaylistType.Downloaded ->
-                    stringResource(Res.string.album_length, downloaded.size.toString(), "")
+                    stringResource(Res.string.album_length, activeSongs.size.toString(), "")
                 LibraryDynamicPlaylistType.Cached ->
-                    stringResource(Res.string.album_length, cached.size.toString(), "")
+                    stringResource(Res.string.album_length, activeSongs.size.toString(), "")
                 LibraryDynamicPlaylistType.Followed ->
-                    "${followed.size} ${stringResource(Res.string.artists)}"
+                    "${activeFollowed.size} ${stringResource(Res.string.artists)}"
                 is LibraryDynamicPlaylistType.MonthlyRecap ->
                     stringResource(Res.string.wrapped_recap_subtitle)
                 is LibraryDynamicPlaylistType.ArtistLiked ->
                     listOfNotNull(
-                        pluralStringResource(Res.plurals.liked_songs_count, artistLiked.size, artistLiked.size),
+                        pluralStringResource(Res.plurals.liked_songs_count, activeSongs.size, activeSongs.size),
                         artistLikedName,
                     ).joinToString(" · ")
                 is LibraryDynamicPlaylistType.TopTracks,
@@ -668,7 +605,7 @@ fun LibraryDynamicPlaylistScreen(
         Box {
             TopAppBar(
                 title = {
-                    Column {
+                    Column(modifier = Modifier.semantics { heading() }) {
                         Text(
                             text = type.title(),
                             style = typo().titleMedium,
@@ -694,6 +631,7 @@ fun LibraryDynamicPlaylistScreen(
                                 .size(32.dp),
                             true,
                             tint = MaterialTheme.colorScheme.onBackground,
+                            contentDescription = stringResource(Res.string.back),
                         ) {
                             navController.navigateUp()
                         }
@@ -707,9 +645,10 @@ fun LibraryDynamicPlaylistScreen(
                                 .size(48.dp),
                             fillMaxSize = true,
                             tint = MaterialTheme.colorScheme.onBackground,
+                            contentDescription = stringResource(Res.string.play),
                         ) {
                             if (type is LibraryDynamicPlaylistType.TopTracks) {
-                                val data = analyticsUIState.topTracks.data
+                                val data = analyticsViewModel.analyticsUIState.value.topTracks.data
                                 if (!data.isNullOrEmpty()) {
                                     val first = data.first().second
                                     sharedViewModel.setQueueData(
@@ -737,9 +676,10 @@ fun LibraryDynamicPlaylistScreen(
                             Modifier.size(32.dp),
                             true,
                             tint = MaterialTheme.colorScheme.onBackground,
+                            contentDescription = stringResource(Res.string.shuffle),
                         ) {
                             if (type is LibraryDynamicPlaylistType.TopTracks) {
-                                val data = analyticsUIState.topTracks.data
+                                val data = analyticsViewModel.analyticsUIState.value.topTracks.data
                                 if (!data.isNullOrEmpty()) {
                                     val shuffled = data.shuffled()
                                     val first = shuffled.first().second
@@ -771,6 +711,14 @@ fun LibraryDynamicPlaylistScreen(
                                 .size(32.dp),
                             true,
                             tint = MaterialTheme.colorScheme.onBackground,
+                            contentDescription =
+                                stringResource(
+                                    if (showSearchBar) {
+                                        Res.string.cancel
+                                    } else {
+                                        Res.string.search
+                                    },
+                                ),
                         ) {
                             showSearchBar = !showSearchBar
                         }
@@ -790,36 +738,44 @@ fun LibraryDynamicPlaylistScreen(
                 SongSelectionTopAppBar(
                     state = selectionState,
                     onSelectAll = {
+                        val activeFilterQuery = if (showSearchBar && debouncedQuery.isNotEmpty()) debouncedQuery else ""
                         val visible =
                             when (type) {
-                                is LibraryDynamicPlaylistType.TopTracks ->
-                                    (
-                                        if (query.isNotEmpty() && showSearchBar) {
-                                            tempTopTracks
-                                        } else {
-                                            analyticsUIState.topTracks.data ?: emptyList()
-                                        }
-                                    ).map { it.second.videoId }
+                                is LibraryDynamicPlaylistType.TopTracks -> {
+                                    val data = analyticsViewModel.analyticsUIState.value.topTracks.data ?: emptyList()
+                                    (if (activeFilterQuery.isEmpty()) data else data.filter { it.second.matches(activeFilterQuery) })
+                                        .map { it.second.videoId }
+                                }
 
-                                LibraryDynamicPlaylistType.Downloaded ->
-                                    (if (query.isNotEmpty() && showSearchBar) tempDownloaded else downloaded)
+                                LibraryDynamicPlaylistType.Downloaded -> {
+                                    val data = viewModel.listDownloadedSong.value
+                                    (if (activeFilterQuery.isEmpty()) data else data.filter { it.matches(activeFilterQuery) })
                                         .map { it.videoId }
+                                }
 
-                                LibraryDynamicPlaylistType.Cached ->
-                                    (if (query.isNotEmpty() && showSearchBar) tempCached else cached)
+                                LibraryDynamicPlaylistType.Cached -> {
+                                    val data = viewModel.listCachedSong.value
+                                    (if (activeFilterQuery.isEmpty()) data else data.filter { it.matches(activeFilterQuery) })
                                         .map { it.videoId }
+                                }
 
-                                LibraryDynamicPlaylistType.Favorite ->
-                                    (if (query.isNotEmpty() && showSearchBar) tempFavorite else favorite)
+                                LibraryDynamicPlaylistType.Favorite -> {
+                                    val data = viewModel.listFavoriteSong.value
+                                    (if (activeFilterQuery.isEmpty()) data else data.filter { it.matches(activeFilterQuery) })
                                         .map { it.videoId }
+                                }
 
-                                LibraryDynamicPlaylistType.MostPlayed ->
-                                    (if (query.isNotEmpty() && showSearchBar) tempMostPlayed else mostPlayed)
+                                LibraryDynamicPlaylistType.MostPlayed -> {
+                                    val data = viewModel.listMostPlayedSong.value
+                                    (if (activeFilterQuery.isEmpty()) data else data.filter { it.matches(activeFilterQuery) })
                                         .map { it.videoId }
+                                }
 
-                                is LibraryDynamicPlaylistType.ArtistLiked ->
-                                    (if (query.isNotEmpty() && showSearchBar) tempArtistLiked else artistLiked)
+                                is LibraryDynamicPlaylistType.ArtistLiked -> {
+                                    val data = viewModel.listArtistLikedSong.value
+                                    (if (activeFilterQuery.isEmpty()) data else data.filter { it.matches(activeFilterQuery) })
                                         .map { it.videoId }
+                                }
 
                                 else -> emptyList()
                             }
@@ -1172,3 +1128,79 @@ private fun matchesQuery(
         artists?.any { it.contains(query, ignoreCase = true) } == true
 
 private fun SongEntity.matches(query: String): Boolean = matchesQuery(title, artistName, query)
+
+@Composable
+private fun DynamicPlaylistSelectionSheetHost(
+    isDownloadedList: Boolean,
+    selectionState: com.maxrave.simpmusic.ui.component.selection.SongSelectionState,
+    selectionViewModel: SongSelectionViewModel,
+    viewModel: LibraryDynamicPlaylistViewModel,
+    onDismiss: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+) {
+    val selectedIds = selectionState.selected.toList()
+    val removeDownloadLabel = stringResource(Res.string.remove_download)
+    SelectedSongsBottomSheet(
+        count = selectedIds.size,
+        onDismiss = onDismiss,
+        onPlayNext = {
+            selectionViewModel.playNext(selectedIds)
+            selectionState.exit()
+        },
+        onAddToQueue = {
+            selectionViewModel.addToQueue(selectedIds)
+            selectionState.exit()
+        },
+        onAddToPlaylist = onAddToPlaylist,
+        // Everything in the Downloaded list is downloaded already, so Download would do nothing.
+        onDownload =
+            if (isDownloadedList) {
+                null
+            } else {
+                {
+                    selectionViewModel.download(selectedIds)
+                    selectionState.exit()
+                }
+            },
+        onAddToFavorite = {
+            selectionViewModel.addToFavorite(selectedIds)
+            selectionState.exit()
+        },
+        extraActions =
+            if (isDownloadedList) {
+                listOf(
+                    SongSelectionAction(
+                        icon = SimpIcons.Delete,
+                        label = removeDownloadLabel,
+                    ) {
+                        viewModel.removeDownloads(selectedIds)
+                        selectionState.exit()
+                    },
+                )
+            } else {
+                emptyList()
+            },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DynamicPlaylistAddToPlaylistHost(
+    selectionState: com.maxrave.simpmusic.ui.component.selection.SongSelectionState,
+    selectionViewModel: SongSelectionViewModel,
+    onDismiss: () -> Unit,
+) {
+    val selectedIds = selectionState.selected.toList()
+    val localPlaylists by selectionViewModel.listLocalPlaylist.collectAsStateWithLifecycle()
+    AddToPlaylistModalBottomSheet(
+        isBottomSheetVisible = true,
+        listLocalPlaylist = localPlaylists,
+        listYouTubePlaylist = emptyList(),
+        onDismiss = onDismiss,
+        onClick = { playlist ->
+            selectionViewModel.addToPlaylist(playlist.id, selectedIds)
+            selectionState.exit()
+        },
+        onYTPlaylistClick = {},
+    )
+}

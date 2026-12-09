@@ -1318,4 +1318,15 @@
     <string name="brain_repair_keep_calmer">Keep it calmer</string>
     <string name="brain_repair_undo">Undo</string>
     <string name="brain_play_zero_effort">Play</string>
+    <string name="back">Back</string>
+    <string name="explicit">Explicit</string>
+    <string name="playing">Playing</string>
+    <string name="pinned">Pinned</string>
+    <string name="create_playlist">Create playlist</string>
+    <string name="search_in_playlist">Search in playlist</string>
+    <string name="suggestions_shown">Suggestions shown</string>
+    <string name="suggestions_hidden">Suggestions hidden</string>
+    <string name="more_for_item">More options for %1$s</string>
+    <string name="add_song_to_playlist">Add %1$s to playlist</string>
+    <string name="listen_together_live">Live</string>
 </resources>

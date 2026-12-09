@@ -1,6 +1,5 @@
 package com.maxrave.simpmusic.ui.component
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MarqueeAnimationMode
@@ -185,84 +184,86 @@ internal inline fun <reified T> GridLibraryPlaylist(
             )
         },
     ) {
-        Crossfade(targetState = data) { data ->
-            val rawList = (data as? LocalResource.Success)?.data ?: emptyList()
-            val list = remember(rawList, sortOption) {
-                when (sortOption) {
-                    LibrarySortOption.DEFAULT -> rawList
-                    LibrarySortOption.TITLE_AZ -> rawList.sortedBy { extractLibraryItemTitle(it).lowercase() }
-                    LibrarySortOption.TITLE_ZA -> rawList.sortedByDescending { extractLibraryItemTitle(it).lowercase() }
-                }
+        val rawList = (data as? LocalResource.Success)?.data ?: emptyList()
+        val list = remember(rawList, sortOption) {
+            when (sortOption) {
+                LibrarySortOption.DEFAULT -> rawList
+                LibrarySortOption.TITLE_AZ -> rawList.sortedBy { extractLibraryItemTitle(it).lowercase() }
+                LibrarySortOption.TITLE_ZA -> rawList.sortedByDescending { extractLibraryItemTitle(it).lowercase() }
             }
-            // A header counts as content: a tab whose list is empty but whose header is the
-            // point of the tab must not fall through to the empty text and hide it.
-            if ((data is LocalResource.Success && list.isNotEmpty()) || createNewPlaylist != null || header != null) {
-                val onItemClick: (Any) -> Unit = { item ->
-                    when (item) {
-                        is ChartItem -> {
-                            navController.navigate(
-                                PlaylistDestination(
-                                    playlistId = item.ytPlaylistId,
-                                    isYourYouTubePlaylist = false,
-                                ),
-                            )
-                        }
+        }
+        // A header counts as content: a tab whose list is empty but whose header is the
+        // point of the tab must not fall through to the empty text and hide it.
+        if ((data is LocalResource.Success && list.isNotEmpty()) || createNewPlaylist != null || header != null) {
+            val onItemClick: (Any) -> Unit =
+                remember(navController) {
+                    { item ->
+                        when (item) {
+                            is ChartItem -> {
+                                navController.navigate(
+                                    PlaylistDestination(
+                                        playlistId = item.ytPlaylistId,
+                                        isYourYouTubePlaylist = false,
+                                    ),
+                                )
+                            }
 
-                        is LocalPlaylistEntity -> {
-                            navController.navigate(
-                                LocalPlaylistDestination(
-                                    item.id,
-                                ),
-                            )
-                        }
+                            is LocalPlaylistEntity -> {
+                                navController.navigate(
+                                    LocalPlaylistDestination(
+                                        item.id,
+                                    ),
+                                )
+                            }
 
-                        is PlaylistsResult -> {
-                            navController.navigate(
-                                PlaylistDestination(
-                                    item.browseId,
-                                    isYourYouTubePlaylist = true,
-                                ),
-                            )
-                        }
+                            is PlaylistsResult -> {
+                                navController.navigate(
+                                    PlaylistDestination(
+                                        item.browseId,
+                                        isYourYouTubePlaylist = true,
+                                    ),
+                                )
+                            }
 
-                        is AlbumEntity -> {
-                            navController.navigate(
-                                AlbumDestination(
-                                    item.browseId,
-                                ),
-                            )
-                        }
+                            is AlbumEntity -> {
+                                navController.navigate(
+                                    AlbumDestination(
+                                        item.browseId,
+                                    ),
+                                )
+                            }
 
-                        is PlaylistEntity -> {
-                            navController.navigate(
-                                PlaylistDestination(
-                                    item.id,
-                                ),
-                            )
-                        }
+                            is PlaylistEntity -> {
+                                navController.navigate(
+                                    PlaylistDestination(
+                                        item.id,
+                                    ),
+                                )
+                            }
 
-                        is PodcastsEntity -> {
-                            navController.navigate(
-                                PodcastDestination(
-                                    podcastId = item.podcastId,
-                                ),
-                            )
-                        }
+                            is PodcastsEntity -> {
+                                navController.navigate(
+                                    PodcastDestination(
+                                        podcastId = item.podcastId,
+                                    ),
+                                )
+                            }
 
-                        // The recap is not a stored playlist — it is a query over
-                        // `playback_event` — so it opens the dynamic playlist screen,
-                        // which rebuilds it from the year and month carried here.
-                        is MonthlyRecapItem -> {
-                            navController.navigate(
-                                LibraryDynamicPlaylistDestination(
-                                    type =
-                                        LibraryDynamicPlaylistType
-                                            .MonthlyRecap(
-                                                year = item.year,
-                                                month = item.month,
-                                            ).toStringParams(),
-                                ),
-                            )
+                            // The recap is not a stored playlist — it is a query over
+                            // `playback_event` — so it opens the dynamic playlist screen,
+                            // which rebuilds it from the year and month carried here.
+                            is MonthlyRecapItem -> {
+                                navController.navigate(
+                                    LibraryDynamicPlaylistDestination(
+                                        type =
+                                            LibraryDynamicPlaylistType
+                                                .MonthlyRecap(
+                                                    year = item.year,
+                                                    month = item.month,
+                                                ).toStringParams(),
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -482,9 +483,14 @@ internal inline fun <reified T> GridLibraryPlaylist(
                                 is AlbumEntity -> "album_${item.browseId}"
                                 is PlaylistEntity -> "playlist_${item.id}"
                                 is LocalPlaylistEntity -> "local_${item.id}"
+                                is PlaylistsResult -> "yt_playlist_${item.browseId}"
+                                is PodcastsEntity -> "podcast_${item.podcastId}"
+                                is ChartItem -> "chart_${item.ytPlaylistId}"
+                                is MonthlyRecapItem -> "recap_${item.year}_${item.month}"
                                 else -> "${extractLibraryItemTitle(item)}_${item.hashCode()}"
                             }
                         },
+                        contentType = { if (isGridView) "grid" else "row" },
                     ) { item ->
                         if (item !is PlaylistType) {
                             return@items
@@ -586,6 +592,5 @@ internal inline fun <reified T> GridLibraryPlaylist(
                     }
                 }
             }
-        }
     }
 }

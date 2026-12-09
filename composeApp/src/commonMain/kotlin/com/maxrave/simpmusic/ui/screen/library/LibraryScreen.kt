@@ -58,6 +58,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -68,6 +73,7 @@ import coil3.request.crossfade
 import com.maxrave.common.LibraryChipType
 import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.data.model.taste.TasteProfile
+import com.maxrave.domain.data.type.RecentlyType
 import com.maxrave.domain.utils.LocalResource
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
@@ -90,7 +96,9 @@ import com.maxrave.simpmusic.ui.component.LibraryItem
 import com.maxrave.simpmusic.ui.component.LibraryItemState
 import com.maxrave.simpmusic.ui.component.LibraryItemType
 import com.maxrave.simpmusic.ui.component.LibraryTilingBox
+import com.maxrave.simpmusic.ui.component.NowPlayingBottomSheet
 import com.maxrave.simpmusic.ui.component.SectionHeaderButton
+import com.maxrave.simpmusic.ui.component.recentlyAddedSection
 import com.maxrave.simpmusic.ui.component.taste.ShareTasteSheet
 import com.maxrave.simpmusic.ui.component.taste.TasteCard
 import com.maxrave.simpmusic.ui.component.ListenTogetherIconButton
@@ -125,6 +133,7 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.chart
+import simpmusic.composeapp.generated.resources.create_playlist
 import simpmusic.composeapp.generated.resources.downloaded_playlists
 import simpmusic.composeapp.generated.resources.favorite_playlists
 import simpmusic.composeapp.generated.resources.favorite_podcasts
@@ -158,18 +167,6 @@ fun LibraryScreen(
     // Wrapped and its recaps are built entirely from playback_event, so the chip follows the same
     // setting the Analytics tab does.
     val localTrackingEnabled by viewModel.localTrackingEnabled.collectAsStateWithLifecycle(initialValue = false)
-    val monthlyRecaps by viewModel.monthlyRecaps.collectAsStateWithLifecycle()
-    val nowPlaying by viewModel.nowPlayingVideoId.collectAsStateWithLifecycle()
-    val youTubePlaylist by viewModel.youTubePlaylist.collectAsStateWithLifecycle()
-    val listCanvasSong by viewModel.listCanvasSong.collectAsStateWithLifecycle()
-    val yourLocalPlaylist by viewModel.yourLocalPlaylist.collectAsStateWithLifecycle()
-    val favoritePlaylist by viewModel.favoritePlaylist.collectAsStateWithLifecycle()
-    val downloadedPlaylist by viewModel.downloadedPlaylist.collectAsStateWithLifecycle()
-    val favoritePodcasts by viewModel.favoritePodcasts.collectAsStateWithLifecycle()
-    val chartPlaylists by viewModel.chartPlaylists.collectAsStateWithLifecycle()
-    val recentlyAdded by viewModel.recentlyAdded.collectAsStateWithLifecycle()
-    val libraryOverview by viewModel.libraryOverview.collectAsStateWithLifecycle()
-    val cachedPreview by viewModel.cachedPreview.collectAsStateWithLifecycle()
     // The player cache is no table to observe, so the Cached card is read again each time the
     // screen is shown — coming back from the list after removing a song included.
     if (getPlatform() == Platform.Android) {
@@ -189,14 +186,9 @@ fun LibraryScreen(
         rememberHazeState()
 
     var topAppBarHeight by remember {
-        mutableStateOf(0.dp)
+        mutableStateOf(TopAppBarDefaults.TopAppBarExpandedHeight + 48.dp)
     }
     var showAddSheet by remember { mutableStateOf(false) }
-
-    LaunchedEffect(nowPlaying) {
-        Logger.w("LibraryScreen", "Check nowPlaying: $nowPlaying")
-        viewModel.getRecentlyAdded()
-    }
 
     val chipRowState = rememberScrollState()
     val currentFilter by viewModel.currentScreen.collectAsStateWithLifecycle()
@@ -212,7 +204,7 @@ fun LibraryScreen(
     LaunchedEffect(currentFilter) {
         when (currentFilter) {
             LibraryChipType.YOUTUBE_MUSIC_PLAYLIST -> {
-                if (youTubePlaylist.data.isNullOrEmpty()) {
+                if (viewModel.youTubePlaylist.value.data.isNullOrEmpty()) {
                     viewModel.getYouTubePlaylist()
                 }
             }
@@ -247,7 +239,7 @@ fun LibraryScreen(
             }
 
             LibraryChipType.CHART -> {
-                if (chartPlaylists.data.isNullOrEmpty()) {
+                if (viewModel.chartPlaylists.value.data.isNullOrEmpty()) {
                     viewModel.getChartPlaylists()
                 }
             }
@@ -268,214 +260,35 @@ fun LibraryScreen(
         shouldAnimate = entranceInfo?.shouldAnimateEntrance() ?: true,
     ) {
     Crossfade(
-        modifier = Modifier.then(if (windowBackdrop == null && LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier).hazeSource(hazeState),
+        modifier =
+            Modifier
+                .then(if (windowBackdrop == null && LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier)
+                .hazeSource(hazeState)
+                .semantics {
+                    traversalIndex = 1f
+                    liveRegion = LiveRegionMode.Polite
+                },
         targetState = currentFilter,
     ) { filter ->
         when (filter) {
             LibraryChipType.YOUR_LIBRARY -> {
-                com.streamify.sdui.ui.SduiHostedScreen(
-                    screenId = com.streamify.sdui.SduiRuntimeConfig.LIBRARY_SCREEN_ID,
+                YourLibraryTabContent(
+                    innerPadding = innerPadding,
+                    topAppBarHeight = topAppBarHeight,
+                    localTrackingEnabled = localTrackingEnabled,
+                    viewModel = viewModel,
+                    sharedViewModel = sharedViewModel,
+                    tasteViewModel = tasteViewModel,
                     navController = navController,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                val state = rememberLazyListState()
-                val isScrollingUp = state.isScrollingUp()
-                LaunchedEffect(state) {
-                    snapshotFlow { state.firstVisibleItemIndex }
-                        .collect {
-                            if (it <= 1) {
-                                onScrolling.invoke(true)
-                            } else {
-                                onScrolling.invoke(isScrollingUp.value)
-                            }
-                        }
-                }
-                // Desktop windows run wide; this tab keeps to the floating capsule player's width
-                // so its cards line up with the capsule instead of stretching edge to edge. Done
-                // as content padding rather than by narrowing the list, so the side gutters stay
-                // part of it and the wheel still scrolls there.
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val layoutDirection = LocalLayoutDirection.current
-                    val innerStart = innerPadding.calculateStartPadding(layoutDirection)
-                    val innerEnd = innerPadding.calculateEndPadding(layoutDirection)
-                    val sideInset =
-                        if (getPlatform() == Platform.Desktop) {
-                            ((maxWidth - innerStart - innerEnd - YOUR_LIBRARY_MAX_WIDTH) / 2).coerceAtLeast(0.dp)
-                        } else {
-                            0.dp
-                        }
-                    LazyColumn(
-                        contentPadding =
-                            innerPadding.copy(
-                                start = innerStart + sideInset,
-                                top = topAppBarHeight,
-                                end = innerEnd + sideInset,
-                            ),
-                        state = state,
-                    ) {
-                        item {
-                            Box(modifier = Modifier.staggeredEnter(index = 0)) {
-                                LibraryTilingBox(navController, libraryOverview, cachedPreview)
-                            }
-                        }
-
-                        // Playlists carousel section on the main Library page
-                        val localPlaylistsList = yourLocalPlaylist.data
-                        if (!localPlaylistsList.isNullOrEmpty() || yourLocalPlaylist is LocalResource.Success) {
-                            item(key = "playlists_section") {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 10.dp)
-                                        .staggeredEnter(index = 1),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = stringResource(Res.string.your_playlists),
-                                            style = typo().titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            SectionHeaderButton(
-                                                text = "+",
-                                                onClick = { showAddSheet = true },
-                                            )
-                                            if (!localPlaylistsList.isNullOrEmpty()) {
-                                                SectionHeaderButton(
-                                                    text = stringResource(Res.string.more),
-                                                    onClick = { viewModel.setCurrentScreen(LibraryChipType.LOCAL_PLAYLIST) },
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    if (!localPlaylistsList.isNullOrEmpty()) {
-                                        LazyRow(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            contentPadding = PaddingValues(horizontal = 10.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            items(localPlaylistsList, key = { it.id }) { playlist ->
-                                                Box(
-                                                    modifier = Modifier.animateItem(
-                                                        fadeInSpec = tween(durationMillis = 180, delayMillis = 40),
-                                                        fadeOutSpec = tween(durationMillis = 100),
-                                                        placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
-                                                    ),
-                                                ) {
-                                                    HomeItemContentPlaylist(
-                                                        onClick = {
-                                                            navController.navigate(LocalPlaylistDestination(playlist.id))
-                                                        },
-                                                        data = playlist,
-                                                        thumbSize = 135.dp,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f))
-                                                .clickable { showAddSheet = true }
-                                                .padding(16.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                androidx.compose.material3.Icon(
-                                                    imageVector = SimpIcons.Add,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
-                                                Text(
-                                                    text = stringResource(Res.string.no_playlists_added) + " — tap to create or import",
-                                                    style = typo().bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // The reading is drawn from playback_event, so the card follows the same
-                        // setting the Wrapped chip and the Analytics tab do.
-                        if (localTrackingEnabled) {
-                            item(key = "taste") {
-                                val tasteState by tasteViewModel.uiState.collectAsStateWithLifecycle()
-                                if (tasteState != TasteUiState.Hidden) {
-                                    TasteCard(
-                                        state = tasteState,
-                                        onGenerate = tasteViewModel::generate,
-                                        onOpenSettings = { navController.navigate(SettingsDestination) },
-                                        onShare = { sharingTaste = it },
-                                        modifier = Modifier
-                                            .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
-                                            .staggeredEnter(index = 2),
-                                    )
-                                }
-                            }
-                        }
-
-                        if (!listCanvasSong.data.isNullOrEmpty()) {
-                            item {
-                                Box(modifier = Modifier.staggeredEnter(index = 3)) {
-                                    LibraryItem(
-                                        state =
-                                            LibraryItemState(
-                                                type = LibraryItemType.CanvasSong,
-                                                data = listCanvasSong.data ?: emptyList(),
-                                                isLoading = listCanvasSong is LocalResource.Loading,
-                                            ),
-                                        navController = navController,
-                                    )
-                                }
-                            }
-                        }
-
-                        item {
-                            Box(modifier = Modifier.staggeredEnter(index = 4)) {
-                                LibraryItem(
-                                    state =
-                                        LibraryItemState(
-                                            type =
-                                                LibraryItemType.RecentlyAdded(
-                                                    playingVideoId = nowPlaying,
-                                                ),
-                                            data = recentlyAdded.data ?: emptyList(),
-                                            isLoading = recentlyAdded is LocalResource.Loading,
-                                        ),
-                                    navController = navController,
-                                    selectionState = selectionState,
-                                )
-                            }
-                        }
-                        item {
-                            EndOfPage()
-                        }
-                    }
-                    VerticalScrollBar(
-                        scrollState = state,
-                        modifier = Modifier.padding(top = topAppBarHeight, bottom = DesktopMiniPlayerClearance),
-                    )
-                }
-                }
+                    selectionState = selectionState,
+                    onScrolling = onScrolling,
+                    onShowAddSheet = { showAddSheet = true },
+                    onShareTaste = { sharingTaste = it },
+                )
             }
 
             LibraryChipType.YOUTUBE_MUSIC_PLAYLIST -> {
+                val youTubePlaylist by viewModel.youTubePlaylist.collectAsStateWithLifecycle()
                 GridLibraryPlaylist(
                     navController,
                     innerPadding.copy(top = topAppBarHeight),
@@ -492,6 +305,7 @@ fun LibraryScreen(
             LibraryChipType.YOUTUBE_MIX_FOR_YOU -> Unit
 
             LibraryChipType.LOCAL_PLAYLIST -> {
+                val yourLocalPlaylist by viewModel.yourLocalPlaylist.collectAsStateWithLifecycle()
                 GridLibraryPlaylist(
                     navController,
                     innerPadding.copy(top = topAppBarHeight),
@@ -507,6 +321,7 @@ fun LibraryScreen(
             }
 
             LibraryChipType.FAVORITE_PLAYLIST -> {
+                val favoritePlaylist by viewModel.favoritePlaylist.collectAsStateWithLifecycle()
                 GridLibraryPlaylist(
                     navController,
                     innerPadding.copy(top = topAppBarHeight),
@@ -519,6 +334,7 @@ fun LibraryScreen(
             }
 
             LibraryChipType.DOWNLOADED_PLAYLIST -> {
+                val downloadedPlaylist by viewModel.downloadedPlaylist.collectAsStateWithLifecycle()
                 GridLibraryPlaylist(
                     navController,
                     innerPadding.copy(top = topAppBarHeight),
@@ -531,6 +347,7 @@ fun LibraryScreen(
             }
 
             LibraryChipType.FAVORITE_PODCAST -> {
+                val favoritePodcasts by viewModel.favoritePodcasts.collectAsStateWithLifecycle()
                 GridLibraryPlaylist(
                     navController,
                     innerPadding.copy(top = topAppBarHeight),
@@ -543,6 +360,7 @@ fun LibraryScreen(
             }
 
             LibraryChipType.CHART -> {
+                val chartPlaylists by viewModel.chartPlaylists.collectAsStateWithLifecycle()
                 GridLibraryPlaylist(
                     navController,
                     innerPadding.copy(top = topAppBarHeight),
@@ -555,6 +373,7 @@ fun LibraryScreen(
             }
 
             LibraryChipType.WRAPPED -> {
+                val monthlyRecaps by viewModel.monthlyRecaps.collectAsStateWithLifecycle()
                 LibraryWrappedTab(
                     navController = navController,
                     contentPadding = innerPadding.copy(top = topAppBarHeight),
@@ -579,6 +398,7 @@ fun LibraryScreen(
     Column(
         Modifier
             .background(Color.Transparent)
+            .semantics { traversalIndex = -1f }
             .hazeBlur(HazeInput.Sources(hazeState), ultraThinBarStyle()).onGloballyPositioned { coordinates ->
                 topAppBarHeight = with(density) { coordinates.size.height.toDp() }
             },
@@ -589,6 +409,7 @@ fun LibraryScreen(
                     text = stringResource(Res.string.library),
                     style = typo().titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.semantics { heading() },
                 )
             },
             colors =
@@ -602,13 +423,19 @@ fun LibraryScreen(
                     enter = fadeIn() + expandHorizontally(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
-                    AsyncImage(
-                        model =
+                    val context = LocalPlatformContext.current
+                    val avatarPx = with(density) { 26.dp.roundToPx().coerceAtLeast(1) }
+                    val avatarRequest =
+                        remember(accountThumbnail, avatarPx, context) {
                             ImageRequest
-                                .Builder(LocalPlatformContext.current)
+                                .Builder(context)
                                 .data(accountThumbnail)
-                                .crossfade(550)
-                                .build(),
+                                .size(avatarPx, avatarPx)
+                                .crossfade(150)
+                                .build()
+                        }
+                    AsyncImage(
+                        model = avatarRequest,
                         placeholder = rememberVectorPainter(SimpIcons.PeopleAlt),
                         error = rememberVectorPainter(SimpIcons.PeopleAlt),
                         contentDescription = null,
@@ -636,7 +463,7 @@ fun LibraryScreen(
                 windowInsets = WindowInsets(0),
                 onSelectAll = {
                     selectionState.toggleSelectAll(
-                        (recentlyAdded.data ?: emptyList())
+                        (viewModel.recentlyAdded.value.data ?: emptyList())
                             .filterIsInstance<SongEntity>()
                             .map { it.videoId },
                     )
@@ -690,43 +517,317 @@ fun LibraryScreen(
             }
         }
         if (showSelectionSheet) {
-            val selectedIds = selectionState.selected.toList()
-            SelectedSongsBottomSheet(
-                count = selectedIds.size,
+            LibrarySelectionSheetHost(
+                selectionState = selectionState,
+                selectionViewModel = selectionViewModel,
                 onDismiss = { showSelectionSheet = false },
-                onPlayNext = {
-                    selectionViewModel.playNext(selectedIds)
-                    selectionState.exit()
-                },
-                onAddToQueue = {
-                    selectionViewModel.addToQueue(selectedIds)
-                    selectionState.exit()
-                },
                 onAddToPlaylist = { showSelectionAddToPlaylist = true },
-                onDownload = {
-                    selectionViewModel.download(selectedIds)
-                    selectionState.exit()
-                },
-                onAddToFavorite = {
-                    selectionViewModel.addToFavorite(selectedIds)
-                    selectionState.exit()
-                },
             )
         }
         if (showSelectionAddToPlaylist) {
-            val selectedIds = selectionState.selected.toList()
-            val localPlaylists by selectionViewModel.listLocalPlaylist.collectAsStateWithLifecycle()
-            AddToPlaylistModalBottomSheet(
-                isBottomSheetVisible = true,
-                listLocalPlaylist = localPlaylists,
-                listYouTubePlaylist = emptyList(),
+            LibrarySelectionAddToPlaylistHost(
+                selectionState = selectionState,
+                selectionViewModel = selectionViewModel,
                 onDismiss = { showSelectionAddToPlaylist = false },
-                onClick = { playlist ->
-                    selectionViewModel.addToPlaylist(playlist.id, selectedIds)
-                    selectionState.exit()
-                },
-                onYTPlaylistClick = {},
             )
+        }
+    }
+}
+
+@Composable
+private fun LibrarySelectionSheetHost(
+    selectionState: com.maxrave.simpmusic.ui.component.selection.SongSelectionState,
+    selectionViewModel: SongSelectionViewModel,
+    onDismiss: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+) {
+    val selectedIds = selectionState.selected.toList()
+    SelectedSongsBottomSheet(
+        count = selectedIds.size,
+        onDismiss = onDismiss,
+        onPlayNext = {
+            selectionViewModel.playNext(selectedIds)
+            selectionState.exit()
+        },
+        onAddToQueue = {
+            selectionViewModel.addToQueue(selectedIds)
+            selectionState.exit()
+        },
+        onAddToPlaylist = onAddToPlaylist,
+        onDownload = {
+            selectionViewModel.download(selectedIds)
+            selectionState.exit()
+        },
+        onAddToFavorite = {
+            selectionViewModel.addToFavorite(selectedIds)
+            selectionState.exit()
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibrarySelectionAddToPlaylistHost(
+    selectionState: com.maxrave.simpmusic.ui.component.selection.SongSelectionState,
+    selectionViewModel: SongSelectionViewModel,
+    onDismiss: () -> Unit,
+) {
+    val selectedIds = selectionState.selected.toList()
+    val localPlaylists by selectionViewModel.listLocalPlaylist.collectAsStateWithLifecycle()
+    AddToPlaylistModalBottomSheet(
+        isBottomSheetVisible = true,
+        listLocalPlaylist = localPlaylists,
+        listYouTubePlaylist = emptyList(),
+        onDismiss = onDismiss,
+        onClick = { playlist ->
+            selectionViewModel.addToPlaylist(playlist.id, selectedIds)
+            selectionState.exit()
+        },
+        onYTPlaylistClick = {},
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun YourLibraryTabContent(
+    innerPadding: PaddingValues,
+    topAppBarHeight: androidx.compose.ui.unit.Dp,
+    localTrackingEnabled: Boolean,
+    viewModel: LibraryViewModel,
+    sharedViewModel: SharedViewModel,
+    tasteViewModel: TasteViewModel,
+    navController: NavController,
+    selectionState: com.maxrave.simpmusic.ui.component.selection.SongSelectionState,
+    onScrolling: (onTop: Boolean) -> Unit,
+    onShowAddSheet: () -> Unit,
+    onShareTaste: (TasteProfile) -> Unit,
+) {
+    val nowPlaying by viewModel.nowPlayingVideoId.collectAsStateWithLifecycle()
+    val listCanvasSong by viewModel.listCanvasSong.collectAsStateWithLifecycle()
+    val yourLocalPlaylist by viewModel.yourLocalPlaylist.collectAsStateWithLifecycle()
+    val recentlyAdded by viewModel.recentlyAdded.collectAsStateWithLifecycle()
+    val libraryOverview by viewModel.libraryOverview.collectAsStateWithLifecycle()
+    val cachedPreview by viewModel.cachedPreview.collectAsStateWithLifecycle()
+
+    LaunchedEffect(nowPlaying) {
+        Logger.w("LibraryScreen", "Check nowPlaying: $nowPlaying")
+        viewModel.getRecentlyAdded()
+    }
+
+    var recentSheetSong by remember { mutableStateOf<SongEntity?>(null) }
+    recentSheetSong?.let { song ->
+        NowPlayingBottomSheet(
+            onDismiss = { recentSheetSong = null },
+            navController = navController,
+            song = song,
+            onLibraryDelete = {
+                viewModel.deleteSong(song.videoId)
+            },
+        )
+    }
+
+    com.streamify.sdui.ui.SduiHostedScreen(
+        screenId = com.streamify.sdui.SduiRuntimeConfig.LIBRARY_SCREEN_ID,
+        navController = navController,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        val state = rememberLazyListState()
+        val isScrollingUp = state.isScrollingUp()
+        LaunchedEffect(state) {
+            snapshotFlow { state.firstVisibleItemIndex }
+                .collect {
+                    if (it <= 1) {
+                        onScrolling.invoke(true)
+                    } else {
+                        onScrolling.invoke(isScrollingUp.value)
+                    }
+                }
+        }
+        val recentlyItems =
+            remember(recentlyAdded.data) {
+                recentlyAdded.data?.filterIsInstance<RecentlyType>() ?: emptyList()
+            }
+        val renderList: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { sideInset ->
+            val layoutDirection = LocalLayoutDirection.current
+            val innerStart = innerPadding.calculateStartPadding(layoutDirection)
+            val innerEnd = innerPadding.calculateEndPadding(layoutDirection)
+            LazyColumn(
+                contentPadding =
+                    innerPadding.copy(
+                        start = innerStart + sideInset,
+                        top = topAppBarHeight,
+                        end = innerEnd + sideInset,
+                    ),
+                state = state,
+            ) {
+                item(key = "library_tiling_box", contentType = "library_tiling_box") {
+                    Box(modifier = Modifier.staggeredEnter(index = 0)) {
+                        LibraryTilingBox(navController, libraryOverview, cachedPreview)
+                    }
+                }
+
+                // Playlists carousel section on the main Library page
+                val localPlaylistsList = yourLocalPlaylist.data
+                if (!localPlaylistsList.isNullOrEmpty() || yourLocalPlaylist is LocalResource.Success) {
+                    item(key = "playlists_section", contentType = "playlists_section") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
+                                .staggeredEnter(index = 1),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.your_playlists),
+                                    style = typo().titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f).semantics { heading() },
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SectionHeaderButton(
+                                        text = "+",
+                                        contentDescription = stringResource(Res.string.create_playlist),
+                                        onClick = onShowAddSheet,
+                                    )
+                                    if (!localPlaylistsList.isNullOrEmpty()) {
+                                        SectionHeaderButton(
+                                            text = stringResource(Res.string.more),
+                                            onClick = { viewModel.setCurrentScreen(LibraryChipType.LOCAL_PLAYLIST) },
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (!localPlaylistsList.isNullOrEmpty()) {
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    items(localPlaylistsList, key = { it.id }) { playlist ->
+                                        Box(
+                                            modifier = Modifier.animateItem(
+                                                fadeInSpec = tween(durationMillis = 180, delayMillis = 40),
+                                                fadeOutSpec = tween(durationMillis = 100),
+                                                placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+                                            ),
+                                        ) {
+                                            HomeItemContentPlaylist(
+                                                onClick = {
+                                                    navController.navigate(LocalPlaylistDestination(playlist.id))
+                                                },
+                                                data = playlist,
+                                                thumbSize = 135.dp,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f))
+                                        .clickable(onClick = onShowAddSheet)
+                                        .padding(16.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        androidx.compose.material3.Icon(
+                                            imageVector = SimpIcons.Add,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Text(
+                                            text = stringResource(Res.string.no_playlists_added) + " — tap to create or import",
+                                            style = typo().bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // The reading is drawn from playback_event, so the card follows the same
+                // setting the Wrapped chip and the Analytics tab do.
+                if (localTrackingEnabled) {
+                    item(key = "taste", contentType = "taste") {
+                        val tasteState by tasteViewModel.uiState.collectAsStateWithLifecycle()
+                        if (tasteState != TasteUiState.Hidden) {
+                            TasteCard(
+                                state = tasteState,
+                                onGenerate = tasteViewModel::generate,
+                                onOpenSettings = { navController.navigate(SettingsDestination) },
+                                onShare = onShareTaste,
+                                modifier = Modifier
+                                    .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+                                    .staggeredEnter(index = 2),
+                            )
+                        }
+                    }
+                }
+
+                if (!listCanvasSong.data.isNullOrEmpty()) {
+                    item(key = "canvas_songs", contentType = "canvas_songs") {
+                        Box(modifier = Modifier.staggeredEnter(index = 3)) {
+                            LibraryItem(
+                                state =
+                                    LibraryItemState(
+                                        type = LibraryItemType.CanvasSong,
+                                        data = listCanvasSong.data ?: emptyList(),
+                                        isLoading = listCanvasSong is LocalResource.Loading,
+                                    ),
+                                navController = navController,
+                            )
+                        }
+                    }
+                }
+
+                recentlyAddedSection(
+                    recentlyItems = recentlyItems,
+                    isLoading = recentlyAdded is LocalResource.Loading,
+                    playingVideoId = nowPlaying,
+                    viewModel = viewModel,
+                    sharedViewModel = sharedViewModel,
+                    navController = navController,
+                    selectionState = selectionState,
+                    onMoreSongClick = { recentSheetSong = it },
+                )
+
+                item(key = "end_of_page", contentType = "end_of_page") {
+                    EndOfPage()
+                }
+            }
+            VerticalScrollBar(
+                scrollState = state,
+                modifier = Modifier.padding(top = topAppBarHeight, bottom = DesktopMiniPlayerClearance),
+            )
+        }
+        // Desktop windows run wide; this tab keeps to the floating capsule player's width
+        // so its cards line up with the capsule instead of stretching edge to edge.
+        if (getPlatform() == Platform.Desktop) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val layoutDirection = LocalLayoutDirection.current
+                val innerStart = innerPadding.calculateStartPadding(layoutDirection)
+                val innerEnd = innerPadding.calculateEndPadding(layoutDirection)
+                val sideInset = ((maxWidth - innerStart - innerEnd - YOUR_LIBRARY_MAX_WIDTH) / 2).coerceAtLeast(0.dp)
+                renderList(sideInset)
+            }
+        } else {
+            Box(Modifier.fillMaxSize()) {
+                renderList(0.dp)
+            }
         }
     }
 }

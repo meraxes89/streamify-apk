@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -34,6 +35,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -93,7 +97,7 @@ fun MixForYouScreen(
         derivedStateOf { gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0 }
     }
 
-    var topAppBarHeight by remember { mutableStateOf(0.dp) }
+    var topAppBarHeight by remember { mutableStateOf(TopAppBarDefaults.TopAppBarExpandedHeight) }
 
     // Home's ambient top glow, tinted from the FIRST mix's artwork — the same DominantColorState +
     // network-loader machinery HomeScreen runs on its main thumbnail, including the light-theme
@@ -110,6 +114,9 @@ fun MixForYouScreen(
     var topHeaderColor by remember { mutableStateOf(backgroundColor) }
     val animatedColor by animateColorAsState(topHeaderColor, tween(500))
     val httpClient = remember { HttpClient(CIO) }
+    DisposableEffect(httpClient) {
+        onDispose { httpClient.close() }
+    }
     val networkLoader = rememberNetworkLoader(httpClient)
     val dominantColorState =
         rememberDominantColorState(
@@ -143,6 +150,7 @@ fun MixForYouScreen(
         // translation tracks the first row exactly and parks once it has passed; whatever remains
         // at the hand-off sits deep in the scrim tail, so the switch does not pop. Inside the haze
         // source on purpose: the blurred top app bar frosts the glow exactly as it frosts artwork.
+        val scrimBrush = remember(pageBackground) { artworkScrimBrush(pageBackground) }
         Box(
             Modifier
                 .graphicsLayer {
@@ -156,12 +164,13 @@ fun MixForYouScreen(
                 .height(AmbientGlowHeight)
                 .angledGradientBackground(listOf(animatedColor, pageBackground), 25f),
         ) {
-            Box(
+            val scrimBrush = remember(pageBackground) { artworkScrimBrush(pageBackground) }
+        Box(
                 Modifier
                     .fillMaxWidth()
                     .height(180.dp)
                     .align(Alignment.BottomCenter)
-                    .background(artworkScrimBrush(pageBackground)),
+                    .background(scrimBrush),
             )
         }
         GridLibraryPlaylist(
@@ -185,6 +194,7 @@ fun MixForYouScreen(
     ) { atTop ->
         Column(
             Modifier
+                .semantics { traversalIndex = -1f }
                 .then(
                     if (atTop) {
                         Modifier.background(Color.Transparent)
@@ -202,6 +212,7 @@ fun MixForYouScreen(
                         text = stringResource(Res.string.mix_for_you),
                         style = typo().titleMedium,
                         color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.semantics { heading() },
                     )
                 },
                 colors =

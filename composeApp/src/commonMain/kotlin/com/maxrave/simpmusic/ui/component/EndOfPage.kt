@@ -9,6 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.maxrave.domain.extension.now
@@ -41,7 +43,8 @@ fun EndOfPage(withoutCredit: Boolean = false) {
                     Modifier
                         .padding(
                             top = 20.dp,
-                        ).alpha(0.8f),
+                        ).alpha(0.8f)
+                        .clearAndSetSemantics { invisibleToUser() },
             )
         }
     }

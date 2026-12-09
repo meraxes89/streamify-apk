@@ -48,20 +48,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.singleOrNull
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDateTime
@@ -97,16 +98,20 @@ class LocalPlaylistViewModel(
     private val downloadUtils: DownloadHandler by inject<DownloadHandler>()
 
     private var _offset: MutableStateFlow<Int> = MutableStateFlow(0)
-    val offset: StateFlow<Int> = _offset
+    val offset: StateFlow<Int> get() = _offset.asStateFlow()
 
     fun setOffset(offset: Int) {
         _offset.value = offset
     }
 
-    var loading: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private val _loading: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val loading: StateFlow<Boolean> get() = _loading.asStateFlow()
 
     private val _uiState: MutableStateFlow<LocalPlaylistState> = MutableStateFlow(LocalPlaylistState.initial())
-    val uiState: StateFlow<LocalPlaylistState> get() = _uiState
+    val uiState: StateFlow<LocalPlaylistState> get() = _uiState.asStateFlow()
+
+    private var filterChosen = false
+    private var filterLoadJob: Job? = null
 
     private fun setFilter(filterState: FilterState) {
         _uiState.update {
@@ -127,16 +132,21 @@ class LocalPlaylistViewModel(
     private var newUpdateJob: Job? = null
 
     init {
+        filterLoadJob =
+            viewModelScope.launch {
+                val savedFilter =
+                    when (dataStoreManager.localPlaylistFilter.first()) {
+                        DataStoreManager.LOCAL_PLAYLIST_FILTER_OLDER_FIRST -> FilterState.OlderFirst
+                        DataStoreManager.LOCAL_PLAYLIST_FILTER_NEWER_FIRST -> FilterState.NewerFirst
+                        DataStoreManager.LOCAL_PLAYLIST_FILTER_TITLE -> FilterState.Title
+                        DataStoreManager.LOCAL_PLAYLIST_FILTER_CUSTOM_ORDER -> FilterState.CustomOrder
+                        else -> FilterState.OlderFirst
+                    }
+                if (!filterChosen) {
+                    setFilter(savedFilter)
+                }
+            }
         viewModelScope.launch {
-            setFilter(
-                when (dataStoreManager.localPlaylistFilter.first()) {
-                    DataStoreManager.LOCAL_PLAYLIST_FILTER_OLDER_FIRST -> FilterState.OlderFirst
-                    DataStoreManager.LOCAL_PLAYLIST_FILTER_NEWER_FIRST -> FilterState.NewerFirst
-                    DataStoreManager.LOCAL_PLAYLIST_FILTER_TITLE -> FilterState.Title
-                    DataStoreManager.LOCAL_PLAYLIST_FILTER_CUSTOM_ORDER -> FilterState.CustomOrder
-                    else -> FilterState.OlderFirst
-                },
-            )
             val listTrackStringJob =
                 launch {
                     uiState
@@ -151,7 +161,6 @@ class LocalPlaylistViewModel(
                                             .listTrackFlow(uiState.value.id)
                                             .distinctUntilChanged()
                                             .collectLatest { list ->
-                                                delay(500)
                                                 val currentList = uiState.value.trackCount
                                                 val newList = list.size
                                                 log("newList: $list")
@@ -159,10 +168,13 @@ class LocalPlaylistViewModel(
                                                 if (newList > currentList) {
                                                     updatePlaylistState(uiState.value.id, refresh = true)
                                                 }
-                                                delay(500)
                                                 val fullTracks = localPlaylistRepository.getFullPlaylistTracks(id = uiState.value.id)
                                                 val notDownloadedList =
-                                                    fullTracks.filter { it.downloadState != STATE_DOWNLOADED }.map { it.videoId }
+                                                    fullTracks
+                                                        .filter {
+                                                            it.downloadState != STATE_DOWNLOADED &&
+                                                                it.downloadState != STATE_DOWNLOADING
+                                                        }.map { it.videoId }
                                                 if (fullTracks.isEmpty()) {
                                                     updatePlaylistDownloadState(uiState.value.id, STATE_NOT_DOWNLOADED)
                                                 } else if (fullTracks.all { it.downloadState == STATE_DOWNLOADED } &&
@@ -171,7 +183,7 @@ class LocalPlaylistViewModel(
                                                     updatePlaylistDownloadState(uiState.value.id, STATE_DOWNLOADED)
                                                 } else if (
                                                     fullTracks.any { it.downloadState == STATE_DOWNLOADING } &&
-                                                    notDownloadedList.isNotEmpty() &&
+                                                    fullTracks.any { it.downloadState != STATE_DOWNLOADED } &&
                                                     downloadState != STATE_DOWNLOADING
                                                 ) {
                                                     updatePlaylistDownloadState(uiState.value.id, STATE_DOWNLOADING)
@@ -207,10 +219,10 @@ class LocalPlaylistViewModel(
         MutableStateFlow(
             PagingData.empty(),
         )
-    val tracksPagingState: StateFlow<PagingData<Pair<SongEntity, PairSongLocalPlaylist>>> get() = _tracksPagingState
+    val tracksPagingState: StateFlow<PagingData<Pair<SongEntity, PairSongLocalPlaylist>>> get() = _tracksPagingState.asStateFlow()
 
     private val _searchQuery: MutableStateFlow<String> = MutableStateFlow("")
-    val searchQuery: StateFlow<String> get() = _searchQuery
+    val searchQuery: StateFlow<String> get() = _searchQuery.asStateFlow()
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
@@ -241,6 +253,11 @@ class LocalPlaylistViewModel(
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val lazyTrackPagingItems: MutableStateFlow<LazyPagingItems<Pair<SongEntity, PairSongLocalPlaylist>>?> = MutableStateFlow(null)
     private var playJob: Job? = null
+    private var tracksPagingJob: Job? = null
+    private var playlistStateJob: Job? = null
+    private var downloadFullPlaylistJob: Job? = null
+    private var downloadTracksJob: Job? = null
+    private var setVideoIdJob: Job? = null
 
     fun setLazyTrackPagingItems(lazyPagingItems: LazyPagingItems<Pair<SongEntity, PairSongLocalPlaylist>>) {
         lazyTrackPagingItems.value = lazyPagingItems
@@ -253,23 +270,25 @@ class LocalPlaylistViewModel(
         id: Long,
         filterState: FilterState,
     ) {
-        viewModelScope.launch {
-            Logger.w("LocalPlaylistViewModel", "getTracksPagingState: ${uiState.value}")
-            modifications.value = listOf()
-            localPlaylistRepository
-                .getTracksPaging(
-                    id,
-                    filterState,
-                ).distinctUntilChanged()
-                .cachedIn(viewModelScope)
-                .combine(modifications) { pagingData, modifications ->
-                    modifications.fold(pagingData) { data, actions ->
-                        applyActions(data, actions)
+        tracksPagingJob?.cancel()
+        tracksPagingJob =
+            viewModelScope.launch {
+                Logger.w("LocalPlaylistViewModel", "getTracksPagingState: ${uiState.value}")
+                modifications.value = listOf()
+                localPlaylistRepository
+                    .getTracksPaging(
+                        id,
+                        filterState,
+                    ).distinctUntilChanged()
+                    .cachedIn(viewModelScope)
+                    .combine(modifications) { pagingData, modifications ->
+                        modifications.fold(pagingData) { data, actions ->
+                            applyActions(data, actions)
+                        }
+                    }.collectLatest {
+                        _tracksPagingState.value = it
                     }
-                }.collect {
-                    _tracksPagingState.value = it
-                }
-        }
+            }
     }
 
     private fun applyActions(
@@ -310,7 +329,7 @@ class LocalPlaylistViewModel(
     }
 
     fun getSuggestions(playlistId: Long) {
-        loading.value = true
+        _loading.value = true
         viewModelScope.launch {
             localPlaylistRepository.getSuggestionsTrackForPlaylist(playlistId).collectLatestResource(
                 onSuccess = { res ->
@@ -333,11 +352,11 @@ class LocalPlaylistViewModel(
                             )
                         }
                     }
-                    loading.value = false
+                    _loading.value = false
                 },
                 onError = { e ->
                     makeToast(e)
-                    loading.value = false
+                    _loading.value = false
                     _uiState.update {
                         it.copy(
                             suggestions = null,
@@ -349,10 +368,11 @@ class LocalPlaylistViewModel(
     }
 
     fun reloadSuggestion() {
-        loading.value = true
+        _loading.value = true
         viewModelScope.launch {
             val param = uiState.value.suggestions?.reloadParams
             if (param != null) {
+                val errorText = resolveString(Res.string.error)
                 localPlaylistRepository.reloadSuggestionPlaylist(param).collectLatestResource(
                     onSuccess = { res ->
                         val reloadParams = res?.first
@@ -374,12 +394,12 @@ class LocalPlaylistViewModel(
                                 )
                             }
                         }
-                        loading.value = false
+                        _loading.value = false
                     },
                     onError = {
                         _uiState.update { it.copy(suggestions = null) }
-                        makeToast(getString(Res.string.error))
-                        loading.value = false
+                        makeToast(errorText)
+                        _loading.value = false
                     },
                 )
             }
@@ -409,7 +429,8 @@ class LocalPlaylistViewModel(
         }
     }
 
-    val listJob: MutableStateFlow<ArrayList<SongEntity>> = MutableStateFlow(arrayListOf())
+    private val _listJob: MutableStateFlow<ArrayList<SongEntity>> = MutableStateFlow(arrayListOf())
+    val listJob: StateFlow<ArrayList<SongEntity>> get() = _listJob.asStateFlow()
 
 //        var downloadState: StateFlow<List<Download?>>
 //        viewModelScope.launch {
@@ -456,14 +477,14 @@ class LocalPlaylistViewModel(
         id: Long,
     ) {
         viewModelScope.launch {
-            showLoadingDialog(message = getString(Res.string.updating))
+            showLoadingDialog(message = resolveString(Res.string.updating))
             localPlaylistRepository
                 .updateTitleLocalPlaylist(
                     id,
                     title,
-                    getString(Res.string.updated),
-                    getString(Res.string.updated_to_youtube_playlist),
-                    getString(Res.string.error),
+                    resolveString(Res.string.updated),
+                    resolveString(Res.string.updated_to_youtube_playlist),
+                    resolveString(Res.string.error),
                 ).collectResource(
                     onSuccess = {
                         makeToast(it)
@@ -479,8 +500,9 @@ class LocalPlaylistViewModel(
     }
 
     fun deletePlaylist(id: Long) {
-        showLoadingDialog(message = getString(Res.string.delete))
         viewModelScope.launch {
+            val deleteText = resolveString(Res.string.delete)
+            showLoadingDialog(message = deleteText)
             val playlistResource = localPlaylistRepository.getLocalPlaylist(id).firstOrNull()
             val playlist = playlistResource?.data
             val syncId = if (!playlist?.syncId.isNullOrBlank()) {
@@ -490,7 +512,7 @@ class LocalPlaylistViewModel(
             }
             _uiState.value = LocalPlaylistState.initial()
             localPlaylistRepository
-                .deleteLocalPlaylist(id, getString(Res.string.delete))
+                .deleteLocalPlaylist(id, deleteText)
                 .collectLatestResource(
                     onSuccess = {
                         if (!syncId.isNullOrBlank()) {
@@ -513,10 +535,10 @@ class LocalPlaylistViewModel(
         uri: String,
         id: Long,
     ) {
-        showLoadingDialog(message = getString(Res.string.updating))
         viewModelScope.launch {
+            showLoadingDialog(message = resolveString(Res.string.updating))
             localPlaylistRepository
-                .updateThumbnailLocalPlaylist(id, uri, getString(Res.string.updated))
+                .updateThumbnailLocalPlaylist(id, uri, resolveString(Res.string.updated))
                 .collectResource(
                     onSuccess = {
                         makeToast(it)
@@ -541,9 +563,9 @@ class LocalPlaylistViewModel(
                 .removeTrackFromLocalPlaylist(
                     id,
                     song,
-                    getString(Res.string.delete_song_from_playlist),
-                    getString(Res.string.removed_from_YouTube_playlist),
-                    getString(Res.string.can_t_delete_from_youtube_playlist),
+                    resolveString(Res.string.delete_song_from_playlist),
+                    resolveString(Res.string.removed_from_YouTube_playlist),
+                    resolveString(Res.string.can_t_delete_from_youtube_playlist),
                 ).collectLatestResource(
                     onSuccess = {
                         makeToast(it)
@@ -574,43 +596,50 @@ class LocalPlaylistViewModel(
         listJob: List<String>,
     ) {
         if (listJob.isEmpty()) return
-        viewModelScope.launch {
-            downloadUtils.downloadTask.collect { download ->
-                val states = listJob.map { download[it] }
-                val resolved =
-                    when {
-                        // Checked before completeness: one track actively downloading is enough
-                        // to call the playlist downloading, even if the rest are still unreported.
-                        states.any { it == STATE_DOWNLOADING } -> STATE_DOWNLOADING
-                        states.all { it == STATE_DOWNLOADED } -> STATE_DOWNLOADED
-                        states.any { it == null } -> null
-                        else -> STATE_NOT_DOWNLOADED
-                    }
-                if (resolved == null || resolved == uiState.value.downloadState) return@collect
-                localPlaylistRepository.updateLocalPlaylistDownloadState(resolved, id)
-                _uiState.update { it.copy(downloadState = resolved) }
+        downloadFullPlaylistJob?.cancel()
+        downloadFullPlaylistJob =
+            viewModelScope.launch {
+                downloadUtils.downloadTask.collect { download ->
+                    val states = listJob.map { download[it] }
+                    val resolved =
+                        when {
+                            // Checked before completeness: one track actively downloading is enough
+                            // to call the playlist downloading, even if the rest are still unreported.
+                            states.any { it == STATE_DOWNLOADING } -> STATE_DOWNLOADING
+                            states.all { it == STATE_DOWNLOADED } -> STATE_DOWNLOADED
+                            states.any { it == null } -> null
+                            else -> STATE_NOT_DOWNLOADED
+                        }
+                    if (resolved == null || resolved == uiState.value.downloadState) return@collect
+                    localPlaylistRepository.updateLocalPlaylistDownloadState(resolved, id)
+                    _uiState.update { it.copy(downloadState = resolved) }
+                }
             }
-        }
     }
 
     private var _listSetVideoId: MutableStateFlow<List<SetVideoIdEntity>?> =
         MutableStateFlow(null)
-    val listSetVideoId: StateFlow<List<SetVideoIdEntity>?> = _listSetVideoId
+    val listSetVideoId: StateFlow<List<SetVideoIdEntity>?> get() = _listSetVideoId.asStateFlow()
 
     fun getSetVideoId(youtubePlaylistId: String) {
-        viewModelScope.launch {
-            localPlaylistRepository.getYouTubeSetVideoId(youtubePlaylistId).collect {
-                _listSetVideoId.value = it
+        setVideoIdJob?.cancel()
+        setVideoIdJob =
+            viewModelScope.launch {
+                localPlaylistRepository.getYouTubeSetVideoId(youtubePlaylistId).collectLatest {
+                    _listSetVideoId.value = it
+                }
             }
-        }
     }
 
     fun syncPlaylistWithYouTubePlaylist(id: Long) {
-        makeToast(getString(Res.string.syncing))
-        showLoadingDialog(message = getString(Res.string.syncing))
         viewModelScope.launch {
+            val syncingText = resolveString(Res.string.syncing)
+            val syncedText = resolveString(Res.string.synced)
+            val errorText = resolveString(Res.string.error)
+            makeToast(syncingText)
+            showLoadingDialog(message = syncingText)
             localPlaylistRepository
-                .syncLocalPlaylistToYouTubePlaylist(id, getString(Res.string.synced), getString(Res.string.error))
+                .syncLocalPlaylistToYouTubePlaylist(id, syncedText, errorText)
                 .collectLatestResource(
                     onSuccess = { ytId ->
                         _uiState.update {
@@ -619,7 +648,7 @@ class LocalPlaylistViewModel(
                                 ytPlaylistId = ytId,
                             )
                         }
-                        makeToast(getString(Res.string.synced))
+                        makeToast(syncedText)
                         hideLoadingDialog()
                     },
                     onError = {
@@ -670,7 +699,7 @@ class LocalPlaylistViewModel(
         showLoadingDialog()
         viewModelScope.launch {
             localPlaylistRepository
-                .updateSyncState(id, syncState, getString(Res.string.synced))
+                .updateSyncState(id, syncState, resolveString(Res.string.synced))
                 .collectLatestResource(
                     onSuccess = { mess ->
                         makeToast(mess)
@@ -688,7 +717,7 @@ class LocalPlaylistViewModel(
                 )
             if (ytId != null) {
                 localPlaylistRepository
-                    .updateYouTubePlaylistId(id, ytId, getString(Res.string.updated))
+                    .updateYouTubePlaylistId(id, ytId, resolveString(Res.string.updated))
                     .collectLatestResource(
                         onSuccess = { mess ->
                             Logger.d(tag, "updateLocalPlaylistSyncState: $mess")
@@ -704,11 +733,12 @@ class LocalPlaylistViewModel(
     }
 
     fun unsyncPlaylistWithYouTubePlaylist(id: Long) {
-        makeToast(getString(Res.string.unsyncing))
-        showLoadingDialog(message = getString(Res.string.unsyncing))
         viewModelScope.launch {
+            val unsyncingText = resolveString(Res.string.unsyncing)
+            makeToast(unsyncingText)
+            showLoadingDialog(message = unsyncingText)
             localPlaylistRepository
-                .unsyncLocalPlaylist(id, getString(Res.string.unsynced))
+                .unsyncLocalPlaylist(id, resolveString(Res.string.unsynced))
                 .collectLatestResource(
                     onSuccess = { mess ->
                         makeToast(mess)
@@ -729,12 +759,13 @@ class LocalPlaylistViewModel(
     }
 
     fun updateListTrackSynced(id: Long) {
-        makeToast(getString(Res.string.syncing))
-        showLoadingDialog(message = getString(Res.string.syncing))
         viewModelScope.launch {
+            val syncingText = resolveString(Res.string.syncing)
+            makeToast(syncingText)
+            showLoadingDialog(message = syncingText)
             localPlaylistRepository.updateListTrackSynced(id).collectLatest { done ->
                 if (done) {
-                    makeToast(getString(Res.string.updated))
+                    makeToast(resolveString(Res.string.updated))
                     updatePlaylistState(id, refresh = true)
                 }
                 hideLoadingDialog()
@@ -761,9 +792,9 @@ class LocalPlaylistViewModel(
                     .addTrackToLocalPlaylist(
                         id,
                         track.toSongEntity(),
-                        getString(Res.string.added_to_playlist),
-                        getString(Res.string.added_to_youtube_playlist),
-                        getString(Res.string.can_t_add_to_youtube_playlist),
+                        resolveString(Res.string.added_to_playlist),
+                        resolveString(Res.string.added_to_youtube_playlist),
+                        resolveString(Res.string.can_t_add_to_youtube_playlist),
                     ).collectLatestResource(
                         onSuccess = {
                             makeToast(it)
@@ -785,6 +816,7 @@ class LocalPlaylistViewModel(
     fun onUIEvent(ev: LocalPlaylistUIEvent) {
         when (ev) {
             is LocalPlaylistUIEvent.ChangeFilter -> {
+                filterChosen = true
                 viewModelScope.launch {
                     dataStoreManager.setLocalPlaylistFilter(
                         when (ev.filterState) {
@@ -817,7 +849,7 @@ class LocalPlaylistViewModel(
                                 emptyList()
                             }
                         if (fullTracks.isEmpty()) {
-                            makeToast(getString(Res.string.playlist_is_empty))
+                            makeToast(resolveString(Res.string.playlist_is_empty))
                             return@launch
                         }
                         val tracksList = fullTracks.toArrayListTrack()
@@ -835,7 +867,7 @@ class LocalPlaylistViewModel(
                                 listTracks = tracksList,
                                 firstPlayedTrack = firstPlayedTrack,
                                 playlistId = LOCAL_PLAYLIST_ID + id,
-                                playlistName = "${getString(Res.string.playlist)} \"$title\"",
+                                playlistName = "${resolveString(Res.string.playlist)} \"$title\"",
                                 playlistType = PlaylistType.LOCAL_PLAYLIST,
                                 continuation = null,
                             ),
@@ -851,28 +883,32 @@ class LocalPlaylistViewModel(
             is LocalPlaylistUIEvent.SuggestionsItemClick -> {
                 val suggestionsList = uiState.value.suggestions?.songs ?: return
                 val clickedSong = suggestionsList.find { it.videoId == ev.videoId } ?: return
-
-                setQueueData(
-                    QueueData.Data(
-                        listTracks = suggestionsList.toCollection(ArrayList()),
-                        firstPlayedTrack = clickedSong,
-                        playlistId = "RDAMVM${clickedSong.videoId}",
-                        playlistName = "${
-                            getString(
-                                Res.string.playlist,
-                            )
-                        } \"${uiState.value.title}\" ${
-                            getString(Res.string.suggest)
-                        }",
-                        playlistType = PlaylistType.RADIO,
-                        continuation = null,
-                    ),
-                )
-                loadMediaItem(
-                    clickedSong,
-                    Config.PLAYLIST_CLICK,
-                    0,
-                )
+                val title = uiState.value.title
+                playJob?.cancel()
+                playJob =
+                    viewModelScope.launch {
+                        setQueueData(
+                            QueueData.Data(
+                                listTracks = suggestionsList.toCollection(ArrayList()),
+                                firstPlayedTrack = clickedSong,
+                                playlistId = "RDAMVM${clickedSong.videoId}",
+                                playlistName = "${
+                                    resolveString(
+                                        Res.string.playlist,
+                                    )
+                                } \"$title\" ${
+                                    resolveString(Res.string.suggest)
+                                }",
+                                playlistType = PlaylistType.RADIO,
+                                continuation = null,
+                            ),
+                        )
+                        loadMediaItem(
+                            clickedSong,
+                            Config.PLAYLIST_CLICK,
+                            0,
+                        )
+                    }
             }
 
             is LocalPlaylistUIEvent.PlayClick -> {
@@ -891,7 +927,7 @@ class LocalPlaylistViewModel(
                                 emptyList()
                             }
                         if (fullTracks.isEmpty()) {
-                            makeToast(getString(Res.string.playlist_is_empty))
+                            makeToast(resolveString(Res.string.playlist_is_empty))
                             return@launch
                         }
                         val tracksList = fullTracks.toArrayListTrack()
@@ -901,7 +937,7 @@ class LocalPlaylistViewModel(
                                 listTracks = tracksList,
                                 firstPlayedTrack = firstPlayTrack,
                                 playlistId = LOCAL_PLAYLIST_ID + id,
-                                playlistName = "${getString(Res.string.playlist)} \"$title\"",
+                                playlistName = "${resolveString(Res.string.playlist)} \"$title\"",
                                 playlistType = PlaylistType.LOCAL_PLAYLIST,
                                 continuation = null,
                             ),
@@ -924,7 +960,7 @@ class LocalPlaylistViewModel(
                         log("ShuffleClick: uiState id $id")
                         log("ShuffleClick: $listVideoId")
                         if (listVideoId.isEmpty()) {
-                            makeToast(getString(Res.string.playlist_is_empty))
+                            makeToast(resolveString(Res.string.playlist_is_empty))
                             return@launch
                         }
                         val random = listVideoId.random()
@@ -935,7 +971,7 @@ class LocalPlaylistViewModel(
                                 listTracks = arrayListOf(firstPlayedTrack),
                                 firstPlayedTrack = firstPlayedTrack,
                                 playlistId = LOCAL_PLAYLIST_ID + id,
-                                playlistName = "${getString(Res.string.playlist)} \"$title\"",
+                                playlistName = "${resolveString(Res.string.playlist)} \"$title\"",
                                 playlistType = PlaylistType.LOCAL_PLAYLIST,
                                 continuation = "",
                             ),
@@ -950,42 +986,47 @@ class LocalPlaylistViewModel(
         id: Long,
         refresh: Boolean = false,
     ) {
-        viewModelScope.launch {
-            localPlaylistRepository.getLocalPlaylist(id).collectLatestResource(
-                onSuccess = { pl ->
-                    if (pl != null) {
-                        _uiState.update {
-                            it.copy(
-                                id = pl.id,
-                                title = pl.title,
-                                thumbnail = pl.thumbnail,
-                                inLibrary = pl.inLibrary,
-                                downloadState = pl.downloadState,
-                                syncState = pl.syncState,
-                                ytPlaylistId = pl.youtubePlaylistId,
-                                trackCount = pl.tracks?.size ?: 0,
-                                tracks = pl.tracks ?: emptyList(),
-                            )
+        playlistStateJob?.cancel()
+        playlistStateJob =
+            viewModelScope.launch {
+                filterLoadJob?.join()
+                localPlaylistRepository.getLocalPlaylist(id).collectLatestResource(
+                    onSuccess = { pl ->
+                        if (pl != null) {
+                            _uiState.update {
+                                it.copy(
+                                    id = pl.id,
+                                    title = pl.title,
+                                    thumbnail = pl.thumbnail,
+                                    inLibrary = pl.inLibrary,
+                                    downloadState = pl.downloadState,
+                                    syncState = pl.syncState,
+                                    ytPlaylistId = pl.youtubePlaylistId,
+                                    trackCount = pl.tracks?.size ?: 0,
+                                    tracks = pl.tracks ?: emptyList(),
+                                )
+                            }
+                            if (refresh) {
+                                getTracksPagingState(id, _uiState.value.filterState)
+                            }
                         }
-                        if (refresh) {
-                            getTracksPagingState(id, _uiState.value.filterState)
-                        }
-                    }
-                },
-            )
-        }
+                    },
+                )
+            }
     }
 
     private fun downloadTracks(listJob: List<String>) {
-        viewModelScope.launch {
-            listJob.forEach { videoId ->
-                songRepository.getSongById(videoId).singleOrNull()?.let { song ->
-                    if (song.downloadState != STATE_DOWNLOADED) {
-                        downloadUtils.downloadTrack(videoId, song.title, song.thumbnails ?: "")
+        downloadTracksJob?.cancel()
+        downloadTracksJob =
+            viewModelScope.launch {
+                listJob.forEach { videoId ->
+                    songRepository.getSongById(videoId).singleOrNull()?.let { song ->
+                        if (song.downloadState != STATE_DOWNLOADED && song.downloadState != STATE_DOWNLOADING) {
+                            downloadUtils.downloadTrack(videoId, song.title, song.thumbnails ?: "")
+                        }
                     }
                 }
             }
-        }
     }
 
     fun downloadFullPlaylist() {
@@ -998,21 +1039,21 @@ class LocalPlaylistViewModel(
             } else if (fullTracks.isNotEmpty() && fullTracks.all { it.downloadState == STATE_DOWNLOADED }) {
                 updatePlaylistDownloadState(uiState.value.id, STATE_DOWNLOADED)
             } else {
-                makeToast(getString(Res.string.playlist_is_empty))
+                makeToast(resolveString(Res.string.playlist_is_empty))
             }
         }
     }
 
     fun addAllToQueue() {
         viewModelScope.launch {
-            showLoadingDialog(getString(Res.string.add_to_queue))
+            showLoadingDialog(resolveString(Res.string.add_to_queue))
             val fullTracks = localPlaylistRepository.getFullPlaylistTracks(id = uiState.value.id)
             if (fullTracks.isNotEmpty()) {
                 mediaPlayerHandler.loadMoreCatalog(fullTracks.toArrayListTrack(), true)
-                makeToast(getString(Res.string.added_to_queue))
+                makeToast(resolveString(Res.string.added_to_queue))
                 hideLoadingDialog()
             } else {
-                makeToast(getString(Res.string.playlist_is_empty))
+                makeToast(resolveString(Res.string.playlist_is_empty))
                 hideLoadingDialog()
             }
         }
@@ -1026,7 +1067,8 @@ class LocalPlaylistViewModel(
             uiState.value.syncState == LocalPlaylistEntity.YouTubeSyncState.Synced
         if (isSynced) {
             // Synced playlist: show loading dialog to block user interaction during API call
-            showLoadingDialog(message = getString(Res.string.updating))
+            showLoadingDialog(message = resolveString(Res.string.updating))
+            val errorText = resolveString(Res.string.error)
             localPlaylistRepository
                 .moveItemInSyncedPlaylist(
                     playlistId = uiState.value.id,
@@ -1042,7 +1084,7 @@ class LocalPlaylistViewModel(
                     },
                     onError = { message ->
                         log("changeLocalPlaylistItemPosition (synced): error $message", LogLevel.WARN)
-                        makeToast(message ?: getString(Res.string.error))
+                        makeToast(message ?: errorText)
                         hideLoadingDialog()
                     },
                 )

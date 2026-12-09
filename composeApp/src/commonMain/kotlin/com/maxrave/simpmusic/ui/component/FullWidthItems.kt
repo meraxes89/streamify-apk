@@ -19,7 +19,6 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -29,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,9 +62,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -108,11 +112,16 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.add_song_to_playlist
 import simpmusic.composeapp.generated.resources.add_to_queue
 import simpmusic.composeapp.generated.resources.album
 import simpmusic.composeapp.generated.resources.artists
+import simpmusic.composeapp.generated.resources.downloaded
 import simpmusic.composeapp.generated.resources.more
+import simpmusic.composeapp.generated.resources.more_for_item
+import simpmusic.composeapp.generated.resources.pinned
 import simpmusic.composeapp.generated.resources.play_next
+import simpmusic.composeapp.generated.resources.playing
 import simpmusic.composeapp.generated.resources.playlist
 import simpmusic.composeapp.generated.resources.podcasts
 import simpmusic.composeapp.generated.resources.radio
@@ -144,28 +153,37 @@ fun SongFullWidthItems(
     modifier: Modifier,
     rightView: @Composable (() -> Unit)? = null,
     forceDark: Boolean = LocalForceDarkText.current,
+    downloadedIds: Set<String>? = null,
+    extraCustomActions: List<CustomAccessibilityAction> = emptyList(),
 ) {
     val contentColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
     val subtitleColor = if (forceDark) Color(0xC4FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant
     val maxOffset = 360f
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val songRepository: SongRepository = koinInject<SongRepository>()
     val videoId = songEntity?.videoId ?: track?.videoId ?: ""
-    val songFlow = remember(videoId, songRepository) {
-        if (videoId.isNotEmpty()) {
-            songRepository.getSongAsFlow(videoId)
+    val storedSong: SongEntity? =
+        if (songEntity == null && downloadedIds == null && videoId.isNotEmpty()) {
+            val songRepository: SongRepository = koinInject<SongRepository>()
+            val songFlow =
+                remember(videoId, songRepository) {
+                    songRepository.getSongAsFlow(videoId)
+                }
+            songFlow.collectAsStateWithLifecycle(initialValue = null).value
         } else {
-            flowOf(null)
+            null
         }
-    }
-    val storedSong by songFlow.collectAsStateWithLifecycle(initialValue = null)
-    val downloadState = storedSong?.downloadState ?: DownloadState.STATE_NOT_DOWNLOADED
+    val downloadState =
+        when {
+            downloadedIds != null ->
+                if (videoId in downloadedIds) DownloadState.STATE_DOWNLOADED else DownloadState.STATE_NOT_DOWNLOADED
+            songEntity != null -> songEntity.downloadState
+            else -> storedSong?.downloadState ?: DownloadState.STATE_NOT_DOWNLOADED
+        }
     // The list's own model says what its source said; the stored row adds what playback learned
     // since, which is the only way a queue row is marked — the queue response shows no LIVE chip.
     val isLive = track?.isLive == true || songEntity?.isLive == true || storedSong?.isLive == true
     val offsetX = remember { Animatable(initialValue = 0f) }
-    var heightDp by remember { mutableStateOf(0.dp) }
     val shouldShowAddToQueue by remember { derivedStateOf { offsetX.value >= maxOffset / 2 } }
 
     Box(
@@ -173,7 +191,8 @@ fun SongFullWidthItems(
         modifier,
     ) {
         Crossfade(
-            shouldShowAddToQueue,
+            targetState = shouldShowAddToQueue,
+            modifier = Modifier.matchParentSize(),
         ) { showAddToQueue ->
             if (showAddToQueue) {
                 // Where Add to queue is blocked the swipe plays the song next instead
@@ -182,10 +201,9 @@ fun SongFullWidthItems(
                 Box(
                     modifier =
                         Modifier
-                            .height(heightDp)
+                            .fillMaxHeight()
                             .aspectRatio(1f)
-                            .padding(start = 15.dp)
-                            .align(Alignment.CenterStart),
+                            .padding(start = 15.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -205,6 +223,46 @@ fun SongFullWidthItems(
             animationSpec = spring(dampingRatio = 0.75f, stiffness = 600f),
             label = "songRowPressScale",
         )
+        val rememberedOnClick =
+            remember(itemVideoId, selectionMode, onSelectToggle, onClickListener) {
+                {
+                    if (selectionMode) {
+                        onSelectToggle?.invoke(itemVideoId)
+                    } else {
+                        onClickListener?.invoke(itemVideoId)
+                    }
+                    Unit
+                }
+            }
+        val rememberedOnLongClick: (() -> Unit)? =
+            remember(itemVideoId, onLongClick) {
+                onLongClick?.let { callback -> { callback(itemVideoId) } }
+            }
+        val songTitle = track?.title ?: songEntity?.title ?: ""
+        val queueBlock = if (!isPlaying && onAddToQueue != null && !selectionMode) rememberAddToQueueBlock() else null
+        val addToQueueLabel =
+            if (!isPlaying && onAddToQueue != null && !selectionMode) {
+                stringResource(
+                    if (queueBlock != null) {
+                        Res.string.play_next
+                    } else {
+                        Res.string.add_to_queue
+                    },
+                )
+            } else {
+                null
+            }
+        val playingLabel = stringResource(Res.string.playing)
+        val downloadedLabel = stringResource(Res.string.downloaded)
+        val rowStateDescription: String? =
+            remember(isPlaying, downloadState, playingLabel, downloadedLabel) {
+                buildSongRowStateDescription(
+                    isPlaying = isPlaying,
+                    isDownloaded = downloadState == DownloadState.STATE_DOWNLOADED,
+                    playingLabel = playingLabel,
+                    downloadedLabel = downloadedLabel,
+                )
+            }
         Box(
             modifier =
                 modifier
@@ -216,23 +274,33 @@ fun SongFullWidthItems(
                     .background(
                         if (isSelected) seed.copy(alpha = 0.18f) else Color.Transparent,
                     ).semantics(mergeDescendants = true) {
-                        role = androidx.compose.ui.semantics.Role.Button
+                        role = Role.Button
+                        if (selectionMode) {
+                            selected = isSelected
+                        }
+                        if (rowStateDescription != null) {
+                            stateDescription = rowStateDescription
+                        }
+                        val actions =
+                            buildList {
+                                if (addToQueueLabel != null && onAddToQueue != null) {
+                                    add(
+                                        CustomAccessibilityAction(label = addToQueueLabel) {
+                                            onAddToQueue(itemVideoId)
+                                            true
+                                        },
+                                    )
+                                }
+                                addAll(extraCustomActions)
+                            }
+                        if (actions.isNotEmpty()) {
+                            customActions = actions
+                        }
                     }.combinedClickable(
                         interactionSource = interactionSource,
                         indication = null,
-                        onClick = {
-                            if (selectionMode) {
-                                onSelectToggle?.invoke(itemVideoId)
-                            } else {
-                                onClickListener?.invoke(itemVideoId)
-                            }
-                        },
-                        onLongClick =
-                            if (onLongClick != null) {
-                                { onLongClick(itemVideoId) }
-                            } else {
-                                null
-                            },
+                        onClick = rememberedOnClick,
+                        onLongClick = rememberedOnLongClick,
                     ).animateContentSize()
                     // Keyed on selectionMode so the swipe detector is torn down when selection
                     // starts — keyed on Unit it would keep running with the stale flag captured.
@@ -260,10 +328,6 @@ fun SongFullWidthItems(
                                     }
                                 },
                             )
-                        }
-                    }.onGloballyPositioned { coordinates ->
-                        with(density) {
-                            heightDp = coordinates.size.height.toDp()
                         }
                     },
         ) {
@@ -311,15 +375,21 @@ fun SongFullWidthItems(
                 ) {
                     if (index == null) {
                         val thumb = normalizeArtworkUrl(track?.thumbnails?.lastOrNull()?.url ?: songEntity?.thumbnails)
-                        AsyncImage(
-                            model =
+                        val context = LocalPlatformContext.current
+                        val thumbPx = with(density) { 48.dp.roundToPx().coerceAtLeast(1) }
+                        val imageRequest =
+                            remember(thumb, thumbPx, context) {
                                 ImageRequest
-                                    .Builder(LocalPlatformContext.current)
+                                    .Builder(context)
                                     .data(thumb)
+                                    .size(thumbPx, thumbPx)
                                     .diskCachePolicy(CachePolicy.ENABLED)
                                     .diskCacheKey(thumb)
-                                    .crossfade(true)
-                                    .build(),
+                                    .crossfade(150)
+                                    .build()
+                            }
+                        AsyncImage(
+                            model = imageRequest,
                             placeholder = rememberHolderPainter(),
                             error = rememberHolderPainter(),
                             contentDescription = null,
@@ -405,7 +475,7 @@ fun SongFullWidthItems(
                                 Icon(
                                     imageVector = SimpIcons.DownloadForOffline,
                                     tint = contentColor,
-                                    contentDescription = "",
+                                    contentDescription = null,
                                     modifier = Modifier.size(16.dp).padding(2.dp),
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -425,12 +495,15 @@ fun SongFullWidthItems(
                         }
                         // Ahead of the artist, as on Home's cards.
                         if (isLive) LiveBadge(modifier = Modifier.padding(end = 6.dp))
-                        Text(
-                            text =
+                        val artistText =
+                            remember(track?.artists, songEntity?.artistName) {
                                 (
                                     track?.artists?.toListName()?.connectArtists()
                                         ?: songEntity?.artistName?.connectArtists()
-                                ) ?: "",
+                                ) ?: ""
+                            }
+                        Text(
+                            text = artistText,
                             style = typo().bodySmall,
                             maxLines = 1,
                             color = subtitleColor,
@@ -441,7 +514,7 @@ fun SongFullWidthItems(
                                     .basicMarquee(
                                         iterations = Int.MAX_VALUE,
                                         animationMode = MarqueeAnimationMode.Immediately,
-                                    ).focusable(),
+                                    ).semantics { },
                         )
                     }
                 }
@@ -455,7 +528,11 @@ fun SongFullWidthItems(
                         imageVector = SimpIcons.MoreVert,
                         fillMaxSize = false,
                         tint = contentColor,
-                        contentDescription = stringResource(Res.string.more),
+                        contentDescription =
+                            stringResource(
+                                Res.string.more_for_item,
+                                songTitle,
+                            ),
                     ) {
                         if (itemVideoId.isNotBlank()) onMoreClickListener.invoke(itemVideoId)
                     }
@@ -490,7 +567,8 @@ fun SuggestItems(
     Box(
         modifier =
             Modifier
-                .clickable {
+                .semantics(mergeDescendants = true) { role = Role.Button }
+                .clickable(role = Role.Button) {
                     if (onClickListener != null) {
                         onClickListener()
                     }
@@ -507,15 +585,21 @@ fun SuggestItems(
                 contentAlignment = Alignment.Center,
             ) {
                 val thumb = normalizeArtworkUrl(track.thumbnails?.lastOrNull()?.url)
-                AsyncImage(
-                    model =
+                val context = LocalPlatformContext.current
+                val thumbPx = with(LocalDensity.current) { 40.dp.roundToPx().coerceAtLeast(1) }
+                val imageRequest =
+                    remember(thumb, thumbPx, context) {
                         ImageRequest
-                            .Builder(LocalPlatformContext.current)
+                            .Builder(context)
                             .data(thumb)
+                            .size(thumbPx, thumbPx)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .diskCacheKey(thumb)
-                            .crossfade(true)
-                            .build(),
+                            .crossfade(150)
+                            .build()
+                    }
+                AsyncImage(
+                    model = imageRequest,
                     placeholder = rememberHolderPainter(),
                     error = rememberHolderPainter(),
                     contentDescription = null,
@@ -563,7 +647,7 @@ fun SuggestItems(
                             .basicMarquee(
                                 iterations = Int.MAX_VALUE,
                                 animationMode = MarqueeAnimationMode.Immediately,
-                            ).focusable(),
+                            ).semantics { },
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (track.isLive) LiveBadge(modifier = Modifier.padding(end = 6.dp))
@@ -589,6 +673,11 @@ fun SuggestItems(
             RippleIconButton(
                 imageVector = SimpIcons.Add,
                 fillMaxSize = false,
+                contentDescription =
+                    stringResource(
+                        Res.string.add_song_to_playlist,
+                        track.title,
+                    ),
                 onClick =
                     onAddClickListener ?: {
                     },
@@ -607,10 +696,12 @@ fun PlaylistFullWidthItems(
 ) {
     val contentColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
     val subtitleColor = if (forceDark) Color(0xC4FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant
+    val pinnedLabel = stringResource(Res.string.pinned)
     Box(
         modifier =
             modifier
-                .clickable {
+                .semantics(mergeDescendants = true) { role = Role.Button }
+                .clickable(role = Role.Button) {
                     onClickListener?.invoke()
                 }.animateContentSize(),
     ) {
@@ -676,26 +767,40 @@ fun PlaylistFullWidthItems(
         Row(
             Modifier
                 .padding(vertical = 10.dp, horizontal = 15.dp)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .then(
+                    if (shouldPin) {
+                        Modifier.semantics { stateDescription = pinnedLabel }
+                    } else {
+                        Modifier
+                    },
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(modifier = Modifier.width(8.dp))
+            val thumbPx = with(LocalDensity.current) { 48.dp.roundToPx().coerceAtLeast(1) }
             Box(modifier = Modifier.size(48.dp)) {
                 if (data is LocalPlaylistEntity) {
                     PlaylistArtwork(
                         playlist = data,
+                        targetSizePx = thumbPx,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    AsyncImage(
-                        model =
+                    val context = LocalPlatformContext.current
+                    val imageRequest =
+                        remember(thumb, thumbPx, context) {
                             ImageRequest
-                                .Builder(LocalPlatformContext.current)
+                                .Builder(context)
                                 .data(thumb)
+                                .size(thumbPx, thumbPx)
                                 .diskCachePolicy(CachePolicy.ENABLED)
                                 .diskCacheKey(thumb)
-                                .crossfade(true)
-                                .build(),
+                                .crossfade(150)
+                                .build()
+                        }
+                    AsyncImage(
+                        model = imageRequest,
                         placeholder = rememberHolderPainter(),
                         error = rememberHolderPainter(),
                         contentDescription = null,
@@ -725,7 +830,7 @@ fun PlaylistFullWidthItems(
                             .basicMarquee(
                                 iterations = Int.MAX_VALUE,
                                 animationMode = MarqueeAnimationMode.Immediately,
-                            ).focusable(),
+                            ).semantics { },
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -798,7 +903,8 @@ fun ArtistFullWidthItems(
         }
     Box(
         modifier
-            .clickable {
+            .semantics(mergeDescendants = true) { role = Role.Button }
+            .clickable(role = Role.Button) {
                 onClickListener?.invoke()
             },
     ) {
@@ -809,16 +915,22 @@ fun ArtistFullWidthItems(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(modifier = Modifier.width(8.dp))
+            val thumbPx = with(LocalDensity.current) { 48.dp.roundToPx().coerceAtLeast(1) }
+            val context = LocalPlatformContext.current
+            val imageRequest =
+                remember(thumbnails, thumbPx, context) {
+                    ImageRequest
+                        .Builder(context)
+                        .data(thumbnails)
+                        .size(thumbPx, thumbPx)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .diskCacheKey(thumbnails)
+                        .crossfade(150)
+                        .build()
+                }
             Box(modifier = Modifier.size(48.dp)) {
                 AsyncImage(
-                    model =
-                        ImageRequest
-                            .Builder(LocalPlatformContext.current)
-                            .data(thumbnails)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .diskCacheKey(thumbnails)
-                            .crossfade(true)
-                            .build(),
+                    model = imageRequest,
                     placeholder = rememberHolderPainter(),
                     error = rememberHolderPainter(),
                     contentDescription = null,
@@ -847,7 +959,7 @@ fun ArtistFullWidthItems(
                             .basicMarquee(
                                 iterations = Int.MAX_VALUE,
                                 animationMode = MarqueeAnimationMode.Immediately,
-                            ).focusable(),
+                            ).semantics { },
                 )
 
                 Text(
@@ -862,7 +974,7 @@ fun ArtistFullWidthItems(
                             .basicMarquee(
                                 iterations = Int.MAX_VALUE,
                                 animationMode = MarqueeAnimationMode.Immediately,
-                            ).focusable(),
+                            ).semantics { },
                 )
             }
             if (rightView != null) {
@@ -871,3 +983,14 @@ fun ArtistFullWidthItems(
         }
     }
 }
+
+internal fun buildSongRowStateDescription(
+    isPlaying: Boolean,
+    isDownloaded: Boolean,
+    playingLabel: String,
+    downloadedLabel: String,
+): String? =
+    buildList {
+        if (isPlaying) add(playingLabel)
+        if (isDownloaded) add(downloadedLabel)
+    }.takeIf { it.isNotEmpty() }?.joinToString(", ")

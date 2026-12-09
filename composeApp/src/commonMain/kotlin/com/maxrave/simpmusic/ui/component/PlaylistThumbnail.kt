@@ -4,7 +4,6 @@ import com.maxrave.simpmusic.utils.normalizeArtworkUrl
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -36,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -81,15 +81,35 @@ fun resolvePlaylistArtLayout(
     normalizeArtworkUrl(customThumbnail)?.let {
         return PlaylistArtLayout.Single(it)
     }
-    val candidateUrls = resolvedThumbnails?.mapNotNull(::normalizeArtworkUrl)
-        ?.ifEmpty { null }
-        ?: trackIds.orEmpty().filter { it.isNotBlank() }.map { "https://i.ytimg.com/vi/$it/mqdefault.jpg" }
-
-    val distinctUrls = candidateUrls.distinct()
-    return when {
-        distinctUrls.size >= 4 -> PlaylistArtLayout.Quad(distinctUrls.take(4))
-        distinctUrls.isNotEmpty() -> PlaylistArtLayout.Single(distinctUrls.first())
-        else -> PlaylistArtLayout.Empty
+    val distinctUrls = ArrayList<String>(4)
+    val seen = HashSet<String>(8)
+    if (!resolvedThumbnails.isNullOrEmpty()) {
+        for (raw in resolvedThumbnails) {
+            val normalized = normalizeArtworkUrl(raw) ?: continue
+            if (seen.add(normalized)) {
+                distinctUrls.add(normalized)
+                if (distinctUrls.size == 4) {
+                    return PlaylistArtLayout.Quad(distinctUrls)
+                }
+            }
+        }
+    }
+    if (distinctUrls.isEmpty() && !trackIds.isNullOrEmpty()) {
+        for (id in trackIds) {
+            if (id.isBlank()) continue
+            val url = "https://i.ytimg.com/vi/$id/mqdefault.jpg"
+            if (seen.add(url)) {
+                distinctUrls.add(url)
+                if (distinctUrls.size == 4) {
+                    return PlaylistArtLayout.Quad(distinctUrls)
+                }
+            }
+        }
+    }
+    return if (distinctUrls.isNotEmpty()) {
+        PlaylistArtLayout.Single(distinctUrls.first())
+    } else {
+        PlaylistArtLayout.Empty
     }
 }
 
@@ -108,6 +128,7 @@ fun PlaylistArtwork(
     modifier: Modifier = Modifier,
     shape: Shape = ArtworkShape,
     resolvedThumbnails: List<String>? = null,
+    targetSizePx: Int = 512,
     onSuccessBitmap: ((ImageBitmap) -> Unit)? = null,
 ) {
     val layout = remember(thumbnailUrl, trackIds, resolvedThumbnails) {
@@ -126,6 +147,7 @@ fun PlaylistArtwork(
                 SingleArtworkCover(
                     url = layout.url,
                     title = title,
+                    targetSizePx = targetSizePx,
                     onSuccessBitmap = onSuccessBitmap,
                 )
             }
@@ -133,6 +155,7 @@ fun PlaylistArtwork(
             is PlaylistArtLayout.Quad -> {
                 QuadCollageCover(
                     urls = layout.urls,
+                    tileSizePx = (targetSizePx / 2).coerceAtLeast(1),
                     onPrimaryBitmap = onSuccessBitmap,
                 )
             }
@@ -153,6 +176,7 @@ fun PlaylistArtwork(
     modifier: Modifier = Modifier,
     shape: Shape = ArtworkShape,
     resolvedThumbnails: List<String>? = null,
+    targetSizePx: Int = 512,
     onSuccessBitmap: ((ImageBitmap) -> Unit)? = null,
 ) {
     PlaylistArtwork(
@@ -162,6 +186,7 @@ fun PlaylistArtwork(
         modifier = modifier,
         shape = shape,
         resolvedThumbnails = resolvedThumbnails,
+        targetSizePx = targetSizePx,
         onSuccessBitmap = onSuccessBitmap,
     )
 }
@@ -171,22 +196,23 @@ private fun SingleArtworkCover(
     url: String,
     title: String,
     modifier: Modifier = Modifier,
+    targetSizePx: Int = 512,
     onSuccessBitmap: ((ImageBitmap) -> Unit)? = null,
 ) {
     val context = LocalPlatformContext.current
     val fallback = rememberHolderPainter(square = true)
-    val imageRequest = remember(url, context) {
+    val imageRequest = remember(url, targetSizePx, context) {
         ImageRequest.Builder(context)
             .data(url)
-            .size(512, 512)
+            .size(targetSizePx, targetSizePx)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
-            .crossfade(200)
+            .crossfade(150)
             .build()
     }
     AsyncImage(
         model = imageRequest,
-        contentDescription = title,
+        contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = modifier.fillMaxSize(),
         onSuccess = { onSuccessBitmap?.invoke(it.result.image.toImageBitmap()) },
@@ -200,6 +226,7 @@ private fun SingleArtworkCover(
 private fun QuadCollageCover(
     urls: List<String>,
     modifier: Modifier = Modifier,
+    tileSizePx: Int = 256,
     onPrimaryBitmap: ((ImageBitmap) -> Unit)? = null,
 ) {
     val context = LocalPlatformContext.current
@@ -212,37 +239,37 @@ private fun QuadCollageCover(
     val url2 = urls.getOrNull(2)
     val url3 = urls.getOrNull(3)
 
-    val req0 = remember(url0, context) {
+    val req0 = remember(url0, tileSizePx, context) {
         ImageRequest.Builder(context)
             .data(url0)
-            .size(256, 256)
+            .size(tileSizePx, tileSizePx)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .crossfade(150)
             .build()
     }
-    val req1 = remember(url1, context) {
+    val req1 = remember(url1, tileSizePx, context) {
         ImageRequest.Builder(context)
             .data(url1)
-            .size(256, 256)
+            .size(tileSizePx, tileSizePx)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .crossfade(150)
             .build()
     }
-    val req2 = remember(url2, context) {
+    val req2 = remember(url2, tileSizePx, context) {
         ImageRequest.Builder(context)
             .data(url2)
-            .size(256, 256)
+            .size(tileSizePx, tileSizePx)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .crossfade(150)
             .build()
     }
-    val req3 = remember(url3, context) {
+    val req3 = remember(url3, tileSizePx, context) {
         ImageRequest.Builder(context)
             .data(url3)
-            .size(256, 256)
+            .size(tileSizePx, tileSizePx)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .crossfade(150)
@@ -340,50 +367,57 @@ private fun EmptyPlaylistCover(
             ),
         )
     }
-    BoxWithConstraints(
-        modifier = modifier
-            .background(brush = linearBrush),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(brush = radialBrush),
-        )
-
-        val isTiny = maxWidth < 56.dp
-        val isSmall = maxWidth < 100.dp
-        val badgeSize = when {
-            isTiny -> 24.dp
-            isSmall -> 36.dp
-            maxWidth < 200.dp -> 48.dp
-            else -> 72.dp
-        }
-        val iconSize = when {
-            isTiny -> 14.dp
-            isSmall -> 20.dp
-            maxWidth < 200.dp -> 26.dp
-            else -> 38.dp
-        }
-
-        Box(
-            modifier = Modifier
-                .size(badgeSize)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.18f))
-                .border(
-                    width = 1.dp,
-                    color = Color.White.copy(alpha = 0.28f),
-                    shape = CircleShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
+    Layout(
+        content = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(brush = radialBrush),
+            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.18f))
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.28f),
+                        shape = CircleShape,
+                    ),
+            )
             Icon(
                 imageVector = SimpIcons.QueueMusic,
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(iconSize),
             )
+        },
+        modifier = modifier.background(brush = linearBrush),
+    ) { measurables, constraints ->
+        val maxWidthDp = constraints.maxWidth.toDp()
+        val isTiny = maxWidthDp < 56.dp
+        val isSmall = maxWidthDp < 100.dp
+        val badgeDp = when {
+            isTiny -> 24.dp
+            isSmall -> 36.dp
+            maxWidthDp < 200.dp -> 48.dp
+            else -> 72.dp
+        }
+        val iconDp = when {
+            isTiny -> 14.dp
+            isSmall -> 20.dp
+            maxWidthDp < 200.dp -> 26.dp
+            else -> 38.dp
+        }
+        val scrimPlaceable = measurables[0].measure(constraints)
+        val badgePx = badgeDp.roundToPx()
+        val badgePlaceable = measurables[1].measure(Constraints.fixed(badgePx, badgePx))
+        val iconPx = iconDp.roundToPx()
+        val iconPlaceable = measurables[2].measure(Constraints.fixed(iconPx, iconPx))
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        layout(width, height) {
+            scrimPlaceable.placeRelative(0, 0)
+            badgePlaceable.placeRelative((width - badgePx) / 2, (height - badgePx) / 2)
+            iconPlaceable.placeRelative((width - iconPx) / 2, (height - iconPx) / 2)
         }
     }
 }

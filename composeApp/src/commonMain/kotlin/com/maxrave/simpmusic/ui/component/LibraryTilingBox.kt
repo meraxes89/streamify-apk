@@ -17,6 +17,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -262,6 +263,9 @@ private fun SleeveFan(
     Box(modifier, contentAlignment = Alignment.Center) {
         if (thumbnails == null) return@Box
         val shape = if (round) CircleShape else ArtworkShape
+        val sleevePx = with(androidx.compose.ui.platform.LocalDensity.current) { sleeve.roundToPx().coerceAtLeast(1) }
+        val context = LocalPlatformContext.current
+        val holderPainter = rememberHolderPainter()
         val covers = thumbnails.take(slots)
         val count = if (covers.isEmpty()) slots else covers.size
         for (i in 0 until count) {
@@ -276,15 +280,20 @@ private fun SleeveFan(
                 EmptySleeve(shape, placed)
             } else {
                 // Oldest first, so the newest is drawn last and lands on top.
-                AsyncImage(
-                    model =
+                val coverUrl = covers[count - 1 - i]
+                val imageRequest =
+                    remember(coverUrl, sleevePx, context) {
                         ImageRequest
-                            .Builder(LocalPlatformContext.current)
-                            .data(covers[count - 1 - i])
-                            .crossfade(true)
-                            .build(),
-                    placeholder = rememberHolderPainter(),
-                    error = rememberHolderPainter(),
+                            .Builder(context)
+                            .data(coverUrl)
+                            .size(sleevePx, sleevePx)
+                            .crossfade(150)
+                            .build()
+                    }
+                AsyncImage(
+                    model = imageRequest,
+                    placeholder = holderPainter,
+                    error = holderPainter,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = placed.clip(shape).border(2.dp, ring, shape),

@@ -212,6 +212,8 @@ fun LiquidGlassIconButton(
     modifier: Modifier = Modifier.size(48.dp),
     shape: Shape = CircleShape,
     tint: Color = Color.White,
+    contentDescription: String? = null,
+    stateDescription: String? = null,
     interactive: Boolean = true,
     highlight: Highlight = Highlight.Default,
     onClick: () -> Unit,
@@ -226,6 +228,8 @@ fun LiquidGlassIconButton(
         RippleIconButton(
             imageVector = imageVector,
             tint = tint,
+            contentDescription = contentDescription,
+            stateDescription = stateDescription,
             onClick = onClick,
         )
     }

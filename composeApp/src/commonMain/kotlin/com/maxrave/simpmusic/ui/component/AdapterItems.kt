@@ -72,6 +72,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -328,6 +330,7 @@ fun HomeSectionHeader(
 @Composable
 fun SectionHeaderButton(
     text: String,
+    contentDescription: String? = null,
     onClick: () -> Unit,
 ) {
     val isPlayAll = text == stringResource(Res.string.play_all)
@@ -335,11 +338,20 @@ fun SectionHeaderButton(
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.75f),
-            modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable(
-                onClickLabel = text,
-                role = Role.Button,
-                onClick = onClick,
-            ),
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .then(
+                        if (contentDescription != null) {
+                            Modifier.semantics { this.contentDescription = contentDescription }
+                        } else {
+                            Modifier
+                        },
+                    ).clickable(
+                        onClickLabel = contentDescription ?: text,
+                        role = Role.Button,
+                        onClick = onClick,
+                    ),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -734,10 +746,12 @@ fun HomeItemContentPlaylist(
                     is MonthlyRecapItem -> null
                     else -> null
                 }
+            val thumbPx = with(LocalDensity.current) { thumbSize.roundToPx().coerceAtLeast(1) }
             Box {
                 if (data is LocalPlaylistEntity) {
                     PlaylistArtwork(
                         playlist = data,
+                        targetSizePx = thumbPx,
                         modifier =
                             (if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.size(thumbSize))
                                 .aspectRatio(1f)
@@ -752,17 +766,22 @@ fun HomeItemContentPlaylist(
                                 ).hoverZoom(hovered),
                     )
                 } else {
-                    AsyncImage(
-                        model =
+                    val context = LocalPlatformContext.current
+                    val imageRequest =
+                        remember(thumb, thumbPx, context) {
                             ImageRequest
-                                .Builder(LocalPlatformContext.current)
+                                .Builder(context)
                                 .data(thumb)
+                                .size(thumbPx, thumbPx)
                                 .diskCachePolicy(CachePolicy.ENABLED)
                                 .memoryCachePolicy(CachePolicy.ENABLED)
                                 .diskCacheKey(thumb)
                                 .memoryCacheKey(thumb)
-                                .crossfade(550)
-                                .build(),
+                                .crossfade(150)
+                                .build()
+                        }
+                    AsyncImage(
+                        model = imageRequest,
                         placeholder =
                             when (data) {
                                 is ChartItem -> {
