@@ -85,6 +85,7 @@ class LibraryDynamicPlaylistViewModelTest {
                     analyticsRepository = FakeAnalyticsRepository(),
                     cacheRepository = FakeCacheRepository(),
                     albumRepository = FakeAlbumRepository(),
+                    sortDispatcher = testDispatcher,
                 )
             advanceUntilIdle()
 
@@ -169,6 +170,7 @@ class LibraryDynamicPlaylistViewModelTest {
                     analyticsRepository = FakeAnalyticsRepository(),
                     cacheRepository = cacheRepo,
                     albumRepository = FakeAlbumRepository(),
+                    sortDispatcher = testDispatcher,
                 )
             advanceUntilIdle()
 

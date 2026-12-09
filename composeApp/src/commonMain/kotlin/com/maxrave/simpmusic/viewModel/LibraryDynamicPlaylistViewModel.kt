@@ -21,6 +21,7 @@ import com.maxrave.domain.utils.toTrack
 import com.maxrave.simpmusic.ui.screen.home.analytics.monthFullNameResource
 import com.maxrave.simpmusic.ui.screen.library.LibraryDynamicPlaylistType
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +53,7 @@ class LibraryDynamicPlaylistViewModel(
     private val analyticsRepository: AnalyticsRepository,
     private val cacheRepository: CacheRepository,
     private val albumRepository: AlbumRepository,
+    private val sortDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : BaseViewModel() {
     private val downloadUtils: DownloadHandler by inject()
 
@@ -123,7 +125,7 @@ class LibraryDynamicPlaylistViewModel(
         viewModelScope.launch {
             albumRepository.getLikedAlbums().collectLatest { albums ->
                 _listFavoriteAlbums.value =
-                    withContext(Dispatchers.Default) {
+                    withContext(sortDispatcher) {
                         albums.sortedByDescending {
                             it.favoriteAt ?: it.inLibrary
                         }
@@ -136,7 +138,7 @@ class LibraryDynamicPlaylistViewModel(
         viewModelScope.launch {
             songRepository.getLikedSongs().collectLatest { likedSong ->
                 _listFavoriteSong.value =
-                    withContext(Dispatchers.Default) {
+                    withContext(sortDispatcher) {
                         likedSong.sortedByDescending {
                             it.favoriteAt ?: REMOVED_SONG_DATE_TIME
                         }
@@ -149,7 +151,7 @@ class LibraryDynamicPlaylistViewModel(
         viewModelScope.launch {
             artistRepository.getFollowedArtists().collectLatest { followedArtist ->
                 _listFollowedArtist.value =
-                    withContext(Dispatchers.Default) {
+                    withContext(sortDispatcher) {
                         followedArtist.sortedByDescending {
                             it.followedAt ?: REMOVED_SONG_DATE_TIME
                         }
@@ -162,7 +164,7 @@ class LibraryDynamicPlaylistViewModel(
         viewModelScope.launch {
             songRepository.getMostPlayedSongs().collectLatest { mostPlayedSong ->
                 _listMostPlayedSong.value =
-                    withContext(Dispatchers.Default) {
+                    withContext(sortDispatcher) {
                         mostPlayedSong.sortedByDescending { it.totalPlayTime }
                     }
             }
@@ -173,7 +175,7 @@ class LibraryDynamicPlaylistViewModel(
         viewModelScope.launch {
             songRepository.getDownloadedSongs().collectLatest { downloadedSong ->
                 _listDownloadedSong.value =
-                    withContext(Dispatchers.Default) {
+                    withContext(sortDispatcher) {
                         (downloadedSong ?: emptyList()).sortedByDescending {
                             it.downloadedAt ?: REMOVED_SONG_DATE_TIME
                         }
@@ -232,7 +234,7 @@ class LibraryDynamicPlaylistViewModel(
                 launch {
                     songRepository.getLikedSongsByArtist(artistLiked.channelId).collectLatest { likedSong ->
                         _listArtistLikedSong.value =
-                            withContext(Dispatchers.Default) {
+                            withContext(sortDispatcher) {
                                 likedSong.sortedByDescending {
                                     it.favoriteAt ?: REMOVED_SONG_DATE_TIME
                                 }
@@ -246,7 +248,7 @@ class LibraryDynamicPlaylistViewModel(
         cachedSongJob?.cancel()
         cachedSongJob =
             viewModelScope.launch {
-                _listCachedSong.value = loadCachedSongs(cacheRepository, songRepository)
+                _listCachedSong.value = loadCachedSongs(cacheRepository, songRepository, sortDispatcher)
             }
     }
 
@@ -429,11 +431,12 @@ class LibraryDynamicPlaylistViewModel(
 internal suspend fun loadCachedSongs(
     cacheRepository: CacheRepository,
     songRepository: SongRepository,
+    sortDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ): List<SongEntity> {
     val ids = cacheRepository.getFullyCachedSongIds()
     if (ids.isEmpty()) return emptyList()
     val songs = songRepository.getSongsByListVideoId(ids).first()
-    return withContext(Dispatchers.Default) {
+    return withContext(sortDispatcher) {
         songs
             .filter { it.downloadState != DownloadState.STATE_DOWNLOADED }
             .sortedByDescending { it.inLibrary }
