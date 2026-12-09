@@ -59,10 +59,11 @@ class LyricsMapperTest {
             )
         val domain = LyricsMapper.toDomain(result)
         assertEquals("LINE_SYNCED", domain.syncType)
-        assertEquals(listOf("First line", "Second line"), domain.lines!!.map { it.words })
-        assertEquals("9000", domain.lines[0].endTimeMs)
+        val lines = domain.lines!!
+        assertEquals(listOf("First line", "Second line"), lines.map { it.words })
+        assertEquals("9000", lines[0].endTimeMs)
         // No stated end and no next line: the mapper's fallback span.
-        assertEquals("16000", domain.lines[1].endTimeMs)
+        assertEquals("16000", lines[1].endTimeMs)
     }
 
     @Test
