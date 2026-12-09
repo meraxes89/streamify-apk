@@ -369,12 +369,25 @@ internal fun rememberParentGlassBackdrop(
             val state = SovereignBackdropRegistry.get(backdrop) ?: return@onGloballyPositioned
             val srcCoords = state.sourceCoordinates
             if (srcCoords != null && srcCoords.isAttached && coords.isAttached) {
-                posHolder.offset = srcCoords.localPositionOf(coords, Offset.Zero)
+                val pos = srcCoords.localPositionOf(coords, Offset.Zero)
+                posHolder.offset = pos
+                posHolder.isInViewport =
+                    coords.size.width > 0 &&
+                    coords.size.height > 0 &&
+                    srcCoords.size.width > 0 &&
+                    srcCoords.size.height > 0 &&
+                    pos.x < srcCoords.size.width &&
+                    pos.x + coords.size.width > 0f &&
+                    pos.y < srcCoords.size.height &&
+                    pos.y + coords.size.height > 0f
+            } else {
+                posHolder.isInViewport = false
             }
         }
         .drawBehind {
+            if (!posHolder.isInViewport || size.width <= 0.5f || size.height <= 0.5f) return@drawBehind
             val state = SovereignBackdropRegistry.get(backdrop) ?: return@drawBehind
-            state.readFlushTick()
+            state.readCaptureTick()
             if (state.isRecording || state.layer.size.width <= 0 || state.layer.size.height <= 0) return@drawBehind
             val offset = posHolder.offset
             val currentSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
@@ -675,8 +688,9 @@ private fun Modifier.drawSovereignInteractiveGlass(
         scaled.drawBehind {
             if (!offsetHolder.isInViewport || size.width <= 0.5f || size.height <= 0.5f) return@drawBehind
             val state = SovereignBackdropRegistry.get(backdrop)
-            // Read flushTick in draw phase so trailing-edge vsync flushes invalidate widget crops too.
-            state?.readFlushTick()
+            // Read captureTick in draw phase so captured source changes invalidate widget crops
+            // without waking consumers on source-only trailing flushes.
+            state?.readCaptureTick()
             if (state != null &&
                 !state.isRecording &&
                 sourceLayer.size.width > 0 &&

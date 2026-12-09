@@ -84,6 +84,7 @@ internal class SovereignPyramidPacer(
         sceneVersion++
         lastPyramidVersion = sceneVersion
         skippedWhileDirty = false
+        trailingFlushScheduled = false
     }
 
     /**
@@ -138,8 +139,11 @@ internal data class ParentGlassBackdrop(
 
 internal val LocalParentGlassBackdrop = staticCompositionLocalOf<ParentGlassBackdrop?> { null }
 
-/** True while a primary feed `LazyColumn` is actively flinging/scrolling. */
-internal val LocalContentScrollInProgress = compositionLocalOf { false }
+/**
+ * Window-level glass backdrop provided by the app shell so opaque nested screens
+ * (e.g. Search, Library) can sample the shared capture without re-recording the subtree.
+ */
+val LocalWindowBackdrop = staticCompositionLocalOf<PlatformBackdrop?> { null }
 
 /**
  * Beta-gated Sovereign backdrop capture state attached to a [PlatformBackdrop]
@@ -191,10 +195,11 @@ internal class SovereignBackdropState(
         const val MAX_FULL_OPTICS_SURFACES = 3
     }
 
-    private val flushTick: MutableIntState = mutableIntStateOf(0)
+    private val sourceFlushTick: MutableIntState = mutableIntStateOf(0)
+    private val captureTick: MutableIntState = mutableIntStateOf(0)
 
     val pacer = SovereignPyramidPacer(
-        onFlushRequested = { flushTick.intValue++ },
+        onFlushRequested = { sourceFlushTick.intValue++ },
     )
 
     val sceneVersion: Long
@@ -202,6 +207,11 @@ internal class SovereignBackdropState(
 
     var captureAllowedThisFrame: Boolean = true
         private set
+
+    fun markCaptured() {
+        pacer.markSceneCaptured()
+        captureTick.intValue++
+    }
 
     fun evaluateFramePacing() {
         val refreshHz = SovereignGraphicsRuntime.currentRefreshRateHz()
@@ -233,10 +243,12 @@ internal class SovereignBackdropState(
         )
     }
 
-    fun readFlushTick(): Int = flushTick.intValue
+    fun readSourceFlushTick(): Int = sourceFlushTick.intValue
+
+    fun readCaptureTick(): Int = captureTick.intValue
 
     fun requestTrailingFlush() {
-        flushTick.intValue++
+        sourceFlushTick.intValue++
     }
 }
 
@@ -297,7 +309,10 @@ internal object SovereignBackdropRegistry {
 }
 
 /** Marks a composable as the source layer that sibling glass surfaces refract. */
-fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
+fun Modifier.layerBackdrop(
+    backdrop: PlatformBackdrop,
+    replayOnCapture: Boolean = false,
+): Modifier {
     if (SovereignBackdropRegistry.isDisabled(backdrop)) {
         return this
     }
@@ -313,13 +328,14 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
             sovereignState.sourceCoordinates = coordinates
         }
         .drawWithContent {
-            // Read flushTick in draw phase so trailing-edge vsync flush invalidates draw cleanly.
-            sovereignState.readFlushTick()
+            // Read sourceFlushTick in draw phase so trailing-edge vsync flush invalidates source only.
+            sovereignState.readSourceFlushTick()
             if (sovereignState.isRecording || (!sovereignState.hasConsumers() && sovereignState.snapshot == null)) {
                 drawContent()
             } else if (SovereignGraphicsRuntime.isTier4Safe()) {
                 drawContent()
             } else {
+                var capturedThisFrame = false
                 val flingFrozen =
                     SovereignBackdropRegistry.isScrollInProgress && sovereignState.pacer.lastPyramidVersion >= 0L
                 if (!flingFrozen) {
@@ -331,14 +347,19 @@ fun Modifier.layerBackdrop(backdrop: PlatformBackdrop): Modifier {
                                 drawRect(sovereignState.backgroundColor)
                                 this@drawWithContent.drawContent()
                             }
-                            sovereignState.pacer.markSceneCaptured()
+                            sovereignState.markCaptured()
                             sovereignState.snapshot?.requestCapture()
+                            capturedThisFrame = true
                         } finally {
                             sovereignState.isRecording = false
                         }
                     }
                 }
-                drawContent()
+                if (replayOnCapture && capturedThisFrame) {
+                    drawLayer(sovereignState.layer)
+                } else {
+                    drawContent()
+                }
             }
         }
 }
