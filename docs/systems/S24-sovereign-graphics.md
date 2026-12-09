@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: d6d24a539a88e19abc393e37dd620b119d62517a -->
+<!-- doc-verified-against: 8d6d0e825ae8d708ff30432ffe8b129345737a5a -->
 
 ---
 
@@ -57,8 +57,11 @@ while `isLiveRenderEffectBlurSupported()` (API 31+) decides live vs pre-blurred 
 (pure SDK predicate pinned by `PlatformBlurGateTest`). The LYRICS/QUEUE frosted backdrop
 runs through `SovereignArtBlurCache` whenever live blur is unavailable (not only under the
 beta), and the top band paints the mesh `topEdge` or the cache-blurred still. The mesh
-backdrop itself was already CPU pre-blurred on every API. Lyrics depth-of-field pre-blur
-tiers follow in #538 P4.
+backdrop itself was already CPU pre-blurred on every API. Lyrics depth-of-field follows the
+same pattern (#538 P4): distant lines crossfade to 0.25× pre-blurred bitmaps from
+`LyricsLineBlurCache` (LRU 24, plain integer box blur off the draw path) and the
+held-word glow masks its pre-blurred copy per letter, so API 26–30 matches the API 31+
+picture with zero per-frame CPU blur and no RenderScript.
 
 ## 2. Track A — Native Apple Thermal & Low Power Mode Bridge (`iosMain`)
 
