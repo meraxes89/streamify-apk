@@ -33,10 +33,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.maxrave.simpmusic.data.lyrics.CharGrowth
 import com.maxrave.simpmusic.data.lyrics.GrowingWord
 import com.maxrave.simpmusic.data.lyrics.LyricLine
+import com.maxrave.simpmusic.data.lyrics.LyricWord
+import com.maxrave.simpmusic.extension.ParsedRichSyncLine
+import com.maxrave.simpmusic.ui.theme.typo
 
 // Draw-phase sweep constants, ported from BitChord's PlayerLyrics (#538 P3).
 private val SWEEP_GLOW_RADIUS = 6.dp
@@ -667,5 +671,52 @@ private fun ContentDrawScope.sweepTo(
                 blendMode = BlendMode.DstIn,
             )
         }
+    }
+}
+
+/**
+ * Adapter for single-line rich-sync surfaces (desktop mini player, #538 P3):
+ * the one line being sung, swept. Replaces the retired
+ * `RichSyncLyricsLineItem` call shape these hosts used — same inputs (parsed
+ * rich line + tickNow), same look (previous-word pending tone at 0.35 alpha,
+ * no glow), with the sweep now draw-phase. Rise is off: a pinned one-liner
+ * has nothing to rise away from. End times infer next-piece/line-end, as the
+ * retired per-word wipe estimated them.
+ */
+@Composable
+internal fun RichSyncSweepLine(
+    parsedLine: ParsedRichSyncLine,
+    currentTimeMs: Long,
+    fontSize: TextUnit,
+    verticalPadding: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val line =
+        remember(parsedLine) {
+            LyricLine(
+                timeMs = parsedLine.lineStartTimeMs,
+                text = parsedLine.words.joinToString(" ") { it.text },
+                words =
+                    parsedLine.words.mapIndexed { index, piece ->
+                        LyricWord(
+                            startMs = piece.startTimeMs,
+                            endMs =
+                                parsedLine.words.getOrNull(index + 1)?.startTimeMs
+                                    ?: parsedLine.lineEndTimeMs,
+                            text = piece.text,
+                        )
+                    },
+            )
+        }
+    val playhead = rememberSweepPlayhead(currentTimeMs = currentTimeMs, running = true, isPlaying = true)
+    Box(modifier = modifier.padding(vertical = verticalPadding)) {
+        SweptLyricLine(
+            line = line,
+            clock = playhead,
+            style = typo().headlineLarge.copy(fontSize = fontSize),
+            dimAlpha = 0.35f,
+            feather = true,
+            rise = false,
+        )
     }
 }

@@ -66,7 +66,7 @@ import com.maxrave.simpmusic.extension.LeftToRight
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
 import com.maxrave.simpmusic.extension.parseRichSyncWords
 import com.maxrave.simpmusic.ui.component.PlayPauseButton
-import com.maxrave.simpmusic.ui.component.RichSyncLyricsLineItem
+import com.maxrave.simpmusic.ui.component.RichSyncSweepLine
 import com.maxrave.simpmusic.ui.component.RippleIconButton
 import com.maxrave.simpmusic.ui.icon.Favorite
 import com.maxrave.simpmusic.ui.icon.FavoriteBorder
@@ -426,13 +426,11 @@ fun MediumMiniLayout(
                                     }
 
                                 if (parsedLine != null) {
-                                    RichSyncLyricsLineItem(
+                                    RichSyncSweepLine(
                                         parsedLine = parsedLine,
-                                        translatedWords = null,
                                         currentTimeMs = lyricsNowMs,
-                                        isCurrent = true,
-                                        customFontSize = typo().bodySmall.fontSize,
-                                        modifier = Modifier,
+                                        fontSize = typo().bodySmall.fontSize,
+                                        verticalPadding = 12.dp,
                                     )
                                 }
                             } else {
@@ -573,12 +571,11 @@ fun SquareMiniLayout(
                             }
 
                         if (parsedLine != null) {
-                            RichSyncLyricsLineItem(
+                            RichSyncSweepLine(
                                 parsedLine = parsedLine,
-                                translatedWords = null,
                                 currentTimeMs = lyricsNowMs,
-                                isCurrent = true,
-                                customFontSize = typo().bodySmall.fontSize,
+                                fontSize = typo().bodySmall.fontSize,
+                                verticalPadding = 12.dp,
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
                         }
@@ -931,14 +928,11 @@ fun ExpandedMiniLayout(
                                 }
 
                             if (parsedLine != null) {
-                                RichSyncLyricsLineItem(
+                                RichSyncSweepLine(
                                     parsedLine = parsedLine,
-                                    translatedWords = null,
                                     currentTimeMs = lyricsNowMs,
-                                    isCurrent = true,
-                                    customFontSize = typo().bodySmall.fontSize,
-                                    customPadding = 4.dp,
-                                    modifier = Modifier,
+                                    fontSize = typo().bodySmall.fontSize,
+                                    verticalPadding = 4.dp,
                                 )
                             }
                         } else {
