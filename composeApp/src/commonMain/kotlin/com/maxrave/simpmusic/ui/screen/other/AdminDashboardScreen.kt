@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.ui.screen.other
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -72,6 +73,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -79,7 +81,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
@@ -105,9 +106,13 @@ import com.maxrave.simpmusic.ui.icon.Refresh
 import com.maxrave.simpmusic.ui.icon.Search
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.TrendingUp
+import com.maxrave.simpmusic.ui.icon.UnfoldLess
+import com.maxrave.simpmusic.ui.icon.UnfoldMore
 import com.maxrave.simpmusic.ui.screen.home.analytics.formatChartDay
+import com.maxrave.simpmusic.ui.screen.home.analytics.formatChartDayShort
 import com.maxrave.simpmusic.ui.screen.home.analytics.formatListeningTime
 import com.maxrave.simpmusic.ui.screen.home.wrapped.formatCount
+import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.ui.theme.motionSpec
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.AdminErrorKind
@@ -118,6 +123,7 @@ import com.maxrave.simpmusic.viewModel.AdminUiState
 import com.maxrave.simpmusic.viewModel.AdminViewModel
 import com.maxrave.simpmusic.viewModel.ListenersContent
 import com.maxrave.simpmusic.viewModel.PendingRoleChange
+import com.streamify.navigation.MotionResolver
 import com.streamify.sdui.SduiRuntimeConfig
 import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.AdminDashboardStatsDto
@@ -598,11 +604,231 @@ private fun AdminOverviewTab(
                             ),
                         )
                     }
+
+                    item {
+                        AdminSectionHeading(stringResource(Res.string.admin_section_trend))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        AdminTrendChart(trend = data.trend14d)
+                    }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun AdminTrendChart(trend: List<com.streamify.supabase.v5.AdminTrendDayDto>) {
+    if (trend.isEmpty() || trend.all { it.dau == 0 && it.plays == 0L }) {
+        Text(
+            text = stringResource(Res.string.admin_trend_empty),
+            style = typo().bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+
+    val maxDau = trend.maxOf { it.dau }.coerceAtLeast(1)
+    val maxPlays = trend.maxOf { it.plays }.coerceAtLeast(1L)
+    val reduceMotion = LocalReduceMotion.current
+    val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(reduceMotion) {
+        if (!reduceMotion) {
+            progress.animateTo(1f, tween(300, easing = MotionResolver.DecelerateEasing))
+        }
+    }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = AdminCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                AdminTrendLegend(
+                    dotColor = MaterialTheme.colorScheme.primary,
+                    label = stringResource(Res.string.admin_trend_dau),
+                    maxValue = formatCount(maxDau.toLong()),
+                )
+                AdminTrendLegend(
+                    dotColor = MaterialTheme.colorScheme.tertiary,
+                    label = stringResource(Res.string.admin_trend_plays),
+                    maxValue = formatCount(maxPlays),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(152.dp)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = stringResource(
+                            Res.string.admin_trend_summary,
+                            formatCount(maxDau.toLong()),
+                            formatCount(maxPlays),
+                        )
+                    },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    trend.forEach { day ->
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(9.dp)
+                                    .height((144 * trendBarFraction(day.dau.toLong(), maxDau.toLong()) * progress.value).dp)
+                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(9.dp)
+                                    .height((144 * trendBarFraction(day.plays, maxPlays) * progress.value).dp)
+                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                    .background(MaterialTheme.colorScheme.tertiary),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = trendDateShort(trend.first().date),
+                    style = typo().bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = trendDateShort(trend[trend.size / 2].date),
+                    style = typo().bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = trendDateShort(trend.last().date),
+                    style = typo().bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = if (expanded) SimpIcons.UnfoldLess else SimpIcons.UnfoldMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = stringResource(
+                        if (expanded) Res.string.admin_hide_daily_values else Res.string.admin_show_daily_values,
+                    ),
+                    style = typo().titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            if (expanded) {
+                trend.forEachIndexed { index, day ->
+                    if (index > 0) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = trendDateFull(day.date),
+                            style = typo().bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = formatCount(day.dau.toLong()),
+                            style = typo().bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = formatCount(day.plays),
+                            style = typo().bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminTrendLegend(
+    dotColor: androidx.compose.ui.graphics.Color,
+    label: String,
+    maxValue: String,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(dotColor),
+        )
+        Text(
+            text = label,
+            style = typo().bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = maxValue,
+            style = typo().bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+internal fun trendBarFraction(value: Long, max: Long): Float {
+    if (max <= 0L) return 0f
+    return (value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+}
+
+@Composable
+private fun trendDateShort(raw: String): String =
+    runCatching { formatChartDayShort(kotlinx.datetime.LocalDate.parse(raw)) }.getOrDefault(raw)
+
+@Composable
+private fun trendDateFull(raw: String): String =
+    runCatching { formatChartDay(kotlinx.datetime.LocalDate.parse(raw)) }.getOrDefault(raw)
 
 @Composable
 private fun AdminSectionHeading(text: String) {

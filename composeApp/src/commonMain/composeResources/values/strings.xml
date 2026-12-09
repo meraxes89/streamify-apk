@@ -1476,6 +1476,13 @@
     <string name="admin_ann_affect_off">Affect scoring off</string>
     <string name="admin_ann_sdui_cache_reset">SDUI cache cleared</string>
     <string name="admin_ann_sdui_triggers_reset">SDUI triggers reset</string>
+    <string name="admin_section_trend">Last 14 days</string>
+    <string name="admin_trend_dau">Daily active listeners</string>
+    <string name="admin_trend_plays">Plays</string>
+    <string name="admin_trend_summary">14-day trend. Highest daily active listeners %1$s, highest plays %2$s.</string>
+    <string name="admin_trend_empty">No trend data yet. Daily activity appears here after listeners sync.</string>
+    <string name="admin_show_daily_values">Show daily values</string>
+    <string name="admin_hide_daily_values">Hide daily values</string>
     <string name="log_capture_title">Capture app log</string>
     <string name="log_capture_off_hint">Off. Turn on to save logs to a file for 1 hour; they appear here.</string>
     <string name="log_capture_on_hint">Capturing until %1$s. Automatically stops after 1 hour.</string>
