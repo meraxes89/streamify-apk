@@ -592,6 +592,5 @@ internal inline fun <reified T> GridLibraryPlaylist(
                     }
                 }
             }
-        }
     }
 }

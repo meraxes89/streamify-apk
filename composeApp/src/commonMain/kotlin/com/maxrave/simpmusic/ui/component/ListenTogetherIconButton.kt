@@ -17,7 +17,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.repository.ListenTogetherRepository
 import com.maxrave.simpmusic.ui.icon.Groups
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.listen_together
+import simpmusic.composeapp.generated.resources.listen_together_live
 
 /**
  * The Listen Together entry in a top app bar, carrying a dot while a room is running.
@@ -37,10 +41,10 @@ fun ListenTogetherIconButton(onClick: () -> Unit) {
         RippleIconButton(
             imageVector = SimpIcons.Groups,
             tint = MaterialTheme.colorScheme.onBackground,
-            contentDescription = org.jetbrains.compose.resources.stringResource(simpmusic.composeapp.generated.resources.Res.string.listen_together),
+            contentDescription = stringResource(Res.string.listen_together),
             stateDescription =
                 if (room.inRoom) {
-                    org.jetbrains.compose.resources.stringResource(simpmusic.composeapp.generated.resources.Res.string.listen_together_live)
+                    stringResource(Res.string.listen_together_live)
                 } else {
                     null
                 },

@@ -206,22 +206,33 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.album_length
+import simpmusic.composeapp.generated.resources.back
 import simpmusic.composeapp.generated.resources.baseline_downloaded
 import simpmusic.composeapp.generated.resources.cancel
 import simpmusic.composeapp.generated.resources.created_at
+import simpmusic.composeapp.generated.resources.download
 import simpmusic.composeapp.generated.resources.downloaded
 import simpmusic.composeapp.generated.resources.downloading
+import simpmusic.composeapp.generated.resources.more
+import simpmusic.composeapp.generated.resources.move_down
+import simpmusic.composeapp.generated.resources.move_up
+import simpmusic.composeapp.generated.resources.pause
+import simpmusic.composeapp.generated.resources.play
 import simpmusic.composeapp.generated.resources.reload
 import simpmusic.composeapp.generated.resources.remove_from_playlist
+import simpmusic.composeapp.generated.resources.search
+import simpmusic.composeapp.generated.resources.search_in_playlist
+import simpmusic.composeapp.generated.resources.shuffle
 import simpmusic.composeapp.generated.resources.sort_by
 import simpmusic.composeapp.generated.resources.suggest
+import simpmusic.composeapp.generated.resources.suggestions_hidden
+import simpmusic.composeapp.generated.resources.suggestions_shown
 import simpmusic.composeapp.generated.resources.sync_playlist_warning
 import simpmusic.composeapp.generated.resources.synced_playlist_cannot_change_order
 import simpmusic.composeapp.generated.resources.unsync_playlist_warning
 import simpmusic.composeapp.generated.resources.warning
 import simpmusic.composeapp.generated.resources.yes
 import simpmusic.composeapp.generated.resources.your_playlist
-import simpmusic.composeapp.generated.resources.search
 
 private const val TAG = "LocalPlaylistScreen"
 
@@ -243,6 +254,7 @@ fun LocalPlaylistScreen(
     val aiPainter = rememberVectorPainter(SimpIcons.TipsAndUpdates)
     val limit = 1.5f
     var shouldShowSuggestButton by rememberSaveable { mutableStateOf(false) }
+    var shouldShowSuggestions by rememberSaveable { mutableStateOf(false) }
     val progressAnimated =
         if (shouldShowSuggestButton) {
             val transition = rememberInfiniteTransition(label = "shimmer")
@@ -275,18 +287,18 @@ fun LocalPlaylistScreen(
     )
     val downloadedMessage = stringResource(Res.string.downloaded)
     val downloadingMessage = stringResource(Res.string.downloading)
-    val backLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.back)
-    val searchInPlaylistLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.search_in_playlist)
-    val moreLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.more)
-    val shuffleLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.shuffle)
-    val playLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.play)
-    val pauseLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.pause)
-    val downloadLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.download)
+    val backLabel = stringResource(Res.string.back)
+    val searchInPlaylistLabel = stringResource(Res.string.search_in_playlist)
+    val moreLabel = stringResource(Res.string.more)
+    val shuffleLabel = stringResource(Res.string.shuffle)
+    val playLabel = stringResource(Res.string.play)
+    val pauseLabel = stringResource(Res.string.pause)
+    val downloadLabel = stringResource(Res.string.download)
     val suggestLabel = stringResource(Res.string.suggest)
-    val suggestionsShownLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.suggestions_shown)
-    val suggestionsHiddenLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.suggestions_hidden)
-    val moveUpLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.move_up)
-    val moveDownLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.move_down)
+    val suggestionsShownLabel = stringResource(Res.string.suggestions_shown)
+    val suggestionsHiddenLabel = stringResource(Res.string.suggestions_hidden)
+    val moveUpLabel = stringResource(Res.string.move_up)
+    val moveDownLabel = stringResource(Res.string.move_down)
     var shouldHideTopBar by rememberSaveable { mutableStateOf(false) }
 
     val selectionState = rememberSongSelectionState()

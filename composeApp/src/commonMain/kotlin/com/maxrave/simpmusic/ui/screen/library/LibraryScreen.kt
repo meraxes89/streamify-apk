@@ -72,7 +72,6 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.maxrave.common.LibraryChipType
 import com.maxrave.domain.data.entities.SongEntity
-import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.data.model.taste.TasteProfile
 import com.maxrave.domain.data.type.RecentlyType
 import com.maxrave.domain.utils.LocalResource
@@ -134,6 +133,7 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.chart
+import simpmusic.composeapp.generated.resources.create_playlist
 import simpmusic.composeapp.generated.resources.downloaded_playlists
 import simpmusic.composeapp.generated.resources.favorite_playlists
 import simpmusic.composeapp.generated.resources.favorite_podcasts
@@ -463,7 +463,7 @@ fun LibraryScreen(
                 windowInsets = WindowInsets(0),
                 onSelectAll = {
                     selectionState.toggleSelectAll(
-                        (recentlyAdded.data ?: emptyList())
+                        (viewModel.recentlyAdded.value.data ?: emptyList())
                             .filterIsInstance<SongEntity>()
                             .map { it.videoId },
                     )
@@ -690,7 +690,7 @@ private fun YourLibraryTabContent(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SectionHeaderButton(
                                         text = "+",
-                                        contentDescription = stringResource(simpmusic.composeapp.generated.resources.Res.string.create_playlist),
+                                        contentDescription = stringResource(Res.string.create_playlist),
                                         onClick = onShowAddSheet,
                                     )
                                     if (!localPlaylistsList.isNullOrEmpty()) {

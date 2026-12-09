@@ -112,11 +112,16 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.add_song_to_playlist
 import simpmusic.composeapp.generated.resources.add_to_queue
 import simpmusic.composeapp.generated.resources.album
 import simpmusic.composeapp.generated.resources.artists
+import simpmusic.composeapp.generated.resources.downloaded
 import simpmusic.composeapp.generated.resources.more
+import simpmusic.composeapp.generated.resources.more_for_item
+import simpmusic.composeapp.generated.resources.pinned
 import simpmusic.composeapp.generated.resources.play_next
+import simpmusic.composeapp.generated.resources.playing
 import simpmusic.composeapp.generated.resources.playlist
 import simpmusic.composeapp.generated.resources.podcasts
 import simpmusic.composeapp.generated.resources.radio
@@ -239,17 +244,17 @@ fun SongFullWidthItems(
             if (!isPlaying && onAddToQueue != null && !selectionMode) {
                 stringResource(
                     if (queueBlock != null) {
-                        simpmusic.composeapp.generated.resources.Res.string.play_next
+                        Res.string.play_next
                     } else {
-                        simpmusic.composeapp.generated.resources.Res.string.add_to_queue
+                        Res.string.add_to_queue
                     },
                 )
             } else {
                 null
             }
-        val playingLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.playing)
-        val downloadedLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.downloaded)
-        val rowStateDescription =
+        val playingLabel = stringResource(Res.string.playing)
+        val downloadedLabel = stringResource(Res.string.downloaded)
+        val rowStateDescription: String? =
             remember(isPlaying, downloadState, playingLabel, downloadedLabel) {
                 buildSongRowStateDescription(
                     isPlaying = isPlaying,
@@ -525,7 +530,7 @@ fun SongFullWidthItems(
                         tint = contentColor,
                         contentDescription =
                             stringResource(
-                                simpmusic.composeapp.generated.resources.Res.string.more_for_item,
+                                Res.string.more_for_item,
                                 songTitle,
                             ),
                     ) {
@@ -670,7 +675,7 @@ fun SuggestItems(
                 fillMaxSize = false,
                 contentDescription =
                     stringResource(
-                        simpmusic.composeapp.generated.resources.Res.string.add_song_to_playlist,
+                        Res.string.add_song_to_playlist,
                         track.title,
                     ),
                 onClick =
@@ -691,7 +696,7 @@ fun PlaylistFullWidthItems(
 ) {
     val contentColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
     val subtitleColor = if (forceDark) Color(0xC4FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant
-    val pinnedLabel = stringResource(simpmusic.composeapp.generated.resources.Res.string.pinned)
+    val pinnedLabel = stringResource(Res.string.pinned)
     Box(
         modifier =
             modifier
@@ -880,17 +885,6 @@ fun PlaylistFullWidthItems(
     }
 }
 
-internal fun buildSongRowStateDescription(
-    isPlaying: Boolean,
-    isDownloaded: Boolean,
-    playingLabel: String,
-    downloadedLabel: String,
-): String? =
-    buildList {
-        if (isPlaying) add(playingLabel)
-        if (isDownloaded) add(downloadedLabel)
-    }.takeIf { it.isNotEmpty() }?.joinToString(", ")
-
 @Composable
 fun ArtistFullWidthItems(
     data: ArtistType,
@@ -917,14 +911,7 @@ fun ArtistFullWidthItems(
         Row(
             Modifier
                 .padding(vertical = 10.dp, horizontal = 15.dp)
-                .fillMaxWidth()
-                .then(
-                    if (shouldPin) {
-                        Modifier.semantics { stateDescription = pinnedLabel }
-                    } else {
-                        Modifier
-                    },
-                ),
+                .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(modifier = Modifier.width(8.dp))

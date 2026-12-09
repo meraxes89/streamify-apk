@@ -372,6 +372,7 @@ class LocalPlaylistViewModel(
         viewModelScope.launch {
             val param = uiState.value.suggestions?.reloadParams
             if (param != null) {
+                val errorText = resolveString(Res.string.error)
                 localPlaylistRepository.reloadSuggestionPlaylist(param).collectLatestResource(
                     onSuccess = { res ->
                         val reloadParams = res?.first
@@ -397,7 +398,7 @@ class LocalPlaylistViewModel(
                     },
                     onError = {
                         _uiState.update { it.copy(suggestions = null) }
-                        makeToast(resolveString(Res.string.error))
+                        makeToast(errorText)
                         _loading.value = false
                     },
                 )
@@ -633,10 +634,12 @@ class LocalPlaylistViewModel(
     fun syncPlaylistWithYouTubePlaylist(id: Long) {
         viewModelScope.launch {
             val syncingText = resolveString(Res.string.syncing)
+            val syncedText = resolveString(Res.string.synced)
+            val errorText = resolveString(Res.string.error)
             makeToast(syncingText)
             showLoadingDialog(message = syncingText)
             localPlaylistRepository
-                .syncLocalPlaylistToYouTubePlaylist(id, resolveString(Res.string.synced), resolveString(Res.string.error))
+                .syncLocalPlaylistToYouTubePlaylist(id, syncedText, errorText)
                 .collectLatestResource(
                     onSuccess = { ytId ->
                         _uiState.update {
@@ -645,7 +648,7 @@ class LocalPlaylistViewModel(
                                 ytPlaylistId = ytId,
                             )
                         }
-                        makeToast(resolveString(Res.string.synced))
+                        makeToast(syncedText)
                         hideLoadingDialog()
                     },
                     onError = {
@@ -1065,6 +1068,7 @@ class LocalPlaylistViewModel(
         if (isSynced) {
             // Synced playlist: show loading dialog to block user interaction during API call
             showLoadingDialog(message = resolveString(Res.string.updating))
+            val errorText = resolveString(Res.string.error)
             localPlaylistRepository
                 .moveItemInSyncedPlaylist(
                     playlistId = uiState.value.id,
@@ -1080,7 +1084,7 @@ class LocalPlaylistViewModel(
                     },
                     onError = { message ->
                         log("changeLocalPlaylistItemPosition (synced): error $message", LogLevel.WARN)
-                        makeToast(message ?: resolveString(Res.string.error))
+                        makeToast(message ?: errorText)
                         hideLoadingDialog()
                     },
                 )
