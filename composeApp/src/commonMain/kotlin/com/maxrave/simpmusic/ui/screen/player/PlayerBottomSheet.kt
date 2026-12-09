@@ -284,7 +284,7 @@ fun PlayerBottomSheet(
                 },
             ),
     ) {
-        if (!state.isDismissed && (preserveContentWhenCollapsed || (isContentAlphaVisible && !state.isDragging))) {
+        if (shouldComposePlayerSheetContent(state.isDismissed, preserveContentWhenCollapsed, isContentAlphaVisible)) {
             Box(
                 modifier = Modifier
                     .layout { measurable, constraints ->
@@ -375,3 +375,14 @@ fun PlayerBottomSheet(
         }
     }
 }
+
+/**
+ * Determines whether the expanded sheet content should remain in composition.
+ * Must stay composed while [isContentAlphaVisible] is true even during active drags,
+ * otherwise dragging the sheet hides the player behind the black container fill.
+ */
+internal fun shouldComposePlayerSheetContent(
+    isDismissed: Boolean,
+    preserveContentWhenCollapsed: Boolean,
+    isContentAlphaVisible: Boolean,
+): Boolean = !isDismissed && (preserveContentWhenCollapsed || isContentAlphaVisible)

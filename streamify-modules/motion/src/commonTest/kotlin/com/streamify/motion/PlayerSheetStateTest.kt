@@ -6,10 +6,12 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.DraggableState
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -160,5 +162,54 @@ class PlayerSheetStateTest {
         state.updateBounds(0.dp, 800.dp, 60.dp, PlayerSheetAnchor.COLLAPSED)
         assertFalse(state.isExpanded)
         assertEquals(60.dp, state.value)
+    }
+
+    @Test
+    fun dragDeltaBatcher_coalescesPerFrameAndCancelPendingPreventsStaleSnap() = runBlocking {
+        val flushed = mutableListOf<Float>()
+        val batcher = DragDeltaBatcher { flushed += it }
+        val gate = CompletableDeferred<Unit>()
+
+        batcher.enqueue(-12f, this) { gate.await() }
+        batcher.enqueue(-18f, this) { gate.await() }
+        yield()
+        gate.complete(Unit)
+        yield()
+        assertEquals(listOf(-30f), flushed)
+
+        // Pending frame snap cancelled by performFling / expand must never flush afterward
+        val gate2 = CompletableDeferred<Unit>()
+        batcher.enqueue(-25f, this) { gate2.await() }
+        yield()
+        batcher.cancelPending()
+        gate2.complete(Unit)
+        yield()
+        assertEquals(listOf(-30f), flushed)
+    }
+
+    @Test
+    fun playerSheetState_performFlingInvokesOnCancelPendingDragBeforeAnimating() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val animatable = Animatable(200.dp, Dp.VectorConverter).apply {
+            updateBounds(60.dp, 800.dp)
+        }
+        var cancelledCount = 0
+        val state = PlayerSheetState(
+            draggableState = DraggableState {},
+            coroutineScope = scope,
+            animatable = animatable,
+            onAnchorChanged = {},
+            initialCollapsedBound = 60.dp,
+            initialAnchor = PlayerSheetAnchor.COLLAPSED,
+            spatialSpec = snap(),
+            expandSpatialSpec = snap(),
+            isDismissible = false,
+            onCancelPendingDrag = { cancelledCount++ },
+        )
+
+        state.performFling(velocity = 400f, onDismiss = null)
+        assertEquals(1, cancelledCount)
+        assertEquals(PlayerSheetAnchor.EXPANDED, state.targetAnchor)
+        assertEquals(800.dp, state.value)
     }
 }

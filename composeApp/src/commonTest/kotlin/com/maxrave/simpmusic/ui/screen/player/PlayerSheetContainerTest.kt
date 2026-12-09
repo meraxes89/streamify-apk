@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -117,5 +118,40 @@ class PlayerSheetContainerTest {
         val stroke1 = cache.borderStroke(2f)
         val stroke2 = cache.borderStroke(2f)
         assertSame(stroke1, stroke2)
+    }
+
+    @Test
+    fun shouldComposePlayerSheetContent_keepsContentMountedWhenAlphaVisibleEvenDuringDrag() {
+        // Collapsed / pre-threshold stays unmounted when preserveContentWhenCollapsed is false
+        assertFalse(
+            shouldComposePlayerSheetContent(
+                isDismissed = false,
+                preserveContentWhenCollapsed = false,
+                isContentAlphaVisible = false,
+            ),
+        )
+        // Once expandedAlpha > 0, content must stay composed regardless of drag state
+        assertTrue(
+            shouldComposePlayerSheetContent(
+                isDismissed = false,
+                preserveContentWhenCollapsed = false,
+                isContentAlphaVisible = true,
+            ),
+        )
+        // Preserved content remains composed unless dismissed
+        assertTrue(
+            shouldComposePlayerSheetContent(
+                isDismissed = false,
+                preserveContentWhenCollapsed = true,
+                isContentAlphaVisible = false,
+            ),
+        )
+        assertFalse(
+            shouldComposePlayerSheetContent(
+                isDismissed = true,
+                preserveContentWhenCollapsed = true,
+                isContentAlphaVisible = true,
+            ),
+        )
     }
 }
