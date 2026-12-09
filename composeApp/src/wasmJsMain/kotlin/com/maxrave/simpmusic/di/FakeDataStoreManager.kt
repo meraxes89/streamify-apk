@@ -405,6 +405,9 @@ class FakeDataStoreManager : DataStoreManager {
     override val smartDownloadsEnabled: Flow<String> get() = getOrInitBool("smartDownloadsEnabled", false)
     override suspend fun setSmartDownloadsEnabled(enabled: Boolean) { setStoredBool("smartDownloadsEnabled", enabled) }
 
+    override val jioSaavnEnabled: Flow<String> get() = getOrInitBool("jioSaavnEnabled", true)
+    override suspend fun setJioSaavnEnabled(enabled: Boolean) { setStoredBool("jioSaavnEnabled", enabled) }
+
     override val smartDownloadsCount: Flow<Int> get() = getOrInitInt("smartDownloadsCount", 20)
     override suspend fun setSmartDownloadsCount(count: Int) { setStoredInt("smartDownloadsCount", count) }
 

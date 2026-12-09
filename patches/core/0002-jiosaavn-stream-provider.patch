@@ -1,0 +1,2548 @@
+diff --git a/data/src/commonMain/kotlin/DatabaseDao.kt b/data/src/commonMain/kotlin/DatabaseDao.kt
+index f3c99a0..aa12469 100644
+--- a/data/src/commonMain/kotlin/DatabaseDao.kt
++++ b/data/src/commonMain/kotlin/DatabaseDao.kt
+@@ -789,6 +789,14 @@ interface DatabaseDao {
+     @Query("SELECT * FROM new_format WHERE videoId = :videoId")
+     fun getNewFormatAsFlow(videoId: String): Flow<NewFormatEntity?>
+ 
++    /**
++     * Drops every cached format row. Used when the stream provider preference
++     * flips (JioSaavn on/off) so a row resolved under the old provider cannot
++     * keep serving its URL after the switch.
++     */
++    @Query("DELETE FROM new_format")
++    suspend fun deleteAllNewFormats()
++
+     @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
+     suspend fun insertSongInfo(songInfo: SongInfoEntity)
+ 
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
+index 81fb809..f7a8cf4 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
+@@ -12,9 +12,9 @@ import com.maxrave.common.SUPPORTED_LANGUAGE
+ import com.maxrave.common.SponsorBlockType
+ import com.maxrave.domain.data.model.discord.DiscordSession
+ import com.maxrave.domain.data.model.network.ProxyConfiguration
+-import com.maxrave.domain.data.player.ReverbPreset
+ import com.maxrave.domain.data.player.EightDDirection
+ import com.maxrave.domain.data.player.EightDEffect
++import com.maxrave.domain.data.player.ReverbPreset
+ import com.maxrave.domain.manager.DataStoreManager
+ import com.maxrave.domain.manager.DataStoreManager.Values.AI_PROVIDER_GEMINI
+ import com.maxrave.domain.manager.DataStoreManager.Values.FALSE
+@@ -1566,6 +1566,22 @@ internal class DataStoreManagerImpl(
+         }
+     }
+ 
++    // Defaults to TRUE (#541): a JioSaavn swap only happens on a proven match
++    // that beats the YouTube format under the policy in JioSaavnPolicy, and
++    // every miss is the unchanged YouTube path.
++    override val jioSaavnEnabled: Flow<String> =
++        settingsDataStore.data.map { preferences ->
++            preferences[JIO_SAAVN_ENABLED] ?: TRUE
++        }
++
++    override suspend fun setJioSaavnEnabled(enabled: Boolean) {
++        withContext(Dispatchers.IO) {
++            settingsDataStore.edit { settings ->
++                settings[JIO_SAAVN_ENABLED] = if (enabled) TRUE else FALSE
++            }
++        }
++    }
++
+     override val smartDownloadsCount: Flow<Int> =
+         settingsDataStore.data.map { preferences ->
+             preferences[SMART_DOWNLOADS_COUNT] ?: 50
+@@ -1942,6 +1958,7 @@ internal class DataStoreManagerImpl(
+         val CROSSFADE_SKIP_ALBUM = stringPreferencesKey("crossfade_skip_album")
+         val AUTO_DOWNLOAD_LIKED_SONGS = stringPreferencesKey("auto_download_liked_songs")
+         val SMART_DOWNLOADS_ENABLED = stringPreferencesKey("smart_downloads_enabled")
++        val JIO_SAAVN_ENABLED = stringPreferencesKey("jio_saavn_enabled")
+         val SMART_DOWNLOADS_COUNT = intPreferencesKey("smart_downloads_count")
+         val SMART_DOWNLOADS_LAST_RUN = longPreferencesKey("smart_downloads_last_run")
+         val LYRICS_PROVIDER = stringPreferencesKey("lyrics_provider")
+@@ -2051,4 +2068,4 @@ internal class DataStoreManagerImpl(
+     }
+ }
+ 
+-expect fun createDataStoreInstance(): DataStore<Preferences>
++expect fun createDataStoreInstance(): DataStore<Preferences>
+\ No newline at end of file
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt b/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt
+index b3a82c4..f8214be 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt
+@@ -551,6 +551,8 @@ internal class LocalDataSource(
+ 
+     suspend fun getNewFormatAsFlow(videoId: String) = databaseDao.getNewFormatAsFlow(videoId)
+ 
++    suspend fun deleteAllNewFormats() = databaseDao.deleteAllNewFormats()
++
+     suspend fun insertSongInfo(songInfo: SongInfoEntity) = databaseDao.insertSongInfo(songInfo)
+ 
+     suspend fun getSongInfo(videoId: String) = databaseDao.getSongInfo(videoId)
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnPolicy.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnPolicy.kt
+new file mode 100644
+index 0000000..8701a82
+--- /dev/null
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnPolicy.kt
+@@ -0,0 +1,59 @@
++package com.maxrave.data.repository
++
++import com.maxrave.common.QUALITY
++
++/**
++ * Pure gate/win policy for the JioSaavn provider (#541), separated from
++ * `StreamRepositoryImpl` so every rule is unit-testable without a player or
++ * a network. The win rule mirrors BitChord's `worthSwapping`: a matched
++ * JioSaavn stream replaces the YouTube format only when it clears the
++ * usable floor and gains at least [UPGRADE_MIN_GAIN_KBPS] over the format
++ * YouTube actually served — 320 kbps AAC displaces ~160 kbps Opus and never
++ * Premium 256 kbps Opus, and a rendition of unknown bitrate never wins.
++ */
++internal object JioSaavnPolicy {
++    /** How long resolution may wait on JioSaavn before the race is conceded to YouTube. */
++    const val TIMEOUT_MS = 2_500L
++
++    /** Renditions at or below this only downgrade the YouTube stream they replace. */
++    const val MIN_USABLE_KBPS = 96
++
++    /** Minimum bitrate gain over the served YouTube format for a swap. */
++    const val UPGRADE_MIN_GAIN_KBPS = 96
++
++    /** Cached JioSaavn rows live an hour; their CDN URLs are not YouTube's signed kind. */
++    const val CACHE_SECONDS = 3_600L
++
++    /**
++     * Whether to attempt resolution at all: preference on, audio-only
++     * progressive playback, and a quality setting above Low/Medium (the
++     * effective label for the request — download quality when downloading).
++     */
++    fun shouldTry(
++        enabled: Boolean,
++        isVideo: Boolean,
++        muxed: Boolean,
++        effectiveQualityLabel: String?,
++    ): Boolean {
++        if (!enabled || isVideo || muxed) return false
++        val label = QUALITY.normalize(effectiveQualityLabel)
++        return label != QUALITY.items[0].toString() && label != QUALITY.items[1].toString()
++    }
++
++    /** BitChord's swap bar; a null bitrate on either side is answered on the JioSaavn side only. */
++    fun saavnWins(
++        saavnKbps: Int?,
++        youtubeBitrateBps: Int?,
++    ): Boolean {
++        val kbps = saavnKbps?.takeIf { it > MIN_USABLE_KBPS } ?: return false
++        val youtubeKbps = youtubeBitrateBps?.let { it / 1000 } ?: return true
++        return kbps - youtubeKbps >= UPGRADE_MIN_GAIN_KBPS
++    }
++
++    /**
++     * JioSaavn CDN URLs must never go through the YouTube `is403Url` HEAD
++     * probe: a 4xx or a refused HEAD there reads as "dead URL" and the
++     * players fall back, discarding a perfectly playable stream.
++     */
++    fun isSaavnUrl(url: String): Boolean = url.contains("saavncdn.com", ignoreCase = true)
++}
+\ No newline at end of file
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index 0832265..78033d8 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -15,19 +15,24 @@ import com.maxrave.domain.extension.isBefore
+ import com.maxrave.domain.extension.now
+ import com.maxrave.domain.extension.plusSeconds
+ import com.maxrave.domain.manager.DataStoreManager
++import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+ import com.maxrave.domain.repository.StreamRepository
+ import com.maxrave.domain.utils.Resource
+ import com.maxrave.kotlinytmusicscraper.YouTube
+ import com.maxrave.kotlinytmusicscraper.models.MediaType
+ import com.maxrave.kotlinytmusicscraper.models.response.PlayerResponse
+ import com.maxrave.logger.Logger
++import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.IO
++import kotlinx.coroutines.async
++import kotlinx.coroutines.coroutineScope
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.flow.flow
+ import kotlinx.coroutines.flow.flowOn
+ import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeoutOrNull
+ 
+ internal class StreamRepositoryImpl(
+     private val localDataSource: LocalDataSource,
+@@ -91,228 +96,367 @@ internal class StreamRepositoryImpl(
+         muxed: Boolean,
+     ): Flow<String?> =
+         flow {
+-            val itag =
+-                if (isDownloading) {
+-                    QUALITY.itagOf(dataStoreManager.downloadQuality.first())
+-                } else {
+-                    QUALITY.itagOf(dataStoreManager.quality.first())
+-                }
+-            val videoItag =
+-                if (!muxed) {
+-                    VIDEO_QUALITY.itags.getOrNull(
+-                        VIDEO_QUALITY.items.indexOf(
+-                            if (isDownloading) {
+-                                dataStoreManager.videoDownloadQuality.first()
+-                            } else {
+-                                dataStoreManager.videoQuality.first()
+-                            },
+-                        ),
+-                    )
+-                        ?: ITAG.VIDEO_360P
+-                } else {
+-                    ITAG.MUXED_360P
+-                }
+-            youTube
+-                .player(
+-                    videoId,
+-                    noLogIn = muxed,
+-                    preferredAudioLanguage = dataStoreManager.preferredAudioLanguage.first(),
+-                )
+-                .onSuccess { data ->
+-                    val response = data.second
+-                    val isLive = response.videoDetails?.isLive == true
+-                    LiveStreamRegistry.recordLiveStatus(videoId, isLive)
+-                    // The song row follows, so the LIVE badge and the download gate know too —
+-                    // including when a broadcast has ended and its recording downloads normally.
+-                    localDataSource.updateSongLiveStatus(videoId, isLive)
+-                    if (isLive && isDownloading) {
+-                        // Nothing to save: handing an endless HLS playlist to a downloader stores
+-                        // the playlist text as if it were the song. Emitting nothing fails the
+-                        // download where the caller resolves its URL.
+-                        Logger.i("Stream", "$videoId: live stream, refusing download")
+-                        return@onSuccess
++            coroutineScope {
++                val itag =
++                    if (isDownloading) {
++                        QUALITY.itagOf(dataStoreManager.downloadQuality.first())
++                    } else {
++                        QUALITY.itagOf(dataStoreManager.quality.first())
+                     }
+-                    if (isLive) {
+-                        // A live broadcast plays from its HLS playlist alone, so none of the itag
+-                        // choice below applies. Nothing about it goes into the format table either:
+-                        // the playlist URL is good for a few hours and the broadcast may be over by
+-                        // the next run, so every play resolves it afresh — and the players learn
+-                        // that it is live from LiveStreamRegistry, recorded just above.
+-                        val liveHlsUrl = response.streamingData?.hlsManifestUrl
+-                        Logger.i("Stream", "$videoId: live stream, HLS URL ${if (liveHlsUrl == null) "missing" else "found"}")
+-                        emit(liveHlsUrl)
+-                        return@onSuccess
++                val videoItag =
++                    if (!muxed) {
++                        VIDEO_QUALITY.itags.getOrNull(
++                            VIDEO_QUALITY.items.indexOf(
++                                if (isDownloading) {
++                                    dataStoreManager.videoDownloadQuality.first()
++                                } else {
++                                    dataStoreManager.videoQuality.first()
++                                },
++                            ),
++                        )
++                            ?: ITAG.VIDEO_360P
++                    } else {
++                        ITAG.MUXED_360P
+                     }
+-                    Logger.d(
+-                        "Stream",
+-                        response.streamingData
+-                            ?.formats
+-                            ?.map { it.itag }
+-                            .toString() + " " +
+-                            response.streamingData
+-                                ?.adaptiveFormats
+-                                ?.map { it.itag }
+-                                .toString(),
+-                    )
+-                    val formatList = mutableListOf<PlayerResponse.StreamingData.Format>()
+-                    formatList.addAll(
+-                        response.streamingData?.formats?.filter { it.url.isNullOrEmpty().not() } ?: emptyList(),
+-                    )
+-                    formatList.addAll(
+-                        response.streamingData?.adaptiveFormats?.filter { it.url.isNullOrEmpty().not() }
+-                            ?: emptyList(),
+-                    )
+-                    val videoFormat =
+-                        formatList.find { it.itag == videoItag }
+-                            ?: formatList.find { it.itag == ITAG.VIDEO_720P }
+-                            ?: formatList.find { it.itag == ITAG.VIDEO_360P }
+-                            ?: formatList.find { !it.isAudio && it.url.isNullOrEmpty().not() }
+-                    val audioTwinItag = ITAG.highQualityTwinOf(itag)
+-                    val audioFormat =
+-                        formatList.find { it.itag == itag } ?: if (audioTwinItag != null) {
+-                            formatList.find { it.itag == audioTwinItag }
+-                        } else {
+-                            formatList.find { it.isAudio && it.url.isNullOrEmpty().not() }
+-                        }
+-                    var format =
+-                        if (isVideo) {
+-                            videoFormat
+-                        } else {
+-                            audioFormat
+-                        }
+-                    if (format == null) {
+-                        format = formatList.lastOrNull { it.url.isNullOrEmpty().not() }
++                // JioSaavn (#541): when the local song row can be the target, resolution
++                // runs beside the player call below under JioSaavnPolicy's bound; the
++                // swap decision happens once the YouTube format is known. Without a
++                // row there is nothing to race yet — the sequential ask after the
++                // player response covers that case below.
++                val saavnQualityLabel =
++                    if (isDownloading) {
++                        dataStoreManager.downloadQuality.first()
++                    } else {
++                        dataStoreManager.quality.first()
+                     }
+-                    if (muxed) {
+-                        format = formatList
+-                            .filter {
+-                                val url = it.url
+-                                url != null && youTube.isManifestUrl(url)
+-                            }.maxByOrNull { it.width ?: 0 } ?: formatList.find { it.itag == videoItag }
++                val saavnEnabled = dataStoreManager.jioSaavnEnabled.first() == TRUE
++                val trySaavn = JioSaavnPolicy.shouldTry(saavnEnabled, isVideo, muxed, saavnQualityLabel)
++                val saavnSong =
++                    if (trySaavn) {
++                        try {
++                            localDataSource.getSong(videoId)
++                        } catch (e: CancellationException) {
++                            throw e
++                        } catch (e: Exception) {
++                            Logger.e("Stream", "JioSaavn target lookup error: ${e.message}", e)
++                            null
++                        }
++                    } else {
++                        null
+                     }
+-                    // One line per resolved stream and never the URL: a googlevideo URL carries the
+-                    // listener's IP address.
+-                    Logger.i(
+-                        "Stream",
+-                        "$videoId: ${data.third}, itag ${format?.itag} ${format?.mimeType?.substringBefore(';')}" +
+-                            (if (muxed) ", HLS" else "") +
+-                            ", expires in ${response.streamingData?.expiresInSeconds}s",
+-                    )
+-                    val durationSecond = response.videoDetails?.lengthSeconds?.toIntOrNull()
+-                    // AutoMix metadata from Tidal official API
+-                    var tidalBpm: Int? = null
+-                    var tidalMusicKey: String? = null
+-                    var tidalKeyScale: String? = null
+-                    if (!isVideo && durationSecond != null && data.third == MediaType.Song) {
+-                        val title = response.videoDetails?.title ?: ""
+-                        val author = response.videoDetails?.author ?: ""
+-                        val q =
+-                            "$title $author"
+-                                .replace(
+-                                    Regex("\\((feat\\.|ft.|cùng với|con|mukana|com|avec|合作音乐人: ) "),
+-                                    " ",
+-                                ).replace(
+-                                    Regex("( và | & | и | e | und |, |和| dan)"),
+-                                    " ",
+-                                ).replace("  ", " ")
+-                                .replace(Regex("([()])"), "")
+-                                .replace(".", " ")
+-                                .replace("  ", " ")
+-                        Logger.d("Stream", "Search Tidal metadata for: $q")
+-                        youTube
+-                            .searchTidalMetadata(q, durationSecond)
+-                            .onSuccess { metadata ->
+-                                Logger.d("Stream", "Tidal metadata: $metadata")
+-                                tidalBpm = metadata.bpm
+-                                tidalMusicKey = metadata.musicKey
+-                                tidalKeyScale = metadata.keyScale
+-                            }.onFailure {
+-                                Logger.e("Stream", "Tidal metadata error: ${it.message}", it)
++                val saavnDeferred =
++                    saavnSong?.let { song ->
++                        val title = song.title
++                        val artist = song.artistName.orEmpty().joinToString(", ")
++                        val durationSec = song.durationSeconds.takeIf { it > 0 }
++                        val album = song.albumName
++                        val explicit = song.isExplicit
++                        async {
++                            try {
++                                youTube.resolveJioSaavnStream(
++                                    title = title,
++                                    artist = artist,
++                                    durationSec = durationSec,
++                                    album = album,
++                                    isExplicit = explicit,
++                                )
++                            } catch (e: CancellationException) {
++                                throw e
++                            } catch (e: Exception) {
++                                Logger.e("Stream", "JioSaavn resolve error: ${e.message}", e)
++                                null
+                             }
++                        }
+                     }
+-                    insertNewFormat(
+-                        NewFormatEntity(
+-                            videoId = if (VIDEO_QUALITY.itags.contains(format?.itag)) "${MERGING_DATA_TYPE.VIDEO}$videoId" else videoId,
+-                            itag = format?.itag ?: itag,
+-                            mimeType =
+-                                Regex("""([^;]+);\s*codecs=["']([^"']+)["']""")
+-                                    .find(
+-                                        format?.mimeType ?: "",
+-                                    )?.groupValues
+-                                    ?.getOrNull(1) ?: format?.mimeType ?: "",
+-                            codecs =
+-                                Regex("""([^;]+);\s*codecs=["']([^"']+)["']""")
+-                                    .find(
+-                                        format?.mimeType ?: "",
+-                                    )?.groupValues
+-                                    ?.getOrNull(2) ?: format?.mimeType ?: "",
+-                            bitrate = format?.bitrate,
+-                            sampleRate = format?.audioSampleRate,
+-                            contentLength = format?.contentLength,
+-                            loudnessDb =
+-                                response.playerConfig
+-                                    ?.audioConfig
+-                                    ?.loudnessDb
+-                                    ?.toFloat(),
+-                            lengthSeconds = response.videoDetails?.lengthSeconds?.toInt(),
+-                            playbackTrackingVideostatsPlaybackUrl =
+-                                response.playbackTracking?.videostatsPlaybackUrl?.baseUrl?.replace(
+-                                    "https://s.youtube.com",
+-                                    "https://music.youtube.com",
+-                                ),
+-                            playbackTrackingAtrUrl =
+-                                response.playbackTracking?.atrUrl?.baseUrl?.replace(
+-                                    "https://s.youtube.com",
+-                                    "https://music.youtube.com",
+-                                ),
+-                            playbackTrackingVideostatsWatchtimeUrl =
+-                                response.playbackTracking?.videostatsWatchtimeUrl?.baseUrl?.replace(
+-                                    "https://s.youtube.com",
+-                                    "https://music.youtube.com",
+-                                ),
+-                            cpn = data.first,
+-                            expiredTime = now().plusSeconds(response.streamingData?.expiresInSeconds?.toLong() ?: 0L),
+-                            audioUrl = if (muxed) response.streamingData?.hlsManifestUrl else format?.url,
+-                            videoUrl = if (muxed) response.streamingData?.hlsManifestUrl else videoFormat?.url,
+-                            bpm = tidalBpm,
+-                            musicKey = tidalMusicKey,
+-                            keyScale = tidalKeyScale,
+-                        ),
+-                    )
+-                    if (data.first != null) {
+-                        emit(
+-                            if (muxed) {
+-                                response.streamingData?.hlsManifestUrl
+-                            } else {
+-                                format?.url?.let { url ->
+-                                    if (youTube.isManifestUrl(url)) {
+-                                        url.plus("&cpn=${data.first}")
+-                                    } else {
+-                                        url.plus("&cpn=${data.first}&range=0-${format.contentLength ?: 10000000}")
+-                                    }
+-                                }
+-                            },
++                youTube
++                    .player(
++                        videoId,
++                        noLogIn = muxed,
++                        preferredAudioLanguage = dataStoreManager.preferredAudioLanguage.first(),
++                    ).onSuccess { data ->
++                        val response = data.second
++                        val isLive = response.videoDetails?.isLive == true
++                        LiveStreamRegistry.recordLiveStatus(videoId, isLive)
++                        // The song row follows, so the LIVE badge and the download gate know too —
++                        // including when a broadcast has ended and its recording downloads normally.
++                        localDataSource.updateSongLiveStatus(videoId, isLive)
++                        if (isLive && isDownloading) {
++                            // Nothing to save: handing an endless HLS playlist to a downloader stores
++                            // the playlist text as if it were the song. Emitting nothing fails the
++                            // download where the caller resolves its URL.
++                            Logger.i("Stream", "$videoId: live stream, refusing download")
++                            saavnDeferred?.cancel()
++                            return@onSuccess
++                        }
++                        if (isLive) {
++                            // A live broadcast plays from its HLS playlist alone, so none of the itag
++                            // choice below applies. Nothing about it goes into the format table either:
++                            // the playlist URL is good for a few hours and the broadcast may be over by
++                            // the next run, so every play resolves it afresh — and the players learn
++                            // that it is live from LiveStreamRegistry, recorded just above.
++                            val liveHlsUrl = response.streamingData?.hlsManifestUrl
++                            Logger.i("Stream", "$videoId: live stream, HLS URL ${if (liveHlsUrl == null) "missing" else "found"}")
++                            emit(liveHlsUrl)
++                            saavnDeferred?.cancel()
++                            return@onSuccess
++                        }
++                        Logger.d(
++                            "Stream",
++                            response.streamingData
++                                ?.formats
++                                ?.map { it.itag }
++                                .toString() + " " +
++                                response.streamingData
++                                    ?.adaptiveFormats
++                                    ?.map { it.itag }
++                                    .toString(),
+                         )
+-                    } else {
+-                        emit(
+-                            if (muxed) {
+-                                response.streamingData?.hlsManifestUrl
++                        val formatList = mutableListOf<PlayerResponse.StreamingData.Format>()
++                        formatList.addAll(
++                            response.streamingData?.formats?.filter { it.url.isNullOrEmpty().not() } ?: emptyList(),
++                        )
++                        formatList.addAll(
++                            response.streamingData?.adaptiveFormats?.filter { it.url.isNullOrEmpty().not() }
++                                ?: emptyList(),
++                        )
++                        val videoFormat =
++                            formatList.find { it.itag == videoItag }
++                                ?: formatList.find { it.itag == ITAG.VIDEO_720P }
++                                ?: formatList.find { it.itag == ITAG.VIDEO_360P }
++                                ?: formatList.find { !it.isAudio && it.url.isNullOrEmpty().not() }
++                        val audioTwinItag = ITAG.highQualityTwinOf(itag)
++                        val audioFormat =
++                            formatList.find { it.itag == itag } ?: if (audioTwinItag != null) {
++                                formatList.find { it.itag == audioTwinItag }
++                            } else {
++                                formatList.find { it.isAudio && it.url.isNullOrEmpty().not() }
++                            }
++                        var format =
++                            if (isVideo) {
++                                videoFormat
+                             } else {
+-                                format?.url?.let { url ->
+-                                    if (youTube.isManifestUrl(url)) {
+-                                        url
++                                audioFormat
++                            }
++                        if (format == null) {
++                            format = formatList.lastOrNull { it.url.isNullOrEmpty().not() }
++                        }
++                        if (muxed) {
++                            format = formatList
++                                .filter {
++                                    val url = it.url
++                                    url != null && youTube.isManifestUrl(url)
++                                }.maxByOrNull { it.width ?: 0 } ?: formatList.find { it.itag == videoItag }
++                        }
++                        // One line per resolved stream and never the URL: a googlevideo URL carries the
++                        // listener's IP address.
++                        Logger.i(
++                            "Stream",
++                            "$videoId: ${data.third}, itag ${format?.itag} ${format?.mimeType?.substringBefore(';')}" +
++                                (if (muxed) ", HLS" else "") +
++                                ", expires in ${response.streamingData?.expiresInSeconds}s",
++                        )
++                        // JioSaavn swap (#541, policy in JioSaavnPolicy): the raced answer (or,
++                        // with no local song row, a sequential ask on the player response's
++                        // own metadata) replaces the format only on a proven match that
++                        // clearly beats the served bitrate. The JioSaavn row is inserted
++                        // before emitting, so the main player's quality label — read off
++                        // the format flow — follows the stream actually playing.
++                        if (trySaavn) {
++                            val resolved =
++                                if (saavnDeferred != null) {
++                                    withTimeoutOrNull(JioSaavnPolicy.TIMEOUT_MS) { saavnDeferred.await() }
++                                } else {
++                                    val details = response.videoDetails
++                                    val seqTitle = details?.title
++                                    if (seqTitle.isNullOrBlank()) {
++                                        null
+                                     } else {
+-                                        url.plus("&range=0-${format.contentLength ?: 10000000}")
++                                        withTimeoutOrNull(JioSaavnPolicy.TIMEOUT_MS) {
++                                            try {
++                                                youTube.resolveJioSaavnStream(
++                                                    title = seqTitle,
++                                                    artist = details?.author.orEmpty(),
++                                                    durationSec = details?.lengthSeconds?.toIntOrNull(),
++                                                    album = null,
++                                                    isExplicit = saavnSong?.isExplicit,
++                                                )
++                                            } catch (e: CancellationException) {
++                                                throw e
++                                            } catch (e: Exception) {
++                                                Logger.e("Stream", "JioSaavn resolve error: ${e.message}", e)
++                                                null
++                                            }
++                                        }
+                                     }
+                                 }
+-                            },
++                            if (resolved != null && JioSaavnPolicy.saavnWins(resolved.kbps, format?.bitrate)) {
++                                insertNewFormat(
++                                    NewFormatEntity(
++                                        videoId = videoId,
++                                        // No YouTube itag exists for a JioSaavn URL; 0 marks a
++                                        // provider-native row (consumers read URL/bitrate).
++                                        itag = 0,
++                                        mimeType = "audio/mp4",
++                                        codecs = "mp4a.40.2",
++                                        bitrate = (resolved.kbps ?: 320) * 1000,
++                                        sampleRate = null,
++                                        contentLength = null,
++                                        loudnessDb =
++                                            response.playerConfig
++                                                ?.audioConfig
++                                                ?.loudnessDb
++                                                ?.toFloat(),
++                                        lengthSeconds =
++                                            response.videoDetails?.lengthSeconds?.toIntOrNull()
++                                                ?: saavnSong?.durationSeconds,
++                                        playbackTrackingVideostatsPlaybackUrl =
++                                            response.playbackTracking?.videostatsPlaybackUrl?.baseUrl?.replace(
++                                                "https://s.youtube.com",
++                                                "https://music.youtube.com",
++                                            ),
++                                        playbackTrackingAtrUrl =
++                                            response.playbackTracking?.atrUrl?.baseUrl?.replace(
++                                                "https://s.youtube.com",
++                                                "https://music.youtube.com",
++                                            ),
++                                        playbackTrackingVideostatsWatchtimeUrl =
++                                            response.playbackTracking?.videostatsWatchtimeUrl?.baseUrl?.replace(
++                                                "https://s.youtube.com",
++                                                "https://music.youtube.com",
++                                            ),
++                                        cpn = data.first,
++                                        expiredTime = now().plusSeconds(JioSaavnPolicy.CACHE_SECONDS),
++                                        audioUrl = resolved.url,
++                                        videoUrl = null,
++                                    ),
++                                )
++                                youTube.recordExtractSource(videoId, "JioSaavn · ${resolved.kbps ?: 320} kbps AAC")
++                                Logger.i(
++                                    "Stream",
++                                    "$videoId: JioSaavn ${resolved.kbps} kbps AAC over YouTube ${format?.bitrate?.div(1000)} kbps",
++                                )
++                                emit(resolved.url)
++                                return@onSuccess
++                            }
++                        }
++                        saavnDeferred?.cancel()
++                        val durationSecond = response.videoDetails?.lengthSeconds?.toIntOrNull()
++                        // AutoMix metadata from Tidal official API
++                        var tidalBpm: Int? = null
++                        var tidalMusicKey: String? = null
++                        var tidalKeyScale: String? = null
++                        if (!isVideo && durationSecond != null && data.third == MediaType.Song) {
++                            val title = response.videoDetails?.title ?: ""
++                            val author = response.videoDetails?.author ?: ""
++                            val q =
++                                "$title $author"
++                                    .replace(
++                                        Regex("\\((feat\\.|ft.|cùng với|con|mukana|com|avec|合作音乐人: ) "),
++                                        " ",
++                                    ).replace(
++                                        Regex("( và | & | и | e | und |, |和| dan)"),
++                                        " ",
++                                    ).replace("  ", " ")
++                                    .replace(Regex("([()])"), "")
++                                    .replace(".", " ")
++                                    .replace("  ", " ")
++                            Logger.d("Stream", "Search Tidal metadata for: $q")
++                            youTube
++                                .searchTidalMetadata(q, durationSecond)
++                                .onSuccess { metadata ->
++                                    Logger.d("Stream", "Tidal metadata: $metadata")
++                                    tidalBpm = metadata.bpm
++                                    tidalMusicKey = metadata.musicKey
++                                    tidalKeyScale = metadata.keyScale
++                                }.onFailure {
++                                    Logger.e("Stream", "Tidal metadata error: ${it.message}", it)
++                                }
++                        }
++                        insertNewFormat(
++                            NewFormatEntity(
++                                videoId = if (VIDEO_QUALITY.itags.contains(format?.itag)) "${MERGING_DATA_TYPE.VIDEO}$videoId" else videoId,
++                                itag = format?.itag ?: itag,
++                                mimeType =
++                                    Regex("""([^;]+);\s*codecs=["']([^"']+)["']""")
++                                        .find(
++                                            format?.mimeType ?: "",
++                                        )?.groupValues
++                                        ?.getOrNull(1) ?: format?.mimeType ?: "",
++                                codecs =
++                                    Regex("""([^;]+);\s*codecs=["']([^"']+)["']""")
++                                        .find(
++                                            format?.mimeType ?: "",
++                                        )?.groupValues
++                                        ?.getOrNull(2) ?: format?.mimeType ?: "",
++                                bitrate = format?.bitrate,
++                                sampleRate = format?.audioSampleRate,
++                                contentLength = format?.contentLength,
++                                loudnessDb =
++                                    response.playerConfig
++                                        ?.audioConfig
++                                        ?.loudnessDb
++                                        ?.toFloat(),
++                                lengthSeconds = response.videoDetails?.lengthSeconds?.toInt(),
++                                playbackTrackingVideostatsPlaybackUrl =
++                                    response.playbackTracking?.videostatsPlaybackUrl?.baseUrl?.replace(
++                                        "https://s.youtube.com",
++                                        "https://music.youtube.com",
++                                    ),
++                                playbackTrackingAtrUrl =
++                                    response.playbackTracking?.atrUrl?.baseUrl?.replace(
++                                        "https://s.youtube.com",
++                                        "https://music.youtube.com",
++                                    ),
++                                playbackTrackingVideostatsWatchtimeUrl =
++                                    response.playbackTracking?.videostatsWatchtimeUrl?.baseUrl?.replace(
++                                        "https://s.youtube.com",
++                                        "https://music.youtube.com",
++                                    ),
++                                cpn = data.first,
++                                expiredTime = now().plusSeconds(response.streamingData?.expiresInSeconds?.toLong() ?: 0L),
++                                audioUrl = if (muxed) response.streamingData?.hlsManifestUrl else format?.url,
++                                videoUrl = if (muxed) response.streamingData?.hlsManifestUrl else videoFormat?.url,
++                                bpm = tidalBpm,
++                                musicKey = tidalMusicKey,
++                                keyScale = tidalKeyScale,
++                            ),
+                         )
++                        if (data.first != null) {
++                            emit(
++                                if (muxed) {
++                                    response.streamingData?.hlsManifestUrl
++                                } else {
++                                    format?.url?.let { url ->
++                                        if (youTube.isManifestUrl(url)) {
++                                            url.plus("&cpn=${data.first}")
++                                        } else {
++                                            url.plus("&cpn=${data.first}&range=0-${format.contentLength ?: 10000000}")
++                                        }
++                                    }
++                                },
++                            )
++                        } else {
++                            emit(
++                                if (muxed) {
++                                    response.streamingData?.hlsManifestUrl
++                                } else {
++                                    format?.url?.let { url ->
++                                        if (youTube.isManifestUrl(url)) {
++                                            url
++                                        } else {
++                                            url.plus("&range=0-${format.contentLength ?: 10000000}")
++                                        }
++                                    }
++                                },
++                            )
++                        }
++                    }.onFailure {
++                        saavnDeferred?.cancel()
++                        it.printStackTrace()
++                        Logger.e("Stream", "Error: ${it.message}")
++                        emit(null)
+                     }
+-                }.onFailure {
+-                    it.printStackTrace()
+-                    Logger.e("Stream", "Error: ${it.message}")
+-                    emit(null)
+-                }
++            }
+         }.flowOn(Dispatchers.IO)
+ 
+     override fun initPlayback(
+@@ -398,7 +542,19 @@ internal class StreamRepositoryImpl(
+                 }
+         }.flowOn(Dispatchers.IO)
+ 
+-    override fun is403Url(url: String) = flow { emit(youTube.is403Url(url)) }.flowOn(Dispatchers.IO)
++    override fun is403Url(url: String) =
++        flow {
++            // JioSaavn CDN URLs answer the YouTube HEAD probe with failures that
++            // read as dead URLs; they are never probed (see JioSaavnPolicy).
++            emit(if (JioSaavnPolicy.isSaavnUrl(url)) false else youTube.is403Url(url))
++        }.flowOn(Dispatchers.IO)
++
++    override suspend fun invalidateAllFormats() {
++        withContext(Dispatchers.IO) {
++            Logger.d("Stream", "Invalidating all cached formats")
++            localDataSource.deleteAllNewFormats()
++        }
++    }
+ 
+     override suspend fun invalidateFormat(videoId: String) {
+         withContext(Dispatchers.IO) {
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnPolicyTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnPolicyTest.kt
+new file mode 100644
+index 0000000..52c9b54
+--- /dev/null
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnPolicyTest.kt
+@@ -0,0 +1,64 @@
++package com.maxrave.data.repository
++
++import kotlin.test.Test
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++class JioSaavnPolicyTest {
++    private val highOpus = "High Opus - 256kps (YT Premium)"
++    private val highAac = "High AAC - 256kps (YT Premium)"
++    private val low = "Low - 66kps"
++    private val medium = "Medium - 129kps"
++
++    @Test
++    fun gateAllowsHighQualityAudio() {
++        assertTrue(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, highOpus))
++        assertTrue(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, highAac))
++        // Legacy label stored by older builds normalizes to the High Opus entry.
++        assertTrue(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, "High - 256kps (YT Premium)"))
++    }
++
++    @Test
++    fun gateRejectsLowAndMedium() {
++        assertFalse(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, low))
++        assertFalse(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, medium))
++        // Unknown labels normalize to Low, so they never attempt either.
++        assertFalse(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, null))
++        assertFalse(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = false, "garbage"))
++    }
++
++    @Test
++    fun gateRejectsVideoMuxedAndDisabled() {
++        assertFalse(JioSaavnPolicy.shouldTry(false, isVideo = false, muxed = false, highOpus))
++        assertFalse(JioSaavnPolicy.shouldTry(true, isVideo = true, muxed = false, highOpus))
++        assertFalse(JioSaavnPolicy.shouldTry(true, isVideo = false, muxed = true, highOpus))
++    }
++
++    @Test
++    fun winRuleNeedsGainOf96OverServedBitrate() {
++        assertTrue(JioSaavnPolicy.saavnWins(320, 160_000))
++        assertTrue(JioSaavnPolicy.saavnWins(320, 224_000))
++        assertFalse(JioSaavnPolicy.saavnWins(320, 256_000))
++        assertFalse(JioSaavnPolicy.saavnWins(320, 225_000))
++        assertFalse(JioSaavnPolicy.saavnWins(160, 160_000))
++        assertTrue(JioSaavnPolicy.saavnWins(192, 96_000))
++        assertFalse(JioSaavnPolicy.saavnWins(191, 96_000))
++    }
++
++    @Test
++    fun winRuleFloorAndUnknowns() {
++        assertFalse(JioSaavnPolicy.saavnWins(96, 0))
++        assertFalse(JioSaavnPolicy.saavnWins(97, 96_000))
++        assertFalse(JioSaavnPolicy.saavnWins(null, null))
++        assertFalse(JioSaavnPolicy.saavnWins(null, 128_000))
++        assertTrue(JioSaavnPolicy.saavnWins(320, null))
++    }
++
++    @Test
++    fun saavnCdnUrlsAreRecognised() {
++        assertTrue(JioSaavnPolicy.isSaavnUrl("https://aac.saavncdn.com/123/abc_320.mp4"))
++        assertTrue(JioSaavnPolicy.isSaavnUrl("https://ACCDN.SAAVNCDN.COM/x"))
++        assertFalse(JioSaavnPolicy.isSaavnUrl("https://rr1---sn.googlevideo.com/videoplayback?expire=1"))
++        assertFalse(JioSaavnPolicy.isSaavnUrl("https://example.com/saavncdn.mp4"))
++    }
++}
+\ No newline at end of file
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt
+index 3b9b0a9..50f0af6 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt
+@@ -193,6 +193,7 @@ interface DataStoreManager {
+      * Stored as text rather than ten keys because the bands are only ever read and written
+      * together — a curve is one setting, not ten.
+      */
++
+     /**
+      * Whether the equalizer is applied at all.
+      *
+@@ -497,6 +498,18 @@ interface DataStoreManager {
+ 
+     suspend fun setSmartDownloadsEnabled(enabled: Boolean)
+ 
++    /**
++     * When on, stream resolution first asks JioSaavn for a 320 kbps AAC copy
++     * of the track and swaps to it only on a proven match that clearly beats
++     * the YouTube format; every miss falls back to YouTube untouched. On by
++     * default (#541): the swap is bounded, verified and reversible from
++     * Settings, and a wrong-version match is the failure mode the warning
++     * copy there names.
++     */
++    val jioSaavnEnabled: Flow<String>
++
++    suspend fun setJioSaavnEnabled(enabled: Boolean)
++
+     /** How many songs Smart downloads keep: 25, 50 or 100. */
+     val smartDownloadsCount: Flow<Int>
+ 
+@@ -721,4 +734,4 @@ interface DataStoreManager {
+         const val AUTO_BACKUP_FREQUENCY_WEEKLY = "weekly"
+         const val AUTO_BACKUP_FREQUENCY_MONTHLY = "monthly"
+     }
+-}
++}
+\ No newline at end of file
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+index 5df460b..9b00c59 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+@@ -53,6 +53,12 @@ interface StreamRepository {
+ 
+     suspend fun invalidateFormat(videoId: String)
+ 
++    /**
++     * Expires every cached format row at once, for provider preference changes:
++     * a row resolved under the previous provider must not keep serving its URL.
++     */
++    suspend fun invalidateAllFormats()
++
+     /**
+      * Which extractor and cipher decoder produced this video's stream URLs, for the info sheet.
+      *
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
+index a54c602..7175200 100644
+--- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
+@@ -7,6 +7,9 @@ import com.maxrave.kotlinytmusicscraper.extension.toListFormat
+ import com.maxrave.kotlinytmusicscraper.extractor.ExtractSource
+ import com.maxrave.kotlinytmusicscraper.extractor.contentLengthOf
+ import com.maxrave.kotlinytmusicscraper.extractor.orderByAudioTrack
++import com.maxrave.kotlinytmusicscraper.jiosaavn.JioSaavnMatcher
++import com.maxrave.kotlinytmusicscraper.jiosaavn.JioSaavnService
++import com.maxrave.kotlinytmusicscraper.jiosaavn.SaavnResolved
+ import com.maxrave.kotlinytmusicscraper.models.AccountInfo
+ import com.maxrave.kotlinytmusicscraper.models.AlbumItem
+ import com.maxrave.kotlinytmusicscraper.models.Artist
+@@ -43,20 +46,20 @@ import com.maxrave.kotlinytmusicscraper.models.response.AddItemYouTubePlaylistRe
+ import com.maxrave.kotlinytmusicscraper.models.response.BrowseResponse
+ import com.maxrave.kotlinytmusicscraper.models.response.CommentsResponse
+ import com.maxrave.kotlinytmusicscraper.models.response.CreatePlaylistResponse
+-import com.maxrave.kotlinytmusicscraper.models.response.ImageUploadResponse
+ import com.maxrave.kotlinytmusicscraper.models.response.DownloadProgress
+ import com.maxrave.kotlinytmusicscraper.models.response.GetQueueResponse
+ import com.maxrave.kotlinytmusicscraper.models.response.GetSearchSuggestionsResponse
++import com.maxrave.kotlinytmusicscraper.models.response.ImageUploadResponse
+ import com.maxrave.kotlinytmusicscraper.models.response.LikeStatus
+ import com.maxrave.kotlinytmusicscraper.models.response.NextAndroidMusicResponse
+ import com.maxrave.kotlinytmusicscraper.models.response.NextResponse
+ import com.maxrave.kotlinytmusicscraper.models.response.PipedResponse
+ import com.maxrave.kotlinytmusicscraper.models.response.PlayerResponse
++import com.maxrave.kotlinytmusicscraper.models.response.RemoteConfig
+ import com.maxrave.kotlinytmusicscraper.models.response.SearchResponse
+ import com.maxrave.kotlinytmusicscraper.models.response.SimpMusicChartResponse
+-import com.maxrave.kotlinytmusicscraper.models.response.TidalSearchResponse
+ import com.maxrave.kotlinytmusicscraper.models.response.TidalOAuthResponse
+-import com.maxrave.kotlinytmusicscraper.models.response.RemoteConfig
++import com.maxrave.kotlinytmusicscraper.models.response.TidalSearchResponse
+ import com.maxrave.kotlinytmusicscraper.models.response.toLikeStatus
+ import com.maxrave.kotlinytmusicscraper.models.response.toListAccountInfo
+ import com.maxrave.kotlinytmusicscraper.models.simpmusic.FdroidResponse
+@@ -2362,12 +2365,47 @@ class YouTube {
+ 
+     // Any format carrying a signatureCipher would do; medium Opus is the one YouTube returns for
+     // every video, logged in or not, which is why the lookup pins that itag rather than scanning.
++
+     /**
+      * Which extractor and cipher decoder produced this video's URLs in THIS run of the app, or null
+      * if it has not been extracted yet. Diagnostic only — see [com.maxrave.kotlinytmusicscraper.extractor.ExtractSource].
+      */
+     fun getExtractSource(videoId: String): String? = ExtractSource.of(videoId)
+ 
++    /**
++     * Record which path produced [videoId]'s stream URLs — the write side of
++     * [getExtractSource], for rows created outside the extractor tiers
++     * (the JioSaavn provider in `core/data`).
++     */
++    fun recordExtractSource(
++        videoId: String,
++        source: String,
++    ) = ExtractSource.record(videoId, source)
++
++    /**
++     * Resolve a proven JioSaavn stream for a YouTube Music track, or null when
++     * the catalogue has no provably-matching rendition above the usable
++     * floor. Search, collision-guarded matching, details and DES decryption
++     * all happen inside `jiosaavn`; callers race this against [player] under
++     * their own timeout and fall back to the YouTube format on null.
++     */
++    suspend fun resolveJioSaavnStream(
++        title: String,
++        artist: String = "",
++        durationSec: Int? = null,
++        album: String? = null,
++        isExplicit: Boolean? = null,
++    ): SaavnResolved? =
++        JioSaavnService.resolve(
++            JioSaavnMatcher.Target(
++                title = title,
++                artist = artist,
++                durationSec = durationSec,
++                album = album,
++                isExplicit = isExplicit,
++            ),
++        )
++
+     private fun getNParam(listFormat: List<PlayerResponse.StreamingData.Format>): String? =
+         listFormat
+             .firstOrNull { it.itag == ITAG.AUDIO_OPUS_MEDIUM }
+@@ -2513,6 +2551,5 @@ class YouTube {
+         private val VISITOR_DATA_REGEX = Regex("^Cg[stuv][A-Za-z0-9_-]{15,}")
+ 
+         const val DEFAULT_VISITOR_DATA = "CgtsZG1ySnZiQWtSbyiMjuGSBg%3D%3D"
+-
+     }
+ }
+\ No newline at end of file
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/DesCipher.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/DesCipher.kt
+new file mode 100644
+index 0000000..0016db0
+--- /dev/null
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/DesCipher.kt
+@@ -0,0 +1,275 @@
++package com.maxrave.kotlinytmusicscraper.jiosaavn
++
++import kotlin.io.encoding.Base64
++import kotlin.io.encoding.ExperimentalEncodingApi
++
++/**
++ * Pure-Kotlin DES/ECB/PKCS5 decryption for JioSaavn `encrypted_media_url`
++ * values. The scraper module targets iOS as well as Android/JVM, where
++ * `javax.crypto` does not exist in commonMain (the same reason there is no
++ * `java.text.Normalizer` for the matcher), so the cipher is implemented here
++ * against the FIPS 46-3 tables instead of an expect/actual pair.
++ *
++ * Key schedule and round function follow the standard: PC-1, 16 rotated
++ * PC-2 subkeys, expansion E, eight S-boxes and permutation P, straight
++ * initial/final permutations (decryption runs the subkeys in reverse).
++ */
++internal object DesCipher {
++    private val KEY = "38346591".encodeToByteArray()
++
++    /** Decrypts a JioSaavn base64 media URL; blank on any failure. */
++    @OptIn(ExperimentalEncodingApi::class)
++    fun decryptSaavnUrl(encryptedBase64: String): String {
++        if (encryptedBase64.isBlank()) return ""
++        return try {
++            val decoded = Base64.decode(encryptedBase64)
++            val plain = decryptEcbPkcs5(KEY, decoded) ?: return ""
++            plain.decodeToString().trim()
++        } catch (e: Exception) {
++            ""
++        }
++    }
++
++    /** Null when the input is not a whole number of blocks or the padding is invalid. */
++    fun decryptEcbPkcs5(
++        key: ByteArray,
++        data: ByteArray,
++    ): ByteArray? {
++        if (data.isEmpty() || data.size % 8 != 0) return null
++        val subkeys = roundKeys(key)
++        val out = ByteArray(data.size)
++        var offset = 0
++        while (offset < data.size) {
++            val block = cryptBlock(readLong(data, offset), subkeys.reversed())
++            writeLong(block, out, offset)
++            offset += 8
++        }
++        val pad = out[out.lastIndex].toInt() and 0xFF
++        if (pad !in 1..8) return null
++        for (i in 0 until pad) {
++            if (out[out.lastIndex - i] != pad.toByte()) return null
++        }
++        return out.copyOf(out.size - pad)
++    }
++
++    /** Single-block encrypt, exposed for tests (known-answer and round-trip). */
++    internal fun encryptBlock(
++        key: ByteArray,
++        block: ByteArray,
++    ): ByteArray {
++        val out = ByteArray(8)
++        writeLong(cryptBlock(readLong(block, 0), roundKeys(key)), out, 0)
++        return out
++    }
++
++    /** Single-block decrypt, exposed for tests. */
++    internal fun decryptBlock(
++        key: ByteArray,
++        block: ByteArray,
++    ): ByteArray {
++        val out = ByteArray(8)
++        writeLong(cryptBlock(readLong(block, 0), roundKeys(key).reversed()), out, 0)
++        return out
++    }
++
++    private fun readLong(
++        bytes: ByteArray,
++        offset: Int,
++    ): Long {
++        var value = 0L
++        for (i in 0 until 8) {
++            value = (value shl 8) or (bytes[offset + i].toLong() and 0xFF)
++        }
++        return value
++    }
++
++    private fun writeLong(
++        value: Long,
++        bytes: ByteArray,
++        offset: Int,
++    ) {
++        for (i in 0 until 8) {
++            bytes[offset + i] = (value ushr (56 - 8 * i)).toByte()
++        }
++    }
++
++    private fun permute(
++        value: Long,
++        table: IntArray,
++        inputBits: Int,
++    ): Long {
++        var result = 0L
++        for (pos in table) {
++            result = (result shl 1) or ((value ushr (inputBits - pos)) and 1L)
++        }
++        return result
++    }
++
++    private fun roundKeys(key: ByteArray): List<Long> {
++        var k = permute(readLong(key, 0), PC1, 64)
++        var c = (k ushr 28) and 0x0FFFFFFFL
++        var d = k and 0x0FFFFFFFL
++        return ROTATIONS.map { shift ->
++            c = ((c shl shift) or (c ushr (28 - shift))) and 0x0FFFFFFFL
++            d = ((d shl shift) or (d ushr (28 - shift))) and 0x0FFFFFFFL
++            permute((c shl 28) or d, PC2, 56)
++        }
++    }
++
++    private fun cryptBlock(
++        block: Long,
++        subkeys: List<Long>,
++    ): Long {
++        val ip = permute(block, IP, 64)
++        var l = (ip ushr 32) and 0xFFFFFFFFL
++        var r = ip and 0xFFFFFFFFL
++        for (subkey in subkeys) {
++            val next = l xor feistel(r, subkey)
++            l = r
++            r = next
++        }
++        // The pre-output block is R16||L16 (the last swap undone).
++        return permute((r shl 32) or l, FP, 64)
++    }
++
++    private fun feistel(
++        r: Long,
++        subkey: Long,
++    ): Long {
++        val expanded = permute(r, E, 32) xor subkey
++        var substituted = 0L
++        for (box in 0 until 8) {
++            val six = ((expanded ushr (42 - 6 * box)) and 0x3FL).toInt()
++            val row = ((six shr 4) and 0x2) or (six and 0x1)
++            val col = (six shr 1) and 0xF
++            substituted = (substituted shl 4) or SBOX[box][row * 16 + col].toLong()
++        }
++        return permute(substituted, P, 32)
++    }
++
++    private val ROTATIONS = intArrayOf(1, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1)
++
++    private val IP =
++        intArrayOf(
++            58, 50, 42, 34, 26, 18, 10, 2,
++            60, 52, 44, 36, 28, 20, 12, 4,
++            62, 54, 46, 38, 30, 22, 14, 6,
++            64, 56, 48, 40, 32, 24, 16, 8,
++            57, 49, 41, 33, 25, 17, 9, 1,
++            59, 51, 43, 35, 27, 19, 11, 3,
++            61, 53, 45, 37, 29, 21, 13, 5,
++            63, 55, 47, 39, 31, 23, 15, 7,
++        )
++
++    private val FP =
++        intArrayOf(
++            40, 8, 48, 16, 56, 24, 64, 32,
++            39, 7, 47, 15, 55, 23, 63, 31,
++            38, 6, 46, 14, 54, 22, 62, 30,
++            37, 5, 45, 13, 53, 21, 61, 29,
++            36, 4, 44, 12, 52, 20, 60, 28,
++            35, 3, 43, 11, 51, 19, 59, 27,
++            34, 2, 42, 10, 50, 18, 58, 26,
++            33, 1, 41, 9, 49, 17, 57, 25,
++        )
++
++    private val E =
++        intArrayOf(
++            32, 1, 2, 3, 4, 5,
++            4, 5, 6, 7, 8, 9,
++            8, 9, 10, 11, 12, 13,
++            12, 13, 14, 15, 16, 17,
++            16, 17, 18, 19, 20, 21,
++            20, 21, 22, 23, 24, 25,
++            24, 25, 26, 27, 28, 29,
++            28, 29, 30, 31, 32, 1,
++        )
++
++    private val P =
++        intArrayOf(
++            16, 7, 20, 21,
++            29, 12, 28, 17,
++            1, 15, 23, 26,
++            5, 18, 31, 10,
++            2, 8, 24, 14,
++            32, 27, 3, 9,
++            19, 13, 30, 6,
++            22, 11, 4, 25,
++        )
++
++    private val PC1 =
++        intArrayOf(
++            57, 49, 41, 33, 25, 17, 9,
++            1, 58, 50, 42, 34, 26, 18,
++            10, 2, 59, 51, 43, 35, 27,
++            19, 11, 3, 60, 52, 44, 36,
++            63, 55, 47, 39, 31, 23, 15,
++            7, 62, 54, 46, 38, 30, 22,
++            14, 6, 61, 53, 45, 37, 29,
++            21, 13, 5, 28, 20, 12, 4,
++        )
++
++    private val PC2 =
++        intArrayOf(
++            14, 17, 11, 24, 1, 5,
++            3, 28, 15, 6, 21, 10,
++            23, 19, 12, 4, 26, 8,
++            16, 7, 27, 20, 13, 2,
++            41, 52, 31, 37, 47, 55,
++            30, 40, 51, 45, 33, 48,
++            44, 49, 39, 56, 34, 53,
++            46, 42, 50, 36, 29, 32,
++        )
++
++    private val SBOX =
++        arrayOf(
++            intArrayOf(
++                14, 4, 13, 1, 2, 15, 11, 8, 3, 10, 6, 12, 5, 9, 0, 7,
++                0, 15, 7, 4, 14, 2, 13, 1, 10, 6, 12, 11, 9, 5, 3, 8,
++                4, 1, 14, 8, 13, 6, 2, 11, 15, 12, 9, 7, 3, 10, 5, 0,
++                15, 12, 8, 2, 4, 9, 1, 7, 5, 11, 3, 14, 10, 0, 6, 13,
++            ),
++            intArrayOf(
++                15, 1, 8, 14, 6, 11, 3, 4, 9, 7, 2, 13, 12, 0, 5, 10,
++                3, 13, 4, 7, 15, 2, 8, 14, 12, 0, 1, 10, 6, 9, 11, 5,
++                0, 14, 7, 11, 10, 4, 13, 1, 5, 8, 12, 6, 9, 3, 2, 15,
++                13, 8, 10, 1, 3, 15, 4, 2, 11, 6, 7, 12, 0, 5, 14, 9,
++            ),
++            intArrayOf(
++                10, 0, 9, 14, 6, 3, 15, 5, 1, 13, 12, 7, 11, 4, 2, 8,
++                13, 7, 0, 9, 3, 4, 6, 10, 2, 8, 5, 14, 12, 11, 15, 1,
++                13, 6, 4, 9, 8, 15, 3, 0, 11, 1, 2, 12, 5, 10, 14, 7,
++                1, 10, 13, 0, 6, 9, 8, 7, 4, 15, 14, 3, 11, 5, 2, 12,
++            ),
++            intArrayOf(
++                7, 13, 14, 3, 0, 6, 9, 10, 1, 2, 8, 5, 11, 12, 4, 15,
++                13, 8, 11, 5, 6, 15, 0, 3, 4, 7, 2, 12, 1, 10, 14, 9,
++                10, 6, 9, 0, 12, 11, 7, 13, 15, 1, 3, 14, 5, 2, 8, 4,
++                3, 15, 0, 6, 10, 1, 13, 8, 9, 4, 5, 11, 12, 7, 2, 14,
++            ),
++            intArrayOf(
++                2, 12, 4, 1, 7, 10, 11, 6, 8, 5, 3, 15, 13, 0, 14, 9,
++                14, 11, 2, 12, 4, 7, 13, 1, 5, 0, 15, 10, 3, 9, 8, 6,
++                4, 2, 1, 11, 10, 13, 7, 8, 15, 9, 12, 5, 6, 3, 0, 14,
++                11, 8, 12, 7, 1, 14, 2, 13, 6, 15, 0, 9, 10, 4, 5, 3,
++            ),
++            intArrayOf(
++                12, 1, 10, 15, 9, 2, 6, 8, 0, 13, 3, 4, 14, 7, 5, 11,
++                10, 15, 4, 2, 7, 12, 9, 5, 6, 1, 13, 14, 0, 11, 3, 8,
++                9, 14, 15, 5, 2, 8, 12, 3, 7, 0, 4, 10, 1, 13, 11, 6,
++                4, 3, 2, 12, 9, 5, 15, 10, 11, 14, 1, 7, 6, 0, 8, 13,
++            ),
++            intArrayOf(
++                4, 11, 2, 14, 15, 0, 8, 13, 3, 12, 9, 7, 5, 10, 6, 1,
++                13, 0, 11, 7, 4, 9, 1, 10, 14, 3, 5, 12, 2, 15, 8, 6,
++                1, 4, 11, 13, 12, 3, 7, 14, 10, 15, 6, 8, 0, 5, 9, 2,
++                6, 11, 13, 8, 1, 4, 10, 7, 9, 5, 0, 15, 14, 2, 3, 12,
++            ),
++            intArrayOf(
++                13, 2, 8, 4, 6, 15, 11, 1, 10, 9, 3, 14, 5, 0, 12, 7,
++                1, 15, 13, 8, 10, 3, 7, 4, 12, 5, 6, 11, 0, 14, 9, 2,
++                7, 11, 4, 1, 9, 12, 14, 2, 0, 6, 10, 13, 15, 3, 5, 8,
++                2, 1, 14, 7, 4, 10, 8, 13, 15, 12, 9, 0, 3, 5, 6, 11,
++            ),
++        )
++}
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt
+new file mode 100644
+index 0000000..60f9013
+--- /dev/null
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt
+@@ -0,0 +1,580 @@
++package com.maxrave.kotlinytmusicscraper.jiosaavn
++
++import kotlin.math.abs
++
++/**
++ * The judgement core of BitChord's `TrackMatcher`, reduced to what a JioSaavn
++ * swap needs: title identity with packaging stripped and version markers
++ * kept, shared-artist and runtime checks, and the catalogue-collision guard.
++ * Ranking scores, romaji transliteration and the NFKC/`java.text.Normalizer`
++ * normalization are dropped — commonMain has no Normalizer, so accents fold
++ * through the Latin table in [foldLatin] instead. A candidate this subset
++ * cannot prove is the same recording is refused, and the caller falls back
++ * to YouTube.
++ */
++internal object JioSaavnMatcher {
++    /** Same-recording runtime window for a swap (BitChord `SAME_RECORDING_SEC`). */
++    const val SAME_RECORDING_SEC = 3
++
++    /** Window inside which album disagreement counts as a collision (BitChord `DURATION_LIMIT_SEC`). */
++    const val DURATION_LIMIT_SEC = 30
++
++    data class Target(
++        val title: String,
++        val artist: String = "",
++        val durationSec: Int? = null,
++        val album: String? = null,
++        val isExplicit: Boolean? = null,
++        val isVideo: Boolean = false,
++    )
++
++    data class Candidate(
++        val id: String,
++        val title: String,
++        val artist: String,
++        val album: String? = null,
++        val durationSec: Int? = null,
++        val isExplicit: Boolean? = null,
++    )
++
++    fun queries(target: Target): List<String> {
++        val title = searchableTitle(target.title, target.artist)
++        if (title.isBlank()) return emptyList()
++        val artist = primaryArtist(target.artist)
++        val out = if (artist.isBlank()) mutableListOf(title) else mutableListOf("$title $artist", title)
++        // No romaji/other-script rescue query in this subset (see class doc).
++        return out.distinct()
++    }
++
++    internal fun searchableTitle(
++        title: String,
++        artist: String = "",
++    ): String = parseTitle(title, artist).let { (it.words + it.versions.sorted()).joinToString(" ") }
++
++    fun primaryArtist(artist: String): String {
++        val primary =
++            normalize(artist)
++                .split(ARTIST_SEPARATORS)
++                .firstOrNull()
++                ?.trim()
++                .orEmpty()
++        return primary.takeUnless { foldLatin(it) in YOUTUBE_TYPE_LABELS }.orEmpty()
++    }
++
++    fun sharesArtist(
++        wanted: String,
++        got: String,
++    ): Boolean {
++        val want = artistNames(wanted)
++        val have = artistNames(got)
++        return want.isNotEmpty() &&
++            have.isNotEmpty() &&
++            want.any { w -> have.any { h -> sameArtist(w, h) } }
++    }
++
++    /** Both runtimes must be stated and within [seconds] of each other. */
++    fun withinSeconds(
++        candidateSec: Int?,
++        targetSec: Int?,
++        seconds: Int,
++    ): Boolean {
++        val wanted = targetSec ?: return false
++        val got = candidateSec ?: return false
++        return abs(wanted - got) <= seconds
++    }
++
++    /**
++     * True when otherwise-acceptable rows describe more than one release and
++     * the target names no album to choose between them (BitChord's guard:
++     * refusing to guess is the correct source miss).
++     */
++    fun hasConflictingAlbums(
++        candidates: List<Candidate>,
++        target: Target,
++    ): Boolean {
++        if (!target.album.isNullOrBlank()) return false
++        val comparable =
++            if (target.durationSec != null) {
++                candidates.filter { withinSeconds(it.durationSec, target.durationSec, DURATION_LIMIT_SEC) }
++            } else {
++                candidates
++            }
++        if (target.durationSec != null && comparable.isEmpty()) return false
++        return comparable.mapNotNull { albumKey(it.album) }.distinct().size > 1
++    }
++
++    /** The one close candidate credited more fully than every rival, or null on any tie. */
++    fun uniquelyMostCreditedCloseMatch(
++        candidates: List<Candidate>,
++        target: Target,
++    ): Candidate? {
++        val close = candidates.filter { withinSeconds(it.durationSec, target.durationSec, DURATION_LIMIT_SEC) }
++        if (close.size < 2) return null
++        val ranked = close.map { it to artistNames(it.artist).size }
++        val topCredits = ranked.maxOfOrNull { it.second } ?: return null
++        if (topCredits < 2) return null
++        return ranked.filter { it.second == topCredits }.map { it.first }.singleOrNull()
++    }
++
++    /**
++     * The best candidate that is provably [target], or null: exact folded
++     * title core and version markers, a shared artist when both sides name
++     * one, the same runtime to [SAME_RECORDING_SEC] when the target states
++     * one, and no unresolved album collision.
++     */
++    fun pickBest(
++        candidates: List<Candidate>,
++        target: Target,
++    ): Candidate? {
++        val wanted = parseTitle(target.title, target.artist)
++        if (wanted.core.isEmpty()) return null
++        var matches =
++            candidates.filter { candidate ->
++                val got = parseTitle(candidate.title, candidate.artist)
++                got.core == wanted.core && got.versions == wanted.versions
++            }
++        if (target.artist.isNotBlank()) {
++            matches =
++                matches.filter { candidate ->
++                    candidate.artist.isBlank() || sharesArtist(target.artist, candidate.artist)
++                }
++        }
++        if (target.durationSec != null) {
++            matches = matches.filter { withinSeconds(it.durationSec, target.durationSec, SAME_RECORDING_SEC) }
++        }
++        if (matches.isEmpty()) return null
++        if (hasConflictingAlbums(matches, target)) {
++            matches = listOf(uniquelyMostCreditedCloseMatch(matches, target) ?: return null)
++        }
++        val wantedArtists = artistNames(target.artist)
++        return matches.withIndex().minWithOrNull(RankComparator(wantedArtists, target))?.value
++    }
++
++    // Ranking: exact album (when the target names one), exact credit, nearest runtime, catalogue order.
++    private class RankComparator(
++        private val wantedArtists: Set<List<String>>,
++        private val target: Target,
++    ) : Comparator<IndexedValue<Candidate>> {
++        override fun compare(
++            a: IndexedValue<Candidate>,
++            b: IndexedValue<Candidate>,
++        ): Int {
++            val wantedAlbum = albumKey(target.album)
++            if (wantedAlbum != null) {
++                val aAlbum = albumKey(a.value.album) == wantedAlbum
++                val bAlbum = albumKey(b.value.album) == wantedAlbum
++                if (aAlbum != bAlbum) return if (aAlbum) -1 else 1
++            }
++            val aExact = wantedArtists.isNotEmpty() && artistNames(a.value.artist) == wantedArtists
++            val bExact = wantedArtists.isNotEmpty() && artistNames(b.value.artist) == wantedArtists
++            if (aExact != bExact) return if (aExact) -1 else 1
++            val aDrift = drift(a.value)
++            val bDrift = drift(b.value)
++            if (aDrift != bDrift) return aDrift.compareTo(bDrift)
++            return a.index.compareTo(b.index)
++        }
++
++        private fun drift(candidate: Candidate): Int {
++            val wanted = target.durationSec ?: return 0
++            val got = candidate.durationSec ?: return Int.MAX_VALUE
++            return abs(wanted - got)
++        }
++    }
++
++    internal data class TitleParts(
++        val words: List<String>,
++        val core: String,
++        val versions: Set<String>,
++        val context: Set<String>,
++    )
++
++    internal fun parseTitle(
++        raw: String,
++        artist: String = "",
++    ): TitleParts {
++        val versions = sortedSetOf<String>()
++        val context = mutableSetOf<String>()
++        var text = normalize(raw)
++        text = text.replace(PT_BR_FEATURING, " ")
++
++        repeat(3) {
++            if (!BRACKETED.containsMatchIn(text)) return@repeat
++            text =
++                BRACKETED.replace(text) { match ->
++                    classify(match.groupValues[1], versions, context)
++                    " "
++                }
++        }
++        text.indexOfFirst { it == '(' || it == '[' }.takeIf { it >= 0 }?.let { open ->
++            classify(text.substring(open), versions, context)
++            text = text.substring(0, open)
++        }
++
++        repeat(2) {
++            val dash = DASH.find(text) ?: return@repeat
++            val head = text.substring(0, dash.range.first)
++            val tail = text.substring(dash.range.last + 1)
++            text =
++                if (isArtistName(head, artist)) {
++                    classify(head, versions, context)
++                    tail
++                } else if (!hasFilingLatin(head) && hasFilingLatin(tail) && !isArtistName(tail, artist)) {
++                    classify(head, versions, context)
++                    tail
++                } else {
++                    classify(tail, versions, context)
++                    head
++                }
++        }
++
++        text = text.replace(FEATURING, " ")
++
++        var words =
++            text
++                .split(WORD_SPLIT)
++                .map { word -> word.filter { it.isLetterOrDigit() } }
++                .filter { it.isNotEmpty() && it !in JOINING_WORDS }
++        while (words.size > 1) {
++            val last = foldLatin(words.last())
++            if (last in TRAILING_NOISE) {
++                words = words.dropLast(1)
++            } else if (last in TRAILING_TAKES) {
++                versions += last
++                words = words.dropLast(1)
++            } else {
++                break
++            }
++        }
++
++        val core =
++            if (text.any { containsCJKChar(it) }) {
++                text.filter { it.isLetterOrDigit() }
++            } else {
++                foldLatin(words.joinToString(""))
++            }
++        return TitleParts(words = words, core = core, versions = versions, context = context)
++    }
++
++    private fun classify(
++        segment: String,
++        versions: MutableSet<String>,
++        context: MutableSet<String>,
++    ) {
++        val words =
++            segment
++                .split(WORD_SPLIT)
++                .map { word -> word.filter { it.isLetterOrDigit() } }
++                .filter { it.isNotEmpty() }
++        if (words.isEmpty()) return
++        val folded = words.map { foldLatin(it) }
++        if (folded.joinToString("") in NEUTRAL_SEGMENTS) return
++        val marks = folded.filter { it in VERSION_WORDS }
++        if (marks.isNotEmpty()) {
++            versions += marks
++            return
++        }
++        context += folded.filter { it.length > 2 && it !in NOISE_WORDS }
++    }
++
++    private fun isArtistName(
++        text: String,
++        artist: String,
++    ): Boolean {
++        if (artist.isBlank()) return false
++        val words = text.split(WORD_SPLIT).map { it.filter { c -> c.isLetterOrDigit() } }.filter { it.isNotEmpty() }
++        if (words.isEmpty()) return false
++        val credited =
++            normalize(artist)
++                .split(WORD_SPLIT)
++                .map { it.filter { c -> c.isLetterOrDigit() } }
++                .filter { it.isNotEmpty() }
++                .toSet()
++        return words.all { it in credited }
++    }
++
++    private fun hasFilingLatin(text: String): Boolean =
++        text
++            .split(WORD_SPLIT)
++            .map { it.filter { c -> c.isLetterOrDigit() } }
++            .filter { it.isNotEmpty() }
++            .any {
++                val folded = foldLatin(it)
++                folded.any { c -> c in 'a'..'z' } &&
++                    folded !in VERSION_WORDS &&
++                    it !in TRAILING_NOISE &&
++                    it !in JOINING_WORDS
++            }
++
++    internal fun artistNames(value: String): Set<List<String>> =
++        foldLatin(normalize(value))
++            .split(ARTIST_SEPARATORS)
++            .map { name ->
++                name
++                    .split(WORD_SPLIT)
++                    .map { word -> word.filter { it.isLetterOrDigit() } }
++                    .filter { it.length > 1 }
++            }.filter { it.isNotEmpty() }
++            .toSet()
++
++    private fun sameArtist(
++        a: List<String>,
++        b: List<String>,
++    ) = runOf(a, b) || runOf(b, a)
++
++    private fun runOf(
++        outer: List<String>,
++        inner: List<String>,
++    ): Boolean {
++        if (inner.isEmpty() || inner.size > outer.size) return false
++        return (0..outer.size - inner.size).any { at -> outer.subList(at, at + inner.size) == inner }
++    }
++
++    private fun albumKey(value: String?): String? {
++        var text = normalize(value.orEmpty()).trim()
++        if (text.isEmpty()) return null
++        repeat(3) { text = BRACKETED.replace(text, " ") }
++        val words =
++            text
++                .split(WORD_SPLIT)
++                .map { it.filter { c -> c.isLetterOrDigit() } }
++                .filter { it.isNotEmpty() && foldLatin(it) !in ALBUM_NOISE_WORDS }
++        return words.joinToString("").let { foldLatin(it) }.takeIf { it.isNotEmpty() }
++    }
++
++    /**
++     * Lowercase, `&` expanded, full-width ASCII folded, CJK brackets folded
++     * to ASCII parens. Accents survive here (queries keep them); comparisons
++     * fold through [foldLatin]. No NFKC — commonMain has no Normalizer.
++     */
++    internal fun normalize(text: String): String =
++        buildString(text.length) {
++            for (c in text.lowercase()) {
++                when {
++                    c == '&' -> append(" and ")
++                    c.code in 0xFF01..0xFF5E -> append((c.code - 0xFEE0).toChar())
++                    c in CJK_OPEN -> append('(')
++                    c in CJK_CLOSE -> append(')')
++                    else -> append(c)
++                }
++            }
++        }
++
++    /**
++     * Latin letters without accents, for comparing only. Latin scripts only:
++     * other scripts carry meaning in combining marks that must not be dropped.
++     */
++    internal fun foldLatin(text: String): String =
++        buildString(text.length) {
++            for (c in text) {
++                when {
++                    c.code in 0x0300..0x036F -> Unit
++                    c == 'ı' -> append('i')
++                    c == 'æ' -> append("ae")
++                    c == 'œ' -> append("oe")
++                    c == 'ß' -> append("ss")
++                    c == 'þ' -> append("th")
++                    c in 'à'..'å' || c in 'ā'..'ą' -> append('a')
++                    c in 'ç' || c in 'ć'..'č' -> append('c')
++                    c in 'ď' || c == 'đ' -> append('d')
++                    c in 'è'..'ë' || c in 'ē'..'ě' -> append('e')
++                    c in 'ĝ'..'ģ' -> append('g')
++                    c in 'ĥ'..'ħ' -> append('h')
++                    c in 'ì'..'ï' || c in 'ĩ'..'į' -> append('i')
++                    c == 'ĵ' -> append('j')
++                    c == 'ķ' -> append('k')
++                    c in 'ĺ'..'ł' -> append('l')
++                    c in 'ñ'..'ŋ' -> append('n')
++                    c in 'ò'..'ö' || c == 'ø' || c in 'ō'..'ő' -> append('o')
++                    c in 'ŕ'..'ř' -> append('r')
++                    c in 'ś'..'š' -> append('s')
++                    c in 'ţ'..'ŧ' -> append('t')
++                    c in 'ù'..'ü' || c in 'ũ'..'ų' -> append('u')
++                    c in 'ý'..'ÿ' -> append('y')
++                    c in 'ź'..'ž' -> append('z')
++                    else -> append(c)
++                }
++            }
++        }
++
++    private fun containsCJKChar(c: Char): Boolean =
++        c.code in 0x3040..0x30FF ||
++            c.code in 0x3400..0x4DBF ||
++            c.code in 0x4E00..0x9FFF ||
++            c.code in 0xAC00..0xD7A3 ||
++            c.code in 0xF900..0xFAFF ||
++            c.code in 0xFF66..0xFF9D
++
++    private val BRACKETED = Regex("""[(\[]([^()\[\]]*)[)\]]""")
++    private val DASH = Regex("""\s+[-–—|]+\s+""")
++    private val WORD_SPLIT = Regex("""[\s.·~〜]+""")
++    private val FEATURING = Regex("""\b(feat|ft|featuring|with)\b.*""")
++    private val PT_BR_FEATURING = Regex("""\bpart\.\s*""")
++    private val CJK_OPEN = "「『【〈《〔［｛"
++    private val CJK_CLOSE = "」』】〉》〕］｝"
++    private val ARTIST_SEPARATORS =
++        Regex("""\s*(?:[,&/;·|、，×]|\band\b|\bx\b|\bvs\.?\b|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b)\s*""")
++
++    private val VERSION_WORDS =
++        setOf(
++            "remix",
++            "remixes",
++            "rmx",
++            "refix",
++            "flip",
++            "bootleg",
++            "mashup",
++            "medley",
++            "live",
++            "concert",
++            "unplugged",
++            "acoustic",
++            "instrumental",
++            "karaoke",
++            "vocals",
++            "vocal",
++            "acapella",
++            "acappella",
++            "backing",
++            "stems",
++            "stem",
++            "cover",
++            "demo",
++            "reprise",
++            "remake",
++            "rework",
++            "extended",
++            "edit",
++            "version",
++            "mix",
++            "dub",
++            "vip",
++            "session",
++            "sessions",
++            "sped",
++            "slowed",
++            "reverb",
++            "nightcore",
++            "lofi",
++            "orchestral",
++            "symphonic",
++            "part",
++            "pt",
++            "chapter",
++            "カバー",
++            "カラオケ",
++            "リミックス",
++            "ライブ",
++            "アコースティック",
++            "インスト",
++            "バージョン",
++            "歌ってみた",
++            "踊ってみた",
++            "弾いてみた",
++            "翻唱",
++            "现场",
++            "混音",
++            "커버",
++            "라이브",
++            "리믹스",
++        )
++
++    private val TRAILING_TAKES =
++        setOf("instrumental", "karaoke", "acapella", "acappella", "remix", "rmx", "nightcore")
++
++    private val NEUTRAL_SEGMENTS =
++        setOf(
++            "albumversion",
++            "originalversion",
++            "originalmix",
++            "singleversion",
++            "radioversion",
++            "radioedit",
++            "stereoversion",
++            "monoversion",
++            "studioversion",
++            "fullversion",
++            "standardversion",
++            "explicitversion",
++            "deluxeversion",
++            "originaltrack",
++        )
++
++    private val YOUTUBE_TYPE_LABELS =
++        setOf("musica", "video", "song", "album", "artista", "artist")
++
++    private val NOISE_WORDS =
++        setOf(
++            "official",
++            "video",
++            "audio",
++            "lyrics",
++            "lyric",
++            "lyrical",
++            "visualizer",
++            "song",
++            "songs",
++            "full",
++            "music",
++            "the",
++            "and",
++            "from",
++            "feat",
++            "ft",
++            "featuring",
++            "with",
++            "new",
++            "latest",
++            "free",
++            "download",
++            "remaster",
++            "remastered",
++            "explicit",
++            "clean",
++            "bonus",
++            "track",
++            "deluxe",
++            "original",
++            "album",
++            "single",
++            "hd",
++            "hq",
++            "4k",
++            "mp3",
++        )
++
++    private val ALBUM_NOISE_WORDS =
++        setOf(
++            "album",
++            "deluxe",
++            "edition",
++            "expanded",
++            "remaster",
++            "remastered",
++            "version",
++            "explicit",
++            "clean",
++            "bonus",
++            "anniversary",
++        )
++
++    private val TRAILING_NOISE =
++        setOf(
++            "song",
++            "songs",
++            "video",
++            "audio",
++            "lyrics",
++            "lyric",
++            "lyrical",
++            "official",
++            "full",
++            "hd",
++            "hq",
++            "4k",
++            "mp3",
++            "ost",
++            "soundtrack",
++        )
++
++    private val JOINING_WORDS = setOf("and")
++}
+\ No newline at end of file
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
+new file mode 100644
+index 0000000..8245150
+--- /dev/null
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
+@@ -0,0 +1,309 @@
++package com.maxrave.kotlinytmusicscraper.jiosaavn
++
++import com.maxrave.ktorext.getEngine
++import com.maxrave.logger.Logger
++import io.ktor.client.HttpClient
++import io.ktor.client.plugins.HttpTimeout
++import io.ktor.client.plugins.defaultRequest
++import io.ktor.client.request.get
++import io.ktor.client.request.header
++import io.ktor.client.request.parameter
++import io.ktor.client.statement.bodyAsText
++import io.ktor.http.HttpHeaders
++import io.ktor.http.HttpStatusCode
++import kotlinx.coroutines.CancellationException
++import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.JsonArray
++import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.JsonPrimitive
++import kotlinx.serialization.json.contentOrNull
++import kotlinx.serialization.json.jsonArray
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++
++/** A JioSaavn stream that cleared the matcher and the bitrate floor. */
++data class SaavnResolved(
++    val url: String,
++    val kbps: Int?,
++)
++
++/** A decoded CDN URL and the bitrate it will really deliver. */
++internal data class SaavnStream(
++    val url: String,
++    val kbps: Int?,
++)
++
++internal data class RawArtistMapItem(
++    val id: String = "",
++    val name: String = "",
++)
++
++internal data class RawArtistMap(
++    val primaryArtists: List<RawArtistMapItem> = emptyList(),
++)
++
++internal data class RawMoreInfo(
++    val albumId: String = "",
++    val album: String = "",
++    val encryptedMediaUrl: String = "",
++    val duration: String = "",
++    /** Whether a 320kbps rendition exists, as `"true"`/`"false"`. */
++    val has320: String = "",
++    val artistMap: RawArtistMap = RawArtistMap(),
++) {
++    val supports320: Boolean get() = has320.equals("true", ignoreCase = true)
++}
++
++internal data class RawSongItem(
++    val id: String = "",
++    val title: String = "",
++    val image: String = "",
++    val explicitContent: String = "",
++    val moreInfo: RawMoreInfo = RawMoreInfo(),
++) {
++    val isExplicit: Boolean
++        get() = explicitContent == "1" || explicitContent.equals("true", ignoreCase = true)
++}
++
++/**
++ * Select the highest JioSaavn CDN rendition without losing URL parameters.
++ * The `_320` rewrite happens only when [supports320] — asking the CDN for a
++ * rendition the catalogue says does not exist serves nothing, and labelling
++ * the offered 96 kbps file as 320 is how a player ends up displaying twice
++ * the bitrate it fetched. An unrecognised URL keeps its offered bitrate
++ * (null here) rather than claiming 320.
++ */
++internal fun selectBestSaavnStream(
++    decryptedUrl: String,
++    supports320: Boolean,
++): SaavnStream? {
++    if (decryptedUrl.isBlank()) return null
++    val rendition =
++        Regex(
++            "_(48|96|160|320)\\.(mp4|aac|mp3)(?=[?#]|$)",
++            RegexOption.IGNORE_CASE,
++        ).find(decryptedUrl) ?: return SaavnStream(decryptedUrl, null)
++    val offered = rendition.groupValues[1].toInt()
++    if (!supports320) return SaavnStream(decryptedUrl, offered)
++    val extension = rendition.groupValues[2]
++    return SaavnStream(
++        decryptedUrl.replaceRange(rendition.range, "_320.$extension"),
++        320,
++    )
++}
++
++/** Put uncensored catalogue rows ahead of their clean duplicates (stable). */
++internal fun prioritizeExplicit(songs: List<RawSongItem>): List<RawSongItem> = songs.sortedByDescending { it.isExplicit }
++
++internal fun RawSongItem.toCandidate(): JioSaavnMatcher.Candidate {
++    val primaryArtists = moreInfo.artistMap.primaryArtists.joinToString(", ") { it.name }
++    return JioSaavnMatcher.Candidate(
++        id = id,
++        title = title,
++        artist = primaryArtists,
++        album = moreInfo.album.ifBlank { null },
++        durationSec = moreInfo.duration.toIntOrNull(),
++        isExplicit = isExplicit,
++    )
++}
++
++/**
++ * JioSaavn catalogue client, ported from BitChord's `JioSaavnService` with
++ * the Android-only pieces replaced: the shared Ktor engine from
++ * `getEngine()` instead of an OkHttp client, manual JSON-tree decoding
++ * instead of serialization models, and [DesCipher] instead of
++ * `javax.crypto`. Base URL is plain text rather than base64-obfuscated.
++ */
++internal object JioSaavnService {
++    private const val TAG = "JioSaavn"
++    private const val BASE_URL = "https://www.jiosaavn.com/api.php"
++
++    /** Below this a JioSaavn stream only downgrades the YouTube stream it would replace. */
++    const val MIN_USABLE_KBPS = 96
++
++    private val json =
++        Json {
++            isLenient = true
++            ignoreUnknownKeys = true
++        }
++
++    private val client by lazy {
++        HttpClient(getEngine()) {
++            expectSuccess = false
++            install(HttpTimeout) {
++                requestTimeoutMillis = 6_000
++                connectTimeoutMillis = 4_000
++                socketTimeoutMillis = 6_000
++            }
++            defaultRequest {
++                url(BASE_URL)
++                header(HttpHeaders.Accept, "application/json")
++                header(
++                    HttpHeaders.UserAgent,
++                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
++                )
++                header("X-Forwarded-For", "49.36.0.1")
++                header("X-Real-IP", "49.36.0.1")
++                header(HttpHeaders.AcceptLanguage, "en-IN,en;q=0.9")
++                header(HttpHeaders.Cookie, "explicit_content=1")
++            }
++        }
++    }
++
++    suspend fun searchSongs(query: String): List<RawSongItem> {
++        val response =
++            try {
++                client.get {
++                    parameter("__call", "search.getResults")
++                    parameter("_format", "json")
++                    parameter("_marker", "0")
++                    parameter("api_version", "4")
++                    parameter("ctx", "android")
++                    parameter("q", query)
++                    parameter("p", "1")
++                    parameter("n", "10")
++                }
++            } catch (e: CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                Logger.w(TAG, "JioSaavn search error: ${e.message}")
++                return emptyList()
++            }
++        if (response.status != HttpStatusCode.OK) {
++            Logger.w(TAG, "JioSaavn search failed: HTTP ${response.status.value}")
++            return emptyList()
++        }
++        return runCatching { parseSearchResponse(response.bodyAsText()) }
++            .onFailure {
++                if (it is CancellationException) throw it
++                Logger.w(TAG, "JioSaavn search parse error: ${it.message}")
++            }.getOrDefault(emptyList())
++    }
++
++    suspend fun fetchSong(songId: String): RawSongItem? {
++        val response =
++            try {
++                client.get {
++                    parameter("__call", "song.getDetails")
++                    parameter("_format", "json")
++                    parameter("_marker", "0")
++                    parameter("api_version", "4")
++                    parameter("ctx", "android")
++                    parameter("pids", songId)
++                }
++            } catch (e: CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                Logger.w(TAG, "JioSaavn getDetails error: ${e.message}")
++                return null
++            }
++        if (response.status != HttpStatusCode.OK) {
++            Logger.w(TAG, "JioSaavn getDetails failed: HTTP ${response.status.value}")
++            return null
++        }
++        return runCatching { parseSongDetails(response.bodyAsText()) }
++            .onFailure {
++                if (it is CancellationException) throw it
++                Logger.w(TAG, "JioSaavn getDetails parse error: ${it.message}")
++            }.getOrNull()
++    }
++
++    /**
++     * Resolve [target] to a playable stream or null. Each query asks once;
++     * the matcher must prove a candidate is the same recording and the
++     * collision guard must leave exactly one choice, then the details call
++     * supplies the encrypted URL for the proven row. A rendition at or
++     * below [MIN_USABLE_KBPS] is a miss, never a downgrade.
++     */
++    suspend fun resolve(target: JioSaavnMatcher.Target): SaavnResolved? {
++        for (query in JioSaavnMatcher.queries(target)) {
++            val raw = prioritizeExplicit(searchSongs(query))
++            if (raw.isEmpty()) continue
++            val pick = JioSaavnMatcher.pickBest(raw.map { it.toCandidate() }, target) ?: continue
++            val rawPick = raw.firstOrNull { it.id == pick.id } ?: continue
++            val details = fetchSong(pick.id)
++            val source = details ?: rawPick
++            val stream = bestStream(source.moreInfo.encryptedMediaUrl, source.moreInfo.supports320) ?: continue
++            if (stream.url.isBlank()) continue
++            if (stream.kbps != null && stream.kbps <= MIN_USABLE_KBPS) {
++                Logger.d(TAG, "JioSaavn only offered ${stream.kbps}kbps for '${target.title}'; refusing")
++                continue
++            }
++            return SaavnResolved(url = stream.url, kbps = stream.kbps)
++        }
++        return null
++    }
++
++    private fun bestStream(
++        encryptedUrl: String,
++        supports320: Boolean,
++    ): SaavnStream? {
++        val decryptedUrl = DesCipher.decryptSaavnUrl(encryptedUrl)
++        return selectBestSaavnStream(decryptedUrl, supports320)
++    }
++
++    internal fun parseSearchResponse(body: String): List<RawSongItem> {
++        val root = json.parseToJsonElement(body).jsonObject
++        val results = root["results"] as? JsonArray ?: return emptyList()
++        return results.mapNotNull { (it as? JsonObject)?.let { parseRawSong(it) } }
++    }
++
++    /**
++     * `song.getDetails` does not use the search envelope: it answers with a
++     * map keyed by the requested id (or a `songs` array). Both shapes are
++     * read so either endpoint changing its mind breaks only one call.
++     */
++    internal fun parseSongDetails(body: String): RawSongItem? {
++        val root = json.parseToJsonElement(body).jsonObject
++        val songElement =
++            (root["songs"] as? JsonArray)?.firstOrNull() as? JsonObject
++                ?: root.values.firstOrNull { it is JsonObject } as? JsonObject
++                ?: return null
++        return parseRawSong(songElement)
++    }
++
++    private fun parseRawSong(obj: JsonObject): RawSongItem {
++        val moreInfo = obj["more_info"] as? JsonObject ?: JsonObject(emptyMap())
++        return RawSongItem(
++            id = obj.str("id"),
++            title = obj.str("title"),
++            image = obj.str("image"),
++            explicitContent = obj.str("explicit_content"),
++            moreInfo =
++                RawMoreInfo(
++                    albumId = moreInfo.str("album_id"),
++                    album = moreInfo.str("album"),
++                    encryptedMediaUrl = moreInfo.str("encrypted_media_url"),
++                    duration = moreInfo.str("duration"),
++                    has320 = moreInfo.str("320kbps"),
++                    artistMap = RawArtistMap(primaryArtists = parseArtists(moreInfo)),
++                ),
++        )
++    }
++
++    /**
++     * Primary artists arrive three ways depending on endpoint: a
++     * `more_info.primary_artists` array, a nested
++     * `more_info.artistMap.primary_artists` array (with an `artists`
++     * sibling), or a comma-joined `primary_artists` string. All three are
++     * read so a catalogue reshuffle degrades to fewer credits, not none.
++     */
++    private fun parseArtists(moreInfo: JsonObject): List<RawArtistMapItem> {
++        fun JsonArray.toArtists(): List<RawArtistMapItem> =
++            mapNotNull { item ->
++                (item as? JsonObject)?.let { RawArtistMapItem(id = it.str("id"), name = it.str("name")) }
++            }.filter { it.name.isNotBlank() }
++
++        (moreInfo["primary_artists"] as? JsonArray)?.let { if (it.isNotEmpty()) return it.toArtists() }
++        val artistMap = moreInfo["artistMap"] as? JsonObject
++        (artistMap?.get("primary_artists") as? JsonArray)?.let { if (it.isNotEmpty()) return it.toArtists() }
++        (artistMap?.get("artists") as? JsonArray)?.let { if (it.isNotEmpty()) return it.toArtists() }
++        val asString = moreInfo.str("primary_artists")
++        if (asString.isNotBlank()) {
++            return asString.split(",").map { RawArtistMapItem(name = it.trim()) }.filter { it.name.isNotBlank() }
++        }
++        return emptyList()
++    }
++
++    private fun JsonObject.str(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
++}
+\ No newline at end of file
+diff --git a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/DesCipherTest.kt b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/DesCipherTest.kt
+new file mode 100644
+index 0000000..91b08ac
+--- /dev/null
++++ b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/DesCipherTest.kt
+@@ -0,0 +1,67 @@
++package com.maxrave.kotlinytmusicscraper.jiosaavn
++
++import kotlin.io.encoding.Base64
++import kotlin.io.encoding.ExperimentalEncodingApi
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
++
++@OptIn(ExperimentalEncodingApi::class)
++class DesCipherTest {
++    private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
++
++    private fun unhex(text: String): ByteArray = ByteArray(text.length / 2) { text.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
++
++    @Test
++    fun fipsVector() {
++        // FIPS 46-3 worked example.
++        val key = unhex("133457799BBCDFF1")
++        assertEquals("85e813540f0ab405", hex(DesCipher.encryptBlock(key, unhex("0123456789ABCDEF"))))
++        assertEquals("0123456789abcdef", hex(DesCipher.decryptBlock(key, unhex("85E813540F0AB405"))))
++    }
++
++    @Test
++    fun roundTripsBlocks() {
++        val key = "38346591".encodeToByteArray()
++        val block = "https://".encodeToByteArray()
++        assertTrue(DesCipher.decryptBlock(key, DesCipher.encryptBlock(key, block)).contentEquals(block))
++    }
++
++    @Test
++    fun pkcs5DecryptStripsPadding() {
++        val key = "38346591".encodeToByteArray()
++        val plain = "https://aac.saavncdn.com/123/abc_96.mp4".encodeToByteArray()
++        val pad = 8 - (plain.size % 8)
++        val padded = plain + ByteArray(pad) { pad.toByte() }
++        val encrypted = ByteArray(padded.size)
++        for (offset in padded.indices step 8) {
++            DesCipher.encryptBlock(key, padded.copyOfRange(offset, offset + 8)).copyInto(encrypted, offset)
++        }
++        assertEquals(plain.decodeToString(), DesCipher.decryptEcbPkcs5(key, encrypted)?.decodeToString())
++    }
++
++    @Test
++    fun pkcs5RejectsBadPaddingAndShapes() {
++        val key = "38346591".encodeToByteArray()
++        assertNull(DesCipher.decryptEcbPkcs5(key, ByteArray(0)))
++        assertNull(DesCipher.decryptEcbPkcs5(key, ByteArray(7)))
++        // Encrypts cleanly but the last byte is not a valid pad length.
++        val forged = DesCipher.encryptBlock(key, ByteArray(8))
++        assertNull(DesCipher.decryptEcbPkcs5(key, forged))
++    }
++
++    @Test
++    fun decryptsSaavnFixtureUrl() {
++        // "https://aac.saavncdn.com/123/abc_96.mp4" under the catalogue key.
++        val encrypted = "ID2ieOjCrwfgWvL5sXl4B1ImC5QfbsDyQd+aqn5Yzr2U+KewMUhPxQ=="
++        assertEquals("https://aac.saavncdn.com/123/abc_96.mp4", DesCipher.decryptSaavnUrl(encrypted))
++    }
++
++    @Test
++    fun garbageDecryptsToBlank() {
++        assertEquals("", DesCipher.decryptSaavnUrl(""))
++        assertEquals("", DesCipher.decryptSaavnUrl("not base64!!"))
++        assertEquals("", DesCipher.decryptSaavnUrl(Base64.encode(ByteArray(8))))
++    }
++}
+\ No newline at end of file
+diff --git a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt
+new file mode 100644
+index 0000000..611d424
+--- /dev/null
++++ b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt
+@@ -0,0 +1,134 @@
++package com.maxrave.kotlinytmusicscraper.jiosaavn
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
++
++class JioSaavnMatcherTest {
++    private fun candidate(
++        id: String,
++        title: String,
++        artist: String,
++        album: String? = null,
++        durationSec: Int? = 200,
++    ) = JioSaavnMatcher.Candidate(id = id, title = title, artist = artist, album = album, durationSec = durationSec)
++
++    private fun target(
++        title: String,
++        artist: String,
++        durationSec: Int? = 200,
++        album: String? = null,
++    ) = JioSaavnMatcher.Target(title = title, artist = artist, durationSec = durationSec, album = album)
++
++    @Test
++    fun packagingAsideIsStripped() {
++        val wanted = target("Paniyon Sa (From \"Satyamev Jayate\")", "Atif Aslam, Tulsi Kumar", album = "Satyamev Jayate")
++        val match = candidate("1", "Paniyon Sa", "Atif Aslam, Tulsi Kumar", album = "Satyamev Jayate")
++        assertEquals("1", JioSaavnMatcher.pickBest(listOf(match), wanted)?.id)
++    }
++
++    @Test
++    fun neutralAlbumVersionAsideIsNotAVersion() {
++        val wanted = target("Night Changes", "One Direction")
++        val match = candidate("1", "Night Changes (Album Version)", "One Direction")
++        assertEquals("1", JioSaavnMatcher.pickBest(listOf(match), wanted)?.id)
++    }
++
++    @Test
++    fun liveTakeIsRefusedForStudioTarget() {
++        val wanted = target("Night Changes", "One Direction")
++        assertNull(JioSaavnMatcher.pickBest(listOf(candidate("1", "Night Changes (Live)", "One Direction")), wanted))
++        assertNull(JioSaavnMatcher.pickBest(listOf(candidate("2", "Night Changes Live", "One Direction")), wanted))
++    }
++
++    @Test
++    fun trailingLabelIsStripped() {
++        val wanted = target("Tum Hi Ho", "Arijit Singh")
++        assertEquals(
++            "1",
++            JioSaavnMatcher.pickBest(listOf(candidate("1", "Tum Hi Ho Audio", "Arijit Singh")), wanted)?.id,
++        )
++    }
++
++    @Test
++    fun diacriticsFoldForComparison() {
++        val wanted = target("Şımarık", "Tarkan")
++        assertEquals("1", JioSaavnMatcher.pickBest(listOf(candidate("1", "Simarik", "Tarkan")), wanted)?.id)
++    }
++
++    @Test
++    fun wrongArtistIsRefused() {
++        val wanted = target("Lovely", "Billie Eilish")
++        assertNull(JioSaavnMatcher.pickBest(listOf(candidate("1", "Lovely", "Someone Else")), wanted))
++    }
++
++    @Test
++    fun runtimeMustAgreeToThreeSeconds() {
++        val wanted = target("Song", "Singer", durationSec = 200)
++        assertNull(JioSaavnMatcher.pickBest(listOf(candidate("1", "Song", "Singer", durationSec = 210)), wanted))
++        assertEquals(
++            "2",
++            JioSaavnMatcher.pickBest(listOf(candidate("2", "Song", "Singer", durationSec = 202)), wanted)?.id,
++        )
++    }
++
++    @Test
++    fun unknownTargetRuntimeSkipsLengthBar() {
++        val wanted = target("Song", "Singer", durationSec = null)
++        assertEquals(
++            "1",
++            JioSaavnMatcher.pickBest(listOf(candidate("1", "Song", "Singer", durationSec = 999)), wanted)?.id,
++        )
++    }
++
++    @Test
++    fun conflictingAlbumsWithEqualCreditsRefuseToGuess() {
++        val wanted = target("Collision Song", "Artist One")
++        val one = candidate("1", "Collision Song", "Artist One", album = "Film One", durationSec = 201)
++        val two = candidate("2", "Collision Song", "Artist One", album = "Film Two", durationSec = 202)
++        assertTrue(JioSaavnMatcher.hasConflictingAlbums(listOf(one, two), wanted))
++        assertNull(JioSaavnMatcher.pickBest(listOf(one, two), wanted))
++    }
++
++    @Test
++    fun uniquelyFullerCreditResolvesCollision() {
++        val wanted = target("Collision Song", "Artist One")
++        val full = candidate("1", "Collision Song", "Artist One, Artist Two", album = "Film One", durationSec = 201)
++        val short = candidate("2", "Collision Song", "Artist One", album = "Film Two", durationSec = 202)
++        assertEquals("1", JioSaavnMatcher.uniquelyMostCreditedCloseMatch(listOf(full, short), wanted)?.id)
++        assertEquals("1", JioSaavnMatcher.pickBest(listOf(short, full), wanted)?.id)
++    }
++
++    @Test
++    fun namedTargetAlbumDisambiguates() {
++        val wanted = target("Collision Song", "Artist One", album = "Film Two")
++        val one = candidate("1", "Collision Song", "Artist One", album = "Film One", durationSec = 201)
++        val two = candidate("2", "Collision Song", "Artist One", album = "Film Two", durationSec = 202)
++        assertFalse(JioSaavnMatcher.hasConflictingAlbums(listOf(one, two), wanted))
++        assertEquals("2", JioSaavnMatcher.pickBest(listOf(one, two), wanted)?.id)
++    }
++
++    @Test
++    fun sharesArtistHandlesPartialCreditsAndWholeWords() {
++        assertTrue(JioSaavnMatcher.sharesArtist("Atif Aslam", "Atif Aslam, Tulsi Kumar"))
++        assertTrue(JioSaavnMatcher.sharesArtist("Artist One feat. Guest", "Artist One"))
++        assertFalse(JioSaavnMatcher.sharesArtist("Queen", "Queensrÿche"))
++        assertFalse(JioSaavnMatcher.sharesArtist("Singer", ""))
++    }
++
++    @Test
++    fun withinSecondsBoundaries() {
++        assertTrue(JioSaavnMatcher.withinSeconds(100, 103, 3))
++        assertFalse(JioSaavnMatcher.withinSeconds(100, 104, 3))
++        assertFalse(JioSaavnMatcher.withinSeconds(null, 100, 3))
++        assertFalse(JioSaavnMatcher.withinSeconds(100, null, 3))
++    }
++
++    @Test
++    fun queriesStripPackagingAndKeepArtist() {
++        val queries = JioSaavnMatcher.queries(target("Song (Official Audio)", "Singer Name"))
++        assertEquals(listOf("song singer name", "song"), queries)
++    }
++}
+\ No newline at end of file
+diff --git a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnSelectBestTest.kt b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnSelectBestTest.kt
+new file mode 100644
+index 0000000..d1ab64f
+--- /dev/null
++++ b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnSelectBestTest.kt
+@@ -0,0 +1,58 @@
++package com.maxrave.kotlinytmusicscraper.jiosaavn
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNull
++
++class JioSaavnSelectBestTest {
++    @Test
++    fun rewritesTo320WhenCatalogueSupportsIt() {
++        val stream = selectBestSaavnStream("https://aac.saavncdn.com/1/abc_96.mp4", supports320 = true)
++        assertEquals("https://aac.saavncdn.com/1/abc_320.mp4", stream?.url)
++        assertEquals(320, stream?.kbps)
++    }
++
++    @Test
++    fun keepsOfferedBitrateWhenCatalogueSaysNo320() {
++        val stream = selectBestSaavnStream("https://aac.saavncdn.com/1/abc_96.mp4", supports320 = false)
++        assertEquals("https://aac.saavncdn.com/1/abc_96.mp4", stream?.url)
++        assertEquals(96, stream?.kbps)
++    }
++
++    @Test
++    fun preservesQueryAndFragment() {
++        val withQuery = selectBestSaavnStream("https://aac.saavncdn.com/1/abc_160.aac?auth=1", supports320 = true)
++        assertEquals("https://aac.saavncdn.com/1/abc_320.aac?auth=1", withQuery?.url)
++        val withFragment = selectBestSaavnStream("https://aac.saavncdn.com/1/abc_48.mp3#x", supports320 = true)
++        assertEquals("https://aac.saavncdn.com/1/abc_320.mp3#x", withFragment?.url)
++        assertEquals(320, withFragment?.kbps)
++    }
++
++    @Test
++    fun extensionCaseIsPreserved() {
++        val stream = selectBestSaavnStream("https://aac.saavncdn.com/1/abc_96.MP4", supports320 = true)
++        assertEquals("https://aac.saavncdn.com/1/abc_320.MP4", stream?.url)
++    }
++
++    @Test
++    fun unrecognisedRenditionIsNeverLabelled320() {
++        val stream = selectBestSaavnStream("https://aac.saavncdn.com/1/abc.mp4", supports320 = true)
++        assertEquals("https://aac.saavncdn.com/1/abc.mp4", stream?.url)
++        assertNull(stream?.kbps)
++    }
++
++    @Test
++    fun blankUrlIsNull() {
++        assertNull(selectBestSaavnStream("", supports320 = true))
++        assertNull(selectBestSaavnStream("   ", supports320 = true))
++    }
++
++    @Test
++    fun explicitRowsSortFirstStably() {
++        val clean = RawSongItem(id = "clean", explicitContent = "0")
++        val explicitOne = RawSongItem(id = "exp1", explicitContent = "1")
++        val explicitTwo = RawSongItem(id = "exp2", explicitContent = "true")
++        val ordered = prioritizeExplicit(listOf(clean, explicitOne, explicitTwo))
++        assertEquals(listOf("exp1", "exp2", "clean"), ordered.map { it.id })
++    }
++}
+\ No newline at end of file
+diff --git a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnServiceParseTest.kt b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnServiceParseTest.kt
+new file mode 100644
+index 0000000..54004a5
+--- /dev/null
++++ b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnServiceParseTest.kt
+@@ -0,0 +1,79 @@
++package com.maxrave.kotlinytmusicscraper.jiosaavn
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
++
++class JioSaavnServiceParseTest {
++    private val songJson = """
++        {"id":"abc123","title":"Tum Hi Ho","image":"https://example.com/150x150.jpg",
++         "explicit_content":"0",
++         "more_info":{"album_id":"alb1","album":"Aashiqui 2","duration":"210","320kbps":"true",
++          "encrypted_media_url":"ENC",
++          "primary_artists":[{"id":"a1","name":"Arijit Singh"}]}}
++    """
++
++    @Test
++    fun parsesSearchEnvelope() {
++        val rows = JioSaavnService.parseSearchResponse("""{"results":[$songJson]}""")
++        assertEquals(1, rows.size)
++        val row = rows.single()
++        assertEquals("abc123", row.id)
++        assertEquals("Tum Hi Ho", row.title)
++        assertEquals("Aashiqui 2", row.moreInfo.album)
++        assertEquals("210", row.moreInfo.duration)
++        assertTrue(row.moreInfo.supports320)
++        assertEquals("ENC", row.moreInfo.encryptedMediaUrl)
++        val candidate = row.toCandidate()
++        assertEquals("Arijit Singh", candidate.artist)
++        assertEquals("Aashiqui 2", candidate.album)
++        assertEquals(210, candidate.durationSec)
++    }
++
++    @Test
++    fun parsesDetailsKeyedById() {
++        val row = JioSaavnService.parseSongDetails("""{"abc123":$songJson}""")
++        assertEquals("abc123", row?.id)
++        assertEquals("Tum Hi Ho", row?.title)
++    }
++
++    @Test
++    fun parsesDetailsSongsArray() {
++        val row = JioSaavnService.parseSongDetails("""{"songs":[$songJson]}""")
++        assertEquals("abc123", row?.id)
++    }
++
++    @Test
++    fun parsesNestedArtistMapAndExplicitFlag() {
++        val body =
++            """
++            {"results":[{"id":"x1","title":"Song","explicit_content":"1",
++             "more_info":{"album":"Alb","duration":"200","320kbps":"false","encrypted_media_url":"E",
++              "artistMap":{"primary_artists":[{"id":"a1","name":"One"},{"id":"a2","name":"Two"}],
++                           "artists":[{"id":"a1","name":"One"}]}}}]}
++            """
++        val row = JioSaavnService.parseSearchResponse(body).single()
++        assertTrue(row.isExplicit)
++        assertEquals("One, Two", row.toCandidate().artist)
++    }
++
++    @Test
++    fun parsesCommaStringArtists() {
++        val body =
++            """
++            {"results":[{"id":"x1","title":"Song",
++             "more_info":{"album":"Alb","duration":"200","primary_artists":"One, Two"}}]}
++            """
++        val row = JioSaavnService.parseSearchResponse(body).single()
++        assertEquals("One, Two", row.toCandidate().artist)
++    }
++
++    @Test
++    fun garbageShapesAreEmptyNotCrashes() {
++        assertEquals(emptyList(), JioSaavnService.parseSearchResponse("""{"results":[]}"""))
++        assertEquals(emptyList(), JioSaavnService.parseSearchResponse("""{}"""))
++        assertNull(JioSaavnService.parseSongDetails("""{}"""))
++        assertNull(JioSaavnService.parseSongDetails("""{"songs":[]}"""))
++    }
++}
+\ No newline at end of file

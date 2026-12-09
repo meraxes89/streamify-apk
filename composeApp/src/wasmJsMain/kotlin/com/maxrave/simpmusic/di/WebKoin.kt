@@ -87,6 +87,7 @@ val webAppModule = module {
             override fun getFullMetadata(videoId: String): Flow<Resource<Track>> = flowOf(Resource.Error("Not implemented"))
             override fun is403Url(url: String): Flow<Boolean> = flowOf(false)
             override suspend fun invalidateFormat(videoId: String) {}
+            override suspend fun invalidateAllFormats() {}
             override fun getExtractSource(videoId: String): String? = "Termux SABR Backend"
         }
     }

@@ -24,7 +24,8 @@ tests: [core/data/src/jvmTest/]
 
 - Local Room state is the source of truth; Supabase is the sync peer.
 - `.backup` restore (`SettingsViewModel.android.kt` / `SettingsViewModel.jvm.kt`) stages incoming SQLite entries, verifies the 16-byte `SQLite format 3` header and minimum 100-byte size (`SqliteBackupValidation`), and deletes stale `-wal`, `-shm`, and `-journal` sidecars (`SqliteRestoreHelper`) before replacing the target database file (#463).
-- Now Playing style default is the platform expect `defaultNowPlayingStyle()` carried in `core.patch` (#538 P2): Android (minSdk 26) falls back to `APPLE_MUSIC`, JVM/iOS to `SPOTIFY`; an explicit `NOW_PLAYING_STYLE` preference always wins. ComposeApp mirrors the expect to seed collector initials, so Android never flashes Spotify for a frame.
+- Now Playing style default is the platform expect `defaultNowPlayingStyle()` carried in `patches/core/0001-base-core.patch` (#538 P2; series adopted in #541 Phase 1): Android (minSdk 26) falls back to `APPLE_MUSIC`, JVM/iOS to `SPOTIFY`; an explicit `NOW_PLAYING_STYLE` preference always wins. ComposeApp mirrors the expect to seed collector initials, so Android never flashes Spotify for a frame.
+- `jio_saavn_enabled` DataStore preference (#541, `patches/core/0002-jiosaavn-stream-provider.patch`): String `"TRUE"/"FALSE"` following the house pattern, **default `TRUE`** — absent key means the JioSaavn provider attempts resolution (see S12 for the swap policy). `deleteAllNewFormats()` (`DatabaseDao`, `DELETE FROM new_format`) backs `StreamRepository.invalidateAllFormats()`, called when the preference flips so rows resolved under the previous provider stop serving.
 
 ## Interfaces
 
@@ -43,4 +44,4 @@ tests: [core/data/src/jvmTest/]
 
 - Replace blocking reads with cached settings snapshots.
 
-<!-- doc-verified-against: 94c15e975535394c0ccae8409b803adb6d9e05a5 -->
+<!-- doc-verified-against: 2440078051a463955d2a75521e1f8b7f76d20f0b -->
