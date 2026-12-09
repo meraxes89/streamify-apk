@@ -94,7 +94,7 @@ fun MixForYouScreen(
         derivedStateOf { gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0 }
     }
 
-    var topAppBarHeight by remember { mutableStateOf(0.dp) }
+    var topAppBarHeight by remember { mutableStateOf(TopAppBarDefaults.TopAppBarExpandedHeight) }
 
     // Home's ambient top glow, tinted from the FIRST mix's artwork — the same DominantColorState +
     // network-loader machinery HomeScreen runs on its main thumbnail, including the light-theme
@@ -147,6 +147,7 @@ fun MixForYouScreen(
         // translation tracks the first row exactly and parks once it has passed; whatever remains
         // at the hand-off sits deep in the scrim tail, so the switch does not pop. Inside the haze
         // source on purpose: the blurred top app bar frosts the glow exactly as it frosts artwork.
+        val scrimBrush = remember(pageBackground) { artworkScrimBrush(pageBackground) }
         Box(
             Modifier
                 .graphicsLayer {
@@ -160,12 +161,13 @@ fun MixForYouScreen(
                 .height(AmbientGlowHeight)
                 .angledGradientBackground(listOf(animatedColor, pageBackground), 25f),
         ) {
-            Box(
+            val scrimBrush = remember(pageBackground) { artworkScrimBrush(pageBackground) }
+        Box(
                 Modifier
                     .fillMaxWidth()
                     .height(180.dp)
                     .align(Alignment.BottomCenter)
-                    .background(artworkScrimBrush(pageBackground)),
+                    .background(scrimBrush),
             )
         }
         GridLibraryPlaylist(

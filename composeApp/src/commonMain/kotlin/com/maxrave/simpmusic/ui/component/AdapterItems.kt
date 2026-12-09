@@ -734,10 +734,12 @@ fun HomeItemContentPlaylist(
                     is MonthlyRecapItem -> null
                     else -> null
                 }
+            val thumbPx = with(LocalDensity.current) { thumbSize.roundToPx().coerceAtLeast(1) }
             Box {
                 if (data is LocalPlaylistEntity) {
                     PlaylistArtwork(
                         playlist = data,
+                        targetSizePx = thumbPx,
                         modifier =
                             (if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.size(thumbSize))
                                 .aspectRatio(1f)
@@ -752,17 +754,22 @@ fun HomeItemContentPlaylist(
                                 ).hoverZoom(hovered),
                     )
                 } else {
-                    AsyncImage(
-                        model =
+                    val context = LocalPlatformContext.current
+                    val imageRequest =
+                        remember(thumb, thumbPx, context) {
                             ImageRequest
-                                .Builder(LocalPlatformContext.current)
+                                .Builder(context)
                                 .data(thumb)
+                                .size(thumbPx, thumbPx)
                                 .diskCachePolicy(CachePolicy.ENABLED)
                                 .memoryCachePolicy(CachePolicy.ENABLED)
                                 .diskCacheKey(thumb)
                                 .memoryCacheKey(thumb)
-                                .crossfade(550)
-                                .build(),
+                                .crossfade(150)
+                                .build()
+                        }
+                    AsyncImage(
+                        model = imageRequest,
                         placeholder =
                             when (data) {
                                 is ChartItem -> {

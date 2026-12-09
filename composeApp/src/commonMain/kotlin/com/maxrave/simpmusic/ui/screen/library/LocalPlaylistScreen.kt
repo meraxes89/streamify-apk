@@ -233,18 +233,23 @@ fun LocalPlaylistScreen(
 
     val aiPainter = rememberVectorPainter(SimpIcons.TipsAndUpdates)
     val limit = 1.5f
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val progressAnimated by transition.animateFloat(
-        initialValue = -limit,
-        targetValue = limit,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(5000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "shimmer",
-    )
-
+    var shouldShowSuggestButton by rememberSaveable { mutableStateOf(false) }
+    val progressAnimated =
+        if (shouldShowSuggestButton) {
+            val transition = rememberInfiniteTransition(label = "shimmer")
+            transition.animateFloat(
+                initialValue = -limit,
+                targetValue = limit,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(5000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                label = "shimmer",
+            ).value
+        } else {
+            0f
+        }
 
     val lazyState = rememberLazyListState()
     val firstItemVisible by remember {
@@ -252,19 +257,21 @@ fun LocalPlaylistScreen(
             lazyState.firstVisibleItemIndex == 0
         }
     }
-    val downloadState by viewModel.uiState.map { it.downloadState }.collectAsStateWithLifecycle(
+    val downloadStateFlow =
+        remember(viewModel) {
+            viewModel.uiState.map { it.downloadState }.distinctUntilChanged()
+        }
+    val downloadState by downloadStateFlow.collectAsStateWithLifecycle(
         initialValue = DownloadState.STATE_NOT_DOWNLOADED,
     )
     val downloadedMessage = stringResource(Res.string.downloaded)
     val downloadingMessage = stringResource(Res.string.downloading)
     var shouldHideTopBar by rememberSaveable { mutableStateOf(false) }
-    var shouldShowSuggestions by rememberSaveable { mutableStateOf(false) }
 
     val selectionState = rememberSongSelectionState()
     val selectionViewModel: SongSelectionViewModel = koinViewModel()
     var showSelectionSheet by rememberSaveable { mutableStateOf(false) }
     var showSelectionAddToPlaylist by rememberSaveable { mutableStateOf(false) }
-    var shouldShowSuggestButton by rememberSaveable { mutableStateOf(false) }
 
     val playingTrack by remember(sharedViewModel) {
         sharedViewModel.nowPlayingState
@@ -361,7 +368,7 @@ fun LocalPlaylistScreen(
             firstTimeGetLocalPlaylist = true
         }
     }
-    LaunchedEffect(key1 = uiState) {
+    LaunchedEffect(uiState.ytPlaylistId, uiState.syncState) {
         shouldShowSuggestButton =
             !uiState.ytPlaylistId.isNullOrEmpty() &&
             uiState.syncState == LocalPlaylistEntity.YouTubeSyncState.Synced
@@ -380,11 +387,20 @@ fun LocalPlaylistScreen(
     var paletteGeneratedFor by remember {
         mutableStateOf<String?>(null)
     }
-    val trackThumbnails = remember(trackPagingItems.itemCount) {
-        trackPagingItems.itemSnapshotList.items
-            .mapNotNull { it.first.thumbnails }
-            .filter { it.isNotBlank() }
-    }
+    val trackThumbnails =
+        remember(trackPagingItems.itemCount) {
+            val snapshot = trackPagingItems.itemSnapshotList
+            val collected = ArrayList<String>(4)
+            val seen = HashSet<String>(8)
+            for (i in 0 until snapshot.size) {
+                val thumb = snapshot[i]?.first?.thumbnails ?: continue
+                if (thumb.isNotBlank() && seen.add(thumb)) {
+                    collected.add(thumb)
+                    if (collected.size == 4) break
+                }
+            }
+            collected
+        }
     val paletteKey = uiState.thumbnail ?: "${uiState.id}_${trackThumbnails.firstOrNull().orEmpty()}"
 
     LaunchedEffect(bitmap) {
@@ -431,6 +447,14 @@ fun LocalPlaylistScreen(
             fallback = if (isDark) lerp(titleBase, Color.Black, 0.3f) else lerp(titleBase, Color.White, 0.85f),
         )
 
+    val formattedCreatedAt =
+        remember(uiState.inLibrary) {
+            uiState.inLibrary?.format(LOCAL_PLAYLIST_DATE_FORMAT) ?: ""
+        }
+    val mutedScrimBrush =
+        remember(mutedPaletteBg) {
+            artworkScrimBrush(mutedPaletteBg)
+        }
     // Loading dialog
     val showLoadingDialog by viewModel.showLoadingDialog.collectAsStateWithLifecycle()
     if (showLoadingDialog.first) {
@@ -552,7 +576,9 @@ fun LocalPlaylistScreen(
                                         resolvedThumbnails = trackThumbnails,
                                         shape = RectangleShape,
                                         onSuccessBitmap = {
-                                            bitmap = it
+                                            if (paletteGeneratedFor != paletteKey) {
+                                                bitmap = it
+                                            }
                                         },
                                         modifier =
                                             Modifier
@@ -567,7 +593,7 @@ fun LocalPlaylistScreen(
                                                 .fillMaxWidth()
                                                 .height((screenInfo.hDP * 0.35f).dp)
                                                 .align(Alignment.BottomCenter)
-                                                .background(artworkScrimBrush(mutedPaletteBg)),
+                                                .background(mutedScrimBrush),
                                     )
                                     Column(
                                         modifier =
@@ -597,21 +623,7 @@ fun LocalPlaylistScreen(
                                             text =
                                                 stringResource(
                                                     Res.string.created_at,
-                                                    uiState.inLibrary?.format(
-                                                        LocalDateTime.Format {
-                                                            hour()
-                                                            char(':')
-                                                            minute()
-                                                            chars(" - ")
-                                                            day()
-                                                            char(' ')
-                                                            monthName(
-                                                                MonthNames.ENGLISH_FULL,
-                                                            )
-                                                            char(' ')
-                                                            year()
-                                                        },
-                                                    ) ?: "",
+                                                    formattedCreatedAt,
                                                 ),
                                             style = typo().bodyMedium,
                                             color = Color(0xC4FFFFFF),
@@ -743,7 +755,9 @@ fun LocalPlaylistScreen(
                                             resolvedThumbnails = trackThumbnails,
                                             shape = ArtworkShape,
                                             onSuccessBitmap = {
-                                                bitmap = it
+                                                if (paletteGeneratedFor != paletteKey) {
+                                                    bitmap = it
+                                                }
                                             },
                                             modifier =
                                                 Modifier
@@ -771,21 +785,7 @@ fun LocalPlaylistScreen(
                                                 text =
                                                     stringResource(
                                                         Res.string.created_at,
-                                                        uiState.inLibrary?.format(
-                                                            LocalDateTime.Format {
-                                                                hour()
-                                                                char(':')
-                                                                minute()
-                                                                chars(" - ")
-                                                                day()
-                                                                char(' ')
-                                                                monthName(
-                                                                    MonthNames.ENGLISH_FULL,
-                                                                )
-                                                                char(' ')
-                                                                year()
-                                                            },
-                                                        ) ?: "",
+                                                        formattedCreatedAt,
                                                     ),
                                                 style = typo().bodyMedium,
                                                 color = if (isDark) Color(0xC4FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1458,54 +1458,19 @@ fun LocalPlaylistScreen(
         )
     }
     if (showSelectionSheet) {
-        val selectedIds = selectionState.selected.toList()
-        val removeLabel = stringResource(Res.string.remove_from_playlist)
-        SelectedSongsBottomSheet(
-            count = selectedIds.size,
+        LocalPlaylistSelectionSheetHost(
+            playlistId = uiState.id,
+            selectionState = selectionState,
+            selectionViewModel = selectionViewModel,
             onDismiss = { showSelectionSheet = false },
-            onPlayNext = {
-                selectionViewModel.playNext(selectedIds)
-                selectionState.exit()
-            },
-            onAddToQueue = {
-                selectionViewModel.addToQueue(selectedIds)
-                selectionState.exit()
-            },
             onAddToPlaylist = { showSelectionAddToPlaylist = true },
-            onDownload = {
-                selectionViewModel.download(selectedIds)
-                selectionState.exit()
-            },
-            onAddToFavorite = {
-                selectionViewModel.addToFavorite(selectedIds)
-                selectionState.exit()
-            },
-            extraActions =
-                listOf(
-                    SongSelectionAction(
-                        icon = SimpIcons.Delete,
-                        label = removeLabel,
-                        tint = Color.Red,
-                    ) {
-                        selectionViewModel.removeFromLocalPlaylist(uiState.id, selectedIds)
-                        selectionState.exit()
-                    },
-                ),
         )
     }
     if (showSelectionAddToPlaylist) {
-        val selectedIds = selectionState.selected.toList()
-        val localPlaylists by selectionViewModel.listLocalPlaylist.collectAsStateWithLifecycle()
-        AddToPlaylistModalBottomSheet(
-            isBottomSheetVisible = true,
-            listLocalPlaylist = localPlaylists,
-            listYouTubePlaylist = emptyList(),
+        LocalPlaylistAddToPlaylistHost(
+            selectionState = selectionState,
+            selectionViewModel = selectionViewModel,
             onDismiss = { showSelectionAddToPlaylist = false },
-            onClick = { playlist ->
-                selectionViewModel.addToPlaylist(playlist.id, selectedIds)
-                selectionState.exit()
-            },
-            onYTPlaylistClick = {},
         )
     }
     if (itemBottomSheetShow && currentItem != null) {
@@ -1759,4 +1724,83 @@ fun LocalPlaylistScreen(
                 Modifier.hazeBlur(HazeInput.Sources(hazeState), sovereignBarBlurStyle(mutedPaletteBg, 0.55f)),
         )
     }
+}
+
+private val LOCAL_PLAYLIST_DATE_FORMAT =
+    LocalDateTime.Format {
+        hour()
+        char(':')
+        minute()
+        chars(" - ")
+        day()
+        char(' ')
+        monthName(MonthNames.ENGLISH_FULL)
+        char(' ')
+        year()
+    }
+
+@Composable
+private fun LocalPlaylistSelectionSheetHost(
+    playlistId: Long,
+    selectionState: com.maxrave.simpmusic.ui.component.selection.SongSelectionState,
+    selectionViewModel: SongSelectionViewModel,
+    onDismiss: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+) {
+    val selectedIds = selectionState.selected.toList()
+    val removeLabel = stringResource(Res.string.remove_from_playlist)
+    SelectedSongsBottomSheet(
+        count = selectedIds.size,
+        onDismiss = onDismiss,
+        onPlayNext = {
+            selectionViewModel.playNext(selectedIds)
+            selectionState.exit()
+        },
+        onAddToQueue = {
+            selectionViewModel.addToQueue(selectedIds)
+            selectionState.exit()
+        },
+        onAddToPlaylist = onAddToPlaylist,
+        onDownload = {
+            selectionViewModel.download(selectedIds)
+            selectionState.exit()
+        },
+        onAddToFavorite = {
+            selectionViewModel.addToFavorite(selectedIds)
+            selectionState.exit()
+        },
+        extraActions =
+            listOf(
+                SongSelectionAction(
+                    icon = SimpIcons.Delete,
+                    label = removeLabel,
+                    tint = Color.Red,
+                ) {
+                    selectionViewModel.removeFromLocalPlaylist(playlistId, selectedIds)
+                    selectionState.exit()
+                },
+            ),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LocalPlaylistAddToPlaylistHost(
+    selectionState: com.maxrave.simpmusic.ui.component.selection.SongSelectionState,
+    selectionViewModel: SongSelectionViewModel,
+    onDismiss: () -> Unit,
+) {
+    val selectedIds = selectionState.selected.toList()
+    val localPlaylists by selectionViewModel.listLocalPlaylist.collectAsStateWithLifecycle()
+    AddToPlaylistModalBottomSheet(
+        isBottomSheetVisible = true,
+        listLocalPlaylist = localPlaylists,
+        listYouTubePlaylist = emptyList(),
+        onDismiss = onDismiss,
+        onClick = { playlist ->
+            selectionViewModel.addToPlaylist(playlist.id, selectedIds)
+            selectionState.exit()
+        },
+        onYTPlaylistClick = {},
+    )
 }

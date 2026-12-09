@@ -38,4 +38,32 @@ class PlaylistArtworkLayoutTest {
         val quadLayout = assertIs<PlaylistArtLayout.Quad>(quad)
         assertEquals("https://i.ytimg.com/vi/id2/mqdefault.jpg", quadLayout.urls[1])
     }
+
+    @Test
+    fun resolvePlaylistArtLayoutEarlyExitsAtFourDistinctUrls() {
+        val largeTrackList = buildList {
+            add("id1")
+            add("id1") // duplicate
+            add("")
+            add("id2")
+            add("id3")
+            add("id4")
+            repeat(500) { add("extra_$it") }
+        }
+        val layout = resolvePlaylistArtLayout(
+            customThumbnail = null,
+            trackIds = largeTrackList,
+            resolvedThumbnails = null,
+        )
+        val quad = assertIs<PlaylistArtLayout.Quad>(layout)
+        assertEquals(
+            listOf(
+                "https://i.ytimg.com/vi/id1/mqdefault.jpg",
+                "https://i.ytimg.com/vi/id2/mqdefault.jpg",
+                "https://i.ytimg.com/vi/id3/mqdefault.jpg",
+                "https://i.ytimg.com/vi/id4/mqdefault.jpg",
+            ),
+            quad.urls,
+        )
+    }
 }
