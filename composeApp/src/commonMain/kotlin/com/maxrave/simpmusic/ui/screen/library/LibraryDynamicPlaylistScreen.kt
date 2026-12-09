@@ -449,8 +449,6 @@ fun LibraryDynamicPlaylistScreen(
                         )
                     }
                 }
-
-            }
         } else {
             if (parsedType == LibraryDynamicPlaylistType.Favorite && selectedFavoriteTab == FavoriteTab.Albums) {
                 if (displayFavoriteAlbums.isEmpty()) {
