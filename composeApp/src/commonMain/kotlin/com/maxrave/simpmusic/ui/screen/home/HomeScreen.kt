@@ -95,6 +95,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,6 +130,9 @@ import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
 import com.maxrave.simpmusic.utils.isQuickPicksShelf
 import com.maxrave.simpmusic.utils.filterForHybridBelowBrain
 import com.maxrave.simpmusic.utils.pinQuickPicksToTop
+import com.maxrave.simpmusic.utils.resolveHomeBarExpanded
+import com.maxrave.simpmusic.utils.shouldResetHomeScrollToTop
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.maxrave.domain.mediaservice.handler.PlaylistType
 import com.maxrave.domain.mediaservice.handler.QueueData
 import com.maxrave.domain.utils.toSongEntity
@@ -294,9 +298,15 @@ fun HomeScreen(
     val navigator = LocalStreamifyNavigator.current
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberLazyListState()
+    var userHasScrolled by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(scrollState) {
         snapshotFlow { scrollState.isScrollInProgress }
-            .collect { active -> SovereignBackdropRegistry.setScrollInProgress(active) }
+            .collect { active ->
+                if (active) {
+                    userHasScrolled = true
+                }
+                SovereignBackdropRegistry.setScrollInProgress(active)
+            }
     }
     DisposableEffect(Unit) {
         onDispose { SovereignBackdropRegistry.setScrollInProgress(false) }
@@ -565,18 +575,27 @@ fun HomeScreen(
     val chipBackdrop = windowBackdrop ?: rememberBackdrop(MaterialTheme.colorScheme.background)
 
     LaunchedEffect(scrollState) {
-        snapshotFlow { scrollState.firstVisibleItemIndex }
-            .collect {
-                if (it <= 1) {
-                    onScrolling.invoke(true)
-                } else {
-                    onScrolling.invoke(isScrollingUp.value)
-                }
+        snapshotFlow {
+            Triple(
+                scrollState.firstVisibleItemIndex,
+                scrollState.firstVisibleItemScrollOffset,
+                isScrollingUp.value,
+            )
+        }.distinctUntilChanged()
+            .collect { (index, offset, scrollingUp) ->
+                onScrolling.invoke(
+                    resolveHomeBarExpanded(
+                        firstVisibleItemIndex = index,
+                        firstVisibleItemScrollOffset = offset,
+                        isScrollingUp = scrollingUp,
+                    ),
+                )
             }
     }
 
     val onRefresh: () -> Unit = {
         isRefreshing = true
+        userHasScrolled = false
         viewModel.getHomeItemList(params)
         Logger.w("HomeScreen", "onRefresh")
     }
@@ -585,6 +604,7 @@ fun HomeScreen(
             if (scrollState.firstVisibleItemIndex > 1) {
                 Logger.w("HomeScreen", "scrollState.firstVisibleItemIndex: ${scrollState.firstVisibleItemIndex}")
                 scrollState.animateScrollToItem(0)
+                userHasScrolled = false
                 sharedViewModel.reloadDestinationDone()
             } else {
                 Logger.w("HomeScreen", "scrollState.firstVisibleItemIndex: ${scrollState.firstVisibleItemIndex}")
@@ -886,6 +906,18 @@ fun HomeScreen(
                 }
             } else {
             val hasBrainShelves = homeFeed.shelves.isNotEmpty()
+            LaunchedEffect(hasBrainShelves, scrollState.firstVisibleItemIndex, scrollState.firstVisibleItemScrollOffset) {
+                if (
+                    shouldResetHomeScrollToTop(
+                        hasBrainShelves = hasBrainShelves,
+                        userHasScrolled = userHasScrolled,
+                        firstVisibleItemIndex = scrollState.firstVisibleItemIndex,
+                        firstVisibleItemScrollOffset = scrollState.firstVisibleItemScrollOffset,
+                    )
+                ) {
+                    scrollState.scrollToItem(0)
+                }
+            }
             val effectiveLoading = loading && !hasBrainShelves
             val entranceInfo = com.streamify.navigation.LocalNavEntranceInfo.current
             StaggeredEntranceHost(
@@ -1151,6 +1183,7 @@ fun HomeScreen(
                                         )
                                     } else {
                                         HomeItem(
+                                            homeViewModel = viewModel,
                                             navController = navController,
                                             data = item,
                                         )
@@ -1187,6 +1220,7 @@ fun HomeScreen(
                                             .padding(horizontal = 15.dp),
                                 ) {
                                     HomeItem(
+                                        homeViewModel = viewModel,
                                         navController = navController,
                                         data = it,
                                     )
@@ -1308,6 +1342,15 @@ fun HomeScreen(
             }
         }
 
+        val topScrimBrush = remember(pageBackground, isLightTheme) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    pageBackground.copy(alpha = if (isLightTheme) 0.88f else 0.84f),
+                    pageBackground.copy(alpha = if (isLightTheme) 0.72f else 0.68f),
+                ),
+            )
+        }
+
         Column(
             modifier =
                 Modifier
@@ -1318,12 +1361,8 @@ fun HomeScreen(
                         if (progress > 0.005f) {
                             // 1. Hardware-accelerated specular translucent gradient scrim matching page background
                             drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        pageBackground.copy(alpha = (if (isLightTheme) 0.88f else 0.84f) * progress),
-                                        pageBackground.copy(alpha = (if (isLightTheme) 0.72f else 0.68f) * progress),
-                                    ),
-                                ),
+                                brush = topScrimBrush,
+                                alpha = progress,
                             )
                             // 2. Micro-hairline bottom specular rim (0.5dp)
                             val rimWidth = 0.5.dp.toPx()
@@ -1719,11 +1758,16 @@ fun QuickPicks(
     // Quick picks draws its own header, and its 8dp around the block and 5dp around the title are
     // gaps no other shelf has: on Android they stood it 8dp further off the shelf above than the rest.
     val compact = getPlatform() == Platform.Android
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val widthDp = maxWidth
-        Column(
-            Modifier.padding(vertical = if (compact) 0.dp else 8.dp),
-        ) {
+    val density = LocalDensity.current
+    val containerWidthPx = LocalWindowInfo.current.containerSize.width
+    val widthDp = remember(containerWidthPx, density) {
+        (with(density) { containerWidthPx.toDp() } - 30.dp).coerceAtLeast(200.dp)
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = if (compact) 0.dp else 8.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(
@@ -1805,7 +1849,6 @@ fun QuickPicks(
             scrollState = lazyListState,
             flingBehavior = snapperFlingBehavior,
         )
-        }
     }
 }
 

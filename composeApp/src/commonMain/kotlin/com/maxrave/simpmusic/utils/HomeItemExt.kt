@@ -66,3 +66,32 @@ fun List<HomeItem>.appendDeduplicated(
     if (uniqueNew.isEmpty()) return this
     return (this + uniqueNew).pinQuickPicksToTop(quickPicksTitle)
 }
+
+/**
+ * Returns true when `HomeBrain` shelves are present, the user has not scrolled yet, and Compose's
+ * key-anchoring pushed the list away from index 0 (e.g. down to the endless feed below).
+ */
+fun shouldResetHomeScrollToTop(
+    hasBrainShelves: Boolean,
+    userHasScrolled: Boolean,
+    firstVisibleItemIndex: Int,
+    firstVisibleItemScrollOffset: Int,
+): Boolean =
+    hasBrainShelves &&
+        !userHasScrolled &&
+        (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0)
+
+/**
+ * Determines whether the folding bottom navigation bar should stay expanded (`true`) or fold into
+ * the single-line MiniPlayer + nav circle (`false`) on HomeScreen scroll.
+ */
+fun resolveHomeBarExpanded(
+    firstVisibleItemIndex: Int,
+    firstVisibleItemScrollOffset: Int,
+    isScrollingUp: Boolean,
+): Boolean =
+    if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) {
+        true
+    } else {
+        isScrollingUp
+    }
