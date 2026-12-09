@@ -2,7 +2,6 @@ package com.maxrave.simpmusic.data.lyrics
 
 import kotlinx.serialization.Serializable
 import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncoding
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -93,7 +92,6 @@ internal object KuGouProvider {
         return response?.candidates
     }
 
-    @OptIn(ExperimentalEncoding::class)
     private suspend fun download(
         id: String,
         accessKey: String,

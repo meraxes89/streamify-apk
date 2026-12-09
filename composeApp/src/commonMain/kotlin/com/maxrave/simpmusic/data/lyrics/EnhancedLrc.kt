@@ -103,7 +103,7 @@ internal object EnhancedLrc {
             }
             value in 0x10000..0x10FFFF -> {
                 val offset = value - 0x10000
-                String(charArrayOf((0xD800 + (offset shr 10)).toChar(), (0xDC00 + (offset and 0x3FF)).toChar()))
+                charArrayOf((0xD800 + (offset shr 10)).toChar(), (0xDC00 + (offset and 0x3FF)).toChar()).concatToString()
             }
             else -> {
                 null

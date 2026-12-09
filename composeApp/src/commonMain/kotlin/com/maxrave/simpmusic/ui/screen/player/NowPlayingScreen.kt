@@ -626,6 +626,8 @@ fun NowPlayingScreenContent(
     val showBestPartPill by BestPartRepository.shared.showPill.collectAsStateWithLifecycle()
     val lyricsLadderSourceState by sharedViewModel.lyricsLadderSource.collectAsStateWithLifecycle()
     val showLyricsProvidersState = rememberSaveable { mutableStateOf(false) }
+    val captionLabel =
+        screenDataState.lyricsData?.let { lyricsCaptionLabel(lyricsLadderSourceState, it.lyricsProvider) }
     val bestPartStartMs by
         produceState<Long?>(null, commentsVideoId, bestPartLines, showBestPartPill) {
             value =
@@ -669,12 +671,7 @@ fun NowPlayingScreenContent(
             videoId = commentsVideoId,
             bestPartStartMs = bestPartStartMs,
             showBestPartPill = showBestPartPill,
-            lyricsCaptionLabel =
-                if (screenDataState.lyricsData != null) {
-                    lyricsCaptionLabel(lyricsLadderSourceState, screenDataState.lyricsData.lyricsProvider)
-                } else {
-                    null
-                },
+            lyricsCaptionLabel = captionLabel,
         )
     val currentScreenDataState by rememberUpdatedState(screenDataState)
     val currentBestPartStartMs by rememberUpdatedState(bestPartStartMs)

@@ -210,8 +210,8 @@ class SharedViewModel(
         viewModelScope.launch { lyricsLadderStore.save(settings) }
     }
     private val ladderGeneration = MutableStateFlow(0L)
-    @Volatile private var ladderQuery: LyricsQuery? = null
-    @Volatile private var selectedLadderSource: LyricsSource? = null
+    private var ladderQuery: LyricsQuery? = null
+    private var selectedLadderSource: LyricsSource? = null
     private var ladderManualFetchJob: Job? = null
     private var artUpgradeJob: Job? = null
 
@@ -2187,7 +2187,7 @@ class SharedViewModel(
             false,
             ladderLyricsProvider(result.source),
         )
-        getAITranslationLyrics(query.videoId, domain)
+        viewModelScope.launch { getAITranslationLyrics(query.videoId, domain) }
     }
 
     /** The ladder found nothing: the Room-saved sheet (or Add lyrics) is the last word. */

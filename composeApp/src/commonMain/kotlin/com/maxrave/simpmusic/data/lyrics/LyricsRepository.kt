@@ -40,7 +40,7 @@ internal fun interface LyricsFetcher {
  * (2.5 s cap, remembered per video id): an ISRC names one recording, where a
  * title matches several edits. Skipped when BINI_LYRICS is not enabled.
  */
-class LyricsRepository(
+internal class LyricsRepository(
     private val http: LyricsHttp = LyricsHttp(),
     private val extraFetchers: Map<LyricsSource, LyricsFetcher> = emptyMap(),
     private val identifyHit: suspend (LyricsQuery) -> BiniLyricsProvider.Hit? =
