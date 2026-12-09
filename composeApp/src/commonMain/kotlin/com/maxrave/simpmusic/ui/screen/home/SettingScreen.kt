@@ -145,6 +145,7 @@ import com.maxrave.simpmusic.ui.component.EndOfPage
 import com.maxrave.simpmusic.ui.component.LoadingDialog
 import com.maxrave.simpmusic.ui.component.RippleIconButton
 import com.maxrave.simpmusic.ui.component.SettingGroup
+import com.maxrave.simpmusic.data.bestpart.BestPartRepository
 import com.maxrave.simpmusic.ui.component.SettingItem
 import com.maxrave.simpmusic.ui.icon.*
 import com.maxrave.simpmusic.ui.navigation.destination.home.AdminDashboardDestination
@@ -408,6 +409,8 @@ import simpmusic.composeapp.generated.resources.now_playing_style_apple_music
 import simpmusic.composeapp.generated.resources.now_playing_style_soundcloud
 import simpmusic.composeapp.generated.resources.now_playing_style_m3_expressive
 import simpmusic.composeapp.generated.resources.now_playing_style_spotify
+import simpmusic.composeapp.generated.resources.show_best_part
+import simpmusic.composeapp.generated.resources.show_best_part_subtitle
 import simpmusic.composeapp.generated.resources.ok
 import simpmusic.composeapp.generated.resources.open_system_equalizer
 import simpmusic.composeapp.generated.resources.openai
@@ -747,6 +750,8 @@ fun SettingScreen(
     )
     val customThemeColorHex by sharedViewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
     val nowPlayingStyle by sharedViewModel.getNowPlayingStyle().collectAsStateWithLifecycle(DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY)
+    val showBestPart by BestPartRepository.shared.showPill.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { BestPartRepository.shared.ensureLoaded() }
     val lyricsStyle by sharedViewModel.getLyricsStyle().collectAsStateWithLifecycle(DataStoreManager.LYRICS_STYLE_CLASSIC)
     val romanizationStored by sharedViewModel.getRomanizationLanguages().collectAsStateWithLifecycle("")
     val japaneseDictionaryState by viewModel.japaneseDictionaryState.collectAsStateWithLifecycle()
@@ -1066,6 +1071,18 @@ fun SettingScreen(
                                 ),
                             )
                         },
+                    )
+                    // Best Part pill setting: persisted by BestPartRepository itself (segment
+                    // snapshot), not a core DataStore key, so it needs no core change.
+                    SettingItem(
+                        title = stringResource(Res.string.show_best_part),
+                        subtitle = stringResource(Res.string.show_best_part_subtitle),
+                        switch =
+                            showBestPart to { checked ->
+                                coroutineScope.launch {
+                                    BestPartRepository.shared.setShowPill(checked)
+                                }
+                            },
                     )
                     // Hidden outright below Android 12 rather than offered with one option: the Apple
                     // Music treatment IS the blur, and Modifier.blur is a documented no-op there, so

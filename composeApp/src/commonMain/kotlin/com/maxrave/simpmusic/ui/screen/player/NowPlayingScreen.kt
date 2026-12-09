@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -72,6 +73,8 @@ import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.data.bestpart.BestPartRepository
+import com.maxrave.simpmusic.data.bestpart.TimedLyric
 import com.maxrave.simpmusic.expect.ui.rememberVideoAspectRatio
 import com.maxrave.simpmusic.extension.GradientAngle
 import com.maxrave.simpmusic.extension.GradientOffset
@@ -602,6 +605,35 @@ fun NowPlayingScreenContent(
     if (screenDataState.lyricsData != null && controllerState.isPlaying) {
         KeepScreenOn()
     }
+
+    // Best Part: resolved from the heat curve plus the synced lyrics already loaded for this
+    // track. Re-resolves when the lyrics land (the chorus fallback needs them); the curve
+    // itself is cached in BestPartRepository, so a re-resolve after lyrics is a cache hit.
+    // Unsynced lyrics carry no usable times, so they never reach the chorus search.
+    val bestPartLines =
+        remember(screenDataState.lyricsData) {
+            val lyrics = screenDataState.lyricsData?.lyrics
+            if (lyrics == null || lyrics.syncType == null || lyrics.syncType == "UNSYNCED") {
+                emptyList()
+            } else {
+                lyrics.lines.orEmpty().mapNotNull { line ->
+                    line.startTimeMs.toLongOrNull()?.let { TimedLyric(it, line.words) }
+                }
+            }
+        }
+    val showBestPartPill by BestPartRepository.shared.showPill.collectAsStateWithLifecycle()
+    val bestPartStartMs by
+        produceState<Long?>(null, commentsVideoId, bestPartLines, showBestPartPill) {
+            value =
+                runCatching {
+                    BestPartRepository.shared.startFor(
+                        videoId = commentsVideoId,
+                        durationMs = sharedViewModel.timeline.value.total,
+                        lines = bestPartLines,
+                    )
+                }.getOrNull()
+        }
+
     val state =
         NowPlayingContentState(
             screenData = screenDataState,
@@ -631,8 +663,11 @@ fun NowPlayingScreenContent(
             lyricsOffsetMs = effectiveLyricsOffsetMs.toLong(),
             videoAspectRatio = rememberVideoAspectRatio(MAIN_PLAYER) ?: 16f / 9,
             videoId = commentsVideoId,
+            bestPartStartMs = bestPartStartMs,
+            showBestPartPill = showBestPartPill,
         )
     val currentScreenDataState by rememberUpdatedState(screenDataState)
+    val currentBestPartStartMs by rememberUpdatedState(bestPartStartMs)
     val actions =
         remember(sharedViewModel, mediaPlayerHandler, navController, onDismiss, coroutineScope) {
             NowPlayingContentActions(
@@ -696,6 +731,11 @@ fun NowPlayingScreenContent(
                     mediaPlayerHandler.removeMediaItem(index)
                 },
                 onQueueItemMore = { index, track -> queueMoreFor = index to track },
+                onBestPartClick = {
+                    currentBestPartStartMs?.let { ms ->
+                        sharedViewModel.onUIEvent(UIEvent.SeekToPositionMs(ms))
+                    }
+                },
             )
         }
 

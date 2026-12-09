@@ -1039,6 +1039,10 @@ fun NowPlayingContentSpotify(
                                 }
                             }
 
+                            // Best Part pill: under the artwork, above the info layout,
+                            // only while the best part is still ahead. See BestPartPill.
+                            BestPartPill(state = state, actions = actions)
+
                             // Info Layout
                             Box {
                                 Column(

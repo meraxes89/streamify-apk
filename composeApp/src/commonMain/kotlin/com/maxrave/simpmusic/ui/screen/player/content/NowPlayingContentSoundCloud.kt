@@ -669,6 +669,10 @@ private fun NowPlayingSoundCloudLayout(
                     onClick = onOpenLyrics,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
+                // Best Part pill: under the lyric strip, above the waveform, only
+                // while the best part is still ahead. SoundCloud tracks resolve
+                // from their chorus alone (no heat curve). See BestPartPill.
+                BestPartPill(state = state, actions = actions)
                 if (isLive) {
                     SoundCloudLabel(
                         text = stringResource(Res.string.live_badge),
