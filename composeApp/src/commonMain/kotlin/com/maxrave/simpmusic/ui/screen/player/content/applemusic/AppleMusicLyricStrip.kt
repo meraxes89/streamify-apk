@@ -4,18 +4,21 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.MarqueeAnimationMode
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,17 +32,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.data.model.metadata.Line
 import com.maxrave.simpmusic.extension.ParsedRichSyncLine
 import com.maxrave.simpmusic.extension.parseRichSyncWords
 import com.maxrave.simpmusic.ui.component.rememberLyricLayoutDirection
 import com.maxrave.simpmusic.ui.component.rememberSweepPlayhead
+import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
+import com.maxrave.simpmusic.ui.icon.Instrumental
+import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingContentState
 import com.maxrave.simpmusic.ui.screen.player.content.stripRichSyncTimestamps
 import org.jetbrains.compose.resources.stringArrayResource
@@ -60,8 +69,15 @@ import simpmusic.composeapp.generated.resources.lyrics_intro_lines
  * `lyrics_intro_lines` (and "Instrumental" during mid-song breaks) so an intro never leaves a
  * blank gap between the title and the bar.
  *
+ * Row anatomy is BitChord's `CurrentLyricLine` kang: an instrumental glyph appears dynamically
+ * through intro/break/unsynced states, the text slot hugs its content (`weight(1f, fill = false)`),
+ * and a disclosure chevron trails the text — so the chevron shifts with lyric length and glides as
+ * the slot width animates. Each sung line also carries BitChord's remaining-time fade: it leaves
+ * already faded (see [lyricStripLineAlpha]) while the arriving line slides in at full strength.
+ * Long lines ellipsize in the strip (no marquee).
+ *
  * Always one line tall, empty or not, so the controls below it never move when a line ends or a
- * track has no synced lyrics.
+ * track has no synced lyrics at all (blank slot, no glyph, no chevron).
  */
 @Composable
 internal fun AppleMusicLyricStrip(
@@ -79,10 +95,12 @@ internal fun AppleMusicLyricStrip(
     val stripKind = resolveLyricStripKind(lyrics?.lines, synced, currentLyricLineIndex)
     val sungLine = (stripKind as? LyricStripKind.Sung)?.line
 
+    // Runs for any sung line, not only word-synced ones: line-synced lines read
+    // the same playhead for their remaining-time fade in the draw phase.
     val playhead =
         rememberSweepPlayhead(
             rawMs = timelineState.current - state.lyricsOffsetMs,
-            running = sungLine != null && richSynced,
+            running = sungLine != null,
             isPlaying = state.controllerState.isPlaying,
         )
 
@@ -90,80 +108,133 @@ internal fun AppleMusicLyricStrip(
     val introLines = stringArrayResource(Res.array.lyrics_intro_lines)
     val introLine = remember(trackKey) { introLines.random() }
     val instrumentalLabel = stringResource(Res.string.instrumental)
+    val lyricsLabel = stringResource(Res.string.lyrics)
+    val chrome = LocalPlayerChrome.current
 
-    AnimatedContent(
-        // Keyed on the line itself: the index alone would miss a lyrics swap that lands on the same
-        // index, and the text alone would merge two identical lines sung back to back.
-        targetState =
-            when (stripKind) {
-                is LyricStripKind.Sung -> StripContent.Sung(stripKind.line)
-                LyricStripKind.Intro -> StripContent.Placeholder(introLine)
-                LyricStripKind.Instrumental -> StripContent.Placeholder(instrumentalLabel)
-                LyricStripKind.Empty -> null
-            },
-        transitionSpec = {
-            // The new line rises into place as the old one rises away, a third of a line each way —
-            // the direction lyrics travel in the Lyrics tab, so the two read as the same motion.
-            val enter =
-                fadeIn(tween(LINE_CHANGE_MS, easing = FastOutSlowInEasing)) +
-                    slideInVertically(tween(LINE_CHANGE_MS, easing = FastOutSlowInEasing)) { (it * 0.35f).toInt() }
-            val exit =
-                fadeOut(tween(LINE_CHANGE_MS, easing = FastOutSlowInEasing)) +
-                    slideOutVertically(tween(LINE_CHANGE_MS, easing = FastOutSlowInEasing)) { -(it * 0.35f).toInt() }
-            (enter togetherWith exit).using(SizeTransform(clip = false))
-        },
-        label = "appleMusicLyricStrip",
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clickable(
-                    enabled = synced,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick,
-                ),
-    ) { shown ->
-        val lineText =
-            when (shown) {
-                is StripContent.Sung -> shown.line.displayText()
-                is StripContent.Placeholder -> shown.text
-                null -> ""
+    val stripText =
+        when (stripKind) {
+            is LyricStripKind.Sung -> stripKind.line.displayText()
+            LyricStripKind.Intro -> introLine
+            LyricStripKind.Instrumental -> instrumentalLabel
+            LyricStripKind.Unsynced -> lyricsLabel
+            LyricStripKind.Empty -> ""
+        }
+    val stripDirection = rememberLyricLayoutDirection(stripText)
+    val stripRtl = stripDirection == LayoutDirection.Rtl
+
+    CompositionLocalProvider(LocalLayoutDirection provides stripDirection) {
+        Row(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        enabled = stripKind !is LyricStripKind.Empty,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick,
+                    ).padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (stripRtl) Arrangement.End else Arrangement.Start,
+        ) {
+            if (stripKind is LyricStripKind.Intro || stripKind is LyricStripKind.Instrumental || stripKind is LyricStripKind.Unsynced) {
+                Icon(
+                    imageVector = SimpIcons.Instrumental,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
             }
-        val lineDirection = rememberLyricLayoutDirection(lineText)
-        val chrome = LocalPlayerChrome.current
-        CompositionLocalProvider(LocalLayoutDirection provides lineDirection) {
-            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.CenterStart) {
-                // Every branch starts from a one-line Text, which is what keeps the slot the same height.
+            AnimatedContent(
+                // Keyed on the line itself: the index alone would miss a lyrics swap that lands on the same
+                // index, and the text alone would merge two identical lines sung back to back.
+                targetState =
+                    when (stripKind) {
+                        is LyricStripKind.Sung -> StripContent.Sung(stripKind.line)
+                        LyricStripKind.Intro -> StripContent.Placeholder(introLine)
+                        LyricStripKind.Instrumental -> StripContent.Placeholder(instrumentalLabel)
+                        LyricStripKind.Unsynced -> StripContent.Placeholder(lyricsLabel, dimmed = false)
+                        LyricStripKind.Empty -> null
+                    },
+                transitionSpec = {
+                    // The arriving line is not faded in: each line's own remaining-time fade
+                    // (below) has already taken the old line down, so the new one slides
+                    // straight up at full strength. Width animates so the trailing chevron
+                    // glides instead of jumping between lines of different lengths.
+                    val enter =
+                        slideInVertically(tween(LINE_CHANGE_MS, easing = FastOutSlowInEasing)) { (it * 0.35f).toInt() }
+                    val exit =
+                        fadeOut(tween(LINE_CHANGE_MS, easing = FastOutSlowInEasing)) +
+                            slideOutVertically(tween(LINE_CHANGE_MS, easing = FastOutSlowInEasing)) { -(it * 0.35f).toInt() }
+                    (enter togetherWith exit).using(
+                        SizeTransform(
+                            clip = false,
+                            sizeAnimationSpec = { _, _ -> tween(LINE_CHANGE_MS, easing = FastOutSlowInEasing) },
+                        ),
+                    )
+                },
+                label = "appleMusicLyricStrip",
+                modifier = Modifier.weight(1f, fill = false),
+            ) { shown ->
                 when (shown) {
                     is StripContent.Sung -> {
                         val parsed =
                             remember(shown.line, richSynced) {
                                 if (richSynced) parseRichSyncWords(shown.line.words, shown.line.startTimeMs, shown.line.endTimeMs) else null
                             }
+                        val startMs = shown.line.startTimeMs.toLongOrNull() ?: 0L
+                        val endMs =
+                            parsed?.lineEndTimeMs?.takeIf { it != Long.MAX_VALUE && it > startMs }
+                                ?: shown.line.endTimeMs.toLongOrNull()?.takeIf { it > startMs }
+                                ?: (startMs + 4_000L)
+                        val fading =
+                            Modifier.graphicsLayer {
+                                alpha = lyricStripLineAlpha(startMs, endMs, playhead.value)
+                            }
                         if (parsed != null) {
-                            SweptLine(parsed = parsed, playhead = playhead, typography = typography)
+                            Box(modifier = fading) {
+                                SweptLine(parsed = parsed, playhead = playhead, typography = typography)
+                            }
                         } else {
-                            StripText(text = shown.line.displayText(), typography = typography)
+                            StripText(text = shown.line.displayText(), typography = typography, modifier = fading)
                         }
                     }
 
                     is StripContent.Placeholder -> {
-                        StripText(
-                            text = shown.text,
-                            typography = typography,
-                            color = chromeWhite(0.55f),
-                            modifier = Modifier.additiveChrome(chrome),
-                        )
+                        if (shown.dimmed) {
+                            StripText(
+                                text = shown.text,
+                                typography = typography,
+                                color = chromeWhite(0.55f),
+                                modifier = Modifier.additiveChrome(chrome),
+                            )
+                        } else {
+                            StripText(text = shown.text, typography = typography)
+                        }
                     }
 
                     null -> StripText(text = "", typography = typography)
                 }
             }
+            if (stripKind !is LyricStripKind.Empty) {
+                Spacer(Modifier.width(6.dp))
+                // Disclosure hint: this strip opens the full lyrics screen. It trails the
+                // hug-content text slot, so it shifts with lyric length (mirrored in RTL).
+                Icon(
+                    imageVector = SimpIcons.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.5f),
+                    modifier =
+                        Modifier.size(14.dp).graphicsLayer {
+                            if (stripRtl) scaleX = -1f
+                        },
+                )
+            }
         }
     }
 }
 
-/** Pure state decision for [AppleMusicLyricStrip]: sung line, pre-vocal intro, mid-song break, or empty. */
+/** Pure state decision for [AppleMusicLyricStrip]: sung line, pre-vocal intro, mid-song break, unsynced, or empty. */
 internal sealed interface LyricStripKind {
     data class Sung(
         val line: Line,
@@ -173,6 +244,9 @@ internal sealed interface LyricStripKind {
 
     data object Instrumental : LyricStripKind
 
+    /** Lyrics exist but carry no timing: the strip offers to open them instead of sitting blank. */
+    data object Unsynced : LyricStripKind
+
     data object Empty : LyricStripKind
 }
 
@@ -181,7 +255,8 @@ internal fun resolveLyricStripKind(
     synced: Boolean,
     currentIndex: Int,
 ): LyricStripKind {
-    if (!synced || lines.isNullOrEmpty()) return LyricStripKind.Empty
+    if (lines.isNullOrEmpty()) return LyricStripKind.Empty
+    if (!synced) return LyricStripKind.Unsynced
     val firstSung = lines.indexOfFirst { it.words.stripRichSyncTimestamps().isNotBlank() }
     val current = lines.getOrNull(currentIndex)
     return when {
@@ -191,7 +266,23 @@ internal fun resolveLyricStripKind(
     }
 }
 
-// What the strip is showing: a line being sung, or an intro / instrumental note.
+/**
+ * BitChord strip fade: the line leaving the strip fades over the last fraction
+ * of its own duration (clamped), the arriving line starts at full strength.
+ * [LYRIC_STRIP_FULL_ALPHA] at and before the fade window, 0 once the next line
+ * is due. Pure so the window math is pinned by test.
+ */
+internal fun lyricStripLineAlpha(
+    startMs: Long,
+    endMs: Long,
+    nowMs: Long,
+): Float {
+    val fade = ((endMs - startMs).toFloat() * LYRIC_FADE_FRACTION).coerceIn(LYRIC_FADE_MIN_MS, LYRIC_FADE_MAX_MS)
+    val remaining = (endMs - nowMs).toFloat()
+    return LYRIC_STRIP_FULL_ALPHA * (remaining / fade).coerceIn(0f, 1f)
+}
+
+// What the strip is showing: a line being sung, or an intro / instrumental / unsynced note.
 private sealed interface StripContent {
     data class Sung(
         val line: Line,
@@ -199,6 +290,8 @@ private sealed interface StripContent {
 
     data class Placeholder(
         val text: String,
+        /** Intro/instrumental copy dims under bumper; the unsynced label stays full-strength. */
+        val dimmed: Boolean = true,
     ) : StripContent
 }
 
@@ -220,7 +313,8 @@ private fun StripText(
         style = baseStyle,
         maxLines = 1,
         softWrap = false,
-        modifier = modifier.basicMarquee(iterations = Int.MAX_VALUE, animationMode = MarqueeAnimationMode.Immediately),
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
     )
 }
 
@@ -243,14 +337,13 @@ private fun SweptLine(
             }
         }
     var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
-    // The marquee sits on the Box, not on each Text, so the dim and bright copies scroll as one and
-    // the sweep stays over the word it belongs to.
-    Box(modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, animationMode = MarqueeAnimationMode.Immediately)) {
+    Box {
         Text(
             text = text,
             style = typography.lyricStrip.copy(color = UNSUNG, textDirection = TextDirection.ContentOrLtr),
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             onTextLayout = { layout = it },
         )
         Text(
@@ -258,6 +351,7 @@ private fun SweptLine(
             style = typography.lyricStrip.copy(textDirection = TextDirection.ContentOrLtr),
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier =
                 Modifier.drawWithContent {
                     val measured = layout ?: return@drawWithContent
@@ -299,10 +393,18 @@ private fun sweepX(
 private fun Line.displayText(): String = words.stripRichSyncTimestamps()
 
 // The unsung part of a word-synced line: present enough to read ahead, clearly not lit yet.
-private val UNSUNG = Color.White.copy(alpha = 0.45f)
+// BitChord's strip value (UNSUNG_ALPHA_STRIP); the full panel keeps its own dimming.
+private val UNSUNG = Color.White.copy(alpha = 0.55f)
 
 // Line change: long enough to read as travel, short enough that fast lines do not queue.
 private const val LINE_CHANGE_MS = 340
 
 // A line's end time is often absent; the last word is then given this long to light.
 private const val LAST_WORD_FALLBACK_MS = 600L
+
+// Remaining-time fade window (BitChord LYRIC_FADE_*): fraction of the line's own
+// duration, clamped, at the strip's full-strength alpha.
+private const val LYRIC_FADE_FRACTION = 0.28f
+private const val LYRIC_FADE_MIN_MS = 160f
+private const val LYRIC_FADE_MAX_MS = 700f
+private const val LYRIC_STRIP_FULL_ALPHA = 0.78f
