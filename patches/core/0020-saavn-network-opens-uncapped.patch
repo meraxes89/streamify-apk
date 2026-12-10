@@ -1,0 +1,161 @@
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index 04e29da..d3d441e 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -329,6 +329,33 @@ internal fun isOnlineNow(context: Context): Boolean {
+     return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+ }
+ 
++/**
++ * Whether a network open serves a Saavn row unbounded (ADR-024 follow-up):
++ * only for a provider-native row (itag 0) while the cached-track upgrade pass
++ * is on. Toggle-off keeps the legacy capped serve byte-identical.
++ */
++internal fun servesSaavnUncapped(
++    upgradeOn: Boolean,
++    itag: Int?,
++): Boolean = upgradeOn && itag == 0
++
++/**
++ * The DataSpec for a Saavn *network* open: uri+key swapped, length deliberately
++ * NOT capped to the resolver chunk. A capped length reports a false total to
++ * CacheDataSource and the parser (media3 `CacheDataSource.open` returns the spec
++ * length), so on a ~10MiB MP4 the loader hits a fake EOF mid-file and stalls/
++ * retries — seconds of silence on weak networks, cured by any seek. Uncapped,
++ * the parser sees the true length and a stall is a pause inside one continuous
++ * stream (BitChord's passthrough for non-googlevideo opens). Cache-hit opens
++ * keep their chunk cap (eviction re-check), and YouTube opens keep theirs
++ * (googlevideo paces unbounded reads; bounded ranges run at line rate).
++ */
++@UnstableApi
++internal fun DataSpec.withSaavnNetworkUriAndKey(
++    key: String,
++    url: String,
++): DataSpec = buildUpon().setKey(key).setUri(url.toUri()).build()
++
+ @UnstableApi
+ private fun provideResolvingDataSourceFactory(
+     context: Context,
+@@ -350,11 +377,6 @@ private fun provideResolvingDataSourceFactory(
+ 
+     fun DataSpec.withCacheKey(key: String): DataSpec = buildUpon().setKey(key).build()
+ 
+-    fun DataSpec.withUriAndCacheKey(
+-        key: String,
+-        url: String,
+-    ): DataSpec = buildUpon().setKey(key).setUri(url.toUri()).build()
+-
+     /**
+      * Track-start Saavn resolution (#557): returns the DataSpec to serve this chunk from,
+      * or null to fall through to the legacy flow below (toggle off, cold miss, or a
+@@ -392,7 +414,7 @@ private fun provideResolvingDataSourceFactory(
+             if (!is403Url) {
+                 sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+                 Logger.i("Stream", "upgrade videoId=$videoId path=saavn_row_prefetch outcome=saavn_won waitMs=0 kbps=${row.bitrate?.div(1000)} key=saavn")
+-                return dataSpec.withUriAndCacheKey(saavnKey, saavnUrl).subrange(dataSpec.uriPositionOffset, chunkLength)
++                return dataSpec.withSaavnNetworkUriAndKey(saavnKey, saavnUrl)
+             }
+         }
+         // 4c: warm YouTube copy — first hit goes direct to Saavn within the blocking budget.
+@@ -436,7 +458,7 @@ private fun provideResolvingDataSourceFactory(
+                     "Stream",
+                     "upgrade videoId=$videoId path=yt_cache_race outcome=saavn_won waitMs=$waitMs kbps=${result.bitrateKbps} key=saavn",
+                 )
+-                dataSpec.withUriAndCacheKey(saavnKey, result.audioUrl).subrange(dataSpec.uriPositionOffset, chunkLength)
++                dataSpec.withSaavnNetworkUriAndKey(saavnKey, result.audioUrl)
+             }
+             else -> {
+                 // Pin YouTube even when the attempt merely exceeded its blocking
+@@ -480,7 +502,7 @@ private fun provideResolvingDataSourceFactory(
+                     streamRepository.is403Url(saavnUrl).firstOrNull() != false
+                 }
+             if (!is403Url) {
+-                return dataSpec.withUriAndCacheKey(saavnKey, saavnUrl).subrange(dataSpec.uriPositionOffset, chunkLength)
++                return dataSpec.withSaavnNetworkUriAndKey(saavnKey, saavnUrl)
+             }
+         }
+         val result =
+@@ -494,7 +516,7 @@ private fun provideResolvingDataSourceFactory(
+             }
+         return when (result) {
+             is UpgradeResult.SaavnWon ->
+-                dataSpec.withUriAndCacheKey(saavnKey, result.audioUrl).subrange(dataSpec.uriPositionOffset, chunkLength)
++                dataSpec.withSaavnNetworkUriAndKey(saavnKey, result.audioUrl)
+             else ->
+                 throw java.io.IOException("JioSaavn session refresh failed for $mediaId")
+         }
+@@ -678,10 +700,9 @@ private fun provideResolvingDataSourceFactory(
+                         Logger.d("Stream", "is 403 $is403Url")
+                         if (!is403Url) {
+                             dataSpecReturn =
+-                                if (saavnUpgradeOn && row.itag == 0 && sessionPins.pinOf(mediaId) != SaavnSessionProvider.YOUTUBE) {
++                                if (servesSaavnUncapped(saavnUpgradeOn, row.itag) && sessionPins.pinOf(mediaId) != SaavnSessionProvider.YOUTUBE) {
+                                     sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+-                                    dataSpec.withUriAndCacheKey(SaavnCacheKeys.of(mediaId), audioUrl)
+-                                        .subrange(dataSpec.uriPositionOffset, chunkLength)
++                                    dataSpec.withSaavnNetworkUriAndKey(SaavnCacheKeys.of(mediaId), audioUrl)
+                                 } else {
+                                     dataSpec.withUri(audioUrl.toUri()).subrange(dataSpec.uriPositionOffset, chunkLength)
+                                 }
+@@ -701,14 +722,23 @@ private fun provideResolvingDataSourceFactory(
+                         Logger.d("Stream", streamedUrl)
+                         Logger.d("Stream", "Audio")
+                         var servedSpec = dataSpec.withUri(streamedUrl.toUri())
++                        var isSaavnWinner = false
+                         if (saavnUpgradeOn) {
+                             val winnerRow = streamRepository.getNewFormat(mediaId).lastOrNull()
+-                            if (winnerRow?.itag == 0 && sessionPins.pinOf(mediaId) != SaavnSessionProvider.YOUTUBE) {
++                            if (servesSaavnUncapped(saavnUpgradeOn, winnerRow?.itag) && sessionPins.pinOf(mediaId) != SaavnSessionProvider.YOUTUBE) {
+                                 sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+                                 servedSpec = servedSpec.withCacheKey(SaavnCacheKeys.of(mediaId))
++                                isSaavnWinner = true
+                             }
+                         }
+-                        dataSpecReturn = servedSpec.subrange(dataSpec.uriPositionOffset, chunkLength)
++                        // Saavn winners open unbounded (true length to the parser);
++                        // YouTube winners keep the bounded-range serve.
++                        dataSpecReturn =
++                            if (isSaavnWinner) {
++                                servedSpec
++                            } else {
++                                servedSpec.subrange(dataSpec.uriPositionOffset, chunkLength)
++                            }
+                         resolved = true
+                     }
+             }
+diff --git a/media/media3/src/test/java/com/maxrave/media3/di/SaavnNetworkOpenTest.kt b/media/media3/src/test/java/com/maxrave/media3/di/SaavnNetworkOpenTest.kt
+new file mode 100644
+index 0000000..c0543f7
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/di/SaavnNetworkOpenTest.kt
+@@ -0,0 +1,30 @@
++package com.maxrave.media3.di
++
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * Pins the uncapped-open gate (ADR-024 follow-up): only a provider-native
++ * Saavn row (itag 0) with the upgrade pass on may open unbounded. Everything
++ * else — YouTube rows, unknown rows, and toggle-off — keeps the bounded
++ * legacy serve byte-identical.
++ */
++class SaavnNetworkOpenTest {
++    @Test
++    fun saavnRowWithUpgradeOnOpensUncapped() {
++        assertTrue(servesSaavnUncapped(upgradeOn = true, itag = 0))
++    }
++
++    @Test
++    fun youtubeRowStaysCapped() {
++        assertFalse(servesSaavnUncapped(upgradeOn = true, itag = 251))
++        assertFalse(servesSaavnUncapped(upgradeOn = true, itag = null))
++    }
++
++    @Test
++    fun toggleOffNeverOpensUncapped() {
++        assertFalse(servesSaavnUncapped(upgradeOn = false, itag = 0))
++        assertFalse(servesSaavnUncapped(upgradeOn = false, itag = null))
++    }
++}

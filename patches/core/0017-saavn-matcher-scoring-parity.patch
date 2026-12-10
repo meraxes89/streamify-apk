@@ -1,0 +1,559 @@
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
+index 54d2675..717bb7d 100644
+--- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
+@@ -2407,6 +2407,13 @@ class YouTube {
+             ),
+         )
+ 
++    /**
++     * The stream for a JioSaavn catalogue id that an earlier search already
++     * proved matches some track — one details round-trip, no searching and
++     * no matching. Null when the id is gone or no longer clears the floor.
++     */
++    suspend fun resolveSaavnById(saavnId: String): SaavnResolved? = JioSaavnService.getStreamById(saavnId)
++
+     private fun getNParam(listFormat: List<PlayerResponse.StreamingData.Format>): String? =
+         listFormat
+             .firstOrNull { it.itag == ITAG.AUDIO_OPUS_MEDIUM }
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt
+index 9b3f637..1a118e3 100644
+--- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt
+@@ -6,11 +6,14 @@ import kotlin.math.abs
+  * The judgement core of BitChord's `TrackMatcher`, reduced to what a JioSaavn
+  * swap needs: title identity with packaging stripped and version markers
+  * kept, shared-artist and runtime checks, and the catalogue-collision guard.
+- * Ranking scores, romaji transliteration and the NFKC/`java.text.Normalizer`
+- * normalization are dropped — commonMain has no Normalizer, so accents fold
+- * through the Latin table in [foldLatin] instead. A candidate this subset
+- * cannot prove is the same recording is refused, and the caller falls back
+- * to YouTube.
++ * Scoring follows BitChord's `score()`: runtime drift is ranked (tight ≤3s,
++ * loose ≤30s, wider only with a credited artist), title containment rescues
++ * near-identical cores, and an exact title+runtime may stand in for a
++ * disagreeing credit. Romaji transliteration and the
++ * NFKC/`java.text.Normalizer` normalization are still dropped — commonMain
++ * has no Normalizer, so accents fold through the Latin table in [foldLatin]
++ * instead. A candidate this subset cannot prove is the same recording is
++ * refused, and the caller falls back to YouTube.
+  */
+ internal object JioSaavnMatcher {
+     /** Same-recording runtime window for a swap (BitChord `SAME_RECORDING_SEC`). */
+@@ -116,86 +119,192 @@ internal object JioSaavnMatcher {
+         return ranked.filter { it.second == topCredits }.map { it.first }.singleOrNull()
+     }
+ 
++    /** Why a candidate was refused; counted by the service for diagnostics. */
++    internal enum class RejectReason { TITLE, VERSION, DURATION, ARTIST, EXPLICIT }
++
++    /** Ranked provable matches plus per-reason refusal counts for one search page. */
++    internal data class RankedResult(
++        val ranked: List<Candidate>,
++        val rejects: Map<RejectReason, Int>,
++    )
++
++    private data class Scored(
++        val score: Int,
++        /** The candidate's credit agreed (or neither side named one); see [rankedWithDiagnostics]. */
++        val credited: Boolean,
++    )
++
+     /**
+-     * The best candidate that is provably [target], or null: exact folded
+-     * title core and version markers, a shared artist when both sides name
+-     * one, the same runtime to [SAME_RECORDING_SEC] when the target states
+-     * one, and no unresolved album collision.
++     * The best candidate that is provably [target], or null — see
++     * [rankedCandidates] for the full list the service tries in order.
+      */
+     fun pickBest(
+         candidates: List<Candidate>,
+         target: Target,
+-    ): Candidate? {
+-        val wanted = parseTitle(target.title, target.artist)
+-        if (wanted.core.isEmpty()) return null
+-        var matches =
+-            candidates.filter { candidate ->
+-                val got = parseTitle(candidate.title, candidate.artist)
+-                got.core == wanted.core && got.versions == wanted.versions
+-            }
+-        if (target.artist.isNotBlank()) {
+-            matches =
+-                matches.filter { candidate ->
+-                    candidate.artist.isBlank() || sharesArtist(target.artist, candidate.artist)
++    ): Candidate? = rankedCandidates(candidates, target).firstOrNull()
++
++    /**
++     * Every candidate that provably is [target], most confident first, with
++     * the catalogue-collision guard applied (BitChord's Saavn rule in
++     * `matchAndStream`): conflicting albums with no uniquely fullest credit
++     * refuse the whole page rather than guess.
++     */
++    fun rankedCandidates(
++        candidates: List<Candidate>,
++        target: Target,
++    ): List<Candidate> = rankedWithDiagnostics(candidates, target).ranked
++
++    internal fun rankedWithDiagnostics(
++        candidates: List<Candidate>,
++        target: Target,
++    ): RankedResult {
++        val rejects = mutableMapOf<RejectReason, Int>()
++        val scored =
++            candidates.withIndex().mapNotNull { (index, candidate) ->
++                val (result, reason) = scoreCandidate(candidate, target)
++                if (result == null) {
++                    if (reason != null) rejects[reason] = (rejects[reason] ?: 0) + 1
++                    null
++                } else {
++                    Triple(index, candidate, result)
+                 }
++            }
++        // A credited row always beats an override row (BitChord `ranked`):
++        // keep the override-only matches only when nothing credited scored.
++        val credited = scored.filter { it.third.credited }
++        val pool = credited.ifEmpty { scored }
++        val ranked =
++            pool
++                .sortedWith(compareByDescending<Triple<Int, Candidate, Scored>> { it.third.score }.thenBy { it.first })
++                .map { it.second }
++        if (ranked.isEmpty()) return RankedResult(emptyList(), rejects)
++        if (hasConflictingAlbums(ranked, target)) {
++            val canonical = uniquelyMostCreditedCloseMatch(ranked, target) ?: return RankedResult(emptyList(), rejects)
++            return RankedResult(listOf(canonical), rejects)
+         }
+-        if (target.durationSec != null) {
+-            matches = matches.filter { withinSeconds(it.durationSec, target.durationSec, SAME_RECORDING_SEC) }
+-        }
++        return RankedResult(ranked, rejects)
++    }
++
++    /**
++     * How confident [candidate] is the same recording as [target], or the
++     * reason it is refused (BitChord `TrackMatcher.score`, minus romaji and
++     * translation rescue). Duration is scored, not a veto to ±3s: ≤30s of
++     * drift passes, and a credited artist widens that to [VIDEO_DURATION_LIMIT_SEC]
++     * because music-video runtimes carry visual intros/outros the audio omits.
++     */
++    private fun scoreCandidate(
++        candidate: Candidate,
++        target: Target,
++    ): Pair<Scored?, RejectReason?> {
++        val wanted = parseTitle(target.title, target.artist)
++        val got = parseTitle(candidate.title, candidate.artist)
++        if (wanted.core.isEmpty() || got.core.isEmpty()) return null to RejectReason.TITLE
++        val titleMatch =
++            wanted.core == got.core ||
++                (
++                    wanted.core.length > 3 &&
++                        got.core.length > 3 &&
++                        (wanted.core.contains(got.core) || got.core.contains(wanted.core))
++                )
++        if (!titleMatch) return null to RejectReason.TITLE
++        // Version markers carried by the candidate's album complete its row in
++        // the two safe directions only: the no-vocal takes always, and any
++        // marker the target itself asked for. Everything else on an album is
++        // compilation naming and is ignored.
++        val albumMarks = albumVersionMarkers(candidate.album)
++        val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) + (albumMarks intersect wanted.versions)
++        if (wanted.versions != effectiveVersions) return null to RejectReason.VERSION
++        val creditedArtist = artistScore(target.artist, candidate.artist)
++        val duration =
++            durationScore(target.durationSec, candidate.durationSec, allowVideoDrift = creditedArtist != null)
++                ?: return null to RejectReason.DURATION
++        // Credits may name different people for the same master (the film
++        // composer vs the singer). An exact title at an identical runtime is
++        // allowed to stand in for a shared credit — and only that.
++        val artist =
++            creditedArtist
++                ?: CREDITS_DISAGREE.takeIf {
++                    !target.isVideo && withinSeconds(candidate.durationSec, target.durationSec, CREDIT_OVERRIDE_SEC)
++                }
++                ?: return null to RejectReason.ARTIST
+         // Explicitness is identity (BitChord explicitScore): a clean copy of an
+         // explicit track — or an explicit copy of a clean one — is a different
+         // recording to the listener. Unknown on either side cannot mismatch.
+-        if (target.isExplicit != null) {
+-            matches =
+-                matches.filter { candidate ->
+-                    candidate.isExplicit == null || candidate.isExplicit == target.isExplicit
+-                }
+-        }
+-        if (matches.isEmpty()) return null
+-        if (hasConflictingAlbums(matches, target)) {
+-            matches = listOf(uniquelyMostCreditedCloseMatch(matches, target) ?: return null)
+-        }
+-        val wantedArtists = artistNames(target.artist)
+-        return matches.withIndex().minWithOrNull(RankComparator(wantedArtists, target))?.value
++        val explicit = explicitScore(target.isExplicit, candidate.isExplicit) ?: return null to RejectReason.EXPLICIT
++        val score = BASE + artist + duration + albumScore(target.album, candidate.album) + explicit + contextScore(wanted, got)
++        return Scored(score = score, credited = creditedArtist != null) to null
+     }
+ 
+-    // Ranking: exact album (when the target names one), explicit match, exact credit, nearest runtime, catalogue order.
+-    private class RankComparator(
+-        private val wantedArtists: Set<List<String>>,
+-        private val target: Target,
+-    ) : Comparator<IndexedValue<Candidate>> {
+-        override fun compare(
+-            a: IndexedValue<Candidate>,
+-            b: IndexedValue<Candidate>,
+-        ): Int {
+-            val wantedAlbum = albumKey(target.album)
+-            if (wantedAlbum != null) {
+-                val aAlbum = albumKey(a.value.album) == wantedAlbum
+-                val bAlbum = albumKey(b.value.album) == wantedAlbum
+-                if (aAlbum != bAlbum) return if (aAlbum) -1 else 1
+-            }
+-            val wantedExplicit = target.isExplicit
+-            if (wantedExplicit != null) {
+-                val aExplicit = a.value.isExplicit == wantedExplicit
+-                val bExplicit = b.value.isExplicit == wantedExplicit
+-                if (aExplicit != bExplicit) return if (aExplicit) -1 else 1
+-            }
+-            val aExact = wantedArtists.isNotEmpty() && artistNames(a.value.artist) == wantedArtists
+-            val bExact = wantedArtists.isNotEmpty() && artistNames(b.value.artist) == wantedArtists
+-            if (aExact != bExact) return if (aExact) -1 else 1
+-            val aDrift = drift(a.value)
+-            val bDrift = drift(b.value)
+-            if (aDrift != bDrift) return aDrift.compareTo(bDrift)
+-            return a.index.compareTo(b.index)
++    private fun artistScore(
++        wanted: String,
++        got: String,
++    ): Int? {
++        val want = artistNames(wanted)
++        val have = artistNames(got)
++        if (want.isEmpty() || have.isEmpty()) return 0
++        if (!sharesArtist(wanted, got)) return null
++        return if (want == have) ARTIST_EXACT else ARTIST_SHARED
++    }
++
++    private fun durationScore(
++        wantedSec: Int?,
++        gotSec: Int?,
++        allowVideoDrift: Boolean = false,
++    ): Int? {
++        if (wantedSec == null || gotSec == null) return 0
++        val drift = abs(wantedSec - gotSec)
++        return when {
++            drift > DURATION_LIMIT_SEC && allowVideoDrift && drift <= VIDEO_DURATION_LIMIT_SEC -> 0
++            drift > DURATION_LIMIT_SEC -> null
++            drift <= SAME_RECORDING_SEC -> DURATION_TIGHT
++            else -> DURATION_LOOSE
+         }
++    }
+ 
+-        private fun drift(candidate: Candidate): Int {
+-            val wanted = target.durationSec ?: return 0
+-            val got = candidate.durationSec ?: return Int.MAX_VALUE
+-            return abs(wanted - got)
++    private fun explicitScore(
++        wanted: Boolean?,
++        got: Boolean?,
++    ): Int? =
++        when {
++            wanted == null || got == null -> 0
++            wanted != got -> null
++            else -> EXPLICIT_EXACT
+         }
++
++    private fun albumScore(
++        wanted: String?,
++        got: String?,
++    ): Int {
++        val want = albumKey(wanted) ?: return 0
++        val have = albumKey(got) ?: return 0
++        return if (want == have) ALBUM_EXACT else 0
+     }
+ 
++    private fun contextScore(
++        wanted: TitleParts,
++        got: TitleParts,
++    ): Int = if (wanted.context.any { it in got.context }) CONTEXT_SHARED else 0
++
++    /** Version markers carried by a release name, read with the title parser. */
++    internal fun albumVersionMarkers(album: String?): Set<String> =
++        if (album.isNullOrBlank()) emptySet() else parseTitle(album).versions
++
++    // Scoring weights and bars, from BitChord's TrackMatcher.
++    private const val BASE = 100
++    private const val ARTIST_EXACT = 25
++    private const val ARTIST_SHARED = 10
++    private const val CREDITS_DISAGREE = -30
++    private const val CREDIT_OVERRIDE_SEC = 2
++    private const val DURATION_TIGHT = 40
++    private const val DURATION_LOOSE = 15
++    private const val ALBUM_EXACT = 35
++    private const val EXPLICIT_EXACT = 20
++    private const val CONTEXT_SHARED = 20
++    private const val VIDEO_DURATION_LIMIT_SEC = 90
++
++    /** No-vocal takes an album name may confer on a plain-titled row (BitChord `NOVOCAL_TAKES`). */
++    private val NOVOCAL_TAKES = setOf("instrumental", "karaoke", "acapella", "acappella", "backing", "stems", "stem")
++
+     internal data class TitleParts(
+         val words: List<String>,
+         val core: String,
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
+index 26e7da3..d82a8f2 100644
+--- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
+@@ -25,6 +25,8 @@ import kotlinx.serialization.json.jsonPrimitive
+ data class SaavnResolved(
+     val url: String,
+     val kbps: Int?,
++    /** The catalogue row the stream came from — the durable identity a caller may store. */
++    val id: String = "",
+ )
+ 
+ /** A decoded CDN URL and the bitrate it will really deliver. */
+@@ -115,12 +117,15 @@ internal fun RawSongItem.toCandidate(): JioSaavnMatcher.Candidate {
+  * `javax.crypto`. Base URL is plain text rather than base64-obfuscated.
+  */
+ internal object JioSaavnService {
+-    private const val TAG = "JioSaavn"
++    internal const val TAG = "JioSaavn"
+     private const val BASE_URL = "https://www.jiosaavn.com/api.php"
+ 
+     /** Below this a JioSaavn stream only downgrades the YouTube stream it would replace. */
+     const val MIN_USABLE_KBPS = 96
+ 
++    /** Ranked rows opened per query before the query is conceded (BitChord `STREAM_ATTEMPTS`). */
++    const val STREAM_ATTEMPTS = 3
++
+     private val json =
+         Json {
+             isLenient = true
+@@ -210,31 +215,54 @@ internal object JioSaavnService {
+ 
+     /**
+      * Resolve [target] to a playable stream or null. Each query asks once;
+-     * the matcher must prove a candidate is the same recording and the
+-     * collision guard must leave exactly one choice, then the details call
+-     * supplies the encrypted URL for the proven row. A rendition at or
+-     * below [MIN_USABLE_KBPS] is a miss, never a downgrade.
++     * the matcher ranks every provable candidate, and up to
++     * [STREAM_ATTEMPTS] of them are opened in confidence order: a row that
++     * only offers a thin or unlabelled rendition refuses that row, not the
++     * whole query (BitChord `streamBest`). The details call supplies the
++     * encrypted URL only when the search row lacks it.
+      */
+     suspend fun resolve(target: JioSaavnMatcher.Target): SaavnResolved? {
+         for (query in JioSaavnMatcher.queries(target)) {
+             val raw = prioritizeExplicit(searchSongs(query))
+             if (raw.isEmpty()) continue
+-            val pick = JioSaavnMatcher.pickBest(raw.map { it.toCandidate() }, target) ?: continue
+-            val rawPick = raw.firstOrNull { it.id == pick.id } ?: continue
+-            // The search row usually already carries the encrypted URL and the
+-            // 320 flag; the details round-trip only fills gaps in that data.
+-            val source = if (hasCompleteStreamInfo(rawPick)) rawPick else fetchSong(pick.id) ?: rawPick
+-            val stream = bestStream(source.moreInfo.encryptedMediaUrl, source.moreInfo.supports320) ?: continue
+-            if (stream.url.isBlank()) continue
+-            if (stream.kbps != null && stream.kbps <= MIN_USABLE_KBPS) {
+-                Logger.d(TAG, "JioSaavn only offered ${stream.kbps}kbps for '${target.title}'; refusing")
+-                continue
++            val ranked = JioSaavnMatcher.rankedWithDiagnostics(raw.map { it.toCandidate() }, target)
++            if (ranked.rejects.isNotEmpty()) {
++                Logger.d(TAG, "JioSaavn matcher rejects for '${target.title}': ${ranked.rejects}")
++            }
++            if (ranked.ranked.isEmpty()) continue
++            // Open ranked candidates in order, fetching details lazily per
++            // candidate, until one offers a usable rendition.
++            for (candidate in ranked.ranked.take(STREAM_ATTEMPTS)) {
++                val rawPick = raw.firstOrNull { it.id == candidate.id } ?: continue
++                // The search row usually already carries the encrypted URL and the
++                // 320 flag; the details round-trip only fills gaps in that data.
++                val source = if (hasCompleteStreamInfo(rawPick)) rawPick else fetchSong(rawPick.id) ?: rawPick
++                val stream = bestStream(source.moreInfo.encryptedMediaUrl, source.moreInfo.supports320)
++                val resolved = firstUsableSaavnStream(listOf(candidate), mapOf(candidate.id to stream))
++                if (resolved != null) return resolved
+             }
+-            return SaavnResolved(url = stream.url, kbps = stream.kbps)
+         }
+         return null
+     }
+ 
++    /**
++     * The stream for a catalogue id directly, with no search and no matching —
++     * the hot path for a previously proven resolution. Same usable floor as
++     * [resolve]: a rendition at or below [MIN_USABLE_KBPS], or one whose
++     * bitrate cannot be stated, is a miss.
++     */
++    suspend fun getStreamById(saavnId: String): SaavnResolved? {
++        val raw = fetchSong(saavnId) ?: return null
++        val stream = bestStream(raw.moreInfo.encryptedMediaUrl, raw.moreInfo.supports320) ?: return null
++        if (stream.url.isBlank()) return null
++        val kbps = stream.kbps
++        if (kbps == null || kbps <= MIN_USABLE_KBPS) {
++            Logger.d(TAG, "JioSaavn id $saavnId offered ${kbps}kbps; refusing")
++            return null
++        }
++        return SaavnResolved(url = stream.url, kbps = kbps, id = saavnId)
++    }
++
+     private fun bestStream(
+         encryptedUrl: String,
+         supports320: Boolean,
+@@ -309,6 +337,36 @@ internal object JioSaavnService {
+     private fun JsonObject.str(key: String): String = decodeHtmlEntities((this[key] as? JsonPrimitive)?.contentOrNull.orEmpty())
+ }
+ 
++/**
++ * The first ranked candidate whose decoded stream clears the usable floor:
++ * a stated bitrate above [JioSaavnService.MIN_USABLE_KBPS]. A thin or
++ * unlabelled rendition refuses only its own row — the caller moves to the
++ * next ranked candidate. An unlabelled rendition can never pass the
++ * caller's win policy, so it is skipped rather than settled for. Pure (the
++ * streams are the caller's to fetch), so the attempt rule is unit-testable
++ * without a network or a coroutine test harness.
++ */
++internal fun firstUsableSaavnStream(
++    ranked: List<JioSaavnMatcher.Candidate>,
++    streamsById: Map<String, SaavnStream?>,
++): SaavnResolved? {
++    for (candidate in ranked.take(JioSaavnService.STREAM_ATTEMPTS)) {
++        val stream = streamsById[candidate.id] ?: continue
++        if (stream.url.isBlank()) continue
++        val kbps = stream.kbps
++        if (kbps == null) {
++            Logger.d(JioSaavnService.TAG, "JioSaavn offered an unlabelled rendition for '${candidate.title}'; refusing")
++            continue
++        }
++        if (kbps <= JioSaavnService.MIN_USABLE_KBPS) {
++            Logger.d(JioSaavnService.TAG, "JioSaavn only offered ${kbps}kbps for '${candidate.title}'; refusing")
++            continue
++        }
++        return SaavnResolved(url = stream.url, kbps = kbps, id = candidate.id)
++    }
++    return null
++}
++
+ /**
+  * Whether a search row carries everything [bestStream] needs — encrypted URL
+  * plus the catalogue's 320 flag — so [JioSaavnService.resolve] can skip the
+diff --git a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt
+index 2cb8e0c..17adc27 100644
+--- a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt
++++ b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt
+@@ -62,8 +62,49 @@ class JioSaavnMatcherTest {
+ 
+     @Test
+     fun wrongArtistIsRefused() {
+-        val wanted = target("Lovely", "Billie Eilish")
+-        assertNull(JioSaavnMatcher.pickBest(listOf(candidate("1", "Lovely", "Someone Else")), wanted))
++        val wanted = target("Lovely", "Billie Eilish", durationSec = 200)
++        // A drifted runtime gives the credits-disagree override nothing to stand on.
++        assertNull(
++            JioSaavnMatcher.pickBest(
++                listOf(candidate("1", "Lovely", "Someone Else", durationSec = 210)),
++                wanted,
++            ),
++        )
++    }
++
++    @Test
++    fun exactTitleAndRuntimeOverridesArtistDisagreement() {
++        // The composer-vs-singer case: different credits, same master. An exact
++        // title at an identical runtime may stand in for a shared credit, but
++        // it ranks below any properly credited copy.
++        val wanted = target("Jhak Maar Ke", "Pritam", durationSec = 233)
++        val sungByOther = candidate("1", "Jhak Maar Ke", "Neeraj Shridhar", durationSec = 233)
++        val credited = candidate("2", "Jhak Maar Ke", "Pritam", durationSec = 234)
++        assertEquals("1", JioSaavnMatcher.pickBest(listOf(sungByOther), wanted)?.id)
++        assertEquals("2", JioSaavnMatcher.pickBest(listOf(sungByOther, credited), wanted)?.id)
++    }
++
++    @Test
++    fun titleContainmentRescuesNearIdenticalCores() {
++        val wanted = target("Song", "Singer")
++        assertEquals(
++            "1",
++            JioSaavnMatcher.pickBest(listOf(candidate("1", "Song Forever", "Singer")), wanted)?.id,
++        )
++        // A core of three characters or fewer never rescues by containment.
++        val short = target("Go", "Singer")
++        assertNull(JioSaavnMatcher.pickBest(listOf(candidate("2", "Go Away", "Singer")), short))
++    }
++
++    @Test
++    fun albumVersionMarkersCompleteTheRowInSafeDirections() {
++        val remix = target("Kalyani (Remix)", "Singer")
++        val row = candidate("1", "Kalyani", "Singer", album = "Kalyani (Remix)")
++        assertEquals("1", JioSaavnMatcher.pickBest(listOf(row), remix)?.id)
++        // A plain target is not refused a row whose album carries compilation
++        // naming the request never asked for.
++        val plain = target("Kalyani", "Singer")
++        assertEquals("1", JioSaavnMatcher.pickBest(listOf(row), plain)?.id)
+     }
+ 
+     @Test
+@@ -94,12 +135,26 @@ class JioSaavnMatcherTest {
+     }
+ 
+     @Test
+-    fun runtimeMustAgreeToThreeSeconds() {
++    fun runtimeDriftIsScoredNotVetoedToThreeSeconds() {
+         val wanted = target("Song", "Singer", durationSec = 200)
+-        assertNull(JioSaavnMatcher.pickBest(listOf(candidate("1", "Song", "Singer", durationSec = 210)), wanted))
++        // Within the 30s loose window a drifted runtime still passes, ranked
++        // below a tighter one (BitChord durationScore).
++        val loose = candidate("1", "Song", "Singer", durationSec = 210)
++        val tight = candidate("2", "Song", "Singer", durationSec = 202)
++        assertEquals("1", JioSaavnMatcher.pickBest(listOf(loose), wanted)?.id)
++        assertEquals("2", JioSaavnMatcher.pickBest(listOf(loose, tight), wanted)?.id)
++        // A credited artist widens the window to 90s (video intro/outro drift)…
+         assertEquals(
+-            "2",
+-            JioSaavnMatcher.pickBest(listOf(candidate("2", "Song", "Singer", durationSec = 202)), wanted)?.id,
++            "3",
++            JioSaavnMatcher.pickBest(listOf(candidate("3", "Song", "Singer", durationSec = 245)), wanted)?.id,
++        )
++        // …but past it, or without a credited artist past 30s, the row is refused.
++        assertNull(JioSaavnMatcher.pickBest(listOf(candidate("4", "Song", "Singer", durationSec = 295)), wanted))
++        assertNull(
++            JioSaavnMatcher.pickBest(
++                listOf(candidate("5", "Song", "Someone Else", durationSec = 245)),
++                wanted,
++            ),
+         )
+     }
+ 
+diff --git a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnServiceParseTest.kt b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnServiceParseTest.kt
+index c816318..872cfe0 100644
+--- a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnServiceParseTest.kt
++++ b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnServiceParseTest.kt
+@@ -95,6 +95,32 @@ class JioSaavnServiceParseTest {
+         assertFalse(hasCompleteStreamInfo(RawSongItem(moreInfo = RawMoreInfo(encryptedMediaUrl = "E", has320 = ""))))
+     }
+ 
++    @Test
++    fun firstUsableStreamSkipsThinAndUnlabelledRows() {
++        val thin = JioSaavnMatcher.Candidate(id = "thin", title = "Song", artist = "Singer")
++        val unlabelled = JioSaavnMatcher.Candidate(id = "none", title = "Song", artist = "Singer")
++        val good = JioSaavnMatcher.Candidate(id = "good", title = "Song", artist = "Singer")
++        val resolved =
++            firstUsableSaavnStream(
++                listOf(thin, unlabelled, good),
++                mapOf(
++                    "thin" to SaavnStream("https://cdn.example/a_96.mp4", 96),
++                    "none" to SaavnStream("https://cdn.example/b.mp4", null),
++                    "good" to SaavnStream("https://cdn.example/c_320.mp4", 320),
++                ),
++            )
++        assertEquals("good", resolved?.id)
++        assertEquals(320, resolved?.kbps)
++    }
++
++    @Test
++    fun firstUsableStreamIsNullWhenEveryRowRefused() {
++        val only = JioSaavnMatcher.Candidate(id = "thin", title = "Song", artist = "Singer")
++        assertNull(firstUsableSaavnStream(listOf(only), mapOf("thin" to SaavnStream("u", 48))))
++        assertNull(firstUsableSaavnStream(listOf(only), mapOf("thin" to null)))
++        assertNull(firstUsableSaavnStream(emptyList(), emptyMap()))
++    }
++
+     @Test
+     fun garbageShapesAreEmptyNotCrashes() {
+         assertEquals(emptyList(), JioSaavnService.parseSearchResponse("""{"results":[]}"""))
