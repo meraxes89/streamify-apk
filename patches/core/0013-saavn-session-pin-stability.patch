@@ -1,0 +1,162 @@
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index d01fe7c..80fd919 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -102,7 +102,6 @@ import org.koin.dsl.module
+ import org.simpmusic.cast.initCast
+ import org.simpmusic.cast.wrapWithCastPlayer
+ import java.net.Proxy
+-import java.util.concurrent.atomic.AtomicBoolean
+ import kotlin.time.Duration.Companion.seconds
+ 
+ /**
+@@ -282,6 +281,13 @@ internal enum class SaavnSessionProvider {
+  * starts (or on cold resume at the first observed chunk) and guarantees every chunk of
+  * that playback — including non-fast-start M4A re-opens at position 0 — resolves to the
+  * same provider namespace, so Opus and AAC bytes can never mix inside one playback.
++ *
++ * First pin wins (#564): [pin] never overwrites an existing entry, so a position-0
++ * re-open or a second loader thread resolving the same mediaId cannot flip the
++ * provider after chunks were already served under it. The entry lives until LRU
++ * eviction, which also means a repeat play of the same mediaId inside the window
++ * keeps its first provider — there is no session id in a [DataSpec] to tell a replay
++ * from an M4A re-open, and consistency wins over re-deciding.
+  */
+ internal class SaavnSessionPins(
+     private val maxEntries: Int = 16,
+@@ -297,7 +303,7 @@ internal class SaavnSessionPins(
+         mediaId: String,
+         provider: SaavnSessionProvider,
+     ) {
+-        pins[mediaId] = provider
++        pins.putIfAbsent(mediaId, provider)
+     }
+ 
+     @Synchronized
+@@ -326,11 +332,6 @@ private fun provideResolvingDataSourceFactory(
+     val chunkLength = 10 * 512 * 1024L
+     val sessionPins = SaavnSessionPins()
+ 
+-    // Last observed upgrade-toggle state, refreshed at every track start below; the
+-    // mid-track cold-resume check gates on it so toggle-off never reads the Saavn
+-    // namespace even without a preference read per chunk.
+-    val lastKnownUpgradeOn = AtomicBoolean(false)
+-
+     fun DataSpec.withCacheKey(key: String): DataSpec = buildUpon().setKey(key).build()
+ 
+     fun DataSpec.withUriAndCacheKey(
+@@ -353,7 +354,6 @@ private fun provideResolvingDataSourceFactory(
+                 dataStoreManager.jioSaavnEnabled.first() == TRUE &&
+                     dataStoreManager.jioSaavnCacheUpgradeEnabled.first() == TRUE
+             }
+-        lastKnownUpgradeOn.set(upgradeOn)
+         if (!upgradeOn) return null
+         val saavnKey = SaavnCacheKeys.of(mediaId)
+         // 4a: complete Saavn copy on disk — provenance is in the key, no DB row needed.
+@@ -402,7 +402,13 @@ private fun provideResolvingDataSourceFactory(
+                 dataSpec.withUriAndCacheKey(saavnKey, result.audioUrl).subrange(dataSpec.uriPositionOffset, chunkLength)
+             }
+             else -> {
+-                sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
++                // Settled non-wins pin YOUTUBE; a budget-exceeded attempt is still
++                // undecided (its detached race may yet insert the Saavn row), so it
++                // leaves the session unpinned for the next chunk to re-evaluate
++                // rather than locking YouTube in for the whole track (#564).
++                if (result !is UpgradeResult.BlockingBudgetExceeded) {
++                    sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
++                }
+                 val outcomeToken =
+                     when (result) {
+                         is UpgradeResult.KeptYouTube -> result.outcome.name.lowercase()
+@@ -487,7 +493,10 @@ private fun provideResolvingDataSourceFactory(
+         if (isAudioItem) {
+             try {
+                 val upgradedSpec =
+-                    if (dataSpec.position == 0L) {
++                    // A position-0 open with a pin already present is a re-open inside
++                    // the same session (non-fast-start M4A, seek-to-start, retry), not
++                    // a new track start: route by the pin instead of re-deciding (#564).
++                    if (dataSpec.position == 0L && sessionPins.pinOf(mediaId) == null) {
+                         resolveSaavnTrackStart(dataSpec, mediaId, videoId)
+                     } else {
+                         when (sessionPins.pinOf(mediaId)) {
+@@ -495,8 +504,16 @@ private fun provideResolvingDataSourceFactory(
+                             SaavnSessionProvider.YOUTUBE -> null
+                             null -> {
+                                 val saavnKey = SaavnCacheKeys.of(mediaId)
++                                // Fresh preference read (#564): the removed global flag was
++                                // written by whichever track resolved last, so another
++                                // track's toggle state decided this track's namespace.
++                                val upgradeOn =
++                                    runBlocking(Dispatchers.IO) {
++                                        dataStoreManager.jioSaavnEnabled.first() == TRUE &&
++                                            dataStoreManager.jioSaavnCacheUpgradeEnabled.first() == TRUE
++                                    }
+                                 when {
+-                                    lastKnownUpgradeOn.get() && playerCache.isFullyCached(saavnKey, dataSpec.position) -> {
++                                    upgradeOn && playerCache.isFullyCached(saavnKey, dataSpec.position) -> {
+                                         sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+                                         dataSpec.withCacheKey(saavnKey).subrange(dataSpec.uriPositionOffset, chunkLength)
+                                     }
+@@ -593,7 +610,7 @@ private fun provideResolvingDataSourceFactory(
+                         Logger.d("Stream", "is 403 $is403Url")
+                         if (!is403Url) {
+                             dataSpecReturn =
+-                                if (saavnUpgradeOn && row.itag == 0) {
++                                if (saavnUpgradeOn && row.itag == 0 && sessionPins.pinOf(mediaId) != SaavnSessionProvider.YOUTUBE) {
+                                     sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+                                     dataSpec.withUriAndCacheKey(SaavnCacheKeys.of(mediaId), audioUrl)
+                                         .subrange(dataSpec.uriPositionOffset, chunkLength)
+@@ -618,7 +635,7 @@ private fun provideResolvingDataSourceFactory(
+                         var servedSpec = dataSpec.withUri(streamedUrl.toUri())
+                         if (saavnUpgradeOn) {
+                             val winnerRow = streamRepository.getNewFormat(mediaId).lastOrNull()
+-                            if (winnerRow?.itag == 0) {
++                            if (winnerRow?.itag == 0 && sessionPins.pinOf(mediaId) != SaavnSessionProvider.YOUTUBE) {
+                                 sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+                                 servedSpec = servedSpec.withCacheKey(SaavnCacheKeys.of(mediaId))
+                             }
+diff --git a/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt b/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
+index e3f6b72..9586b4c 100644
+--- a/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
++++ b/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
+@@ -19,12 +19,31 @@ class SaavnSessionPinsTest {
+     }
+ 
+     @Test
+-    fun repinOverwritesProvider() {
++    fun repinKeepsFirstProvider() {
++        // #564: a position-0 re-open (or a second loader thread) resolving the same
++        // mediaId must never flip the provider chunks were already served under.
+         val pins = SaavnSessionPins()
+ 
+         pins.pin("track-a", SaavnSessionProvider.YOUTUBE)
+         pins.pin("track-a", SaavnSessionProvider.SAAVN)
++        assertEquals(SaavnSessionProvider.YOUTUBE, pins.pinOf("track-a"))
+ 
++        pins.pin("track-b", SaavnSessionProvider.SAAVN)
++        pins.pin("track-b", SaavnSessionProvider.YOUTUBE)
++        assertEquals(SaavnSessionProvider.SAAVN, pins.pinOf("track-b"))
++    }
++
++    @Test
++    fun repinAllowedAfterEviction() {
++        val pins = SaavnSessionPins(maxEntries = 2)
++
++        pins.pin("track-a", SaavnSessionProvider.YOUTUBE)
++        pins.pin("track-b", SaavnSessionProvider.SAAVN)
++        pins.pin("track-c", SaavnSessionProvider.SAAVN)
++        assertNull(pins.pinOf("track-a"))
++
++        // Evicted entries are gone, so the next pin for that mediaId decides afresh.
++        pins.pin("track-a", SaavnSessionProvider.SAAVN)
+         assertEquals(SaavnSessionProvider.SAAVN, pins.pinOf("track-a"))
+     }
+ 
+@@ -40,4 +59,4 @@ class SaavnSessionPinsTest {
+         assertEquals(SaavnSessionProvider.SAAVN, pins.pinOf("track-b"))
+         assertEquals(SaavnSessionProvider.SAAVN, pins.pinOf("track-c"))
+     }
+-}
++}
+\ No newline at end of file
