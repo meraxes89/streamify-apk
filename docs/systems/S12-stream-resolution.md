@@ -23,6 +23,9 @@ tests: [core/service/kotlinYtmusicScraper/src/commonTest/]
 ## Current truth
 
 - Client and server share the resolver contract; server owns the gateway and cache.
+- JioSaavn 320 kbps AAC provider (#541, `patches/core/0002-jiosaavn-stream-provider.patch`, [ADR-023](../adr/ADR-023-core-patch-series-jiosaavn.md)): `StreamRepositoryImpl.getStream` races a JioSaavn resolution against `youTube.player` under a 2.5 s bound (sequential on the player response's metadata when no local `SongEntity` row exists to race at keypress time). The catalogue client, pure-Kotlin DES/ECB decrypt of `encrypted_media_url` and the collision-guarded matcher subset live in `kotlinYtmusicScraper/.../jiosaavn/`; the `_320` CDN rewrite fires only when the catalogue reports `320kbps == "true"`.
+- Swap policy (`core/data/.../JioSaavnPolicy.kt`, BitChord's rule): a matched stream replaces the YouTube format only when it reports `> 96` kbps and gains at least 96 kbps over the format YouTube actually served — 320 AAC displaces ~160 kbps Opus, never Premium 256 kbps Opus, and unknown-bitrate renditions never win. Any miss, timeout or ambiguous catalogue collision (conflicting albums with no uniquely fullest credit) falls back to the unchanged YouTube path. On a win the JioSaavn `NewFormatEntity` (`audio/mp4`, `mp4a.40.2`, 1 h expiry) is inserted before the URL is emitted and `ExtractSource` records `JioSaavn · N kbps AAC`, so the main player's quality label follows the stream actually playing.
+- `*.saavncdn.com` URLs bypass the `is403Url` HEAD probe in `StreamRepositoryImpl` — a refused HEAD there reads as a dead URL and would discard playable streams.
 
 ## Interfaces
 
@@ -40,4 +43,4 @@ tests: [core/service/kotlinYtmusicScraper/src/commonTest/]
 
 - Add one shared retry schedule and document tier fallback order.
 
-<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->
+<!-- doc-verified-against: 48aa137e898aadb316bedca246cadfbdbdb64253 -->

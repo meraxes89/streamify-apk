@@ -167,6 +167,8 @@ import com.maxrave.simpmusic.utils.VersionManager
 import com.maxrave.simpmusic.viewModel.ImportViewModel
 import com.maxrave.simpmusic.viewModel.SettingAlertState
 import com.maxrave.simpmusic.viewModel.SettingBasicAlertState
+import com.maxrave.simpmusic.viewModel.JioSaavnToggleAction
+import com.maxrave.simpmusic.viewModel.jioSaavnToggleAction
 import com.maxrave.simpmusic.viewModel.SettingsViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.streamify.brain.api.HomeBrain
@@ -333,6 +335,10 @@ import simpmusic.composeapp.generated.resources.invalid_api_key
 import simpmusic.composeapp.generated.resources.invalid_host
 import simpmusic.composeapp.generated.resources.invalid_language_code
 import simpmusic.composeapp.generated.resources.invalid_port
+import simpmusic.composeapp.generated.resources.jiosaavn_320kbps_aac
+import simpmusic.composeapp.generated.resources.jiosaavn_description
+import simpmusic.composeapp.generated.resources.jiosaavn_enable_anyway
+import simpmusic.composeapp.generated.resources.jiosaavn_mismatch_warning
 import simpmusic.composeapp.generated.resources.keep_backups
 import simpmusic.composeapp.generated.resources.keep_backups_format
 import simpmusic.composeapp.generated.resources.keep_your_youtube_playlist_offline
@@ -580,7 +586,7 @@ private fun isGroupMatch(key: String, query: String): Boolean {
         "login_sync_section" -> "sync device pair account library local network login peer"
         "user_interface" -> "interface theme dark light color dynamic accent liquid glass appearance font now playing lyrics style desktop window amoled sovereign gpu shader skia agsl beta spatial navigation transition motion hero shared element predictive back animation"
         "content" -> "content language location explicit country region stream video audio track filter search taste profile calibration artists genres home recommendations"
-        "audio" -> "audio quality high opus 256kbps dolby atmos equalizer graphic eq delay reverb 8d spatial sound bit depth"
+        "audio" -> "audio quality high opus 256kbps dolby atmos equalizer graphic eq delay reverb 8d spatial sound bit depth jiosaavn saavn 320kbps aac"
         "playback" -> "playback volume normalize skip silent silence crossfade dj mode gapless fade kill service state cast"
         "listening_history" -> "history tracking clear listening stats recent"
         "lyrics" -> "lyrics provider offset sync romanization japanese dictionary translation subtitle lrc genius"
@@ -669,6 +675,12 @@ fun SettingScreen(
     val downloadQuality by viewModel.downloadQuality.collectAsStateWithLifecycle()
     val autoDownloadLikedSongs by viewModel.autoDownloadLikedSongs.collectAsStateWithLifecycle()
     val smartDownloadsEnabled by viewModel.smartDownloadsEnabled.collectAsStateWithLifecycle()
+    val jioSaavnEnabled by viewModel.jioSaavnEnabled.collectAsStateWithLifecycle()
+    val jioSaavnTitle = stringResource(Res.string.jiosaavn_320kbps_aac)
+    val jioSaavnDescription = stringResource(Res.string.jiosaavn_description)
+    val jioSaavnWarning = stringResource(Res.string.jiosaavn_mismatch_warning)
+    val jioSaavnEnableAnyway = stringResource(Res.string.jiosaavn_enable_anyway)
+    val jioSaavnCancel = stringResource(Res.string.cancel)
     val smartDownloadsCount by viewModel.smartDownloadsCount.collectAsStateWithLifecycle()
     val videoDownloadQuality by viewModel.videoDownloadQuality.collectAsStateWithLifecycle()
     val keepYoutubePlaylistOffline by viewModel.keepYouTubePlaylistOffline.collectAsStateWithLifecycle()
@@ -1494,6 +1506,32 @@ fun SettingScreen(
                             ),
                         )
                     },
+                )
+                SettingItem(
+                    title = jioSaavnTitle,
+                    subtitle = jioSaavnDescription,
+                    smallSubtitle = true,
+                    switch = (
+                        jioSaavnEnabled to { requested ->
+                            when (jioSaavnToggleAction(jioSaavnEnabled, requested)) {
+                                JioSaavnToggleAction.ShowWarning -> {
+                                    viewModel.setAlertData(
+                                        SettingAlertState(
+                                            title = jioSaavnTitle,
+                                            message = jioSaavnWarning,
+                                            confirm =
+                                                jioSaavnEnableAnyway to {
+                                                    viewModel.setJioSaavnEnabled(true)
+                                                },
+                                            dismiss = jioSaavnCancel,
+                                        ),
+                                    )
+                                }
+                                JioSaavnToggleAction.SetOn -> viewModel.setJioSaavnEnabled(true)
+                                JioSaavnToggleAction.SetOff -> viewModel.setJioSaavnEnabled(false)
+                            }
+                        }
+                    ),
                 )
                 SettingItem(
                     title = stringResource(Res.string.video_quality),

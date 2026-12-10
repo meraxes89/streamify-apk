@@ -28,6 +28,7 @@ import com.maxrave.domain.data.model.librarysync.LibrarySyncState
 import com.maxrave.domain.repository.CommonRepository
 import com.maxrave.domain.repository.LyricsRomanizerRepository
 import com.maxrave.domain.repository.SongRepository
+import com.maxrave.domain.repository.StreamRepository
 import com.maxrave.domain.utils.LocalResource
 import com.maxrave.logger.LogLevel
 import com.maxrave.logger.Logger
@@ -85,6 +86,7 @@ class SettingsViewModel(
     private val lyricsRomanizerRepository: LyricsRomanizerRepository,
     private val discordRepository: DiscordRepository,
     private val librarySyncRepository: LibrarySyncRepository,
+    private val streamRepository: StreamRepository,
 ) : BaseViewModel() {
     private val databasePath: String? = commonRepository.getDatabasePath()
     private val downloadUtils: DownloadHandler by inject()
@@ -189,6 +191,9 @@ class SettingsViewModel(
     val autoDownloadLikedSongs: StateFlow<Boolean> = _autoDownloadLikedSongs
     private val _smartDownloadsEnabled = MutableStateFlow<Boolean>(false)
     val smartDownloadsEnabled: StateFlow<Boolean> = _smartDownloadsEnabled
+    // Seeded on: the preference itself defaults on (#541), so the toggle must not flash off.
+    private val _jioSaavnEnabled = MutableStateFlow<Boolean>(true)
+    val jioSaavnEnabled: StateFlow<Boolean> = _jioSaavnEnabled
     private val _smartDownloadsCount = MutableStateFlow<Int>(50)
     val smartDownloadsCount: StateFlow<Int> = _smartDownloadsCount
     private val _youtubeSubtitleLanguage = MutableStateFlow<String>("")
@@ -348,6 +353,7 @@ class SettingsViewModel(
         getCrossfadeSkipAlbum()
         getAutoDownloadLikedSongs()
         getSmartDownloads()
+        getJioSaavnEnabled()
         getContributorNameAndEmail()
         getBackupDownloaded()
         getUpdateChannel()
@@ -578,6 +584,25 @@ class SettingsViewModel(
         viewModelScope.launch {
             dataStoreManager.setSmartDownloadsEnabled(enabled)
             if (enabled) runSmartDownloadsNow() else songRepository.clearSmartDownloads()
+        }
+    }
+
+    private fun getJioSaavnEnabled() {
+        viewModelScope.launch {
+            dataStoreManager.jioSaavnEnabled.collect { enabled ->
+                _jioSaavnEnabled.value = enabled == DataStoreManager.TRUE
+            }
+        }
+    }
+
+    /**
+     * Persists the provider choice and expires every cached format row, so a
+     * URL resolved under the other provider cannot keep serving after the flip.
+     */
+    fun setJioSaavnEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.setJioSaavnEnabled(enabled)
+            streamRepository.invalidateAllFormats()
         }
     }
 
@@ -2264,6 +2289,33 @@ data class SettingsStorageSectionFraction(
 ) {
     fun combine(): Float = otherApp + downloadCache + playerCache + canvasCache + thumbCache + appDatabase + freeSpace
 }
+
+/** What a JioSaavn toggle flip should do — see [jioSaavnToggleAction]. */
+enum class JioSaavnToggleAction {
+    /** Apply the on state. */
+    SetOn,
+
+    /** Apply the off state. */
+    SetOff,
+
+    /** Ask first: show the mismatch-warning confirmation and apply nothing yet. */
+    ShowWarning,
+}
+
+/**
+ * Re-enabling JioSaavn after turning it off demands the mismatch warning
+ * (BitChord's `jiosaavn_mismatch_warning`); disabling and no-op flips apply
+ * immediately. Pure so the rule is unit-testable without a ViewModel.
+ */
+fun jioSaavnToggleAction(
+    current: Boolean,
+    requested: Boolean,
+): JioSaavnToggleAction =
+    when {
+        requested && !current -> JioSaavnToggleAction.ShowWarning
+        requested -> JioSaavnToggleAction.SetOn
+        else -> JioSaavnToggleAction.SetOff
+    }
 
 data class SettingAlertState(
     val title: String,

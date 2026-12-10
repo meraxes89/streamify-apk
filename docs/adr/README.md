@@ -30,6 +30,7 @@ decision requires a new ADR that links back.
 | [ADR-020](ADR-020-home-brain-affect-layer.md) | On-device HomeBrain affect layer with shadow-gated hedonic memory, session Peak-End, and Iso trajectory | Accepted |
 | [ADR-021](ADR-021-anonymous-spotify-playlist-import.md) | Anonymous Spotify web-player retrieval for link import | Accepted (superseded by ADR-022) |
 | [ADR-022](ADR-022-embed-first-spotify-playlist-import.md) | Embed-first Spotify playlist retrieval and concurrent track resolution | Accepted (supersedes ADR-021) |
+| [ADR-023](ADR-023-core-patch-series-jiosaavn.md) | Ordered core patch series and default-on JioSaavn 320 kbps AAC provider | Accepted |
 
 ## Format
 
@@ -67,4 +68,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: 449e6d11b87c56c0348bc4946eea46a854d5633b -->
+<!-- doc-verified-against: 2440078051a463955d2a75521e1f8b7f76d20f0b -->
