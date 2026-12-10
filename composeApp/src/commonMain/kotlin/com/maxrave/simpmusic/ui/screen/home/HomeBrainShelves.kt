@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.ui.screen.home
 
 import androidx.compose.animation.AnimatedVisibility
+import com.maxrave.simpmusic.utils.resolveQuickPicksGridMetrics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -394,11 +395,20 @@ fun QuickPicksBrainShelf(
         } else {
             minOf(widthDp.takeIf { it > 0.dp } ?: BrainLandscapeGridItemMaxWidth, BrainLandscapeGridItemMaxWidth + 30.dp)
         }
+        val qpMetrics =
+            remember(widthDp, compact, showDebugScores) {
+                resolveQuickPicksGridMetrics(
+                    containerWidthDp = widthDp.value,
+                    isCompactPlatform = compact,
+                    showDebugScores = showDebugScores,
+                )
+            }
 
         LazyHorizontalGrid(
-            rows = GridCells.Adaptive(minSize = if (compact) 64.dp else 68.dp),
+            rows = GridCells.Fixed(4),
+            verticalArrangement = Arrangement.spacedBy(qpMetrics.rowSpacingDp.dp),
             modifier = Modifier
-                .height(if (compact) 268.dp else 296.dp)
+                .height(qpMetrics.gridHeightDp.dp)
                 .mouseDragScroll(gridState, snapperFlingBehavior),
             state = gridState,
             flingBehavior = snapperFlingBehavior,
@@ -425,6 +435,7 @@ fun QuickPicksBrainShelf(
                         },
                         data = content,
                         widthDp = itemWidth,
+                        thumbSize = qpMetrics.thumbSizeDp.dp,
                     )
                     if (showDebugScores) {
                         Box(
