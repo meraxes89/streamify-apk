@@ -65,7 +65,7 @@ class PlaybackBrainObserver(
         val savedOrQueued: Boolean = false,
         val hasRenderedProgress: Boolean = false,
         val endedWithError: Boolean = false,
-        val lastTickMark: TimeMark = TimeSource.Monotonic.markNow(),
+        val lastMonotonicMs: Long,
         val spaceAtStart: AcousticSpace = AcousticSpace.PRIVATE_BUBBLE,
         val spaceAtEnd: AcousticSpace = AcousticSpace.PRIVATE_BUBBLE,
         val routeTransitionKind: RouteTransitionKind = RouteTransitionKind.NONE,
@@ -426,12 +426,12 @@ class PlaybackBrainObserver(
                 } else {
                     s.durationMs
                 }
-                val monoDelta = s.lastTickMark.elapsedNow().inWholeMilliseconds.coerceIn(0L, MAX_TICK_DELTA_MS)
-                val delta = if (monoDelta > 0L) monoDelta else (now - s.lastTickMs).coerceIn(0L, MAX_TICK_DELTA_MS)
+                val monoNow = clock.monotonicNowMs()
+                val delta = (monoNow - s.lastMonotonicMs).coerceIn(0L, MAX_TICK_DELTA_MS)
                 s.copy(
                     durationMs = updatedDuration,
                     lastTickMs = now,
-                    lastTickMark = TimeSource.Monotonic.markNow(),
+                    lastMonotonicMs = monoNow,
                     accumulatedMs = s.accumulatedMs + delta,
                     pausedAtMs = null,
                     hasRenderedProgress = true,
@@ -658,6 +658,7 @@ class PlaybackBrainObserver(
             outputRoute = effectiveRoute,
             startedAtMs = now,
             lastTickMs = now,
+            lastMonotonicMs = clock.monotonicNowMs(),
             spaceAtStart = effectiveSpace,
             spaceAtEnd = effectiveSpace,
             routeTransitionKind = if (msSinceRoute != null && msSinceRoute <= 15_000L) lastRouteTransition else RouteTransitionKind.NONE,

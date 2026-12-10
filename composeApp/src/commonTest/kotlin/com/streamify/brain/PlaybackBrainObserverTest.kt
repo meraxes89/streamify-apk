@@ -278,4 +278,35 @@ class PlaybackBrainObserverTest {
 
         assertTrue(brain.events.isEmpty(), "Private session must not emit taste-learning events")
     }
+
+    @Test
+    fun progressAccumulationUsesInjectedMonotonicClockRatherThanWallTime() {
+        val monoClock =
+            object : BrainClock {
+                var epochMs = 1_700_000_000_000L
+                var monoMs = 5_000L
+
+                override fun nowEpochMs(): Long = epochMs
+
+                override fun monotonicNowMs(): Long = monoMs
+
+                override fun localHourOfDay(): Int = 12
+
+                override fun regionCode(): String = "US"
+            }
+        val brain = RecordingHomeBrain()
+        val observer = PlaybackBrainObserver(brain, monoClock)
+
+        observer.onTrackChanged("vid_mono", listOf("art_1"), null, durationSeconds = 100)
+        // Even if wall epoch jumps by 10s (NTP/DST), accumulated play follows monotonicNowMs().
+        repeat(80) {
+            monoClock.epochMs += 10_000L
+            monoClock.monoMs += 1_000L
+            observer.onProgressTick("vid_mono", listOf("art_1"), null, durationSeconds = 100)
+        }
+        observer.onPlaybackEnded()
+
+        val finished = assertIs<HomeEvent.PlayFinished>(brain.events.single())
+        assertEquals(80_000L, finished.playedMs)
+    }
 }
