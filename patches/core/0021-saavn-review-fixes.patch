@@ -1,0 +1,308 @@
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index d9cec6d..766d051 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -146,12 +146,26 @@ internal class StreamRepositoryImpl(
+         isOnline: Boolean,
+     ) {
+         if (!isOnline) return
++        // One preference read up front: a disabled provider/upgrade pass or a
++        // Low/Medium quality ceiling makes the whole sweep a no-op instead of
++        // a per-track walk that re-learns it from doUpgrade's gate.
++        val saavnEnabled = dataStoreManager.jioSaavnEnabled.first() == TRUE
++        val upgradeEnabled = dataStoreManager.jioSaavnCacheUpgradeEnabled.first() == TRUE
++        val qualityLabel = dataStoreManager.quality.first()
++        if (!upgradeEnabled || !JioSaavnPolicy.shouldTry(saavnEnabled, isVideo = false, muxed = false, qualityLabel)) return
+         var attempted = 0
+         for (videoId in cachedVideoIds.distinct()) {
++            if (attemptStore.isCircuitOpen(currentTimeMs())) break
+             val resolution = resolutionStore.getResolution(videoId)
+             if (resolution?.verdict == SaavnVerdict.WON) continue
+             val row = localDataSource.getNewFormat(videoId)
+             if (JioSaavnUpgradePolicy.isBitrateVerdictCurrent(resolution, row?.bitrate)) continue
++            // Sweep attempts are discovery-only fast paths: without a usable
++            // warm YouTube row + local metadata the attempt would fall to the
++            // parallel race (full player() + Tidal per track) — that discovery
++            // belongs to play/prefetch, not a library-wide sweep.
++            if (row == null || row.itag == 0 || row.bitrate == null || row.mimeType.isNullOrBlank()) continue
++            if (localDataSource.getSong(videoId) == null) continue
+             attempted++
+             try {
+                 upgradeCachedFormat(dataStoreManager, videoId, SaavnUpgradeBudgets.FULL_MS, isOnline)
+@@ -190,19 +204,33 @@ internal class StreamRepositoryImpl(
+                 null
+             }
+         val row = localDataSource.getNewFormat(videoId)
++        val lastAttempt = attemptStore.get(videoId)
++        val circuitOpen = attemptStore.isCircuitOpen(nowMs)
+         // Proven identity first (ADR-024): a stored resolution turns this attempt
+         // into one by-id round-trip, judged fresh against the warm row. A
+-        // current bitrate verdict needs no network at all.
++        // current bitrate verdict needs no network at all. The by-id path takes
++        // the same gates as every other attempt — kill switch, online, circuit,
++        // attempt TTL — so an offline call can never stamp TRANSIENT_ERROR and
++        // poison the circuit breaker, and a disabled upgrade pass truly disables.
+         val resolution = resolutionStore.getResolution(videoId)
+-        if (resolution != null && song != null && row != null) {
+-            val byId = attemptResolutionById(resolution, song, row)
+-            if (byId != null) return byId
++        if (resolution != null && resolution.verdict == SaavnVerdict.WON) {
++            when {
++                !upgradeEnabled || !isOnline ->
++                    return UpgradeResult.KeptYouTube(lastAttempt?.outcome ?: SaavnAttemptOutcome.NO_MATCH)
++                circuitOpen ->
++                    return UpgradeResult.KeptYouTube(lastAttempt?.outcome ?: SaavnAttemptOutcome.TRANSIENT_ERROR)
++                !JioSaavnUpgradePolicy.isAttemptDue(lastAttempt, nowMs) ->
++                    return UpgradeResult.KeptYouTube(lastAttempt?.outcome ?: SaavnAttemptOutcome.NO_MATCH)
++                else -> {
++                    val byId = attemptResolutionById(resolution, song, row)
++                    if (byId != null) return byId
++                    // Stale mapping deleted inside: fall through to the gate below.
++                }
++            }
+         }
+         if (JioSaavnUpgradePolicy.isBitrateVerdictCurrent(resolution, row?.bitrate)) {
+             return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.BITRATE_REJECTED)
+         }
+-        val lastAttempt = attemptStore.get(videoId)
+-        val circuitOpen = attemptStore.isCircuitOpen(nowMs)
+         val gate =
+             JioSaavnUpgradePolicy.evaluateGate(
+                 saavnEnabled = saavnEnabled,
+@@ -255,7 +283,7 @@ internal class StreamRepositoryImpl(
+         videoId: String,
+         url: String,
+         kbps: Int?,
+-        carryFrom: NewFormatEntity,
++        carryFrom: NewFormatEntity?,
+         lengthSeconds: Int?,
+     ) {
+         insertNewFormat(
+@@ -267,18 +295,18 @@ internal class StreamRepositoryImpl(
+                 bitrate = kbps?.times(1000),
+                 sampleRate = null,
+                 contentLength = null,
+-                loudnessDb = carryFrom.loudnessDb,
++                loudnessDb = carryFrom?.loudnessDb,
+                 lengthSeconds = lengthSeconds,
+-                playbackTrackingVideostatsPlaybackUrl = carryFrom.playbackTrackingVideostatsPlaybackUrl,
+-                playbackTrackingAtrUrl = carryFrom.playbackTrackingAtrUrl,
+-                playbackTrackingVideostatsWatchtimeUrl = carryFrom.playbackTrackingVideostatsWatchtimeUrl,
+-                cpn = carryFrom.cpn,
++                playbackTrackingVideostatsPlaybackUrl = carryFrom?.playbackTrackingVideostatsPlaybackUrl,
++                playbackTrackingAtrUrl = carryFrom?.playbackTrackingAtrUrl,
++                playbackTrackingVideostatsWatchtimeUrl = carryFrom?.playbackTrackingVideostatsWatchtimeUrl,
++                cpn = carryFrom?.cpn,
+                 expiredTime = now().plusSeconds(JioSaavnPolicy.CACHE_SECONDS),
+                 audioUrl = url,
+                 videoUrl = null,
+-                bpm = carryFrom.bpm,
+-                musicKey = carryFrom.musicKey,
+-                keyScale = carryFrom.keyScale,
++                bpm = carryFrom?.bpm,
++                musicKey = carryFrom?.musicKey,
++                keyScale = carryFrom?.keyScale,
+             ),
+         )
+         youTube.recordExtractSource(
+@@ -301,11 +329,12 @@ internal class StreamRepositoryImpl(
+      */
+     private suspend fun attemptResolutionById(
+         resolution: SaavnResolution,
+-        song: SongEntity,
+-        row: NewFormatEntity,
++        song: SongEntity?,
++        row: NewFormatEntity?,
+     ): UpgradeResult? {
+         if (resolution.verdict != SaavnVerdict.WON || resolution.saavnId.isBlank()) return null
+-        racing.begin(song.videoId)
++        val videoId = resolution.videoId
++        racing.begin(videoId)
+         try {
+             var timedOut = false
+             var failed = false
+@@ -325,48 +354,51 @@ internal class StreamRepositoryImpl(
+                     null
+                 }
+             if (timedOut || failed) {
+-                stamp(song.videoId, SaavnAttemptOutcome.TRANSIENT_ERROR)
++                stamp(videoId, SaavnAttemptOutcome.TRANSIENT_ERROR)
+                 return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.TRANSIENT_ERROR)
+             }
+             if (resolved == null) {
+-                resolutionStore.deleteResolution(song.videoId)
++                resolutionStore.deleteResolution(videoId)
+                 return null
+             }
+-            // A warm row that is already Saavn's own (itag 0) is a refresh, not
+-            // a swap: never judge it against itself or the verdict flips.
+-            val wins = row.itag == 0 || JioSaavnPolicy.saavnWins(resolved.kbps, row.bitrate)
++            // No warm row to judge against (expired/purged): the stored WON
++            // verdict already cleared the bar once, and the service floor
++            // re-checks >96kbps, so accept. A warm row that is already Saavn's
++            // own (itag 0) is a refresh, not a swap: never judge it against
++            // itself or the verdict flips.
++            val wins = row == null || row.itag == 0 || JioSaavnPolicy.saavnWins(resolved.kbps, row.bitrate)
+             if (!wins) {
+                 resolutionStore.putResolution(
+                     resolution.copy(
+                         kbps = resolved.kbps,
+                         verdict = SaavnVerdict.BITRATE_REJECTED,
+-                        judgedAgainstBitrateBps = row.bitrate,
++                        judgedAgainstBitrateBps = row?.bitrate,
+                         matchedAtMs = currentTimeMs(),
+                     ),
+                 )
+-                stamp(song.videoId, SaavnAttemptOutcome.BITRATE_REJECTED)
++                stamp(videoId, SaavnAttemptOutcome.BITRATE_REJECTED)
+                 return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.BITRATE_REJECTED)
+             }
+             insertSaavnWin(
+-                videoId = song.videoId,
++                videoId = videoId,
+                 url = resolved.url,
+                 kbps = resolved.kbps,
+                 carryFrom = row,
+-                lengthSeconds = song.durationSeconds,
++                lengthSeconds = song?.durationSeconds ?: row?.lengthSeconds,
+             )
+             resolutionStore.putResolution(
+                 SaavnResolution(
+-                    videoId = song.videoId,
++                    videoId = videoId,
+                     saavnId = resolved.id.ifBlank { resolution.saavnId },
+                     kbps = resolved.kbps,
+                     verdict = SaavnVerdict.WON,
+                     matchedAtMs = currentTimeMs(),
+                 ),
+             )
+-            stamp(song.videoId, SaavnAttemptOutcome.SAAVN_WON)
++            stamp(videoId, SaavnAttemptOutcome.SAAVN_WON)
+             return UpgradeResult.SaavnWon(resolved.url, resolved.kbps)
+         } finally {
+-            racing.end(song.videoId)
++            racing.end(videoId)
+         }
+     }
+ 
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+index 171b1e9..9dcfb70 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+@@ -120,6 +120,14 @@ interface StreamRepository {
+     /** Whether a proven JioSaavn identity exists for [videoId]; the resolver's cheap hot-path check. */
+     suspend fun hasSaavnResolution(videoId: String): Boolean = getSaavnResolution(videoId) != null
+ 
++    /**
++     * Whether a stored resolution exists with a WON verdict. The resolver's
++     * blocking by-id path gates on this (not mere existence): a
++     * BITRATE_REJECTED verdict should take the deferred-discovery exit, not
++     * block the cached serve to re-derive a verdict doUpgrade will short-circuit.
++     */
++    suspend fun hasWonSaavnResolution(videoId: String): Boolean = getSaavnResolution(videoId)?.verdict == SaavnVerdict.WON
++
+     /**
+      * Metadata-only sweep over already-cached tracks (ADR-024): for each id with
+      * no current JioSaavn verdict, run the detached upgrade attempt (single-
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index d3d441e..fd41255 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -423,9 +423,9 @@ private fun provideResolvingDataSourceFactory(
+         // discovery. Serve the warm bytes now and let the detached attempt
+         // prove (or refute) Saavn for the next play; this session pins to
+         // YouTube so bytes can never flip provider mid-track.
+-        val hasResolution =
+-            runBlocking(Dispatchers.IO) { streamRepository.hasSaavnResolution(videoId) }
+-        if (!hasResolution) {
++        val hasWonResolution =
++            runBlocking(Dispatchers.IO) { streamRepository.hasWonSaavnResolution(videoId) }
++        if (!hasWonResolution) {
+             coroutineScope.launch(Dispatchers.IO) {
+                 runCatching {
+                     streamRepository.upgradeCachedFormat(
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index 49ad7a8..83a5d7a 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -464,7 +464,9 @@ internal class CrossfadeExoPlayerAdapter(
+     private var saavnPrefetchRetriggerJob: Job? = null
+     private var saavnScanJob: Job? = null
+ 
+-    @Volatile private var lastSaavnScanMs: Long = 0L
++    // -1 = never scanned (elapsedRealtime is ms-since-boot; 0 would suppress
++    // the first sweep whenever the device booted <5 minutes ago).
++    @Volatile private var lastSaavnScanMs: Long = -1L
+ 
+     // ========== Crossfade System ==========
+ 
+@@ -3792,16 +3794,21 @@ internal class CrossfadeExoPlayerAdapter(
+      */
+     private fun scheduleSaavnLibraryScan() {
+         if (saavnScanJob?.isActive == true) return
+-        if (System.nanoTime() / 1_000_000 - lastSaavnScanMs < SAAVN_SCAN_MIN_INTERVAL_MS) return
++        val nowMs = SystemClock.elapsedRealtime()
++        if (lastSaavnScanMs >= 0 && nowMs - lastSaavnScanMs < SAAVN_SCAN_MIN_INTERVAL_MS) return
+         saavnScanJob =
+             coroutineScope.launch {
+                 delay(SAAVN_SCAN_DEBOUNCE_MS)
+                 if (isCastActive || playlist.isEmpty()) return@launch
++                // Offline sweeps are not stamped: the next precache trigger retries
++                // as soon as a network is back instead of waiting out the interval.
++                val online = isOnlineNow(context)
++                if (!online) return@launch
+                 val cachedIds =
+                     runCatching { cacheRepository.getFullyCachedSongIds() }.getOrNull() ?: return@launch
+                 if (cachedIds.isEmpty()) return@launch
+-                streamRepository.scanCachedForSaavn(dataStoreManager, cachedIds, isOnlineNow(context))
+-                lastSaavnScanMs = System.nanoTime() / 1_000_000
++                streamRepository.scanCachedForSaavn(dataStoreManager, cachedIds, online)
++                lastSaavnScanMs = SystemClock.elapsedRealtime()
+             }
+     }
+ 
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt
+index 1a118e3..b3d59ec 100644
+--- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt
+@@ -219,8 +219,11 @@ internal object JioSaavnMatcher {
+             durationScore(target.durationSec, candidate.durationSec, allowVideoDrift = creditedArtist != null)
+                 ?: return null to RejectReason.DURATION
+         // Credits may name different people for the same master (the film
+-        // composer vs the singer). An exact title at an identical runtime is
+-        // allowed to stand in for a shared credit — and only that.
++        // composer vs the singer). A matched title (exact, or by containment
++        // above) at an identical runtime is allowed to stand in for a shared
++        // credit — and only that. This mirrors BitChord's score(): its
++        // title-match test already includes containment, and the override
++        // adds no exact-core requirement of its own.
+         val artist =
+             creditedArtist
+                 ?: CREDITS_DISAGREE.takeIf {
+diff --git a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt
+index 17adc27..98999d4 100644
+--- a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt
++++ b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt
+@@ -84,6 +84,22 @@ class JioSaavnMatcherTest {
+         assertEquals("2", JioSaavnMatcher.pickBest(listOf(sungByOther, credited), wanted)?.id)
+     }
+ 
++    @Test
++    fun containmentMatchCanStillUseCreditsOverride() {
++        // BitChord parity: the credits-disagree override keys on a matched
++        // title (containment included) + identical runtime, not exact core.
++        val wanted = target("Song", "Singer", durationSec = 200)
++        val contained = candidate("1", "Song Forever", "Someone Else", durationSec = 200)
++        assertEquals("1", JioSaavnMatcher.pickBest(listOf(contained), wanted)?.id)
++        // Same containment at a drifted runtime: no override, refused.
++        assertNull(
++            JioSaavnMatcher.pickBest(
++                listOf(candidate("2", "Song Forever", "Someone Else", durationSec = 210)),
++                wanted,
++            ),
++        )
++    }
++
+     @Test
+     fun titleContainmentRescuesNearIdenticalCores() {
+         val wanted = target("Song", "Singer")

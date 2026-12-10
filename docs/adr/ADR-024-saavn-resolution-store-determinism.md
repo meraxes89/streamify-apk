@@ -59,6 +59,8 @@ verified: 152606a67d2df0f4a0117a6520c1528136599277
    TTLs shorten to no-match 4 h / bitrate 24 h / transient 15 min (circuit
    breaker unchanged); an offline skip is still never stamped.
 
+   *Series numbering note (added on renumbering, decision unchanged): the patches above shipped as `0017`–`0020` after main landed `0011`–`0016`, with `0021` carrying post-review fixes (by-id gate parity, row-less by-id wins, sweep eligibility/timing, matcher comment accuracy).*
+
 ## Consequences
 
 - Positive: a track proven once plays Saavn deterministically thereafter —

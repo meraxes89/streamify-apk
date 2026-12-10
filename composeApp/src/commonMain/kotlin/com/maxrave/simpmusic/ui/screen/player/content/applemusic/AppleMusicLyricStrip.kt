@@ -10,7 +10,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextDirection
@@ -158,10 +158,13 @@ internal fun AppleMusicLyricStrip(
                         enabled = stripKind !is LyricStripKind.Empty,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
+                        role = Role.Button,
                         onClick = onClick,
                     ).padding(horizontal = 20.dp, vertical = 4.dp),
+            // No explicit arrangement: the provider's LayoutDirection already
+            // mirrors the row (Start = right in RTL); forcing End under an RTL
+            // provider would pin RTL lines to the left edge instead.
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (stripRtl) Arrangement.End else Arrangement.Start,
         ) {
             if (stripKind is LyricStripKind.Intro || stripKind is LyricStripKind.Instrumental || stripKind is LyricStripKind.Unsynced) {
                 Icon(
@@ -178,7 +181,19 @@ internal fun AppleMusicLyricStrip(
                 targetState =
                     when (stripKind) {
                         is LyricStripKind.Sung -> StripContent.Sung(stripKind.line)
-                        is LyricStripKind.RenderSung -> StripContent.RenderSung(stripKind.line, stripKind.index)
+                        is LyricStripKind.RenderSung ->
+                            StripContent.RenderSung(
+                                line = stripKind.line,
+                                index = stripKind.index,
+                                // Captured now (provider-stated end first, then the
+                                // next lead's start) so the exiting line's fade keeps
+                                // its own window across a track/lyrics swap instead
+                                // of re-deriving it from the new track's lines.
+                                endMs =
+                                    stripKind.line.sungUntilMs
+                                        ?: renderLines?.getOrNull(stripKind.index + 1)?.timeMs
+                                        ?: (stripKind.line.timeMs + 4_000L),
+                            )
                         LyricStripKind.Intro -> StripContent.Placeholder(introLine)
                         LyricStripKind.Instrumental -> StripContent.Placeholder(instrumentalLabel)
                         LyricStripKind.Unsynced -> StripContent.Placeholder(lyricsLabel, dimmed = false)
@@ -232,13 +247,9 @@ internal fun AppleMusicLyricStrip(
                         // Lead only: the answering vocal nested in `background` is
                         // panel-only (BitChord strip policy) and never drawn here.
                         val startMs = shown.line.timeMs
-                        val endMs =
-                            renderLines?.getOrNull(shown.index + 1)?.timeMs
-                                ?: shown.line.sungUntilMs
-                                ?: (startMs + 4_000L)
                         val fading =
                             Modifier.graphicsLayer {
-                                alpha = lyricStripLineAlpha(startMs, endMs, playhead.value)
+                                alpha = lyricStripLineAlpha(startMs, shown.endMs, playhead.value)
                             }
                         if (shown.line.isWordSynced) {
                             Box(modifier = fading) {
@@ -379,6 +390,8 @@ private sealed interface StripContent {
     data class RenderSung(
         val line: LyricLine,
         val index: Int,
+        /** Fade end captured at target creation (see the targetState branch). */
+        val endMs: Long,
     ) : StripContent
 
     data class Placeholder(
