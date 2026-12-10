@@ -23,6 +23,7 @@ tests: []
 ## Current truth
 
 - Some header claims in this module were historically stronger than the implementation; trust the code, not the docstring.
+- Audio pipeline telemetry (#543 Phase 1, `0003-audio-pipeline-telemetry.patch`): `AudioOutputRouter` publishes the active `AudioDeviceInfo` plus its advertised sample rates/encodings (platform "any" marker dropped) on `AudioOutput`, and the system mixer rate (`PROPERTY_OUTPUT_SAMPLE_RATE`); `BluetoothCodecTracker` (media3, API 33+ only) reports the negotiated A2DP codec from typed `BluetoothCodecStatus` broadcasts (the only public surface for it — a live profile query is not exposed to apps), degrading to system-managed (null) on any failure and never requesting `BLUETOOTH_CONNECT` itself. The merged snapshot reaches UI via `MediaPlayerInterface.audioPipeline`; the Audio Pipeline dialog that renders it (sheet row + five-stage card, #543 Phase 2) lives in composeApp's `applemusic` package and collapses to the receiver while casting. The pipeline carries the elementary sample MIME and container MIME separately (ExoPlayer reports `audio/mp4a-latm`/`audio/opus` as the sample MIME), and the Bluetooth profile (A2DP vs LE Audio) is resolved in the adapter from the `AudioDeviceInfo` type rather than guessed from the route kind; the A2DP codec itself remains broadcast-fed, so a headset already connected before the tracker starts reads system-managed until the next codec-change broadcast.
 
 ## Interfaces
 
@@ -41,4 +42,4 @@ tests: []
 
 - Rewrite module docstrings to match reality and wire the latency model or delete it.
 
-<!-- doc-verified-against: 25f878be3b35a9dd10925b35c54ff902e6bdf88e -->
+<!-- doc-verified-against: c6952b2dafc288b2f74650625ec1c9679aabde16 -->
