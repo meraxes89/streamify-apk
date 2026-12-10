@@ -824,6 +824,213 @@ index 0000000..acb5655
 +    }
 +}
 \ No newline at end of file
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/LimiterAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/LimiterAudioProcessor.kt
+index aea0a2d..57b1856 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/audio/LimiterAudioProcessor.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/LimiterAudioProcessor.kt
+@@ -5,67 +5,166 @@ import androidx.media3.common.audio.AudioProcessor
+ import androidx.media3.common.audio.BaseAudioProcessor
+ import androidx.media3.common.util.UnstableApi
+ import java.nio.ByteBuffer
++import java.nio.ByteOrder
+ import kotlin.math.abs
+-import kotlin.math.tanh
++import kotlin.math.exp
+ 
+ /**
+- * Terminal True-Peak / Soft-Knee Lookahead Limiter AudioProcessor per Phase 1 Audio Audit (F6 / P2-6).
++ * End-of-chain peak limiter (#547 Phase 2): a per-frame envelope scaler ported from
++ * BitChord's `LoudnessProcessor` limiter (minus its loudness normalization, which
++ * Streamify applies through the session `LoudnessEnhancer` instead).
+  *
+- * Prevents inter-sample peaks and digital harsh clipping when Equalizer, Bass Boost,
+- * or 8D Pan effects apply positive gain boosts above 0 dBFS.
++ * The resimulation of the reference algorithm:
++ * - Each frame's peak (after scaling) sets a wanted reduction `LIMIT / peak` when it
++ *   exceeds [LIMIT]; the reduction attacks instantly to that value, so a whole frame is
++ *   scaled by its own peak and can never clip.
++ * - Release is exponential with an 80 ms time constant — fast enough to get out of the
++ *   way of the next phrase, slow enough not to pump.
++ * - [limiterNeeded] reports whether any upstream stage can currently push peaks past full
++ *   scale (EQ shaping, echo/reverb, boost, 8D, crossfade filter). While it is false and
++ *   the reduction has mostly released (`>= [PARK_REDUCTION]`), the processor **parks**:
++ *   samples pass through byte-identical and the reduction resets. A limiter that cannot
++ *   engage also cannot pump, distort, or cost CPU — and program material that legitimately
++ *   peaks past [LIMIT] with no shaping stage active is the master's own peak, not ours to
++ *   turn down.
+  *
+- * Implements a fast-attack soft-knee tanh saturation curve clamped to a ceiling of -0.5 dBFS (0.944).
++ * Ceiling is 0.985 (−0.13 dBFS), just under full scale so float and PCM16 outputs round
++ * the same way. This replaces the previous stateless per-sample `tanh` waveshaper, which
++ * distorted every sample above −0.5 dBFS on every buffer whether or not anything upstream
++ * could overshoot — and never engaged at all in the crossfade chain, the one place the
++ * overs actually come from.
++ *
++ * Dual-mode (#547): Float32 in the bridged chain (unbounded input, scaled output), PCM16
++ * in the legacy `provideRendererFactory` chain where the old limiter lived. A standalone
++ * instance defaults to always-needed (a limiter that guards peaks regardless of source);
++ * the crossfade chain passes its live DSP-active supplier.
+  */
+ @UnstableApi
+ class LimiterAudioProcessor(
+-    private val ceilingRatio: Float = 0.944f, // -0.5 dBFS ceiling
++    private val limiterNeeded: () -> Boolean = { true },
+ ) : BaseAudioProcessor() {
++    private var sampleRate = 0
++    private var channelCount = 0
++    private var floatMode = false
++
++    /** Current gain reduction multiplier, 0 < reduction <= 1. */
++    private var reduction = 1.0f
+ 
+-    @Volatile
+-    var enabled: Boolean = true
++    /** Release one-pole coefficient for the configured sample rate. */
++    private var releaseCoef = 0f
+ 
+     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
++        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
++            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
++        ) {
+             return AudioProcessor.AudioFormat.NOT_SET
+         }
++        floatMode = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
++        sampleRate = inputAudioFormat.sampleRate
++        channelCount = inputAudioFormat.channelCount
++        releaseCoef = coefficient(RELEASE_SECONDS, sampleRate)
++        reduction = 1.0f
+         return inputAudioFormat
+     }
+ 
++    override fun onFlush() {
++        reduction = 1.0f
++    }
++
++    override fun onReset() {
++        reduction = 1.0f
++        releaseCoef = 0f
++        sampleRate = 0
++        channelCount = 0
++        floatMode = false
++    }
++
+     override fun queueInput(inputBuffer: ByteBuffer) {
+         val remaining = inputBuffer.remaining()
+         if (remaining == 0) return
+ 
+-        if (!enabled) {
+-            val outputBuffer = replaceOutputBuffer(remaining)
+-            outputBuffer.put(inputBuffer)
+-            outputBuffer.flip()
++        // Parked: nothing upstream can overshoot and a previous engagement has fully
++        // released. Bulk-copy byte-identical (the whole point of the park), and reset the
++        // reduction so the next engagement attacks from unity.
++        if (!limiterNeeded() && reduction >= PARK_REDUCTION) {
++            reduction = 1.0f
++            val output = replaceOutputBuffer(remaining)
++            output.put(inputBuffer)
++            output.flip()
+             return
+         }
+ 
+-        val outputBuffer = replaceOutputBuffer(remaining)
+-        val shortBuffer = inputBuffer.asShortBuffer()
+-        val numSamples = remaining / 2
+-        val maxAmp = 32767.0f
+-        val ceiling = maxAmp * ceilingRatio
+-
+-        for (i in 0 until numSamples) {
+-            val rawSample = shortBuffer.get().toFloat()
+-            val absSample = abs(rawSample)
+-
+-            val processedSample = if (absSample <= ceiling) {
+-                rawSample
+-            } else {
+-                // Soft-knee compression via tanh above threshold
+-                val over = (absSample - ceiling) / (maxAmp - ceiling)
+-                val compressed = ceiling + (maxAmp - ceiling) * tanh(over.toDouble()).toFloat()
+-                if (rawSample < 0f) -compressed else compressed
++        val channels = channelCount.coerceAtLeast(1)
++        val bytesPerSample = if (floatMode) 4 else 2
++        val output = replaceOutputBuffer(remaining).order(ByteOrder.nativeOrder())
++        inputBuffer.order(ByteOrder.nativeOrder())
++
++        var reduction = this.reduction
++        val release = releaseCoef
++        while (inputBuffer.remaining() >= bytesPerSample * channels) {
++            // Read one frame, find its peak, update the reduction, then write the frame
++            // scaled — the frame is scaled by its own peak, so no lookahead is needed and
++            // no sample can pass at a level the frame already measured as too hot.
++            val frameStart = inputBuffer.position()
++            var peak = 0f
++            for (c in 0 until channels) {
++                val sample = readSample(inputBuffer, frameStart + c * bytesPerSample)
++                val magnitude = abs(sample)
++                if (magnitude > peak) peak = magnitude
+             }
++            val wanted = if (peak > LIMIT) LIMIT / peak else 1.0f
++            reduction = if (wanted < reduction) wanted else reduction + (wanted - reduction) * release
++
++            for (c in 0 until channels) {
++                val sample = readSample(inputBuffer, frameStart + c * bytesPerSample)
++                writeSample(output, sample * reduction)
++            }
++            inputBuffer.position(frameStart + channels * bytesPerSample)
++        }
++        this.reduction = reduction
+ 
+-            val clampedShort = processedSample.coerceIn(-32768f, 32767f).toInt().toShort()
+-            outputBuffer.putShort(clampedShort)
++        // Trailing partial-frame bytes: copy through so the buffer is always fully consumed.
++        while (inputBuffer.hasRemaining()) {
++            output.put(inputBuffer.get())
+         }
++        output.flip()
++    }
++
++    private fun readSample(
++        buffer: ByteBuffer,
++        position: Int,
++    ): Float =
++        if (floatMode) {
++            buffer.getFloat(position)
++        } else {
++            buffer.getShort(position) / 32768.0f
++        }
++
++    private fun writeSample(
++        output: ByteBuffer,
++        sample: Float,
++    ) {
++        if (floatMode) {
++            output.putFloat(sample)
++        } else {
++            val scaled = (sample * 32768.0f).coerceIn(-32768.0f, 32767.0f)
++            output.putShort(scaled.toInt().toShort())
++        }
++    }
++
++    private fun coefficient(
++        seconds: Double,
++        rate: Int,
++    ): Float = if (rate <= 0) 1.0f else (1.0 - exp(-1.0 / (seconds * rate))).toFloat()
++
++    private companion object {
++        /** Ceiling just under full scale, so float and PCM16 outputs round the same way. */
++        const val LIMIT = 0.985f
++
++        /** How quickly the limiter lets go after a peak, in seconds (one-pole time constant). */
++        const val RELEASE_SECONDS = 0.08
+ 
+-        inputBuffer.position(inputBuffer.limit())
+-        outputBuffer.flip()
++        /** Little enough reduction left (about 0.25 dB) to drop the limiter into park. */
++        const val PARK_REDUCTION = 0.97f
+     }
+-}
++}
+\ No newline at end of file
 diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/SleepFadeAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/SleepFadeAudioProcessor.kt
 index 2582f7c..10c9e6f 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/audio/SleepFadeAudioProcessor.kt
@@ -878,19 +1085,20 @@ index 2582f7c..10c9e6f 100644
              output.put(inputBuffer.get())
          }
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-index 30bdc53..7ac4ef6 100644
+index 30bdc53..4e1e5b2 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-@@ -55,6 +55,8 @@ import com.maxrave.media3.audio.ConvolutionReverbAudioProcessor
+@@ -55,6 +55,9 @@ import com.maxrave.media3.audio.ConvolutionReverbAudioProcessor
  import com.maxrave.media3.audio.CrossfadeFilterAudioProcessor
  import com.maxrave.media3.audio.EchoAudioProcessor
  import com.maxrave.media3.audio.EightDAudioProcessor
 +import com.maxrave.media3.audio.Float32HeadBridgeAudioProcessor
 +import com.maxrave.media3.audio.Float32TailBridgeAudioProcessor
++import com.maxrave.media3.audio.LimiterAudioProcessor
  import com.maxrave.media3.audio.EqualizerAudioProcessor
  import com.maxrave.media3.audio.EqualizerCurve
  import com.maxrave.media3.audio.SleepFadeAudioProcessor
-@@ -685,6 +687,22 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -685,6 +688,22 @@ internal class CrossfadeExoPlayerAdapter(
       * Audio focus is NOT handled per-player: it is managed once at the adapter level
       * (see the Audio Focus section) so it survives every player swap (#2155).
       */
@@ -913,7 +1121,7 @@ index 30bdc53..7ac4ef6 100644
      private fun createExoPlayerInstance(mediaId: String? = null): PlayerWithFilter {
          val crossfadeFilter = CrossfadeFilterAudioProcessor()
          val sleepFade = SleepFadeAudioProcessor { internalSleepFadeFactor }
-@@ -693,6 +711,12 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -693,6 +712,16 @@ internal class CrossfadeExoPlayerAdapter(
          val echo = EchoAudioProcessor { internalAudioEffects }
          val reverb = ConvolutionReverbAudioProcessor { internalAudioEffects }
          val eightD = EightDAudioProcessor(eightDOrbit)
@@ -923,10 +1131,14 @@ index 30bdc53..7ac4ef6 100644
 +        // float branch would drop this whole chain — so the bridges are where float lives.
 +        val headBridge = Float32HeadBridgeAudioProcessor()
 +        val tailBridge = Float32TailBridgeAudioProcessor { isAnyDspActive(crossfadeFilter) }
++        // End-of-chain envelope peak limiter (#547 Phase 2), after VolumeBoost and before
++        // the tail bridge's single quantization: catches whatever EQ/effects/boost summed
++        // past full scale, parks byte-identical while no upstream stage is shaping.
++        val peakLimiter = LimiterAudioProcessor { isAnyDspActive(crossfadeFilter) }
  
          val perPlayerRenderers =
              object : DefaultRenderersFactory(context) {
-@@ -717,7 +741,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -717,7 +746,7 @@ internal class CrossfadeExoPlayerAdapter(
                                  // than the other way round. The sleep fade is the master
                                  // attenuation; only the 8D pan, a gain matrix it commutes with,
                                  // comes after it (see below).
@@ -935,13 +1147,13 @@ index 30bdc53..7ac4ef6 100644
                                  SilenceSkippingAudioProcessor(
                                      2_000_000,
                                      (20_000 / 2_000_000).toFloat(),
-@@ -732,7 +756,8 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -732,7 +761,8 @@ internal class CrossfadeExoPlayerAdapter(
                                  // duration even when playback speed or DJ tempo changes.
                                  // DefaultAudioSink builds its pipeline from getAudioProcessors()
                                  // (media3 1.11.1 DefaultAudioSink.java:759).
 -                                private val processorsWithEightD = super.getAudioProcessors() + eightD + volumeBoost
 +                                private val processorsWithEightD =
-+                                    super.getAudioProcessors() + eightD + volumeBoost + tailBridge
++                                    super.getAudioProcessors() + eightD + volumeBoost + peakLimiter + tailBridge
  
                                  override fun getAudioProcessors(): Array<AudioProcessor> = processorsWithEightD
                              },
@@ -1449,6 +1661,168 @@ index 0000000..8686ce4
 +        val input = sineFloats(1_024)
 +        processor.queueInput(floatBuffer(input))
 +        assertEquals(input.toList(), drainFloats(processor).toList())
++    }
++
++    private companion object {
++        const val SAMPLE_RATE = 48_000
++        const val CHANNELS = 2
++    }
++}
+\ No newline at end of file
+diff --git a/media/media3/src/test/java/com/maxrave/media3/audio/LimiterAudioProcessorTest.kt b/media/media3/src/test/java/com/maxrave/media3/audio/LimiterAudioProcessorTest.kt
+new file mode 100644
+index 0000000..a062a97
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/audio/LimiterAudioProcessorTest.kt
+@@ -0,0 +1,155 @@
++package com.maxrave.media3.audio
++
++import androidx.media3.common.C
++import androidx.media3.common.audio.AudioProcessor
++import androidx.media3.common.util.UnstableApi
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++import kotlin.math.abs
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++@OptIn(UnstableApi::class)
++class LimiterAudioProcessorTest {
++    private fun floatBuffer(floats: FloatArray): ByteBuffer {
++        val buf = ByteBuffer.allocateDirect(floats.size * 4).order(ByteOrder.LITTLE_ENDIAN)
++        floats.forEach { buf.putFloat(it) }
++        buf.flip()
++        return buf
++    }
++
++    private fun pcmBuffer(shorts: ShortArray): ByteBuffer {
++        val buf = ByteBuffer.allocateDirect(shorts.size * 2).order(ByteOrder.LITTLE_ENDIAN)
++        shorts.forEach { buf.putShort(it) }
++        buf.flip()
++        return buf
++    }
++
++    private fun drainBytes(processor: LimiterAudioProcessor): ByteArray {
++        val collected = mutableListOf<Byte>()
++        val chunk = ByteArray(8192)
++        while (true) {
++            val out = processor.getOutput()
++            if (!out.hasRemaining()) break
++            val n = minOf(chunk.size, out.remaining())
++            out.get(chunk, 0, n)
++            collected.addAll(chunk.toList().subList(0, n))
++        }
++        return collected.toByteArray()
++    }
++
++    private fun runFloat(
++        processor: LimiterAudioProcessor,
++        floats: FloatArray,
++    ): FloatArray {
++        processor.queueInput(floatBuffer(floats))
++        val bytes = drainBytes(processor)
++        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
++        return FloatArray(buf.remaining() / 4) { buf.getFloat(it * 4) }
++    }
++
++    private fun newFloatLimiter(needed: () -> Boolean): LimiterAudioProcessor {
++        val processor = LimiterAudioProcessor(needed)
++        val configured = processor.configure(AudioProcessor.AudioFormat(SAMPLE_RATE, CHANNELS, C.ENCODING_PCM_FLOAT))
++        assertEquals(C.ENCODING_PCM_FLOAT, configured.encoding)
++        processor.flush()
++        return processor
++    }
++
++    @Test
++    fun belowCeilingPassesFloatExact() {
++        val processor = newFloatLimiter { true }
++        val input = floatArrayOf(0.5f, -0.9f, 0.0f, 0.25f, -0.985f, 0.1f)
++        val out = runFloat(processor, input)
++        assertEquals(input.toList(), out.toList())
++    }
++
++    @Test
++    fun parkedLimiterPassesOversUntouched() {
++        // No upstream shaping (needed=false) and never engaged: a master peak past the
++        // ceiling is the program's own peak and passes byte-identical.
++        val processor = newFloatLimiter { false }
++        val input = floatArrayOf(1.8f, -1.8f, 0.5f, -0.5f)
++        val out = runFloat(processor, input)
++        assertEquals(input.toList(), out.toList())
++    }
++
++    @Test
++    fun attacksInstantlyOnOvershootingFrame() {
++        val processor = newFloatLimiter { true }
++        val input = floatArrayOf(2.0f, -2.0f, 0.5f, -0.5f)
++        val out = runFloat(processor, input)
++        // Frame 0 scaled by its own peak: both channels land on the 0.985 ceiling.
++        assertEquals(0.985f, out[0], 1e-6f)
++        assertEquals(-0.985f, out[1], 1e-6f)
++        // Frame 1 is still scaled near the bottom of the release (80 ms time constant at
++        // 48 kHz moves the reduction by ~0.03% per frame): 0.5 * ~0.4926.
++        assertTrue(out[2] in 0.24f..0.26f, "release too fast or slow: frame1=${out[2]}")
++        assertEquals(-out[2], out[3], 1e-6f)
++    }
++
++    @Test
++    fun releasesAndParksWhenNoLongerNeeded() {
++        var needed = true
++        val processor = newFloatLimiter { needed }
++        val loud = runFloat(processor, floatArrayOf(2.0f, 2.0f))
++        assertEquals(0.985f, loud[0], 1e-6f)
++
++        needed = false
++        val quiet = floatArrayOf(0.1f, -0.1f)
++        var lastOut: FloatArray = floatArrayOf()
++        // ~1 s of quiet audio in 100 ms buffers: the reduction releases past the park
++        // threshold and a later buffer copies through exactly.
++        repeat(10) {
++            lastOut = runFloat(processor, FloatArray(9_600) { quiet[it % 2] })
++        }
++        val expected = FloatArray(9_600) { quiet[it % 2] }
++        assertEquals(expected.toList(), lastOut.toList())
++    }
++
++    @Test
++    fun pcm16ModeLimitsToCeiling() {
++        val processor = LimiterAudioProcessor { true }
++        val configured = processor.configure(AudioProcessor.AudioFormat(SAMPLE_RATE, CHANNELS, C.ENCODING_PCM_16BIT))
++        assertEquals(C.ENCODING_PCM_16BIT, configured.encoding)
++        processor.flush()
++
++        processor.queueInput(pcmBuffer(shortArrayOf(32767, 32767, 16384, 16384)))
++        val bytes = drainBytes(processor)
++        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
++        val out = ShortArray(buf.remaining() / 2) { buf.getShort(it * 2) }
++
++        // 32767 * (0.985 / (32767/32768)) = 32276.02… truncated toward zero (±1 float rounding).
++        assertTrue(out[0].toInt() in 32275..32276, "limited peak=${out[0]}")
++        assertTrue(out[1].toInt() in 32275..32276, "limited peak=${out[1]}")
++        // Next frame still under the released reduction (~0.985).
++        assertTrue(out[2].toInt() in 16130..16150, "second frame not release-scaled: ${out[2]}")
++    }
++
++    @Test
++    fun flushResetsReduction() {
++        val processor = newFloatLimiter { true }
++        runFloat(processor, floatArrayOf(2.0f, 2.0f))
++        processor.flush()
++        val out = runFloat(processor, floatArrayOf(0.5f, -0.5f))
++        assertEquals(listOf(0.5f, -0.5f), out.toList())
++    }
++
++    @Test
++    fun quietFloatAfterLoudRecoversTowardUnity() {
++        val processor = newFloatLimiter { true }
++        runFloat(processor, floatArrayOf(2.0f, -2.0f))
++        // One second of quiet stereo frames at 0.5: with an 80 ms release the reduction is
++        // back within 0.1% of unity, so the output is the input to float precision.
++        val quiet = FloatArray(48_000 * CHANNELS) { 0.5f }
++        val out = runFloat(processor, quiet)
++        val last = out[out.size - 1]
++        assertTrue(abs(last - 0.5f) < 0.001f, "reduction did not release: last=$last")
 +    }
 +
 +    private companion object {
