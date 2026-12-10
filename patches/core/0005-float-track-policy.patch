@@ -1,0 +1,324 @@
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt
+index acb5655..b9b6daf 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt
+@@ -22,10 +22,19 @@ import kotlin.math.roundToInt
+  * dither on the very next buffer.
+  *
+  * PCM16 input passes through untouched for standalone correctness outside the bridge.
++ *
++ * With [outputFloat] the bridge instead emits Float32 identity (no quantization, no
++ * dither): the pipeline's output encoding is what the sink's output provider opens
++ * the AudioTrack at, so this is the switch that puts a float track under a route
++ * `AudioOutputPolicy` selected — while the sink itself stays on its PCM16 branch
++ * (decoder input is PCM16, so its float branch never triggers and the chain always
++ * runs). Only ever set it from that policy; on a route that cannot carry float the
++ * track open would fail downstream instead of degrading here.
+  */
+ @UnstableApi
+ class Float32TailBridgeAudioProcessor(
+     private val ditherEnabled: () -> Boolean,
++    private val outputFloat: Boolean = false,
+ ) : BaseAudioProcessor() {
+     // Xorshift64* — audio-thread confined (one instance per player), allocation-free, and
+     // good enough for dither (the requirement is decorrelated ±½LSB noise, not cryptography).
+@@ -40,7 +49,7 @@ class Float32TailBridgeAudioProcessor(
+                 AudioProcessor.AudioFormat(
+                     inputAudioFormat.sampleRate,
+                     inputAudioFormat.channelCount,
+-                    C.ENCODING_PCM_16BIT,
++                    if (outputFloat) C.ENCODING_PCM_FLOAT else C.ENCODING_PCM_16BIT,
+                 )
+             }
+             C.ENCODING_PCM_16BIT -> {
+@@ -63,6 +72,15 @@ class Float32TailBridgeAudioProcessor(
+             return
+         }
+ 
++        if (outputFloat) {
++            // Float track: samples pass at full float precision — no quantization step
++            // exists to dither, and the limiter already bounded the peaks upstream.
++            val output = replaceOutputBuffer(remaining)
++            output.put(inputBuffer)
++            output.flip()
++            return
++        }
++
+         val output = replaceOutputBuffer(remaining / 2 + remaining).order(ByteOrder.nativeOrder())
+         inputBuffer.order(ByteOrder.nativeOrder())
+         val dither = ditherEnabled()
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/AudioOutputPolicy.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/AudioOutputPolicy.kt
+new file mode 100644
+index 0000000..a0a673d
+--- /dev/null
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/AudioOutputPolicy.kt
+@@ -0,0 +1,44 @@
++package com.maxrave.media3.exoplayer
++
++import com.maxrave.domain.data.player.AudioOutputKind
++
++/**
++ * Decides whether this player should open a Float32 AudioTrack (#547 Phase 3).
++ *
++ * Auto-policy only — Streamify has no user output-mode preference, so there is no
++ * requested-mode gate: the route and what it advertises are the whole decision.
++ *
++ * - Built-in phone speaker (`DEVICE_SPEAKER`) never goes float: OEM speaker paths
++ *   accept float tracks then convert in AudioFlinger, and on affected devices that
++ *   combination has produced distortion. PCM16 there is also lossless for every
++ *   source this app plays.
++ * - A Bluetooth route whose negotiated codec carries more than 16 bits (LDAC /
++ *   aptX HD at 24/32-bit, from `BluetoothCodecTracker`) always goes float: A2DP
++ *   devices almost never list PCM_FLOAT in their encodings, and a 16-bit track would
++ *   truncate the DSP'd float signal before the codec encoder ever sees it.
++ * - Any other external route (USB, wired, HDMI) goes float only when the device
++ *   advertises `ENCODING_PCM_FLOAT` in its `AudioDeviceInfo.encodings`.
++ *
++ * Why this is safe to wire as a per-player build-time decision: the sink's own float
++ * branch stays disabled (`enableFloatOutput` is never set), so the decoder always
++ * hands the chain PCM16 and every processor runs; the tail bridge then emits float
++ * and the output provider opens the track at the pipeline's output encoding. No
++ * float decoder output is ever requested, which is also why BitChord's Samsung
++ * FLAC-decoder guard (a float-decoder timestamp bug) does not apply here.
++ *
++ * Timing: evaluated when a player is built (including precaches). A route change
++ * mid-track takes effect on the next built player; a pre-connected headset whose
++ * codec broadcast has not fired yet reads as unknown bit depth and may stay PCM16
++ * for that player — the safe direction.
++ */
++internal object AudioOutputPolicy {
++    fun shouldUseFloatTrack(
++        routeKind: AudioOutputKind?,
++        advertisesPcmFloat: Boolean,
++        bluetoothBitDepth: Int? = null,
++    ): Boolean {
++        if (routeKind == null || routeKind == AudioOutputKind.DEVICE_SPEAKER) return false
++        if (routeKind == AudioOutputKind.BLUETOOTH && (bluetoothBitDepth ?: 0) > 16) return true
++        return advertisesPcmFloat
++    }
++}
+\ No newline at end of file
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index 4e1e5b2..8b9f8f7 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -28,6 +28,7 @@ import androidx.media3.exoplayer.audio.AudioSink
+ import androidx.media3.exoplayer.audio.DefaultAudioSink
+ import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
+ import com.maxrave.common.MERGING_DATA_TYPE
++import com.maxrave.domain.data.player.AUDIO_ENCODING_PCM_FLOAT
+ import com.maxrave.domain.data.player.AudioEffects
+ import com.maxrave.domain.data.player.AudioOutput
+ import com.maxrave.domain.data.player.AudioPipelineCollector
+@@ -398,6 +399,10 @@ internal class CrossfadeExoPlayerAdapter(
+         get() = pipelineCollector.info
+ 
+     init {
++        // Fill the output list synchronously so the first player built below already
++        // resolves its float-track policy against a pre-connected device, instead of
++        // waiting for the registration callback to land.
++        outputRouter.refresh()
+         bluetoothTracker.start()
+         coroutineScope.launch {
+             outputRouter.activeDeviceInfo.collect { device ->
+@@ -679,15 +684,6 @@ internal class CrossfadeExoPlayerAdapter(
+         val filter: CrossfadeFilterAudioProcessor,
+     )
+ 
+-    /**
+-     * Create a new ExoPlayer instance with a per-player [CrossfadeFilterAudioProcessor].
+-     *
+-     * Each player gets its own filter instance so the fade-out player can have
+-     * an independent low-pass filter while the fade-in player has a high-pass filter.
+-     *
+-     * Audio focus is NOT handled per-player: it is managed once at the adapter level
+-     * (see the Audio Focus section) so it survives every player swap (#2155).
+-     */
+     /**
+      * Whether any stage of [crossfadeFilter]'s player chain is altering samples right now.
+      * The tail bridge samples this per buffer to decide whether its output needs TPDF
+@@ -704,6 +700,15 @@ internal class CrossfadeExoPlayerAdapter(
+             internalPlaybackPitch != 1.0f ||
+             crossfadeFilter.enabled
+ 
++    /**
++     * Create a new ExoPlayer instance with a per-player [CrossfadeFilterAudioProcessor].
++     *
++     * Each player gets its own filter instance so the fade-out player can have
++     * an independent low-pass filter while the fade-in player has a high-pass filter.
++     *
++     * Audio focus is NOT handled per-player: it is managed once at the adapter level
++     * (see the Audio Focus section) so it survives every player swap (#2155).
++     */
+     private fun createExoPlayerInstance(mediaId: String? = null): PlayerWithFilter {
+         val crossfadeFilter = CrossfadeFilterAudioProcessor()
+         val sleepFade = SleepFadeAudioProcessor { internalSleepFadeFactor }
+@@ -717,7 +722,23 @@ internal class CrossfadeExoPlayerAdapter(
+         // stage above it is altering samples). The sink stays on its PCM16 branch — its
+         // float branch would drop this whole chain — so the bridges are where float lives.
+         val headBridge = Float32HeadBridgeAudioProcessor()
+-        val tailBridge = Float32TailBridgeAudioProcessor { isAnyDspActive(crossfadeFilter) }
++        // Float-track decision for this player (#547 Phase 3), evaluated once at build:
++        // a route change mid-track takes effect on the next built player. The tail
++        // bridge emits Float32 identity when set, and the sink's output provider opens
++        // the AudioTrack at that pipeline output encoding — the sink itself never
++        // leaves its PCM16 branch, so the whole chain keeps running either way.
++        val activeOutput = outputRouter.outputs.value.firstOrNull { it.isActive }
++        val useFloatTrack =
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = activeOutput?.kind,
++                advertisesPcmFloat = activeOutput?.encodings?.contains(AUDIO_ENCODING_PCM_FLOAT) == true,
++                bluetoothBitDepth = bluetoothTracker.codec.value?.bitDepth,
++            )
++        val tailBridge =
++            Float32TailBridgeAudioProcessor(
++                ditherEnabled = { isAnyDspActive(crossfadeFilter) },
++                outputFloat = useFloatTrack,
++            )
+         // End-of-chain envelope peak limiter (#547 Phase 2), after VolumeBoost and before
+         // the tail bridge's single quantization: catches whatever EQ/effects/boost summed
+         // past full scale, parks byte-identical while no upstream stage is shaping.
+diff --git a/media/media3/src/test/java/com/maxrave/media3/audio/Float32BridgeTest.kt b/media/media3/src/test/java/com/maxrave/media3/audio/Float32BridgeTest.kt
+index b3b64d1..1a38339 100644
+--- a/media/media3/src/test/java/com/maxrave/media3/audio/Float32BridgeTest.kt
++++ b/media/media3/src/test/java/com/maxrave/media3/audio/Float32BridgeTest.kt
+@@ -114,6 +114,23 @@ class Float32BridgeTest {
+         shorts.indices.forEach { i -> assertEquals(shorts[i], out.short, "sample $i") }
+     }
+ 
++    @Test
++    fun tailBridgeOutputFloatPassesFloatIdentity() {
++        // #547 Phase 3: with outputFloat the tail emits Float32 untouched — no
++        // quantization, no dither (even with the dither supplier on), overs included.
++        val processor = Float32TailBridgeAudioProcessor(ditherEnabled = { true }, outputFloat = true)
++        val configured = processor.configure(AudioProcessor.AudioFormat(SAMPLE_RATE, CHANNELS, C.ENCODING_PCM_FLOAT))
++        assertEquals(C.ENCODING_PCM_FLOAT, configured.encoding)
++        processor.flush()
++        val floats = floatArrayOf(0.25f, -0.5f, 1.8f, -1.8f, 0.000030518f)
++        val input = ByteBuffer.allocateDirect(floats.size * 4).order(ByteOrder.LITTLE_ENDIAN)
++        floats.forEach { input.putFloat(it) }
++        input.flip()
++        processor.queueInput(input)
++        val out = processor.getOutput().order(ByteOrder.LITTLE_ENDIAN)
++        floats.indices.forEach { i -> assertEquals(floats[i], out.float, "sample $i") }
++    }
++
+     private companion object {
+         const val SAMPLE_RATE = 48_000
+         const val CHANNELS = 2
+diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/AudioOutputPolicyTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/AudioOutputPolicyTest.kt
+new file mode 100644
+index 0000000..26b3a91
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/AudioOutputPolicyTest.kt
+@@ -0,0 +1,109 @@
++package com.maxrave.media3.exoplayer
++
++import com.maxrave.domain.data.player.AudioOutputKind
++import kotlin.test.Test
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++class AudioOutputPolicyTest {
++    @Test
++    fun phoneSpeakerNeverFloats() {
++        assertFalse(
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = AudioOutputKind.DEVICE_SPEAKER,
++                advertisesPcmFloat = true,
++                bluetoothBitDepth = 24,
++            ),
++        )
++    }
++
++    @Test
++    fun unknownRouteNeverFloats() {
++        assertFalse(
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = null,
++                advertisesPcmFloat = true,
++                bluetoothBitDepth = 24,
++            ),
++        )
++    }
++
++    @Test
++    fun hiResBluetoothFloatsWithoutAdvertisedFloat() {
++        // A2DP devices almost never list PCM_FLOAT; the negotiated codec depth is the
++        // authority that a 16-bit track would truncate a >16-bit signal.
++        assertTrue(
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = AudioOutputKind.BLUETOOTH,
++                advertisesPcmFloat = false,
++                bluetoothBitDepth = 24,
++            ),
++        )
++        assertTrue(
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = AudioOutputKind.BLUETOOTH,
++                advertisesPcmFloat = false,
++                bluetoothBitDepth = 32,
++            ),
++        )
++    }
++
++    @Test
++    fun sixteenBitBluetoothNeedsAdvertisedFloat() {
++        assertFalse(
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = AudioOutputKind.BLUETOOTH,
++                advertisesPcmFloat = false,
++                bluetoothBitDepth = 16,
++            ),
++        )
++        assertFalse(
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = AudioOutputKind.BLUETOOTH,
++                advertisesPcmFloat = false,
++                bluetoothBitDepth = null,
++            ),
++        )
++        assertTrue(
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = AudioOutputKind.BLUETOOTH,
++                advertisesPcmFloat = true,
++                bluetoothBitDepth = 16,
++            ),
++        )
++    }
++
++    @Test
++    fun externalRoutesFollowAdvertisedFloat() {
++        assertTrue(
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = AudioOutputKind.USB,
++                advertisesPcmFloat = true,
++            ),
++        )
++        assertFalse(
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = AudioOutputKind.USB,
++                advertisesPcmFloat = false,
++            ),
++        )
++        assertTrue(
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = AudioOutputKind.WIRED,
++                advertisesPcmFloat = true,
++            ),
++        )
++        assertFalse(
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = AudioOutputKind.HDMI,
++                advertisesPcmFloat = false,
++            ),
++        )
++        assertTrue(
++            AudioOutputPolicy.shouldUseFloatTrack(
++                routeKind = AudioOutputKind.OTHER,
++                advertisesPcmFloat = true,
++            ),
++        )
++    }
++}
+\ No newline at end of file
