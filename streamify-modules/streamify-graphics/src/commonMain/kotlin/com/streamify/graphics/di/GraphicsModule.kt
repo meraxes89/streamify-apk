@@ -6,6 +6,7 @@ import com.streamify.graphics.api.GlassRenderRequest
 import com.streamify.graphics.api.SovereignGraphicsEngine
 import com.streamify.graphics.api.SovereignGraphicsEngineLocator
 import com.streamify.graphics.api.SovereignGraphicsRuntime
+import com.streamify.graphics.api.resolveEffectiveRenderTier
 import com.streamify.graphics.engine.ShaderProvider
 import com.streamify.graphics.governor.CapabilityProbe
 import com.streamify.graphics.governor.RenderTier
@@ -80,9 +81,22 @@ val streamifyGraphicsModule: Module = module {
 }
 
 /**
+ * Resolves the tier a glass draw must dispatch to: the request's pinned
+ * composition tier (`GlassRenderRequest.renderTier`, recorded alongside its
+ * backdrop `cropScale`) wins over the governor's live tier, so the engine
+ * strategy always matches the crop the request was recorded with. Only
+ * unpinned requests follow the live tier (#552).
+ */
+internal fun resolveGlassDispatchTier(
+    pinnedTier: RenderTier?,
+    liveTier: RenderTier,
+): RenderTier = resolveEffectiveRenderTier(pinnedTier, liveTier)
+
+/**
  * [SovereignGraphicsEngine] adapter that delegates each draw to the engine
- * selected for the governor's **live** tier (read per draw pass, so tier
- * switches take effect on the very next frame without recomposition).
+ * selected for the request's **pinned** tier (falling back to the governor's
+ * live tier for unpinned requests), so a governor transition landing between
+ * composition and draw can never mix two tier lanes in one frame (#552).
  *
  * Per-tier selection is the platform adapter's: [ShaderProvider.engineFor]
  * maps every tier through the common `ShaderTierLadder` onto the real
@@ -100,7 +114,8 @@ private class TierGovernedGlassEngine(
 ) : SovereignGraphicsEngine {
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
-        engineForTier(governor.currentTier).applyGlass(scope, request)
+        engineForTier(resolveGlassDispatchTier(request.renderTier, governor.currentTier))
+            .applyGlass(scope, request)
     }
 
     override fun applyEffect(scope: DrawScope, request: EffectRenderRequest) {
