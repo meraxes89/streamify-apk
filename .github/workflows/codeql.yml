@@ -4,9 +4,11 @@
 #
 # Standalone by design: CodeQL results are NOT a Branch Protection required
 # check (only "CI Gate (Blocking)" is — resp6 §1), so an independent
-# pull_request/push trigger here cannot deadlock the merge queue. It merely
-# keeps the security scanning cadence the monolith had: every PR, every
-# push to main, and nightly.
+# push trigger here cannot deadlock the merge queue. It merely
+# keeps the security scanning cadence the monolith had: every
+# push to main, and nightly. The pull_request trigger is disabled
+# (#576): PRs are gated by CI Gate (Blocking); CodeQL still covers
+# main on push/nightly and manual dispatch.
 #
 # Language matrix (opposite extraction modes — the run #349 lesson):
 #   c-cpp       build-mode none. Source-level extraction: no NDK, no
@@ -30,14 +32,6 @@ name: CodeQL
 # so paths-ignore here cannot deadlock Branch Protection.
 # ============================================================================
 on:
-  pull_request:
-    branches: [main]
-    paths-ignore:
-      - 'front-end/**'
-      - 'legacy/**'
-      - 'docs/**'
-      - '**/*.md'
-      - 'download/**'
   push:
     branches: [main]
     paths-ignore:

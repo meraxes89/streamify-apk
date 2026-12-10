@@ -69,4 +69,4 @@ Read order:
 4. On removal, set `status: removed`, record the removal commit and successor,
    and keep the page. Never delete the page or renumber the ID.
 
-<!-- doc-verified-against: 152606a67d2df0f4a0117a6520c1528136599277 -->
+<!-- doc-verified-against: ee8b036bad512d8068dd00b75918139c4e66a7d3 -->
