@@ -1,0 +1,100 @@
+diff --git a/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt b/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
+index 8902bcb..885d77c 100644
+--- a/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
++++ b/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
+@@ -104,4 +104,4 @@ private class AndroidSaavnAttemptStore(
+     }
+ }
+ 
+-actual fun createSaavnAttemptStore(): SaavnAttemptStore = AndroidSaavnAttemptStore(getKoin().get())
++internal actual fun createSaavnAttemptStore(): SaavnAttemptStore = AndroidSaavnAttemptStore(getKoin().get())
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index 81b7162..bd52eca 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -42,7 +42,8 @@ import kotlinx.coroutines.flow.update
+ import kotlinx.coroutines.withContext
+ import kotlinx.coroutines.withTimeout
+ import kotlinx.coroutines.withTimeoutOrNull
+-import kotlinx.datetime.Clock
++import kotlin.time.Clock
++import kotlin.time.ExperimentalTime
+ 
+ /** Videos with a JioSaavn resolution in flight (#551); see [StreamRepository.racingVideoIds]. */
+ internal class RacingVideoIds {
+@@ -118,6 +119,7 @@ internal class StreamRepositoryImpl(
+         }
+     }
+ 
++    @OptIn(ExperimentalTime::class)
+     private suspend fun doUpgrade(
+         dataStoreManager: DataStoreManager,
+         videoId: String,
+@@ -318,6 +320,7 @@ internal class StreamRepositoryImpl(
+         return outcome
+     }
+ 
++    @OptIn(ExperimentalTime::class)
+     private suspend fun stamp(
+         videoId: String,
+         outcome: SaavnAttemptOutcome,
+diff --git a/data/src/iosMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.ios.kt b/data/src/iosMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.ios.kt
+index baf2c00..2833f89 100644
+--- a/data/src/iosMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.ios.kt
++++ b/data/src/iosMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.ios.kt
+@@ -1,4 +1,4 @@
+ package com.maxrave.data.repository
+ 
+ /** iOS has no Media3 resolver (the only upgrade caller), so attempts are session-scoped. */
+-actual fun createSaavnAttemptStore(): SaavnAttemptStore = InMemorySaavnAttemptStore()
++internal actual fun createSaavnAttemptStore(): SaavnAttemptStore = InMemorySaavnAttemptStore()
+diff --git a/data/src/jvmMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.jvm.kt b/data/src/jvmMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.jvm.kt
+index 831100b..f039175 100644
+--- a/data/src/jvmMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.jvm.kt
++++ b/data/src/jvmMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.jvm.kt
+@@ -1,4 +1,4 @@
+ package com.maxrave.data.repository
+ 
+ /** Desktop has no Media3 resolver (the only upgrade caller), so attempts are session-scoped. */
+-actual fun createSaavnAttemptStore(): SaavnAttemptStore = InMemorySaavnAttemptStore()
++internal actual fun createSaavnAttemptStore(): SaavnAttemptStore = InMemorySaavnAttemptStore()
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index 5fc77a4..d01fe7c 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -102,6 +102,7 @@ import org.koin.dsl.module
+ import org.simpmusic.cast.initCast
+ import org.simpmusic.cast.wrapWithCastPlayer
+ import java.net.Proxy
++import java.util.concurrent.atomic.AtomicBoolean
+ import kotlin.time.Duration.Companion.seconds
+ 
+ /**
+@@ -328,8 +329,7 @@ private fun provideResolvingDataSourceFactory(
+     // Last observed upgrade-toggle state, refreshed at every track start below; the
+     // mid-track cold-resume check gates on it so toggle-off never reads the Saavn
+     // namespace even without a preference read per chunk.
+-    @Volatile
+-    var lastKnownUpgradeOn: Boolean = false
++    val lastKnownUpgradeOn = AtomicBoolean(false)
+ 
+     fun DataSpec.withCacheKey(key: String): DataSpec = buildUpon().setKey(key).build()
+ 
+@@ -353,7 +353,7 @@ private fun provideResolvingDataSourceFactory(
+                 dataStoreManager.jioSaavnEnabled.first() == TRUE &&
+                     dataStoreManager.jioSaavnCacheUpgradeEnabled.first() == TRUE
+             }
+-        lastKnownUpgradeOn = upgradeOn
++        lastKnownUpgradeOn.set(upgradeOn)
+         if (!upgradeOn) return null
+         val saavnKey = SaavnCacheKeys.of(mediaId)
+         // 4a: complete Saavn copy on disk — provenance is in the key, no DB row needed.
+@@ -496,7 +496,7 @@ private fun provideResolvingDataSourceFactory(
+                             null -> {
+                                 val saavnKey = SaavnCacheKeys.of(mediaId)
+                                 when {
+-                                    lastKnownUpgradeOn && playerCache.isFullyCached(saavnKey, dataSpec.position) -> {
++                                    lastKnownUpgradeOn.get() && playerCache.isFullyCached(saavnKey, dataSpec.position) -> {
+                                         sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+                                         dataSpec.withCacheKey(saavnKey).subrange(dataSpec.uriPositionOffset, chunkLength)
+                                     }
