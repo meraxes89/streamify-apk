@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalPlayerChrome
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.chromeWhite
 import com.maxrave.simpmusic.data.lyrics.LyricsSource
 import com.maxrave.simpmusic.viewModel.LyricsProvider
 import org.jetbrains.compose.resources.stringResource
@@ -62,7 +64,14 @@ internal fun LyricsByCaption(
     Text(
         text = stringResource(Res.string.lyrics_by, label),
         style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        // Under PlayerChrome (#558) the caption takes the cover's hue like the other
+        // secondary text; everywhere else it keeps the theme's variant colour.
+        color =
+            if (LocalPlayerChrome.current) {
+                chromeWhite(0.55f)
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
         textAlign = textAlign,
         textDecoration = if (onClick != null) TextDecoration.Underline else null,
         maxLines = 1,

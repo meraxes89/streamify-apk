@@ -461,7 +461,12 @@ internal fun AppleMusicCompactHeader(
             modifier = Modifier.size(55.dp).clip(ArtworkShape),
         )
         Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .additiveChrome(LocalPlayerChrome.current),
+        ) {
             // Ellipsis, not marquee: a marquee in this narrow header scrolls constantly and
             // snapshots as garbage ("Vill Be Okay … Eve" in the first device screenshots).
             Text(
@@ -478,7 +483,7 @@ internal fun AppleMusicCompactHeader(
                 }
                 Text(
                     text = state.screenData.artistName,
-                    style = typography.compactArtist,
+                    style = typography.compactArtist.copy(color = chromeWhite(0.55f)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { actions.onNavigateToArtist() },
@@ -500,6 +505,7 @@ internal fun AppleMusicCompactHeader(
 internal fun AppleMusicThinSlider(
     value: Float,
     activeColor: Color,
+    inactiveColor: Color = AppleMusicTrackInactive,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     onValueChangeFinished: (() -> Unit)? = null,
@@ -539,7 +545,7 @@ internal fun AppleMusicThinSlider(
                             .fillMaxWidth()
                             .height(trackHeight)
                             .clip(RoundedCornerShape(percent = 50))
-                            .background(AppleMusicTrackInactive),
+                            .background(inactiveColor),
                 ) {
                     Box(
                         modifier =
@@ -590,12 +596,23 @@ internal fun AppleMusicTimesRow(
     // the codec pill it replaced, and a third of the row wrapped it onto two lines. Pinned to the
     // row's own centre it has everything between the two times, and a minute rolling over on
     // either side cannot nudge it.
+    // PlayerChrome (#558): timestamps dodged like the bottom row's glyphs, or added in
+    // white at chromeWhite strength — the same figures, tinted by the cover behind them.
+    val chrome = LocalPlayerChrome.current
+    val dodged = chrome && SCRUBBER_LABELS_DODGED
+    val timeColor = if (dodged) brightRowInk() else chromeWhite(0.55f)
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (dodged) Modifier.brightRowChrome(true) else Modifier.additiveChrome(chrome)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 // Blank for a live broadcast: where it sits in the broadcast's seek window means nothing.
                 text = if (timeline.isLive) "" else formatDuration(elapsedMs),
-                style = typography.times,
+                style = typography.times.copy(color = timeColor),
                 modifier = Modifier.weight(1f),
                 textAlign = TextAlign.Left,
             )
@@ -609,7 +626,7 @@ internal fun AppleMusicTimesRow(
                     } else {
                         remainingMs?.let { "-" + formatDuration(it) } ?: formatDuration(-1L)
                     },
-                style = typography.times,
+                style = typography.times.copy(color = timeColor),
                 modifier = Modifier.weight(1f),
                 textAlign = TextAlign.Right,
             )
@@ -692,18 +709,36 @@ internal fun AppleMusicTimesRow(
                     } else {
                         null
                     }
+                // Dodged like the timestamps either side, but not while the upgrading pulse
+                // runs: its fading white would dodge the cover straight to a flat glare (#558).
+                val badgeChrome = LocalPlayerChrome.current
+                val badgeDodged = badgeChrome && SCRUBBER_LABELS_DODGED && badge != QualityBadge.Upgrading
+                val badgeTint =
+                    when {
+                        badgeDodged -> brightRowInk()
+                        badge == QualityBadge.Upgrading -> chromeWhite(0.7f)
+                        else -> chromeWhite(0.45f)
+                    }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier =
-                        Modifier.graphicsLayer {
-                            alpha = pulse?.value ?: 1f
-                            compositingStrategy = CompositingStrategy.ModulateAlpha
-                        },
+                        Modifier
+                            .graphicsLayer {
+                                alpha = pulse?.value ?: 1f
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                            }
+                            .then(
+                                if (badgeDodged) {
+                                    Modifier.brightRowChrome(true)
+                                } else {
+                                    Modifier.additiveChrome(badgeChrome)
+                                },
+                            ),
                 ) {
                     Icon(
                         imageVector = SimpIcons.Headphones,
                         contentDescription = null,
-                        tint = AppleMusicQualityLabel,
+                        tint = badgeTint,
                         modifier = Modifier.size(13.dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -716,7 +751,7 @@ internal fun AppleMusicTimesRow(
                                 QualityBadge.HighQuality -> stringResource(Res.string.player_high_quality)
                                 QualityBadge.Hidden -> ""
                             },
-                        style = typography.times.copy(color = AppleMusicQualityLabel),
+                        style = typography.times.copy(color = badgeTint),
                         maxLines = 1,
                     )
                 }
@@ -724,9 +759,6 @@ internal fun AppleMusicTimesRow(
         }
     }
 }
-
-// The quality line sits a step below the times either side of it.
-private val AppleMusicQualityLabel = Color.White.copy(alpha = 0.45f)
 
 /** BitChord's "Upgrading quality" breath (#551): 1f down to 0.4f over 900 ms, reversed. */
 private const val UPGRADING_PULSE_LOW = 0.4f
@@ -888,18 +920,22 @@ internal fun AppleMusicVolumeRow(
     controller: DeviceVolumeController,
     modifier: Modifier = Modifier,
 ) = LeftToRight {
+    val chrome = LocalPlayerChrome.current
+    val speakerTint = if (chrome) brightRowInk() else AppleMusicTextSecondary
+    val volumeInk = sliderInk()
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(
             imageVector = SimpIcons.VolumeDown,
             contentDescription = "",
-            tint = AppleMusicTextSecondary,
-            modifier = Modifier.size(18.dp),
+            tint = speakerTint,
+            modifier = Modifier.size(18.dp).brightRowChrome(chrome),
         )
         Spacer(modifier = Modifier.width(12.dp))
         Box(modifier = Modifier.weight(1f).height(18.dp), contentAlignment = Alignment.Center) {
             AppleMusicThinSlider(
                 value = controller.volumeFraction,
-                activeColor = AppleMusicTrackActive,
+                activeColor = volumeInk?.active ?: AppleMusicTrackActive,
+                inactiveColor = volumeInk?.inactive ?: AppleMusicTrackInactive,
                 onValueChange = { controller.setVolumeFraction(it) },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -908,8 +944,8 @@ internal fun AppleMusicVolumeRow(
         Icon(
             imageVector = SimpIcons.VolumeUp,
             contentDescription = "",
-            tint = AppleMusicTextSecondary,
-            modifier = Modifier.size(18.dp),
+            tint = speakerTint,
+            modifier = Modifier.size(18.dp).brightRowChrome(chrome),
         )
     }
 }
@@ -925,12 +961,16 @@ internal fun AppleMusicDockButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    // PlayerChrome (#558): an active tile is dodged whole (fill + glyph keep their
+    // contrast, the cover's hue comes through both); an inactive glyph dodges alone.
+    val chrome = LocalPlayerChrome.current
     Box(
         modifier =
             modifier
                 .appleMusicPressInflate()
                 .size(40.dp)
                 .clip(CircleShape)
+                .then(if (active && chrome) Modifier.vibrantChrome(true) else Modifier)
                 .background(if (active) activeColor else Color.Transparent)
                 .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -942,9 +982,10 @@ internal fun AppleMusicDockButton(
                 when {
                     !enabled -> Color.White.copy(alpha = 0.4f)
                     active -> activeContentColor
+                    chrome -> brightRowInk()
                     else -> Color.White.copy(alpha = 0.85f)
                 },
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(22.dp).then(if (!active) Modifier.brightRowChrome(chrome) else Modifier),
         )
     }
 }
@@ -971,6 +1012,7 @@ internal fun AppleMusicActionRow(
     // the capsule needs, and a ViewModel for it would be built every time the player opens.
     val listenTogether = koinInject<ListenTogetherRepository>()
     val room by listenTogether.room.collectAsStateWithLifecycle()
+    val chrome = LocalPlayerChrome.current
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         // At full width the row is 274dp, more than the landscape side panel holds on a narrow
         // tablet or Desktop window. There the segments give up width first, keeping 16dp spare, down
@@ -1002,6 +1044,7 @@ internal fun AppleMusicActionRow(
                     Modifier
                         .height(DOCK_BUTTON_SIZE)
                         .clip(CircleShape)
+                        .brightRowChrome(chrome)
                         .background(Color.White.copy(alpha = 0.12f)),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1076,11 +1119,13 @@ private fun AppleMusicCapsuleSegment(
         animationSpec = tween(220),
         label = "appleMusicCapsuleHighlight",
     )
+    val chrome = LocalPlayerChrome.current
     Box(
         modifier =
             Modifier
                 .width(width)
                 .fillMaxHeight()
+                .brightRowChrome(chrome)
                 .background(background)
                 .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -1088,7 +1133,16 @@ private fun AppleMusicCapsuleSegment(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (highlighted) Color.White else Color.White.copy(alpha = 0.85f),
+            // Highlighted keeps its plain white glyph over the fill; otherwise dodged like
+            // the dock glyphs either side of the capsule (#558).
+            tint =
+                if (chrome) {
+                    brightRowInk()
+                } else if (highlighted) {
+                    Color.White
+                } else {
+                    Color.White.copy(alpha = 0.85f)
+                },
             // 22dp like the dock buttons either side: Material Symbols are drawn to balance at one
             // size, so every glyph in this row takes the same one.
             modifier =
@@ -1121,10 +1175,11 @@ internal fun ColumnScope.AppleMusicPlaybackControls(
             timelineFlow = state.timelineFlow,
             onSeekCommit = { actions.onUIEvent(UIEvent.UpdateProgress(it)) },
         )
+    val sliderInk = sliderInk()
     val trackColor =
         com.maxrave.simpmusic.ui.screen.player.content.rememberCrossfadeTrackColor(
             isCrossfading = progressState.timeline.isCrossfading,
-            defaultColor = AppleMusicTrackActive,
+            defaultColor = sliderInk?.active ?: AppleMusicTrackActive,
         )
     // Fixed 18dp shell: the track swells on touch, but inside a CONSTANT footprint —
     // otherwise the growing slider re-measures this whole column and the artwork above
@@ -1133,6 +1188,7 @@ internal fun ColumnScope.AppleMusicPlaybackControls(
         AppleMusicThinSlider(
             value = progressState.sliderValue / 100f,
             activeColor = trackColor,
+            inactiveColor = sliderInk?.inactive ?: AppleMusicTrackInactive,
             onValueChange = { progressState.onValueChange(it * 100f) },
             onValueChangeFinished = progressState.onValueChangeFinished,
             modifier = Modifier.fillMaxWidth(),
