@@ -29,6 +29,7 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.Json
@@ -89,6 +90,8 @@ val webAppModule = module {
             override suspend fun invalidateFormat(videoId: String) {}
             override suspend fun invalidateAllFormats() {}
             override fun getExtractSource(videoId: String): String? = "Termux SABR Backend"
+            override val racingVideoIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
+            override suspend fun purgeStaleYouTubeFormatsOnce(dataStoreManager: DataStoreManager) {}
         }
     }
 
