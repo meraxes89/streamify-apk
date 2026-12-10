@@ -85,6 +85,8 @@
     <string name="content_country">Inhaltsland</string>
     <string name="change">Ändern</string>
     <string name="quality">Qualität</string>
+    <string name="player_high_quality">High quality</string>
+    <string name="player_upgrading_quality">Upgrading quality</string>
     <string name="prefer_320kbps_stream">320kbps Stream bevorzugen</string>
     <string name="prefer_320kbps_stream_description">Automatisch nach 320kbps Audiostream suchen, wenn dieser im Internet verfügbar ist. Sofern nicht verfügbar, wird die Standardqualität verwendet.</string>
     <string name="download_quality">Download-Qualität</string>

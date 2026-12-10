@@ -710,8 +710,8 @@ internal fun AppleMusicTimesRow(
                     Text(
                         text =
                             when (badge) {
-                                QualityBadge.Upgrading -> stringResource(Res.string.upgrading_quality)
-                                QualityBadge.HighQuality -> stringResource(Res.string.high_quality)
+                                QualityBadge.Upgrading -> stringResource(Res.string.player_upgrading_quality)
+                                QualityBadge.HighQuality -> stringResource(Res.string.player_high_quality)
                                 QualityBadge.Hidden -> ""
                             },
                         style = typography.times.copy(color = AppleMusicQualityLabel),

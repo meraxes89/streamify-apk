@@ -79,6 +79,8 @@
     <string name="content_country">Región del contenido</string>
     <string name="change">Cambiar</string>
     <string name="quality">Calidad</string>
+    <string name="player_high_quality">High quality</string>
+    <string name="player_upgrading_quality">Upgrading quality</string>
     <string name="prefer_320kbps_stream">Flujo preferido de 320kbps</string>
     <string name="prefer_320kbps_stream_description">Buscar automáticamente por flujo de audio de 320kbps cuando esté disponible en internet.</string>
     <string name="download_quality">Calidad de descarga</string>
