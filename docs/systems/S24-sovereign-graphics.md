@@ -415,9 +415,17 @@ python3 scripts/verify_docs.py
   live `ManualGlassTierOverride` preview selector (`GlassMaterialResolverTest`).
 * **Atomic Tier Pinning on `GlassRenderRequest`:** `GlassRenderRequest.renderTier`
   carries the composition-time `activeTier` alongside its recorded `cropScale`
-  from `LiquidGlassContainer.kt` into `ShaderProvider.android.kt`
-  (`resolveEffectiveRenderTier`), preventing mixed-tier rendering when
-  `TierGovernor` switches tiers before recomposition completes.
+  from `LiquidGlassContainer.kt`; `TierGovernedGlassEngine`
+  (`GraphicsModule.kt`, `resolveGlassDispatchTier`) dispatches on that pinned
+  tier ahead of the governor's live tier, and `ShaderProvider.android.kt`
+  re-resolves it via `resolveEffectiveRenderTier`, so engine strategy always
+  matches the recorded crop when `TierGovernor` switches tiers before
+  recomposition completes (#552). Full-optics slots are held through
+  `OpticsSlotLease` (`LiquidGlassContainer.kt`): a keyless remembered lease
+  that acquires once per backdrop owner and releases idempotently on
+  visibility/tier flips and disposal, replacing the keyed-state
+  `DisposableEffect` release that could leak a slot and degrade the
+  MiniPlayer/tab bar to the sharp acrylic lane.
 * **Pre-Blurred `AppleMusicMeshBackdrop` (Zero Full-Screen Blur Pass):**
   `AppleMusicMeshBackdrop.kt` replaces the `32×32` + full-screen
   `.sovereignBlur(44.dp)` pass with an aspect-matched `48×96` (portrait) /
