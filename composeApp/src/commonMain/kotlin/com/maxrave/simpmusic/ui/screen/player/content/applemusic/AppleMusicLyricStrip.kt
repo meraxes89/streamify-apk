@@ -10,17 +10,12 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.MarqueeAnimationMode
-import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -48,6 +42,11 @@ import com.maxrave.simpmusic.ui.component.rememberLyricLayoutDirection
 import com.maxrave.simpmusic.ui.component.rememberSweepPlayhead
 import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingContentState
 import com.maxrave.simpmusic.ui.screen.player.content.stripRichSyncTimestamps
+import org.jetbrains.compose.resources.stringArrayResource
+import org.jetbrains.compose.resources.stringResource
+import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.instrumental
+import simpmusic.composeapp.generated.resources.lyrics_intro_lines
 
 /**
  * The line being sung, directly over the progress bar. Tapping it opens the Lyrics tab.
@@ -57,8 +56,9 @@ import com.maxrave.simpmusic.ui.screen.player.content.stripRichSyncTimestamps
  * carried forward on the frame clock, is what lets the light travel smoothly INSIDE a word — coloured
  * spans can only change a whole word at a time. Line-synced lyrics light the whole line at once.
  *
- * Before the first line starts the slot holds three dots rather than nothing, so an intro does not
- * leave a gap between the title and the bar.
+ * Before the first sung line starts the slot shows a playful intro line from BitChord's
+ * `lyrics_intro_lines` (and "Instrumental" during mid-song breaks) so an intro never leaves a
+ * blank gap between the title and the bar.
  *
  * Always one line tall, empty or not, so the controls below it never move when a line ends or a
  * track has no synced lyrics.
@@ -76,25 +76,30 @@ internal fun AppleMusicLyricStrip(
     val richSynced = synced && syncType == "RICH_SYNCED"
     val currentLyricLineIndex by state.currentLyricLineIndexFlow.collectAsStateWithLifecycle()
     val timelineState by state.timelineFlow.collectAsStateWithLifecycle()
-    // The index is -1 only until the first line starts: once a line has been reached it is held
-    // until the next one, and the last is held to the end of the track.
-    val line = if (synced) lyrics.lines?.getOrNull(currentLyricLineIndex) else null
+    val stripKind = resolveLyricStripKind(lyrics?.lines, synced, currentLyricLineIndex)
+    val sungLine = (stripKind as? LyricStripKind.Sung)?.line
 
     val playhead =
         rememberSweepPlayhead(
             rawMs = timelineState.current - state.lyricsOffsetMs,
-            running = line != null && richSynced,
+            running = sungLine != null && richSynced,
             isPlaying = state.controllerState.isPlaying,
         )
+
+    val trackKey = state.screenData.videoId ?: state.screenData.nowPlayingTitle
+    val introLines = stringArrayResource(Res.array.lyrics_intro_lines)
+    val introLine = remember(trackKey) { introLines.random() }
+    val instrumentalLabel = stringResource(Res.string.instrumental)
 
     AnimatedContent(
         // Keyed on the line itself: the index alone would miss a lyrics swap that lands on the same
         // index, and the text alone would merge two identical lines sung back to back.
         targetState =
-            when {
-                line != null -> StripContent.Sung(line)
-                synced -> StripContent.Waiting
-                else -> null
+            when (stripKind) {
+                is LyricStripKind.Sung -> StripContent.Sung(stripKind.line)
+                LyricStripKind.Intro -> StripContent.Placeholder(introLine)
+                LyricStripKind.Instrumental -> StripContent.Placeholder(instrumentalLabel)
+                LyricStripKind.Empty -> null
             },
         transitionSpec = {
             // The new line rises into place as the old one rises away, a third of a line each way —
@@ -118,8 +123,14 @@ internal fun AppleMusicLyricStrip(
                     onClick = onClick,
                 ),
     ) { shown ->
-        val lineText = (shown as? StripContent.Sung)?.line?.displayText().orEmpty()
+        val lineText =
+            when (shown) {
+                is StripContent.Sung -> shown.line.displayText()
+                is StripContent.Placeholder -> shown.text
+                null -> ""
+            }
         val lineDirection = rememberLyricLayoutDirection(lineText)
+        val chrome = LocalPlayerChrome.current
         CompositionLocalProvider(LocalLayoutDirection provides lineDirection) {
             Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.CenterStart) {
                 // Every branch starts from a one-line Text, which is what keeps the slot the same height.
@@ -136,9 +147,13 @@ internal fun AppleMusicLyricStrip(
                         }
                     }
 
-                    StripContent.Waiting -> {
-                        StripText(text = "", typography = typography)
-                        WaitingDots()
+                    is StripContent.Placeholder -> {
+                        StripText(
+                            text = shown.text,
+                            typography = typography,
+                            color = chromeWhite(0.55f),
+                            modifier = Modifier.additiveChrome(chrome),
+                        )
                     }
 
                     null -> StripText(text = "", typography = typography)
@@ -148,37 +163,65 @@ internal fun AppleMusicLyricStrip(
     }
 }
 
-// What the strip is showing: a line being sung, or the wait before the first one.
+/** Pure state decision for [AppleMusicLyricStrip]: sung line, pre-vocal intro, mid-song break, or empty. */
+internal sealed interface LyricStripKind {
+    data class Sung(
+        val line: Line,
+    ) : LyricStripKind
+
+    data object Intro : LyricStripKind
+
+    data object Instrumental : LyricStripKind
+
+    data object Empty : LyricStripKind
+}
+
+internal fun resolveLyricStripKind(
+    lines: List<Line>?,
+    synced: Boolean,
+    currentIndex: Int,
+): LyricStripKind {
+    if (!synced || lines.isNullOrEmpty()) return LyricStripKind.Empty
+    val firstSung = lines.indexOfFirst { it.words.stripRichSyncTimestamps().isNotBlank() }
+    val current = lines.getOrNull(currentIndex)
+    return when {
+        current == null || current.words.stripRichSyncTimestamps().isBlank() ->
+            if (firstSung >= 0 && currentIndex < firstSung) LyricStripKind.Intro else LyricStripKind.Instrumental
+        else -> LyricStripKind.Sung(current)
+    }
+}
+
+// What the strip is showing: a line being sung, or an intro / instrumental note.
 private sealed interface StripContent {
     data class Sung(
         val line: Line,
     ) : StripContent
 
-    data object Waiting : StripContent
+    data class Placeholder(
+        val text: String,
+    ) : StripContent
 }
 
 @Composable
 private fun StripText(
     text: String,
     typography: AppleMusicTypography,
+    color: Color = Color.Unspecified,
+    modifier: Modifier = Modifier,
 ) {
+    val baseStyle =
+        if (color != Color.Unspecified) {
+            typography.lyricStrip.copy(color = color, textDirection = TextDirection.ContentOrLtr)
+        } else {
+            typography.lyricStrip.copy(textDirection = TextDirection.ContentOrLtr)
+        }
     Text(
         text = text,
-        style = typography.lyricStrip.copy(textDirection = TextDirection.ContentOrLtr),
+        style = baseStyle,
         maxLines = 1,
         softWrap = false,
-        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, animationMode = MarqueeAnimationMode.Immediately),
+        modifier = modifier.basicMarquee(iterations = Int.MAX_VALUE, animationMode = MarqueeAnimationMode.Immediately),
     )
-}
-
-// Three dots in a row, centred on the line's height by the Box around them.
-@Composable
-private fun WaitingDots() {
-    Row(horizontalArrangement = Arrangement.spacedBy(WAITING_DOT_GAP)) {
-        repeat(3) {
-            Box(modifier = Modifier.size(WAITING_DOT_SIZE).clip(CircleShape).background(UNSUNG))
-        }
-    }
 }
 
 @Composable
@@ -257,9 +300,6 @@ private fun Line.displayText(): String = words.stripRichSyncTimestamps()
 
 // The unsung part of a word-synced line: present enough to read ahead, clearly not lit yet.
 private val UNSUNG = Color.White.copy(alpha = 0.45f)
-
-private val WAITING_DOT_SIZE = 5.dp
-private val WAITING_DOT_GAP = 4.dp
 
 // Line change: long enough to read as travel, short enough that fast lines do not queue.
 private const val LINE_CHANGE_MS = 340
