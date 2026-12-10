@@ -1279,7 +1279,7 @@ index 0000000..0016db0
 +}
 diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt
 new file mode 100644
-index 0000000..e5db0fe
+index 0000000..ed6c48e
 --- /dev/null
 +++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt
 @@ -0,0 +1,581 @@
@@ -1660,8 +1660,8 @@ index 0000000..e5db0fe
 +                    c == 'ß' -> append("ss")
 +                    c == 'þ' -> append("th")
 +                    c in 'à'..'å' || c in 'ā'..'ą' -> append('a')
-+                    c in 'ç' || c in 'ć'..'č' -> append('c')
-+                    c in 'ď' || c == 'đ' -> append('d')
++                    c == 'ç' || c in 'ć'..'č' -> append('c')
++                    c == 'ď' || c == 'đ' -> append('d')
 +                    c in 'è'..'ë' || c in 'ē'..'ě' -> append('e')
 +                    c in 'ĝ'..'ģ' -> append('g')
 +                    c in 'ĥ'..'ħ' -> append('h')
