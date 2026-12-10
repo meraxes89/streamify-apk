@@ -1029,6 +1029,7 @@ fun QuickPicksItem(
     onLongClick: () -> Unit,
     widthDp: Dp,
     data: Content,
+    thumbSize: Dp = 52.dp,
 ) {
     val tag = "QuickPicksItem"
     val (hoverModifier, hovered) = rememberCardHover(enabled = true)
@@ -1052,10 +1053,9 @@ fun QuickPicksItem(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    // 44dp artwork plus this padding is the grid's cell: 64dp, or 56dp on Android.
-                    .padding(horizontal = 10.dp, vertical = if (compactCards) 6.dp else 10.dp),
+                    .padding(horizontal = 10.dp, vertical = if (compactCards) 4.dp else 6.dp),
         ) {
-            val thumbSizePx = with(LocalDensity.current) { 44.dp.roundToPx() }
+            val thumbSizePx = with(LocalDensity.current) { thumbSize.roundToPx() }
             val thumbUrl = data.thumbnails.lastOrNull()?.url
             AsyncImage(
                 model = rememberCardImageRequest(url = thumbUrl, widthPx = thumbSizePx),
@@ -1065,7 +1065,7 @@ fun QuickPicksItem(
                 modifier =
                     Modifier
                         .align(Alignment.CenterVertically)
-                        .size(44.dp)
+                        .size(thumbSize)
                         .border(width = 1.dp, color = rimColor, shape = ArtworkShape)
                         .clip(
                             ArtworkShape,

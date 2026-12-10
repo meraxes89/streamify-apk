@@ -204,4 +204,20 @@ class HomeItemExtTest {
         assertFalse(resolveShimmerActive(interactiveReady = true, reduceMotion = true, isResumed = true))
         assertFalse(resolveShimmerActive(interactiveReady = true, reduceMotion = false, isResumed = false))
     }
+
+    @Test
+    fun resolveQuickPicksGridMetricsScalesThumbnailsWithWidthAndTightensRowHeight() {
+        val narrowPhone = resolveQuickPicksGridMetrics(containerWidthDp = 330f, isCompactPlatform = true)
+        val widePhone = resolveQuickPicksGridMetrics(containerWidthDp = 420f, isCompactPlatform = true)
+        val desktop = resolveQuickPicksGridMetrics(containerWidthDp = 1000f, isCompactPlatform = false)
+        val debug = resolveQuickPicksGridMetrics(containerWidthDp = 380f, isCompactPlatform = true, showDebugScores = true)
+
+        assertEquals(50f, narrowPhone.thumbSizeDp)
+        assertEquals(58f, widePhone.thumbSizeDp)
+        assertEquals(60f, desktop.thumbSizeDp)
+        assertTrue(widePhone.gridHeightDp > narrowPhone.gridHeightDp)
+        assertTrue(debug.gridHeightDp > widePhone.gridHeightDp)
+        // Exact 4 rows * (thumb + 8dp padding) + 3 * 2dp row spacing
+        assertEquals(4f * (50f + 8f) + 6f, narrowPhone.gridHeightDp)
+    }
 }
