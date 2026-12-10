@@ -306,6 +306,31 @@ internal object SovereignBackdropRegistry {
 
     fun get(backdrop: LayerBackdrop): SovereignBackdropState? =
         entries.firstOrNull { it.first === backdrop }?.second
+
+    /** Marks [backdrop]'s scene dirty and requests a flush so consumers drop stale pixels after reentry. */
+    fun invalidateScene(backdrop: LayerBackdrop) {
+        val state = get(backdrop) ?: return
+        state.pacer.markSceneDirty()
+        if (state.hasConsumers()) {
+            state.requestTrailingFlush()
+        }
+    }
+}
+
+/**
+ * Returns true when an app-shell backdrop must be marked dirty so [Modifier.layerBackdrop]
+ * re-records cleanly instead of showing stale patches from a previous destination or overlay.
+ */
+internal fun shouldInvalidateBackdropForShellChange(
+    wasCaptureActive: Boolean,
+    isCaptureActive: Boolean,
+    previousRoute: String?,
+    currentRoute: String?,
+): Boolean =
+    isCaptureActive && (!wasCaptureActive || previousRoute != currentRoute)
+
+internal fun invalidateBackdropScene(backdrop: PlatformBackdrop) {
+    SovereignBackdropRegistry.invalidateScene(backdrop)
 }
 
 /** Marks a composable as the source layer that sibling glass surfaces refract. */

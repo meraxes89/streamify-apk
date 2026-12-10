@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.IntSize
 import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
 import com.maxrave.simpmusic.expect.ui.SovereignBackdropState
 import com.maxrave.simpmusic.expect.ui.SovereignPyramidPacer
+import com.maxrave.simpmusic.expect.ui.shouldInvalidateBackdropForShellChange
 import com.streamify.graphics.api.GlassBackdropLevel
 import com.streamify.graphics.api.GlassRenderRequest
 import com.streamify.graphics.governor.RenderTier
@@ -401,5 +402,65 @@ class SovereignBackdropPyramidTest {
         assertTrue(SovereignBackdropRegistry.isScrollInProgress)
         SovereignBackdropRegistry.setScrollInProgress(false)
         assertFalse(SovereignBackdropRegistry.isScrollInProgress)
+    }
+
+    @Test
+    fun dedicatedCropRecapturesWhenSourceCaptureTickAdvanced() {
+        val basePos = Offset(24f, 800f)
+        val baseSize = IntSize(600, 120)
+        assertTrue(
+            shouldCaptureDedicatedCrop(
+                lastCapturedVersion = 2L,
+                lastWindowPos = basePos,
+                lastCropScale = 0.55f,
+                lastSize = baseSize,
+                sceneVersion = 2L,
+                offset = basePos,
+                cropScale = 0.55f,
+                currentSize = baseSize,
+                captureAllowedThisFrame = false,
+                captureTickChanged = true,
+            ),
+        )
+    }
+
+    @Test
+    fun shellBackdropInvalidatesOnReentryOrRouteSwitchOnlyWhenActive() {
+        // Returning from nav transition / collapsed NowPlaying -> must invalidate
+        assertTrue(
+            shouldInvalidateBackdropForShellChange(
+                wasCaptureActive = false,
+                isCaptureActive = true,
+                previousRoute = "Home",
+                currentRoute = "Home",
+            ),
+        )
+        // Instant tab swap while capture stays active -> must invalidate
+        assertTrue(
+            shouldInvalidateBackdropForShellChange(
+                wasCaptureActive = true,
+                isCaptureActive = true,
+                previousRoute = "Search",
+                currentRoute = "Home",
+            ),
+        )
+        // Steady-state on same route -> do not invalidate
+        assertFalse(
+            shouldInvalidateBackdropForShellChange(
+                wasCaptureActive = true,
+                isCaptureActive = true,
+                previousRoute = "Home",
+                currentRoute = "Home",
+            ),
+        )
+        // Inactive capture (transition running / fullscreen) -> do not invalidate
+        assertFalse(
+            shouldInvalidateBackdropForShellChange(
+                wasCaptureActive = true,
+                isCaptureActive = false,
+                previousRoute = "Album",
+                currentRoute = "Home",
+            ),
+        )
     }
 }
