@@ -156,6 +156,13 @@ data class NowPlayingContentState(
     val isInPipMode: Boolean,
     val mainScrollState: ScrollState,
     val isExpanded: Boolean,
+    /**
+     * True only while the sheet sits at its collapsed anchor (#557): scrollable styles
+     * gate their `verticalScroll` on `!isSheetCollapsed`, never on [isExpanded] —
+     * `isSettledExpanded` flips false the moment a collapse drag starts (`isDragging`),
+     * which would disable the very scroller feeding the nested-scroll connection.
+     */
+    val isSheetCollapsed: Boolean = false,
     val dismissIcon: ImageVector,
     /** "154 kbps · 48 kHz" for the stream now playing, or null while unknown — see [toAudioQualityLabel]. */
     val audioQualityLabel: String? = null,

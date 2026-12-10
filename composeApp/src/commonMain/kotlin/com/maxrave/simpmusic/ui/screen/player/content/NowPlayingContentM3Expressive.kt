@@ -306,7 +306,10 @@ private fun NowPlayingM3ExpressiveLayout(
             Modifier
                 .verticalScroll(
                     state.mainScrollState,
-                    enabled = state.isExpanded,
+                    // Not isExpanded: settled-expanded flips false the moment a collapse
+                    // drag starts, which would disable this scroller mid-gesture and
+                    // starve the sheet's nested-scroll connection (#557).
+                    enabled = !state.isSheetCollapsed,
                 )
                 // Tonal design: the page is a plain surface — the artwork card carries the
                 // color. While a canvas is active (showHideMiddleLayout is false exactly

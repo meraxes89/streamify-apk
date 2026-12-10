@@ -92,6 +92,17 @@ val webAppModule = module {
             override fun getExtractSource(videoId: String): String? = "Termux SABR Backend"
             override val racingVideoIds: StateFlow<Set<String>> = MutableStateFlow(emptySet())
             override suspend fun purgeStaleYouTubeFormatsOnce(dataStoreManager: DataStoreManager) {}
+            override suspend fun upgradeCachedFormat(
+                dataStoreManager: DataStoreManager,
+                videoId: String,
+                blockingBudgetMs: Long,
+                isOnline: Boolean,
+            ): UpgradeResult = UpgradeResult.KeptYouTube(SaavnAttemptOutcome.NO_MATCH)
+            override suspend fun prefetchNextUpgrade(
+                dataStoreManager: DataStoreManager,
+                videoId: String,
+                isOnline: Boolean,
+            ) {}
         }
     }
 

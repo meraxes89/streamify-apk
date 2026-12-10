@@ -1,0 +1,272 @@
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index 13475e0..81b7162 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -141,28 +141,48 @@ internal class StreamRepositoryImpl(
+             }
+         val row = localDataSource.getNewFormat(videoId)
+         val lastAttempt = attemptStore.get(videoId)
++        val circuitOpen = attemptStore.isCircuitOpen(nowMs)
+         val gate =
+             JioSaavnUpgradePolicy.evaluateGate(
+                 saavnEnabled = saavnEnabled,
+                 upgradeEnabled = upgradeEnabled,
+                 isOnline = isOnline,
+-                circuitOpen = attemptStore.isCircuitOpen(nowMs),
++                circuitOpen = circuitOpen,
+                 nowMs = nowMs,
+                 existingRow = row?.let { FormatSnapshot(it.itag, it.bitrate, it.mimeType) },
+                 hasLocalSongMeta = song != null,
+                 lastAttempt = lastAttempt,
+             )
+-        return when (gate) {
+-            is UpgradeGate.Skip ->
+-                UpgradeResult.KeptYouTube(lastAttempt?.outcome ?: SaavnAttemptOutcome.NO_MATCH)
+-            UpgradeGate.RunSaavnOnly ->
+-                if (song != null && row != null) {
+-                    attemptSaavnOnly(song, row)
+-                } else {
+-                    attemptParallelRace(dataStoreManager, videoId)
+-                }
+-            UpgradeGate.RunParallelRace -> attemptParallelRace(dataStoreManager, videoId)
+-        }
++        val result =
++            when (gate) {
++                is UpgradeGate.Skip ->
++                    UpgradeResult.KeptYouTube(lastAttempt?.outcome ?: SaavnAttemptOutcome.NO_MATCH)
++                UpgradeGate.RunSaavnOnly ->
++                    if (song != null && row != null) {
++                        attemptSaavnOnly(song, row)
++                    } else {
++                        attemptParallelRace(dataStoreManager, videoId)
++                    }
++                UpgradeGate.RunParallelRace -> attemptParallelRace(dataStoreManager, videoId)
++            }
++        val gateToken =
++            when (gate) {
++                UpgradeGate.RunSaavnOnly -> "saavn_only"
++                UpgradeGate.RunParallelRace -> "parallel"
++                is UpgradeGate.Skip -> "skip:${gate.reason}"
++            }
++        val outcomeToken =
++            when (result) {
++                is UpgradeResult.SaavnWon -> "saavn_won"
++                is UpgradeResult.KeptYouTube -> result.outcome.name.lowercase()
++                UpgradeResult.BlockingBudgetExceeded -> "budget_exceeded"
++            }
++        Logger.i(
++            "Stream",
++            "upgrade videoId=$videoId gate=$gateToken outcome=$outcomeToken " +
++                "waitMs=${Clock.System.now().toEpochMilliseconds() - nowMs} cb=${if (circuitOpen) "open" else "closed"}",
++        )
++        return result
+     }
+ 
+     /**
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index 2e7e320..5fc77a4 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -304,7 +304,7 @@ internal class SaavnSessionPins(
+ }
+ 
+ /** True when the device has an internet-capable network right now; unknown reads as online. */
+-private fun isOnlineNow(context: Context): Boolean {
++internal fun isOnlineNow(context: Context): Boolean {
+     val connectivity =
+         context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+     val activeNetwork = connectivity.activeNetwork ?: return false
+@@ -362,7 +362,7 @@ private fun provideResolvingDataSourceFactory(
+             coroutineScope.launch(Dispatchers.IO) {
+                 runCatching { playerCache.removeResource(mediaId) }
+             }
+-            Logger.i("Stream", "upgrade $videoId path=saavn_cache gate=none outcome=saavn_won key=saavn")
++            Logger.i("Stream", "upgrade videoId=$videoId path=saavn_cache outcome=saavn_won waitMs=0 kbps=- key=saavn")
+             return dataSpec.withCacheKey(saavnKey).subrange(dataSpec.uriPositionOffset, chunkLength)
+         }
+         // 4b: live Saavn row (prefetched or partially cached resume).
+@@ -375,12 +375,13 @@ private fun provideResolvingDataSourceFactory(
+                 }
+             if (!is403Url) {
+                 sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+-                Logger.i("Stream", "upgrade $videoId path=saavn_row_prefetch gate=none outcome=saavn_won key=saavn")
++                Logger.i("Stream", "upgrade videoId=$videoId path=saavn_row_prefetch outcome=saavn_won waitMs=0 kbps=${row.bitrate?.div(1000)} key=saavn")
+                 return dataSpec.withUriAndCacheKey(saavnKey, saavnUrl).subrange(dataSpec.uriPositionOffset, chunkLength)
+             }
+         }
+         // 4c: warm YouTube copy — first hit goes direct to Saavn within the blocking budget.
+         if (!playerCache.isFullyCached(mediaId, 0L)) return null
++        val upgradeStartedNs = System.nanoTime()
+         val result =
+             runBlocking(Dispatchers.IO) {
+                 streamRepository.upgradeCachedFormat(
+@@ -390,15 +391,28 @@ private fun provideResolvingDataSourceFactory(
+                     isOnlineNow(context),
+                 )
+             }
++        val waitMs = (System.nanoTime() - upgradeStartedNs) / 1_000_000L
+         return when (result) {
+             is UpgradeResult.SaavnWon -> {
+                 sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+-                Logger.i("Stream", "upgrade $videoId path=yt_cache_race gate=saavn outcome=saavn_won key=saavn")
++                Logger.i(
++                    "Stream",
++                    "upgrade videoId=$videoId path=yt_cache_race outcome=saavn_won waitMs=$waitMs kbps=${result.bitrateKbps} key=saavn",
++                )
+                 dataSpec.withUriAndCacheKey(saavnKey, result.audioUrl).subrange(dataSpec.uriPositionOffset, chunkLength)
+             }
+             else -> {
+                 sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
+-                Logger.i("Stream", "upgrade $videoId path=yt_cache_skip gate=saavn outcome=kept_youtube key=yt")
++                val outcomeToken =
++                    when (result) {
++                        is UpgradeResult.KeptYouTube -> result.outcome.name.lowercase()
++                        UpgradeResult.BlockingBudgetExceeded -> "budget_exceeded"
++                        is UpgradeResult.SaavnWon -> "saavn_won"
++                    }
++                Logger.i(
++                    "Stream",
++                    "upgrade videoId=$videoId path=yt_cache_race outcome=$outcomeToken waitMs=$waitMs kbps=- key=yt",
++                )
+                 null
+             }
+         }
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index 61dbc68..92533b2 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -63,6 +63,7 @@ import com.maxrave.media3.audio.EqualizerAudioProcessor
+ import com.maxrave.media3.audio.EqualizerCurve
+ import com.maxrave.media3.audio.SleepFadeAudioProcessor
+ import com.maxrave.media3.audio.VolumeBoostAudioProcessor
++import com.maxrave.media3.di.isOnlineNow
+ import com.maxrave.media3.service.mediasourcefactory.isLiveStreamDetected
+ import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter.Companion.SPEED_PITCH_STEP
+ import com.maxrave.media3.service.mediasourcefactory.MergingMediaSourceFactory
+@@ -455,6 +456,8 @@ internal class CrossfadeExoPlayerAdapter(
+     private var precacheEnabled = true
+     private val maxPrecacheCount = 2
+     private var precacheJob: Job? = null
++    private var saavnPrefetchJob: Job? = null
++    private var saavnPrefetchRetriggerJob: Job? = null
+ 
+     // ========== Crossfade System ==========
+ 
+@@ -3483,6 +3486,11 @@ internal class CrossfadeExoPlayerAdapter(
+         /** Floor for the shortest track worth crossfading, in ms. */
+         private const val MIN_CROSSFADE_TRACK_MS = 20_000L
+ 
++        // Saavn upgrade prefetch (#557 phase 3)
++        private const val SAAVN_PREFETCH_DEBOUNCE_MS = 1_500L
++        private const val SAAVN_LONG_TRACK_MS = 45L * 60_000
++        private const val SAAVN_RETRIGGER_LEAD_MS = 60_000L
++
+         // DJ crossfade sigmoid steepness (higher = sharper S-curve transition)
+         private const val DJ_FILTER_SIGMOID_K = 6f
+ 
+@@ -3705,7 +3713,45 @@ internal class CrossfadeExoPlayerAdapter(
+      * Creates ExoPlayer instances for upcoming tracks. Each player gets a MediaItem
+      * and calls prepare(), which triggers URL resolution and buffering via MediaSourceFactory.
+      */
++    /**
++     * Saavn upgrade prefetch for the next track (#557 phase 3): debounced 1.5s after the
++     * last precache trigger so rapid skip-tapping settles first, then the detached
++     * single-flight race in `StreamRepository` settles the next track's format row
++     * minutes before it plays — its first hit then resolves direct to Saavn at zero
++     * added latency. Metadata/URL only: byte fetching stays with the CacheDataSource
++     * and the precache players. A >45 min track outlives a prefetched row's 1h Saavn
++     * URL life, so the prefetch re-arms once at remaining <60s.
++     */
++    private fun scheduleSaavnUpgradePrefetch() {
++        saavnPrefetchJob?.cancel()
++        saavnPrefetchRetriggerJob?.cancel()
++        saavnPrefetchJob =
++            coroutineScope.launch {
++                delay(SAAVN_PREFETCH_DEBOUNCE_MS)
++                if (isCastActive || playlist.isEmpty()) return@launch
++                val nextIndex = getNextMediaItemIndex()
++                if (nextIndex == localCurrentMediaItemIndex) return@launch
++                val nextVideoId =
++                    playlist.getOrNull(nextIndex)?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)
++                        ?: return@launch
++                if (nextVideoId.isBlank()) return@launch
++                streamRepository.prefetchNextUpgrade(dataStoreManager, nextVideoId, isOnlineNow(context))
++                val durationMs = currentPlayer?.duration ?: C.TIME_UNSET
++                if (durationMs != C.TIME_UNSET && durationMs > SAAVN_LONG_TRACK_MS) {
++                    val remainingMs =
++                        (durationMs - (currentPlayer?.currentPosition ?: 0L) - SAAVN_RETRIGGER_LEAD_MS)
++                            .coerceAtLeast(0L)
++                    saavnPrefetchRetriggerJob =
++                        coroutineScope.launch {
++                            delay(remainingMs)
++                            streamRepository.prefetchNextUpgrade(dataStoreManager, nextVideoId, isOnlineNow(context))
++                        }
++                }
++            }
++    }
++
+     private fun triggerPrecachingInternal() {
++        scheduleSaavnUpgradePrefetch()
+         if (!precacheEnabled || playlist.isEmpty() || isCastActive) return
+         if (!internalPlayWhenReady) return
+ 
+diff --git a/media/media3/src/main/java/com/maxrave/media3/repository/CacheRepositoryImpl.kt b/media/media3/src/main/java/com/maxrave/media3/repository/CacheRepositoryImpl.kt
+index 19de89c..f5bdec4 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/repository/CacheRepositoryImpl.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/repository/CacheRepositoryImpl.kt
+@@ -5,6 +5,7 @@ import androidx.media3.datasource.cache.SimpleCache
+ import com.maxrave.common.Config
+ import com.maxrave.common.MERGING_DATA_TYPE
+ import com.maxrave.domain.repository.CacheRepository
++import com.maxrave.domain.repository.SaavnCacheKeys
+ import com.maxrave.media3.extension.isFullyCached
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.withContext
+@@ -68,14 +69,21 @@ internal class CacheRepositoryImpl(
+     // caller's thread. The video stream of a song is cached under its own prefixed key.
+     override suspend fun getFullyCachedSongIds(): List<String> =
+         withContext(Dispatchers.IO) {
+-            playerCache.keys.filter { key ->
+-                !key.startsWith(MERGING_DATA_TYPE.VIDEO) && playerCache.isFullyCached(key, 0L)
+-            }
++            // Saavn bytes live under the "saavn:" namespace (#557): normalize both
++            // namespaces back to the bare videoId so callers see one id per song.
++            playerCache.keys
++                .filter { key ->
++                    !key.startsWith(MERGING_DATA_TYPE.VIDEO) && playerCache.isFullyCached(key, 0L)
++                }.map { key -> key.removePrefix(SaavnCacheKeys.PREFIX) }
++                .distinct()
+         }
+ 
+     override suspend fun removeCachedSong(videoId: String) =
+         withContext(Dispatchers.IO) {
+             playerCache.removeResource(videoId)
+             playerCache.removeResource(MERGING_DATA_TYPE.VIDEO + videoId)
++            // The Saavn namespace is a separate key (#557): deleting only the plain
++            // key would orphan the upgraded copy and resurrect it on the next play.
++            playerCache.removeResource(SaavnCacheKeys.of(videoId))
+         }
+ }
+\ No newline at end of file
+diff --git a/media/media3/src/main/java/com/maxrave/media3/service/download/DownloadUtils.kt b/media/media3/src/main/java/com/maxrave/media3/service/download/DownloadUtils.kt
+index dfaa9b6..0b47910 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/service/download/DownloadUtils.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/service/download/DownloadUtils.kt
+@@ -26,6 +26,7 @@ import com.maxrave.domain.extension.now
+ import com.maxrave.domain.manager.DataStoreManager
+ import com.maxrave.domain.mediaservice.handler.DownloadHandler
+ import com.maxrave.domain.repository.SongRepository
++import com.maxrave.domain.repository.SaavnCacheKeys
+ import com.maxrave.domain.repository.StreamRepository
+ import com.maxrave.domain.utils.isLive
+ import com.maxrave.logger.Logger
+@@ -413,6 +414,9 @@ internal class DownloadUtils(
+                         when (download.state) {
+                             Download.STATE_COMPLETED -> {
+                                 playerCache.removeResource(id)
++                                // The Saavn-namespaced copy is a different key (#557):
++                                // remove it too or the download leaves a duplicate behind.
++                                playerCache.removeResource(SaavnCacheKeys.of(id))
+                             }
+ 
+                             else -> {

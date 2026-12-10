@@ -276,7 +276,10 @@ fun NowPlayingContentSpotify(
             Modifier
                 .verticalScroll(
                     state.mainScrollState,
-                    enabled = state.isExpanded,
+                    // Not isExpanded: settled-expanded flips false the moment a collapse
+                    // drag starts, which would disable this scroller mid-gesture and
+                    // starve the sheet's nested-scroll connection (#557).
+                    enabled = !state.isSheetCollapsed,
                 )
                 // Horizontal swipe is handled by the unified ArtworkPager below.
                 // Spacers in this Column have no pointer input and don't block hits, so

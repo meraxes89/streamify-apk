@@ -237,6 +237,9 @@ fun NowPlayingScreenContent(
     mediaPlayerHandler: MediaPlayerHandler = koinInject(),
     navController: NavController,
     isExpanded: Boolean,
+    // Before onDismiss: the tablet/desktop call site passes onDismiss as a trailing
+    // lambda, which must keep binding to the last parameter (#557 follow-up).
+    isSheetCollapsed: Boolean = false,
     dismissIcon: ImageVector,
     onDismiss: () -> Unit = {},
 ) {
@@ -666,6 +669,7 @@ fun NowPlayingScreenContent(
             isInPipMode = isInPipMode,
             mainScrollState = mainScrollState,
             isExpanded = isExpanded,
+            isSheetCollapsed = isSheetCollapsed,
             dismissIcon = dismissIcon,
             audioQualityLabel = formatState.toAudioQualityLabel(),
             audioBitrateBps = formatState?.bitrate,

@@ -1844,6 +1844,7 @@ private fun MainAppContent(
                                 sharedViewModel = viewModel,
                                 navController = navController,
                                 isExpanded = playerSheetState.isSettledExpanded,
+                                isSheetCollapsed = playerSheetState.isCollapsed,
                                 dismissIcon = SimpIcons.KeyboardArrowDown,
                                 onDismiss = {
                                     sheetCoroutineScope.launch { predictiveSheetScale.snapTo(1f) }
