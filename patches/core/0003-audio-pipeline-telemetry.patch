@@ -1,0 +1,1114 @@
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioOutput.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioOutput.kt
+index 8b8bc3c..7b02fcf 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioOutput.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioOutput.kt
+@@ -7,12 +7,19 @@ package com.maxrave.domain.data.player
+  * [id] is opaque — only the backend that listed the output can route to it (an `AudioDeviceInfo`
+  * id on Android, an mpv `audio-device` name on desktop). [isActive] marks the one the sound is
+  * leaving by right now, whether the user picked it or the system did.
++ *
++ * [sampleRatesHz] and [encodings] are what the device says it can accept, with the platform's
++ * "any" marker (0) already dropped by the producer; empty when the backend does not know or
++ * the device advertises no fixed set. Encodings hold raw `android.media.AudioFormat`
++ * `ENCODING_*` values on Android.
+  */
+ data class AudioOutput(
+     val id: String,
+     val name: String,
+     val kind: AudioOutputKind,
+     val isActive: Boolean,
++    val sampleRatesHz: List<Int> = emptyList(),
++    val encodings: List<Int> = emptyList(),
+ )
+ 
+ enum class AudioOutputKind {
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineCollector.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineCollector.kt
+new file mode 100644
+index 0000000..9e96443
+--- /dev/null
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineCollector.kt
+@@ -0,0 +1,175 @@
++package com.maxrave.domain.data.player
++
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
++
++/**
++ * Merges per-player pipeline events into the one [AudioPipelineInfo] the UI reads.
++ *
++ * A backend with several player instances (a crossfade partner, precached handles) feeds
++ * every instance's events in under its own [token]; events are always recorded against
++ * their player, but only the current player's merged snapshot is published. Promoting a
++ * player republishes its already-recorded events, so a precache that was decoded before
++ * promotion shows its own facts immediately instead of the outgoing track's. Device,
++ * mixer and Bluetooth facts are route-global rather than per-player, so they are stored
++ * once and merged into whichever snapshot is published.
++ *
++ * Threading: the media3 adapter calls in on the players' application thread, the same
++ * confinement every other adapter callback assumes. [token] is the player instance itself
++ * and is compared by identity for "current" — players do not override equals.
++ */
++class AudioPipelineCollector {
++    private val _info = MutableStateFlow<AudioPipelineInfo?>(null)
++
++    /** The current player's merged chain, or null before any player is promoted. */
++    val info: StateFlow<AudioPipelineInfo?> = _info.asStateFlow()
++
++    private val byPlayer = mutableMapOf<Any, AudioPipelineInfo>()
++    private var current: Any? = null
++
++    private var deviceName: String? = null
++    private var routeKind: AudioOutputKind? = null
++    private var deviceSampleRatesHz: List<Int> = emptyList()
++    private var deviceEncodings: List<Int> = emptyList()
++    private var systemMixerSampleRateHz: Int? = null
++
++    private var bluetoothCodecName: String? = null
++    private var bluetoothSampleRateHz: Int? = null
++    private var bluetoothBitDepth: Int? = null
++    private var bluetoothBitrateKbps: Int? = null
++
++    /** Start recording [token]'s events. Idempotent; never disturbs recorded facts. */
++    fun attach(token: Any) {
++        if (token !in byPlayer) byPlayer[token] = AudioPipelineInfo()
++    }
++
++    /** Forget [token]. Detaching the current player unpublishes until the next promotion. */
++    fun detach(token: Any) {
++        byPlayer.remove(token)
++        if (current === token) current = null
++        publish()
++    }
++
++    /** Make [token] the published player, replaying whatever it already recorded. */
++    fun promote(token: Any?) {
++        current = token
++        if (token != null) attach(token)
++        publish()
++    }
++
++    /**
++     * Stop publishing without forgetting anything — the local chain is idle while a Cast
++     * receiver plays, so its last facts would be stale. Promotion after the session ends
++     * republishes the same holder.
++     */
++    fun clearPublished() {
++        _info.value = null
++    }
++
++    fun onInputFormat(
++        token: Any,
++        mimeType: String?,
++        codecs: String?,
++        bitrateBps: Int?,
++        sampleRateHz: Int?,
++        channelCount: Int?,
++    ) {
++        update(token) {
++            it.copy(
++                inputMimeType = mimeType?.takeIf { it.isNotBlank() } ?: it.inputMimeType,
++                inputCodecs = codecs?.takeIf { it.isNotBlank() } ?: it.inputCodecs,
++                inputBitrateBps = bitrateBps ?: it.inputBitrateBps,
++                inputSampleRateHz = sampleRateHz ?: it.inputSampleRateHz,
++                inputChannelCount = channelCount ?: it.inputChannelCount,
++            )
++        }
++    }
++
++    fun onDecoderInitialized(
++        token: Any,
++        decoderName: String,
++    ) {
++        update(token) { it.copy(decoderName = decoderName.takeIf { name -> name.isNotBlank() } ?: it.decoderName) }
++    }
++
++    fun onAudioTrackInitialized(
++        token: Any,
++        encoding: Int?,
++        sampleRateHz: Int?,
++        bufferSizeBytes: Int?,
++    ) {
++        update(token) {
++            it.copy(
++                audioTrackEncoding = encoding ?: it.audioTrackEncoding,
++                audioTrackSampleRateHz = sampleRateHz ?: it.audioTrackSampleRateHz,
++                audioTrackBufferSizeBytes = bufferSizeBytes ?: it.audioTrackBufferSizeBytes,
++            )
++        }
++    }
++
++    /** Route-global facts: the active output, its capabilities, and the system mixer rate. */
++    fun onDeviceChanged(
++        deviceName: String?,
++        routeKind: AudioOutputKind?,
++        sampleRatesHz: List<Int>,
++        encodings: List<Int>,
++        systemMixerSampleRateHz: Int?,
++    ) {
++        this.deviceName = deviceName
++        this.routeKind = routeKind
++        this.deviceSampleRatesHz = sampleRatesHz
++        this.deviceEncodings = encodings
++        this.systemMixerSampleRateHz = systemMixerSampleRateHz
++        publish()
++    }
++
++    /** Bluetooth codec in force; all-null clears it back to "system managed". */
++    fun onBluetoothChanged(
++        codecName: String?,
++        sampleRateHz: Int?,
++        bitDepth: Int?,
++        bitrateKbps: Int?,
++    ) {
++        bluetoothCodecName = codecName
++        bluetoothSampleRateHz = sampleRateHz
++        bluetoothBitDepth = bitDepth
++        bluetoothBitrateKbps = bitrateKbps
++        publish()
++    }
++
++    private fun update(
++        token: Any,
++        transform: (AudioPipelineInfo) -> AudioPipelineInfo,
++    ) {
++        val recorded = byPlayer[token] ?: return
++        val next = transform(recorded)
++        if (next != recorded) byPlayer[token] = next
++        if (current === token) publish()
++    }
++
++    private fun publish() {
++        val token =
++            current ?: run {
++                _info.value = null
++                return
++            }
++        val recorded =
++            byPlayer[token] ?: run {
++                _info.value = null
++                return
++            }
++        _info.value =
++            recorded.copy(
++                deviceName = deviceName,
++                routeKind = routeKind,
++                deviceSampleRatesHz = deviceSampleRatesHz,
++                deviceEncodings = deviceEncodings,
++                systemMixerSampleRateHz = systemMixerSampleRateHz,
++                bluetoothCodecName = bluetoothCodecName,
++                bluetoothSampleRateHz = bluetoothSampleRateHz,
++                bluetoothBitDepth = bluetoothBitDepth,
++                bluetoothBitrateKbps = bluetoothBitrateKbps,
++            )
++    }
++}
+\ No newline at end of file
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineInfo.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineInfo.kt
+new file mode 100644
+index 0000000..4785ff0
+--- /dev/null
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineInfo.kt
+@@ -0,0 +1,85 @@
++package com.maxrave.domain.data.player
++
++/**
++ * One snapshot of the live signal chain behind the track that is playing now: what the
++ * decoder was handed, what the decoder produced, what the AudioTrack was opened with, and
++ * where the sound leaves the phone. The Audio Pipeline dialog (issue #543) renders this
++ * merged with the stream's own format row and the user's DSP preferences; this type carries
++ * only what a player backend can observe about its own output, so every field is nullable
++ * and null means "not reported" — never a guess.
++ *
++ * [audioTrackEncoding] and [deviceEncodings] hold raw `android.media.AudioFormat`
++ * `ENCODING_*` values on Android (see the `AUDIO_ENCODING_*` constants below); a backend on
++ * another platform fills them only when it has an encoding to name. [deviceSampleRatesHz]
++ * and [deviceEncodings] are the active output's advertised capabilities with the platform's
++ * "any" marker (0) already dropped by the producer.
++ */
++data class AudioPipelineInfo(
++    // Decoder input, as the format arrived.
++    val inputMimeType: String? = null,
++    val inputCodecs: String? = null,
++    val inputBitrateBps: Int? = null,
++    val inputSampleRateHz: Int? = null,
++    val inputChannelCount: Int? = null,
++    // Decoder.
++    val decoderName: String? = null,
++    // AudioTrack as opened.
++    val audioTrackEncoding: Int? = null,
++    val audioTrackSampleRateHz: Int? = null,
++    val audioTrackBufferSizeBytes: Int? = null,
++    // Output device and the system mixer behind it.
++    val deviceName: String? = null,
++    val routeKind: AudioOutputKind? = null,
++    val deviceSampleRatesHz: List<Int> = emptyList(),
++    val deviceEncodings: List<Int> = emptyList(),
++    val systemMixerSampleRateHz: Int? = null,
++    // Bluetooth codec in force on an A2DP route, when the platform reports one. All null
++    // means "system managed" — the codec is negotiated below the app and not exposed.
++    val bluetoothCodecName: String? = null,
++    val bluetoothSampleRateHz: Int? = null,
++    val bluetoothBitDepth: Int? = null,
++    val bluetoothBitrateKbps: Int? = null,
++) {
++    /** The chain resampled somewhere between decoder input and AudioTrack. */
++    val isResampled: Boolean
++        get() =
++            inputSampleRateHz != null &&
++                audioTrackSampleRateHz != null &&
++                inputSampleRateHz != audioTrackSampleRateHz
++
++    /**
++     * AudioTrack buffer size in frames, derived from the byte size the sink reported:
++     * frames are bytes divided by bytes-per-sample × channels. Null when any input is
++     * missing — a frame count computed from a guessed channel count would be a lie.
++     */
++    fun audioTrackBufferFrames(): Int? {
++        val bytes = audioTrackBufferSizeBytes?.takeIf { it > 0 } ?: return null
++        val channels = inputChannelCount?.takeIf { it > 0 } ?: return null
++        val bytesPerFrame = audioTrackBytesPerSample(audioTrackEncoding) * channels
++        return bytes / bytesPerFrame
++    }
++
++    /** AudioTrack buffer length in milliseconds, when both the frames and the rate are known. */
++    fun audioTrackBufferDurationMs(): Int? {
++        val frames = audioTrackBufferFrames() ?: return null
++        val rate = audioTrackSampleRateHz?.takeIf { it > 0 } ?: return null
++        return frames * 1000 / rate
++    }
++}
++
++// Raw android.media.AudioFormat ENCODING_* values, mirrored so commonMain never imports
++// Android. Only the PCM family is listed — anything else keeps the 2-byte default below
++// only when a producer reports an encoding at all; unknown values are the producer's to
++// interpret, this table just sizes the buffers Media3 opens for the known ones.
++const val AUDIO_ENCODING_PCM_16BIT = 2
++const val AUDIO_ENCODING_PCM_FLOAT = 4
++const val AUDIO_ENCODING_PCM_32BIT = 5
++const val AUDIO_ENCODING_PCM_24BIT_PACKED = 6
++
++/** Bytes in one sample of [encoding]; 2 (16-bit) for PCM16 and for anything unlisted. */
++fun audioTrackBytesPerSample(encoding: Int?): Int =
++    when (encoding) {
++        AUDIO_ENCODING_PCM_FLOAT, AUDIO_ENCODING_PCM_32BIT -> 4
++        AUDIO_ENCODING_PCM_24BIT_PACKED -> 3
++        else -> 2
++    }
+\ No newline at end of file
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/player/MediaPlayerInterface.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/player/MediaPlayerInterface.kt
+index b40f38d..d799f62 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/player/MediaPlayerInterface.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/player/MediaPlayerInterface.kt
+@@ -2,6 +2,7 @@ package com.maxrave.domain.mediaservice.player
+ 
+ import com.maxrave.domain.data.player.AudioEffects
+ import com.maxrave.domain.data.player.AudioOutput
++import com.maxrave.domain.data.player.AudioPipelineInfo
+ import com.maxrave.domain.data.player.EightDEffect
+ import com.maxrave.domain.data.player.GenericMediaItem
+ import com.maxrave.domain.data.player.GenericPlaybackParameters
+@@ -248,6 +249,17 @@ interface MediaPlayerInterface {
+      */
+     fun refreshAudioOutputs() = Unit
+ 
++    /**
++     * The live signal chain behind the track playing now — decoder input and name, the
++     * AudioTrack as opened, the active output with its capabilities, the system mixer rate
++     * behind it, and the Bluetooth codec in force when there is one. Null while nothing is
++     * published: a backend that cannot observe its own chain (the default), before the
++     * first track is promoted, and while a Cast receiver plays (the local chain is idle
++     * then, so its last facts would be stale).
++     */
++    val audioPipeline: StateFlow<AudioPipelineInfo?>
++        get() = NO_AUDIO_PIPELINE
++
+     /**
+      * The loudness outline of [mediaId]'s audio for the SoundCloud style's waveform: one value per
+      * 1 / [WAVEFORM_BARS_PER_SECOND] seconds of the track, each 0..1 against the track's loudest
+@@ -274,4 +286,5 @@ interface MediaPlayerInterface {
+ 
+ // What a backend that cannot list its outputs reports: nothing, and never anything else.
+ private val NO_AUDIO_OUTPUTS: StateFlow<List<AudioOutput>> = MutableStateFlow(emptyList())
++private val NO_AUDIO_PIPELINE: StateFlow<AudioPipelineInfo?> = MutableStateFlow(null)
+ private val NO_EIGHT_D: StateFlow<Boolean> = MutableStateFlow(false)
+diff --git a/domain/src/commonTest/kotlin/com/maxrave/domain/data/player/AudioPipelineCollectorTest.kt b/domain/src/commonTest/kotlin/com/maxrave/domain/data/player/AudioPipelineCollectorTest.kt
+new file mode 100644
+index 0000000..49e012c
+--- /dev/null
++++ b/domain/src/commonTest/kotlin/com/maxrave/domain/data/player/AudioPipelineCollectorTest.kt
+@@ -0,0 +1,186 @@
++package com.maxrave.domain.data.player
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
++
++class AudioPipelineCollectorTest {
++    private fun feedTrack(
++        collector: AudioPipelineCollector,
++        token: Any,
++        decoder: String,
++        rateHz: Int,
++    ) {
++        collector.attach(token)
++        collector.onInputFormat(token, "audio/webm", "opus", 160_000, rateHz, 2)
++        collector.onDecoderInitialized(token, decoder)
++        collector.onAudioTrackInitialized(token, AUDIO_ENCODING_PCM_FLOAT, 48_000, 192_000)
++    }
++
++    @Test
++    fun onlyCurrentPlayerPublishes() {
++        val collector = AudioPipelineCollector()
++        val outgoing = Any()
++        val incoming = Any()
++        feedTrack(collector, outgoing, "c2.android.opus.dec", 48_000)
++        feedTrack(collector, incoming, "c2.android.aac.dec", 44_100)
++
++        collector.promote(outgoing)
++        var info = collector.info.value
++        assertEquals("c2.android.opus.dec", info?.decoderName)
++        assertEquals(48_000, info?.inputSampleRateHz)
++
++        // The incoming player's later events stay recorded but unpublished.
++        collector.onDecoderInitialized(incoming, "c2.android.aac.dec.v2")
++        assertEquals("c2.android.opus.dec", collector.info.value?.decoderName)
++
++        collector.promote(incoming)
++        info = collector.info.value
++        assertEquals("c2.android.aac.dec.v2", info?.decoderName)
++        assertEquals(44_100, info?.inputSampleRateHz)
++        assertTrue(info!!.isResampled)
++    }
++
++    @Test
++    fun precacheFactsSurvivePromotion() {
++        val collector = AudioPipelineCollector()
++        val precached = Any()
++        feedTrack(collector, precached, "c2.android.opus.dec", 48_000)
++
++        collector.promote(precached)
++        val info = collector.info.value
++        assertEquals("audio/webm", info?.inputMimeType)
++        assertEquals(AUDIO_ENCODING_PCM_FLOAT, info?.audioTrackEncoding)
++        assertEquals(48_000, info?.audioTrackSampleRateHz)
++    }
++
++    @Test
++    fun deviceAndBluetoothFactsMergeIntoCurrentSnapshot() {
++        val collector = AudioPipelineCollector()
++        val player = Any()
++        feedTrack(collector, player, "c2.android.opus.dec", 48_000)
++        collector.promote(player)
++
++        collector.onDeviceChanged(
++            deviceName = "Pixel Buds Pro 2",
++            routeKind = AudioOutputKind.BLUETOOTH,
++            sampleRatesHz = listOf(48_000),
++            encodings = listOf(AUDIO_ENCODING_PCM_FLOAT),
++            systemMixerSampleRateHz = 48_000,
++        )
++        collector.onBluetoothChanged("AAC", 44_100, null, null)
++
++        var info = collector.info.value
++        assertEquals("Pixel Buds Pro 2", info?.deviceName)
++        assertEquals(AudioOutputKind.BLUETOOTH, info?.routeKind)
++        assertEquals(listOf(48_000), info?.deviceSampleRatesHz)
++        assertEquals(48_000, info?.systemMixerSampleRateHz)
++        assertEquals("AAC", info?.bluetoothCodecName)
++        assertEquals(44_100, info?.bluetoothSampleRateHz)
++        // Per-player facts ride along untouched.
++        assertEquals("c2.android.opus.dec", info?.decoderName)
++
++        collector.onBluetoothChanged(null, null, null, null)
++        info = collector.info.value
++        assertNull(info?.bluetoothCodecName)
++        assertEquals("Pixel Buds Pro 2", info?.deviceName)
++    }
++
++    @Test
++    fun detachCurrentUnpublishesAndCastClearKeepsHolder() {
++        val collector = AudioPipelineCollector()
++        val player = Any()
++        val other = Any()
++        feedTrack(collector, player, "c2.android.opus.dec", 48_000)
++        feedTrack(collector, other, "c2.android.aac.dec", 44_100)
++        collector.promote(player)
++
++        collector.detach(other)
++        assertEquals("c2.android.opus.dec", collector.info.value?.decoderName)
++
++        collector.clearPublished()
++        assertNull(collector.info.value)
++
++        // Cast ended: the same holder republishes without new events.
++        collector.promote(player)
++        assertEquals("c2.android.opus.dec", collector.info.value?.decoderName)
++
++        collector.detach(player)
++        assertNull(collector.info.value)
++    }
++
++    @Test
++    fun blankAndMissingEventsNeverOverwriteKnownFacts() {
++        val collector = AudioPipelineCollector()
++        val player = Any()
++        feedTrack(collector, player, "c2.android.opus.dec", 48_000)
++        collector.promote(player)
++
++        collector.onInputFormat(player, "", null, null, null, null)
++        collector.onDecoderInitialized(player, "")
++
++        val info = collector.info.value
++        assertEquals("audio/webm", info?.inputMimeType)
++        assertEquals("opus", info?.inputCodecs)
++        assertEquals("c2.android.opus.dec", info?.decoderName)
++    }
++
++    @Test
++    fun bufferMathUsesEncodingAndChannels() {
++        val pcm16Stereo =
++            AudioPipelineInfo(
++                inputChannelCount = 2,
++                audioTrackEncoding = AUDIO_ENCODING_PCM_16BIT,
++                audioTrackSampleRateHz = 48_000,
++                audioTrackBufferSizeBytes = 192_000,
++            )
++        assertEquals(48_000, pcm16Stereo.audioTrackBufferFrames())
++        assertEquals(1_000, pcm16Stereo.audioTrackBufferDurationMs())
++
++        val floatMono =
++            pcm16Stereo.copy(
++                inputChannelCount = 1,
++                audioTrackEncoding = AUDIO_ENCODING_PCM_FLOAT,
++                audioTrackBufferSizeBytes = 192_000,
++            )
++        assertEquals(48_000, floatMono.audioTrackBufferFrames())
++
++        val packed24 =
++            pcm16Stereo.copy(
++                audioTrackEncoding = AUDIO_ENCODING_PCM_24BIT_PACKED,
++                audioTrackBufferSizeBytes = 144_000,
++            )
++        assertEquals(24_000, packed24.audioTrackBufferFrames())
++        assertEquals(500, packed24.audioTrackBufferDurationMs())
++    }
++
++    @Test
++    fun bufferMathRefusesUnknownRateOrChannels() {
++        val noChannels =
++            AudioPipelineInfo(
++                audioTrackEncoding = AUDIO_ENCODING_PCM_16BIT,
++                audioTrackSampleRateHz = 48_000,
++                audioTrackBufferSizeBytes = 192_000,
++            )
++        assertNull(noChannels.audioTrackBufferFrames())
++        assertNull(noChannels.audioTrackBufferDurationMs())
++
++        val noRate = noChannels.copy(inputChannelCount = 2, audioTrackSampleRateHz = null)
++        assertEquals(48_000, noRate.audioTrackBufferFrames())
++        assertNull(noRate.audioTrackBufferDurationMs())
++    }
++
++    @Test
++    fun resampleDetectionNeedsBothRates() {
++        assertFalse(AudioPipelineInfo().isResampled)
++        assertFalse(AudioPipelineInfo(inputSampleRateHz = 48_000).isResampled)
++        assertFalse(
++            AudioPipelineInfo(inputSampleRateHz = 48_000, audioTrackSampleRateHz = 48_000).isResampled,
++        )
++        assertTrue(
++            AudioPipelineInfo(inputSampleRateHz = 44_100, audioTrackSampleRateHz = 48_000).isResampled,
++        )
++    }
++}
+\ No newline at end of file
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/AudioOutputRouter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/AudioOutputRouter.kt
+index 8120dbe..bd20671 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/AudioOutputRouter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/AudioOutputRouter.kt
+@@ -33,6 +33,23 @@ internal class AudioOutputRouter(
+     private val _outputs = MutableStateFlow<List<AudioOutput>>(emptyList())
+     val outputs: StateFlow<List<AudioOutput>> = _outputs.asStateFlow()
+ 
++    private val _activeDeviceInfo = MutableStateFlow<AudioDeviceInfo?>(null)
++
++    /**
++     * The device the sound is leaving by right now, resolved the same way [outputs] marks
++     * `isActive`. Published after [outputs] on every refresh, so a collector correlating
++     * the two always finds the device's row already in the list.
++     */
++    val activeDeviceInfo: StateFlow<AudioDeviceInfo?> = _activeDeviceInfo.asStateFlow()
++
++    /** The primary output's hardware sample rate (`PROPERTY_OUTPUT_SAMPLE_RATE`), when reported. */
++    val systemMixerSampleRateHz: Int?
++        get() =
++            audioManager
++                ?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
++                ?.toIntOrNull()
++                ?.takeIf { it > 0 }
++
+     /** The device the user picked, or null while the system decides. Read when a player is built. */
+     @Volatile
+     var preferredDevice: AudioDeviceInfo? = null
+@@ -83,8 +100,13 @@ internal class AudioOutputRouter(
+                         name = nameOf(device),
+                         kind = kindOf(device.type) ?: AudioOutputKind.OTHER,
+                         isActive = device.id == activeId,
++                        // What the device says it can accept; 0 is the platform's "any"
++                        // marker and says nothing, so it is dropped rather than shown.
++                        sampleRatesHz = device.sampleRates.filter { it > 0 },
++                        encodings = device.encodings.filter { it > 0 },
+                     )
+                 }.sortedBy { if (it.kind == AudioOutputKind.DEVICE_SPEAKER) 0 else 1 }
++        _activeDeviceInfo.value = devices.firstOrNull { it.id == activeId }
+     }
+ 
+     // Outputs music can be sent to, one entry per physical device: a Bluetooth headset is listed
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/BluetoothCodecTracker.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/BluetoothCodecTracker.kt
+new file mode 100644
+index 0000000..b3db3b0
+--- /dev/null
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/BluetoothCodecTracker.kt
+@@ -0,0 +1,274 @@
++package com.maxrave.media3.exoplayer
++
++import android.annotation.SuppressLint
++import android.bluetooth.BluetoothA2dp
++import android.bluetooth.BluetoothAdapter
++import android.bluetooth.BluetoothCodecConfig
++import android.bluetooth.BluetoothCodecStatus
++import android.bluetooth.BluetoothDevice
++import android.bluetooth.BluetoothProfile
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
++import android.content.pm.PackageManager
++import android.os.Build
++import androidx.annotation.RequiresApi
++import com.maxrave.logger.Logger
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
++
++/** The A2DP codec in force on the connected device, flattened for the pipeline snapshot. */
++internal data class BluetoothCodecInfo(
++    val codecName: String? = null,
++    val sampleRateHz: Int? = null,
++    val bitDepth: Int? = null,
++    val bitrateKbps: Int? = null,
++)
++
++/**
++ * Realtime Bluetooth codec telemetry for the audio pipeline, API 33+ only.
++ *
++ * Android exposes the negotiated A2DP codec through a typed [BluetoothCodecStatus] on
++ * the codec-changed broadcast and through `BluetoothA2dp.getCodecStatus`. Everything
++ * here is best-effort by contract: the profile proxy, the receiver, and every query are
++ * wrapped so a missing permission, a disappearing device, or a vendor quirk degrades to
++ * "system managed" (a null [codec]) instead of ever disturbing playback. No permission is
++ * requested — without `BLUETOOTH_CONNECT` granted by the user for some other reason, the
++ * queries simply decline. Before API 33 the tracker never starts and [codec] stays null.
++ */
++internal class BluetoothCodecTracker(
++    private val context: Context,
++) {
++    private val _codec = MutableStateFlow<BluetoothCodecInfo?>(null)
++
++    /** The codec in force, or null while unknown / system-managed. */
++    val codec: StateFlow<BluetoothCodecInfo?> = _codec.asStateFlow()
++
++    private var a2dp: BluetoothA2dp? = null
++    private var started = false
++
++    private val profileListener =
++        object : BluetoothProfile.ServiceListener {
++            override fun onServiceConnected(
++                profile: Int,
++                proxy: BluetoothProfile,
++            ) {
++                if (profile == BluetoothProfile.A2DP) {
++                    a2dp = proxy as? BluetoothA2dp
++                    refreshCodec()
++                }
++            }
++
++            override fun onServiceDisconnected(profile: Int) {
++                if (profile == BluetoothProfile.A2DP) {
++                    a2dp = null
++                    _codec.value = null
++                }
++            }
++        }
++
++    private val receiver =
++        object : BroadcastReceiver() {
++            override fun onReceive(
++                context: Context?,
++                intent: Intent?,
++            ) {
++                val intent = intent ?: return
++                when (intent.action) {
++                    ACTION_CODEC_CONFIG_CHANGED -> {
++                        parseCodecIntent(intent) ?: refreshCodec()
++                    }
++                    BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
++                        val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED)
++                        if (state == BluetoothProfile.STATE_CONNECTED) {
++                            refreshCodec()
++                        } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
++                            _codec.value = null
++                        }
++                    }
++                    BluetoothAdapter.ACTION_STATE_CHANGED -> {
++                        val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
++                        if (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF) {
++                            _codec.value = null
++                        } else if (state == BluetoothAdapter.STATE_ON) {
++                            refreshCodec()
++                        }
++                    }
++                    BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED -> {
++                        refreshCodec()
++                    }
++                }
++            }
++        }
++
++    /** Register for codec broadcasts and bind the A2DP profile. Idempotent; no-op below API 33. */
++    @SuppressLint("UnspecifiedRegisterReceiverFlag")
++    fun start() {
++        if (started || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
++        started = true
++        val filter =
++            IntentFilter().apply {
++                addAction(ACTION_CODEC_CONFIG_CHANGED)
++                addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
++                addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
++                addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
++            }
++        try {
++            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
++        } catch (e: Exception) {
++            Logger.w(TAG, "Bluetooth codec receiver registration failed: ${e.message}")
++        }
++        try {
++            BluetoothAdapter.getDefaultAdapter()?.getProfileProxy(context, profileListener, BluetoothProfile.A2DP)
++        } catch (e: Exception) {
++            Logger.w(TAG, "Bluetooth A2DP profile bind failed: ${e.message}")
++        }
++    }
++
++    /** Unregister everything and clear the codec. Idempotent. */
++    fun stop() {
++        if (!started) return
++        started = false
++        try {
++            context.unregisterReceiver(receiver)
++        } catch (e: Exception) {
++            Logger.w(TAG, "Bluetooth codec receiver unregister failed: ${e.message}")
++        }
++        try {
++            BluetoothAdapter.getDefaultAdapter()?.closeProfileProxy(BluetoothProfile.A2DP, a2dp)
++        } catch (e: Exception) {
++            Logger.w(TAG, "Bluetooth A2DP profile close failed: ${e.message}")
++        }
++        a2dp = null
++        _codec.value = null
++    }
++
++    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
++    private fun parseCodecIntent(intent: Intent): BluetoothCodecInfo? {
++        val status =
++            try {
++                intent.getParcelableExtra(EXTRA_CODEC_STATUS, BluetoothCodecStatus::class.java)
++            } catch (e: Exception) {
++                Logger.w(TAG, "Bluetooth codec status extra unreadable: ${e.message}")
++                null
++            }
++        val config = status?.codecConfig ?: return null
++        return config.toCodecInfo().also { _codec.value = it }
++    }
++
++    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
++    private fun refreshCodec() {
++        val profile = a2dp ?: return
++        try {
++            if (!hasBluetoothConnectPermission()) return
++            val device: BluetoothDevice = profile.connectedDevices.firstOrNull() ?: return
++            val config = profile.getCodecStatus(device)?.codecConfig ?: return
++            _codec.value = config.toCodecInfo()
++        } catch (e: SecurityException) {
++            Logger.w(TAG, "Bluetooth codec query denied: ${e.message}")
++        } catch (e: Exception) {
++            Logger.w(TAG, "Bluetooth codec query failed: ${e.message}")
++        }
++    }
++
++    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
++    private fun BluetoothCodecConfig.toCodecInfo(): BluetoothCodecInfo =
++        BluetoothCodecInfo(
++            codecName = bluetoothCodecName(codecType),
++            sampleRateHz = bluetoothSampleRateHz(sampleRate),
++            bitDepth = bluetoothBitDepth(bitsPerSample),
++            bitrateKbps =
++                if (codecType == SOURCE_CODEC_TYPE_LDAC) {
++                    ldacBitrateKbps(codecSpecific1.toLong())
++                } else {
++                    null
++                },
++        )
++
++    private fun hasBluetoothConnectPermission(): Boolean =
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
++            context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) ==
++                PackageManager.PERMISSION_GRANTED
++        } else {
++            true
++        }
++
++    private companion object {
++        const val TAG = "BluetoothCodecTracker"
++
++        // BluetoothA2dp.ACTION_CODEC_CONFIG_CHANGED / the status extra, as literals: the
++        // constants are API 33+ and this tracker is already gated on 33, but literals keep
++        // the receiver filter readable on every API the class loads on.
++        const val ACTION_CODEC_CONFIG_CHANGED = "android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED"
++        const val EXTRA_CODEC_STATUS = "android.bluetooth.extra.CODEC_STATUS"
++    }
++}
++
++// BluetoothCodecConfig source codec types (android.bluetooth.BluetoothCodecConfig).
++internal const val SOURCE_CODEC_TYPE_SBC = 0
++internal const val SOURCE_CODEC_TYPE_AAC = 1
++internal const val SOURCE_CODEC_TYPE_APTX = 2
++internal const val SOURCE_CODEC_TYPE_APTX_HD = 3
++internal const val SOURCE_CODEC_TYPE_LDAC = 4
++internal const val SOURCE_CODEC_TYPE_LC3 = 5
++internal const val SOURCE_CODEC_TYPE_OPUS = 6
++
++/** Display name for a `BluetoothCodecConfig` codec type. */
++internal fun bluetoothCodecName(codecType: Int): String =
++    when (codecType) {
++        SOURCE_CODEC_TYPE_SBC -> "SBC"
++        SOURCE_CODEC_TYPE_AAC -> "AAC"
++        SOURCE_CODEC_TYPE_APTX -> "aptX"
++        SOURCE_CODEC_TYPE_APTX_HD -> "aptX HD"
++        SOURCE_CODEC_TYPE_LDAC -> "LDAC"
++        SOURCE_CODEC_TYPE_LC3 -> "LC3"
++        SOURCE_CODEC_TYPE_OPUS -> "Opus"
++        else -> "Vendor codec ($codecType)"
++    }
++
++/**
++ * Resolve a reported sample rate to Hz. The config reports either a plain rate or a
++ * bitmask of the supported set (bit 0 = 44.1k … bit 5 = 192k); the mask is only trusted
++ * when it decodes to exactly one of the standard rates.
++ */
++internal fun bluetoothSampleRateHz(reported: Int): Int? =
++    when {
++        reported in SAMPLE_RATES_HZ -> reported
++        reported <= 0 || reported > 63 -> null
++        (reported and (1 shl 5)) != 0 -> 192_000
++        (reported and (1 shl 4)) != 0 -> 176_400
++        (reported and (1 shl 3)) != 0 -> 96_000
++        (reported and (1 shl 2)) != 0 -> 88_200
++        (reported and (1 shl 1)) != 0 -> 48_000
++        (reported and (1 shl 0)) != 0 -> 44_100
++        else -> null
++    }
++
++/** Resolve a reported bits-per-sample to a bit depth; same plain-or-mask ambiguity as the rate. */
++internal fun bluetoothBitDepth(reported: Int): Int? =
++    when {
++        reported in BIT_DEPTHS -> reported
++        reported <= 0 || reported > 7 -> null
++        (reported and (1 shl 2)) != 0 -> 32
++        (reported and (1 shl 1)) != 0 -> 24
++        (reported and (1 shl 0)) != 0 -> 16
++        else -> null
++    }
++
++/**
++ * Nominal LDAC bitrate for AOSP's quality-mode parameter (`codecSpecific1`):
++ * 1000 = High Quality, 1001 = Standard, 1002 = Connection Priority, 1003 = ABR.
++ * ABR has no fixed nominal rate, so it reports null rather than a guessed figure.
++ */
++internal fun ldacBitrateKbps(codecSpecific1: Long): Int? =
++    when (codecSpecific1) {
++        1000L -> 990
++        1001L -> 660
++        1002L -> 330
++        else -> null
++    }
++
++private val SAMPLE_RATES_HZ = setOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000)
++private val BIT_DEPTHS = setOf(16, 24, 32)
+\ No newline at end of file
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index 992def1..b044a89 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -9,6 +9,7 @@ import android.os.Looper
+ import android.os.SystemClock
+ import androidx.media3.common.AudioAttributes
+ import androidx.media3.common.C
++import androidx.media3.common.Format
+ import androidx.media3.common.MediaItem
+ import androidx.media3.common.PlaybackException
+ import androidx.media3.common.PlaybackParameters
+@@ -17,16 +18,20 @@ import androidx.media3.common.Tracks
+ import androidx.media3.common.audio.SonicAudioProcessor
+ import androidx.media3.common.audio.AudioProcessor
+ import androidx.media3.common.util.UnstableApi
++import androidx.media3.exoplayer.DecoderReuseEvaluation
+ import androidx.media3.exoplayer.DefaultLoadControl
+ import androidx.media3.exoplayer.DefaultRenderersFactory
+ import androidx.media3.exoplayer.ExoPlayer
+ import androidx.media3.exoplayer.PlayerMessage
++import androidx.media3.exoplayer.analytics.AnalyticsListener
+ import androidx.media3.exoplayer.audio.AudioSink
+ import androidx.media3.exoplayer.audio.DefaultAudioSink
+ import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
+ import com.maxrave.common.MERGING_DATA_TYPE
+ import com.maxrave.domain.data.player.AudioEffects
+ import com.maxrave.domain.data.player.AudioOutput
++import com.maxrave.domain.data.player.AudioPipelineCollector
++import com.maxrave.domain.data.player.AudioPipelineInfo
+ import com.maxrave.domain.data.player.EightDEffect
+ import com.maxrave.domain.data.player.EightDOrbit
+ import com.maxrave.domain.data.player.GenericCastState
+@@ -375,6 +380,46 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+     override fun refreshAudioOutputs() = outputRouter.refresh()
+ 
++    /**
++     * Live signal-chain telemetry — see [MediaPlayerInterface.audioPipeline]. Every player
++     * this adapter builds feeds the collector under its own identity; only the current
++     * player's merged snapshot is published, and a promotion republishes that player's
++     * already-recorded events. Declared with [outputRouter] ahead of the first player
++     * built below, which attaches to it.
++     */
++    private val pipelineCollector = AudioPipelineCollector()
++
++    private val bluetoothTracker = BluetoothCodecTracker(context)
++
++    override val audioPipeline: StateFlow<AudioPipelineInfo?>
++        get() = pipelineCollector.info
++
++    init {
++        bluetoothTracker.start()
++        coroutineScope.launch {
++            outputRouter.activeDeviceInfo.collect { device ->
++                val active = outputRouter.outputs.value.firstOrNull { it.id == device?.id.toString() }
++                pipelineCollector.onDeviceChanged(
++                    deviceName = active?.name,
++                    routeKind = active?.kind,
++                    sampleRatesHz = active?.sampleRatesHz.orEmpty(),
++                    encodings = active?.encodings.orEmpty(),
++                    systemMixerSampleRateHz = outputRouter.systemMixerSampleRateHz,
++                )
++            }
++        }
++        coroutineScope.launch {
++            bluetoothTracker.codec.collect { codec ->
++                pipelineCollector.onBluetoothChanged(
++                    codecName = codec?.codecName,
++                    sampleRateHz = codec?.sampleRateHz,
++                    bitDepth = codec?.bitDepth,
++                    bitrateKbps = codec?.bitrateKbps,
++                )
++            }
++        }
++    }
++
+     private fun applyPreferredAudioDevice(device: AudioDeviceInfo?) {
+         coroutineScope.launch {
+             currentPlayer?.setPreferredAudioDevice(device)
+@@ -499,6 +544,7 @@ internal class CrossfadeExoPlayerAdapter(
+     init {
+         currentPlayer = initialPlayerWithFilter.player
+         currentPlayerFilter = initialPlayerWithFilter.filter
++        pipelineCollector.promote(currentPlayer)
+ 
+         // Wire up playlist navigation so ForwardingPlayer (and thus MediaSession)
+         // can see the full playlist state instead of the single-item ExoPlayer state.
+@@ -565,6 +611,7 @@ internal class CrossfadeExoPlayerAdapter(
+                 cancelPrecaching()
+                 clearAllPrecacheInternal()
+                 currentPlayer?.pause()
++                pipelineCollector.clearPublished()
+                 stopPositionUpdates()
+                 abandonAudioFocusInternal()
+                 notifyEqualizerIntent(false)
+@@ -573,6 +620,7 @@ internal class CrossfadeExoPlayerAdapter(
+         } else {
+             if (castRemotePlayer == null) return
+             castRemotePlayer = null
++            pipelineCollector.promote(currentPlayer)
+             Logger.w(TAG, "Cast session ended — back to local playback")
+             listeners.forEach { it.onCastStateChanged(GenericCastState.NOT_CASTING) }
+         }
+@@ -712,6 +760,49 @@ internal class CrossfadeExoPlayerAdapter(
+             },
+         )
+ 
++        // Signal-chain telemetry: recorded against this player whatever becomes of it, and
++        // published only while it is the current one (see pipelineCollector).
++        pipelineCollector.attach(player)
++        player.addAnalyticsListener(
++            object : AnalyticsListener {
++                override fun onAudioInputFormatChanged(
++                    eventTime: AnalyticsListener.EventTime,
++                    format: Format,
++                    decoderReuseEvaluation: DecoderReuseEvaluation?,
++                ) {
++                    pipelineCollector.onInputFormat(
++                        token = player,
++                        mimeType = format.sampleMimeType,
++                        codecs = format.codecs,
++                        bitrateBps = format.bitrate.takeIf { it > 0 },
++                        sampleRateHz = format.sampleRate.takeIf { it > 0 },
++                        channelCount = format.channelCount.takeIf { it > 0 },
++                    )
++                }
++
++                override fun onAudioDecoderInitialized(
++                    eventTime: AnalyticsListener.EventTime,
++                    decoderName: String,
++                    initializedTimestampMs: Long,
++                    initializationDurationMs: Long,
++                ) {
++                    pipelineCollector.onDecoderInitialized(player, decoderName)
++                }
++
++                override fun onAudioTrackInitialized(
++                    eventTime: AnalyticsListener.EventTime,
++                    audioTrackConfig: AudioSink.AudioTrackConfig,
++                ) {
++                    pipelineCollector.onAudioTrackInitialized(
++                        token = player,
++                        encoding = audioTrackConfig.encoding,
++                        sampleRateHz = audioTrackConfig.sampleRate.takeIf { it > 0 },
++                        bufferSizeBytes = audioTrackConfig.bufferSize.takeIf { it > 0 },
++                    )
++                }
++            },
++        )
++
+         return PlayerWithFilter(player, crossfadeFilter)
+     }
+ 
+@@ -1643,6 +1734,7 @@ internal class CrossfadeExoPlayerAdapter(
+         cleanupCurrentPlayerInternal()
+         clearAllPrecacheInternal()
+         outputRouter.release()
++        bluetoothTracker.stop()
+         listeners.clear()
+     }
+ 
+@@ -1829,6 +1921,7 @@ internal class CrossfadeExoPlayerAdapter(
+                     // 3. Set new player as current
+                     currentPlayer = player
+                     currentPlayerFilter = playerFilter
++                    pipelineCollector.promote(player)
+ 
+                     // 4. Setup our listener on new player
+                     setupPlayerListenerInternal(player)
+@@ -1846,6 +1939,7 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+                     // 6. NOW release old player (it has no listeners anymore)
+                     if (oldPlayer != null && oldPlayer !== player) {
++                        pipelineCollector.detach(oldPlayer)
+                         try {
+                             oldPlayer.stop()
+                             oldPlayer.release()
+@@ -2179,6 +2273,7 @@ internal class CrossfadeExoPlayerAdapter(
+     // ========== Internal: Player Cleanup ==========
+ 
+     private fun cleanupPlayerInternal(player: ExoPlayer) {
++        pipelineCollector.detach(player)
+         try {
+             player.stop()
+             player.release()
+@@ -2229,6 +2324,7 @@ internal class CrossfadeExoPlayerAdapter(
+         currentPlayerFilter = secondaryPlayerFilter
+         secondaryPlayer = null
+         secondaryPlayerFilter = null
++        pipelineCollector.promote(currentPlayer)
+ 
+         // The incoming player was fading in: reduced volume + DJ filter on (and the
+         // outgoing one carried any tempo/pitch match). Restore normal playback on A+1.
+@@ -3363,6 +3459,7 @@ internal class CrossfadeExoPlayerAdapter(
+         currentPlayerFilter = secondaryPlayerFilter
+         secondaryPlayer = null
+         secondaryPlayerFilter = null
++        pipelineCollector.promote(currentPlayer)
+         // localCurrentMediaItemIndex already updated in triggerCrossfadeTransition()
+ 
+         // Audio focus is held at the adapter level (see Audio Focus section),
+diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/BluetoothCodecMappingTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/BluetoothCodecMappingTest.kt
+new file mode 100644
+index 0000000..0a5bae9
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/BluetoothCodecMappingTest.kt
+@@ -0,0 +1,55 @@
++package com.maxrave.media3.exoplayer
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNull
++
++class BluetoothCodecMappingTest {
++    @Test
++    fun codecNamesCoverStandardTypes() {
++        assertEquals("SBC", bluetoothCodecName(SOURCE_CODEC_TYPE_SBC))
++        assertEquals("AAC", bluetoothCodecName(SOURCE_CODEC_TYPE_AAC))
++        assertEquals("aptX", bluetoothCodecName(SOURCE_CODEC_TYPE_APTX))
++        assertEquals("aptX HD", bluetoothCodecName(SOURCE_CODEC_TYPE_APTX_HD))
++        assertEquals("LDAC", bluetoothCodecName(SOURCE_CODEC_TYPE_LDAC))
++        assertEquals("LC3", bluetoothCodecName(SOURCE_CODEC_TYPE_LC3))
++        assertEquals("Opus", bluetoothCodecName(SOURCE_CODEC_TYPE_OPUS))
++        assertEquals("Vendor codec (99)", bluetoothCodecName(99))
++    }
++
++    @Test
++    fun sampleRateAcceptsPlainRatesAndMasks() {
++        assertEquals(44_100, bluetoothSampleRateHz(44_100))
++        assertEquals(96_000, bluetoothSampleRateHz(96_000))
++        assertEquals(48_000, bluetoothSampleRateHz(1 shl 1))
++        assertEquals(192_000, bluetoothSampleRateHz(1 shl 5))
++        // A mask with several bits resolves to its highest set rate, like AOSP's decoder.
++        assertEquals(96_000, bluetoothSampleRateHz((1 shl 3) or (1 shl 1)))
++        assertNull(bluetoothSampleRateHz(0))
++        assertNull(bluetoothSampleRateHz(-1))
++        assertNull(bluetoothSampleRateHz(64))
++        assertNull(bluetoothSampleRateHz(123_456))
++    }
++
++    @Test
++    fun bitDepthAcceptsPlainDepthsAndMasks() {
++        assertEquals(16, bluetoothBitDepth(16))
++        assertEquals(24, bluetoothBitDepth(24))
++        assertEquals(32, bluetoothBitDepth(32))
++        assertEquals(24, bluetoothBitDepth(1 shl 1))
++        assertEquals(32, bluetoothBitDepth((1 shl 2) or (1 shl 0)))
++        assertNull(bluetoothBitDepth(0))
++        assertNull(bluetoothBitDepth(8))
++        assertNull(bluetoothBitDepth(12))
++    }
++
++    @Test
++    fun ldacNominalBitratesPerQualityMode() {
++        assertEquals(990, ldacBitrateKbps(1000L))
++        assertEquals(660, ldacBitrateKbps(1001L))
++        assertEquals(330, ldacBitrateKbps(1002L))
++        // 1003 is adaptive bitrate: no fixed nominal rate to report.
++        assertNull(ldacBitrateKbps(1003L))
++        assertNull(ldacBitrateKbps(0L))
++    }
++}
+\ No newline at end of file

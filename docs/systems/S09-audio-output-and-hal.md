@@ -23,6 +23,7 @@ tests: []
 ## Current truth
 
 - Some header claims in this module were historically stronger than the implementation; trust the code, not the docstring.
+- Audio pipeline telemetry (#543 Phase 1, `0003-audio-pipeline-telemetry.patch`): `AudioOutputRouter` publishes the active `AudioDeviceInfo` plus its advertised sample rates/encodings (platform "any" marker dropped) on `AudioOutput`, and the system mixer rate (`PROPERTY_OUTPUT_SAMPLE_RATE`); `BluetoothCodecTracker` (media3, API 33+ only) reports the negotiated A2DP codec from typed `BluetoothCodecStatus` broadcasts/`getCodecStatus`, degrading to system-managed (null) on any permission or vendor failure and never requesting `BLUETOOTH_CONNECT` itself. The merged snapshot reaches UI via `MediaPlayerInterface.audioPipeline`; the dialog that renders it is Phase 2.
 
 ## Interfaces
 
