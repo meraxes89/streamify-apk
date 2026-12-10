@@ -282,7 +282,13 @@ internal fun buildPipelineModel(
             icon = PipelineStageIcon.DSP,
             rows =
                 listOf(
-                    PipelineRowUi(labels.pcmFormat, trackEncodingLabel ?: PIPELINE_DASH),
+                    // Internal chain encoding when the backend runs bridged float DSP
+                    // under a PCM16 track (#549 review): the DSP stage is Float32 even
+                    // when the AudioTrack below it is PCM16.
+                    PipelineRowUi(
+                        labels.pcmFormat,
+                        pipeline?.dspPcmEncoding?.let { encodingLabel(it) } ?: trackEncodingLabel ?: PIPELINE_DASH,
+                    ),
                     PipelineRowUi(labels.sampleRate, outRateText ?: PIPELINE_DASH),
                     PipelineRowUi(labels.loudnessNormalization, loudnessGainLabel(inputs, labels)),
                     PipelineRowUi(

@@ -80,6 +80,7 @@ class AudioPipelineModelTest {
         inputChannelCount = 2,
         decoderName = "c2.android.aac.dec",
         audioTrackEncoding = AUDIO_ENCODING_PCM_FLOAT,
+        dspPcmEncoding = AUDIO_ENCODING_PCM_FLOAT,
         audioTrackSampleRateHz = trackRateHz,
         audioTrackBufferSizeBytes = 192_000,
         deviceName = "Pixel Buds",
@@ -269,6 +270,24 @@ class AudioPipelineModelTest {
                 labels,
             )
         assertEquals("LE Audio", model.row("Output", "Bluetooth Profile"))
+    }
+
+    @Test
+    fun dspPcmFormatReportsInternalEncodingNotTrack() {
+        // Bridged phone playback: DSP runs Float32 internally, track opens PCM16.
+        val model =
+            buildPipelineModel(
+                inputs(
+                    pipeline =
+                        pipeline().copy(
+                            audioTrackEncoding = AUDIO_ENCODING_PCM_16BIT,
+                            dspPcmEncoding = AUDIO_ENCODING_PCM_FLOAT,
+                        ),
+                ),
+                labels,
+            )
+        assertEquals("Float32", model.row("DSP", "PCM Format"))
+        assertEquals("PCM16 / 48 kHz", model.row("Output", "AudioTrack"))
     }
 
     @Test
