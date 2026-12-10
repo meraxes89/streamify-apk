@@ -623,6 +623,7 @@
     <string name="jiosaavn_320kbps_aac">JioSaavn 320 kbps AAC</string>
     <string name="jiosaavn_description">Enabled by default for 320 kbps AAC when available. May occasionally match an alternate version of a song; disable to use YouTube only.</string>
     <string name="jiosaavn_mismatch_warning">May match the wrong version of a song. Enable at your own risk.</string>
+    <string name="jiosaavn_enable_anyway">Enable anyway</string>
     <string name="smart_downloads_description">Keeps the songs you play most downloaded, refreshed once a day when you open the app on Wi-Fi</string>
     <string name="smart_downloads_needs_local_tracking">Turn on Local tracking listening history to use this</string>
     <string name="smart_downloads_size">Songs to keep</string>

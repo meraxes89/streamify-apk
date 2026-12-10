@@ -337,6 +337,7 @@ import simpmusic.composeapp.generated.resources.invalid_language_code
 import simpmusic.composeapp.generated.resources.invalid_port
 import simpmusic.composeapp.generated.resources.jiosaavn_320kbps_aac
 import simpmusic.composeapp.generated.resources.jiosaavn_description
+import simpmusic.composeapp.generated.resources.jiosaavn_enable_anyway
 import simpmusic.composeapp.generated.resources.jiosaavn_mismatch_warning
 import simpmusic.composeapp.generated.resources.keep_backups
 import simpmusic.composeapp.generated.resources.keep_backups_format
@@ -675,6 +676,11 @@ fun SettingScreen(
     val autoDownloadLikedSongs by viewModel.autoDownloadLikedSongs.collectAsStateWithLifecycle()
     val smartDownloadsEnabled by viewModel.smartDownloadsEnabled.collectAsStateWithLifecycle()
     val jioSaavnEnabled by viewModel.jioSaavnEnabled.collectAsStateWithLifecycle()
+    val jioSaavnTitle = stringResource(Res.string.jiosaavn_320kbps_aac)
+    val jioSaavnDescription = stringResource(Res.string.jiosaavn_description)
+    val jioSaavnWarning = stringResource(Res.string.jiosaavn_mismatch_warning)
+    val jioSaavnEnableAnyway = stringResource(Res.string.jiosaavn_enable_anyway)
+    val jioSaavnCancel = stringResource(Res.string.cancel)
     val smartDownloadsCount by viewModel.smartDownloadsCount.collectAsStateWithLifecycle()
     val videoDownloadQuality by viewModel.videoDownloadQuality.collectAsStateWithLifecycle()
     val keepYoutubePlaylistOffline by viewModel.keepYouTubePlaylistOffline.collectAsStateWithLifecycle()
@@ -1502,8 +1508,8 @@ fun SettingScreen(
                     },
                 )
                 SettingItem(
-                    title = stringResource(Res.string.jiosaavn_320kbps_aac),
-                    subtitle = stringResource(Res.string.jiosaavn_description),
+                    title = jioSaavnTitle,
+                    subtitle = jioSaavnDescription,
                     smallSubtitle = true,
                     switch = (
                         jioSaavnEnabled to { requested ->
@@ -1511,13 +1517,13 @@ fun SettingScreen(
                                 JioSaavnToggleAction.ShowWarning -> {
                                     viewModel.setAlertData(
                                         SettingAlertState(
-                                            title = runBlocking { getString(Res.string.jiosaavn_320kbps_aac) },
-                                            message = runBlocking { getString(Res.string.jiosaavn_mismatch_warning) },
+                                            title = jioSaavnTitle,
+                                            message = jioSaavnWarning,
                                             confirm =
-                                                runBlocking { getString(Res.string.ok) } to {
+                                                jioSaavnEnableAnyway to {
                                                     viewModel.setJioSaavnEnabled(true)
                                                 },
-                                            dismiss = runBlocking { getString(Res.string.cancel) },
+                                            dismiss = jioSaavnCancel,
                                         ),
                                     )
                                 }
