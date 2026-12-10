@@ -43,4 +43,4 @@ tests: [core/media/media3/src/test/java/com/maxrave/media3/audio/, core/domain/s
 
 - Add a lookahead limiter, an EQ frequency-response test, and an oversampled quality path if a native core is reconsidered.
 
-<!-- doc-verified-against: a240e6a6edc7ebc085c6d056ce15b4f49c75e939 -->
+<!-- doc-verified-against: e189b9bdd4750fa4daab5dad601d06a62e4b668a -->
