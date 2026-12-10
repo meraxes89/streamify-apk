@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -963,6 +964,17 @@ private fun PanelVoice(
 }
 
 /**
+ * Scales this style's font size and line height by [factor], leaving unspecified units
+ * unspecified: arithmetic on an unspecified text unit throws, and the app typography sets
+ * font sizes without line heights (#555).
+ */
+internal fun TextStyle.scaledFontUnits(factor: Float): TextStyle =
+    copy(
+        fontSize = if (fontSize.isSpecified) fontSize * factor else fontSize,
+        lineHeight = if (lineHeight.isSpecified) lineHeight * factor else lineHeight,
+    )
+
+/**
  * The answering vocal under its lead: smaller, a shade behind, opening ahead
  * of its first word and folding away after — see BitChord's backing reveal.
  * Streamify deltas: no sub-backing voice, no romanization row (lead-only).
@@ -1023,11 +1035,7 @@ private fun BackingVoice(
             label = "backingOpen",
         )
     val density = LocalDensity.current
-    val backingStyle =
-        baseStyle.copy(
-            fontSize = baseStyle.fontSize * 0.676f,
-            lineHeight = baseStyle.lineHeight * 0.676f,
-        )
+    val backingStyle = baseStyle.scaledFontUnits(0.676f)
     Box(
         modifier =
             Modifier.revealBacking(
