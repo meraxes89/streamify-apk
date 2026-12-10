@@ -70,8 +70,10 @@ class AudioPipelineModelTest {
         trackRateHz: Int? = 48_000,
         routeKind: AudioOutputKind? = AudioOutputKind.BLUETOOTH,
         bluetoothCodecName: String? = "AAC",
+        bluetoothProfile: String? = "A2DP",
     ) = AudioPipelineInfo(
         inputMimeType = "audio/mp4",
+        inputContainerMimeType = "audio/mp4",
         inputCodecs = "mp4a.40.2",
         inputBitrateBps = 319_500,
         inputSampleRateHz = inputRateHz,
@@ -85,6 +87,7 @@ class AudioPipelineModelTest {
         deviceSampleRatesHz = listOf(48_000),
         deviceEncodings = listOf(AUDIO_ENCODING_PCM_FLOAT),
         systemMixerSampleRateHz = 48_000,
+        bluetoothProfile = bluetoothProfile,
         bluetoothCodecName = bluetoothCodecName,
         bluetoothSampleRateHz = 44_100,
         bluetoothBitDepth = 24,
@@ -230,9 +233,42 @@ class AudioPipelineModelTest {
         assertEquals("Bluetooth", model.row("Output", "Route"))
         assertEquals("Float32 / 48 kHz", model.row("Output", "AudioTrack"))
         assertEquals("AudioFlinger 48 kHz", model.row("Output", "System Mixer"))
+        assertEquals("A2DP", model.row("Output", "Bluetooth Profile"))
         assertEquals("AAC", model.row("Output", "Codec"))
         assertEquals("44.1 kHz", model.row("Output", "Codec Sample Rate"))
         assertEquals("24-bit", model.row("Output", "Codec Bit Depth"))
+    }
+
+    @Test
+    fun elementarySampleMimeStillLabelsCodecAndContainer() {
+        // ExoPlayer reports the elementary MIME (audio/mp4a-latm) once playback starts;
+        // the container arrives separately and the codec must still read AAC.
+        assertEquals("AAC", codecLabel("audio/mp4a-latm", null))
+        assertEquals("Opus", codecLabel("audio/opus", null))
+        val model =
+            buildPipelineModel(
+                inputs(
+                    pipeline =
+                        pipeline().copy(
+                            inputMimeType = "audio/mp4a-latm",
+                            inputCodecs = null,
+                            inputContainerMimeType = "audio/mp4",
+                        ),
+                ),
+                labels,
+            )
+        assertEquals("AAC (M4A)", model.row("Track", "Format"))
+        assertEquals("AAC", model.row("Decoder", "Input Codec"))
+    }
+
+    @Test
+    fun leAudioProfileIsNotLabeledA2dp() {
+        val model =
+            buildPipelineModel(
+                inputs(pipeline = pipeline(bluetoothProfile = "LE Audio")),
+                labels,
+            )
+        assertEquals("LE Audio", model.row("Output", "Bluetooth Profile"))
     }
 
     @Test
@@ -344,6 +380,10 @@ class AudioPipelineModelTest {
 
         val positiveFigure = buildPipelineModel(inputs(normalizeEnabled = true, format = format(loudnessDb = 3.0f)), labels)
         assertEquals("-3.0 dB", positiveFigure.row("DSP", "Loudness"))
+
+        // A figure that rounds to zero must not render a signed negative zero.
+        val roundsToZero = buildPipelineModel(inputs(normalizeEnabled = true, format = format(loudnessDb = 0.02f)), labels)
+        assertEquals("0.0 dB", roundsToZero.row("DSP", "Loudness"))
     }
 
     @Test

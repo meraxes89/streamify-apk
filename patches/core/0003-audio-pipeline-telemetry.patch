@@ -24,10 +24,10 @@ index 8b8bc3c..7b02fcf 100644
  enum class AudioOutputKind {
 diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineCollector.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineCollector.kt
 new file mode 100644
-index 0000000..9e96443
+index 0000000..68802e5
 --- /dev/null
 +++ b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineCollector.kt
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,182 @@
 +package com.maxrave.domain.data.player
 +
 +import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +60,7 @@ index 0000000..9e96443
 +
 +    private var deviceName: String? = null
 +    private var routeKind: AudioOutputKind? = null
++    private var bluetoothProfile: String? = null
 +    private var deviceSampleRatesHz: List<Int> = emptyList()
 +    private var deviceEncodings: List<Int> = emptyList()
 +    private var systemMixerSampleRateHz: Int? = null
@@ -104,10 +105,13 @@ index 0000000..9e96443
 +        bitrateBps: Int?,
 +        sampleRateHz: Int?,
 +        channelCount: Int?,
++        containerMimeType: String? = null,
 +    ) {
 +        update(token) {
 +            it.copy(
 +                inputMimeType = mimeType?.takeIf { it.isNotBlank() } ?: it.inputMimeType,
++                inputContainerMimeType =
++                    containerMimeType?.takeIf { it.isNotBlank() } ?: it.inputContainerMimeType,
 +                inputCodecs = codecs?.takeIf { it.isNotBlank() } ?: it.inputCodecs,
 +                inputBitrateBps = bitrateBps ?: it.inputBitrateBps,
 +                inputSampleRateHz = sampleRateHz ?: it.inputSampleRateHz,
@@ -142,12 +146,14 @@ index 0000000..9e96443
 +    fun onDeviceChanged(
 +        deviceName: String?,
 +        routeKind: AudioOutputKind?,
++        bluetoothProfile: String?,
 +        sampleRatesHz: List<Int>,
 +        encodings: List<Int>,
 +        systemMixerSampleRateHz: Int?,
 +    ) {
 +        this.deviceName = deviceName
 +        this.routeKind = routeKind
++        this.bluetoothProfile = bluetoothProfile
 +        this.deviceSampleRatesHz = sampleRatesHz
 +        this.deviceEncodings = encodings
 +        this.systemMixerSampleRateHz = systemMixerSampleRateHz
@@ -193,6 +199,7 @@ index 0000000..9e96443
 +            recorded.copy(
 +                deviceName = deviceName,
 +                routeKind = routeKind,
++                bluetoothProfile = bluetoothProfile,
 +                deviceSampleRatesHz = deviceSampleRatesHz,
 +                deviceEncodings = deviceEncodings,
 +                systemMixerSampleRateHz = systemMixerSampleRateHz,
@@ -206,10 +213,10 @@ index 0000000..9e96443
 \ No newline at end of file
 diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineInfo.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineInfo.kt
 new file mode 100644
-index 0000000..4785ff0
+index 0000000..150b3d1
 --- /dev/null
 +++ b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineInfo.kt
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,93 @@
 +package com.maxrave.domain.data.player
 +
 +/**
@@ -227,8 +234,12 @@ index 0000000..4785ff0
 + * "any" marker (0) already dropped by the producer.
 + */
 +data class AudioPipelineInfo(
-+    // Decoder input, as the format arrived.
++    // Decoder input, as the format arrived. [inputMimeType] is the elementary sample MIME
++    // ExoPlayer reports (audio/mp4a-latm, audio/opus); [inputContainerMimeType] is the
++    // container the samples arrived in (audio/mp4, audio/webm) — the two diverge on most
++    // real streams, so both are kept.
 +    val inputMimeType: String? = null,
++    val inputContainerMimeType: String? = null,
 +    val inputCodecs: String? = null,
 +    val inputBitrateBps: Int? = null,
 +    val inputSampleRateHz: Int? = null,
@@ -245,6 +256,10 @@ index 0000000..4785ff0
 +    val deviceSampleRatesHz: List<Int> = emptyList(),
 +    val deviceEncodings: List<Int> = emptyList(),
 +    val systemMixerSampleRateHz: Int? = null,
++    // Bluetooth transport in force on a Bluetooth route ("A2DP", "LE Audio"), as resolved
++    // from the output device type — a route kind alone cannot tell classic A2DP from LE
++    // Audio, and calling LE Audio earbuds "A2DP" would mislabel them. Null off Bluetooth.
++    val bluetoothProfile: String? = null,
 +    // Bluetooth codec in force on an A2DP route, when the platform reports one. All null
 +    // means "system managed" — the codec is negotiated below the app and not exposed.
 +    val bluetoothCodecName: String? = null,
@@ -334,10 +349,10 @@ index b40f38d..d799f62 100644
  private val NO_EIGHT_D: StateFlow<Boolean> = MutableStateFlow(false)
 diff --git a/domain/src/commonTest/kotlin/com/maxrave/domain/data/player/AudioPipelineCollectorTest.kt b/domain/src/commonTest/kotlin/com/maxrave/domain/data/player/AudioPipelineCollectorTest.kt
 new file mode 100644
-index 0000000..49e012c
+index 0000000..8280f47
 --- /dev/null
 +++ b/domain/src/commonTest/kotlin/com/maxrave/domain/data/player/AudioPipelineCollectorTest.kt
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,189 @@
 +package com.maxrave.domain.data.player
 +
 +import kotlin.test.Test
@@ -354,7 +369,7 @@ index 0000000..49e012c
 +        rateHz: Int,
 +    ) {
 +        collector.attach(token)
-+        collector.onInputFormat(token, "audio/webm", "opus", 160_000, rateHz, 2)
++        collector.onInputFormat(token, "audio/opus", "opus", 160_000, rateHz, 2, containerMimeType = "audio/webm")
 +        collector.onDecoderInitialized(token, decoder)
 +        collector.onAudioTrackInitialized(token, AUDIO_ENCODING_PCM_FLOAT, 48_000, 192_000)
 +    }
@@ -391,7 +406,8 @@ index 0000000..49e012c
 +
 +        collector.promote(precached)
 +        val info = collector.info.value
-+        assertEquals("audio/webm", info?.inputMimeType)
++        assertEquals("audio/opus", info?.inputMimeType)
++        assertEquals("audio/webm", info?.inputContainerMimeType)
 +        assertEquals(AUDIO_ENCODING_PCM_FLOAT, info?.audioTrackEncoding)
 +        assertEquals(48_000, info?.audioTrackSampleRateHz)
 +    }
@@ -406,6 +422,7 @@ index 0000000..49e012c
 +        collector.onDeviceChanged(
 +            deviceName = "Pixel Buds Pro 2",
 +            routeKind = AudioOutputKind.BLUETOOTH,
++            bluetoothProfile = "A2DP",
 +            sampleRatesHz = listOf(48_000),
 +            encodings = listOf(AUDIO_ENCODING_PCM_FLOAT),
 +            systemMixerSampleRateHz = 48_000,
@@ -415,6 +432,7 @@ index 0000000..49e012c
 +        var info = collector.info.value
 +        assertEquals("Pixel Buds Pro 2", info?.deviceName)
 +        assertEquals(AudioOutputKind.BLUETOOTH, info?.routeKind)
++        assertEquals("A2DP", info?.bluetoothProfile)
 +        assertEquals(listOf(48_000), info?.deviceSampleRatesHz)
 +        assertEquals(48_000, info?.systemMixerSampleRateHz)
 +        assertEquals("AAC", info?.bluetoothCodecName)
@@ -462,7 +480,7 @@ index 0000000..49e012c
 +        collector.onDecoderInitialized(player, "")
 +
 +        val info = collector.info.value
-+        assertEquals("audio/webm", info?.inputMimeType)
++        assertEquals("audio/opus", info?.inputMimeType)
 +        assertEquals("opus", info?.inputCodecs)
 +        assertEquals("c2.android.opus.dec", info?.decoderName)
 +    }
@@ -784,7 +802,7 @@ index 0000000..0249fc9
 +private val BIT_DEPTHS = setOf(16, 24, 32)
 \ No newline at end of file
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-index 992def1..b044a89 100644
+index 992def1..30bdc53 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 @@ -9,6 +9,7 @@ import android.os.Looper
@@ -816,7 +834,7 @@ index 992def1..b044a89 100644
  import com.maxrave.domain.data.player.EightDEffect
  import com.maxrave.domain.data.player.EightDOrbit
  import com.maxrave.domain.data.player.GenericCastState
-@@ -375,6 +380,46 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -375,6 +380,63 @@ internal class CrossfadeExoPlayerAdapter(
  
      override fun refreshAudioOutputs() = outputRouter.refresh()
  
@@ -842,6 +860,7 @@ index 992def1..b044a89 100644
 +                pipelineCollector.onDeviceChanged(
 +                    deviceName = active?.name,
 +                    routeKind = active?.kind,
++                    bluetoothProfile = bluetoothProfileOf(device),
 +                    sampleRatesHz = active?.sampleRatesHz.orEmpty(),
 +                    encodings = active?.encodings.orEmpty(),
 +                    systemMixerSampleRateHz = outputRouter.systemMixerSampleRateHz,
@@ -860,10 +879,26 @@ index 992def1..b044a89 100644
 +        }
 +    }
 +
++    /**
++     * Bluetooth transport name for [device], or null off Bluetooth. The route kind alone
++     * cannot tell classic A2DP from LE Audio (the router maps both families onto
++     * `AudioOutputKind.BLUETOOTH`), and the pipeline dialog must not label LE Audio
++     * earbuds as A2DP.
++     */
++    private fun bluetoothProfileOf(device: AudioDeviceInfo?): String? =
++        when (device?.type) {
++            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "A2DP"
++            AudioDeviceInfo.TYPE_BLE_HEADSET,
++            AudioDeviceInfo.TYPE_BLE_SPEAKER,
++            AudioDeviceInfo.TYPE_HEARING_AID,
++            -> "LE Audio"
++            else -> null
++        }
++
      private fun applyPreferredAudioDevice(device: AudioDeviceInfo?) {
          coroutineScope.launch {
              currentPlayer?.setPreferredAudioDevice(device)
-@@ -499,6 +544,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -499,6 +561,7 @@ internal class CrossfadeExoPlayerAdapter(
      init {
          currentPlayer = initialPlayerWithFilter.player
          currentPlayerFilter = initialPlayerWithFilter.filter
@@ -871,7 +906,7 @@ index 992def1..b044a89 100644
  
          // Wire up playlist navigation so ForwardingPlayer (and thus MediaSession)
          // can see the full playlist state instead of the single-item ExoPlayer state.
-@@ -565,6 +611,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -565,6 +628,7 @@ internal class CrossfadeExoPlayerAdapter(
                  cancelPrecaching()
                  clearAllPrecacheInternal()
                  currentPlayer?.pause()
@@ -879,7 +914,7 @@ index 992def1..b044a89 100644
                  stopPositionUpdates()
                  abandonAudioFocusInternal()
                  notifyEqualizerIntent(false)
-@@ -573,6 +620,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -573,6 +637,7 @@ internal class CrossfadeExoPlayerAdapter(
          } else {
              if (castRemotePlayer == null) return
              castRemotePlayer = null
@@ -887,7 +922,7 @@ index 992def1..b044a89 100644
              Logger.w(TAG, "Cast session ended — back to local playback")
              listeners.forEach { it.onCastStateChanged(GenericCastState.NOT_CASTING) }
          }
-@@ -712,6 +760,49 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -712,6 +777,50 @@ internal class CrossfadeExoPlayerAdapter(
              },
          )
  
@@ -904,6 +939,7 @@ index 992def1..b044a89 100644
 +                    pipelineCollector.onInputFormat(
 +                        token = player,
 +                        mimeType = format.sampleMimeType,
++                        containerMimeType = format.containerMimeType,
 +                        codecs = format.codecs,
 +                        bitrateBps = format.bitrate.takeIf { it > 0 },
 +                        sampleRateHz = format.sampleRate.takeIf { it > 0 },
@@ -937,7 +973,7 @@ index 992def1..b044a89 100644
          return PlayerWithFilter(player, crossfadeFilter)
      }
  
-@@ -1643,6 +1734,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1643,6 +1752,7 @@ internal class CrossfadeExoPlayerAdapter(
          cleanupCurrentPlayerInternal()
          clearAllPrecacheInternal()
          outputRouter.release()
@@ -945,7 +981,7 @@ index 992def1..b044a89 100644
          listeners.clear()
      }
  
-@@ -1829,6 +1921,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1829,6 +1939,7 @@ internal class CrossfadeExoPlayerAdapter(
                      // 3. Set new player as current
                      currentPlayer = player
                      currentPlayerFilter = playerFilter
@@ -953,7 +989,7 @@ index 992def1..b044a89 100644
  
                      // 4. Setup our listener on new player
                      setupPlayerListenerInternal(player)
-@@ -1846,6 +1939,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1846,6 +1957,7 @@ internal class CrossfadeExoPlayerAdapter(
  
                      // 6. NOW release old player (it has no listeners anymore)
                      if (oldPlayer != null && oldPlayer !== player) {
@@ -961,7 +997,7 @@ index 992def1..b044a89 100644
                          try {
                              oldPlayer.stop()
                              oldPlayer.release()
-@@ -2179,6 +2273,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2179,6 +2291,7 @@ internal class CrossfadeExoPlayerAdapter(
      // ========== Internal: Player Cleanup ==========
  
      private fun cleanupPlayerInternal(player: ExoPlayer) {
@@ -969,7 +1005,7 @@ index 992def1..b044a89 100644
          try {
              player.stop()
              player.release()
-@@ -2229,6 +2324,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2229,6 +2342,7 @@ internal class CrossfadeExoPlayerAdapter(
          currentPlayerFilter = secondaryPlayerFilter
          secondaryPlayer = null
          secondaryPlayerFilter = null
@@ -977,7 +1013,7 @@ index 992def1..b044a89 100644
  
          // The incoming player was fading in: reduced volume + DJ filter on (and the
          // outgoing one carried any tempo/pitch match). Restore normal playback on A+1.
-@@ -3363,6 +3459,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -3363,6 +3477,7 @@ internal class CrossfadeExoPlayerAdapter(
          currentPlayerFilter = secondaryPlayerFilter
          secondaryPlayer = null
          secondaryPlayerFilter = null

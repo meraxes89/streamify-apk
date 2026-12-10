@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -59,8 +60,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.data.player.AudioOutputKind
 import com.maxrave.domain.data.player.AudioPipelineInfo
@@ -339,6 +340,13 @@ private fun PipelineVerdictUi.localizedText(): String =
     }
 
 /**
+ * The card's frost step: translucent on live-blur surfaces (API 31+), solid below. Shared
+ * with the signal-flow node discs so they blend into the card instead of reading as darker
+ * opaque circles on the translucent card.
+ */
+private fun pipelineFrostedContainer(container: Color): Color = container.copy(alpha = if (isLiveRenderEffectBlurSupported()) 0.88f else 1f)
+
+/**
  * The frosted card the pipeline opens into: scrim-tap dismiss, a card that swallows its own
  * taps, centered title/subtitle, a scrolling body handed a [BoxScope] so the signal-flow
  * bus can render behind the rows, and a full-width Done footer. Fixed to the player sheet's
@@ -360,11 +368,19 @@ private fun AudioPopupCard(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = rememberSurfaceDarkColors()
-    val cardColor =
-        colors.container.copy(alpha = if (isLiveRenderEffectBlurSupported()) 0.88f else 1f)
-    Dialog(
+    val cardColor = pipelineFrostedContainer(colors.container)
+    // Popup, not Dialog: a Dialog window would stack its own dim over the output sheet's
+    // ModalBottomSheet scrim, and the inner scrim below would make three. Popup applies
+    // no dim of its own, so the sheet's scrim plus this one scrim is the whole stack.
+    Popup(
+        alignment = Alignment.Center,
+        properties =
+            PopupProperties(
+                focusable = true,
+                dismissOnBackPress = true,
+                dismissOnClickOutside = false,
+            ),
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
             modifier =
@@ -381,9 +397,9 @@ private fun AudioPopupCard(
             Column(
                 modifier =
                     Modifier
-                        .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .widthIn(max = PIPELINE_CARD_WIDTH)
+                        .fillMaxWidth()
                         .clip(PIPELINE_CARD_SHAPE)
                         .background(cardColor)
                         .clickable(
@@ -482,8 +498,17 @@ private fun BoxScope.PipelineFlowContent(
     val stageCenters = remember { mutableStateMapOf<Int, Offset>() }
     val interactionRadiusPx = with(LocalDensity.current) { 24.dp.toPx() }
 
+    // Sorted once per centers change (positions settle in the first frames), never per
+    // pulse frame: the draw path below reads this derived snapshot at 60-120 Hz.
+    val orderedStageCenters by
+        remember {
+            derivedStateOf {
+                stageCenters.entries.sortedBy { it.key }.map { it.key to it.value }
+            }
+        }
+
     val stageActivation: (Int) -> Float = { idx ->
-        calculateStageActivation(idx, pulseProgress, flowAlpha, stageCenters, interactionRadiusPx)
+        calculateStageActivation(idx, pulseProgress, flowAlpha, orderedStageCenters, interactionRadiusPx)
     }
     val onStageIconPositioned: (Int, Offset) -> Unit = { idx, center ->
         if (stageCenters[idx] != center) stageCenters[idx] = center
@@ -495,11 +520,11 @@ private fun BoxScope.PipelineFlowContent(
             .graphicsLayer {}
             .drawBehind {
                 drawSignalFlow(
-                    stageCenters = stageCenters,
+                    orderedStageCenters = orderedStageCenters,
                     flowAlpha = flowAlpha,
                     pulseProgress = pulseProgress,
                     interactionRadiusPx = interactionRadiusPx,
-                    nodeBackingColor = colors.container,
+                    nodeBackingColor = pipelineFrostedContainer(colors.container),
                 )
             },
     )
@@ -543,16 +568,14 @@ private fun PipelineStageIcon.imageVector(): ImageVector =
 
 /** The signal bus, the travelling pulse and the node rings behind the stage icons. */
 private fun DrawScope.drawSignalFlow(
-    stageCenters: Map<Int, Offset>,
+    orderedStageCenters: List<Pair<Int, Offset>>,
     flowAlpha: Float,
     pulseProgress: Float,
     interactionRadiusPx: Float,
     nodeBackingColor: Color,
 ) {
-    if (stageCenters.size < 2) return
-    val orderedIndices = stageCenters.keys.sorted()
-    val stagePoints = orderedIndices.mapNotNull { stageCenters[it] }
-    if (stagePoints.size < 2) return
+    if (orderedStageCenters.size < 2) return
+    val stagePoints = orderedStageCenters.map { it.second }
 
     val first = stagePoints.first()
     val last = stagePoints.last()
@@ -690,10 +713,10 @@ private fun DrawScope.drawSignalFlow(
         val stageCenter = Offset(xCenter, stagePoints[i].y)
         val act =
             calculateStageActivation(
-                orderedIndices[i],
+                orderedStageCenters[i].first,
                 currentProgress,
                 currentFlowAlpha,
-                stageCenters,
+                orderedStageCenters,
                 interactionRadiusPx,
             )
 
@@ -749,25 +772,23 @@ private fun calculateStageActivation(
     stageIndex: Int,
     progress: Float,
     flowAlpha: Float,
-    stageCenters: Map<Int, Offset>,
+    orderedStageCenters: List<Pair<Int, Offset>>,
     interactionRadiusPx: Float,
 ): Float {
-    if (flowAlpha <= 0.001f || stageCenters.size < 2) return 0f
-    val firstIndex = stageCenters.keys.min()
-    val lastIndex = stageCenters.keys.max()
-    val p0 = stageCenters[firstIndex] ?: return 0f
-    val p4 = stageCenters[lastIndex] ?: return 0f
-    val totalHeight = p4.y - p0.y
+    if (flowAlpha <= 0.001f || orderedStageCenters.size < 2) return 0f
+    val first = orderedStageCenters.first()
+    val last = orderedStageCenters.last()
+    val totalHeight = last.second.y - first.second.y
     if (totalHeight <= 0f) return 0f
 
-    val targetY = stageCenters[stageIndex]?.y ?: return 0f
+    val targetY = orderedStageCenters.firstOrNull { it.first == stageIndex }?.second?.y ?: return 0f
 
     val yPulse =
         if (progress <= 0.85f) {
             val s = (progress / 0.85f).coerceIn(0f, 1f)
-            p0.y + s * totalHeight
+            first.second.y + s * totalHeight
         } else {
-            p4.y
+            last.second.y
         }
 
     val dy = abs(yPulse - targetY)
@@ -777,7 +798,7 @@ private fun calculateStageActivation(
     val raw = (0.5f - 0.5f * cos(p * PI.toFloat())).coerceIn(0f, 1f)
 
     val absorption =
-        if (stageIndex == lastIndex && progress > 0.85f) {
+        if (stageIndex == last.first && progress > 0.85f) {
             if (progress >= 0.95f) 0f else 1f - ((progress - 0.85f) / 0.10f)
         } else {
             1f

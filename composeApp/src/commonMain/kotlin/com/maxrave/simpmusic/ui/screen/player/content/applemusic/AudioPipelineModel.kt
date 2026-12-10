@@ -166,6 +166,10 @@ internal fun buildPipelineModel(
     val format = inputs.format
 
     val inputMime = pipeline?.inputMimeType ?: format?.mimeType
+    // The container comes from the format's own MIME when the pipeline reported none:
+    // ExoPlayer's sample MIME is the elementary stream (audio/mp4a-latm), which names the
+    // codec but never the container the samples arrived in.
+    val containerMime = pipeline?.inputContainerMimeType ?: format?.mimeType
     val inputCodecs = pipeline?.inputCodecs ?: format?.codecs
     val inputBitrateBps = pipeline?.inputBitrateBps ?: format?.bitrate
     val inputSampleRateHz = pipeline?.inputSampleRateHz ?: format?.sampleRate
@@ -178,7 +182,7 @@ internal fun buildPipelineModel(
             rows =
                 listOf(
                     PipelineRowUi(labels.source, inputs.extractSource?.takeIf { it.isNotBlank() } ?: labels.unknown),
-                    PipelineRowUi(labels.format, formatLabel(inputMime, inputCodecs) ?: PIPELINE_DASH),
+                    PipelineRowUi(labels.format, formatLabel(inputMime, inputCodecs, containerMime) ?: PIPELINE_DASH),
                     PipelineRowUi(labels.bitrate, inputBitrateBps?.let { "${it.kbpsRound()} kbps" } ?: PIPELINE_DASH),
                     PipelineRowUi(labels.sampleRate, inputSampleRateHz?.let { rateText(it) } ?: PIPELINE_DASH),
                     PipelineRowUi(labels.channels, channelsLabel(inputChannels, labels) ?: PIPELINE_DASH),
@@ -313,7 +317,9 @@ internal fun buildPipelineModel(
         outputRows += PipelineRowUi(labels.usbCapability, usbCapabilityLabel(pipeline))
     }
     if (pipeline?.routeKind == AudioOutputKind.BLUETOOTH) {
-        outputRows += PipelineRowUi(labels.bluetoothProfile, "A2DP")
+        // Profile comes from the device type (A2DP vs LE Audio) — never guessed from the
+        // route kind, which covers both families.
+        pipeline.bluetoothProfile?.let { outputRows += PipelineRowUi(labels.bluetoothProfile, it) }
         outputRows += PipelineRowUi(labels.codec, pipeline.bluetoothCodecName?.takeIf { it.isNotBlank() } ?: labels.systemManaged)
         pipeline.bluetoothSampleRateHz?.let { outputRows += PipelineRowUi(labels.codecSampleRate, rateText(it)) }
         pipeline.bluetoothBitDepth?.let { outputRows += PipelineRowUi(labels.codecBitDepth, "$it-bit") }
@@ -432,6 +438,14 @@ internal fun codecLabel(
         codecKey.contains("ac-3") || codecKey.contains("ec-3") -> return "Dolby"
         codecKey.contains("mp3") -> return "MP3"
     }
+    // Elementary-stream MIMEs name the codec directly when no codecs string arrived.
+    val mimeKey = mimeType?.lowercase().orEmpty()
+    when {
+        mimeKey.contains("mp4a") -> return "AAC"
+        mimeKey.contains("opus") -> return "Opus"
+        mimeKey.contains("flac") -> return "FLAC"
+        mimeKey.contains("mpeg") -> return "MP3"
+    }
     val subtype = mimeType?.substringAfter('/', "")?.substringBefore(';')?.trim()
     return subtype?.takeIf { it.isNotBlank() }?.uppercase()
 }
@@ -459,9 +473,10 @@ internal fun containerLabel(mimeType: String?): String? =
 internal fun formatLabel(
     mimeType: String?,
     codecs: String?,
+    containerMimeType: String? = mimeType,
 ): String? {
     val codec = codecLabel(mimeType, codecs)
-    val container = containerLabel(mimeType)
+    val container = containerLabel(containerMimeType)
     return when {
         codec != null && container != null -> "$codec ($container)"
         codec != null -> codec
@@ -514,6 +529,7 @@ private fun loudnessGainLabel(
     if (!inputs.normalizeEnabled) return labels.off
     val loudnessDb = inputs.loudnessDb ?: return PIPELINE_DASH
     val appliedTenths = (abs(loudnessDb) * 10f).roundToInt()
+    if (appliedTenths == 0) return "0.0 dB"
     val sign = if (loudnessDb <= 0f) "+" else "-"
     return "$sign${appliedTenths / 10}.${appliedTenths % 10} dB"
 }
