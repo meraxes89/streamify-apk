@@ -42,8 +42,24 @@ object SupabaseFriendSync {
     )
 
     /**
+     * Formats a human-readable `"Title - Artist"` label for `profiles.top_track`, returning `""`
+     * when [title] is blank or placeholder text.
+     */
+    fun formatProfileTopTrack(
+        title: String,
+        artist: String?,
+    ): String {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return ""
+        val cleanArtist = artist?.trim().orEmpty()
+        return if (cleanArtist.isEmpty()) cleanTitle else "$cleanTitle - $cleanArtist"
+    }
+
+    /**
      * Reports user playback activity:
-     * Increments monotonic listener statistics in `profiles` (listening_seconds, total_plays, top_track).
+     * Increments monotonic listener statistics in `profiles` (`listening_seconds`, `total_plays`).
+     * Does NOT overwrite `profiles.top_track` with the currently-started song unless [topTrack] is
+     * explicitly supplied by an aggregate top-track calculation.
      */
     suspend fun reportPlayback(
         trackId: String,
@@ -54,7 +70,8 @@ object SupabaseFriendSync {
         positionMs: Long = 0L,
         isPlaying: Boolean = true,
         currentHour: Int = 12,
-        @Suppress("UNUSED_PARAMETER") userId: String? = null
+        @Suppress("UNUSED_PARAMETER") userId: String? = null,
+        topTrack: String = "",
     ): Result<Boolean> = withContext(ioDispatcher) {
         try {
             if (!SupabaseClient.hasValidUserSession()) {
@@ -69,7 +86,50 @@ object SupabaseFriendSync {
             val rpcPayload = buildJsonObject {
                 put("p_listening_seconds", (positionMs / 1000).toInt().coerceAtLeast(0))
                 put("p_total_plays", 1)
-                put("p_top_track", "$title - $artist")
+                put("p_top_track", topTrack)
+                put("p_user_id", sessionUserId)
+            }.toString()
+
+            val resp = SupabaseClient.httpClient.post("${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/upsert_user_telemetry") {
+                header("apikey", SupabaseConfig.ANON_KEY)
+                header("Authorization", "Bearer ${SupabaseClient.getAuthToken()}")
+                contentType(ContentType.Application.Json)
+                setBody(rpcPayload)
+            }
+
+            if (resp.status.isSuccess()) {
+                Result.success(true)
+            } else {
+                Result.failure(Exception("upsert_user_telemetry failed HTTP ${resp.status.value}: ${resp.bodyAsText()}"))
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Updates `profiles.top_track` in Supabase using the listener's real aggregated top track
+     * label (leaving monotonic `listening_seconds` and `total_plays` untouched via `GREATEST`).
+     */
+    suspend fun syncProfileTopTrack(topTrack: String): Result<Boolean> = withContext(ioDispatcher) {
+        val clean = topTrack.trim()
+        if (clean.isEmpty()) {
+            return@withContext Result.success(false)
+        }
+        try {
+            if (!SupabaseClient.hasValidUserSession()) {
+                return@withContext Result.failure(IllegalStateException("Not authenticated"))
+            }
+            val sessionUserId = SupabaseClient.currentUser.value?.id
+                ?.trim()
+                ?.takeIf { it.isNotBlank() && !it.startsWith("guest") }
+                ?: return@withContext Result.failure(IllegalStateException("Not authenticated"))
+
+            val rpcPayload = buildJsonObject {
+                put("p_listening_seconds", 0)
+                put("p_total_plays", 0)
+                put("p_top_track", clean)
                 put("p_user_id", sessionUserId)
             }.toString()
 

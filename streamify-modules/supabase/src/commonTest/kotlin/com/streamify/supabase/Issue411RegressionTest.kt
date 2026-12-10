@@ -664,8 +664,10 @@ class Issue411RegressionTest {
             userId = "spoofed-other-user-id",
         )
         assertTrue(failedRes.isFailure, "HTTP 401 from upsert_user_telemetry must return failure")
-        val sentUserId = json.parseToJsonElement(capturedPayload!!).jsonObject["p_user_id"]!!.jsonPrimitive.content
+        val payloadObj = json.parseToJsonElement(capturedPayload!!).jsonObject
+        val sentUserId = payloadObj["p_user_id"]!!.jsonPrimitive.content
         assertEquals(authenticatedUser.id, sentUserId, "Must use session user id, not caller-supplied userId")
+        assertEquals("", payloadObj["p_top_track"]!!.jsonPrimitive.content, "reportPlayback must not clobber top_track with currently playing song")
 
         statusToReturn = HttpStatusCode.OK
         val okRes = SupabaseFriendSync.reportPlayback(
@@ -676,6 +678,15 @@ class Issue411RegressionTest {
             userId = "spoofed-other-user-id",
         )
         assertTrue(okRes.isSuccess)
+
+        val topRes = SupabaseFriendSync.syncProfileTopTrack(
+            SupabaseFriendSync.formatProfileTopTrack("Ek Din Pyar", "MC Stan"),
+        )
+        assertTrue(topRes.isSuccess)
+        val topPayload = json.parseToJsonElement(capturedPayload!!).jsonObject
+        assertEquals("Ek Din Pyar - MC Stan", topPayload["p_top_track"]!!.jsonPrimitive.content)
+        assertEquals(0, topPayload["p_listening_seconds"]!!.jsonPrimitive.content.toInt())
+        assertEquals(0, topPayload["p_total_plays"]!!.jsonPrimitive.content.toInt())
     }
 
     // ── Finding 19: Default HttpClient configures bounded request/connect/socket timeouts ──

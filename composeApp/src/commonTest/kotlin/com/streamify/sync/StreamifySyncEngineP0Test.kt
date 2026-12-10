@@ -3,6 +3,7 @@ package com.streamify.sync
 import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.data.entities.analytics.PlaybackEventEntity
 import com.maxrave.domain.data.entities.sync.SyncChangeEntity
+import com.streamify.supabase.CloudListeningHistoryItem
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.json.jsonObject
@@ -412,5 +413,26 @@ class StreamifySyncEngineP0Test {
             Instant.fromEpochMilliseconds(epochMs).toString(),
             op["data"]!!.jsonObject["listened_at"]?.jsonPrimitive?.content,
         )
+    }
+
+    @Test
+    fun selectMostPlayedTrackIdRanksByPlayCountThenDurationAndDeduplicatesSyncIds() {
+        val ts = LocalDateTime(2026, 12, 10, 12, 0, 0)
+        val local =
+            listOf(
+                PlaybackEventEntity(eventId = 1, timestamp = ts, videoId = "trk_placeholder", listenedSecond = 999),
+                PlaybackEventEntity(eventId = 2, timestamp = ts, videoId = "vid_no_cap", listenedSecond = 180, syncId = "ev_1"),
+                PlaybackEventEntity(eventId = 3, timestamp = ts, videoId = "vid_ek_din", listenedSecond = 120, syncId = "ev_2"),
+                PlaybackEventEntity(eventId = 4, timestamp = ts, videoId = "vid_ek_din", listenedSecond = 140, syncId = "ev_3"),
+            )
+        val cloud =
+            listOf(
+                // Already in local via clientEventId="ev_1", must not double-count
+                CloudListeningHistoryItem(id = "c1", trackId = "vid_no_cap", listenedDurationSec = 180, clientEventId = "ev_1"),
+                // Another play of vid_no_cap (now 2 plays = 360s vs vid_ek_din 2 plays = 260s)
+                CloudListeningHistoryItem(id = "c2", trackId = "vid_no_cap", listenedDurationSec = 180, clientEventId = "ev_4"),
+            )
+        assertEquals("vid_ek_din", selectMostPlayedTrackId(local))
+        assertEquals("vid_no_cap", selectMostPlayedTrackId(local, cloud))
     }
 }
