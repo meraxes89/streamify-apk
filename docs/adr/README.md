@@ -31,6 +31,7 @@ decision requires a new ADR that links back.
 | [ADR-021](ADR-021-anonymous-spotify-playlist-import.md) | Anonymous Spotify web-player retrieval for link import | Accepted (superseded by ADR-022) |
 | [ADR-022](ADR-022-embed-first-spotify-playlist-import.md) | Embed-first Spotify playlist retrieval and concurrent track resolution | Accepted (supersedes ADR-021) |
 | [ADR-023](ADR-023-core-patch-series-jiosaavn.md) | Ordered core patch series and default-on JioSaavn 320 kbps AAC provider | Accepted |
+| [ADR-024](ADR-024-saavn-resolution-store-determinism.md) | Persistent JioSaavn resolution store and scored matcher parity | Accepted |
 
 ## Format
 
@@ -68,4 +69,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: 2440078051a463955d2a75521e1f8b7f76d20f0b -->
+<!-- doc-verified-against: 152606a67d2df0f4a0117a6520c1528136599277 -->

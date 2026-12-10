@@ -1,0 +1,242 @@
+diff --git a/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt b/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
+index 6857f73..47aca13 100644
+--- a/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
++++ b/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
+@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
+ import org.koin.mp.KoinPlatform.getKoin
+ 
+ /**
+- * Android stores for Saavn upgrade state (#557/#575): a standalone
++ * Android stores for Saavn upgrade state (#557/ADR-024): a standalone
+  * `saavn_attempt.db` (WAL) beside the app Room database, holding both the
+  * disposable attempt throttle and the durable proven-resolution identities.
+  * One shared instance backs both factories: two helpers on one file at
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index 7462168..d9cec6d 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -19,6 +19,7 @@ import com.maxrave.domain.manager.DataStoreManager
+ import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+ import com.maxrave.domain.repository.SaavnAttemptOutcome
+ import com.maxrave.domain.repository.SaavnResolution
++import com.maxrave.domain.repository.SaavnUpgradeBudgets
+ import com.maxrave.domain.repository.SaavnVerdict
+ import com.maxrave.domain.repository.StreamRepository
+ import com.maxrave.domain.repository.UpgradeResult
+@@ -32,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.IO
+ import kotlinx.coroutines.async
+ import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+@@ -47,6 +49,9 @@ import kotlinx.coroutines.withTimeoutOrNull
+ import kotlin.time.Clock
+ import kotlin.time.ExperimentalTime
+ 
++/** Breathing room between library-scan attempts (ADR-024): metadata only, spread over the radio. */
++private const val SAAVN_SCAN_STAGGER_MS = 100L
++
+ /** Videos with a JioSaavn resolution in flight (#551); see [StreamRepository.racingVideoIds]. */
+ internal class RacingVideoIds {
+     private val _ids = MutableStateFlow<Set<String>>(emptySet())
+@@ -127,6 +132,41 @@ internal class StreamRepositoryImpl(
+         }
+     }
+ 
++    /**
++     * Library sweep (ADR-024): metadata-only convergence of the cached library.
++     * Tracks with a current verdict (won, or bitrate-rejected against the
++     * unchanged warm row) cost one store/row read and no network; the rest
++     * join the same single-flight attempt a play would start, awaited to the
++     * full race budget so the sweep stays sequential. Bytes are never
++     * fetched here — playback/precache own them.
++     */
++    override suspend fun scanCachedForSaavn(
++        dataStoreManager: DataStoreManager,
++        cachedVideoIds: List<String>,
++        isOnline: Boolean,
++    ) {
++        if (!isOnline) return
++        var attempted = 0
++        for (videoId in cachedVideoIds.distinct()) {
++            val resolution = resolutionStore.getResolution(videoId)
++            if (resolution?.verdict == SaavnVerdict.WON) continue
++            val row = localDataSource.getNewFormat(videoId)
++            if (JioSaavnUpgradePolicy.isBitrateVerdictCurrent(resolution, row?.bitrate)) continue
++            attempted++
++            try {
++                upgradeCachedFormat(dataStoreManager, videoId, SaavnUpgradeBudgets.FULL_MS, isOnline)
++            } catch (e: CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                Logger.e("Stream", "JioSaavn scan attempt failed for $videoId: ${e.message}", e)
++            }
++            delay(SAAVN_SCAN_STAGGER_MS)
++        }
++        if (attempted > 0) {
++            Logger.i("Stream", "saavn scan attempted=$attempted of ${cachedVideoIds.size} cached tracks")
++        }
++    }
++
+     @OptIn(ExperimentalTime::class)
+     private suspend fun doUpgrade(
+         dataStoreManager: DataStoreManager,
+@@ -292,7 +332,10 @@ internal class StreamRepositoryImpl(
+                 resolutionStore.deleteResolution(song.videoId)
+                 return null
+             }
+-            if (!JioSaavnPolicy.saavnWins(resolved.kbps, row.bitrate)) {
++            // A warm row that is already Saavn's own (itag 0) is a refresh, not
++            // a swap: never judge it against itself or the verdict flips.
++            val wins = row.itag == 0 || JioSaavnPolicy.saavnWins(resolved.kbps, row.bitrate)
++            if (!wins) {
+                 resolutionStore.putResolution(
+                     resolution.copy(
+                         kbps = resolved.kbps,
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+index 6559a2b..24a70da 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+@@ -2,9 +2,11 @@ package com.maxrave.domain.repository
+ 
+ /**
+  * Outcome of a JioSaavn upgrade attempt for one cached track (#557), persisted in the
+- * standalone attempt store (`data` module). TTLs split by error taxonomy: permanent
+- * misses are throttled for a day, bitrate rejections for a week, transient failures
+- * retry in minutes — and an offline skip is never stamped at all.
++ * standalone attempt store (`data` module). TTLs split by error taxonomy: misses
++ * retry in hours (catalogues and local metadata both move), bitrate rejections in
++ * a day — and, once a resolution verdict is stored (ADR-024), only while the row
++ * bitrate it was judged against is unchanged. Transient failures retry in
++ * minutes, and an offline skip is never stamped at all.
+  */
+ enum class SaavnAttemptOutcome(
+     val code: Int,
+@@ -14,13 +16,13 @@ enum class SaavnAttemptOutcome(
+     SAAVN_WON(0, 0L),
+ 
+     /** No usable Saavn match (not in catalogue, or the collision guard rejected every hit). */
+-    NO_MATCH(1, 24L * 3600_000),
++    NO_MATCH(1, 4L * 3600_000),
+ 
+     /** Reserved for matcher-specific rejections; v1 stamps [NO_MATCH] (identical TTL). */
+-    MATCHER_REJECTED(2, 24L * 3600_000),
++    MATCHER_REJECTED(2, 4L * 3600_000),
+ 
+     /** Saavn resolved but did not clear the bitrate-gain bar (e.g. vs 256 kbps Opus). */
+-    BITRATE_REJECTED(3, 7L * 24 * 3600_000),
++    BITRATE_REJECTED(3, 24L * 3600_000),
+ 
+     /** Timeout, 5xx, DNS or other transient failure while online. */
+     TRANSIENT_ERROR(4, 15L * 60_000),
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+index f0a90ab..171b1e9 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+@@ -119,4 +119,18 @@ interface StreamRepository {
+ 
+     /** Whether a proven JioSaavn identity exists for [videoId]; the resolver's cheap hot-path check. */
+     suspend fun hasSaavnResolution(videoId: String): Boolean = getSaavnResolution(videoId) != null
++
++    /**
++     * Metadata-only sweep over already-cached tracks (ADR-024): for each id with
++     * no current JioSaavn verdict, run the detached upgrade attempt (single-
++     * flighted against plays racing it) so a library cached under YouTube
++     * converges to proven Saavn identities without waiting for replays.
++     * Byte fetching stays with playback/precache. Defaulted no-op for
++     * fakes/targets without the Media3 cache.
++     */
++    suspend fun scanCachedForSaavn(
++        dataStoreManager: DataStoreManager,
++        cachedVideoIds: List<String>,
++        isOnline: Boolean = true,
++    ) {}
+ }
+\ No newline at end of file
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index 7eeded0..04e29da 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -236,6 +236,7 @@ private val mediaServiceModule =
+                 streamRepository = get(),
+                 waveformReader = get(),
+                 sessionPins = get(),
++                cacheRepository = get(),
+             )
+         }
+ 
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index 380c6de..49ad7a8 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -48,6 +48,7 @@ import com.maxrave.domain.extension.isVideo
+ import com.maxrave.domain.manager.DataStoreManager
+ import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
+ import com.maxrave.domain.mediaservice.player.MediaPlayerListener
++import com.maxrave.domain.repository.CacheRepository
+ import com.maxrave.domain.repository.StreamRepository
+ import com.maxrave.logger.Logger
+ import com.maxrave.media3.audio.BiquadFilter
+@@ -123,6 +124,7 @@ internal class CrossfadeExoPlayerAdapter(
+     private val streamRepository: StreamRepository,
+     private val waveformReader: WaveformReader,
+     private val sessionPins: SaavnSessionPins? = null,
++    private val cacheRepository: CacheRepository,
+ ) : MediaPlayerInterface {
+     // ========== Internal State Enum (same as GstreamerPlayerAdapter) ==========
+ 
+@@ -460,6 +462,9 @@ internal class CrossfadeExoPlayerAdapter(
+     private var precacheJob: Job? = null
+     private var saavnPrefetchJob: Job? = null
+     private var saavnPrefetchRetriggerJob: Job? = null
++    private var saavnScanJob: Job? = null
++
++    @Volatile private var lastSaavnScanMs: Long = 0L
+ 
+     // ========== Crossfade System ==========
+ 
+@@ -3514,6 +3519,10 @@ internal class CrossfadeExoPlayerAdapter(
+         private const val SAAVN_LONG_TRACK_MS = 45L * 60_000
+         private const val SAAVN_RETRIGGER_LEAD_MS = 60_000L
+ 
++        // Saavn library scan (ADR-024): at most one metadata-only sweep per interval.
++        private const val SAAVN_SCAN_DEBOUNCE_MS = 2_000L
++        private const val SAAVN_SCAN_MIN_INTERVAL_MS = 5L * 60_000
++
+         // DJ crossfade sigmoid steepness (higher = sharper S-curve transition)
+         private const val DJ_FILTER_SIGMOID_K = 6f
+ 
+@@ -3773,7 +3782,31 @@ internal class CrossfadeExoPlayerAdapter(
+             }
+     }
+ 
++    /**
++     * Library-wide Saavn convergence (ADR-024): enumerate the fully cached songs
++     * and let the repository prove identities for the unresolved ones,
++     * metadata only. Runs at most once per [SAAVN_SCAN_MIN_INTERVAL_MS] per
++     * adapter (a process singleton), debounced off the precache trigger so
++     * skip-tapping cannot fan it out; plays racing the sweep join the same
++     * single-flight attempts.
++     */
++    private fun scheduleSaavnLibraryScan() {
++        if (saavnScanJob?.isActive == true) return
++        if (System.nanoTime() / 1_000_000 - lastSaavnScanMs < SAAVN_SCAN_MIN_INTERVAL_MS) return
++        saavnScanJob =
++            coroutineScope.launch {
++                delay(SAAVN_SCAN_DEBOUNCE_MS)
++                if (isCastActive || playlist.isEmpty()) return@launch
++                val cachedIds =
++                    runCatching { cacheRepository.getFullyCachedSongIds() }.getOrNull() ?: return@launch
++                if (cachedIds.isEmpty()) return@launch
++                streamRepository.scanCachedForSaavn(dataStoreManager, cachedIds, isOnlineNow(context))
++                lastSaavnScanMs = System.nanoTime() / 1_000_000
++            }
++    }
++
+     private fun triggerPrecachingInternal() {
++        scheduleSaavnLibraryScan()
+         scheduleSaavnUpgradePrefetch()
+         if (!precacheEnabled || playlist.isEmpty() || isCastActive) return
+         if (!internalPlayWhenReady) return
