@@ -63,6 +63,7 @@ import com.maxrave.simpmusic.expect.ui.LocalParentGlassBackdrop
 import com.maxrave.simpmusic.expect.ui.ParentGlassBackdrop
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
+import com.maxrave.simpmusic.expect.ui.SovereignBackdropState
 import com.maxrave.simpmusic.expect.ui.sovereignShadow
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
@@ -482,6 +483,50 @@ internal fun shouldCaptureDedicatedCrop(
     return lastCapturedVersion != sceneVersion && captureAllowedThisFrame
 }
 
+/**
+ * Lifecycle-safe lease on one full-optics slot of [O] (a
+ * `SovereignBackdropState` in production). The lease object is remembered
+ * without keys, so its [held] state survives recompositions that recreate
+ * keyed `remember` state: [sync] acquires at most once per owner, releases
+ * when the surface stops wanting the slot (hidden, slot-capped tier, or a
+ * different owner), and [release] is idempotent — the three transitions the
+ * previous `DisposableEffect` release missed when its captured state was
+ * recreated on visibility flips, leaking the slot until composition died
+ * (#552).
+ */
+internal class OpticsSlotLease<O : Any>(
+    private val tryAcquire: (O) -> Boolean,
+    private val releaseSlot: (O) -> Unit,
+) {
+    private var owner: O? = null
+
+    var held: Boolean = false
+        private set
+
+    /** Acquires from [ownerState] when wanted and not already held there; releases otherwise. */
+    fun sync(
+        wantsSlot: Boolean,
+        ownerState: O?,
+    ): Boolean {
+        if (!wantsSlot || ownerState == null) {
+            release()
+            return false
+        }
+        if (held && owner === ownerState) return true
+        release()
+        held = tryAcquire(ownerState)
+        owner = if (held) ownerState else null
+        return held
+    }
+
+    /** Releases the held slot, if any. Safe to call repeatedly. */
+    fun release() {
+        if (held) owner?.let(releaseSlot)
+        held = false
+        owner = null
+    }
+}
+
 @Composable
 private fun Modifier.drawSovereignInteractiveGlass(
     isDark: Boolean,
@@ -523,9 +568,17 @@ private fun Modifier.drawSovereignInteractiveGlass(
     val offsetHolder = remember { SovereignOffsetHolder() }
     val cropCache = remember { SovereignCropCache() }
     val backdropState = SovereignBackdropRegistry.get(backdrop)
-    var hasFullOpticsSlot by remember(backdropState, consumesOpticsSlot, isVisible) {
-        mutableStateOf(isVisible && (!consumesOpticsSlot || backdropState == null))
+    // The lease is remembered without keys so acquire/release survives the
+    // recompositions that recreate keyed state on visibility/tier flips;
+    // `opticsSlotHeld` only mirrors the lease into composition (#552).
+    val opticsSlotLease = remember {
+        OpticsSlotLease<SovereignBackdropState>(
+            tryAcquire = { it.tryAcquireFullOpticsSlot() },
+            releaseSlot = { it.releaseFullOpticsSlot() },
+        )
     }
+    var opticsSlotHeld by remember { mutableStateOf(false) }
+    val hasFullOpticsSlot = !consumesOpticsSlot || backdropState == null || opticsSlotHeld
     val slotRetryTick = if (isVisible && consumesOpticsSlot && !hasFullOpticsSlot) {
         backdropState?.readOpticsSlotTick() ?: 0
     } else {
@@ -533,10 +586,16 @@ private fun Modifier.drawSovereignInteractiveGlass(
     }
 
     LaunchedEffect(backdropState, consumesOpticsSlot, slotRetryTick, isVisible) {
-        if (isVisible && consumesOpticsSlot && backdropState != null && !hasFullOpticsSlot) {
-            if (backdropState.tryAcquireFullOpticsSlot()) {
-                hasFullOpticsSlot = true
-            }
+        opticsSlotHeld = opticsSlotLease.sync(
+            wantsSlot = isVisible && consumesOpticsSlot,
+            ownerState = backdropState,
+        )
+    }
+
+    DisposableEffect(opticsSlotLease) {
+        onDispose {
+            opticsSlotLease.release()
+            opticsSlotHeld = false
         }
     }
 
@@ -547,10 +606,6 @@ private fun Modifier.drawSovereignInteractiveGlass(
         onDispose {
             if (isVisible && !isActivePill) {
                 backdropState?.releaseLevel(backdropLevel)
-            }
-            if (consumesOpticsSlot && hasFullOpticsSlot) {
-                hasFullOpticsSlot = false
-                backdropState?.releaseFullOpticsSlot()
             }
         }
     }

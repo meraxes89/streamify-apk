@@ -300,6 +300,101 @@ class SovereignBackdropPyramidTest {
         assertFalse(pacer.trailingFlushScheduled)
     }
 
+    // region OpticsSlotLease (#552): slot lifecycle across visibility/owner flips
+
+    private class FakeOpticsOwner {
+        var activeSlots: Int = 0
+        var releaseCalls: Int = 0
+
+        fun tryAcquire(): Boolean {
+            if (activeSlots >= SovereignBackdropState.MAX_FULL_OPTICS_SURFACES) return false
+            activeSlots++
+            return true
+        }
+
+        fun release() {
+            releaseCalls++
+            activeSlots = (activeSlots - 1).coerceAtLeast(0)
+        }
+    }
+
+    private fun fakeLease() = OpticsSlotLease<FakeOpticsOwner>(
+        tryAcquire = { it.tryAcquire() },
+        releaseSlot = { it.release() },
+    )
+
+    @Test
+    fun opticsLeaseAcquiresOnceAndReleasesWhenSlotNoLongerWanted() {
+        val owner = FakeOpticsOwner()
+        val lease = fakeLease()
+
+        assertTrue(lease.sync(wantsSlot = true, ownerState = owner))
+        assertEquals(1, owner.activeSlots)
+
+        // Re-sync while held must not double-acquire.
+        assertTrue(lease.sync(wantsSlot = true, ownerState = owner))
+        assertEquals(1, owner.activeSlots)
+
+        // Visibility/tier flip to not-wanted releases exactly once.
+        assertFalse(lease.sync(wantsSlot = false, ownerState = owner))
+        assertEquals(0, owner.activeSlots)
+        assertEquals(1, owner.releaseCalls)
+
+        // Repeated not-wanted syncs and dispose-path releases stay idempotent.
+        assertFalse(lease.sync(wantsSlot = false, ownerState = owner))
+        lease.release()
+        assertEquals(1, owner.releaseCalls)
+        assertEquals(0, owner.activeSlots)
+    }
+
+    @Test
+    fun opticsLeaseReleasesPreviousOwnerWhenBackdropSwitches() {
+        val first = FakeOpticsOwner()
+        val second = FakeOpticsOwner()
+        val lease = fakeLease()
+
+        assertTrue(lease.sync(wantsSlot = true, ownerState = first))
+        assertTrue(lease.sync(wantsSlot = true, ownerState = second))
+
+        assertEquals(0, first.activeSlots)
+        assertEquals(1, first.releaseCalls)
+        assertEquals(1, second.activeSlots)
+
+        lease.release()
+        assertEquals(0, second.activeSlots)
+        lease.release()
+        assertEquals(1, second.releaseCalls)
+    }
+
+    @Test
+    fun opticsLeaseDenialAtCapRetriesOnNextSyncAfterRelease() {
+        val owner = FakeOpticsOwner()
+        val leases = List(SovereignBackdropState.MAX_FULL_OPTICS_SURFACES) { fakeLease() }
+        leases.forEach { lease ->
+            assertTrue(lease.sync(wantsSlot = true, ownerState = owner))
+        }
+        assertEquals(SovereignBackdropState.MAX_FULL_OPTICS_SURFACES, owner.activeSlots)
+
+        val waiter = fakeLease()
+        assertFalse(waiter.sync(wantsSlot = true, ownerState = owner))
+        assertFalse(waiter.held)
+
+        leases.first().release()
+        assertTrue(waiter.sync(wantsSlot = true, ownerState = owner))
+        assertEquals(SovereignBackdropState.MAX_FULL_OPTICS_SURFACES, owner.activeSlots)
+    }
+
+    @Test
+    fun opticsLeaseSyncWithNullOwnerReleasesAndDenies() {
+        val owner = FakeOpticsOwner()
+        val lease = fakeLease()
+
+        assertTrue(lease.sync(wantsSlot = true, ownerState = owner))
+        assertFalse(lease.sync(wantsSlot = true, ownerState = null))
+        assertEquals(0, owner.activeSlots)
+        assertFalse(lease.held)
+    }
+
     @Test
     fun scrollFreezeRegistryResetsCleanlyToFalse() {
         SovereignBackdropRegistry.setScrollInProgress(true)
