@@ -1,5 +1,5 @@
 diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt
-index acb5655..b9b6daf 100644
+index 4088228..4060755 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt
 @@ -22,10 +22,19 @@ import kotlin.math.roundToInt
@@ -44,7 +44,7 @@ index acb5655..b9b6daf 100644
 +            return
 +        }
 +
-         val output = replaceOutputBuffer(remaining / 2 + remaining).order(ByteOrder.nativeOrder())
+         val output = replaceOutputBuffer((remaining / 4) * 2 + (remaining % 4)).order(ByteOrder.nativeOrder())
          inputBuffer.order(ByteOrder.nativeOrder())
          val dither = ditherEnabled()
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/AudioOutputPolicy.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/AudioOutputPolicy.kt
@@ -99,7 +99,7 @@ index 0000000..a0a673d
 +}
 \ No newline at end of file
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-index 4e1e5b2..8b9f8f7 100644
+index 021da91..61dbc68 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 @@ -28,6 +28,7 @@ import androidx.media3.exoplayer.audio.AudioSink
@@ -178,6 +178,15 @@ index 4e1e5b2..8b9f8f7 100644
          // End-of-chain envelope peak limiter (#547 Phase 2), after VolumeBoost and before
          // the tail bridge's single quantization: catches whatever EQ/effects/boost summed
          // past full scale, parks byte-identical while no upstream stage is shaping.
+@@ -835,7 +856,7 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+         // Signal-chain telemetry: recorded against this player whatever becomes of it, and
+         // published only while it is the current one (see pipelineCollector).
+-        pipelineCollector.attach(player)
++        pipelineCollector.attach(player, AUDIO_ENCODING_PCM_FLOAT)
+         player.addAnalyticsListener(
+             object : AnalyticsListener {
+                 override fun onAudioInputFormatChanged(
 diff --git a/media/media3/src/test/java/com/maxrave/media3/audio/Float32BridgeTest.kt b/media/media3/src/test/java/com/maxrave/media3/audio/Float32BridgeTest.kt
 index b3b64d1..1a38339 100644
 --- a/media/media3/src/test/java/com/maxrave/media3/audio/Float32BridgeTest.kt

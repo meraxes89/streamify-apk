@@ -379,7 +379,7 @@ index 15ba2c3..b203a05 100644
      }
  }
 diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/EqualizerAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/EqualizerAudioProcessor.kt
-index bd0d53a..6ce6f68 100644
+index bd0d53a..2458351 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/audio/EqualizerAudioProcessor.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/audio/EqualizerAudioProcessor.kt
 @@ -32,6 +32,12 @@ private const val STATE_PER_BAND = 4
@@ -410,7 +410,7 @@ index bd0d53a..6ce6f68 100644
   */
  @UnstableApi
  class EqualizerAudioProcessor(
-@@ -89,12 +101,31 @@ class EqualizerAudioProcessor(
+@@ -89,12 +101,39 @@ class EqualizerAudioProcessor(
      /** True while the curve asks for nothing, which is the whole of playback for most users. */
      private var bypass = true
  
@@ -427,6 +427,13 @@ index bd0d53a..6ce6f68 100644
 +    private var glideElapsedFrames = GLIDE_FRAMES
 +    private var gliding = false
 +
++    /**
++     * Frames handled since the last glide advance, carried across buffers (#549 review):
++     * a sub-block local to one `queueInput` never completes on streams delivering buffers
++     * smaller than [GLIDE_BLOCK_FRAMES], which would stall the glide at its start forever.
++     */
++    private var glideBlockFrameCount = 0
++
      override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
 -        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
 +        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
@@ -440,10 +447,11 @@ index bd0d53a..6ce6f68 100644
 +        coefficients = DoubleArray(0)
 +        gliding = false
 +        glideElapsedFrames = GLIDE_FRAMES
++        glideBlockFrameCount = 0
          // Sized here and never again: every band keeps a stage whatever its gain, so the array only
          // depends on the format. That is what lets the curve change mid-track without dropping the
          // filter history, which would be an audible click on every adjustment.
-@@ -106,9 +137,9 @@ class EqualizerAudioProcessor(
+@@ -106,9 +145,9 @@ class EqualizerAudioProcessor(
  
      // isActive() is deliberately NOT overridden. The base class answers it from the format
      // onConfigure just returned — `pendingOutputAudioFormat != NOT_SET`, assigned immediately
@@ -456,7 +464,7 @@ index bd0d53a..6ce6f68 100644
      //
      // Note this is about the *format*, never about the curve. A flat curve keeps the processor
      // active and takes the bulk-copy path below, because activity is only reconsidered on
-@@ -121,10 +152,15 @@ class EqualizerAudioProcessor(
+@@ -121,10 +160,16 @@ class EqualizerAudioProcessor(
      override fun onReset() {
          state = DoubleArray(0)
          coefficients = DoubleArray(0)
@@ -469,10 +477,11 @@ index bd0d53a..6ce6f68 100644
 +        floatMode = false
 +        gliding = false
 +        glideElapsedFrames = GLIDE_FRAMES
++        glideBlockFrameCount = 0
      }
  
      override fun queueInput(inputBuffer: ByteBuffer) {
-@@ -145,16 +181,29 @@ class EqualizerAudioProcessor(
+@@ -145,16 +190,28 @@ class EqualizerAudioProcessor(
          inputBuffer.order(ByteOrder.nativeOrder())
          // Media3 guarantees a whole number of frames per buffer, so restarting the channel counter
          // here keeps every sample on its own channel's filter history.
@@ -481,7 +490,6 @@ index bd0d53a..6ce6f68 100644
 -        while (inputBuffer.remaining() >= 2) {
 -            val processed = process(inputBuffer.short.toDouble(), channel)
 -            output.putShort(processed.coerceIn(PCM16_MIN, PCM16_MAX).toInt().toShort())
-+        var framesInGlideBlock = 0
 +        while (inputBuffer.remaining() >= bytesPerSample) {
 +            if (floatMode) {
 +                output.putFloat(process(inputBuffer.float.toDouble(), channel).toFloat())
@@ -493,9 +501,9 @@ index bd0d53a..6ce6f68 100644
 -            if (channel == channelCount) channel = 0
 +            if (channel == channelCount) {
 +                channel = 0
-+                framesInGlideBlock++
-+                if (framesInGlideBlock >= GLIDE_BLOCK_FRAMES) {
-+                    framesInGlideBlock = 0
++                glideBlockFrameCount++
++                if (glideBlockFrameCount >= GLIDE_BLOCK_FRAMES) {
++                    glideBlockFrameCount = 0
 +                    advanceGlide(GLIDE_BLOCK_FRAMES)
 +                }
 +            }
@@ -509,7 +517,7 @@ index bd0d53a..6ce6f68 100644
          while (inputBuffer.hasRemaining()) {
              output.put(inputBuffer.get())
          }
-@@ -172,18 +221,21 @@ class EqualizerAudioProcessor(
+@@ -172,18 +229,21 @@ class EqualizerAudioProcessor(
  
      private fun rebuild(next: EqualizerCurve) {
          val usable = channelCount > 0 && sampleRate > 0
@@ -535,7 +543,7 @@ index bd0d53a..6ce6f68 100644
          }
  
          val nyquist = sampleRate / 2.0
-@@ -192,9 +244,93 @@ class EqualizerAudioProcessor(
+@@ -192,9 +252,93 @@ class EqualizerAudioProcessor(
              // at 22.05 kHz, which some radio streams still use. Writing the identity stage rather
              // than skipping it keeps the array layout fixed.
              val gainDb = if (centreHz < nyquist) next.bandsDb.getOrElse(index) { 0f } else 0f
@@ -631,7 +639,7 @@ index bd0d53a..6ce6f68 100644
      }
  
      /**
-@@ -213,6 +349,7 @@ class EqualizerAudioProcessor(
+@@ -213,6 +357,7 @@ class EqualizerAudioProcessor(
       * of its gain, and it is exactly why the state array never has to be resized.
       */
      private fun writePeakingBiquad(
@@ -639,7 +647,7 @@ index bd0d53a..6ce6f68 100644
          index: Int,
          centreHz: Double,
          gainDb: Double,
-@@ -224,11 +361,11 @@ class EqualizerAudioProcessor(
+@@ -224,11 +369,11 @@ class EqualizerAudioProcessor(
  
          val a0 = 1.0 + alpha / a
          val offset = index * COEFFS_PER_BAND
@@ -735,7 +743,7 @@ index 0000000..8794c0b
 \ No newline at end of file
 diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt
 new file mode 100644
-index 0000000..acb5655
+index 0000000..4088228
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt
 @@ -0,0 +1,93 @@
@@ -804,7 +812,7 @@ index 0000000..acb5655
 +            return
 +        }
 +
-+        val output = replaceOutputBuffer(remaining / 2 + remaining).order(ByteOrder.nativeOrder())
++        val output = replaceOutputBuffer((remaining / 4) * 2 + (remaining % 4)).order(ByteOrder.nativeOrder())
 +        inputBuffer.order(ByteOrder.nativeOrder())
 +        val dither = ditherEnabled()
 +        while (inputBuffer.remaining() >= 4) {
@@ -1094,7 +1102,7 @@ index 2582f7c..10c9e6f 100644
              output.put(inputBuffer.get())
          }
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-index 30bdc53..4e1e5b2 100644
+index 30bdc53..021da91 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 @@ -55,6 +55,9 @@ import com.maxrave.media3.audio.ConvolutionReverbAudioProcessor
@@ -1130,7 +1138,7 @@ index 30bdc53..4e1e5b2 100644
      private fun createExoPlayerInstance(mediaId: String? = null): PlayerWithFilter {
          val crossfadeFilter = CrossfadeFilterAudioProcessor()
          val sleepFade = SleepFadeAudioProcessor { internalSleepFadeFactor }
-@@ -693,6 +712,16 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -693,6 +712,26 @@ internal class CrossfadeExoPlayerAdapter(
          val echo = EchoAudioProcessor { internalAudioEffects }
          val reverb = ConvolutionReverbAudioProcessor { internalAudioEffects }
          val eightD = EightDAudioProcessor(eightDOrbit)
@@ -1144,28 +1152,72 @@ index 30bdc53..4e1e5b2 100644
 +        // the tail bridge's single quantization: catches whatever EQ/effects/boost summed
 +        // past full scale, parks byte-identical while no upstream stage is shaping.
 +        val peakLimiter = LimiterAudioProcessor { isAnyDspActive(crossfadeFilter) }
++
++        val silenceSkipping =
++            SilenceSkippingAudioProcessor(
++                2_000_000,
++                (20_000 / 2_000_000).toFloat(),
++                2_000_000,
++                0,
++                256,
++            )
++        val sonic = SonicAudioProcessor()
  
          val perPlayerRenderers =
              object : DefaultRenderersFactory(context) {
-@@ -717,7 +746,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -717,24 +756,41 @@ internal class CrossfadeExoPlayerAdapter(
                                  // than the other way round. The sleep fade is the master
                                  // attenuation; only the 8D pan, a gain matrix it commutes with,
                                  // comes after it (see below).
 -                                arrayOf(equalizer, echo, reverb, crossfadeFilter, sleepFade),
+-                                SilenceSkippingAudioProcessor(
+-                                    2_000_000,
+-                                    (20_000 / 2_000_000).toFloat(),
+-                                    2_000_000,
+-                                    0,
+-                                    256,
+-                                ),
+-                                SonicAudioProcessor(),
 +                                arrayOf(headBridge, equalizer, echo, reverb, crossfadeFilter, sleepFade),
-                                 SilenceSkippingAudioProcessor(
-                                     2_000_000,
-                                     (20_000 / 2_000_000).toFloat(),
-@@ -732,7 +761,8 @@ internal class CrossfadeExoPlayerAdapter(
++                                silenceSkipping,
++                                sonic,
+                             ) {
+                                 // Keep the existing chain/timing methods, but rotate the final
+                                 // PCM after Sonic. One turn then lasts the selected wall-clock
                                  // duration even when playback speed or DJ tempo changes.
                                  // DefaultAudioSink builds its pipeline from getAudioProcessors()
                                  // (media3 1.11.1 DefaultAudioSink.java:759).
 -                                private val processorsWithEightD = super.getAudioProcessors() + eightD + volumeBoost
-+                                private val processorsWithEightD =
-+                                    super.getAudioProcessors() + eightD + volumeBoost + peakLimiter + tailBridge
++                                //
++                                // Order (#549 review): silence skipping runs FIRST, on raw
++                                // PCM16 — media3's SilenceSkippingAudioProcessor rejects
++                                // Float32 (returns NOT_SET in 1.11.1), so behind the head
++                                // bridge it was silently inactive and the skip-silence
++                                // setting did nothing. Sonic accepts float (verified in
++                                // 1.11.1 source) and stays after the sleep fade as before.
++                                // The chain's own playback-parameter/skip-silence/duration
++                                // methods still drive these same instances.
++                                private val orderedProcessors =
++                                    arrayOf(
++                                        silenceSkipping,
++                                        headBridge,
++                                        equalizer,
++                                        echo,
++                                        reverb,
++                                        crossfadeFilter,
++                                        sleepFade,
++                                        sonic,
++                                        eightD,
++                                        volumeBoost,
++                                        peakLimiter,
++                                        tailBridge,
++                                    )
  
-                                 override fun getAudioProcessors(): Array<AudioProcessor> = processorsWithEightD
+-                                override fun getAudioProcessors(): Array<AudioProcessor> = processorsWithEightD
++                                override fun getAudioProcessors(): Array<AudioProcessor> = orderedProcessors
                              },
+                         ).build().let { waveformReader.playbackSink(it, mediaId) }
+             }
 diff --git a/media/media3/src/test/java/com/maxrave/media3/audio/EchoAudioProcessorTest.kt b/media/media3/src/test/java/com/maxrave/media3/audio/EchoAudioProcessorTest.kt
 index 0770fd2..985220b 100644
 --- a/media/media3/src/test/java/com/maxrave/media3/audio/EchoAudioProcessorTest.kt
@@ -1231,10 +1283,10 @@ index 0770fd2..985220b 100644
          silentFramesAfter: Int,
 diff --git a/media/media3/src/test/java/com/maxrave/media3/audio/EqualizerFloatTest.kt b/media/media3/src/test/java/com/maxrave/media3/audio/EqualizerFloatTest.kt
 new file mode 100644
-index 0000000..57eb48b
+index 0000000..3d78bfe
 --- /dev/null
 +++ b/media/media3/src/test/java/com/maxrave/media3/audio/EqualizerFloatTest.kt
-@@ -0,0 +1,170 @@
+@@ -0,0 +1,208 @@
 +package com.maxrave.media3.audio
 +
 +import androidx.media3.common.C
@@ -1397,6 +1449,44 @@ index 0000000..57eb48b
 +            firstBlockRms < (settledFlatRms + settledRms) / 2.0,
 +            "first block after enable already at settled level: first=$firstBlockRms flat=$settledFlatRms settled=$settledRms",
 +        )
++    }
++
++    @Test
++    fun glideAdvancesAcrossSmallBuffers() {
++        // Buffers smaller than the 256-frame glide block must still advance the glide
++        // (#549 review): the block counter is carried across queueInput calls.
++        var curve = EqualizerCurve.FLAT
++        val processor = EqualizerAudioProcessor { curve }
++        processor.configure(AudioProcessor.AudioFormat(SAMPLE_RATE, CHANNELS, C.ENCODING_PCM_FLOAT))
++        processor.flush()
++
++        fun feed(frames: Int): FloatArray {
++            val all = sineFloats(frames)
++            val collected = mutableListOf<Float>()
++            var offset = 0
++            while (offset < frames) {
++                val count = minOf(128, frames - offset)
++                val slice = all.copyOfRange(offset * CHANNELS, (offset + count) * CHANNELS)
++                processor.queueInput(floatBuffer(slice))
++                val out = processor.getOutput().duplicate().order(ByteOrder.LITTLE_ENDIAN)
++                while (out.remaining() >= 4) collected.add(out.float)
++                offset += count
++            }
++            return collected.toFloatArray()
++        }
++
++        fun rms(values: FloatArray): Double = kotlin.math.sqrt(values.map { it.toDouble() * it }.average())
++
++        feed(4_800)
++        val flatRms = rms(feed(4_800))
++
++        curve = boostCurve()
++        // 4800 frames in 128-frame buffers: the 2048-frame glide completes several
++        // buffers in, and the settled level must show the boost.
++        repeat(4) { feed(4_800) }
++        val settledRms = rms(feed(4_800))
++
++        assertTrue(settledRms > flatRms * 2.0, "glide stalled across small buffers: flat=$flatRms settled=$settledRms")
 +    }
 +
 +    private companion object {

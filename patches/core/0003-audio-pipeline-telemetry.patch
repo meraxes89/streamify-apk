@@ -24,10 +24,10 @@ index 8b8bc3c..7b02fcf 100644
  enum class AudioOutputKind {
 diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineCollector.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineCollector.kt
 new file mode 100644
-index 0000000..68802e5
+index 0000000..c9dbfd9
 --- /dev/null
 +++ b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineCollector.kt
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,189 @@
 +package com.maxrave.domain.data.player
 +
 +import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,8 +71,15 @@ index 0000000..68802e5
 +    private var bluetoothBitrateKbps: Int? = null
 +
 +    /** Start recording [token]'s events. Idempotent; never disturbs recorded facts. */
-+    fun attach(token: Any) {
-+        if (token !in byPlayer) byPlayer[token] = AudioPipelineInfo()
++    fun attach(
++        token: Any,
++        dspPcmEncoding: Int? = null,
++    ) {
++        val existing = byPlayer[token]
++        byPlayer[token] =
++            (existing ?: AudioPipelineInfo()).copy(
++                dspPcmEncoding = dspPcmEncoding ?: existing?.dspPcmEncoding,
++            )
 +    }
 +
 +    /** Forget [token]. Detaching the current player unpublishes until the next promotion. */
@@ -213,10 +220,10 @@ index 0000000..68802e5
 \ No newline at end of file
 diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineInfo.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineInfo.kt
 new file mode 100644
-index 0000000..150b3d1
+index 0000000..0f46e3e
 --- /dev/null
 +++ b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/AudioPipelineInfo.kt
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,101 @@
 +package com.maxrave.domain.data.player
 +
 +/**
@@ -248,6 +255,14 @@ index 0000000..150b3d1
 +    val decoderName: String? = null,
 +    // AudioTrack as opened.
 +    val audioTrackEncoding: Int? = null,
++    /**
++     * Sample encoding of the internal DSP chain itself, when the backend runs its stages
++     * in a different format than the track it opens — e.g. Streamify's Float32 bridges
++     * (#547) encode to a PCM16 track on phone routes, so the DSP stage is Float32 while
++     * the AudioTrack is PCM16. Null when the backend makes no such distinction (the
++     * dialog then reports the track encoding for both stages).
++     */
++    val dspPcmEncoding: Int? = null,
 +    val audioTrackSampleRateHz: Int? = null,
 +    val audioTrackBufferSizeBytes: Int? = null,
 +    // Output device and the system mixer behind it.
@@ -349,10 +364,10 @@ index b40f38d..d799f62 100644
  private val NO_EIGHT_D: StateFlow<Boolean> = MutableStateFlow(false)
 diff --git a/domain/src/commonTest/kotlin/com/maxrave/domain/data/player/AudioPipelineCollectorTest.kt b/domain/src/commonTest/kotlin/com/maxrave/domain/data/player/AudioPipelineCollectorTest.kt
 new file mode 100644
-index 0000000..8280f47
+index 0000000..2eed11b
 --- /dev/null
 +++ b/domain/src/commonTest/kotlin/com/maxrave/domain/data/player/AudioPipelineCollectorTest.kt
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,201 @@
 +package com.maxrave.domain.data.player
 +
 +import kotlin.test.Test
@@ -396,6 +411,18 @@ index 0000000..8280f47
 +        assertEquals("c2.android.aac.dec.v2", info?.decoderName)
 +        assertEquals(44_100, info?.inputSampleRateHz)
 +        assertTrue(info!!.isResampled)
++    }
++
++    @Test
++    fun attachRecordsDspEncoding() {
++        val collector = AudioPipelineCollector()
++        val player = Any()
++        collector.attach(player, AUDIO_ENCODING_PCM_FLOAT)
++        collector.promote(player)
++        assertEquals(AUDIO_ENCODING_PCM_FLOAT, collector.info.value?.dspPcmEncoding)
++        // Re-attaching without an encoding does not clear a recorded one.
++        collector.attach(player)
++        assertEquals(AUDIO_ENCODING_PCM_FLOAT, collector.info.value?.dspPcmEncoding)
 +    }
 +
 +    @Test
