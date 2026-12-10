@@ -1935,7 +1935,7 @@ index 0000000..9b3f637
 \ No newline at end of file
 diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
 new file mode 100644
-index 0000000..6d09782
+index 0000000..26e7da3
 --- /dev/null
 +++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
 @@ -0,0 +1,350 @@
@@ -2288,7 +2288,7 @@ index 0000000..6d09782
 +    return result
 +}
 +
-+private val NUMERIC_ENTITY = Regex("&#(\d+);")
++private val NUMERIC_ENTITY = Regex("&#(\\d+);")
 \ No newline at end of file
 diff --git a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/DesCipherTest.kt b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/DesCipherTest.kt
 new file mode 100644
