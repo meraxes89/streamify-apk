@@ -3,7 +3,7 @@ id: ADR-023
 title: Ordered core patch series and default-on JioSaavn 320 kbps AAC provider
 status: Accepted
 date: 2026-12-10
-verified: 45005a8b9cf37df78d5b4e0a802c8177be1e488c
+verified: 5fe39fabd2e74258f5fc5400373db15b584fc8b0
 ---
 
 # ADR-023: Ordered core patch series and default-on JioSaavn 320 kbps AAC provider
@@ -92,4 +92,4 @@ verified: 45005a8b9cf37df78d5b4e0a802c8177be1e488c
 
 ---
 
-<!-- doc-verified-against: 45005a8b9cf37df78d5b4e0a802c8177be1e488c -->
+<!-- doc-verified-against: 5fe39fabd2e74258f5fc5400373db15b584fc8b0 -->
