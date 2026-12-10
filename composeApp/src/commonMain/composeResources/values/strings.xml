@@ -620,6 +620,9 @@
     <string name="auto_download_liked_songs_description">Automatically download a song for offline playback when you add it to Favorites, using your download quality setting. Turning this on also downloads the songs you already liked. Removing a like never deletes a download.</string>
     <string name="downloading_liked_songs">Downloading %1$d liked songs</string>
     <string name="smart_downloads">Smart downloads</string>
+    <string name="jiosaavn_320kbps_aac">JioSaavn 320 kbps AAC</string>
+    <string name="jiosaavn_description">Enabled by default for 320 kbps AAC when available. May occasionally match an alternate version of a song; disable to use YouTube only.</string>
+    <string name="jiosaavn_mismatch_warning">May match the wrong version of a song. Enable at your own risk.</string>
     <string name="smart_downloads_description">Keeps the songs you play most downloaded, refreshed once a day when you open the app on Wi-Fi</string>
     <string name="smart_downloads_needs_local_tracking">Turn on Local tracking listening history to use this</string>
     <string name="smart_downloads_size">Songs to keep</string>

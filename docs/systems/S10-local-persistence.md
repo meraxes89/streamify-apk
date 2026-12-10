@@ -44,4 +44,4 @@ tests: [core/data/src/jvmTest/]
 
 - Replace blocking reads with cached settings snapshots.
 
-<!-- doc-verified-against: 2440078051a463955d2a75521e1f8b7f76d20f0b -->
+<!-- doc-verified-against: 48aa137e898aadb316bedca246cadfbdbdb64253 -->
