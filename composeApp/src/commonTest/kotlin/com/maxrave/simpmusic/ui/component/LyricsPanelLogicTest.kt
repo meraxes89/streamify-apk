@@ -1,9 +1,14 @@
 package com.maxrave.simpmusic.ui.component
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import com.maxrave.simpmusic.data.lyrics.LyricLine
 import com.maxrave.simpmusic.data.lyrics.LyricWord
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Pure panel derivations (#538 P3): scroll lead, active rows, line phase. */
@@ -101,6 +106,28 @@ class LyricsPanelLogicTest {
         assertTrue(!isRtlText("hello مرحبا"))
         assertTrue(isRtlText("abcיִ")) // Hebrew presentation form short-circuits
         assertTrue(!isRtlText(""))
+    }
+
+    @Test
+    fun scaledFontUnitsLeavesUnspecifiedLineHeightUnspecified() {
+        // #555: the app typography sets fontSize only, so headlineLarge.lineHeight is
+        // Unspecified; scaling it must not throw "Cannot perform operation for Unspecified type".
+        val scaled = TextStyle(fontSize = 23.sp).scaledFontUnits(0.676f)
+
+        assertEquals(23.sp * 0.676f, scaled.fontSize)
+        assertEquals(TextUnit.Unspecified, scaled.lineHeight)
+        assertFalse(scaled.lineHeight.isSpecified)
+    }
+
+    @Test
+    fun scaledFontUnitsScalesSpecifiedUnitsAndToleratesFullyUnspecifiedStyle() {
+        val scaled = TextStyle(fontSize = 32.sp, lineHeight = 40.sp).scaledFontUnits(0.676f)
+        assertEquals(32.sp * 0.676f, scaled.fontSize)
+        assertEquals(40.sp * 0.676f, scaled.lineHeight)
+
+        val untouched = TextStyle().scaledFontUnits(0.676f)
+        assertEquals(TextUnit.Unspecified, untouched.fontSize)
+        assertEquals(TextUnit.Unspecified, untouched.lineHeight)
     }
 
     @Test
