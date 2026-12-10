@@ -1,0 +1,1081 @@
+diff --git a/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt b/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
+new file mode 100644
+index 0000000..8902bcb
+--- /dev/null
++++ b/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
+@@ -0,0 +1,107 @@
++package com.maxrave.data.repository
++
++import android.content.ContentValues
++import android.content.Context
++import android.database.sqlite.SQLiteDatabase
++import android.database.sqlite.SQLiteOpenHelper
++import com.maxrave.domain.repository.SaavnAttemptOutcome
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++import org.koin.mp.KoinPlatform.getKoin
++
++/**
++ * Android store for Saavn upgrade attempts (#557): a standalone `saavn_attempt.db`
++ * (WAL, schema v1) beside the app Room database, so the throttle never bumps the
++ * upstream schema. Corruption recovery is drop-and-recreate in `onUpgrade`/
++ * `onDowngrade`; attempt rows are disposable throttle state, not user data.
++ */
++private class AndroidSaavnAttemptStore(
++    context: Context,
++) : SaavnAttemptStore {
++    private val breaker = SaavnCircuitBreaker()
++
++    private val helper =
++        object : SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
++            override fun onCreate(db: SQLiteDatabase) {
++                db.execSQL(
++                    "CREATE TABLE saavn_attempt (" +
++                        "video_id TEXT PRIMARY KEY NOT NULL, " +
++                        "checked_at_ms INTEGER NOT NULL, " +
++                        "outcome INTEGER NOT NULL)",
++                )
++            }
++
++            override fun onUpgrade(
++                db: SQLiteDatabase,
++                oldVersion: Int,
++                newVersion: Int,
++            ) {
++                db.execSQL("DROP TABLE IF EXISTS saavn_attempt")
++                onCreate(db)
++            }
++
++            override fun onDowngrade(
++                db: SQLiteDatabase,
++                oldVersion: Int,
++                newVersion: Int,
++            ) {
++                onUpgrade(db, oldVersion, newVersion)
++            }
++        }
++
++    init {
++        // Must precede the first database access (the helper opens lazily).
++        helper.setWriteAheadLoggingEnabled(true)
++    }
++
++    override suspend fun get(videoId: String): SaavnAttemptRecord? =
++        withContext(Dispatchers.IO) {
++            helper.readableDatabase.query(
++                TABLE,
++                arrayOf("checked_at_ms", "outcome"),
++                "video_id = ?",
++                arrayOf(videoId),
++                null,
++                null,
++                null,
++            ).use { cursor ->
++                if (!cursor.moveToFirst()) {
++                    null
++                } else {
++                    SaavnAttemptRecord(
++                        videoId = videoId,
++                        checkedAtMs = cursor.getLong(0),
++                        outcome = SaavnAttemptOutcome.fromCode(cursor.getInt(1)),
++                    )
++                }
++            }
++        }
++
++    override suspend fun record(record: SaavnAttemptRecord) {
++        withContext(Dispatchers.IO) {
++            val values =
++                ContentValues().apply {
++                    put("video_id", record.videoId)
++                    put("checked_at_ms", record.checkedAtMs)
++                    put("outcome", record.outcome.code)
++                }
++            helper.writableDatabase.insertWithOnConflict(
++                TABLE,
++                null,
++                values,
++                SQLiteDatabase.CONFLICT_REPLACE,
++            )
++        }
++        breaker.onOutcome(record.outcome, record.checkedAtMs)
++    }
++
++    override suspend fun isCircuitOpen(nowMs: Long): Boolean = breaker.isOpen(nowMs)
++
++    private companion object {
++        const val DB_NAME = "saavn_attempt.db"
++        const val DB_VERSION = 1
++        const val TABLE = "saavn_attempt"
++    }
++}
++
++actual fun createSaavnAttemptStore(): SaavnAttemptStore = AndroidSaavnAttemptStore(getKoin().get())
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
+index aeecc81..6b1fdf3 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
+@@ -1595,6 +1595,21 @@ internal class DataStoreManagerImpl(
+         }
+     }
+ 
++    // Defaults to TRUE (#557): the upgrade pass only ever swaps a cached YouTube
++    // row for a proven Saavn win; turning it off falls back to serving the cache as-is.
++    override val jioSaavnCacheUpgradeEnabled: Flow<String> =
++        settingsDataStore.data.map { preferences ->
++            preferences[JIO_SAAVN_CACHE_UPGRADE_ENABLED] ?: TRUE
++        }
++
++    override suspend fun setJioSaavnCacheUpgradeEnabled(enabled: Boolean) {
++        withContext(Dispatchers.IO) {
++            settingsDataStore.edit { settings ->
++                settings[JIO_SAAVN_CACHE_UPGRADE_ENABLED] = if (enabled) TRUE else FALSE
++            }
++        }
++    }
++
+     override val smartDownloadsCount: Flow<Int> =
+         settingsDataStore.data.map { preferences ->
+             preferences[SMART_DOWNLOADS_COUNT] ?: 50
+@@ -1973,6 +1988,7 @@ internal class DataStoreManagerImpl(
+         val SMART_DOWNLOADS_ENABLED = stringPreferencesKey("smart_downloads_enabled")
+         val JIO_SAAVN_ENABLED = stringPreferencesKey("jio_saavn_enabled")
+         val JIO_SAAVN_CACHE_PURGED = stringPreferencesKey("jio_saavn_cache_purged")
++        val JIO_SAAVN_CACHE_UPGRADE_ENABLED = stringPreferencesKey("jio_saavn_cache_upgrade_enabled")
+         val SMART_DOWNLOADS_COUNT = intPreferencesKey("smart_downloads_count")
+         val SMART_DOWNLOADS_LAST_RUN = longPreferencesKey("smart_downloads_last_run")
+         val LYRICS_PROVIDER = stringPreferencesKey("lyrics_provider")
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt
+new file mode 100644
+index 0000000..ee1794c
+--- /dev/null
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt
+@@ -0,0 +1,108 @@
++package com.maxrave.data.repository
++
++import com.maxrave.domain.repository.SaavnAttemptOutcome
++
++/** One persisted upgrade-attempt outcome for a track (#557), as read from the attempt store. */
++internal data class SaavnAttemptRecord(
++    val videoId: String,
++    val checkedAtMs: Long,
++    val outcome: SaavnAttemptOutcome,
++)
++
++/**
++ * The cached-format facts the upgrade gate decides from. Deliberately a snapshot, not
++ * the Room entity: the gate must also work when the row's URL has long expired (its
++ * bitrate/mimeType still prove what the cached bytes are and what Saavn must beat).
++ */
++internal data class FormatSnapshot(
++    val itag: Int,
++    val bitrateBps: Int?,
++    val mimeType: String?,
++)
++
++/**
++ * Pure upgrade policy for cached tracks (#557), separated from `StreamRepositoryImpl`
++ * like [JioSaavnPolicy] so every rule is unit-testable without a player, a database
++ * or a network. The gate picks how an upgrade attempt may run:
++ *
++ * - [UpgradeGate.RunSaavnOnly]: a warm YouTube row already proves the served bitrate
++ *   and the local song row carries the matcher metadata, so asking Saavn alone
++ *   (~180–450 ms p50) replaces a YouTube `player()` call that would only re-learn
++ *   facts already on disk.
++ * - [UpgradeGate.RunParallelRace]: no usable row (0006-purged, never resolved, or
++ *   bitrate unknown) — fall through to the shared `getStream` race.
++ * - [UpgradeGate.Skip]: an attempt is not due; the caller serves the warm cache
++ *   with zero added latency. Offline skips are never stamped.
++ */
++internal object JioSaavnUpgradePolicy {
++
++    /** Caller-visible wait on a cold-jump upgrade attempt before falling back to warm cache. */
++    const val BLOCKING_UPGRADE_TIMEOUT_MS = 1_200L
++
++    /** Detached cap for the same attempt once the caller has stopped waiting. */
++    const val FULL_RACE_TIMEOUT_MS = 2_500L
++
++    /** Consecutive transient failures that open the process-wide circuit breaker. */
++    const val CIRCUIT_FAILURE_THRESHOLD = 3
++
++    /** How long the circuit breaker stays open once tripped. */
++    const val CIRCUIT_OPEN_MS = 5L * 60_000
++
++    /** YouTube rows at or above this bitrate are never worth displacing (Premium Opus). */
++    const val PREMIUM_BITRATE_BPS = 256_000
++
++    fun evaluateGate(
++        saavnEnabled: Boolean,
++        upgradeEnabled: Boolean,
++        isOnline: Boolean,
++        circuitOpen: Boolean,
++        nowMs: Long,
++        existingRow: FormatSnapshot?,
++        hasLocalSongMeta: Boolean,
++        lastAttempt: SaavnAttemptRecord?,
++    ): UpgradeGate {
++        if (!saavnEnabled || !upgradeEnabled) return UpgradeGate.Skip("disabled")
++        if (!isOnline) return UpgradeGate.Skip("offline")
++        if (circuitOpen) return UpgradeGate.Skip("circuit_open")
++        if (!isAttemptDue(lastAttempt, nowMs)) return UpgradeGate.Skip("ttl:${lastAttempt?.outcome}")
++        val bitrateBps = existingRow?.bitrateBps
++        if (bitrateBps != null && bitrateBps >= PREMIUM_BITRATE_BPS) {
++            return UpgradeGate.Skip("premium_bitrate")
++        }
++        return if (
++            existingRow != null &&
++            existingRow.itag > 0 &&
++            bitrateBps != null &&
++            !existingRow.mimeType.isNullOrBlank() &&
++            hasLocalSongMeta
++        ) {
++            UpgradeGate.RunSaavnOnly
++        } else {
++            UpgradeGate.RunParallelRace
++        }
++    }
++
++    /** Whether a new attempt may run given the last stamped outcome. `SAAVN_WON` never suppresses. */
++    fun isAttemptDue(
++        lastAttempt: SaavnAttemptRecord?,
++        nowMs: Long,
++    ): Boolean {
++        if (lastAttempt == null) return true
++        val ttlMs = lastAttempt.outcome.ttlMs
++        return ttlMs <= 0L || nowMs - lastAttempt.checkedAtMs >= ttlMs
++    }
++}
++
++/** How an upgrade attempt is allowed to run; see [JioSaavnUpgradePolicy.evaluateGate]. */
++internal sealed interface UpgradeGate {
++    /** Ask Saavn alone against the warm row's bitrate; no YouTube `player()` call. */
++    data object RunSaavnOnly : UpgradeGate
++
++    /** No usable row/metadata: run the shared `getStream` YouTube∥Saavn race. */
++    data object RunParallelRace : UpgradeGate
++
++    /** Do not attempt now; [reason] is a stable telemetry token. */
++    data class Skip(
++        val reason: String,
++    ) : UpgradeGate
++}
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.kt
+new file mode 100644
+index 0000000..2678037
+--- /dev/null
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.kt
+@@ -0,0 +1,69 @@
++package com.maxrave.data.repository
++
++import com.maxrave.domain.repository.SaavnAttemptOutcome
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++
++/**
++ * Persistent per-track record of the last JioSaavn upgrade attempt (#557), kept in a
++ * standalone `saavn_attempt.db` (Android) so the upgrade throttle never touches the
++ * upstream Room schema — no version bump, no migration collision under ADR-023.
++ * `record` also drives the process-wide circuit breaker: [JioSaavnUpgradePolicy.CIRCUIT_FAILURE_THRESHOLD]
++ * consecutive [SaavnAttemptOutcome.TRANSIENT_ERROR]s open it for
++ * [JioSaavnUpgradePolicy.CIRCUIT_OPEN_MS]; any settled non-transient outcome resets it.
++ * Offline skips are never recorded (the caller simply does not call [record]).
++ */
++internal interface SaavnAttemptStore {
++    suspend fun get(videoId: String): SaavnAttemptRecord?
++
++    suspend fun record(record: SaavnAttemptRecord)
++
++    suspend fun isCircuitOpen(nowMs: Long): Boolean
++}
++
++/** Process-wide transient-failure circuit breaker; state is shared by every store impl. */
++internal class SaavnCircuitBreaker {
++    private val mutex = Mutex()
++    private var consecutiveTransientFailures: Int = 0
++    private var openUntilMs: Long = 0L
++
++    suspend fun onOutcome(
++        outcome: SaavnAttemptOutcome,
++        nowMs: Long,
++    ) {
++        mutex.withLock {
++            if (outcome == SaavnAttemptOutcome.TRANSIENT_ERROR) {
++                consecutiveTransientFailures++
++                if (consecutiveTransientFailures >= JioSaavnUpgradePolicy.CIRCUIT_FAILURE_THRESHOLD) {
++                    openUntilMs = nowMs + JioSaavnUpgradePolicy.CIRCUIT_OPEN_MS
++                }
++            } else {
++                consecutiveTransientFailures = 0
++                openUntilMs = 0L
++            }
++        }
++    }
++
++    suspend fun isOpen(nowMs: Long): Boolean = mutex.withLock { openUntilMs > nowMs }
++}
++
++/**
++ * In-memory store for non-Android targets (desktop/iOS), where the Media3 resolver —
++ * the only upgrade caller — does not exist; attempt throttling is session-scoped there.
++ */
++internal class InMemorySaavnAttemptStore : SaavnAttemptStore {
++    private val mutex = Mutex()
++    private val records = mutableMapOf<String, SaavnAttemptRecord>()
++    private val breaker = SaavnCircuitBreaker()
++
++    override suspend fun get(videoId: String): SaavnAttemptRecord? = mutex.withLock { records[videoId] }
++
++    override suspend fun record(record: SaavnAttemptRecord) {
++        mutex.withLock { records[record.videoId] = record }
++        breaker.onOutcome(record.outcome, record.checkedAtMs)
++    }
++
++    override suspend fun isCircuitOpen(nowMs: Long): Boolean = breaker.isOpen(nowMs)
++}
++
++internal expect fun createSaavnAttemptStore(): SaavnAttemptStore
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/SingleFlightUpgrades.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/SingleFlightUpgrades.kt
+new file mode 100644
+index 0000000..cda08ec
+--- /dev/null
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/SingleFlightUpgrades.kt
+@@ -0,0 +1,59 @@
++package com.maxrave.data.repository
++
++import com.maxrave.domain.repository.SaavnAttemptOutcome
++import com.maxrave.domain.repository.UpgradeResult
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Deferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.IO
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.async
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++
++/**
++ * Single-flight registry for Saavn upgrade attempts (#557): at most one in-flight
++ * attempt per videoId, launched on a detached application scope so a caller joining
++ * with a blocking budget can time out (or be interrupted on skip) without cancelling
++ * the attempt's database writes. Entries clear themselves on every settlement —
++ * success, failure or cancellation — so a later call always starts fresh.
++ */
++internal class SingleFlightUpgrades {
++    private val mutex = Mutex()
++    private val inFlight = mutableMapOf<String, Deferred<UpgradeResult>>()
++    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
++
++    suspend fun execute(
++        videoId: String,
++        block: suspend () -> UpgradeResult,
++    ): Deferred<UpgradeResult> =
++        mutex.withLock {
++            inFlight[videoId]?.let { return@withLock it }
++            val deferred =
++                scope.async {
++                    try {
++                        block()
++                    } catch (e: CancellationException) {
++                        throw e
++                    } catch (e: Exception) {
++                        // The attempt classifies and stamps its own failures before
++                        // returning; anything reaching here is an unclassified resolve
++                        // failure, handed to joiners as a transient keep.
++                        UpgradeResult.KeptYouTube(SaavnAttemptOutcome.TRANSIENT_ERROR)
++                    }
++                }
++            inFlight[videoId] = deferred
++            deferred.invokeOnCompletion {
++                scope.launch {
++                    mutex.withLock {
++                        if (inFlight[videoId] === deferred) {
++                            inFlight.remove(videoId)
++                        }
++                    }
++                }
++            }
++            deferred
++        }
++}
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index 4e0ded9..13475e0 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -8,6 +8,7 @@ import com.maxrave.data.db.datasource.LocalDataSource
+ import com.maxrave.data.mapping.toSponsorSkipSegments
+ import com.maxrave.data.mapping.toTrack
+ import com.maxrave.domain.data.entities.NewFormatEntity
++import com.maxrave.domain.data.entities.SongEntity
+ import com.maxrave.domain.data.model.browse.album.Track
+ import com.maxrave.domain.data.model.mediaService.SponsorSkipSegments
+ import com.maxrave.domain.data.player.LiveStreamRegistry
+@@ -16,7 +17,9 @@ import com.maxrave.domain.extension.now
+ import com.maxrave.domain.extension.plusSeconds
+ import com.maxrave.domain.manager.DataStoreManager
+ import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
++import com.maxrave.domain.repository.SaavnAttemptOutcome
+ import com.maxrave.domain.repository.StreamRepository
++import com.maxrave.domain.repository.UpgradeResult
+ import com.maxrave.domain.utils.Resource
+ import com.maxrave.kotlinytmusicscraper.YouTube
+ import com.maxrave.kotlinytmusicscraper.models.MediaType
+@@ -30,12 +33,16 @@ import kotlinx.coroutines.coroutineScope
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.TimeoutCancellationException
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.flow.flow
+ import kotlinx.coroutines.flow.flowOn
++import kotlinx.coroutines.flow.lastOrNull
+ import kotlinx.coroutines.flow.update
+ import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeout
+ import kotlinx.coroutines.withTimeoutOrNull
++import kotlinx.datetime.Clock
+ 
+ /** Videos with a JioSaavn resolution in flight (#551); see [StreamRepository.racingVideoIds]. */
+ internal class RacingVideoIds {
+@@ -55,6 +62,7 @@ internal class RacingVideoIds {
+ internal class StreamRepositoryImpl(
+     private val localDataSource: LocalDataSource,
+     private val youTube: YouTube,
++    private val attemptStore: SaavnAttemptStore = createSaavnAttemptStore(),
+ ) : StreamRepository {
+     override suspend fun insertNewFormat(newFormat: NewFormatEntity) =
+         withContext(Dispatchers.IO) {
+@@ -82,6 +90,227 @@ internal class StreamRepositoryImpl(
+         }
+     }
+ 
++    private val singleFlight = SingleFlightUpgrades()
++
++    override suspend fun upgradeCachedFormat(
++        dataStoreManager: DataStoreManager,
++        videoId: String,
++        blockingBudgetMs: Long,
++        isOnline: Boolean,
++    ): UpgradeResult {
++        val deferred =
++            singleFlight.execute(videoId) {
++                doUpgrade(dataStoreManager, videoId, isOnline)
++            }
++        // The deferred runs on the detached single-flight scope: timing out (or the
++        // caller being cancelled) never cancels the attempt or its row writes.
++        return withTimeoutOrNull(blockingBudgetMs) { deferred.await() }
++            ?: UpgradeResult.BlockingBudgetExceeded
++    }
++
++    override suspend fun prefetchNextUpgrade(
++        dataStoreManager: DataStoreManager,
++        videoId: String,
++        isOnline: Boolean,
++    ) {
++        singleFlight.execute(videoId) {
++            doUpgrade(dataStoreManager, videoId, isOnline)
++        }
++    }
++
++    private suspend fun doUpgrade(
++        dataStoreManager: DataStoreManager,
++        videoId: String,
++        isOnline: Boolean,
++    ): UpgradeResult {
++        val nowMs = Clock.System.now().toEpochMilliseconds()
++        val saavnEnabled = dataStoreManager.jioSaavnEnabled.first() == TRUE
++        val upgradeEnabled = dataStoreManager.jioSaavnCacheUpgradeEnabled.first() == TRUE
++        val qualityLabel = dataStoreManager.quality.first()
++        if (!JioSaavnPolicy.shouldTry(saavnEnabled, isVideo = false, muxed = false, qualityLabel)) {
++            return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.NO_MATCH)
++        }
++        val song =
++            try {
++                localDataSource.getSong(videoId)
++            } catch (e: CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                Logger.e("Stream", "JioSaavn upgrade target lookup error: ${e.message}", e)
++                null
++            }
++        val row = localDataSource.getNewFormat(videoId)
++        val lastAttempt = attemptStore.get(videoId)
++        val gate =
++            JioSaavnUpgradePolicy.evaluateGate(
++                saavnEnabled = saavnEnabled,
++                upgradeEnabled = upgradeEnabled,
++                isOnline = isOnline,
++                circuitOpen = attemptStore.isCircuitOpen(nowMs),
++                nowMs = nowMs,
++                existingRow = row?.let { FormatSnapshot(it.itag, it.bitrate, it.mimeType) },
++                hasLocalSongMeta = song != null,
++                lastAttempt = lastAttempt,
++            )
++        return when (gate) {
++            is UpgradeGate.Skip ->
++                UpgradeResult.KeptYouTube(lastAttempt?.outcome ?: SaavnAttemptOutcome.NO_MATCH)
++            UpgradeGate.RunSaavnOnly ->
++                if (song != null && row != null) {
++                    attemptSaavnOnly(song, row)
++                } else {
++                    attemptParallelRace(dataStoreManager, videoId)
++                }
++            UpgradeGate.RunParallelRace -> attemptParallelRace(dataStoreManager, videoId)
++        }
++    }
++
++    /**
++     * Saavn-only fast path (#557): the warm YouTube row already proves the served
++     * bitrate, so no `YouTube.player()` call is spent re-learning it — the local
++     * song row feeds the matcher and the row insert mirrors `getStream`'s Saavn
++     * row (tracking/cpn/bpm carry over from the YouTube row being upgraded).
++     */
++    private suspend fun attemptSaavnOnly(
++        song: SongEntity,
++        row: NewFormatEntity,
++    ): UpgradeResult {
++        racing.begin(song.videoId)
++        try {
++            var timedOut = false
++            val resolved =
++                try {
++                    withTimeout(JioSaavnUpgradePolicy.FULL_RACE_TIMEOUT_MS) {
++                        youTube.resolveJioSaavnStream(
++                            title = song.title,
++                            artist = song.artistName.orEmpty().joinToString(", "),
++                            durationSec = song.durationSeconds.takeIf { it > 0 },
++                            album = song.albumName,
++                            isExplicit = song.isExplicit,
++                        )
++                    }
++                } catch (e: TimeoutCancellationException) {
++                    timedOut = true
++                    null
++                } catch (e: CancellationException) {
++                    throw e
++                } catch (e: Exception) {
++                    Logger.e("Stream", "JioSaavn upgrade resolve error: ${e.message}", e)
++                    null
++                }
++            if (timedOut) {
++                stamp(song.videoId, SaavnAttemptOutcome.TRANSIENT_ERROR)
++                return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.TRANSIENT_ERROR)
++            }
++            if (resolved == null) {
++                stamp(song.videoId, SaavnAttemptOutcome.NO_MATCH)
++                return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.NO_MATCH)
++            }
++            if (!JioSaavnPolicy.saavnWins(resolved.kbps, row.bitrate)) {
++                stamp(song.videoId, SaavnAttemptOutcome.BITRATE_REJECTED)
++                return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.BITRATE_REJECTED)
++            }
++            insertNewFormat(
++                NewFormatEntity(
++                    videoId = song.videoId,
++                    itag = 0,
++                    mimeType = "audio/mp4",
++                    codecs = "mp4a.40.2",
++                    bitrate = resolved.kbps?.times(1000),
++                    sampleRate = null,
++                    contentLength = null,
++                    loudnessDb = row.loudnessDb,
++                    lengthSeconds = song.durationSeconds,
++                    playbackTrackingVideostatsPlaybackUrl = row.playbackTrackingVideostatsPlaybackUrl,
++                    playbackTrackingAtrUrl = row.playbackTrackingAtrUrl,
++                    playbackTrackingVideostatsWatchtimeUrl = row.playbackTrackingVideostatsWatchtimeUrl,
++                    cpn = row.cpn,
++                    expiredTime = now().plusSeconds(JioSaavnPolicy.CACHE_SECONDS),
++                    audioUrl = resolved.url,
++                    videoUrl = null,
++                    bpm = row.bpm,
++                    musicKey = row.musicKey,
++                    keyScale = row.keyScale,
++                ),
++            )
++            youTube.recordExtractSource(
++                song.videoId,
++                if (resolved.kbps != null) {
++                    "JioSaavn · ${resolved.kbps} kbps AAC"
++                } else {
++                    "JioSaavn · AAC"
++                },
++            )
++            stamp(song.videoId, SaavnAttemptOutcome.SAAVN_WON)
++            Logger.i(
++                "Stream",
++                "${song.videoId}: JioSaavn upgrade won ${resolved.kbps} kbps AAC over YouTube ${row.bitrate?.div(1000)} kbps",
++            )
++            return UpgradeResult.SaavnWon(resolved.url, resolved.kbps)
++        } finally {
++            racing.end(song.videoId)
++        }
++    }
++
++    /**
++     * Parallel-race path (#557): delegates to [getStream] so the swap policy, row
++     * insert and racing badge stay single-sourced, then reads the winner back from
++     * the format row the race just inserted.
++     */
++    private suspend fun attemptParallelRace(
++        dataStoreManager: DataStoreManager,
++        videoId: String,
++    ): UpgradeResult {
++        val outcome =
++            try {
++                val emitted =
++                    getStream(
++                        dataStoreManager = dataStoreManager,
++                        videoId = videoId,
++                        isDownloading = false,
++                        isVideo = false,
++                        muxed = false,
++                    ).lastOrNull()
++                if (emitted == null) {
++                    UpgradeResult.KeptYouTube(SaavnAttemptOutcome.TRANSIENT_ERROR)
++                } else {
++                    val row = localDataSource.getNewFormat(videoId)
++                    val saavnUrl = row?.audioUrl
++                    if (row != null && row.itag == 0 && !saavnUrl.isNullOrBlank()) {
++                        UpgradeResult.SaavnWon(saavnUrl, row.bitrate?.div(1000))
++                    } else {
++                        UpgradeResult.KeptYouTube(SaavnAttemptOutcome.NO_MATCH)
++                    }
++                }
++            } catch (e: CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                Logger.e("Stream", "JioSaavn upgrade race error: ${e.message}", e)
++                UpgradeResult.KeptYouTube(SaavnAttemptOutcome.TRANSIENT_ERROR)
++            }
++        val stampedOutcome =
++            when (outcome) {
++                is UpgradeResult.SaavnWon -> SaavnAttemptOutcome.SAAVN_WON
++                is UpgradeResult.KeptYouTube -> outcome.outcome
++                UpgradeResult.BlockingBudgetExceeded -> SaavnAttemptOutcome.TRANSIENT_ERROR
++            }
++        stamp(videoId, stampedOutcome)
++        return outcome
++    }
++
++    private suspend fun stamp(
++        videoId: String,
++        outcome: SaavnAttemptOutcome,
++    ) {
++        attemptStore.record(
++            SaavnAttemptRecord(
++                videoId = videoId,
++                checkedAtMs = Clock.System.now().toEpochMilliseconds(),
++                outcome = outcome,
++            ),
++        )
++    }
++
+     override suspend fun updateFormat(videoId: String) {
+         localDataSource.getNewFormat(videoId)?.let { oldFormat ->
+             Logger.d("Stream", "oldFormatExpired: ${oldFormat.expiredTime}")
+diff --git a/data/src/iosMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.ios.kt b/data/src/iosMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.ios.kt
+new file mode 100644
+index 0000000..baf2c00
+--- /dev/null
++++ b/data/src/iosMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.ios.kt
+@@ -0,0 +1,4 @@
++package com.maxrave.data.repository
++
++/** iOS has no Media3 resolver (the only upgrade caller), so attempts are session-scoped. */
++actual fun createSaavnAttemptStore(): SaavnAttemptStore = InMemorySaavnAttemptStore()
+diff --git a/data/src/jvmMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.jvm.kt b/data/src/jvmMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.jvm.kt
+new file mode 100644
+index 0000000..831100b
+--- /dev/null
++++ b/data/src/jvmMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.jvm.kt
+@@ -0,0 +1,4 @@
++package com.maxrave.data.repository
++
++/** Desktop has no Media3 resolver (the only upgrade caller), so attempts are session-scoped. */
++actual fun createSaavnAttemptStore(): SaavnAttemptStore = InMemorySaavnAttemptStore()
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt
+new file mode 100644
+index 0000000..9e986fe
+--- /dev/null
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt
+@@ -0,0 +1,123 @@
++package com.maxrave.data.repository
++
++import com.maxrave.domain.repository.SaavnAttemptOutcome
++import com.maxrave.domain.repository.SaavnCacheKeys
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++class JioSaavnUpgradePolicyTest {
++    private val nowMs = 1_000_000_000_000L
++
++    private fun warmYouTubeRow(bitrateBps: Int? = 160_000) =
++        FormatSnapshot(itag = 251, bitrateBps = bitrateBps, mimeType = "audio/webm")
++
++    private fun gate(
++        saavnEnabled: Boolean = true,
++        upgradeEnabled: Boolean = true,
++        isOnline: Boolean = true,
++        circuitOpen: Boolean = false,
++        row: FormatSnapshot? = warmYouTubeRow(),
++        hasLocalSongMeta: Boolean = true,
++        lastAttempt: SaavnAttemptRecord? = null,
++        atMs: Long = nowMs,
++    ): UpgradeGate =
++        JioSaavnUpgradePolicy.evaluateGate(
++            saavnEnabled = saavnEnabled,
++            upgradeEnabled = upgradeEnabled,
++            isOnline = isOnline,
++            circuitOpen = circuitOpen,
++            nowMs = atMs,
++            existingRow = row,
++            hasLocalSongMeta = hasLocalSongMeta,
++            lastAttempt = lastAttempt,
++        )
++
++    @Test
++    fun warmYouTubeRowWithMetadataRunsSaavnOnly() {
++        assertEquals(UpgradeGate.RunSaavnOnly, gate())
++    }
++
++    @Test
++    fun missingOrUnusableRowFallsBackToParallelRace() {
++        // 0006-purged row, never-resolved track, unknown bitrate, blank mime, or no
++        // local metadata: the gate cannot prove the swap bar without player().
++        assertEquals(UpgradeGate.RunParallelRace, gate(row = null))
++        assertEquals(UpgradeGate.RunParallelRace, gate(row = warmYouTubeRow(bitrateBps = null)))
++        assertEquals(
++            UpgradeGate.RunParallelRace,
++            gate(row = FormatSnapshot(itag = 251, bitrateBps = 160_000, mimeType = null)),
++        )
++        assertEquals(UpgradeGate.RunParallelRace, gate(hasLocalSongMeta = false))
++        // A cached Saavn row (itag 0) is not a YouTube row to upgrade from.
++        assertEquals(
++            UpgradeGate.RunParallelRace,
++            gate(row = FormatSnapshot(itag = 0, bitrateBps = 160_000, mimeType = "audio/mp4")),
++        )
++    }
++
++    @Test
++    fun disabledAndOfflineAndCircuitOpenSkip() {
++        assertEquals(UpgradeGate.Skip("disabled"), gate(saavnEnabled = false))
++        assertEquals(UpgradeGate.Skip("disabled"), gate(upgradeEnabled = false))
++        assertEquals(UpgradeGate.Skip("offline"), gate(isOnline = false))
++        assertEquals(UpgradeGate.Skip("circuit_open"), gate(circuitOpen = true))
++    }
++
++    @Test
++    fun premiumBitrateRowSkipsStatically() {
++        val premium = FormatSnapshot(itag = 251, bitrateBps = 256_000, mimeType = "audio/webm")
++
++        assertEquals(UpgradeGate.Skip("premium_bitrate"), gate(row = premium))
++    }
++
++    @Test
++    fun attemptTtlSuppressesUntilDuePerOutcome() {
++        val noMatch =
++            SaavnAttemptRecord("video-a", nowMs - 1_000L, SaavnAttemptOutcome.NO_MATCH)
++        assertEquals(UpgradeGate.Skip("ttl:NO_MATCH"), gate(lastAttempt = noMatch))
++        assertEquals(
++            UpgradeGate.RunSaavnOnly,
++            gate(lastAttempt = noMatch, atMs = nowMs - 1_000L + SaavnAttemptOutcome.NO_MATCH.ttlMs),
++        )
++
++        val bitrateRejected =
++            SaavnAttemptRecord("video-a", nowMs - 1_000L, SaavnAttemptOutcome.BITRATE_REJECTED)
++        assertEquals(
++            UpgradeGate.Skip("ttl:BITRATE_REJECTED"),
++            gate(lastAttempt = bitrateRejected, atMs = nowMs - 1_000L + SaavnAttemptOutcome.NO_MATCH.ttlMs),
++        )
++        assertEquals(
++            UpgradeGate.RunSaavnOnly,
++            gate(lastAttempt = bitrateRejected, atMs = nowMs - 1_000L + SaavnAttemptOutcome.BITRATE_REJECTED.ttlMs),
++        )
++
++        val transient =
++            SaavnAttemptRecord("video-a", nowMs - 1_000L, SaavnAttemptOutcome.TRANSIENT_ERROR)
++        assertEquals(
++            UpgradeGate.RunSaavnOnly,
++            gate(lastAttempt = transient, atMs = nowMs - 1_000L + SaavnAttemptOutcome.TRANSIENT_ERROR.ttlMs),
++        )
++    }
++
++    @Test
++    fun saavnWonNeverSuppressesReattempt() {
++        val won = SaavnAttemptRecord("video-a", nowMs - 1_000L, SaavnAttemptOutcome.SAAVN_WON)
++
++        assertEquals(UpgradeGate.RunSaavnOnly, gate(lastAttempt = won))
++        assertTrue(JioSaavnUpgradePolicy.isAttemptDue(won, nowMs))
++    }
++
++    @Test
++    fun isAttemptDueWithoutRecord() {
++        assertTrue(JioSaavnUpgradePolicy.isAttemptDue(null, nowMs))
++    }
++
++    @Test
++    fun cacheKeyNamespacesAreDisjoint() {
++        assertEquals("saavn:video-a", SaavnCacheKeys.of("video-a"))
++        assertFalse(SaavnCacheKeys.isSaavnKey("video-a"))
++        assertTrue(SaavnCacheKeys.isSaavnKey("saavn:video-a"))
++    }
++}
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnAttemptStoreTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnAttemptStoreTest.kt
+new file mode 100644
+index 0000000..ad5bc45
+--- /dev/null
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnAttemptStoreTest.kt
+@@ -0,0 +1,62 @@
++package com.maxrave.data.repository
++
++import com.maxrave.domain.repository.SaavnAttemptOutcome
++import kotlinx.coroutines.runBlocking
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
++
++class SaavnAttemptStoreTest {
++
++    @Test
++    fun recordAndGetRoundTripLatestOutcome() =
++        runBlocking {
++            val store = InMemorySaavnAttemptStore()
++            assertNull(store.get("video-a"))
++
++            store.record(SaavnAttemptRecord("video-a", 100L, SaavnAttemptOutcome.NO_MATCH))
++            assertEquals(
++                SaavnAttemptRecord("video-a", 100L, SaavnAttemptOutcome.NO_MATCH),
++                store.get("video-a"),
++            )
++
++            store.record(SaavnAttemptRecord("video-a", 200L, SaavnAttemptOutcome.SAAVN_WON))
++            assertEquals(SaavnAttemptOutcome.SAAVN_WON, store.get("video-a")?.outcome)
++            assertNull(store.get("video-b"))
++        }
++
++    @Test
++    fun circuitOpensAfterThreeConsecutiveTransientFailures() =
++        runBlocking {
++            val store = InMemorySaavnAttemptStore()
++            val t0 = 1_000L
++
++            store.record(SaavnAttemptRecord("a", t0, SaavnAttemptOutcome.TRANSIENT_ERROR))
++            store.record(SaavnAttemptRecord("b", t0, SaavnAttemptOutcome.TRANSIENT_ERROR))
++            assertFalse(store.isCircuitOpen(t0))
++
++            store.record(SaavnAttemptRecord("c", t0, SaavnAttemptOutcome.TRANSIENT_ERROR))
++            assertTrue(store.isCircuitOpen(t0))
++            assertTrue(store.isCircuitOpen(t0 + JioSaavnUpgradePolicy.CIRCUIT_OPEN_MS - 1))
++            assertFalse(store.isCircuitOpen(t0 + JioSaavnUpgradePolicy.CIRCUIT_OPEN_MS))
++        }
++
++    @Test
++    fun settledNonTransientOutcomeResetsCircuitCount() =
++        runBlocking {
++            val store = InMemorySaavnAttemptStore()
++            val t0 = 1_000L
++
++            repeat(2) { index ->
++                store.record(SaavnAttemptRecord("t$index", t0, SaavnAttemptOutcome.TRANSIENT_ERROR))
++            }
++            store.record(SaavnAttemptRecord("ok", t0, SaavnAttemptOutcome.NO_MATCH))
++            store.record(SaavnAttemptRecord("t3", t0, SaavnAttemptOutcome.TRANSIENT_ERROR))
++            store.record(SaavnAttemptRecord("t4", t0, SaavnAttemptOutcome.TRANSIENT_ERROR))
++
++            // Only two consecutive transient failures since the reset: still closed.
++            assertFalse(store.isCircuitOpen(t0))
++        }
++}
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/SingleFlightUpgradesTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SingleFlightUpgradesTest.kt
+new file mode 100644
+index 0000000..12bed0e
+--- /dev/null
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SingleFlightUpgradesTest.kt
+@@ -0,0 +1,57 @@
++package com.maxrave.data.repository
++
++import com.maxrave.domain.repository.SaavnAttemptOutcome
++import com.maxrave.domain.repository.UpgradeResult
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitAll
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.runBlocking
++import java.util.concurrent.atomic.AtomicInteger
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++class SingleFlightUpgradesTest {
++
++    @Test
++    fun concurrentCallsForSameVideoShareOneExecution() =
++        runBlocking {
++            val calls = AtomicInteger(0)
++            val singleFlight = SingleFlightUpgrades()
++            val block: suspend () -> UpgradeResult = {
++                calls.incrementAndGet()
++                delay(100)
++                UpgradeResult.KeptYouTube(SaavnAttemptOutcome.NO_MATCH)
++            }
++
++            val results =
++                listOf(
++                    async { singleFlight.execute("video-a", block).await() },
++                    async { singleFlight.execute("video-a", block).await() },
++                    async { singleFlight.execute("video-a", block).await() },
++                ).awaitAll()
++
++            assertEquals(1, calls.get())
++            assertEquals(1, results.toSet().size)
++        }
++
++    @Test
++    fun differentVideosRunIndependentlyAndEntryClearsAfterCompletion() =
++        runBlocking {
++            val calls = AtomicInteger(0)
++            val singleFlight = SingleFlightUpgrades()
++            val block: suspend () -> UpgradeResult = {
++                calls.incrementAndGet()
++                UpgradeResult.SaavnWon("https://saavncdn.example/audio", 320)
++            }
++
++            singleFlight.execute("video-a", block).await()
++            singleFlight.execute("video-b", block).await()
++            assertEquals(2, calls.get())
++
++            // Completion removes the in-flight entry (async on the detached scope):
++            // poll until a fresh execution is accepted, bounded so CI stays fast.
++            delay(200)
++            singleFlight.execute("video-a", block).await()
++            assertEquals(3, calls.get())
++        }
++}
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt
+index 966541a..7b1a6d7 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt
+@@ -519,6 +519,16 @@ interface DataStoreManager {
+ 
+     suspend fun setJioSaavnCachePurged(purged: Boolean)
+ 
++    /**
++     * Kill switch for the cached-track Saavn upgrade pass (#557), independent of
++     * [jioSaavnEnabled]: off restores the legacy resolver behavior byte-for-byte
++     * (cached tracks serve as-is, no upgrade attempts, no attempt stamps) while the
++     * provider itself stays on for fresh resolves. Defaults to TRUE.
++     */
++    val jioSaavnCacheUpgradeEnabled: Flow<String>
++
++    suspend fun setJioSaavnCacheUpgradeEnabled(enabled: Boolean)
++
+     /** How many songs Smart downloads keep: 25, 50 or 100. */
+     val smartDownloadsCount: Flow<Int>
+ 
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+new file mode 100644
+index 0000000..1a02b09
+--- /dev/null
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+@@ -0,0 +1,62 @@
++package com.maxrave.domain.repository
++
++/**
++ * Outcome of a JioSaavn upgrade attempt for one cached track (#557), persisted in the
++ * standalone attempt store (`data` module). TTLs split by error taxonomy: permanent
++ * misses are throttled for a day, bitrate rejections for a week, transient failures
++ * retry in minutes — and an offline skip is never stamped at all.
++ */
++enum class SaavnAttemptOutcome(
++    val code: Int,
++    val ttlMs: Long,
++) {
++    /** Saavn won and its row is cached; never suppresses a refresh once that row expires. */
++    SAAVN_WON(0, 0L),
++
++    /** No usable Saavn match (not in catalogue, or the collision guard rejected every hit). */
++    NO_MATCH(1, 24L * 3600_000),
++
++    /** Reserved for matcher-specific rejections; v1 stamps [NO_MATCH] (identical TTL). */
++    MATCHER_REJECTED(2, 24L * 3600_000),
++
++    /** Saavn resolved but did not clear the bitrate-gain bar (e.g. vs 256 kbps Opus). */
++    BITRATE_REJECTED(3, 7L * 24 * 3600_000),
++
++    /** Timeout, 5xx, DNS or other transient failure while online. */
++    TRANSIENT_ERROR(4, 15L * 60_000),
++    ;
++
++    companion object {
++        fun fromCode(code: Int): SaavnAttemptOutcome = entries.firstOrNull { it.code == code } ?: NO_MATCH
++    }
++}
++
++/**
++ * Provider-namespaced cache keys (#557): Saavn bytes live under `"saavn:$mediaId"` and
++ * YouTube bytes under the plain `$mediaId`, so codec provenance is encoded in the key
++ * itself and survives format-row expiry. The two namespaces must never be mixed.
++ */
++object SaavnCacheKeys {
++    const val PREFIX = "saavn:"
++
++    fun of(mediaId: String): String = "$PREFIX$mediaId"
++
++    fun isSaavnKey(key: String): Boolean = key.startsWith(PREFIX)
++}
++
++/** Result of `StreamRepository.upgradeCachedFormat` (#557). */
++sealed interface UpgradeResult {
++    /** JioSaavn won; [audioUrl] is playable now and the Saavn format row is cached. */
++    data class SaavnWon(
++        val audioUrl: String,
++        val bitrateKbps: Int?,
++    ) : UpgradeResult
++
++    /** YouTube stays: the attempt settled on [outcome] (stamped in the attempt store). */
++    data class KeptYouTube(
++        val outcome: SaavnAttemptOutcome,
++    ) : UpgradeResult
++
++    /** The blocking budget elapsed; the detached race is still running (≤ full race cap). */
++    data object BlockingBudgetExceeded : UpgradeResult
++}
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+index e25eb4c..c1b0cb0 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+@@ -83,4 +83,30 @@ interface StreamRepository {
+      * not yet purged. Idempotent and safe to call on every app start.
+      */
+     suspend fun purgeStaleYouTubeFormatsOnce(dataStoreManager: DataStoreManager)
++
++    /**
++     * Attempts to upgrade one cached track to its JioSaavn stream (#557): evaluates
++     * `JioSaavnUpgradePolicy`'s gate from the cached format row, local song metadata
++     * and the persisted attempt record, then either asks Saavn alone (warm YouTube row
++     * with known bitrate — no `YouTube.player()` call) or runs the shared
++     * `getStream` race. Single-flighted per videoId on a detached scope, so joining
++     * with [blockingBudgetMs] never cancels the attempt: on budget expiry the race
++     * keeps running to the full cap and settles the attempt record. Callers on the
++     * playback hot path join with the policy's blocking budget and fall back to the
++     * warm YouTube cache on [UpgradeResult.BlockingBudgetExceeded]; prefetch callers
++     * fire and forget at the full budget.
++     */
++    suspend fun upgradeCachedFormat(
++        dataStoreManager: DataStoreManager,
++        videoId: String,
++        blockingBudgetMs: Long,
++        isOnline: Boolean = true,
++    ): UpgradeResult
++
++    /** Detached [upgradeCachedFormat] at the full race budget, for next-item prefetch (#557). */
++    suspend fun prefetchNextUpgrade(
++        dataStoreManager: DataStoreManager,
++        videoId: String,
++        isOnline: Boolean = true,
++    )
+ }
+\ No newline at end of file
