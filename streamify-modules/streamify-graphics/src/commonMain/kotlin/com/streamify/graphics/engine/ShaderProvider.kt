@@ -55,3 +55,98 @@ expect object ShaderProvider {
      */
     fun engineFor(tier: RenderTier): SovereignGraphicsEngine
 }
+
+/**
+ * Mutable draw-phase uniform snapshot for one cached AGSL glass surface entry.
+ * Android `RenderEffect.createRuntimeShaderEffect` snapshots `RuntimeShader`
+ * uniforms at creation/attachment time and Compose `GraphicsLayer.renderEffect`
+ * short-circuits on reference equality, so any uniform or blur-radius change
+ * must rebuild the `RenderEffect` wrapper to avoid freezing geometry (e.g. a
+ * collapsed MiniPlayer width) across morphs or tier switches.
+ */
+internal class AgslUniformState {
+    var width: Float = Float.NaN
+    var height: Float = Float.NaN
+    var padPx: Float = Float.NaN
+    var tr: Float = Float.NaN
+    var br: Float = Float.NaN
+    var bl: Float = Float.NaN
+    var tl: Float = Float.NaN
+    var rimWidthPx: Float = Float.NaN
+    var refractPx: Float = Float.NaN
+    var dispersion: Float = Float.NaN
+    var inlineBlurPx: Float = Float.NaN
+    var pressProgress: Float = Float.NaN
+    var vibrancy: Float = Float.NaN
+    var adaptiveDarkStrength: Float = Float.NaN
+    var tintR: Float = Float.NaN
+    var tintG: Float = Float.NaN
+    var tintB: Float = Float.NaN
+    var tintA: Float = Float.NaN
+    var blurRadiusPx: Float = Float.NaN
+
+    fun matchesAndUpdate(
+        width: Float,
+        height: Float,
+        padPx: Float,
+        tr: Float,
+        br: Float,
+        bl: Float,
+        tl: Float,
+        rimWidthPx: Float,
+        refractPx: Float,
+        dispersion: Float,
+        inlineBlurPx: Float,
+        pressProgress: Float,
+        vibrancy: Float,
+        adaptiveDarkStrength: Float,
+        tintR: Float,
+        tintG: Float,
+        tintB: Float,
+        tintA: Float,
+        blurRadiusPx: Float,
+    ): Boolean {
+        val unchanged =
+            this.width == width &&
+                this.height == height &&
+                this.padPx == padPx &&
+                this.tr == tr &&
+                this.br == br &&
+                this.bl == bl &&
+                this.tl == tl &&
+                this.rimWidthPx == rimWidthPx &&
+                this.refractPx == refractPx &&
+                this.dispersion == dispersion &&
+                this.inlineBlurPx == inlineBlurPx &&
+                this.pressProgress == pressProgress &&
+                this.vibrancy == vibrancy &&
+                this.adaptiveDarkStrength == adaptiveDarkStrength &&
+                this.tintR == tintR &&
+                this.tintG == tintG &&
+                this.tintB == tintB &&
+                this.tintA == tintA &&
+                this.blurRadiusPx == blurRadiusPx
+        if (!unchanged) {
+            this.width = width
+            this.height = height
+            this.padPx = padPx
+            this.tr = tr
+            this.br = br
+            this.bl = bl
+            this.tl = tl
+            this.rimWidthPx = rimWidthPx
+            this.refractPx = refractPx
+            this.dispersion = dispersion
+            this.inlineBlurPx = inlineBlurPx
+            this.pressProgress = pressProgress
+            this.vibrancy = vibrancy
+            this.adaptiveDarkStrength = adaptiveDarkStrength
+            this.tintR = tintR
+            this.tintG = tintG
+            this.tintB = tintB
+            this.tintA = tintA
+            this.blurRadiusPx = blurRadiusPx
+        }
+        return unchanged
+    }
+}
