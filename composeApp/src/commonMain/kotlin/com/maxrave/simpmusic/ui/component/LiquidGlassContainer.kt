@@ -444,9 +444,20 @@ private class SovereignCropCache {
     var lastWindowPos: Offset = Offset(Float.NaN, Float.NaN)
     var lastCropScale: Float = -1f
     var lastSize: IntSize = IntSize.Zero
+
+    fun reset() {
+        lastCapturedVersion = -1L
+        lastWindowPos = Offset(Float.NaN, Float.NaN)
+        lastCropScale = -1f
+        lastSize = IntSize.Zero
+    }
 }
 
-internal fun shouldConsumeFullOpticsSlot(hasParentBackdrop: Boolean): Boolean = !hasParentBackdrop
+internal fun shouldConsumeFullOpticsSlot(
+    hasParentBackdrop: Boolean,
+    activeTier: RenderTier = RenderTier.Tier2_Balanced,
+    cropScale: Float = 1f,
+): Boolean = !hasParentBackdrop && activeTier != RenderTier.Tier4_Safe && cropScale > 0f
 
 /**
  * Pure decision helper for whether a dedicated widget backdrop crop must be re-recorded.
@@ -500,7 +511,14 @@ private fun Modifier.drawSovereignInteractiveGlass(
     }
     val parentBackdrop = LocalParentGlassBackdrop.current
     val isActivePill = glassRole == GlassRole.ACTIVE_PILL
-    val consumesOpticsSlot = isVisible && !isActivePill && shouldConsumeFullOpticsSlot(parentBackdrop != null)
+    val consumesOpticsSlot =
+        isVisible &&
+            !isActivePill &&
+            shouldConsumeFullOpticsSlot(
+                hasParentBackdrop = parentBackdrop != null,
+                activeTier = activeTier,
+                cropScale = cropScale,
+            )
     val dedicatedSurfaceLayer = rememberGraphicsLayer()
     val offsetHolder = remember { SovereignOffsetHolder() }
     val cropCache = remember { SovereignCropCache() }
@@ -557,6 +575,14 @@ private fun Modifier.drawSovereignInteractiveGlass(
         activeTier != RenderTier.Tier4_Safe &&
         cropScale > 0f &&
         hasFullOpticsSlot
+    DisposableEffect(useDedicatedAndroidLayer, isVisible, activeTier) {
+        if (!useDedicatedAndroidLayer || !isVisible) {
+            cropCache.reset()
+        }
+        onDispose {
+            cropCache.reset()
+        }
+    }
     val requestLayer = if (useDedicatedAndroidLayer) {
         dedicatedSurfaceLayer
     } else {

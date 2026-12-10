@@ -311,6 +311,7 @@ actual fun LiquidGlassAppBottomNavigationBar(
                                         CircleShape,
                                         searchFabInteraction,
                                         glassRole = GlassRole.FLOATING_FAB,
+                                        isVisible = isExpanded,
                                     ).semantics {
                                         role = Role.Tab
                                         this.selected = selectedIndex == BottomNavScreen.Search.ordinal

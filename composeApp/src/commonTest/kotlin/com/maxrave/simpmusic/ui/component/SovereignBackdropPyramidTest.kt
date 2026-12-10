@@ -7,6 +7,7 @@ import com.maxrave.simpmusic.expect.ui.SovereignBackdropState
 import com.maxrave.simpmusic.expect.ui.SovereignPyramidPacer
 import com.streamify.graphics.api.GlassBackdropLevel
 import com.streamify.graphics.api.GlassRenderRequest
+import com.streamify.graphics.governor.RenderTier
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -147,6 +148,20 @@ class SovereignBackdropPyramidTest {
     fun parentBackdropChildrenDoNotConsumeFullOpticsSlots() {
         assertTrue(shouldConsumeFullOpticsSlot(hasParentBackdrop = false))
         assertFalse(shouldConsumeFullOpticsSlot(hasParentBackdrop = true))
+        assertFalse(
+            shouldConsumeFullOpticsSlot(
+                hasParentBackdrop = false,
+                activeTier = RenderTier.Tier4_Safe,
+                cropScale = 0f,
+            ),
+        )
+        assertTrue(
+            shouldConsumeFullOpticsSlot(
+                hasParentBackdrop = false,
+                activeTier = RenderTier.Tier1_Ultra,
+                cropScale = 1f,
+            ),
+        )
     }
 
     @Test
