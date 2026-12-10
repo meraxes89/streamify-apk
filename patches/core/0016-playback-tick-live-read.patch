@@ -1,5 +1,5 @@
 diff --git a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
-index 17ebe60..5cce8ea 100644
+index 17ebe60..ed5572b 100644
 --- a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
 +++ b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
 @@ -119,6 +119,8 @@ import java.util.concurrent.atomic.AtomicLong
@@ -11,7 +11,7 @@ index 17ebe60..5cce8ea 100644
  
  private val TAG = "Media3ServiceHandlerImpl"
  
-@@ -1010,24 +1012,27 @@ internal class MediaServiceHandlerImpl(
+@@ -1010,24 +1012,29 @@ internal class MediaServiceHandlerImpl(
                  // the beginning (#2152). The position is otherwise only saved on pause /
                  // track change / release, which misses uninterrupted background playback.
                  val positionPersistIntervalMs = 5_000L
@@ -22,7 +22,9 @@ index 17ebe60..5cce8ea 100644
 +                // Monotonic deadline, not an accumulated tick count (#569): delay(50)
 +                // overshoots under load and mayBeSaveRecentPosition() suspends inside
 +                // the loop, so counting nominal 50ms ticks drifted the 5s persist /
-+                // scrobble cadence ever later than wall time.
++                // scrobble cadence ever later than wall time. Re-armed after the save
++                // completes (#573 review), so a long stall fires once and then paces
++                // 5s from completion instead of immediately re-firing next tick.
 +                var nextPersistAt = TimeSource.Monotonic.markNow() + positionPersistIntervalMs.milliseconds
                  while (true) {
                      delay(tickIntervalMs)
@@ -34,8 +36,8 @@ index 17ebe60..5cce8ea 100644
 +                    val positionMs = player.currentPosition
 +                    _simpleMediaState.value = SimpleMediaState.Progress(positionMs)
 +                    if (TimeSource.Monotonic.markNow() >= nextPersistAt) {
-+                        nextPersistAt = TimeSource.Monotonic.markNow() + positionPersistIntervalMs.milliseconds
                          mayBeSaveRecentPosition()
++                        nextPersistAt = TimeSource.Monotonic.markNow() + positionPersistIntervalMs.milliseconds
                          // Riding the existing 5s tick instead of adding one: the scrobble point is
                          // half the track or four minutes, so five seconds of granularity is plenty
                          // and the 100ms loop stays as cheap as it was.
@@ -49,25 +51,36 @@ index 17ebe60..5cce8ea 100644
                              player.mediaItemCount == 1 &&
                              queueData.value.queueState == QueueData.StateSource.STATE_INITIALIZED &&
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-index 92533b2..bbc65d0 100644
+index 8b7fa69..380c6de 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-@@ -1516,8 +1516,17 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1518,15 +1518,27 @@ internal class CrossfadeExoPlayerAdapter(
      override val isPlaying: Boolean
          get() = castRemotePlayer?.isPlaying ?: (internalState == InternalState.PLAYING)
  
 +    /** Player whose timeline the UI follows: the incoming one while crossfading. */
 +    private fun timelinePlayer(): ExoPlayer? = if (isCrossfading) secondaryPlayer ?: currentPlayer else currentPlayer
 +
-+    // Polled-cache fallback only (#569): seek paths (seekBack/Forward, the 3s
-+    // previous-track rule) aim from this getter, so it reads the timeline player
-+    // live instead of whichever value the 50ms poll last wrote.
++    // Seek paths (seekBack/Forward, the 3s previous-track rule) aim from this
++    // getter, so on the player application thread it reads the timeline player
++    // live instead of whichever value the 50ms poll last wrote (#569). ExoPlayer
++    // getters must stay on the application looper (#573 review), so off-thread
++    // callers (handler ticker, IO coroutines) keep the poll-cached value.
      override val currentPosition: Long
 -        get() = castRemotePlayer?.currentPosition ?: cachedPosition
 +        get() =
 +            castRemotePlayer?.currentPosition
-+                ?: timelinePlayer()?.currentPosition?.takeIf { it >= 0L }
++                ?: timelinePlayer()?.takeIf { Looper.myLooper() === it.applicationLooper }?.currentPosition?.takeIf { it >= 0L }
 +                ?: cachedPosition
  
      override val duration: Long
          get() {
+             castRemotePlayer?.let { remote ->
+                 return remote.duration.takeIf { it > 0 } ?: 0L
+             }
+-            return currentPlayer?.duration?.takeIf { it > 0 } ?: cachedDuration
++            // Timeline player, matching currentPosition during crossfade (#573 review).
++            return timelinePlayer()?.duration?.takeIf { it > 0 } ?: cachedDuration
+         }
+ 
+     override val bufferedPosition: Long

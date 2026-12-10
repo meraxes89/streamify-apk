@@ -68,10 +68,38 @@ index f46bb17..7435f88 100644
  class BraveNewPipeDownloaderImpl(
      proxy: Proxy?,
 diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
-index 7175200..c98e047 100644
+index 7175200..54d2675 100644
 --- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
 +++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
-@@ -1569,14 +1569,17 @@ class YouTube {
+@@ -1551,32 +1551,33 @@ class YouTube {
+                             },
+                     ),
+             )
++        // Audio formats first (#573 review): adaptiveFormats mixes audio and
++        // video-only streams, and the player will play an audio URL — probing
++        // list order as-is could spend all three probes on video-only URLs.
++        val adaptiveFormats = decodedSigResponse.streamingData?.adaptiveFormats.orEmpty()
++        val plainFormats = decodedSigResponse.streamingData?.formats.orEmpty()
+         listUrlSig.addAll(
+             (
+-                decodedSigResponse
+-                    .streamingData
+-                    ?.adaptiveFormats
+-                    ?.mapNotNull { it.url }
+-                    ?.toMutableList() ?: mutableListOf()
+-            ).apply {
+-                decodedSigResponse
+-                    .streamingData
+-                    ?.formats
+-                    ?.mapNotNull { it.url }
+-                    ?.let { addAll(it) }
+-            },
++                adaptiveFormats.filter { it.isAudio } +
++                    adaptiveFormats.filter { !it.isAudio } +
++                    plainFormats.filter { it.isAudio } +
++                    plainFormats.filter { !it.isAudio }
++            ).mapNotNull { it.url },
+         )
          listUrlSig.forEach {
              Logger.d(TAG, "YouTube NewPipe URL $it")
          }
