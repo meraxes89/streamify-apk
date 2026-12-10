@@ -833,7 +833,7 @@
     <string name="pipeline_audio_track">AudioTrack</string>
     <string name="pipeline_system_mixer">System Mixer</string>
     <string name="pipeline_usb_capability">USB Capability</string>
-    <string name="pipeline_bluetooth">Bluetooth Profile</string>
+    <string name="pipeline_bluetooth_profile">Bluetooth Profile</string>
     <string name="pipeline_codec">Codec</string>
     <string name="pipeline_codec_sample_rate">Codec Sample Rate</string>
     <string name="pipeline_codec_bit_depth">Codec Bit Depth</string>

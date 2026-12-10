@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -150,6 +151,7 @@ import simpmusic.composeapp.generated.resources.pipeline_verdict_reverb
 import simpmusic.composeapp.generated.resources.pipeline_verdict_volume_boost
 import simpmusic.composeapp.generated.resources.pipeline_volume_boost
 import simpmusic.composeapp.generated.resources.unknown
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 
@@ -772,7 +774,7 @@ private fun calculateStageActivation(
     if (dy > interactionRadiusPx) return 0f
 
     val p = 1f - (dy / interactionRadiusPx)
-    val raw = (0.5f - 0.5f * cos(p * Math.PI.toFloat())).coerceIn(0f, 1f)
+    val raw = (0.5f - 0.5f * cos(p * PI.toFloat())).coerceIn(0f, 1f)
 
     val absorption =
         if (stageIndex == lastIndex && progress > 0.85f) {
