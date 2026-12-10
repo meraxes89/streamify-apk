@@ -239,6 +239,7 @@ fun NowPlayingScreenContent(
     isExpanded: Boolean,
     dismissIcon: ImageVector,
     onDismiss: () -> Unit = {},
+    isSheetCollapsed: Boolean = false,
 ) {
     val coroutineScope = rememberCoroutineScope()
 
@@ -666,6 +667,7 @@ fun NowPlayingScreenContent(
             isInPipMode = isInPipMode,
             mainScrollState = mainScrollState,
             isExpanded = isExpanded,
+            isSheetCollapsed = isSheetCollapsed,
             dismissIcon = dismissIcon,
             audioQualityLabel = formatState.toAudioQualityLabel(),
             audioBitrateBps = formatState?.bitrate,

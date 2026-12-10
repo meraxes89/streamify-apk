@@ -161,6 +161,36 @@ class PlayerSheetStateTest {
     }
 
     @Test
+    fun playerSheetState_isSettledExpandedIsFalseWhileDragging() {
+        // #557 swipe-down root-cause pin: settling requires !isDragging, and the nested
+        // connection sets isDragging on the first overscroll delta — so scrollable
+        // content must never gate its enabled state on isSettledExpanded (it would
+        // disable the scroller feeding the connection and freeze the collapse).
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val animatable = Animatable(800.dp, Dp.VectorConverter).apply {
+            updateBounds(60.dp, 800.dp)
+        }
+        val state = PlayerSheetState(
+            draggableState = DraggableState {},
+            coroutineScope = scope,
+            animatable = animatable,
+            onAnchorChanged = {},
+            initialCollapsedBound = 60.dp,
+            initialAnchor = PlayerSheetAnchor.EXPANDED,
+            spatialSpec = snap(),
+            isDismissible = false,
+        )
+
+        assertTrue(state.isSettledExpanded)
+        state.isDragging = true
+        assertFalse(state.isSettledExpanded)
+        assertTrue(state.isExpanded)
+
+        state.isDragging = false
+        assertTrue(state.isSettledExpanded)
+    }
+
+    @Test
     fun playerSheetState_performFlingExpandsWithUnifiedSpatialSpec() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val animatable = Animatable(200.dp, Dp.VectorConverter).apply {
