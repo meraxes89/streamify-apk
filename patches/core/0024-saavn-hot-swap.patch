@@ -1,0 +1,882 @@
+diff --git a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
+index ed5572b..7222e6a 100644
+--- a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
++++ b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
+@@ -2853,11 +2853,20 @@ internal class MediaServiceHandlerImpl(
+         mediaItem: GenericMediaItem?,
+         reason: Int,
+     ) {
+-        PlaybackTelemetryBridge.emitTrackChanged(mediaItem?.mediaId, player.duration)
++        // JioSaavn hot-swap (#575): same track, new audio session. Rebind the
++        // loudness enhancer below, but none of the track-change side effects
++        // (listening tracking, recent-song save, endless-queue refill) may fire.
++        val isHotSwap = reason == PlayerConstants.MEDIA_ITEM_TRANSITION_REASON_HOT_SWAP
++        if (!isHotSwap) {
++            PlaybackTelemetryBridge.emitTrackChanged(mediaItem?.mediaId, player.duration)
++        }
+         Logger.w(TAG, "Checking current state before transition ${simpleMediaState.value}")
+         val lastPlayed = nowPlayingState.value.songEntity
+         val currentState = simpleMediaState.value
+-        if (currentState is SimpleMediaState.Progress && lastPlayed != null && lastPlayed.durationSeconds > 0) {
++        if (
++            !isHotSwap &&
++            currentState is SimpleMediaState.Progress && lastPlayed != null && lastPlayed.durationSeconds > 0
++        ) {
+             mayBeTrackingListeningLocal(lastPlayed, currentState.progress)
+         }
+         Logger.w(TAG, "Smooth Switching Transition Current Position: ${player.currentPosition}")
+@@ -2884,7 +2893,7 @@ internal class MediaServiceHandlerImpl(
+             nowPlayingState.value.songEntity?.let { updateDiscordRpc(it) }
+         }
+         queueData.value.data.listTracks.let { list ->
+-            if ((list.size > 3 || runBlocking { dataStoreManager.endlessQueue.first() == TRUE }) &&
++            if (!isHotSwap && (list.size > 3 || runBlocking { dataStoreManager.endlessQueue.first() == TRUE }) &&
+                 list.size - player.currentMediaItemIndex <= 3 &&
+                 list.size - player.currentMediaItemIndex >= 0 &&
+                 queueData.value.queueState == QueueData.StateSource.STATE_INITIALIZED
+@@ -2895,10 +2904,12 @@ internal class MediaServiceHandlerImpl(
+         }
+         updateNextPreviousTrackAvailability()
+         updateNotification()
+-        if (player.currentMediaItemIndex == 0) {
++        if (!isHotSwap && player.currentMediaItemIndex == 0) {
+             resetCrossfade()
+         }
+-        mayBeSaveRecentSong()
++        if (!isHotSwap) {
++            mayBeSaveRecentSong()
++        }
+     }
+ 
+     private fun mayBeTrackingListeningLocal(
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/PlayerConstants.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/PlayerConstants.kt
+index 84965f3..be0079d 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/PlayerConstants.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/PlayerConstants.kt
+@@ -21,6 +21,9 @@ object PlayerConstants {
+     const val MEDIA_ITEM_TRANSITION_REASON_SEEK = 2
+     const val MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED = 3
+ 
++    /** Same-item transition fired only by the JioSaavn mid-playback hot-swap (#575): rebind session effects (loudness) without track-change side effects. */
++    const val MEDIA_ITEM_TRANSITION_REASON_HOT_SWAP = 4
++
+     // Player error
+     const val ERROR_CODE_TIMEOUT = 1003
+ 
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index 83a5d7a..88609be 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
+ import androidx.media3.exoplayer.audio.AudioSink
+ import androidx.media3.exoplayer.audio.DefaultAudioSink
+ import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
++import com.maxrave.common.Config
+ import com.maxrave.common.MERGING_DATA_TYPE
+ import com.maxrave.domain.data.player.AUDIO_ENCODING_PCM_FLOAT
+ import com.maxrave.domain.data.player.AudioEffects
+@@ -49,10 +50,13 @@ import com.maxrave.domain.manager.DataStoreManager
+ import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
+ import com.maxrave.domain.mediaservice.player.MediaPlayerListener
+ import com.maxrave.domain.repository.CacheRepository
++import com.maxrave.domain.repository.SaavnUpgradeEvent
++import com.maxrave.domain.repository.SaavnUpgradeSettleResult
+ import com.maxrave.domain.repository.StreamRepository
+ import com.maxrave.logger.Logger
+ import com.maxrave.media3.audio.BiquadFilter
+ import com.maxrave.media3.di.SaavnSessionPins
++import com.maxrave.media3.di.SaavnSessionProvider
+ import com.maxrave.media3.waveform.WaveformReader
+ import com.maxrave.media3.audio.ConvolutionReverbAudioProcessor
+ import com.maxrave.media3.audio.CrossfadeFilterAudioProcessor
+@@ -74,8 +78,11 @@ import kotlinx.coroutines.CompletableDeferred
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
++import kotlinx.coroutines.NonCancellable
+ import kotlinx.coroutines.cancel
++import kotlinx.coroutines.currentCoroutineContext
+ import kotlinx.coroutines.delay
++import kotlinx.coroutines.ensureActive
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.firstOrNull
+@@ -84,6 +91,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.flow.flowOn
+ import kotlinx.coroutines.isActive
+ import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
+ import kotlinx.coroutines.withTimeoutOrNull
+ import java.util.Collections
+ import java.util.IdentityHashMap
+@@ -98,6 +106,49 @@ import kotlin.random.Random
+ 
+ private const val TAG = "CrossfadeExoPlayerAdapter"
+ 
++/** Raised inside the hot-swap coroutine when a guard re-check aborts the swap (#575). */
++private class SaavnHotSwapAbortedException : Exception()
++
++/**
++ * Pure admission guards for the JioSaavn mid-playback hot-swap (#575), split
++ * out so the matrix is unit-testable without an ExoPlayer. A failed guard
++ * settles the event ABORTED (badge clears, no stamp) — the win still applies
++ * from the next play through its inserted row.
++ */
++internal object SaavnHotSwapGuard {
++    /**
++     * Instant-admission guards only. The post-transition settle grace is NOT
++     * an abort condition (review #576): most detached wins land 400–1500 ms
++     * after track load, and BitChord's `swapIn` delays instead of dropping
++     * them — `performSaavnHotSwap` waits out the remainder before promoting.
++     */
++    fun shouldSwap(
++        isCurrentTrack: Boolean,
++        isCastActive: Boolean,
++        isCrossfading: Boolean,
++        alreadySwapping: Boolean,
++        remainingMs: Long,
++        alreadySaavnPinned: Boolean,
++        isLive: Boolean,
++        isVideo: Boolean,
++        playWhenReady: Boolean,
++        hasDownloadBytes: Boolean,
++        playerReady: Boolean,
++        minRemainingMs: Long = 10_000L,
++    ): Boolean =
++        isCurrentTrack &&
++            !isCastActive &&
++            !isCrossfading &&
++            !alreadySwapping &&
++            remainingMs >= minRemainingMs &&
++            !alreadySaavnPinned &&
++            !isLive &&
++            !isVideo &&
++            playWhenReady &&
++            !hasDownloadBytes &&
++            playerReady
++}
++
+ /**
+  * ExoPlayer implementation of [MediaPlayerInterface] with crossfade support.
+  *
+@@ -454,6 +505,7 @@ internal class CrossfadeExoPlayerAdapter(
+         coroutineScope.launch {
+             currentPlayer?.setPreferredAudioDevice(device)
+             secondaryPlayer?.setPreferredAudioDevice(device)
++            hotSwapPlayer?.setPreferredAudioDevice(device)
+             precachedPlayers.values.forEach { it.player.setPreferredAudioDevice(device) }
+         }
+     }
+@@ -511,6 +563,50 @@ internal class CrossfadeExoPlayerAdapter(
+     @Volatile
+     private var secondaryPlayerFilter: CrossfadeFilterAudioProcessor? = null
+ 
++    // ========== JioSaavn Mid-Playback Hot-Swap (#575) ==========
++
++    @Volatile
++    private var hotSwapJob: Job? = null
++
++    @Volatile
++    private var hotSwapPlayer: ExoPlayer? = null
++
++    @Volatile
++    private var hotSwapFilter: CrossfadeFilterAudioProcessor? = null
++
++    /** Outgoing YouTube player retained paused through the watch window for instant revert. */
++    @Volatile
++    private var hotSwapOldPlayer: ExoPlayer? = null
++
++    @Volatile
++    private var hotSwapOldFilter: CrossfadeFilterAudioProcessor? = null
++
++    @Volatile
++    private var hotSwapWatchJob: Job? = null
++
++    @Volatile
++    private var hotSwapWatchUntilMs: Long = 0L
++
++    @Volatile
++    private var hotSwapPromoted = false
++
++    /**
++     * True only while an unpromoted swap owns the pin flip it performed
++     * (#576): cancel/restore paths may force the pin back to YouTube solely
++     * for a flip this swap made — never for tracks that started on JioSaavn.
++     */
++    @Volatile
++    private var hotSwapPinFlipped = false
++
++    private var saavnHotSwapCollectJob: Job? = null
++
++    /** elapsedRealtime of the last track transition (load promote / crossfade finalize / commit). */
++    @Volatile
++    private var lastTransitionMs: Long = 0L
++
++    private val isHotSwapping: Boolean
++        get() = hotSwapJob?.isActive == true || hotSwapPlayer != null
++
+     /** Index we're crossfading from; used when cancelling to revert localCurrentMediaItemIndex. */
+     @Volatile
+     private var crossfadeFromIndex = -1
+@@ -583,6 +679,17 @@ internal class CrossfadeExoPlayerAdapter(
+         currentPlayerFilter = initialPlayerWithFilter.filter
+         pipelineCollector.promote(currentPlayer)
+ 
++        // Detached JioSaavn wins (#575): the one subscription that may move the
++        // playing track's provider mid-playback. Lives here (not the session
++        // service) because the adapter owns the pins, players and scope that
++        // the swap needs; release() cancels it with the rest of the scope.
++        saavnHotSwapCollectJob =
++            coroutineScope.launch {
++                streamRepository.saavnUpgradeEvents.collect { event ->
++                    handleSaavnUpgradeEvent(event)
++                }
++            }
++
+         // Wire up playlist navigation so ForwardingPlayer (and thus MediaSession)
+         // can see the full playlist state instead of the single-item ExoPlayer state.
+         // Only navigation commands are overridden — NOT getMediaItemCount/getCurrentMediaItemIndex
+@@ -636,6 +743,7 @@ internal class CrossfadeExoPlayerAdapter(
+             castRemotePlayer = remotePlayer
+             Logger.w(TAG, "Cast session active on ${deviceName ?: "unknown device"} — local playback suspended")
+             coroutineScope.launch {
++                cancelSaavnHotSwap()
+                 // Kill anything that makes local noise or wastes battery while remote.
+                 crossfadeJob?.cancel()
+                 crossfadeJob = null
+@@ -973,6 +1081,7 @@ internal class CrossfadeExoPlayerAdapter(
+         }
+         coroutineScope.launch {
+             try {
++                cancelSaavnHotSwap()
+                 forwardingPlayer.suppressPlaybackEnded = false
+                 // Cancel any ongoing crossfade by committing the incoming track (A+1) as current.
+                 // Direction 1: pausing during a crossfade stays on A+1 (the track the UI already
+@@ -1020,6 +1129,7 @@ internal class CrossfadeExoPlayerAdapter(
+             return
+         }
+         coroutineScope.launch {
++            cancelSaavnHotSwap()
+             autoAdvance.clearAll()
+             cancelCrossfadeMessage()
+             forwardingPlayer.suppressPlaybackEnded = false
+@@ -1046,6 +1156,7 @@ internal class CrossfadeExoPlayerAdapter(
+         cachedPosition = positionMs
+         autoAdvance.clearAll()
+         coroutineScope.launch {
++            cancelSaavnHotSwap()
+             // Seeking mid-crossfade: commit the incoming track (A+1) as current first, the same way
+             // pause() does. The progress bar the user just dragged belongs to A+1 — that is the
+             // track the UI shows and the one position updates are read from during a crossfade.
+@@ -1072,6 +1183,7 @@ internal class CrossfadeExoPlayerAdapter(
+         if (mediaItemIndex !in playlist.indices) return
+ 
+         coroutineScope.launch {
++            cancelSaavnHotSwap()
+             autoAdvance.clearAll()
+             cancelCrossfadeMessage()
+             val shouldPlay = internalPlayWhenReady
+@@ -1198,6 +1310,7 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+     override fun setMediaItem(mediaItem: GenericMediaItem) {
+         coroutineScope.launch {
++            cancelSaavnHotSwap()
+             autoAdvance.clearAll()
+             cancelCrossfadeMessage()
+             // Cancel ongoing operations
+@@ -1291,6 +1404,7 @@ internal class CrossfadeExoPlayerAdapter(
+             // earlier (a radio trimming its history) can shrink the playlist between an outside check
+             // and this body — issue #2156's crash shape, fixed the same way in MpvPlayerAdapter.
+             if (index !in playlist.indices) return@launch
++            cancelSaavnHotSwap()
+             // Where the track sat in the shuffled order, read before the order loses it.
+             val shuffledPos = if (internalShuffleModeEnabled) shuffleIndices.getOrNull(index) ?: -1 else -1
+             val track = playlist.removeAt(index)
+@@ -1403,6 +1517,7 @@ internal class CrossfadeExoPlayerAdapter(
+         coroutineScope.launch {
+             // Same reason as removeMediaItem (issue #2156).
+             if (fromIndex !in playlist.indices || toIndex !in playlist.indices) return@launch
++            cancelSaavnHotSwap()
+             val item = playlist.removeAt(fromIndex)
+             playlist.add(toIndex, item)
+ 
+@@ -1466,6 +1581,7 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+     override fun clearMediaItems() {
+         coroutineScope.launch {
++            cancelSaavnHotSwap()
+             autoAdvance.clearAll()
+             cancelCrossfadeMessage()
+             playlist.clear()
+@@ -1484,6 +1600,7 @@ internal class CrossfadeExoPlayerAdapter(
+         coroutineScope.launch {
+             // Same reason as removeMediaItem (issue #2156).
+             if (index !in playlist.indices) return@launch
++            cancelSaavnHotSwap()
+             playlist[index] = mediaItem
+ 
+             precachedPlayers.remove(mediaItem.mediaId)?.let { cached ->
+@@ -1728,6 +1845,7 @@ internal class CrossfadeExoPlayerAdapter(
+             currentPlayer?.playbackParameters = params
+             // Also apply to secondary player during crossfade
+             secondaryPlayer?.playbackParameters = params
++            hotSwapPlayer?.playbackParameters = params
+             // Receiver support varies (speed only, no pitch) — best-effort while casting.
+             castRemotePlayer?.let { remote ->
+                 runCatching { remote.playbackParameters = params }
+@@ -1745,7 +1863,12 @@ internal class CrossfadeExoPlayerAdapter(
+             Logger.w(TAG, "Setting volume to $value")
+             internalVolume = value.coerceIn(0f, 1f)
+             castRemotePlayer?.volume = internalVolume
+-            currentPlayer?.volume = internalVolume * duckGain
++            // During a hot-swap ramp the ramp owns both volumes and reads
++            // internalVolume live each step; writing currentPlayer here would
++            // be stomped (or stomp the ramp) nondeterministically.
++            if (!isHotSwapping || hotSwapPromoted) {
++                currentPlayer?.volume = internalVolume * duckGain
++            }
+             listeners.forEach { it.onVolumeChanged(internalVolume) }
+         }
+ 
+@@ -1819,6 +1942,7 @@ internal class CrossfadeExoPlayerAdapter(
+             currentPlayer?.skipSilenceEnabled = value
+             // Also apply to secondary player during crossfade
+             secondaryPlayer?.skipSilenceEnabled = value
++            hotSwapPlayer?.skipSilenceEnabled = value
+         }
+ 
+     // ========== Listener Management ==========
+@@ -1848,6 +1972,15 @@ internal class CrossfadeExoPlayerAdapter(
+         currentPlayerFilter = null
+         isCrossfading = false
+ 
++        // Cancel JioSaavn hot-swap (#575): collector, in-flight prepare, watch
++        // job and both retained players — nothing may outlive release().
++        saavnHotSwapCollectJob?.cancel()
++        hotSwapJob?.cancel()
++        hotSwapPlayer?.let { cleanupPlayerInternal(it) }
++        hotSwapPlayer = null
++        hotSwapFilter = null
++        releaseRetainedHotSwapOldPlayer()
++
+         abandonAudioFocusInternal()
+         coroutineScope.cancel()
+         cleanupCurrentPlayerInternal()
+@@ -1965,6 +2098,7 @@ internal class CrossfadeExoPlayerAdapter(
+     ) {
+         if (index !in playlist.indices) return
+ 
++        cancelSaavnHotSwap()
+         val mediaItem = playlist[index]
+         val videoId = mediaItem.mediaId
+ 
+@@ -2104,6 +2238,7 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+                     // Start position updates
+                     startPositionUpdates()
++                    lastTransitionMs = SystemClock.elapsedRealtime()
+ 
+                     // Eagerly load audio metadata for auto crossfade calculations
+                     // so it's available when position updates check the trigger threshold
+@@ -2231,6 +2366,18 @@ internal class CrossfadeExoPlayerAdapter(
+                         return
+                     }
+ 
++                    // Watch-window revert (#575): an error on the just-promoted Saavn
++                    // player restores the retained YouTube player instead of the
++                    // generic retry below (which would reload under the Saavn pin).
++                    if (
++                        hotSwapOldPlayer != null &&
++                        SystemClock.elapsedRealtime() < hotSwapWatchUntilMs
++                    ) {
++                        Logger.w(TAG, "Saavn hot-swapped player errored inside watch window: ${error.errorCodeName}")
++                        coroutineScope.launch { revertSaavnHotSwap(player) }
++                        return
++                    }
++
+                     // Retry for source errors (expired/invalid stream URL)
+                     // ERROR_CODE_PARSING_CONTAINER_MALFORMED (3001) = server returned non-media response (e.g. HTML error page)
+                     // ERROR_CODE_IO_BAD_HTTP_STATUS (2004) = HTTP 403/410 from expired URL
+@@ -2394,6 +2541,7 @@ internal class CrossfadeExoPlayerAdapter(
+         activePlayerListener?.let { listener ->
+             currentPlayer?.removeListener(listener)
+             secondaryPlayer?.removeListener(listener)
++            hotSwapPlayer?.removeListener(listener)
+         }
+         activePlayerListener = null
+     }
+@@ -2413,6 +2561,7 @@ internal class CrossfadeExoPlayerAdapter(
+     private fun cleanupCurrentPlayerInternal() {
+         stopPositionUpdates()
+         cleanupPlayerListenerInternal()
++        cancelSaavnHotSwap()
+ 
+         // Cancel any ongoing crossfade
+         crossfadeJob?.cancel()
+@@ -2463,6 +2612,7 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+         setCrossfading(false)
+         crossfadeFromIndex = -1
++        lastTransitionMs = SystemClock.elapsedRealtime()
+     }
+ 
+     // ========== Internal: Track End ==========
+@@ -2716,7 +2866,7 @@ internal class CrossfadeExoPlayerAdapter(
+      * event is then ignored (no listener to fire).
+      */
+     private fun triggerCrossfadeTransition(nextIndex: Int) {
+-        if (nextIndex !in playlist.indices || isCrossfading || isCastActive) return
++        if (nextIndex !in playlist.indices || isCrossfading || isCastActive || isHotSwapping) return
+ 
+         // Pinned now, not inside the launch: the target is already chosen, and an append that runs
+         // before the fade makes it current must not take its slot.
+@@ -3559,6 +3709,17 @@ internal class CrossfadeExoPlayerAdapter(
+         // Outgoing tempo reaches target within the first [BPM_RAMP_PORTION] of the
+         // crossfade (smoothstep S-curve) and then holds for the remainder.
+         private const val BPM_RAMP_PORTION = 0.6f
++
++        // JioSaavn hot-swap (#575): generous READY bound for a fresh AAC open on
++        // weak networks (the 0020 silent-start premise); the outgoing player is
++        // retained paused for this long after promotion so a revert is instant.
++        private const val SAAVN_HOT_SWAP_READY_TIMEOUT_MS = 5_000L
++        private const val SAAVN_HOT_SWAP_WATCH_MS = 10_000L
++        private const val SAAVN_HOT_SWAP_MIN_REMAINING_MS = 10_000L
++        private const val SAAVN_HOT_SWAP_TRANSITION_SETTLE_MS = 1_500L
++        private const val SAAVN_HOT_SWAP_LEAD_MS = 4_000L
++        private const val SAAVN_HOT_SWAP_RAMP_STEP_MS = 25L
++        private const val SAAVN_HOT_SWAP_RAMP_STEPS = 5
+     }
+ 
+     /**
+@@ -3619,11 +3780,352 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+         // Start position tracking
+         startPositionUpdates()
++        lastTransitionMs = SystemClock.elapsedRealtime()
+ 
+         // Trigger next precache
+         triggerPrecachingInternal()
+     }
+ 
++    // ========== Internal: JioSaavn Hot-Swap (#575) ==========
++
++    private suspend fun settleSaavnUpgradeEvent(
++        videoId: String,
++        result: SaavnUpgradeSettleResult,
++    ) {
++        try {
++            streamRepository.settleSaavnUpgrade(videoId, result)
++        } catch (e: CancellationException) {
++            throw e
++        } catch (e: Exception) {
++            Logger.e(TAG, "Saavn settle ack error: ${e.message}", e)
++        }
++    }
++
++    /**
++     * One detached win arrived (#575): swap only if it concerns the track
++     * playing right now and every guard passes on Main at receipt. Every
++     * non-swap path settles ABORTED so the badge never leaks — a win for a
++     * queued/prefetched track simply applies at its next play via the row.
++     */
++    private suspend fun handleSaavnUpgradeEvent(event: SaavnUpgradeEvent) {
++        val rawMediaId = currentMediaItem?.mediaId
++        val bareMediaId = rawMediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)
++        if (bareMediaId == null || bareMediaId != event.videoId) {
++            settleSaavnUpgradeEvent(event.videoId, SaavnUpgradeSettleResult.ABORTED)
++            return
++        }
++        val player = currentPlayer
++        val durationMs = player?.duration?.takeIf { it > 0L } ?: cachedDuration
++        val positionMs = player?.currentPosition?.takeIf { it >= 0L } ?: cachedPosition
++        // Speed-scaled media time (the crossfade trigger divides the same way):
++        // at 2x the wall-clock remaining is half the media remaining.
++        val remainingMs =
++            if (durationMs > 0L) {
++                ((durationMs - positionMs) / internalPlaybackSpeed.coerceAtLeast(0.1f)).toLong()
++            } else {
++                0L
++            }
++        val hasDownloadBytes =
++            runCatching {
++                val keys = cacheRepository.getAllCacheKeys(Config.DOWNLOAD_CACHE)
++                rawMediaId in keys || event.videoId in keys
++            }.getOrDefault(false)
++        val shouldSwap =
++            SaavnHotSwapGuard.shouldSwap(
++                isCurrentTrack = true,
++                isCastActive = isCastActive,
++                isCrossfading = isCrossfading,
++                alreadySwapping = isHotSwapping,
++                remainingMs = remainingMs,
++                alreadySaavnPinned = sessionPins?.pinOf(rawMediaId) == SaavnSessionProvider.SAAVN,
++                isLive = isCurrentTrackLive(),
++                isVideo = isCurrentTrackVideo(),
++                playWhenReady = internalPlayWhenReady,
++                hasDownloadBytes = hasDownloadBytes,
++                playerReady =
++                    internalState.isInReadyState() &&
++                        player?.playbackState == Player.STATE_READY,
++                minRemainingMs = SAAVN_HOT_SWAP_MIN_REMAINING_MS,
++            )
++        if (!shouldSwap || player == null) {
++            Logger.d(TAG, "Saavn hot-swap skipped for ${event.videoId} (guard)")
++            settleSaavnUpgradeEvent(event.videoId, SaavnUpgradeSettleResult.ABORTED)
++            return
++        }
++        val item = currentMediaItem
++        if (item == null) {
++            settleSaavnUpgradeEvent(event.videoId, SaavnUpgradeSettleResult.ABORTED)
++            return
++        }
++        hotSwapPromoted = false
++        hotSwapPinFlipped = false
++        val indexAtStart = localCurrentMediaItemIndex
++        hotSwapJob =
++            coroutineScope.launch {
++                performSaavnHotSwap(event, rawMediaId, item, indexAtStart, player)
++            }
++    }
++
++    /**
++     * Zero-gap dual-player handoff (#575): pin flips to Saavn (the only
++     * mid-track flip, at a player boundary), a secondary player prepares
++     * muted ahead of the live position, then a ~125ms ramp and promotion
++     * swap delegates atomically. The outgoing player stays retained paused
++     * through the watch window; any abort before promotion restores the
++     * YouTube pin synchronously in [cancelSaavnHotSwap] and here.
++     */
++    private suspend fun performSaavnHotSwap(
++        event: SaavnUpgradeEvent,
++        rawMediaId: String,
++        item: GenericMediaItem,
++        indexAtStart: Int,
++        oldPlayer: ExoPlayer,
++    ) {
++        var newPlayerRef: ExoPlayer? = null
++        var promoted = false
++        try {
++            sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.SAAVN)
++            hotSwapPinFlipped = true
++            val pwf = createExoPlayerInstance(rawMediaId)
++            val newPlayer = pwf.player
++            newPlayerRef = newPlayer
++            hotSwapPlayer = newPlayer
++            hotSwapFilter = pwf.filter
++            newPlayer.volume = 0f
++            newPlayer.skipSilenceEnabled = internalSkipSilence
++            newPlayer.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
++            newPlayer.setMediaItem(item.toMedia3MediaItem())
++            val startPos = oldPlayer.currentPosition.takeIf { it >= 0L } ?: cachedPosition
++            val durationMs = oldPlayer.duration.takeIf { it > 0L } ?: cachedDuration
++            val leadMs = (SAAVN_HOT_SWAP_LEAD_MS * internalPlaybackSpeed.coerceAtLeast(0.1f)).toLong()
++            val targetPos =
++                (startPos + leadMs)
++                    .coerceAtMost((durationMs - 1_000L).coerceAtLeast(0L))
++                    .coerceAtLeast(0L)
++            newPlayer.seekTo(targetPos)
++            newPlayer.prepare()
++            // Muted play, crossfade-style: advances in parallel and buffers
++            // ahead of the swap point instead of freezing at the seek target.
++            newPlayer.play()
++            val ready = awaitPlayerReadyForCrossfade(newPlayer, SAAVN_HOT_SWAP_READY_TIMEOUT_MS)
++            // Post-transition settle grace (review #576): delay — never abort —
++            // until >=1500ms after the last track transition, BitChord-style.
++            // Prepare time already counts toward it; transport cancellation
++            // during the wait aborts via the finally below.
++            val settleWaitMs =
++                SAAVN_HOT_SWAP_TRANSITION_SETTLE_MS -
++                    (SystemClock.elapsedRealtime() - lastTransitionMs)
++            if (settleWaitMs > 0L) delay(settleWaitMs)
++            if (
++                !ready ||
++                currentPlayer !== oldPlayer ||
++                localCurrentMediaItemIndex != indexAtStart ||
++                currentMediaItem?.mediaId != rawMediaId ||
++                isCrossfading ||
++                isCastActive
++            ) {
++                throw SaavnHotSwapAbortedException()
++            }
++            // Drift correction at the swap instant: parallel play can stall
++            // independently, so re-seek onto the live position under the ramp.
++            val livePos = oldPlayer.currentPosition
++            if (livePos >= 0L && abs(newPlayer.currentPosition - livePos) > 250L) {
++                newPlayer.seekTo(livePos)
++                // The backward seek may land outside the back-buffer (review
++                // #576): confirm READY at the corrected position before the
++                // ramp, or abort instead of promoting into a rebuffer gap.
++                val reReady =
++                    awaitPlayerReadyForCrossfade(newPlayer, SAAVN_HOT_SWAP_READY_TIMEOUT_MS)
++                if (!reReady) throw SaavnHotSwapAbortedException()
++            }
++            val fromVolume = oldPlayer.volume
++            for (step in 1..SAAVN_HOT_SWAP_RAMP_STEPS) {
++                currentCoroutineContext().ensureActive()
++                val fraction = step.toFloat() / SAAVN_HOT_SWAP_RAMP_STEPS.toFloat()
++                oldPlayer.volume = fromVolume * (1f - fraction)
++                newPlayer.volume = fraction * internalVolume * duckGain
++                delay(SAAVN_HOT_SWAP_RAMP_STEP_MS)
++            }
++
++            // Promotion (mirrors the load/finalize order). The outgoing player
++            // is retained paused — never playing muted, so its next chunk can
++            // never resolve under the flipped pin — for instant revert.
++            oldPlayer.volume = 0f
++            oldPlayer.pause()
++            hotSwapOldPlayer = oldPlayer
++            hotSwapOldFilter = currentPlayerFilter
++            // Arm the watch window before promotion: an error racing setup
++            // must still land in revertSaavnHotSwap, not the generic retry.
++            hotSwapWatchUntilMs = SystemClock.elapsedRealtime() + SAAVN_HOT_SWAP_WATCH_MS
++            cleanupPlayerListenerInternal()
++            currentPlayer = newPlayer
++            promoted = true
++            hotSwapPromoted = true
++            hotSwapPinFlipped = false
++            currentPlayerFilter = pwf.filter
++            pipelineCollector.promote(newPlayer)
++            setupPlayerListenerInternal(newPlayer)
++            forwardingPlayer.swapDelegate(newPlayer)
++            newPlayer.volume = internalVolume * duckGain
++            newPlayer.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
++            newPlayer.skipSilenceEnabled = internalSkipSilence
++            if (!internalPlayWhenReady) newPlayer.pause()
++            lastTransitionMs = SystemClock.elapsedRealtime()
++            newPlayerRef = null
++            hotSwapPlayer = null
++            hotSwapFilter = null
++
++            // Session metadata + loudness rebind: the HOT_SWAP reason tells the
++            // handler to recreate its LoudnessEnhancer on the new audio session
++            // without track-change side effects (tracking/scrobble/recent).
++            forwardingPlayer.notifyMediaItemChanged()
++            listeners.forEach {
++                it.onMediaItemTransition(item, PlayerConstants.MEDIA_ITEM_TRANSITION_REASON_HOT_SWAP)
++            }
++            settleSaavnUpgradeEvent(event.videoId, SaavnUpgradeSettleResult.SWAPPED)
++            startSaavnHotSwapWatch(rawMediaId, indexAtStart)
++        } catch (e: CancellationException) {
++            throw e
++        } catch (e: Exception) {
++            Logger.w(TAG, "Saavn hot-swap aborted for ${event.videoId}: ${e.message}")
++        } finally {
++            if (!promoted) {
++                newPlayerRef?.let { cleanupPlayerInternal(it) }
++                if (hotSwapPlayer === newPlayerRef) {
++                    hotSwapPlayer = null
++                    hotSwapFilter = null
++                }
++                // Restore the served provider's pin before the next chunk can
++                // resolve under the flipped one (#564 class) — only for a flip
++                // this swap performed (review #576: tracks that started on
++                // JioSaavn from 0:00 must never be re-pinned to YouTube here).
++                if (hotSwapPinFlipped && currentPlayer === oldPlayer) {
++                    sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.YOUTUBE)
++                    hotSwapPinFlipped = false
++                }
++                withContext(NonCancellable) {
++                    settleSaavnUpgradeEvent(event.videoId, SaavnUpgradeSettleResult.ABORTED)
++                }
++            }
++        }
++    }
++
++    /** Retain the outgoing player paused for the watch window, then release it. */
++    private fun startSaavnHotSwapWatch(
++        rawMediaId: String,
++        indexAtStart: Int,
++    ) {
++        val old = hotSwapOldPlayer ?: return
++        val swappedPlayer = currentPlayer ?: return
++        hotSwapWatchUntilMs = SystemClock.elapsedRealtime() + SAAVN_HOT_SWAP_WATCH_MS
++        hotSwapWatchJob?.cancel()
++        hotSwapWatchJob =
++            coroutineScope.launch {
++                delay(SAAVN_HOT_SWAP_WATCH_MS)
++                if (
++                    hotSwapOldPlayer === old &&
++                    currentPlayer === swappedPlayer &&
++                    localCurrentMediaItemIndex == indexAtStart &&
++                    currentMediaItem?.mediaId == rawMediaId
++                ) {
++                    releaseRetainedHotSwapOldPlayer()
++                }
++            }
++    }
++
++    private fun releaseRetainedHotSwapOldPlayer() {
++        val old = hotSwapOldPlayer ?: return
++        hotSwapOldPlayer = null
++        hotSwapOldFilter = null
++        hotSwapWatchJob = null
++        hotSwapWatchUntilMs = 0L
++        cleanupPlayerInternal(old)
++    }
++
++    /**
++     * Watch-window error on the promoted Saavn player (#575): force the pin
++     * back to YouTube, promote the retained player at the failed player's
++     * position, and settle REVERTED (stamps TRANSIENT_ERROR in the attempt
++     * store). Runs on the adapter scope; re-checked by identity on arrival.
++     */
++    private fun revertSaavnHotSwap(failedPlayer: ExoPlayer) {
++        val old = hotSwapOldPlayer ?: return
++        if (currentPlayer !== failedPlayer) return
++        val rawMediaId = currentMediaItem?.mediaId ?: return
++        val bareId = rawMediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
++        val failedPos = failedPlayer.currentPosition
++        val oldPos = old.currentPosition
++        val resumePos =
++            when {
++                failedPos >= 0L && (oldPos < 0L || failedPos > oldPos) -> failedPos
++                oldPos >= 0L -> oldPos
++                else -> cachedPosition
++            }
++        Logger.w(TAG, "Saavn hot-swap reverting to YouTube at $resumePos ms")
++        hotSwapWatchJob?.cancel()
++        hotSwapWatchJob = null
++        hotSwapWatchUntilMs = 0L
++        hotSwapOldPlayer = null
++        val oldFilter = hotSwapOldFilter
++        hotSwapOldFilter = null
++        sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.YOUTUBE)
++        hotSwapPinFlipped = false
++        cleanupPlayerListenerInternal()
++        currentPlayer = old
++        currentPlayerFilter = oldFilter
++        pipelineCollector.promote(old)
++        setupPlayerListenerInternal(old)
++        forwardingPlayer.swapDelegate(old)
++        cleanupPlayerInternal(failedPlayer)
++        old.seekTo(resumePos)
++        cachedPosition = resumePos
++        old.volume = internalVolume * duckGain
++        old.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
++        old.skipSilenceEnabled = internalSkipSilence
++        if (internalPlayWhenReady) old.play()
++        lastTransitionMs = SystemClock.elapsedRealtime()
++        forwardingPlayer.notifyMediaItemChanged()
++        currentMediaItem?.let { item ->
++            listeners.forEach {
++                it.onMediaItemTransition(item, PlayerConstants.MEDIA_ITEM_TRANSITION_REASON_HOT_SWAP)
++            }
++        }
++        coroutineScope.launch {
++            settleSaavnUpgradeEvent(bareId, SaavnUpgradeSettleResult.REVERTED)
++        }
++    }
++
++    /**
++     * Abort any in-flight hot-swap from a transport entry point (#575). The
++     * pin restore is synchronous on Main (the prepare coroutine's finally
++     * re-asserts it idempotently): a seek landing right after this must never
++     * resolve its chunk under the flipped Saavn pin on the old player. After
++     * promotion this only releases the retained player and its watch job.
++     */
++    private fun cancelSaavnHotSwap() {
++        hotSwapWatchJob?.cancel()
++        hotSwapWatchJob = null
++        hotSwapWatchUntilMs = 0L
++        if (hotSwapPromoted) {
++            releaseRetainedHotSwapOldPlayer()
++            hotSwapPromoted = false
++            return
++        }
++        // Only an unpromoted swap can have flipped the pin (review #576): a
++        // track that started on JioSaavn from 0:00 carries a SAAVN pin with
++        // hotSwapPinFlipped == false and must keep it across pause/seek.
++        val rawMediaId = currentMediaItem?.mediaId
++        if (
++            hotSwapPinFlipped &&
++            rawMediaId != null &&
++            sessionPins?.pinOf(rawMediaId) == SaavnSessionProvider.SAAVN
++        ) {
++            sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.YOUTUBE)
++            hotSwapPinFlipped = false
++        }
++        hotSwapJob?.cancel()
++    }
++
+     // ========== Internal: Position Updates ==========
+ 
+     /**
+@@ -3675,6 +4177,7 @@ internal class CrossfadeExoPlayerAdapter(
+                                     !crossfadeSuppressed &&
+                                     internalRepeatMode != PlayerConstants.REPEAT_MODE_ONE &&
+                                     !isCrossfading &&
++                                    !isHotSwapping &&
+                                     player.isPlaying &&
+                                     dur > 0 &&
+                                     pos > 0 &&
+diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt
+new file mode 100644
+index 0000000..a456b8d
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt
+@@ -0,0 +1,64 @@
++package com.maxrave.media3.exoplayer
++
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class SaavnHotSwapGuardTest {
++    private fun shouldSwap(
++        isCurrentTrack: Boolean = true,
++        isCastActive: Boolean = false,
++        isCrossfading: Boolean = false,
++        alreadySwapping: Boolean = false,
++        remainingMs: Long = 60_000L,
++        alreadySaavnPinned: Boolean = false,
++        isLive: Boolean = false,
++        isVideo: Boolean = false,
++        playWhenReady: Boolean = true,
++        hasDownloadBytes: Boolean = false,
++        playerReady: Boolean = true,
++    ): Boolean =
++        SaavnHotSwapGuard.shouldSwap(
++            isCurrentTrack = isCurrentTrack,
++            isCastActive = isCastActive,
++            isCrossfading = isCrossfading,
++            alreadySwapping = alreadySwapping,
++            remainingMs = remainingMs,
++            alreadySaavnPinned = alreadySaavnPinned,
++            isLive = isLive,
++            isVideo = isVideo,
++            playWhenReady = playWhenReady,
++            hasDownloadBytes = hasDownloadBytes,
++            playerReady = playerReady,
++        )
++
++    @Test
++    fun allGuardsPassingSwaps() {
++        assertTrue(shouldSwap())
++    }
++
++    @Test
++    fun everySingleGuardBlocks() {
++        assertFalse(shouldSwap(isCurrentTrack = false))
++        assertFalse(shouldSwap(isCastActive = true))
++        assertFalse(shouldSwap(isCrossfading = true))
++        assertFalse(shouldSwap(alreadySwapping = true))
++        assertFalse(shouldSwap(alreadySaavnPinned = true))
++        assertFalse(shouldSwap(isLive = true))
++        assertFalse(shouldSwap(isVideo = true))
++        assertFalse(shouldSwap(playWhenReady = false))
++        assertFalse(shouldSwap(hasDownloadBytes = true))
++        assertFalse(shouldSwap(playerReady = false))
++    }
++
++    // No transition-settle case here by design (review #576): the >=1500ms
++    // grace is a delay inside performSaavnHotSwap, never an admission abort —
++    // most detached wins land 400-1500ms after track load.
++
++    @Test
++    fun remainingDurationBoundaryIsInclusive() {
++        // Never disrupt the tail of a song (#575): 9999ms blocks, 10000ms swaps.
++        assertFalse(shouldSwap(remainingMs = 9_999L))
++        assertTrue(shouldSwap(remainingMs = 10_000L))
++    }
++}
+\ No newline at end of file

@@ -42,7 +42,7 @@ Read order:
 | S09 | Audio output & HAL | client | active | Device routing, cast, spatial capability, latency | `streamify-modules/media-hal/`, `cast/`, `core/media/media3/.../AudioOutputRouter.kt` | — | — |
 | S10 | Local persistence | client | active | Room database, DAOs, offline-first reads | `core/data/` | [07](architecture/engines/07_database_storage.md) | [ADR-003](adr/ADR-003-hybrid-sqlite-supabase-sync.md) |
 | S11 | Sync engine | client | active | LWW sync, outbox, device fleet, Wrapped upload | `streamify-modules/supabase/` | [07](architecture/engines/07_database_storage.md) | [ADR-006](adr/ADR-006-unified-hybrid-sync-v2.md), [ADR-007](adr/ADR-007-user-graph-alignment-and-cross-device-continuity.md), [ADR-008](adr/ADR-008-server-contract-v4-and-sync-dataplane-hardening.md) |
-| S12 | Stream resolution | feature | active | YouTube stream tiers, SABR, range gateway client | `core/service/kotlinYtmusicScraper/`, `server-rs/src/stream/` | [01](architecture/engines/01_stream_resolution.md) | [ADR-024](adr/ADR-024-saavn-resolution-store-determinism.md) |
+| S12 | Stream resolution | feature | active | YouTube stream tiers, SABR, range gateway client | `core/service/kotlinYtmusicScraper/`, `server-rs/src/stream/` | [01](architecture/engines/01_stream_resolution.md) | [ADR-024](adr/ADR-024-saavn-resolution-store-determinism.md), [ADR-025](adr/ADR-025-saavn-nonblocking-race-hot-swap.md) |
 | S13 | Search & catalog | feature | active | Search, charts, playlists, catalog mapping | `server-rs/src/catalog/`, `core/service/spotify/` | [09](architecture/engines/09_search_graph.md) | — |
 | S14 | Lyrics & alignment | feature | active | LRC fetch, bytecode timing, Bluetooth offset | `core/service/lyricsService/`, `streamify-modules/lyrics-slyr/` | [03](architecture/engines/03_lyrics_alignment.md) | — |
 | S15 | Jam & mesh | feature | active | Listen-together WebSocket sync, clock calibration, server room relay | `core/service/listenTogether/`, `server-rs/src/room/` | [06](architecture/engines/06_jam_distributed.md), [JAM](architecture/JAM_ENGINE_SPEC.md) | — |
@@ -69,4 +69,4 @@ Read order:
 4. On removal, set `status: removed`, record the removal commit and successor,
    and keep the page. Never delete the page or renumber the ID.
 
-<!-- doc-verified-against: 152606a67d2df0f4a0117a6520c1528136599277 -->
+<!-- doc-verified-against: ee8b036bad512d8068dd00b75918139c4e66a7d3 -->

@@ -1,0 +1,527 @@
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+index 7e72c36..0a9adac 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+@@ -51,8 +51,15 @@ object SaavnCacheKeys {
+ 
+ /** Startup-latency budgets for the Saavn cache-upgrade pass (#557). */
+ object SaavnUpgradeBudgets {
+-    /** Caller-visible wait on a cold-jump upgrade before falling back to warm cache. */
+-    const val BLOCKING_MS = 1_200L
++    /**
++     * Caller-visible wait on a cold-jump upgrade before falling back to warm cache.
++     * Zero since #575: warm hits start on YouTube immediately and the upgrade
++     * settles detached (the resolver no longer spends a blocking budget).
++     */
++    const val BLOCKING_MS = 0L
++
++    /** YouTube row bitrate at/above which Saavn can never clear the win bar (gate mirror). */
++    const val PREMIUM_YOUTUBE_BITRATE_BPS = 256_000
+ 
+     /** Detached cap for the same attempt once the caller has stopped waiting. */
+     const val FULL_MS = 2_500L
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index fd41255..8188ee5 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -313,13 +313,90 @@ internal class SaavnSessionPins(
+     @Synchronized
+     fun pinOf(mediaId: String): SaavnSessionProvider? = pins[mediaId]
+ 
++    /**
++     * Overwrites any existing pin (#575 hot-swap): the mid-playback provider
++     * handoff is the one deliberate exception to first-writer-wins, taken only
++     * when the adapter promotes the upgraded player (or restores YouTube on
++     * revert) — never by the resolver while chunks are being served.
++     */
++    @Synchronized
++    fun forcePin(
++        mediaId: String,
++        provider: SaavnSessionProvider,
++    ) {
++        pins[mediaId] = provider
++    }
++
++    // Bounded exactly like [pins]: an unbounded set would grow one entry per
++    // distinct track for the process lifetime (review #576).
++    private val launchedUpgrades =
++        object : LinkedHashMap<String, Boolean>(maxEntries, 0.75f, true) {
++            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>): Boolean =
++                size > maxEntries
++        }
++
++    /**
++     * Claims this session's one detached upgrade launch (#575): true only for
++     * the first caller, so repeated chunk opens (every ~5MiB) and concurrent
++     * loader threads cannot re-fire gate reads until the pin itself decides.
++     */
++    @Synchronized
++    fun markUpgradeLaunched(mediaId: String): Boolean {
++        val alreadyLaunched = launchedUpgrades.containsKey(mediaId)
++        launchedUpgrades[mediaId] = true
++        return !alreadyLaunched
++    }
++
++    @Synchronized
++    fun isUpgradeLaunched(mediaId: String): Boolean = launchedUpgrades.containsKey(mediaId)
++
+     /** Drops the pin so the next fresh load of [mediaId] re-decides its provider. */
+     @Synchronized
+     fun clear(mediaId: String) {
+         pins.remove(mediaId)
++        launchedUpgrades.remove(mediaId)
+     }
+ }
+ 
++/** What track-start resolution decided (#575), split out so every branch is unit-testable. */
++internal enum class SaavnTrackStartDecision {
++    SERVE_SAAVN_CACHE,
++    SERVE_SAAVN_ROW,
++    LAUNCH_DETACHED_SERVE_YOUTUBE,
++    SERVE_YOUTUBE,
++}
++
++/**
++ * Zero-stall track-start decision (#575): complete Saavn bytes and a live
++ * Saavn row serve direct at 0ms; any other warm YouTube presence (full,
++ * partial, or a resume whose position already has bytes) launches ONE
++ * detached upgrade and serves YouTube now. Downloads, premium rows Saavn
++ * can never beat, an already-launched session, and cold tracks (no player
++ * bytes at all — the cold resolve below owns those) never launch.
++ */
++internal fun saavnTrackStartDecision(
++    completeSaavnCache: Boolean,
++    liveSaavnRow: Boolean,
++    hasDownloadBytes: Boolean,
++    hasPlayerBytes: Boolean,
++    isPremiumYouTubeRow: Boolean,
++    alreadyLaunched: Boolean,
++): SaavnTrackStartDecision =
++    when {
++        completeSaavnCache -> {
++            SaavnTrackStartDecision.SERVE_SAAVN_CACHE
++        }
++        liveSaavnRow -> {
++            SaavnTrackStartDecision.SERVE_SAAVN_ROW
++        }
++        hasDownloadBytes || isPremiumYouTubeRow || alreadyLaunched || !hasPlayerBytes -> {
++            SaavnTrackStartDecision.SERVE_YOUTUBE
++        }
++        else -> {
++            SaavnTrackStartDecision.LAUNCH_DETACHED_SERVE_YOUTUBE
++        }
++    }
++
+ /** True when the device has an internet-capable network right now; unknown reads as online. */
+ internal fun isOnlineNow(context: Context): Boolean {
+     val connectivity =
+@@ -377,6 +454,35 @@ private fun provideResolvingDataSourceFactory(
+ 
+     fun DataSpec.withCacheKey(key: String): DataSpec = buildUpon().setKey(key).build()
+ 
++    /**
++     * One detached upgrade launch per session (#575): pins YouTube synchronously
++     * BEFORE returning, because the fall-through serves YouTube bytes for this
++     * chunk — the pin is session-scoped (the adapter clears it at the next
++     * fresh load), so it is the anti-#564 guard, not a permanent verdict. The
++     * detached attempt emits `SaavnUpgradeEvent` on a win (repository-owned,
++     * exactly once per single-flight leader); the adapter's hot-swap is the
++     * only writer allowed to flip the pin mid-track afterwards.
++     */
++    fun launchSaavnUpgradeDetached(
++        mediaId: String,
++        videoId: String,
++    ) {
++        if (!sessionPins.markUpgradeLaunched(mediaId)) return
++        sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
++        coroutineScope.launch(Dispatchers.IO) {
++            runCatching {
++                streamRepository.upgradeCachedFormat(
++                    dataStoreManager,
++                    videoId,
++                    SaavnUpgradeBudgets.FULL_MS,
++                    isOnlineNow(context),
++                )
++            }
++        }
++    }
++
++    fun hasDownloadBytesAt(mediaId: String): Boolean = runCatching { downloadCache.isCached(mediaId, 0L, 1L) }.getOrDefault(false)
++
+     /**
+      * Track-start Saavn resolution (#557): returns the DataSpec to serve this chunk from,
+      * or null to fall through to the legacy flow below (toggle off, cold miss, or a
+@@ -417,70 +523,46 @@ private fun provideResolvingDataSourceFactory(
+                 return dataSpec.withSaavnNetworkUriAndKey(saavnKey, saavnUrl)
+             }
+         }
+-        // 4c: warm YouTube copy — first hit goes direct to Saavn within the blocking budget.
+-        if (!playerCache.isFullyCached(mediaId, 0L)) return null
+-        // No proven identity yet (ADR-024): never block a fully cached copy on
+-        // discovery. Serve the warm bytes now and let the detached attempt
+-        // prove (or refute) Saavn for the next play; this session pins to
+-        // YouTube so bytes can never flip provider mid-track.
+-        val hasWonResolution =
+-            runBlocking(Dispatchers.IO) { streamRepository.hasWonSaavnResolution(videoId) }
+-        if (!hasWonResolution) {
+-            coroutineScope.launch(Dispatchers.IO) {
+-                runCatching {
+-                    streamRepository.upgradeCachedFormat(
+-                        dataStoreManager,
+-                        videoId,
+-                        SaavnUpgradeBudgets.FULL_MS,
+-                        isOnlineNow(context),
+-                    )
+-                }
+-            }
+-            sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
+-            Logger.i("Stream", "upgrade videoId=$videoId path=yt_cache_race outcome=discovery_deferred waitMs=0 kbps=- key=yt")
+-            return null
+-        }
+-        val upgradeStartedNs = System.nanoTime()
+-        val result =
+-            runBlocking(Dispatchers.IO) {
+-                streamRepository.upgradeCachedFormat(
+-                    dataStoreManager,
+-                    videoId,
+-                    SaavnUpgradeBudgets.BLOCKING_MS,
+-                    isOnlineNow(context),
+-                )
+-            }
+-        val waitMs = (System.nanoTime() - upgradeStartedNs) / 1_000_000L
+-        return when (result) {
+-            is UpgradeResult.SaavnWon -> {
+-                sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+-                Logger.i(
+-                    "Stream",
+-                    "upgrade videoId=$videoId path=yt_cache_race outcome=saavn_won waitMs=$waitMs kbps=${result.bitrateKbps} key=saavn",
+-                )
+-                dataSpec.withSaavnNetworkUriAndKey(saavnKey, result.audioUrl)
++        // 4c: warm YouTube presence — zero-stall detached launch (#575). Any
++        // player-cache bytes (full or partial) now launch one detached upgrade
++        // and serve YouTube immediately; a win hot-swaps mid-track via the
++        // adapter. No resolution verdict gates this any more: a stored WON
++        // identity takes the same detached by-id attempt inside upgradeCachedFormat,
++        // and 0ms here simply never waits for its round-trip.
++        val hasDownloadBytes = hasDownloadBytesAt(mediaId)
++        val hasPlayerBytes =
++            runCatching { playerCache.isCached(mediaId, 0L, 1L) }.getOrDefault(false)
++        val isPremiumYouTubeRow =
++            row != null && row.itag > 0 &&
++                (row.bitrate ?: 0) >= SaavnUpgradeBudgets.PREMIUM_YOUTUBE_BITRATE_BPS
++        return when (
++            saavnTrackStartDecision(
++                completeSaavnCache = false,
++                liveSaavnRow = false,
++                hasDownloadBytes = hasDownloadBytes,
++                hasPlayerBytes = hasPlayerBytes,
++                isPremiumYouTubeRow = isPremiumYouTubeRow,
++                alreadyLaunched = sessionPins.isUpgradeLaunched(mediaId),
++            )
++        ) {
++            SaavnTrackStartDecision.LAUNCH_DETACHED_SERVE_YOUTUBE -> {
++                launchSaavnUpgradeDetached(mediaId, videoId)
++                Logger.i("Stream", "upgrade videoId=$videoId path=yt_cache_race outcome=detached_launched waitMs=0 kbps=- key=yt")
++                null
+             }
+-            else -> {
+-                // Pin YouTube even when the attempt merely exceeded its blocking
+-                // budget (#573 review): the fall-through below serves this chunk
+-                // from the warm YouTube cache right away, so this playback's
+-                // provider is decided by what is served — leaving the session
+-                // unpinned would let a later chunk switch encoding mid-stream.
+-                // The detached race's Saavn row applies from the next play (the
+-                // adapter clears the pin at the next fresh load).
+-                sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
+-                val outcomeToken =
+-                    when (result) {
+-                        is UpgradeResult.KeptYouTube -> result.outcome.name.lowercase()
+-                        UpgradeResult.BlockingBudgetExceeded -> "budget_exceeded"
+-                        is UpgradeResult.SaavnWon -> "saavn_won"
+-                    }
+-                Logger.i(
+-                    "Stream",
+-                    "upgrade videoId=$videoId path=yt_cache_race outcome=$outcomeToken waitMs=$waitMs kbps=- key=yt",
+-                )
++            SaavnTrackStartDecision.SERVE_YOUTUBE -> {
++                // Pin the served provider whenever YouTube/download bytes are
++                // about to serve (session-scoped; cleared at the next fresh
++                // load) so later chunks cannot flip encoding mid-stream. A
++                // cold track with no bytes stays unpinned for the cold resolve.
++                if (hasPlayerBytes || hasDownloadBytes || isPremiumYouTubeRow) {
++                    sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
++                }
++                Logger.i("Stream", "upgrade videoId=$videoId path=yt_cache_race outcome=serve_youtube waitMs=0 kbps=- key=yt")
+                 null
+             }
++            // Unreachable: complete-cache and live-row already returned above.
++            SaavnTrackStartDecision.SERVE_SAAVN_CACHE, SaavnTrackStartDecision.SERVE_SAAVN_ROW -> null
+         }
+     }
+ 
+@@ -551,18 +633,45 @@ private fun provideResolvingDataSourceFactory(
+                         dataStoreManager.jioSaavnEnabled.first() == TRUE &&
+                             dataStoreManager.jioSaavnCacheUpgradeEnabled.first() == TRUE
+                     }
++                val fullyCachedYouTube = playerCache.isFullyCached(mediaId, dataSpec.position)
+                 when {
+                     upgradeOn &&
+-                        !playerCache.isFullyCached(mediaId, dataSpec.position) &&
++                        !fullyCachedYouTube &&
+                         playerCache.isFullyCached(saavnKey, dataSpec.position) -> {
+                         sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+                         dataSpec.withCacheKey(saavnKey).subrange(dataSpec.uriPositionOffset, chunkLength)
+                     }
+-                    playerCache.isFullyCached(mediaId, dataSpec.position) -> {
+-                        sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
+-                        null
+-                    }
+                     else -> {
++                        val hasBytesAtPosition =
++                            fullyCachedYouTube ||
++                                runCatching { playerCache.isCached(mediaId, dataSpec.position, 1L) }
++                                    .getOrDefault(false)
++                        // Mid-track resume trigger (#575): a cold resume (null pin,
++                        // position > 0) with YouTube bytes at the landing position
++                        // launches the same one detached upgrade as track start and
++                        // pins YouTube synchronously before serving — same-session
++                        // seeks never reach this branch (their pin already exists).
++                        if (
++                            upgradeOn &&
++                            hasBytesAtPosition &&
++                            !hasDownloadBytesAt(mediaId) &&
++                            !sessionPins.isUpgradeLaunched(mediaId)
++                        ) {
++                            val row =
++                                runBlocking(Dispatchers.IO) {
++                                    streamRepository.getNewFormat(videoId).lastOrNull()
++                                }
++                            val isPremiumYouTubeRow =
++                                row != null && row.itag > 0 &&
++                                    (row.bitrate ?: 0) >= SaavnUpgradeBudgets.PREMIUM_YOUTUBE_BITRATE_BPS
++                            if (!isPremiumYouTubeRow) {
++                                launchSaavnUpgradeDetached(mediaId, videoId)
++                                Logger.i("Stream", "upgrade videoId=$videoId path=yt_resume_race outcome=detached_launched waitMs=0 kbps=- key=yt")
++                            }
++                        }
++                        if (fullyCachedYouTube) {
++                            sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
++                        }
+                         null
+                     }
+                 }
+@@ -704,6 +813,17 @@ private fun provideResolvingDataSourceFactory(
+                                     sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+                                     dataSpec.withSaavnNetworkUriAndKey(SaavnCacheKeys.of(mediaId), audioUrl)
+                                 } else {
++                                    // Cold YouTube serve while a detached race is still
++                                    // pending (#575): pin YOUTUBE now so a later chunk
++                                    // cannot read the detached Saavn row and flip
++                                    // encoding mid-stream (#564). Session-scoped only.
++                                    if (
++                                        saavnUpgradeOn &&
++                                        sessionPins.pinOf(mediaId) == null &&
++                                        mediaId in streamRepository.racingVideoIds.value
++                                    ) {
++                                        sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
++                                    }
+                                     dataSpec.withUri(audioUrl.toUri()).subrange(dataSpec.uriPositionOffset, chunkLength)
+                                 }
+                             resolved = true
+@@ -729,6 +849,16 @@ private fun provideResolvingDataSourceFactory(
+                                 sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+                                 servedSpec = servedSpec.withCacheKey(SaavnCacheKeys.of(mediaId))
+                                 isSaavnWinner = true
++                            } else if (
++                                sessionPins.pinOf(mediaId) == null &&
++                                mediaId in streamRepository.racingVideoIds.value
++                            ) {
++                                // YouTube won the grace window but its race is still
++                                // detached (#575): pin this session to the provider
++                                // actually serving so the late Saavn row cannot flip
++                                // chunks mid-track (#564). The adapter's hot-swap is
++                                // the only later flip, at a player boundary.
++                                sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
+                             }
+                         }
+                         // Saavn winners open unbounded (true length to the parser);
+diff --git a/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt b/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
+index 802ae1b..5aaf7c2 100644
+--- a/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
++++ b/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
+@@ -1,7 +1,9 @@
+ package com.maxrave.media3.di
+ 
+ import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
+ import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
+ import org.junit.Test
+ 
+ class SaavnSessionPinsTest {
+@@ -52,6 +54,56 @@ class SaavnSessionPinsTest {
+         assertEquals(SaavnSessionProvider.YOUTUBE, pins.pinOf("track-a"))
+     }
+ 
++    @Test
++    fun forcePinOverwritesFirstWriterWins() {
++        // #575: the hot-swap promotion (and revert) is the one deliberate
++        // exception to first-writer-wins, at a player boundary.
++        val pins = SaavnSessionPins()
++
++        pins.pin("track-a", SaavnSessionProvider.YOUTUBE)
++        pins.forcePin("track-a", SaavnSessionProvider.SAAVN)
++        assertEquals(SaavnSessionProvider.SAAVN, pins.pinOf("track-a"))
++
++        pins.forcePin("track-a", SaavnSessionProvider.YOUTUBE)
++        assertEquals(SaavnSessionProvider.YOUTUBE, pins.pinOf("track-a"))
++
++        pins.forcePin("track-b", SaavnSessionProvider.SAAVN)
++        assertEquals(SaavnSessionProvider.SAAVN, pins.pinOf("track-b"))
++    }
++
++    @Test
++    fun upgradeLaunchIsClaimedOncePerSession() {
++        val pins = SaavnSessionPins()
++
++        assertFalse(pins.isUpgradeLaunched("track-a"))
++        assertTrue(pins.markUpgradeLaunched("track-a"))
++        assertTrue(pins.isUpgradeLaunched("track-a"))
++        // Repeated chunk opens must not re-fire the detached launch.
++        assertFalse(pins.markUpgradeLaunched("track-a"))
++
++        // clear() is the fresh-load boundary: the next play may launch again.
++        pins.clear("track-a")
++        assertFalse(pins.isUpgradeLaunched("track-a"))
++        assertTrue(pins.markUpgradeLaunched("track-a"))
++    }
++
++    @Test
++    fun launchedUpgradesAreBoundedLikePins() {
++        // Review #576: the launched marker must not grow one entry per distinct
++        // track for the process lifetime.
++        val pins = SaavnSessionPins(maxEntries = 2)
++
++        assertTrue(pins.markUpgradeLaunched("track-a"))
++        assertTrue(pins.markUpgradeLaunched("track-b"))
++        assertTrue(pins.markUpgradeLaunched("track-c"))
++
++        assertFalse(pins.isUpgradeLaunched("track-a"))
++        assertTrue(pins.isUpgradeLaunched("track-b"))
++        assertTrue(pins.isUpgradeLaunched("track-c"))
++        // An evicted marker may claim again — same contract as pin eviction.
++        assertTrue(pins.markUpgradeLaunched("track-a"))
++    }
++
+     @Test
+     fun eldestEntryEvictedBeyondCapacity() {
+         val pins = SaavnSessionPins(maxEntries = 2)
+diff --git a/media/media3/src/test/java/com/maxrave/media3/di/SaavnTrackStartDecisionTest.kt b/media/media3/src/test/java/com/maxrave/media3/di/SaavnTrackStartDecisionTest.kt
+new file mode 100644
+index 0000000..25e9e09
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/di/SaavnTrackStartDecisionTest.kt
+@@ -0,0 +1,102 @@
++package com.maxrave.media3.di
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++class SaavnTrackStartDecisionTest {
++    private fun decide(
++        completeSaavnCache: Boolean = false,
++        liveSaavnRow: Boolean = false,
++        hasDownloadBytes: Boolean = false,
++        hasPlayerBytes: Boolean = false,
++        isPremiumYouTubeRow: Boolean = false,
++        alreadyLaunched: Boolean = false,
++    ): SaavnTrackStartDecision =
++        saavnTrackStartDecision(
++            completeSaavnCache = completeSaavnCache,
++            liveSaavnRow = liveSaavnRow,
++            hasDownloadBytes = hasDownloadBytes,
++            hasPlayerBytes = hasPlayerBytes,
++            isPremiumYouTubeRow = isPremiumYouTubeRow,
++            alreadyLaunched = alreadyLaunched,
++        )
++
++    @Test
++    fun completeSaavnCacheServesDirect() {
++        assertEquals(
++            SaavnTrackStartDecision.SERVE_SAAVN_CACHE,
++            decide(completeSaavnCache = true, hasPlayerBytes = true),
++        )
++    }
++
++    @Test
++    fun liveSaavnRowServesDirect() {
++        assertEquals(
++            SaavnTrackStartDecision.SERVE_SAAVN_ROW,
++            decide(liveSaavnRow = true, hasPlayerBytes = true),
++        )
++    }
++
++    @Test
++    fun warmYouTubeBytesLaunchDetached() {
++        // Full and partial presence both launch: partial tracks previously
++        // fell through to the cold resolve and could never hot-swap (#575).
++        assertEquals(
++            SaavnTrackStartDecision.LAUNCH_DETACHED_SERVE_YOUTUBE,
++            decide(hasPlayerBytes = true),
++        )
++    }
++
++    @Test
++    fun downloadBytesNeverLaunch() {
++        assertEquals(
++            SaavnTrackStartDecision.SERVE_YOUTUBE,
++            decide(hasPlayerBytes = true, hasDownloadBytes = true),
++        )
++    }
++
++    @Test
++    fun premiumRowNeverLaunches() {
++        assertEquals(
++            SaavnTrackStartDecision.SERVE_YOUTUBE,
++            decide(hasPlayerBytes = true, isPremiumYouTubeRow = true),
++        )
++    }
++
++    @Test
++    fun alreadyLaunchedSessionNeverRelaunches() {
++        assertEquals(
++            SaavnTrackStartDecision.SERVE_YOUTUBE,
++            decide(hasPlayerBytes = true, alreadyLaunched = true),
++        )
++    }
++
++    @Test
++    fun coldTrackWithoutBytesNeverLaunches() {
++        assertEquals(SaavnTrackStartDecision.SERVE_YOUTUBE, decide())
++    }
++
++    @Test
++    fun saavnPresenceBeatsEveryLaunchBlocker() {
++        assertEquals(
++            SaavnTrackStartDecision.SERVE_SAAVN_CACHE,
++            decide(
++                completeSaavnCache = true,
++                hasPlayerBytes = true,
++                hasDownloadBytes = true,
++                isPremiumYouTubeRow = true,
++                alreadyLaunched = true,
++            ),
++        )
++        assertEquals(
++            SaavnTrackStartDecision.SERVE_SAAVN_ROW,
++            decide(
++                liveSaavnRow = true,
++                hasPlayerBytes = true,
++                hasDownloadBytes = true,
++                isPremiumYouTubeRow = true,
++                alreadyLaunched = true,
++            ),
++        )
++    }
++}
+\ No newline at end of file
