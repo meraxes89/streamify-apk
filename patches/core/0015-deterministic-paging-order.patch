@@ -1,0 +1,248 @@
+diff --git a/data/src/commonMain/kotlin/DatabaseDao.kt b/data/src/commonMain/kotlin/DatabaseDao.kt
+index f2c9d59..4fc2df2 100644
+--- a/data/src/commonMain/kotlin/DatabaseDao.kt
++++ b/data/src/commonMain/kotlin/DatabaseDao.kt
+@@ -220,10 +220,10 @@ interface DatabaseDao {
+     suspend fun insertSearchHistory(searchHistory: SearchHistory): Long
+ 
+     // Song
+-    @Query("SELECT * FROM song ORDER BY inLibrary DESC LIMIT :limit OFFSET 0")
++    @Query("SELECT * FROM song ORDER BY inLibrary DESC, videoId ASC LIMIT :limit OFFSET 0")
+     suspend fun getAllSongs(limit: Int): List<SongEntity>
+ 
+-    @Query("SELECT * FROM song WHERE liked = 1 ORDER BY favoriteAt DESC LIMIT :limit OFFSET :offset")
++    @Query("SELECT * FROM song WHERE liked = 1 ORDER BY favoriteAt DESC, videoId ASC LIMIT :limit OFFSET :offset")
+     suspend fun getLikedSongs(
+         limit: Int,
+         offset: Int,
+@@ -241,7 +241,8 @@ interface DatabaseDao {
+      */
+     @Query(
+         "SELECT * FROM song WHERE liked = 1 AND artistId LIKE " +
+-            "'%\"' || replace(replace(replace(:channelId, '\\', '\\\\'), '_', '\\_'), '%', '\\%') || '\"%' ESCAPE '\\'",
++            "'%\"' || replace(replace(replace(:channelId, '\\', '\\\\'), '_', '\\_'), '%', '\\%') || '\"%' ESCAPE '\\' " +
++            "ORDER BY favoriteAt DESC, videoId ASC",
+     )
+     fun getLikedSongsByArtist(channelId: String): Flow<List<SongEntity>>
+ 
+@@ -398,7 +399,7 @@ interface DatabaseDao {
+     @Query("UPDATE song SET resultType = NULL WHERE videoId = :videoId AND resultType = '$LIVE_RESULT_TYPE'")
+     suspend fun unmarkSongLive(videoId: String): Int
+ 
+-    @Query("SELECT * FROM song WHERE totalPlayTime > 1 ORDER BY totalPlayTime DESC LIMIT 50")
++    @Query("SELECT * FROM song WHERE totalPlayTime > 1 ORDER BY totalPlayTime DESC, videoId ASC LIMIT 50")
+     fun getMostPlayedSongs(): Flow<List<SongEntity>>
+ 
+     // Your library cards: a count and the newest artwork per collection, as Flows so a like, a
+@@ -406,7 +407,7 @@ interface DatabaseDao {
+     @Query("SELECT COUNT(*) FROM song WHERE liked = 1")
+     fun countLikedSongs(): Flow<Int>
+ 
+-    @Query("SELECT thumbnails FROM song WHERE liked = 1 AND thumbnails IS NOT NULL ORDER BY favoriteAt DESC LIMIT :limit")
++    @Query("SELECT thumbnails FROM song WHERE liked = 1 AND thumbnails IS NOT NULL ORDER BY favoriteAt DESC, videoId ASC LIMIT :limit")
+     fun getLikedSongThumbnails(limit: Int): Flow<List<String?>>
+ 
+     @Query("SELECT COUNT(*) FROM song WHERE downloadState = 3")
+@@ -453,13 +454,13 @@ interface DatabaseDao {
+         videoId: String,
+     )
+ 
+-    @Query("SELECT * FROM song WHERE downloadState = 3 LIMIT :limit OFFSET :offset")
++    @Query("SELECT * FROM song WHERE downloadState = 3 ORDER BY downloadedAt DESC, videoId ASC LIMIT :limit OFFSET :offset")
+     suspend fun getDownloadedSongs(
+         limit: Int,
+         offset: Int,
+     ): List<SongEntity>
+ 
+-    @Query("SELECT * FROM song WHERE downloadState = 1 OR downloadState = 2 LIMIT :limit OFFSET :offset")
++    @Query("SELECT * FROM song WHERE downloadState = 1 OR downloadState = 2 ORDER BY videoId ASC LIMIT :limit OFFSET :offset")
+     suspend fun getDownloadingSongs(
+         limit: Int,
+         offset: Int,
+@@ -474,7 +475,7 @@ interface DatabaseDao {
+         offset: Int,
+     ): List<SongEntity>
+ 
+-    @Query("SELECT * FROM song WHERE canvasThumbUrl IS NOT NULL ORDER BY totalPlayTime DESC LIMIT :max")
++    @Query("SELECT * FROM song WHERE canvasThumbUrl IS NOT NULL ORDER BY totalPlayTime DESC, videoId ASC LIMIT :max")
+     suspend fun getCanvasSong(max: Int): List<SongEntity>
+ 
+     @Query("SELECT videoId FROM song WHERE videoId IN (:primaryKeyList) AND downloadState = 3")
+@@ -543,7 +544,7 @@ interface DatabaseDao {
+     @Query("SELECT * FROM album WHERE browseId = :browseId")
+     fun getAlbumAsFlow(browseId: String): Flow<AlbumEntity?>
+ 
+-    @Query("SELECT * FROM album WHERE liked = 1 ORDER BY favoriteAt DESC LIMIT :limit OFFSET :offset")
++    @Query("SELECT * FROM album WHERE liked = 1 ORDER BY favoriteAt DESC, browseId ASC LIMIT :limit OFFSET :offset")
+     suspend fun getLikedAlbums(
+         limit: Int,
+         offset: Int,
+@@ -591,7 +592,7 @@ interface DatabaseDao {
+     @Query("SELECT * FROM playlist WHERE id = :playlistId")
+     suspend fun getPlaylist(playlistId: String): PlaylistEntity?
+ 
+-    @Query("SELECT * FROM playlist WHERE liked = 1 ORDER BY favoriteAt DESC LIMIT :limit OFFSET :offset")
++    @Query("SELECT * FROM playlist WHERE liked = 1 ORDER BY favoriteAt DESC, id ASC LIMIT :limit OFFSET :offset")
+     suspend fun getLikedPlaylists(
+         limit: Int,
+         offset: Int,
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/DatabasePagingOrderTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/DatabasePagingOrderTest.kt
+new file mode 100644
+index 0000000..4aea9f8
+--- /dev/null
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/DatabasePagingOrderTest.kt
+@@ -0,0 +1,153 @@
++package com.maxrave.data.repository
++
++import DatabaseDao
++import androidx.room.Room
++import com.maxrave.data.db.Converters
++import com.maxrave.data.db.MusicDatabase
++import com.maxrave.domain.data.entities.SongEntity
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.runBlocking
++import kotlinx.datetime.LocalDateTime
++import java.io.File
++import java.nio.file.Files
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++/**
++ * #567: every paged/limited song query orders by its display key plus a
++ * `videoId ASC` tie-break, so tied rows resolve deterministically instead of
++ * by physical row order, and offset paging walks one stable sequence. Runs
++ * against a real Room database; all timestamps are whole seconds so the
++ * epoch-millis converter round-trips them exactly.
++ */
++class DatabasePagingOrderTest {
++    private fun song(
++        videoId: String,
++        downloadState: Int = 3,
++        downloadedAt: LocalDateTime? = LocalDateTime(2026, 1, 1, 0, 0, 0),
++        totalPlayTime: Long = 0,
++        liked: Boolean = false,
++        favoriteAt: LocalDateTime? = LocalDateTime(2026, 1, 1, 0, 0, 0),
++        inLibrary: LocalDateTime = LocalDateTime(2026, 1, 1, 0, 0, 0),
++        artistId: List<String>? = null,
++    ) = SongEntity(
++        videoId = videoId,
++        artistId = artistId,
++        duration = "3:00",
++        durationSeconds = 180,
++        isAvailable = true,
++        isExplicit = false,
++        likeStatus = "",
++        title = videoId,
++        category = null,
++        resultType = null,
++        liked = liked,
++        totalPlayTime = totalPlayTime,
++        downloadState = downloadState,
++        favoriteAt = favoriteAt,
++        downloadedAt = downloadedAt,
++        inLibrary = inLibrary,
++    )
++
++    @Test
++    fun downloadedPagingIsDeterministicWithTiedDates() =
++        runBlocking {
++            withDatabase { dao ->
++                val newest = LocalDateTime(2026, 1, 3, 0, 0, 0)
++                // Physical insertion order deliberately disagrees with videoId order.
++                dao.insertSong(song("b-video", downloadedAt = newest))
++                dao.insertSong(song("e-video", downloadedAt = LocalDateTime(2026, 1, 1, 0, 0, 0)))
++                dao.insertSong(song("a-video", downloadedAt = newest))
++                dao.insertSong(song("c-video", downloadedAt = LocalDateTime(2026, 1, 2, 0, 0, 0)))
++                dao.insertSong(
++                    song("not-downloaded", downloadState = 0, downloadedAt = LocalDateTime(2026, 2, 1, 0, 0, 0)),
++                )
++
++                val paged = mutableListOf<String>()
++                var offset = 0
++                while (true) {
++                    val page = dao.getDownloadedSongs(limit = 2, offset = offset)
++                    paged += page.map { it.videoId }
++                    if (page.size < 2) break
++                    offset += 2
++                }
++
++                // downloadedAt DESC, then videoId ASC for the tied pair; each row once.
++                assertEquals(listOf("a-video", "b-video", "c-video", "e-video"), paged)
++                assertEquals(paged.size, paged.toSet().size)
++            }
++        }
++
++    @Test
++    fun mostPlayedBoundaryTieBreaksByVideoId() =
++        runBlocking {
++            withDatabase { dao ->
++                for (i in 0..48) {
++                    dao.insertSong(song("p" + i.toString().padStart(2, '0'), totalPlayTime = 100))
++                }
++                // Six songs tie for the final top-50 slot, inserted out of order.
++                listOf("t-3", "t-0", "t-5", "t-1", "t-4", "t-2").forEach {
++                    dao.insertSong(song(it, totalPlayTime = 50))
++                }
++
++                val mostPlayed = dao.getMostPlayedSongs().first()
++
++                assertEquals(50, mostPlayed.size)
++                assertEquals("t-0", mostPlayed.last().videoId)
++                assertTrue(mostPlayed.none { it.videoId in setOf("t-1", "t-2", "t-3", "t-4", "t-5") })
++            }
++        }
++
++    @Test
++    fun likedByArtistOrdersByFavoriteAtThenVideoId() =
++        runBlocking {
++            withDatabase { dao ->
++                val newest = LocalDateTime(2026, 1, 3, 0, 0, 0)
++                dao.insertSong(
++                    song("b-liked", liked = true, favoriteAt = newest, artistId = listOf("UCtest")),
++                )
++                dao.insertSong(
++                    song("c-liked", liked = true, artistId = listOf("UCtest")),
++                )
++                dao.insertSong(
++                    song("a-liked", liked = true, favoriteAt = newest, artistId = listOf("UCtest")),
++                )
++                dao.insertSong(
++                    song("unliked", liked = false, favoriteAt = LocalDateTime(2026, 2, 1, 0, 0, 0), artistId = listOf("UCtest")),
++                )
++
++                val liked = dao.getLikedSongsByArtist("UCtest").first()
++
++                assertEquals(listOf("a-liked", "b-liked", "c-liked"), liked.map { it.videoId })
++            }
++        }
++
++    @Test
++    fun getAllSongsTieBreaksByVideoIdWhenInLibraryDatesTie() =
++        runBlocking {
++            withDatabase { dao ->
++                dao.insertSong(song("b-song"))
++                dao.insertSong(song("c-song"))
++                dao.insertSong(song("a-song"))
++
++                assertEquals(listOf("a-song", "b-song"), dao.getAllSongs(limit = 2).map { it.videoId })
++            }
++        }
++
++    private fun withDatabase(block: suspend (DatabaseDao) -> Unit) =
++        runBlocking {
++            val dir = Files.createTempDirectory("database-paging-order-test").toFile()
++            val db =
++                Room
++                    .databaseBuilder<MusicDatabase>(name = File(dir, "test.db").absolutePath)
++                    .addTypeConverter(Converters())
++                    .build()
++            try {
++                block(db.getDatabaseDao())
++            } finally {
++                db.close()
++                dir.deleteRecursively()
++            }
++        }
++}
+\ No newline at end of file

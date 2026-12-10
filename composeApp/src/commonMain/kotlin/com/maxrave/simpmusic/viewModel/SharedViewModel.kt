@@ -782,7 +782,7 @@ class SharedViewModel(
                                     if (_timeline.value.total > 0L || _timeline.value.isLive) {
                                         _timeline.update {
                                             it.copy(
-                                                total = mediaPlayerHandler.getPlayerDuration().takeIf { d -> d > 0L } ?: it.total,
+                                                total = resolvedDuration,
                                                 current = mediaState.progress,
                                                 loading = false,
                                             )
@@ -792,7 +792,7 @@ class SharedViewModel(
                                             it.copy(
                                                 current = mediaState.progress,
                                                 loading = true,
-                                                total = mediaPlayerHandler.getPlayerDuration().takeIf { d -> d > 0L } ?: it.total,
+                                                total = resolvedDuration,
                                             )
                                         }
                                     }

@@ -1,0 +1,72 @@
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/SingleFlightUpgrades.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/SingleFlightUpgrades.kt
+index cda08ec..e8c2844 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/SingleFlightUpgrades.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/SingleFlightUpgrades.kt
+@@ -18,7 +18,12 @@ import kotlinx.coroutines.sync.withLock
+  * attempt per videoId, launched on a detached application scope so a caller joining
+  * with a blocking budget can time out (or be interrupted on skip) without cancelling
+  * the attempt's database writes. Entries clear themselves on every settlement —
+- * success, failure or cancellation — so a later call always starts fresh.
++ * success, failure or cancellation — so a later call always starts fresh. A settled
++ * entry is treated as absent and replaced synchronously (#565), so "starts fresh"
++ * holds even while the cleanup coroutine is still queued behind IO work; the
++ * cleanup's identity guard keeps it from evicting the replacement. Concurrent
++ * joiners share the leader's result, including the gate inputs its block captured
++ * (online state, preferences, row snapshot) — leader-wins is deliberate.
+  */
+ internal class SingleFlightUpgrades {
+     private val mutex = Mutex()
+@@ -30,7 +35,10 @@ internal class SingleFlightUpgrades {
+         block: suspend () -> UpgradeResult,
+     ): Deferred<UpgradeResult> =
+         mutex.withLock {
+-            inFlight[videoId]?.let { return@withLock it }
++            // Settled entries are absent for every later call (#565): replacing here,
++            // under the mutex, makes a post-settlement call start fresh immediately
++            // instead of rejoining the completed deferred with stale gate state.
++            inFlight[videoId]?.takeIf { !it.isCompleted }?.let { return@withLock it }
+             val deferred =
+                 scope.async {
+                     try {
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/SingleFlightUpgradesTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SingleFlightUpgradesTest.kt
+index 12bed0e..05e6b5d 100644
+--- a/data/src/jvmTest/kotlin/com/maxrave/data/repository/SingleFlightUpgradesTest.kt
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SingleFlightUpgradesTest.kt
+@@ -48,10 +48,32 @@ class SingleFlightUpgradesTest {
+             singleFlight.execute("video-b", block).await()
+             assertEquals(2, calls.get())
+ 
+-            // Completion removes the in-flight entry (async on the detached scope):
+-            // poll until a fresh execution is accepted, bounded so CI stays fast.
+-            delay(200)
++            // #565: no sleep — a settled entry is replaced synchronously, so the
++            // very next call starts fresh without waiting for the async cleanup.
+             singleFlight.execute("video-a", block).await()
+             assertEquals(3, calls.get())
+         }
+-}
++
++    @Test
++    fun callAfterSettlementStartsFreshWithNewResult() =
++        runBlocking {
++            val calls = AtomicInteger(0)
++            val singleFlight = SingleFlightUpgrades()
++            val block: suspend () -> UpgradeResult = {
++                val n = calls.incrementAndGet()
++                UpgradeResult.SaavnWon("https://saavncdn.example/audio-$n", 320)
++            }
++
++            val results =
++                listOf(
++                    singleFlight.execute("video-a", block).await(),
++                    singleFlight.execute("video-a", block).await(),
++                    singleFlight.execute("video-a", block).await(),
++                )
++
++            // Every sequential call ran the block again and got its own result —
++            // none of them rejoined a completed deferred with a stale outcome.
++            assertEquals(3, calls.get())
++            assertEquals(3, results.toSet().size)
++        }
++}
+\ No newline at end of file

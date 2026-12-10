@@ -1,0 +1,299 @@
+diff --git a/data/src/commonMain/kotlin/DatabaseDao.kt b/data/src/commonMain/kotlin/DatabaseDao.kt
+index 1479f2a..f2c9d59 100644
+--- a/data/src/commonMain/kotlin/DatabaseDao.kt
++++ b/data/src/commonMain/kotlin/DatabaseDao.kt
+@@ -783,6 +783,35 @@ interface DatabaseDao {
+     @Update
+     suspend fun updateNewFormat(format: NewFormatEntity)
+ 
++    /**
++     * Conditional expiry/tracking refresh for `updateFormat` (#561): applies only
++     * while the row behind [videoId] is still the snapshot the caller read before
++     * its `player()` call — same expiry and audio URL. A concurrent insert (a
++     * JioSaavn upgrade winning its race during that call) changes both, so the
++     * refresh is a no-op instead of resurrecting the stale snapshot — old audio
++     * URL included — over the fresh row. Returns rows updated (0 or 1).
++     */
++    @Query(
++        """
++        UPDATE new_format
++        SET expired_time = :newExpiredTime, cpn = :cpn,
++            playbackTrackingVideostatsPlaybackUrl = :playbackUrl,
++            playbackTrackingAtrUrl = :atrUrl,
++            playbackTrackingVideostatsWatchtimeUrl = :watchtimeUrl
++        WHERE videoId = :videoId AND expired_time = :oldExpiredTime AND audioUrl IS :oldAudioUrl
++        """,
++    )
++    suspend fun refreshNewFormatIfUnchanged(
++        videoId: String,
++        oldExpiredTime: LocalDateTime,
++        oldAudioUrl: String?,
++        newExpiredTime: LocalDateTime,
++        cpn: String?,
++        playbackUrl: String?,
++        atrUrl: String?,
++        watchtimeUrl: String?,
++    ): Int
++
+     @Query("SELECT * FROM new_format WHERE videoId = :videoId")
+     suspend fun getNewFormat(videoId: String): NewFormatEntity?
+ 
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt b/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt
+index 346d946..d949083 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt
+@@ -549,6 +549,27 @@ internal class LocalDataSource(
+ 
+     suspend fun updateNewFormat(newFormatEntity: NewFormatEntity) = databaseDao.updateNewFormat(newFormatEntity)
+ 
++    suspend fun refreshNewFormatIfUnchanged(
++        videoId: String,
++        oldExpiredTime: LocalDateTime,
++        oldAudioUrl: String?,
++        newExpiredTime: LocalDateTime,
++        cpn: String?,
++        playbackUrl: String?,
++        atrUrl: String?,
++        watchtimeUrl: String?,
++    ): Int =
++        databaseDao.refreshNewFormatIfUnchanged(
++            videoId = videoId,
++            oldExpiredTime = oldExpiredTime,
++            oldAudioUrl = oldAudioUrl,
++            newExpiredTime = newExpiredTime,
++            cpn = cpn,
++            playbackUrl = playbackUrl,
++            atrUrl = atrUrl,
++            watchtimeUrl = watchtimeUrl,
++        )
++
+     suspend fun getNewFormatAsFlow(videoId: String) = databaseDao.getNewFormatAsFlow(videoId)
+ 
+     suspend fun deleteYouTubeNewFormats() = databaseDao.deleteYouTubeNewFormats()
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index bd52eca..cb03ce2 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -344,28 +344,39 @@ internal class StreamRepositoryImpl(
+                     .player(videoId)
+                     .onSuccess { triple ->
+                         val response = triple.second
+-                        localDataSource.updateNewFormat(
+-                            oldFormat.copy(
+-                                expiredTime = now().plusSeconds(response.streamingData?.expiresInSeconds?.toLong() ?: 0L),
+-                                playbackTrackingVideostatsPlaybackUrl =
++                        // Conditional on the snapshot read above (#561): if a concurrent
++                        // insert (a JioSaavn upgrade landing during the player() call)
++                        // replaced the row, this updates 0 rows and the fresh row —
++                        // Saavn URL included — survives untouched.
++                        val updated =
++                            localDataSource.refreshNewFormatIfUnchanged(
++                                videoId = videoId,
++                                oldExpiredTime = oldFormat.expiredTime,
++                                oldAudioUrl = oldFormat.audioUrl,
++                                newExpiredTime =
++                                    now().plusSeconds(response.streamingData?.expiresInSeconds?.toLong() ?: 0L),
++                                cpn = triple.first,
++                                playbackUrl =
+                                     response.playbackTracking?.videostatsPlaybackUrl?.baseUrl?.replace(
+                                         "https://s.youtube.com",
+                                         "https://music.youtube.com",
+                                     ),
+-                                playbackTrackingAtrUrl =
++                                atrUrl =
+                                     response.playbackTracking?.atrUrl?.baseUrl?.replace(
+                                         "https://s.youtube.com",
+                                         "https://music.youtube.com",
+                                     ),
+-                                playbackTrackingVideostatsWatchtimeUrl =
++                                watchtimeUrl =
+                                     response.playbackTracking?.videostatsWatchtimeUrl?.baseUrl?.replace(
+                                         "https://s.youtube.com",
+                                         "https://music.youtube.com",
+                                     ),
+-                                cpn = triple.first,
+-                            ),
+-                        )
+-                        Logger.w("UpdateFormat", "Updated format for $videoId")
++                            )
++                        if (updated > 0) {
++                            Logger.w("UpdateFormat", "Updated format for $videoId")
++                        } else {
++                            Logger.i("UpdateFormat", "Format for $videoId changed during refresh; update skipped")
++                        }
+                     }.onFailure { throwable ->
+                         Logger.e("UpdateFormat", "Error: ${throwable.message}")
+                     }
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/NewFormatConditionalRefreshTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/NewFormatConditionalRefreshTest.kt
+new file mode 100644
+index 0000000..d4295d5
+--- /dev/null
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/NewFormatConditionalRefreshTest.kt
+@@ -0,0 +1,166 @@
++package com.maxrave.data.repository
++
++import DatabaseDao
++import androidx.room.Room
++import com.maxrave.data.db.Converters
++import com.maxrave.data.db.MusicDatabase
++import com.maxrave.domain.data.entities.NewFormatEntity
++import kotlinx.coroutines.runBlocking
++import kotlinx.datetime.LocalDateTime
++import java.io.File
++import java.nio.file.Files
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++/**
++ * Regression suite for #561: the expiry/tracking refresh behind `updateFormat`
++ * must never write its stale snapshot over a row a concurrent insert (a JioSaavn
++ * upgrade landing during the refresh's `player()` call) replaced underneath it.
++ * Runs against a real Room database so the conditional SQL itself is exercised,
++ * including the `expired_time` epoch-millis converter round-trip.
++ */
++class NewFormatConditionalRefreshTest {
++    private val oldExpiredTime = LocalDateTime(2026, 1, 1, 0, 0, 0)
++    private val newExpiredTime = LocalDateTime(2026, 1, 1, 6, 0, 0)
++
++    private fun youTubeRow(audioUrl: String? = OLD_AUDIO_URL) =
++        NewFormatEntity(
++            videoId = VIDEO_ID,
++            itag = 251,
++            mimeType = "audio/webm",
++            codecs = "opus",
++            bitrate = 160_000,
++            sampleRate = 48_000,
++            contentLength = 1_000L,
++            loudnessDb = null,
++            lengthSeconds = 200,
++            playbackTrackingVideostatsPlaybackUrl = OLD_PLAYBACK_URL,
++            playbackTrackingAtrUrl = OLD_ATR_URL,
++            playbackTrackingVideostatsWatchtimeUrl = OLD_WATCHTIME_URL,
++            expiredTime = oldExpiredTime,
++            cpn = OLD_CPN,
++            audioUrl = audioUrl,
++            videoUrl = null,
++        )
++
++    /** Mirrors the row `attemptSaavnOnly` inserts: itag 0, tracking/cpn carried over. */
++    private fun saavnRow() =
++        NewFormatEntity(
++            videoId = VIDEO_ID,
++            itag = 0,
++            mimeType = "audio/mp4",
++            codecs = "mp4a.40.2",
++            bitrate = 320_000,
++            sampleRate = null,
++            contentLength = null,
++            loudnessDb = null,
++            lengthSeconds = 200,
++            playbackTrackingVideostatsPlaybackUrl = OLD_PLAYBACK_URL,
++            playbackTrackingAtrUrl = OLD_ATR_URL,
++            playbackTrackingVideostatsWatchtimeUrl = OLD_WATCHTIME_URL,
++            expiredTime = LocalDateTime(2026, 1, 1, 1, 0, 0),
++            cpn = OLD_CPN,
++            audioUrl = SAAVN_AUDIO_URL,
++            videoUrl = null,
++        )
++
++    private suspend fun DatabaseDao.refresh(old: NewFormatEntity): Int =
++        refreshNewFormatIfUnchanged(
++            videoId = old.videoId,
++            oldExpiredTime = old.expiredTime,
++            oldAudioUrl = old.audioUrl,
++            newExpiredTime = newExpiredTime,
++            cpn = NEW_CPN,
++            playbackUrl = NEW_PLAYBACK_URL,
++            atrUrl = NEW_ATR_URL,
++            watchtimeUrl = NEW_WATCHTIME_URL,
++        )
++
++    @Test
++    fun refreshAppliesToUnchangedRow() =
++        runBlocking {
++            withDatabase { dao ->
++                val old = youTubeRow()
++                dao.insertNewFormat(old)
++
++                assertEquals(1, dao.refresh(old))
++
++                val row = dao.getNewFormat(VIDEO_ID)
++                assertEquals(newExpiredTime, row?.expiredTime)
++                assertEquals(NEW_CPN, row?.cpn)
++                assertEquals(NEW_PLAYBACK_URL, row?.playbackTrackingVideostatsPlaybackUrl)
++                assertEquals(NEW_ATR_URL, row?.playbackTrackingAtrUrl)
++                assertEquals(NEW_WATCHTIME_URL, row?.playbackTrackingVideostatsWatchtimeUrl)
++                assertEquals(OLD_AUDIO_URL, row?.audioUrl)
++                assertEquals(251, row?.itag)
++            }
++        }
++
++    @Test
++    fun refreshIsNoOpAfterConcurrentSaavnReplace() =
++        runBlocking {
++            withDatabase { dao ->
++                val old = youTubeRow()
++                dao.insertNewFormat(old)
++                // The upgrade lands while the refresh's player() call is in flight.
++                val saavn = saavnRow()
++                dao.insertNewFormat(saavn)
++
++                assertEquals(0, dao.refresh(old))
++
++                val row = dao.getNewFormat(VIDEO_ID)
++                assertEquals(0, row?.itag)
++                assertEquals(SAAVN_AUDIO_URL, row?.audioUrl)
++                assertEquals(saavn.expiredTime, row?.expiredTime)
++                assertEquals(320_000, row?.bitrate)
++                assertEquals(OLD_CPN, row?.cpn)
++            }
++        }
++
++    @Test
++    fun refreshMatchesNullAudioUrlSnapshot() =
++        runBlocking {
++            withDatabase { dao ->
++                val old = youTubeRow(audioUrl = null)
++                dao.insertNewFormat(old)
++
++                assertEquals(1, dao.refresh(old))
++                assertEquals(newExpiredTime, dao.getNewFormat(VIDEO_ID)?.expiredTime)
++
++                // A null snapshot must not match a row that gained a URL meanwhile.
++                dao.insertNewFormat(youTubeRow())
++                assertEquals(0, dao.refresh(old))
++                assertEquals(OLD_AUDIO_URL, dao.getNewFormat(VIDEO_ID)?.audioUrl)
++            }
++        }
++
++    private fun withDatabase(block: suspend (DatabaseDao) -> Unit) =
++        runBlocking {
++            val dir = Files.createTempDirectory("new-format-refresh-test").toFile()
++            val db =
++                Room
++                    .databaseBuilder<MusicDatabase>(name = File(dir, "test.db").absolutePath)
++                    .addTypeConverter(Converters())
++                    .build()
++            try {
++                block(db.getDatabaseDao())
++            } finally {
++                db.close()
++                dir.deleteRecursively()
++            }
++        }
++
++    private companion object {
++        const val VIDEO_ID = "video-a"
++        const val OLD_AUDIO_URL = "https://old.example/audio.webm"
++        const val SAAVN_AUDIO_URL = "https://saavncdn.example/audio.aac"
++        const val OLD_CPN = "old-cpn"
++        const val NEW_CPN = "new-cpn"
++        const val OLD_PLAYBACK_URL = "https://old.example/playback"
++        const val OLD_ATR_URL = "https://old.example/atr"
++        const val OLD_WATCHTIME_URL = "https://old.example/watchtime"
++        const val NEW_PLAYBACK_URL = "https://new.example/playback"
++        const val NEW_ATR_URL = "https://new.example/atr"
++        const val NEW_WATCHTIME_URL = "https://new.example/watchtime"
++    }
++}
+\ No newline at end of file

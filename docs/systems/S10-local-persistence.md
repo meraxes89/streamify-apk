@@ -39,9 +39,10 @@ tests: [core/data/src/jvmTest/]
 ## Known limits / debt
 
 - `runBlocking` DataStore reads on service/main threads were flagged in the Phase-1 audit.
+- Pagined/limited song queries are deterministic (#567, `patches/core/0015-deterministic-paging-order.patch`): `getDownloadedSongs`/`getDownloadingSongs` previously had no `ORDER BY`, so the 100-per-page read loop walked physical row order and a download completing mid-loop shifted offsets (duplicate/dropped rows); `getMostPlayedSongs`, `getLikedSongsByArtist`, `getAllSongs`, and the sibling limited queries (liked songs/thumbnails, canvas songs, liked albums/playlists) resolved ties physically, flipping top-50 membership after VACUUM/restore. All now order by their display key plus a primary-key tie-break matching the downstream ViewModel sorts. Covered by `DatabasePagingOrderTest`.
 
 ## Refinement backlog
 
 - Replace blocking reads with cached settings snapshots.
 
-<!-- doc-verified-against: 48aa137e898aadb316bedca246cadfbdbdb64253 -->
+<!-- doc-verified-against: 8551b94594e8f87e4f835734cb2c635c8b2eead6 -->

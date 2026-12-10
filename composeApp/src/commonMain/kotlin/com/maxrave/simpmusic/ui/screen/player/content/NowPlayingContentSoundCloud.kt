@@ -344,9 +344,20 @@ private fun NowPlayingSoundCloudLayout(
         withTimeoutOrNull(SEEK_SETTLE_TIMEOUT_MS) { state.timelineFlow.first { abs(it.current - target) < SEEK_SETTLED_WITHIN_MS } }
         pendingSeekMs = null
     }
+    // Snapshot holder for the raw timeline (#568): the paused branch of
+    // rememberSteadyPlayhead watches the provider through snapshotFlow, which only
+    // re-evaluates on snapshot-state reads -- the plain StateFlow.value read this
+    // replaced registered nothing, so the playhead froze at its pause position and
+    // the waveform snapped back there once a scrub settled (and kept the old
+    // track's position after a paused skip). Collecting into a mutableLongStateOf
+    // (the LyricsView rawReports pattern) makes the provider a snapshot read.
+    val timelineMs = remember(state.timelineFlow) { mutableLongStateOf(state.timelineFlow.value.current) }
+    LaunchedEffect(state.timelineFlow) {
+        state.timelineFlow.collect { timelineMs.longValue = it.current }
+    }
     // Not running while a scrub settles either: it then follows the reports, so it starts again from
     // where the player actually landed instead of gliding there from where the drag began.
-    val playhead = rememberSteadyPlayhead(rawMsProvider = { state.timelineFlow.value.current }, running = isPlaying && !scrubbing && pendingSeekMs == null)
+    val playhead = rememberSteadyPlayhead(rawMsProvider = { timelineMs.longValue }, running = isPlaying && !scrubbing && pendingSeekMs == null)
     // Read where it is used (the waveform draws it every frame) rather than here, so a moving
     // playhead redraws the waveform without recomposing the whole card each frame.
     val position = remember { { if (scrubbing) scrubMs else pendingSeekMs ?: playhead.value } }
