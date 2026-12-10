@@ -60,7 +60,7 @@ verified: 3292f752201d93c44ff23654e15a0a0e1f87ca19
    the live position under a ~125 ms ramp, promotes it (delegate swap +
    `AudioPipelineCollector.promote`), and settles SWAPPED so the badge
    clears only when the audio actually switches. Guards: not casting, not
-   crossfading (≥1500 ms since the last transition), ≥10 s remaining
+   crossfading — with the ≥1500 ms post-transition settle waited out inside the swap, never an abort (most detached wins land 400–1500 ms after track load; review #576) — ≥10 s remaining
    (speed-scaled), not live/video/download-cached, play-when-ready, player
    READY. The outgoing player is retained paused for a 10 s watch window;
    an error inside it force-pins YouTube, restores the retained player at

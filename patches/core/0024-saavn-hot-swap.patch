@@ -64,7 +64,7 @@ index 84965f3..be0079d 100644
      const val ERROR_CODE_TIMEOUT = 1003
  
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-index 83a5d7a..335d0cf 100644
+index 83a5d7a..88609be 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 @@ -27,6 +27,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -109,7 +109,7 @@ index 83a5d7a..335d0cf 100644
  import kotlinx.coroutines.withTimeoutOrNull
  import java.util.Collections
  import java.util.IdentityHashMap
-@@ -98,6 +106,46 @@ import kotlin.random.Random
+@@ -98,6 +106,49 @@ import kotlin.random.Random
  
  private const val TAG = "CrossfadeExoPlayerAdapter"
  
@@ -123,12 +123,17 @@ index 83a5d7a..335d0cf 100644
 + * from the next play through its inserted row.
 + */
 +internal object SaavnHotSwapGuard {
++    /**
++     * Instant-admission guards only. The post-transition settle grace is NOT
++     * an abort condition (review #576): most detached wins land 400–1500 ms
++     * after track load, and BitChord's `swapIn` delays instead of dropping
++     * them — `performSaavnHotSwap` waits out the remainder before promoting.
++     */
 +    fun shouldSwap(
 +        isCurrentTrack: Boolean,
 +        isCastActive: Boolean,
 +        isCrossfading: Boolean,
 +        alreadySwapping: Boolean,
-+        msSinceTransition: Long,
 +        remainingMs: Long,
 +        alreadySaavnPinned: Boolean,
 +        isLive: Boolean,
@@ -137,13 +142,11 @@ index 83a5d7a..335d0cf 100644
 +        hasDownloadBytes: Boolean,
 +        playerReady: Boolean,
 +        minRemainingMs: Long = 10_000L,
-+        transitionSettleMs: Long = 1_500L,
 +    ): Boolean =
 +        isCurrentTrack &&
 +            !isCastActive &&
 +            !isCrossfading &&
 +            !alreadySwapping &&
-+            msSinceTransition >= transitionSettleMs &&
 +            remainingMs >= minRemainingMs &&
 +            !alreadySaavnPinned &&
 +            !isLive &&
@@ -156,7 +159,7 @@ index 83a5d7a..335d0cf 100644
  /**
   * ExoPlayer implementation of [MediaPlayerInterface] with crossfade support.
   *
-@@ -454,6 +502,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -454,6 +505,7 @@ internal class CrossfadeExoPlayerAdapter(
          coroutineScope.launch {
              currentPlayer?.setPreferredAudioDevice(device)
              secondaryPlayer?.setPreferredAudioDevice(device)
@@ -164,7 +167,7 @@ index 83a5d7a..335d0cf 100644
              precachedPlayers.values.forEach { it.player.setPreferredAudioDevice(device) }
          }
      }
-@@ -511,6 +560,42 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -511,6 +563,50 @@ internal class CrossfadeExoPlayerAdapter(
      @Volatile
      private var secondaryPlayerFilter: CrossfadeFilterAudioProcessor? = null
  
@@ -195,6 +198,14 @@ index 83a5d7a..335d0cf 100644
 +    @Volatile
 +    private var hotSwapPromoted = false
 +
++    /**
++     * True only while an unpromoted swap owns the pin flip it performed
++     * (#576): cancel/restore paths may force the pin back to YouTube solely
++     * for a flip this swap made — never for tracks that started on JioSaavn.
++     */
++    @Volatile
++    private var hotSwapPinFlipped = false
++
 +    private var saavnHotSwapCollectJob: Job? = null
 +
 +    /** elapsedRealtime of the last track transition (load promote / crossfade finalize / commit). */
@@ -207,7 +218,7 @@ index 83a5d7a..335d0cf 100644
      /** Index we're crossfading from; used when cancelling to revert localCurrentMediaItemIndex. */
      @Volatile
      private var crossfadeFromIndex = -1
-@@ -583,6 +668,17 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -583,6 +679,17 @@ internal class CrossfadeExoPlayerAdapter(
          currentPlayerFilter = initialPlayerWithFilter.filter
          pipelineCollector.promote(currentPlayer)
  
@@ -225,7 +236,7 @@ index 83a5d7a..335d0cf 100644
          // Wire up playlist navigation so ForwardingPlayer (and thus MediaSession)
          // can see the full playlist state instead of the single-item ExoPlayer state.
          // Only navigation commands are overridden — NOT getMediaItemCount/getCurrentMediaItemIndex
-@@ -636,6 +732,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -636,6 +743,7 @@ internal class CrossfadeExoPlayerAdapter(
              castRemotePlayer = remotePlayer
              Logger.w(TAG, "Cast session active on ${deviceName ?: "unknown device"} — local playback suspended")
              coroutineScope.launch {
@@ -233,7 +244,7 @@ index 83a5d7a..335d0cf 100644
                  // Kill anything that makes local noise or wastes battery while remote.
                  crossfadeJob?.cancel()
                  crossfadeJob = null
-@@ -973,6 +1070,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -973,6 +1081,7 @@ internal class CrossfadeExoPlayerAdapter(
          }
          coroutineScope.launch {
              try {
@@ -241,7 +252,7 @@ index 83a5d7a..335d0cf 100644
                  forwardingPlayer.suppressPlaybackEnded = false
                  // Cancel any ongoing crossfade by committing the incoming track (A+1) as current.
                  // Direction 1: pausing during a crossfade stays on A+1 (the track the UI already
-@@ -1020,6 +1118,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1020,6 +1129,7 @@ internal class CrossfadeExoPlayerAdapter(
              return
          }
          coroutineScope.launch {
@@ -249,7 +260,7 @@ index 83a5d7a..335d0cf 100644
              autoAdvance.clearAll()
              cancelCrossfadeMessage()
              forwardingPlayer.suppressPlaybackEnded = false
-@@ -1046,6 +1145,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1046,6 +1156,7 @@ internal class CrossfadeExoPlayerAdapter(
          cachedPosition = positionMs
          autoAdvance.clearAll()
          coroutineScope.launch {
@@ -257,7 +268,7 @@ index 83a5d7a..335d0cf 100644
              // Seeking mid-crossfade: commit the incoming track (A+1) as current first, the same way
              // pause() does. The progress bar the user just dragged belongs to A+1 — that is the
              // track the UI shows and the one position updates are read from during a crossfade.
-@@ -1072,6 +1172,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1072,6 +1183,7 @@ internal class CrossfadeExoPlayerAdapter(
          if (mediaItemIndex !in playlist.indices) return
  
          coroutineScope.launch {
@@ -265,7 +276,7 @@ index 83a5d7a..335d0cf 100644
              autoAdvance.clearAll()
              cancelCrossfadeMessage()
              val shouldPlay = internalPlayWhenReady
-@@ -1198,6 +1299,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1198,6 +1310,7 @@ internal class CrossfadeExoPlayerAdapter(
  
      override fun setMediaItem(mediaItem: GenericMediaItem) {
          coroutineScope.launch {
@@ -273,7 +284,7 @@ index 83a5d7a..335d0cf 100644
              autoAdvance.clearAll()
              cancelCrossfadeMessage()
              // Cancel ongoing operations
-@@ -1291,6 +1393,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1291,6 +1404,7 @@ internal class CrossfadeExoPlayerAdapter(
              // earlier (a radio trimming its history) can shrink the playlist between an outside check
              // and this body — issue #2156's crash shape, fixed the same way in MpvPlayerAdapter.
              if (index !in playlist.indices) return@launch
@@ -281,7 +292,7 @@ index 83a5d7a..335d0cf 100644
              // Where the track sat in the shuffled order, read before the order loses it.
              val shuffledPos = if (internalShuffleModeEnabled) shuffleIndices.getOrNull(index) ?: -1 else -1
              val track = playlist.removeAt(index)
-@@ -1403,6 +1506,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1403,6 +1517,7 @@ internal class CrossfadeExoPlayerAdapter(
          coroutineScope.launch {
              // Same reason as removeMediaItem (issue #2156).
              if (fromIndex !in playlist.indices || toIndex !in playlist.indices) return@launch
@@ -289,7 +300,7 @@ index 83a5d7a..335d0cf 100644
              val item = playlist.removeAt(fromIndex)
              playlist.add(toIndex, item)
  
-@@ -1466,6 +1570,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1466,6 +1581,7 @@ internal class CrossfadeExoPlayerAdapter(
  
      override fun clearMediaItems() {
          coroutineScope.launch {
@@ -297,7 +308,7 @@ index 83a5d7a..335d0cf 100644
              autoAdvance.clearAll()
              cancelCrossfadeMessage()
              playlist.clear()
-@@ -1484,6 +1589,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1484,6 +1600,7 @@ internal class CrossfadeExoPlayerAdapter(
          coroutineScope.launch {
              // Same reason as removeMediaItem (issue #2156).
              if (index !in playlist.indices) return@launch
@@ -305,7 +316,7 @@ index 83a5d7a..335d0cf 100644
              playlist[index] = mediaItem
  
              precachedPlayers.remove(mediaItem.mediaId)?.let { cached ->
-@@ -1728,6 +1834,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1728,6 +1845,7 @@ internal class CrossfadeExoPlayerAdapter(
              currentPlayer?.playbackParameters = params
              // Also apply to secondary player during crossfade
              secondaryPlayer?.playbackParameters = params
@@ -313,7 +324,7 @@ index 83a5d7a..335d0cf 100644
              // Receiver support varies (speed only, no pitch) — best-effort while casting.
              castRemotePlayer?.let { remote ->
                  runCatching { remote.playbackParameters = params }
-@@ -1745,7 +1852,12 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1745,7 +1863,12 @@ internal class CrossfadeExoPlayerAdapter(
              Logger.w(TAG, "Setting volume to $value")
              internalVolume = value.coerceIn(0f, 1f)
              castRemotePlayer?.volume = internalVolume
@@ -327,7 +338,7 @@ index 83a5d7a..335d0cf 100644
              listeners.forEach { it.onVolumeChanged(internalVolume) }
          }
  
-@@ -1819,6 +1931,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1819,6 +1942,7 @@ internal class CrossfadeExoPlayerAdapter(
              currentPlayer?.skipSilenceEnabled = value
              // Also apply to secondary player during crossfade
              secondaryPlayer?.skipSilenceEnabled = value
@@ -335,7 +346,7 @@ index 83a5d7a..335d0cf 100644
          }
  
      // ========== Listener Management ==========
-@@ -1848,6 +1961,15 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1848,6 +1972,15 @@ internal class CrossfadeExoPlayerAdapter(
          currentPlayerFilter = null
          isCrossfading = false
  
@@ -351,7 +362,7 @@ index 83a5d7a..335d0cf 100644
          abandonAudioFocusInternal()
          coroutineScope.cancel()
          cleanupCurrentPlayerInternal()
-@@ -1965,6 +2087,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -1965,6 +2098,7 @@ internal class CrossfadeExoPlayerAdapter(
      ) {
          if (index !in playlist.indices) return
  
@@ -359,7 +370,7 @@ index 83a5d7a..335d0cf 100644
          val mediaItem = playlist[index]
          val videoId = mediaItem.mediaId
  
-@@ -2104,6 +2227,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2104,6 +2238,7 @@ internal class CrossfadeExoPlayerAdapter(
  
                      // Start position updates
                      startPositionUpdates()
@@ -367,7 +378,7 @@ index 83a5d7a..335d0cf 100644
  
                      // Eagerly load audio metadata for auto crossfade calculations
                      // so it's available when position updates check the trigger threshold
-@@ -2231,6 +2355,18 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2231,6 +2366,18 @@ internal class CrossfadeExoPlayerAdapter(
                          return
                      }
  
@@ -386,7 +397,7 @@ index 83a5d7a..335d0cf 100644
                      // Retry for source errors (expired/invalid stream URL)
                      // ERROR_CODE_PARSING_CONTAINER_MALFORMED (3001) = server returned non-media response (e.g. HTML error page)
                      // ERROR_CODE_IO_BAD_HTTP_STATUS (2004) = HTTP 403/410 from expired URL
-@@ -2394,6 +2530,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2394,6 +2541,7 @@ internal class CrossfadeExoPlayerAdapter(
          activePlayerListener?.let { listener ->
              currentPlayer?.removeListener(listener)
              secondaryPlayer?.removeListener(listener)
@@ -394,7 +405,7 @@ index 83a5d7a..335d0cf 100644
          }
          activePlayerListener = null
      }
-@@ -2413,6 +2550,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2413,6 +2561,7 @@ internal class CrossfadeExoPlayerAdapter(
      private fun cleanupCurrentPlayerInternal() {
          stopPositionUpdates()
          cleanupPlayerListenerInternal()
@@ -402,7 +413,7 @@ index 83a5d7a..335d0cf 100644
  
          // Cancel any ongoing crossfade
          crossfadeJob?.cancel()
-@@ -2463,6 +2601,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2463,6 +2612,7 @@ internal class CrossfadeExoPlayerAdapter(
  
          setCrossfading(false)
          crossfadeFromIndex = -1
@@ -410,7 +421,7 @@ index 83a5d7a..335d0cf 100644
      }
  
      // ========== Internal: Track End ==========
-@@ -2716,7 +2855,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -2716,7 +2866,7 @@ internal class CrossfadeExoPlayerAdapter(
       * event is then ignored (no listener to fire).
       */
      private fun triggerCrossfadeTransition(nextIndex: Int) {
@@ -419,7 +430,7 @@ index 83a5d7a..335d0cf 100644
  
          // Pinned now, not inside the launch: the target is already chosen, and an append that runs
          // before the fade makes it current must not take its slot.
-@@ -3559,6 +3698,17 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -3559,6 +3709,17 @@ internal class CrossfadeExoPlayerAdapter(
          // Outgoing tempo reaches target within the first [BPM_RAMP_PORTION] of the
          // crossfade (smoothstep S-curve) and then holds for the remainder.
          private const val BPM_RAMP_PORTION = 0.6f
@@ -437,7 +448,7 @@ index 83a5d7a..335d0cf 100644
      }
  
      /**
-@@ -3619,11 +3769,328 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -3619,11 +3780,352 @@ internal class CrossfadeExoPlayerAdapter(
  
          // Start position tracking
          startPositionUpdates()
@@ -497,7 +508,6 @@ index 83a5d7a..335d0cf 100644
 +                isCastActive = isCastActive,
 +                isCrossfading = isCrossfading,
 +                alreadySwapping = isHotSwapping,
-+                msSinceTransition = SystemClock.elapsedRealtime() - lastTransitionMs,
 +                remainingMs = remainingMs,
 +                alreadySaavnPinned = sessionPins?.pinOf(rawMediaId) == SaavnSessionProvider.SAAVN,
 +                isLive = isCurrentTrackLive(),
@@ -508,7 +518,6 @@ index 83a5d7a..335d0cf 100644
 +                    internalState.isInReadyState() &&
 +                        player?.playbackState == Player.STATE_READY,
 +                minRemainingMs = SAAVN_HOT_SWAP_MIN_REMAINING_MS,
-+                transitionSettleMs = SAAVN_HOT_SWAP_TRANSITION_SETTLE_MS,
 +            )
 +        if (!shouldSwap || player == null) {
 +            Logger.d(TAG, "Saavn hot-swap skipped for ${event.videoId} (guard)")
@@ -521,6 +530,7 @@ index 83a5d7a..335d0cf 100644
 +            return
 +        }
 +        hotSwapPromoted = false
++        hotSwapPinFlipped = false
 +        val indexAtStart = localCurrentMediaItemIndex
 +        hotSwapJob =
 +            coroutineScope.launch {
@@ -547,6 +557,7 @@ index 83a5d7a..335d0cf 100644
 +        var promoted = false
 +        try {
 +            sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.SAAVN)
++            hotSwapPinFlipped = true
 +            val pwf = createExoPlayerInstance(rawMediaId)
 +            val newPlayer = pwf.player
 +            newPlayerRef = newPlayer
@@ -569,6 +580,14 @@ index 83a5d7a..335d0cf 100644
 +            // ahead of the swap point instead of freezing at the seek target.
 +            newPlayer.play()
 +            val ready = awaitPlayerReadyForCrossfade(newPlayer, SAAVN_HOT_SWAP_READY_TIMEOUT_MS)
++            // Post-transition settle grace (review #576): delay — never abort —
++            // until >=1500ms after the last track transition, BitChord-style.
++            // Prepare time already counts toward it; transport cancellation
++            // during the wait aborts via the finally below.
++            val settleWaitMs =
++                SAAVN_HOT_SWAP_TRANSITION_SETTLE_MS -
++                    (SystemClock.elapsedRealtime() - lastTransitionMs)
++            if (settleWaitMs > 0L) delay(settleWaitMs)
 +            if (
 +                !ready ||
 +                currentPlayer !== oldPlayer ||
@@ -584,6 +603,12 @@ index 83a5d7a..335d0cf 100644
 +            val livePos = oldPlayer.currentPosition
 +            if (livePos >= 0L && abs(newPlayer.currentPosition - livePos) > 250L) {
 +                newPlayer.seekTo(livePos)
++                // The backward seek may land outside the back-buffer (review
++                // #576): confirm READY at the corrected position before the
++                // ramp, or abort instead of promoting into a rebuffer gap.
++                val reReady =
++                    awaitPlayerReadyForCrossfade(newPlayer, SAAVN_HOT_SWAP_READY_TIMEOUT_MS)
++                if (!reReady) throw SaavnHotSwapAbortedException()
 +            }
 +            val fromVolume = oldPlayer.volume
 +            for (step in 1..SAAVN_HOT_SWAP_RAMP_STEPS) {
@@ -608,11 +633,12 @@ index 83a5d7a..335d0cf 100644
 +            currentPlayer = newPlayer
 +            promoted = true
 +            hotSwapPromoted = true
++            hotSwapPinFlipped = false
 +            currentPlayerFilter = pwf.filter
 +            pipelineCollector.promote(newPlayer)
 +            setupPlayerListenerInternal(newPlayer)
 +            forwardingPlayer.swapDelegate(newPlayer)
-+            newPlayer.volume = internalVolume
++            newPlayer.volume = internalVolume * duckGain
 +            newPlayer.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
 +            newPlayer.skipSilenceEnabled = internalSkipSilence
 +            if (!internalPlayWhenReady) newPlayer.pause()
@@ -642,12 +668,12 @@ index 83a5d7a..335d0cf 100644
 +                    hotSwapFilter = null
 +                }
 +                // Restore the served provider's pin before the next chunk can
-+                // resolve under the flipped one (#564 class).
-+                if (
-+                    sessionPins?.pinOf(rawMediaId) == SaavnSessionProvider.SAAVN &&
-+                    currentPlayer === oldPlayer
-+                ) {
++                // resolve under the flipped one (#564 class) — only for a flip
++                // this swap performed (review #576: tracks that started on
++                // JioSaavn from 0:00 must never be re-pinned to YouTube here).
++                if (hotSwapPinFlipped && currentPlayer === oldPlayer) {
 +                    sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.YOUTUBE)
++                    hotSwapPinFlipped = false
 +                }
 +                withContext(NonCancellable) {
 +                    settleSaavnUpgradeEvent(event.videoId, SaavnUpgradeSettleResult.ABORTED)
@@ -715,6 +741,7 @@ index 83a5d7a..335d0cf 100644
 +        val oldFilter = hotSwapOldFilter
 +        hotSwapOldFilter = null
 +        sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.YOUTUBE)
++        hotSwapPinFlipped = false
 +        cleanupPlayerListenerInternal()
 +        currentPlayer = old
 +        currentPlayerFilter = oldFilter
@@ -724,7 +751,7 @@ index 83a5d7a..335d0cf 100644
 +        cleanupPlayerInternal(failedPlayer)
 +        old.seekTo(resumePos)
 +        cachedPosition = resumePos
-+        old.volume = internalVolume
++        old.volume = internalVolume * duckGain
 +        old.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
 +        old.skipSilenceEnabled = internalSkipSilence
 +        if (internalPlayWhenReady) old.play()
@@ -756,9 +783,17 @@ index 83a5d7a..335d0cf 100644
 +            hotSwapPromoted = false
 +            return
 +        }
++        // Only an unpromoted swap can have flipped the pin (review #576): a
++        // track that started on JioSaavn from 0:00 carries a SAAVN pin with
++        // hotSwapPinFlipped == false and must keep it across pause/seek.
 +        val rawMediaId = currentMediaItem?.mediaId
-+        if (rawMediaId != null && sessionPins?.pinOf(rawMediaId) == SaavnSessionProvider.SAAVN) {
++        if (
++            hotSwapPinFlipped &&
++            rawMediaId != null &&
++            sessionPins?.pinOf(rawMediaId) == SaavnSessionProvider.SAAVN
++        ) {
 +            sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.YOUTUBE)
++            hotSwapPinFlipped = false
 +        }
 +        hotSwapJob?.cancel()
 +    }
@@ -766,7 +801,7 @@ index 83a5d7a..335d0cf 100644
      // ========== Internal: Position Updates ==========
  
      /**
-@@ -3675,6 +4142,7 @@ internal class CrossfadeExoPlayerAdapter(
+@@ -3675,6 +4177,7 @@ internal class CrossfadeExoPlayerAdapter(
                                      !crossfadeSuppressed &&
                                      internalRepeatMode != PlayerConstants.REPEAT_MODE_ONE &&
                                      !isCrossfading &&
@@ -776,10 +811,10 @@ index 83a5d7a..335d0cf 100644
                                      pos > 0 &&
 diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt
 new file mode 100644
-index 0000000..007c646
+index 0000000..a456b8d
 --- /dev/null
 +++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,64 @@
 +package com.maxrave.media3.exoplayer
 +
 +import org.junit.Assert.assertFalse
@@ -792,7 +827,6 @@ index 0000000..007c646
 +        isCastActive: Boolean = false,
 +        isCrossfading: Boolean = false,
 +        alreadySwapping: Boolean = false,
-+        msSinceTransition: Long = 2_000L,
 +        remainingMs: Long = 60_000L,
 +        alreadySaavnPinned: Boolean = false,
 +        isLive: Boolean = false,
@@ -806,7 +840,6 @@ index 0000000..007c646
 +            isCastActive = isCastActive,
 +            isCrossfading = isCrossfading,
 +            alreadySwapping = alreadySwapping,
-+            msSinceTransition = msSinceTransition,
 +            remainingMs = remainingMs,
 +            alreadySaavnPinned = alreadySaavnPinned,
 +            isLive = isLive,
@@ -835,12 +868,9 @@ index 0000000..007c646
 +        assertFalse(shouldSwap(playerReady = false))
 +    }
 +
-+    @Test
-+    fun transitionSettleBoundaryIsInclusive() {
-+        // BitChord swapIn grace: 1499ms after a transition still blocks, 1500ms swaps.
-+        assertFalse(shouldSwap(msSinceTransition = 1_499L))
-+        assertTrue(shouldSwap(msSinceTransition = 1_500L))
-+    }
++    // No transition-settle case here by design (review #576): the >=1500ms
++    // grace is a delay inside performSaavnHotSwap, never an admission abort —
++    // most detached wins land 400-1500ms after track load.
 +
 +    @Test
 +    fun remainingDurationBoundaryIsInclusive() {

@@ -21,10 +21,10 @@ index 7e72c36..0a9adac 100644
      /** Detached cap for the same attempt once the caller has stopped waiting. */
      const val FULL_MS = 2_500L
 diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
-index fd41255..6941ab5 100644
+index fd41255..8188ee5 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
-@@ -313,13 +313,80 @@ internal class SaavnSessionPins(
+@@ -313,13 +313,90 @@ internal class SaavnSessionPins(
      @Synchronized
      fun pinOf(mediaId: String): SaavnSessionProvider? = pins[mediaId]
  
@@ -42,7 +42,13 @@ index fd41255..6941ab5 100644
 +        pins[mediaId] = provider
 +    }
 +
-+    private val launchedUpgrades = mutableSetOf<String>()
++    // Bounded exactly like [pins]: an unbounded set would grow one entry per
++    // distinct track for the process lifetime (review #576).
++    private val launchedUpgrades =
++        object : LinkedHashMap<String, Boolean>(maxEntries, 0.75f, true) {
++            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>): Boolean =
++                size > maxEntries
++        }
 +
 +    /**
 +     * Claims this session's one detached upgrade launch (#575): true only for
@@ -50,10 +56,14 @@ index fd41255..6941ab5 100644
 +     * loader threads cannot re-fire gate reads until the pin itself decides.
 +     */
 +    @Synchronized
-+    fun markUpgradeLaunched(mediaId: String): Boolean = launchedUpgrades.add(mediaId)
++    fun markUpgradeLaunched(mediaId: String): Boolean {
++        val alreadyLaunched = launchedUpgrades.containsKey(mediaId)
++        launchedUpgrades[mediaId] = true
++        return !alreadyLaunched
++    }
 +
 +    @Synchronized
-+    fun isUpgradeLaunched(mediaId: String): Boolean = mediaId in launchedUpgrades
++    fun isUpgradeLaunched(mediaId: String): Boolean = launchedUpgrades.containsKey(mediaId)
 +
      /** Drops the pin so the next fresh load of [mediaId] re-decides its provider. */
      @Synchronized
@@ -105,7 +115,7 @@ index fd41255..6941ab5 100644
  /** True when the device has an internet-capable network right now; unknown reads as online. */
  internal fun isOnlineNow(context: Context): Boolean {
      val connectivity =
-@@ -377,6 +444,35 @@ private fun provideResolvingDataSourceFactory(
+@@ -377,6 +454,35 @@ private fun provideResolvingDataSourceFactory(
  
      fun DataSpec.withCacheKey(key: String): DataSpec = buildUpon().setKey(key).build()
  
@@ -141,7 +151,7 @@ index fd41255..6941ab5 100644
      /**
       * Track-start Saavn resolution (#557): returns the DataSpec to serve this chunk from,
       * or null to fall through to the legacy flow below (toggle off, cold miss, or a
-@@ -417,70 +513,46 @@ private fun provideResolvingDataSourceFactory(
+@@ -417,70 +523,46 @@ private fun provideResolvingDataSourceFactory(
                  return dataSpec.withSaavnNetworkUriAndKey(saavnKey, saavnUrl)
              }
          }
@@ -249,7 +259,7 @@ index fd41255..6941ab5 100644
          }
      }
  
-@@ -551,18 +623,45 @@ private fun provideResolvingDataSourceFactory(
+@@ -551,18 +633,45 @@ private fun provideResolvingDataSourceFactory(
                          dataStoreManager.jioSaavnEnabled.first() == TRUE &&
                              dataStoreManager.jioSaavnCacheUpgradeEnabled.first() == TRUE
                      }
@@ -300,7 +310,7 @@ index fd41255..6941ab5 100644
                          null
                      }
                  }
-@@ -704,6 +803,17 @@ private fun provideResolvingDataSourceFactory(
+@@ -704,6 +813,17 @@ private fun provideResolvingDataSourceFactory(
                                      sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
                                      dataSpec.withSaavnNetworkUriAndKey(SaavnCacheKeys.of(mediaId), audioUrl)
                                  } else {
@@ -318,7 +328,7 @@ index fd41255..6941ab5 100644
                                      dataSpec.withUri(audioUrl.toUri()).subrange(dataSpec.uriPositionOffset, chunkLength)
                                  }
                              resolved = true
-@@ -729,6 +839,16 @@ private fun provideResolvingDataSourceFactory(
+@@ -729,6 +849,16 @@ private fun provideResolvingDataSourceFactory(
                                  sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
                                  servedSpec = servedSpec.withCacheKey(SaavnCacheKeys.of(mediaId))
                                  isSaavnWinner = true
@@ -336,7 +346,7 @@ index fd41255..6941ab5 100644
                          }
                          // Saavn winners open unbounded (true length to the parser);
 diff --git a/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt b/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
-index 802ae1b..3df79d2 100644
+index 802ae1b..5aaf7c2 100644
 --- a/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
 +++ b/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
 @@ -1,7 +1,9 @@
@@ -349,7 +359,7 @@ index 802ae1b..3df79d2 100644
  import org.junit.Test
  
  class SaavnSessionPinsTest {
-@@ -52,6 +54,39 @@ class SaavnSessionPinsTest {
+@@ -52,6 +54,56 @@ class SaavnSessionPinsTest {
          assertEquals(SaavnSessionProvider.YOUTUBE, pins.pinOf("track-a"))
      }
  
@@ -383,6 +393,23 @@ index 802ae1b..3df79d2 100644
 +        // clear() is the fresh-load boundary: the next play may launch again.
 +        pins.clear("track-a")
 +        assertFalse(pins.isUpgradeLaunched("track-a"))
++        assertTrue(pins.markUpgradeLaunched("track-a"))
++    }
++
++    @Test
++    fun launchedUpgradesAreBoundedLikePins() {
++        // Review #576: the launched marker must not grow one entry per distinct
++        // track for the process lifetime.
++        val pins = SaavnSessionPins(maxEntries = 2)
++
++        assertTrue(pins.markUpgradeLaunched("track-a"))
++        assertTrue(pins.markUpgradeLaunched("track-b"))
++        assertTrue(pins.markUpgradeLaunched("track-c"))
++
++        assertFalse(pins.isUpgradeLaunched("track-a"))
++        assertTrue(pins.isUpgradeLaunched("track-b"))
++        assertTrue(pins.isUpgradeLaunched("track-c"))
++        // An evicted marker may claim again — same contract as pin eviction.
 +        assertTrue(pins.markUpgradeLaunched("track-a"))
 +    }
 +

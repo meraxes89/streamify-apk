@@ -1,5 +1,5 @@
 diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
-index 766d051..97e3d65 100644
+index 766d051..f0ef6bd 100644
 --- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
 @@ -20,23 +20,34 @@ import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
@@ -357,7 +357,20 @@ index 766d051..97e3d65 100644
                              try {
                                  youTube.resolveJioSaavnStream(
                                      title = title,
-@@ -778,7 +1042,71 @@ internal class StreamRepositoryImpl(
+@@ -680,8 +944,10 @@ internal class StreamRepositoryImpl(
+                         }
+                     }
+                 // Settlement, failure and cancellation all complete the deferred, so the
+-                // racing flag clears on every exit path of the parallel race (#551).
+-                saavnDeferred?.invokeOnCompletion { racing.end(videoId) }
++                // racing flag clears on every exit path of the parallel race (#551) —
++                // unless a detached settlement was launched (#575): it owns the flag
++                // from here so the badge does not flicker through its DB writes.
++                saavnDeferred?.invokeOnCompletion { if (!detachedLaunched) racing.end(videoId) }
+                 youTube
+                     .player(
+                         videoId,
+@@ -778,7 +1044,73 @@ internal class StreamRepositoryImpl(
                          if (trySaavn) {
                              val resolved =
                                  if (saavnDeferred != null) {
@@ -411,7 +424,9 @@ index 766d051..97e3d65 100644
 +                                                    null
 +                                                }
 +                                            }
-+                                        seqDeferred.invokeOnCompletion { racing.end(videoId) }
++                                        seqDeferred.invokeOnCompletion {
++                                            if (!detachedLaunched) racing.end(videoId)
++                                        }
 +                                        val graceResult =
 +                                            withTimeoutOrNull(SaavnUpgradeBudgets.GRACE_MS) { seqDeferred.await() }
 +                                        if (graceResult == null && seqDeferred.isActive) {
@@ -430,7 +445,7 @@ index 766d051..97e3d65 100644
                                  } else {
                                      // Sequential ask: no deferred to hook completion on, so the
                                      // racing flag (#551) clears in finally — settlement, failure
-@@ -899,7 +1227,9 @@ internal class StreamRepositoryImpl(
+@@ -899,7 +1231,9 @@ internal class StreamRepositoryImpl(
                                  return@onSuccess
                              }
                          }
