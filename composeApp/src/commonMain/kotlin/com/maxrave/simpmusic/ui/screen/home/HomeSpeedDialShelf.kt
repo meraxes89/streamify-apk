@@ -103,6 +103,16 @@ const val SPEED_DIAL_MAX_ROWS_PER_PAGE = 3
 
 private val SpeedDialRowTileWidthMedium = 152.dp
 private val SpeedDialRowTileWidthExpanded = 176.dp
+private val SpeedDialCompactGap = 6.dp
+private val SpeedDialCompactPageGap = 8.dp
+private val SpeedDialRowGap = 8.dp
+private val SpeedDialOverlayScrimBrush =
+    Brush.verticalGradient(
+        0.0f to Color.Transparent,
+        0.55f to Color.Transparent,
+        0.78f to Color.Black.copy(alpha = 0.45f),
+        1.0f to Color.Black.copy(alpha = 0.82f),
+    )
 
 enum class SpeedDialLayoutTier {
     HIDDEN,
@@ -257,12 +267,12 @@ private fun SpeedDialCompactGrid(
 
     Column {
         BoxWithConstraints {
-            val gap = 10.dp
+            val gap = SpeedDialCompactGap
             val tileSize = ((maxWidth - gap * (SPEED_DIAL_COLUMNS - 1)) / SPEED_DIAL_COLUMNS).coerceAtLeast(1.dp)
             val pageHeight = tileSize * layout.rowsPerPage + gap * (layout.rowsPerPage - 1).coerceAtLeast(0)
             HorizontalPager(
                 state = pagerState,
-                pageSpacing = 12.dp,
+                pageSpacing = SpeedDialCompactPageGap,
                 modifier = Modifier.fillMaxWidth().height(pageHeight),
             ) { page ->
                 val pageItems =
@@ -331,7 +341,7 @@ private fun SpeedDialRow(
         LazyRow(
             state = listState,
             flingBehavior = flingBehavior,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(SpeedDialRowGap),
             modifier =
                 Modifier
                     .fillMaxWidth()
@@ -375,15 +385,7 @@ private fun SpeedDialOverlayTile(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.45f),
-                                Color.Black.copy(alpha = 0.85f),
-                            ),
-                        ),
-                    ),
+                    .background(SpeedDialOverlayScrimBrush),
         )
         Text(
             text = item.title,
