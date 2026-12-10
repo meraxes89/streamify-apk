@@ -31,6 +31,7 @@ decision requires a new ADR that links back.
 | [ADR-021](ADR-021-anonymous-spotify-playlist-import.md) | Anonymous Spotify web-player retrieval for link import | Accepted (superseded by ADR-022) |
 | [ADR-022](ADR-022-embed-first-spotify-playlist-import.md) | Embed-first Spotify playlist retrieval and concurrent track resolution | Accepted (supersedes ADR-021) |
 | [ADR-023](ADR-023-core-patch-series-jiosaavn.md) | Ordered core patch series and default-on JioSaavn 320 kbps AAC provider | Accepted |
+| [ADR-024](ADR-024-saavn-resolution-store-determinism.md) | Persistent JioSaavn resolution store and scored matcher parity | Accepted |
 
 ## Format
 

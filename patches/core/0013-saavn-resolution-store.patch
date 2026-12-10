@@ -1,0 +1,775 @@
+diff --git a/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt b/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
+index 885d77c..6857f73 100644
+--- a/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
++++ b/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
+@@ -5,30 +5,34 @@ import android.content.Context
+ import android.database.sqlite.SQLiteDatabase
+ import android.database.sqlite.SQLiteOpenHelper
+ import com.maxrave.domain.repository.SaavnAttemptOutcome
++import com.maxrave.domain.repository.SaavnResolution
++import com.maxrave.domain.repository.SaavnVerdict
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.withContext
+ import org.koin.mp.KoinPlatform.getKoin
+ 
+ /**
+- * Android store for Saavn upgrade attempts (#557): a standalone `saavn_attempt.db`
+- * (WAL, schema v1) beside the app Room database, so the throttle never bumps the
+- * upstream schema. Corruption recovery is drop-and-recreate in `onUpgrade`/
+- * `onDowngrade`; attempt rows are disposable throttle state, not user data.
++ * Android stores for Saavn upgrade state (#557/#575): a standalone
++ * `saavn_attempt.db` (WAL) beside the app Room database, holding both the
++ * disposable attempt throttle and the durable proven-resolution identities.
++ * One shared instance backs both factories: two helpers on one file at
++ * different schema versions would fight over migrations, and the circuit
++ * breaker must be the same object the attempt factory always returned.
++ *
++ * Schema v2 adds `saavn_resolution`; the migration preserves both tables
++ * (resolutions are catalogue facts worth keeping, attempts are cheap to
++ * keep too). Corruption recovery is drop-and-recreate in `onDowngrade`.
+  */
+ private class AndroidSaavnAttemptStore(
+     context: Context,
+-) : SaavnAttemptStore {
++) : SaavnAttemptStore,
++    SaavnResolutionStore {
+     private val breaker = SaavnCircuitBreaker()
+ 
+     private val helper =
+         object : SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
+             override fun onCreate(db: SQLiteDatabase) {
+-                db.execSQL(
+-                    "CREATE TABLE saavn_attempt (" +
+-                        "video_id TEXT PRIMARY KEY NOT NULL, " +
+-                        "checked_at_ms INTEGER NOT NULL, " +
+-                        "outcome INTEGER NOT NULL)",
+-                )
++                createAll(db)
+             }
+ 
+             override fun onUpgrade(
+@@ -36,8 +40,8 @@ private class AndroidSaavnAttemptStore(
+                 oldVersion: Int,
+                 newVersion: Int,
+             ) {
+-                db.execSQL("DROP TABLE IF EXISTS saavn_attempt")
+-                onCreate(db)
++                // v1 -> v2: add the resolution table, preserve attempts.
++                db.execSQL(CREATE_RESOLUTION)
+             }
+ 
+             override fun onDowngrade(
+@@ -45,7 +49,9 @@ private class AndroidSaavnAttemptStore(
+                 oldVersion: Int,
+                 newVersion: Int,
+             ) {
+-                onUpgrade(db, oldVersion, newVersion)
++                db.execSQL("DROP TABLE IF EXISTS $TABLE")
++                db.execSQL("DROP TABLE IF EXISTS $RESOLUTION_TABLE")
++                onCreate(db)
+             }
+         }
+ 
+@@ -54,6 +60,8 @@ private class AndroidSaavnAttemptStore(
+         helper.setWriteAheadLoggingEnabled(true)
+     }
+ 
++    // --- Attempt throttle (unchanged from v1) ---
++
+     override suspend fun get(videoId: String): SaavnAttemptRecord? =
+         withContext(Dispatchers.IO) {
+             helper.readableDatabase.query(
+@@ -79,29 +87,117 @@ private class AndroidSaavnAttemptStore(
+ 
+     override suspend fun record(record: SaavnAttemptRecord) {
+         withContext(Dispatchers.IO) {
+-            val values =
++            helper.writableDatabase.insertWithOnConflict(
++                TABLE,
++                null,
+                 ContentValues().apply {
+                     put("video_id", record.videoId)
+                     put("checked_at_ms", record.checkedAtMs)
+                     put("outcome", record.outcome.code)
++                },
++                SQLiteDatabase.CONFLICT_REPLACE,
++            )
++        }
++        breaker.onOutcome(record.outcome, record.checkedAtMs)
++    }
++
++    override suspend fun isCircuitOpen(nowMs: Long): Boolean = breaker.isOpen(nowMs)
++
++    // --- Proven resolutions (ADR-024) ---
++
++    override suspend fun getResolution(videoId: String): SaavnResolution? =
++        withContext(Dispatchers.IO) {
++            helper.readableDatabase.query(
++                RESOLUTION_TABLE,
++                arrayOf("saavn_id", "kbps", "verdict", "judged_against_bps", "matched_at_ms"),
++                "video_id = ?",
++                arrayOf(videoId),
++                null,
++                null,
++                null,
++            ).use { cursor ->
++                if (!cursor.moveToFirst()) {
++                    null
++                } else {
++                    SaavnResolution(
++                        videoId = videoId,
++                        saavnId = cursor.getString(0).orEmpty(),
++                        kbps = if (cursor.isNull(1)) null else cursor.getInt(1),
++                        verdict = SaavnVerdict.entries.getOrNull(cursor.getInt(2)) ?: SaavnVerdict.WON,
++                        judgedAgainstBitrateBps = if (cursor.isNull(3)) null else cursor.getInt(3),
++                        matchedAtMs = cursor.getLong(4),
++                    )
+                 }
++            }
++        }
++
++    override suspend fun putResolution(resolution: SaavnResolution) {
++        withContext(Dispatchers.IO) {
+             helper.writableDatabase.insertWithOnConflict(
+-                TABLE,
++                RESOLUTION_TABLE,
+                 null,
+-                values,
++                ContentValues().apply {
++                    put("video_id", resolution.videoId)
++                    put("saavn_id", resolution.saavnId)
++                    if (resolution.kbps == null) {
++                        putNull("kbps")
++                    } else {
++                        put("kbps", resolution.kbps)
++                    }
++                    put("verdict", resolution.verdict.ordinal)
++                    if (resolution.judgedAgainstBitrateBps == null) {
++                        putNull("judged_against_bps")
++                    } else {
++                        put("judged_against_bps", resolution.judgedAgainstBitrateBps)
++                    }
++                    put("matched_at_ms", resolution.matchedAtMs)
++                },
+                 SQLiteDatabase.CONFLICT_REPLACE,
+             )
+         }
+-        breaker.onOutcome(record.outcome, record.checkedAtMs)
+     }
+ 
+-    override suspend fun isCircuitOpen(nowMs: Long): Boolean = breaker.isOpen(nowMs)
++    override suspend fun deleteResolution(videoId: String) {
++        withContext(Dispatchers.IO) {
++            helper.writableDatabase.delete(RESOLUTION_TABLE, "video_id = ?", arrayOf(videoId))
++        }
++    }
++
++    companion object {
++        private const val DB_NAME = "saavn_attempt.db"
++        private const val DB_VERSION = 2
++        private const val TABLE = "saavn_attempt"
++        private const val RESOLUTION_TABLE = "saavn_resolution"
++
++        private const val CREATE_ATTEMPT =
++            "CREATE TABLE IF NOT EXISTS saavn_attempt (" +
++                "video_id TEXT PRIMARY KEY NOT NULL, " +
++                "checked_at_ms INTEGER NOT NULL, " +
++                "outcome INTEGER NOT NULL)"
++
++        private const val CREATE_RESOLUTION =
++            "CREATE TABLE IF NOT EXISTS saavn_resolution (" +
++                "video_id TEXT PRIMARY KEY NOT NULL, " +
++                "saavn_id TEXT NOT NULL, " +
++                "kbps INTEGER, " +
++                "verdict INTEGER NOT NULL, " +
++                "judged_against_bps INTEGER, " +
++                "matched_at_ms INTEGER NOT NULL)"
+ 
+-    private companion object {
+-        const val DB_NAME = "saavn_attempt.db"
+-        const val DB_VERSION = 1
+-        const val TABLE = "saavn_attempt"
++        private fun createAll(db: SQLiteDatabase) {
++            db.execSQL(CREATE_ATTEMPT)
++            db.execSQL(CREATE_RESOLUTION)
++        }
++
++        @Volatile private var sharedInstance: AndroidSaavnAttemptStore? = null
++
++        fun shared(context: Context): AndroidSaavnAttemptStore =
++            sharedInstance ?: synchronized(this) {
++                sharedInstance ?: AndroidSaavnAttemptStore(context.applicationContext).also { sharedInstance = it }
++            }
+     }
+ }
+ 
+-internal actual fun createSaavnAttemptStore(): SaavnAttemptStore = AndroidSaavnAttemptStore(getKoin().get())
++internal actual fun createSaavnAttemptStore(): SaavnAttemptStore = AndroidSaavnAttemptStore.shared(getKoin().get())
++
++internal actual fun createSaavnResolutionStore(): SaavnResolutionStore = AndroidSaavnAttemptStore.shared(getKoin().get())
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt
+index df704b5..ab91985 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt
+@@ -1,7 +1,9 @@
+ package com.maxrave.data.repository
+ 
+ import com.maxrave.domain.repository.SaavnAttemptOutcome
++import com.maxrave.domain.repository.SaavnResolution
+ import com.maxrave.domain.repository.SaavnUpgradeBudgets
++import com.maxrave.domain.repository.SaavnVerdict
+ 
+ /** One persisted upgrade-attempt outcome for a track (#557), as read from the attempt store. */
+ internal data class SaavnAttemptRecord(
+@@ -85,6 +87,19 @@ internal object JioSaavnUpgradePolicy {
+         }
+     }
+ 
++    /**
++     * Whether a stored bitrate verdict still describes the warm row: the row
++     * it was judged against is unchanged, so re-asking Saavn would only
++     * reproduce the same rejection. A different row bitrate re-judges.
++     */
++    fun isBitrateVerdictCurrent(
++        resolution: SaavnResolution?,
++        rowBitrateBps: Int?,
++    ): Boolean =
++        resolution?.verdict == SaavnVerdict.BITRATE_REJECTED &&
++            resolution.judgedAgainstBitrateBps != null &&
++            rowBitrateBps == resolution.judgedAgainstBitrateBps
++
+     /** Whether a new attempt may run given the last stamped outcome. `SAAVN_WON` never suppresses. */
+     fun isAttemptDue(
+         lastAttempt: SaavnAttemptRecord?,
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/SaavnResolutionStore.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/SaavnResolutionStore.kt
+new file mode 100644
+index 0000000..20d520a
+--- /dev/null
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/SaavnResolutionStore.kt
+@@ -0,0 +1,47 @@
++package com.maxrave.data.repository
++
++import com.maxrave.domain.repository.SaavnResolution
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++
++/**
++ * Persistent store of proven JioSaavn identities (ADR-024), beside the attempt
++ * throttle in the standalone `saavn_attempt.db` (Android) so proving a track
++ * once makes every later play a by-id lookup — no Room schema change, and a
++ * resolution survives format-row expiry, cache eviction of the metadata row,
++ * and process death. Rows are catalogue facts, not throttle state: the
++ * Android schema migration preserves them.
++ */
++internal interface SaavnResolutionStore {
++    // Distinct names from the attempt store's get/record: one Android class
++    // backs both stores in one database file, and same-named members with
++    // different returns would clash.
++    suspend fun getResolution(videoId: String): SaavnResolution?
++
++    suspend fun putResolution(resolution: SaavnResolution)
++
++    suspend fun deleteResolution(videoId: String)
++}
++
++/**
++ * In-memory store for non-Android targets (desktop/iOS). Desktop resolves
++ * through the same `getStream` chokepoint, so resolutions still serve every
++ * play within the process; only cross-restart determinism is session-scoped
++ * there, matching the attempt store's actuals.
++ */
++internal class InMemorySaavnResolutionStore : SaavnResolutionStore {
++    private val mutex = Mutex()
++    private val resolutions = mutableMapOf<String, SaavnResolution>()
++
++    override suspend fun getResolution(videoId: String): SaavnResolution? = mutex.withLock { resolutions[videoId] }
++
++    override suspend fun putResolution(resolution: SaavnResolution) {
++        mutex.withLock { resolutions[resolution.videoId] = resolution }
++    }
++
++    override suspend fun deleteResolution(videoId: String) {
++        mutex.withLock { resolutions.remove(videoId) }
++    }
++}
++
++internal expect fun createSaavnResolutionStore(): SaavnResolutionStore
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index bd52eca..5f67169 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -18,6 +18,8 @@ import com.maxrave.domain.extension.plusSeconds
+ import com.maxrave.domain.manager.DataStoreManager
+ import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+ import com.maxrave.domain.repository.SaavnAttemptOutcome
++import com.maxrave.domain.repository.SaavnResolution
++import com.maxrave.domain.repository.SaavnVerdict
+ import com.maxrave.domain.repository.StreamRepository
+ import com.maxrave.domain.repository.UpgradeResult
+ import com.maxrave.domain.utils.Resource
+@@ -64,6 +66,7 @@ internal class StreamRepositoryImpl(
+     private val localDataSource: LocalDataSource,
+     private val youTube: YouTube,
+     private val attemptStore: SaavnAttemptStore = createSaavnAttemptStore(),
++    private val resolutionStore: SaavnResolutionStore = createSaavnResolutionStore(),
+ ) : StreamRepository {
+     override suspend fun insertNewFormat(newFormat: NewFormatEntity) =
+         withContext(Dispatchers.IO) {
+@@ -80,6 +83,11 @@ internal class StreamRepositoryImpl(
+ 
+     override val racingVideoIds: StateFlow<Set<String>> = racing.ids
+ 
++    override suspend fun getSaavnResolution(videoId: String): SaavnResolution? = resolutionStore.getResolution(videoId)
++
++    @OptIn(ExperimentalTime::class)
++    private fun currentTimeMs(): Long = Clock.System.now().toEpochMilliseconds()
++
+     override suspend fun purgeStaleYouTubeFormatsOnce(dataStoreManager: DataStoreManager) {
+         val enabled = dataStoreManager.jioSaavnEnabled.first() == TRUE
+         val purged = dataStoreManager.jioSaavnCachePurged.first() == TRUE
+@@ -142,6 +150,17 @@ internal class StreamRepositoryImpl(
+                 null
+             }
+         val row = localDataSource.getNewFormat(videoId)
++        // Proven identity first (ADR-024): a stored resolution turns this attempt
++        // into one by-id round-trip, judged fresh against the warm row. A
++        // current bitrate verdict needs no network at all.
++        val resolution = resolutionStore.getResolution(videoId)
++        if (resolution != null && song != null && row != null) {
++            val byId = attemptResolutionById(resolution, song, row)
++            if (byId != null) return byId
++        }
++        if (JioSaavnUpgradePolicy.isBitrateVerdictCurrent(resolution, row?.bitrate)) {
++            return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.BITRATE_REJECTED)
++        }
+         val lastAttempt = attemptStore.get(videoId)
+         val circuitOpen = attemptStore.isCircuitOpen(nowMs)
+         val gate =
+@@ -187,6 +206,127 @@ internal class StreamRepositoryImpl(
+         return result
+     }
+ 
++    /**
++     * Insert the itag-0 Saavn row for a win, carrying the replaced row's
++     * tracking/loudness/groove fields (the search-based and by-id wins insert
++     * identically), and record the extract source for the info sheet.
++     */
++    private suspend fun insertSaavnWin(
++        videoId: String,
++        url: String,
++        kbps: Int?,
++        carryFrom: NewFormatEntity,
++        lengthSeconds: Int?,
++    ) {
++        insertNewFormat(
++            NewFormatEntity(
++                videoId = videoId,
++                itag = 0,
++                mimeType = "audio/mp4",
++                codecs = "mp4a.40.2",
++                bitrate = kbps?.times(1000),
++                sampleRate = null,
++                contentLength = null,
++                loudnessDb = carryFrom.loudnessDb,
++                lengthSeconds = lengthSeconds,
++                playbackTrackingVideostatsPlaybackUrl = carryFrom.playbackTrackingVideostatsPlaybackUrl,
++                playbackTrackingAtrUrl = carryFrom.playbackTrackingAtrUrl,
++                playbackTrackingVideostatsWatchtimeUrl = carryFrom.playbackTrackingVideostatsWatchtimeUrl,
++                cpn = carryFrom.cpn,
++                expiredTime = now().plusSeconds(JioSaavnPolicy.CACHE_SECONDS),
++                audioUrl = url,
++                videoUrl = null,
++                bpm = carryFrom.bpm,
++                musicKey = carryFrom.musicKey,
++                keyScale = carryFrom.keyScale,
++            ),
++        )
++        youTube.recordExtractSource(
++            videoId,
++            if (kbps != null) {
++                "JioSaavn · $kbps kbps AAC"
++            } else {
++                "JioSaavn · AAC"
++            },
++        )
++    }
++
++    /**
++     * By-id attempt for a stored resolution (ADR-024): one details round-trip for
++     * the proven catalogue row, judged fresh against the warm row. Returns
++     * null only to fall through to the normal gate — a stale resolution whose
++     * catalogue row has vanished or thinned below the floor is deleted first,
++     * so the fall-through re-searches cleanly. Transient failures stamp like
++     * any other attempt; a stale mapping never stamps a day-long miss.
++     */
++    private suspend fun attemptResolutionById(
++        resolution: SaavnResolution,
++        song: SongEntity,
++        row: NewFormatEntity,
++    ): UpgradeResult? {
++        if (resolution.verdict != SaavnVerdict.WON || resolution.saavnId.isBlank()) return null
++        racing.begin(song.videoId)
++        try {
++            var timedOut = false
++            var failed = false
++            val resolved =
++                try {
++                    withTimeout(JioSaavnUpgradePolicy.FULL_RACE_TIMEOUT_MS) {
++                        youTube.resolveSaavnById(resolution.saavnId)
++                    }
++                } catch (e: TimeoutCancellationException) {
++                    timedOut = true
++                    null
++                } catch (e: CancellationException) {
++                    throw e
++                } catch (e: Exception) {
++                    Logger.e("Stream", "JioSaavn by-id resolve error: ${e.message}", e)
++                    failed = true
++                    null
++                }
++            if (timedOut || failed) {
++                stamp(song.videoId, SaavnAttemptOutcome.TRANSIENT_ERROR)
++                return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.TRANSIENT_ERROR)
++            }
++            if (resolved == null) {
++                resolutionStore.deleteResolution(song.videoId)
++                return null
++            }
++            if (!JioSaavnPolicy.saavnWins(resolved.kbps, row.bitrate)) {
++                resolutionStore.putResolution(
++                    resolution.copy(
++                        kbps = resolved.kbps,
++                        verdict = SaavnVerdict.BITRATE_REJECTED,
++                        judgedAgainstBitrateBps = row.bitrate,
++                        matchedAtMs = currentTimeMs(),
++                    ),
++                )
++                stamp(song.videoId, SaavnAttemptOutcome.BITRATE_REJECTED)
++                return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.BITRATE_REJECTED)
++            }
++            insertSaavnWin(
++                videoId = song.videoId,
++                url = resolved.url,
++                kbps = resolved.kbps,
++                carryFrom = row,
++                lengthSeconds = song.durationSeconds,
++            )
++            resolutionStore.putResolution(
++                SaavnResolution(
++                    videoId = song.videoId,
++                    saavnId = resolved.id.ifBlank { resolution.saavnId },
++                    kbps = resolved.kbps,
++                    verdict = SaavnVerdict.WON,
++                    matchedAtMs = currentTimeMs(),
++                ),
++            )
++            stamp(song.videoId, SaavnAttemptOutcome.SAAVN_WON)
++            return UpgradeResult.SaavnWon(resolved.url, resolved.kbps)
++        } finally {
++            racing.end(song.videoId)
++        }
++    }
++
+     /**
+      * Saavn-only fast path (#557): the warm YouTube row already proves the served
+      * bitrate, so no `YouTube.player()` call is spent re-learning it — the local
+@@ -229,40 +369,39 @@ internal class StreamRepositoryImpl(
+                 return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.NO_MATCH)
+             }
+             if (!JioSaavnPolicy.saavnWins(resolved.kbps, row.bitrate)) {
++                if (resolved.id.isNotBlank()) {
++                    resolutionStore.putResolution(
++                        SaavnResolution(
++                            videoId = song.videoId,
++                            saavnId = resolved.id,
++                            kbps = resolved.kbps,
++                            verdict = SaavnVerdict.BITRATE_REJECTED,
++                            judgedAgainstBitrateBps = row.bitrate,
++                            matchedAtMs = currentTimeMs(),
++                        ),
++                    )
++                }
+                 stamp(song.videoId, SaavnAttemptOutcome.BITRATE_REJECTED)
+                 return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.BITRATE_REJECTED)
+             }
+-            insertNewFormat(
+-                NewFormatEntity(
+-                    videoId = song.videoId,
+-                    itag = 0,
+-                    mimeType = "audio/mp4",
+-                    codecs = "mp4a.40.2",
+-                    bitrate = resolved.kbps?.times(1000),
+-                    sampleRate = null,
+-                    contentLength = null,
+-                    loudnessDb = row.loudnessDb,
+-                    lengthSeconds = song.durationSeconds,
+-                    playbackTrackingVideostatsPlaybackUrl = row.playbackTrackingVideostatsPlaybackUrl,
+-                    playbackTrackingAtrUrl = row.playbackTrackingAtrUrl,
+-                    playbackTrackingVideostatsWatchtimeUrl = row.playbackTrackingVideostatsWatchtimeUrl,
+-                    cpn = row.cpn,
+-                    expiredTime = now().plusSeconds(JioSaavnPolicy.CACHE_SECONDS),
+-                    audioUrl = resolved.url,
+-                    videoUrl = null,
+-                    bpm = row.bpm,
+-                    musicKey = row.musicKey,
+-                    keyScale = row.keyScale,
+-                ),
+-            )
+-            youTube.recordExtractSource(
+-                song.videoId,
+-                if (resolved.kbps != null) {
+-                    "JioSaavn · ${resolved.kbps} kbps AAC"
+-                } else {
+-                    "JioSaavn · AAC"
+-                },
++            insertSaavnWin(
++                videoId = song.videoId,
++                url = resolved.url,
++                kbps = resolved.kbps,
++                carryFrom = row,
++                lengthSeconds = song.durationSeconds,
+             )
++            if (resolved.id.isNotBlank()) {
++                resolutionStore.putResolution(
++                    SaavnResolution(
++                        videoId = song.videoId,
++                        saavnId = resolved.id,
++                        kbps = resolved.kbps,
++                        verdict = SaavnVerdict.WON,
++                        matchedAtMs = currentTimeMs(),
++                    ),
++                )
++            }
+             stamp(song.videoId, SaavnAttemptOutcome.SAAVN_WON)
+             Logger.i(
+                 "Stream",
+@@ -653,6 +792,19 @@ internal class StreamRepositoryImpl(
+                                         "JioSaavn · AAC"
+                                     },
+                                 )
++                                // A cold win is a proven identity (ADR-024): store it so
++                                // every later play resolves by id, search-free.
++                                if (resolved.id.isNotBlank()) {
++                                    resolutionStore.putResolution(
++                                        SaavnResolution(
++                                            videoId = videoId,
++                                            saavnId = resolved.id,
++                                            kbps = resolved.kbps,
++                                            verdict = SaavnVerdict.WON,
++                                            matchedAtMs = currentTimeMs(),
++                                        ),
++                                    )
++                                }
+                                 Logger.i(
+                                     "Stream",
+                                     "$videoId: JioSaavn ${resolved.kbps} kbps AAC over YouTube ${format?.bitrate?.div(1000)} kbps",
+diff --git a/data/src/iosMain/kotlin/com/maxrave/data/repository/SaavnResolutionStore.ios.kt b/data/src/iosMain/kotlin/com/maxrave/data/repository/SaavnResolutionStore.ios.kt
+new file mode 100644
+index 0000000..428410e
+--- /dev/null
++++ b/data/src/iosMain/kotlin/com/maxrave/data/repository/SaavnResolutionStore.ios.kt
+@@ -0,0 +1,4 @@
++package com.maxrave.data.repository
++
++/** iOS resolutions are process-scoped, like its attempt store. */
++internal actual fun createSaavnResolutionStore(): SaavnResolutionStore = InMemorySaavnResolutionStore()
+diff --git a/data/src/jvmMain/kotlin/com/maxrave/data/repository/SaavnResolutionStore.jvm.kt b/data/src/jvmMain/kotlin/com/maxrave/data/repository/SaavnResolutionStore.jvm.kt
+new file mode 100644
+index 0000000..d44ac12
+--- /dev/null
++++ b/data/src/jvmMain/kotlin/com/maxrave/data/repository/SaavnResolutionStore.jvm.kt
+@@ -0,0 +1,4 @@
++package com.maxrave.data.repository
++
++/** Desktop resolutions are process-scoped, like its attempt store. */
++internal actual fun createSaavnResolutionStore(): SaavnResolutionStore = InMemorySaavnResolutionStore()
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt
+index 912a6e6..964f3d5 100644
+--- a/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt
+@@ -2,6 +2,8 @@ package com.maxrave.data.repository
+ 
+ import com.maxrave.domain.repository.SaavnAttemptOutcome
+ import com.maxrave.domain.repository.SaavnCacheKeys
++import com.maxrave.domain.repository.SaavnResolution
++import com.maxrave.domain.repository.SaavnVerdict
+ import kotlin.test.Test
+ import kotlin.test.assertEquals
+ import kotlin.test.assertFalse
+@@ -118,6 +120,25 @@ class JioSaavnUpgradePolicyTest {
+         assertTrue(JioSaavnUpgradePolicy.isAttemptDue(null, nowMs))
+     }
+ 
++    @Test
++    fun bitrateVerdictStandsOnlyWhileRowBitrateUnchanged() {
++        val rejected =
++            SaavnResolution(
++                videoId = "video-a",
++                saavnId = "saavn-1",
++                kbps = 320,
++                verdict = SaavnVerdict.BITRATE_REJECTED,
++                judgedAgainstBitrateBps = 256_000,
++            )
++        assertTrue(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(rejected, 256_000))
++        // A re-resolved row at a different bitrate must be re-judged.
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(rejected, 160_000))
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(rejected, null))
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(null, 256_000))
++        val won = rejected.copy(verdict = SaavnVerdict.WON)
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(won, 256_000))
++    }
++
+     @Test
+     fun cacheKeyNamespacesAreDisjoint() {
+         assertEquals("saavn:video-a", SaavnCacheKeys.of("video-a"))
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnResolutionStoreTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnResolutionStoreTest.kt
+new file mode 100644
+index 0000000..c122328
+--- /dev/null
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnResolutionStoreTest.kt
+@@ -0,0 +1,52 @@
++package com.maxrave.data.repository
++
++import com.maxrave.domain.repository.SaavnResolution
++import com.maxrave.domain.repository.SaavnVerdict
++import kotlinx.coroutines.runBlocking
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNull
++
++class SaavnResolutionStoreTest {
++    private fun resolution(
++        videoId: String = "video-a",
++        saavnId: String = "saavn-1",
++        verdict: SaavnVerdict = SaavnVerdict.WON,
++        judgedAgainstBitrateBps: Int? = null,
++    ) = SaavnResolution(
++        videoId = videoId,
++        saavnId = saavnId,
++        kbps = 320,
++        verdict = verdict,
++        judgedAgainstBitrateBps = judgedAgainstBitrateBps,
++        matchedAtMs = 42L,
++    )
++
++    @Test
++    fun putAndGetRoundTripLatestResolution() =
++        runBlocking {
++            val store = InMemorySaavnResolutionStore()
++            assertNull(store.getResolution("video-a"))
++
++            store.putResolution(resolution())
++            assertEquals(resolution(), store.getResolution("video-a"))
++
++            val rejected = resolution(verdict = SaavnVerdict.BITRATE_REJECTED, judgedAgainstBitrateBps = 256_000)
++            store.putResolution(rejected)
++            assertEquals(rejected, store.getResolution("video-a"))
++            assertNull(store.getResolution("video-b"))
++        }
++
++    @Test
++    fun deleteRemovesOnlyThatVideo() =
++        runBlocking {
++            val store = InMemorySaavnResolutionStore()
++            store.putResolution(resolution())
++            store.putResolution(resolution(videoId = "video-b", saavnId = "saavn-2"))
++
++            store.deleteResolution("video-a")
++
++            assertNull(store.getResolution("video-a"))
++            assertEquals("saavn-2", store.getResolution("video-b")?.saavnId)
++        }
++}
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+index f113212..6559a2b 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+@@ -53,6 +53,36 @@ object SaavnUpgradeBudgets {
+     const val FULL_MS = 2_500L
+ }
+ 
++/** How a proven JioSaavn match for a track was last judged against YouTube. */
++enum class SaavnVerdict {
++    /** The Saavn stream beat the YouTube format under the win policy. */
++    WON,
++
++    /** Saavn resolved, but did not clear the bitrate-gain bar for the row it was judged against. */
++    BITRATE_REJECTED,
++}
++
++/**
++ * A proven JioSaavn identity for one track (ADR-024): the catalogue row a search
++ * already proved is the same recording. Persisting the id — never the URL,
++ * which expires — makes every later play deterministic: one `getDetails`
++ * round-trip by id instead of a fresh search-and-match whose answer can
++ * drift with catalogue order, row metadata and attempt throttles.
++ */
++data class SaavnResolution(
++    val videoId: String,
++    val saavnId: String,
++    val kbps: Int?,
++    val verdict: SaavnVerdict,
++    /**
++     * The YouTube row bitrate (bps) a [SaavnVerdict.BITRATE_REJECTED] verdict
++     * was judged against. The verdict stands only while the row keeps that
++     * bitrate; a different row is re-judged.
++     */
++    val judgedAgainstBitrateBps: Int? = null,
++    val matchedAtMs: Long = 0L,
++)
++
+ /** Result of `StreamRepository.upgradeCachedFormat` (#557). */
+ sealed interface UpgradeResult {
+     /** JioSaavn won; [audioUrl] is playable now and the Saavn format row is cached. */
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+index c1b0cb0..f0a90ab 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+@@ -109,4 +109,14 @@ interface StreamRepository {
+         videoId: String,
+         isOnline: Boolean = true,
+     )
++
++    /**
++     * The persisted proven JioSaavn identity for [videoId] (ADR-024), or null when
++     * no search has ever proven one (or it was deleted as stale). Defaulted so
++     * test/wasm fakes that never resolve Saavn need no stub.
++     */
++    suspend fun getSaavnResolution(videoId: String): SaavnResolution? = null
++
++    /** Whether a proven JioSaavn identity exists for [videoId]; the resolver's cheap hot-path check. */
++    suspend fun hasSaavnResolution(videoId: String): Boolean = getSaavnResolution(videoId) != null
+ }
+\ No newline at end of file
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index d01fe7c..0f5ee6e 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -381,6 +381,27 @@ private fun provideResolvingDataSourceFactory(
+         }
+         // 4c: warm YouTube copy — first hit goes direct to Saavn within the blocking budget.
+         if (!playerCache.isFullyCached(mediaId, 0L)) return null
++        // No proven identity yet (ADR-024): never block a fully cached copy on
++        // discovery. Serve the warm bytes now and let the detached attempt
++        // prove (or refute) Saavn for the next play; this session pins to
++        // YouTube so bytes can never flip provider mid-track.
++        val hasResolution =
++            runBlocking(Dispatchers.IO) { streamRepository.hasSaavnResolution(videoId) }
++        if (!hasResolution) {
++            coroutineScope.launch(Dispatchers.IO) {
++                runCatching {
++                    streamRepository.upgradeCachedFormat(
++                        dataStoreManager,
++                        videoId,
++                        SaavnUpgradeBudgets.FULL_MS,
++                        isOnlineNow(context),
++                    )
++                }
++            }
++            sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
++            Logger.i("Stream", "upgrade videoId=$videoId path=yt_cache_race outcome=discovery_deferred waitMs=0 kbps=- key=yt")
++            return null
++        }
+         val upgradeStartedNs = System.nanoTime()
+         val result =
+             runBlocking(Dispatchers.IO) {
