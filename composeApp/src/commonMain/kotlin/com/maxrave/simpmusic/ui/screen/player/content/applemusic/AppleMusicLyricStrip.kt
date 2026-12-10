@@ -58,6 +58,7 @@ import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.instrumental
+import simpmusic.composeapp.generated.resources.lyrics
 import simpmusic.composeapp.generated.resources.lyrics_intro_lines
 
 /**
@@ -117,7 +118,8 @@ internal fun AppleMusicLyricStrip(
 
     // Render-model parity path: leads only, backing nested away. Derived so
     // per-frame playhead ticks only recompose the strip when the lead changes.
-    val stripKind by remember(renderLines, domainKind) {
+    // Read into a plain local: smart casts do not apply to delegated properties.
+    val stripKindState = remember(renderLines, domainKind) {
         derivedStateOf {
             if (renderLines != null) {
                 resolveRenderLyricStripKind(renderLines, playhead.value) ?: domainKind
@@ -126,6 +128,7 @@ internal fun AppleMusicLyricStrip(
             }
         }
     }
+    val stripKind = stripKindState.value
 
     val trackKey = state.videoId ?: state.screenData.nowPlayingTitle
     val introLines = stringArrayResource(Res.array.lyrics_intro_lines)
