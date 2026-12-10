@@ -1279,10 +1279,10 @@ index 0000000..0016db0
 +}
 diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt
 new file mode 100644
-index 0000000..60f9013
+index 0000000..e5db0fe
 --- /dev/null
 +++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcher.kt
-@@ -0,0 +1,580 @@
+@@ -0,0 +1,581 @@
 +package com.maxrave.kotlinytmusicscraper.jiosaavn
 +
 +import kotlin.math.abs
@@ -1637,8 +1637,9 @@ index 0000000..60f9013
 +                when {
 +                    c == '&' -> append(" and ")
 +                    c.code in 0xFF01..0xFF5E -> append((c.code - 0xFEE0).toChar())
-+                    c in CJK_OPEN -> append('(')
-+                    c in CJK_CLOSE -> append(')')
++                    // No contains(Char) for String in commonMain — membership via any {}.
++                    CJK_OPEN.any { it == c } -> append('(')
++                    CJK_CLOSE.any { it == c } -> append(')')
 +                    else -> append(c)
 +                }
 +            }
