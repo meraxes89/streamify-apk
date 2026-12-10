@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.ui.screen.player.content.applemusic
 
 import com.maxrave.domain.data.model.metadata.Line
+import com.maxrave.simpmusic.data.lyrics.LyricLine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -61,6 +62,42 @@ class AppleMusicLyricStripTest {
     fun midSongBlankGapLineReturnsInstrumental() {
         val lines = listOf(line("First sung", "5000"), line("", "10000"), line("Chorus", "20000"))
         assertEquals(LyricStripKind.Instrumental, resolveLyricStripKind(lines, synced = true, currentIndex = 1))
+    }
+
+    private fun renderLine(
+        timeMs: Long,
+        text: String,
+        background: LyricLine? = null,
+    ) = LyricLine(timeMs = timeMs, text = text, background = background)
+
+    @Test
+    fun renderBackingNeverBecomesStripCurrent() {
+        // The backing vocal is nested inside its lead: even after its own
+        // start time passes, the strip stays on the lead (BitChord policy).
+        val lead = renderLine(1_000, "Lead line", background = renderLine(3_000, "(echo)"))
+        val next = renderLine(6_000, "Next line")
+        val lines = listOf(lead, next)
+        assertEquals(LyricStripKind.RenderSung(lead, 0), resolveRenderLyricStripKind(lines, nowMs = 4_000))
+        assertEquals(LyricStripKind.RenderSung(next, 1), resolveRenderLyricStripKind(lines, nowMs = 6_500))
+    }
+
+    @Test
+    fun renderGapWithSoundingBackingIsInstrumental() {
+        val gap = renderLine(5_000, "", background = renderLine(6_000, "(ooh)"))
+        val lines = listOf(renderLine(1_000, "First"), gap, renderLine(10_000, "Back"))
+        assertEquals(LyricStripKind.Instrumental, resolveRenderLyricStripKind(lines, nowMs = 7_000))
+    }
+
+    @Test
+    fun renderStatesIntroUnsyncedAndFallback() {
+        val lines = listOf(renderLine(5_000, "First"))
+        assertEquals(LyricStripKind.Intro, resolveRenderLyricStripKind(lines, nowMs = 0))
+        assertEquals(
+            LyricStripKind.Unsynced,
+            resolveRenderLyricStripKind(listOf(renderLine(0, "Hello")), nowMs = 1_000),
+        )
+        assertEquals(null, resolveRenderLyricStripKind(null, nowMs = 1_000))
+        assertEquals(null, resolveRenderLyricStripKind(emptyList(), nowMs = 1_000))
     }
 
     @Test

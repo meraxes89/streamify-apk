@@ -2802,8 +2802,10 @@ data class NowPlayingScreenData(
         /**
          * Panel render model (#538 P3): full-fidelity ladder lines when the
          * ladder produced this sheet, else converted from [lyrics] at apply
-         * time. The domain [lyrics] stays authoritative for Room/AI/share
-         * and for the domain-indexed strip line picker.
+         * time. The domain [lyrics] stays authoritative for Room/AI/share;
+         * the lyric strip prefers this render model (backing vocals nested
+         * inside their lead, so they can never become strip-current) and
+         * falls back to the domain-indexed picker only when it is absent.
          */
         val lyricLines: List<LyricLine>? = null,
     )

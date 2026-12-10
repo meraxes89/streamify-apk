@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,8 +43,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.data.model.metadata.Line
+import com.maxrave.simpmusic.data.lyrics.LyricLine
 import com.maxrave.simpmusic.extension.ParsedRichSyncLine
 import com.maxrave.simpmusic.extension.parseRichSyncWords
+import com.maxrave.simpmusic.ui.component.SweptLyricLine
 import com.maxrave.simpmusic.ui.component.rememberLyricLayoutDirection
 import com.maxrave.simpmusic.ui.component.rememberSweepPlayhead
 import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
@@ -76,6 +79,12 @@ import simpmusic.composeapp.generated.resources.lyrics_intro_lines
  * already faded (see [lyricStripLineAlpha]) while the arriving line slides in at full strength.
  * Long lines ellipsize in the strip (no marquee).
  *
+ * Source parity: when the ladder's render lines are present the strip resolves
+ * from them (backing vocals are nested inside their lead there, so they can
+ * never become strip-current — BitChord leaves the answering vocal off the
+ * strip entirely; the panel draws it). Domain lines are the fallback for
+ * cached sheets, where backing was flattened at map time and can still surface.
+ *
  * Always one line tall, empty or not, so the controls below it never move when a line ends or a
  * track has no synced lyrics at all (blank slot, no glyph, no chevron).
  */
@@ -92,17 +101,31 @@ internal fun AppleMusicLyricStrip(
     val richSynced = synced && syncType == "RICH_SYNCED"
     val currentLyricLineIndex by state.currentLyricLineIndexFlow.collectAsStateWithLifecycle()
     val timelineState by state.timelineFlow.collectAsStateWithLifecycle()
-    val stripKind = resolveLyricStripKind(lyrics?.lines, synced, currentLyricLineIndex)
-    val sungLine = (stripKind as? LyricStripKind.Sung)?.line
+    val domainKind = resolveLyricStripKind(lyrics?.lines, synced, currentLyricLineIndex)
+    val sungLine = (domainKind as? LyricStripKind.Sung)?.line
+    val renderLines = state.screenData.lyricsData?.lyricLines
 
     // Runs for any sung line, not only word-synced ones: line-synced lines read
-    // the same playhead for their remaining-time fade in the draw phase.
+    // the same playhead for their remaining-time fade in the draw phase, and
+    // the render-model path derives its lead index from it.
     val playhead =
         rememberSweepPlayhead(
             rawMs = timelineState.current - state.lyricsOffsetMs,
-            running = sungLine != null,
+            running = sungLine != null || renderLines?.any { it.timeMs > 0L } == true,
             isPlaying = state.controllerState.isPlaying,
         )
+
+    // Render-model parity path: leads only, backing nested away. Derived so
+    // per-frame playhead ticks only recompose the strip when the lead changes.
+    val stripKind by remember(renderLines, domainKind) {
+        derivedStateOf {
+            if (renderLines != null) {
+                resolveRenderLyricStripKind(renderLines, playhead.value) ?: domainKind
+            } else {
+                domainKind
+            }
+        }
+    }
 
     val trackKey = state.videoId ?: state.screenData.nowPlayingTitle
     val introLines = stringArrayResource(Res.array.lyrics_intro_lines)
@@ -114,6 +137,7 @@ internal fun AppleMusicLyricStrip(
     val stripText =
         when (stripKind) {
             is LyricStripKind.Sung -> stripKind.line.displayText()
+            is LyricStripKind.RenderSung -> stripKind.line.text
             LyricStripKind.Intro -> introLine
             LyricStripKind.Instrumental -> instrumentalLabel
             LyricStripKind.Unsynced -> lyricsLabel
@@ -151,6 +175,7 @@ internal fun AppleMusicLyricStrip(
                 targetState =
                     when (stripKind) {
                         is LyricStripKind.Sung -> StripContent.Sung(stripKind.line)
+                        is LyricStripKind.RenderSung -> StripContent.RenderSung(stripKind.line, stripKind.index)
                         LyricStripKind.Intro -> StripContent.Placeholder(introLine)
                         LyricStripKind.Instrumental -> StripContent.Placeholder(instrumentalLabel)
                         LyricStripKind.Unsynced -> StripContent.Placeholder(lyricsLabel, dimmed = false)
@@ -200,6 +225,36 @@ internal fun AppleMusicLyricStrip(
                         }
                     }
 
+                    is StripContent.RenderSung -> {
+                        // Lead only: the answering vocal nested in `background` is
+                        // panel-only (BitChord strip policy) and never drawn here.
+                        val startMs = shown.line.timeMs
+                        val endMs =
+                            renderLines?.getOrNull(shown.index + 1)?.timeMs
+                                ?: shown.line.sungUntilMs
+                                ?: (startMs + 4_000L)
+                        val fading =
+                            Modifier.graphicsLayer {
+                                alpha = lyricStripLineAlpha(startMs, endMs, playhead.value)
+                            }
+                        if (shown.line.isWordSynced) {
+                            Box(modifier = fading) {
+                                SweptLyricLine(
+                                    line = shown.line,
+                                    clock = playhead,
+                                    style = typography.lyricStrip,
+                                    dimAlpha = UNSUNG_ALPHA_STRIP,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    feather = true,
+                                    rise = false,
+                                )
+                            }
+                        } else {
+                            StripText(text = shown.line.text, typography = typography, modifier = fading)
+                        }
+                    }
+
                     is StripContent.Placeholder -> {
                         if (shown.dimmed) {
                             StripText(
@@ -240,6 +295,12 @@ internal sealed interface LyricStripKind {
         val line: Line,
     ) : LyricStripKind
 
+    /** Ladder render-model lead (parity path); [index] is its lead-list position, for fade end lookup. */
+    data class RenderSung(
+        val line: LyricLine,
+        val index: Int,
+    ) : LyricStripKind
+
     data object Intro : LyricStripKind
 
     data object Instrumental : LyricStripKind
@@ -267,6 +328,30 @@ internal fun resolveLyricStripKind(
 }
 
 /**
+ * Strip kind from ladder render lines (parity path), or null when there are
+ * none worth resolving (caller falls back to the domain picker). Leads only:
+ * a line's [LyricLine.background] is nested inside it and can never become
+ * strip-current, and a lead gap resolves Instrumental even while its backing
+ * vocal is sounding — BitChord's strip policy. [nowMs] is the steered
+ * playhead, so the lead index tracks the frame clock like BitChord's strip.
+ */
+internal fun resolveRenderLyricStripKind(
+    lines: List<LyricLine>?,
+    nowMs: Long,
+): LyricStripKind? {
+    if (lines.isNullOrEmpty()) return null
+    if (lines.none { it.timeMs > 0L }) return LyricStripKind.Unsynced
+    val index = lines.indexOfLast { it.timeMs <= nowMs }
+    val current = lines.getOrNull(index)
+    val firstSung = lines.indexOfFirst { !it.isGap }
+    return when {
+        current == null || current.isGap ->
+            if (firstSung >= 0 && index < firstSung) LyricStripKind.Intro else LyricStripKind.Instrumental
+        else -> LyricStripKind.RenderSung(current, index)
+    }
+}
+
+/**
  * BitChord strip fade: the line leaving the strip fades over the last fraction
  * of its own duration (clamped), the arriving line starts at full strength.
  * [LYRIC_STRIP_FULL_ALPHA] at and before the fade window, 0 once the next line
@@ -286,6 +371,11 @@ internal fun lyricStripLineAlpha(
 private sealed interface StripContent {
     data class Sung(
         val line: Line,
+    ) : StripContent
+
+    data class RenderSung(
+        val line: LyricLine,
+        val index: Int,
     ) : StripContent
 
     data class Placeholder(
@@ -394,7 +484,9 @@ private fun Line.displayText(): String = words.stripRichSyncTimestamps()
 
 // The unsung part of a word-synced line: present enough to read ahead, clearly not lit yet.
 // BitChord's strip value (UNSUNG_ALPHA_STRIP); the full panel keeps its own dimming.
-private val UNSUNG = Color.White.copy(alpha = 0.55f)
+private const val UNSUNG_ALPHA_STRIP = 0.55f
+
+private val UNSUNG = Color.White.copy(alpha = UNSUNG_ALPHA_STRIP)
 
 // Line change: long enough to read as travel, short enough that fast lines do not queue.
 private const val LINE_CHANGE_MS = 340
