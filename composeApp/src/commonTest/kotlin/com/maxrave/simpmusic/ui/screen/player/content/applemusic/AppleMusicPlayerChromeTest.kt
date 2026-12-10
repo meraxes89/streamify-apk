@@ -19,7 +19,8 @@ class AppleMusicPlayerChromeTest {
     @Test
     fun vibrantInkIsNeutralGreyAtReducedAlpha() {
         assertEquals(Color(0xFF999999), VibrantChromeInk.copy(alpha = 1f))
-        assertEquals(0.85f, VibrantChromeInk.alpha, 0.0001f)
+        // Packed sRGB alpha quantizes to 8 bit: 0.85f reads back as 217/255 = 0.851.
+        assertEquals(0.85f, VibrantChromeInk.alpha, 0.004f)
     }
 
     @Test
@@ -38,9 +39,10 @@ class AppleMusicPlayerChromeTest {
     fun sliderInkTiers() {
         val full = sliderInkFor(chrome = true, softened = false)
         assertEquals(Color(0xFFB0B0B0), full?.active)
-        assertEquals(0.6f, full?.inactive?.alpha ?: -1f, 0.0001f)
+        assertEquals(0.6f, full?.inactive?.alpha ?: -1f, 0.004f)
         assertEquals(Color(0xFFB0B0B0), full?.inactive?.copy(alpha = 1f))
-        assertEquals(0.75f, full?.marker?.alpha ?: -1f, 0.0001f)
+        // 0.75f packs to 191/255 = 0.749 in 8-bit sRGB.
+        assertEquals(0.75f, full?.marker?.alpha ?: -1f, 0.004f)
 
         val softened = sliderInkFor(chrome = true, softened = true)
         assertEquals(Color(0xFFA8A8A8), softened?.active)
