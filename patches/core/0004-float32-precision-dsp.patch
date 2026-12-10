@@ -1,0 +1,1459 @@
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/ConvolutionReverbAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/ConvolutionReverbAudioProcessor.kt
+index ef18358..17be7ad 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/audio/ConvolutionReverbAudioProcessor.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/ConvolutionReverbAudioProcessor.kt
+@@ -26,7 +26,9 @@ import java.nio.ByteOrder
+  *   music is playing is audible immediately;
+  * - one instance per player, since an [AudioProcessor] carries per-stream state, and they all read
+  *   the same supplier so a single write covers both players of a crossfade;
+- * - PCM 16-bit only, matching the rest of the chain and what the YouTube sources decode to.
++ * - PCM 16-bit and Float32 (#547): internally everything is short-scale floats either way
++ *   (the convolvers always worked on `FloatArray`), so float mode only changes the two edge
++ *   conversions — and drops the output clamp that PCM16 needs.
+  *
+  * **Why the output is not the same length as the input.** Overlap-save produces nothing until a
+  * whole 4096-frame partition has arrived, so a buffer can legitimately come out empty and the one
+@@ -70,18 +72,28 @@ class ConvolutionReverbAudioProcessor(
+      * replays this queue into the new convolvers, switching the effect off emits it dry, and only a
+      * seek or a format change discards it, because there the audio either side of the cut is gone
+      * anyway.
++     *
++     * Samples are held short-scale (`short.toFloat()` in PCM16 mode, `float * 32768` in float
++     * mode, #547) so one queue serves both formats with identical blend arithmetic.
+      */
+-    private var dry = ShortArray(0)
++    private var dry = FloatArray(0)
+     private var dryHead = 0
+     private var dryTail = 0
+ 
+     /** Per-channel scratch: deinterleaved input on the way in, wet samples on the way back. */
+     private var scratch: Array<FloatArray> = emptyArray()
+ 
++    private var floatMode = false
++
++    private val bytesPerSample: Int get() = if (floatMode) 4 else SHORT_BYTES
++
+     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
++        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
++            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
++        ) {
+             return AudioProcessor.AudioFormat.NOT_SET
+         }
++        floatMode = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+         sampleRate = inputAudioFormat.sampleRate
+         channelCount = inputAudioFormat.channelCount
+         // Everything below depends on the rate or the channel count, so none of it survives a
+@@ -124,6 +136,7 @@ class ConvolutionReverbAudioProcessor(
+         channelCount = 0
+         mix = 0f
+         bypass = true
++        floatMode = false
+     }
+ 
+     override fun queueInput(inputBuffer: ByteBuffer) {
+@@ -141,9 +154,13 @@ class ConvolutionReverbAudioProcessor(
+             // input. In steady-state bypass the backlog is empty and this is the plain bulk copy it
+             // looks like.
+             val backlog = dryTail - dryHead
+-            val output = replaceOutputBuffer(backlog * SHORT_BYTES + remaining)
++            val output = replaceOutputBuffer(backlog * bytesPerSample + remaining)
+             while (dryHead < dryTail) {
+-                output.putShort(dry[dryHead])
++                if (floatMode) {
++                    output.putFloat(dry[dryHead] / 32768.0f)
++                } else {
++                    output.putShort(dry[dryHead].toInt().toShort())
++                }
+                 dryHead++
+             }
+             clearDry()
+@@ -155,7 +172,7 @@ class ConvolutionReverbAudioProcessor(
+         }
+ 
+         inputBuffer.order(ByteOrder.nativeOrder())
+-        val frames = remaining / (channelCount * SHORT_BYTES)
++        val frames = remaining / (channelCount * bytesPerSample)
+         // A block can complete part-way through this buffer, so the convolvers can hand back up to
+         // one whole partition more than was just written. Sizing for that up front means the scratch
+         // is never reallocated between the write and the read.
+@@ -164,8 +181,8 @@ class ConvolutionReverbAudioProcessor(
+ 
+         for (frame in 0 until frames) {
+             for (channel in 0 until channelCount) {
+-                val sample = inputBuffer.short
+-                scratch[channel][frame] = sample.toFloat()
++                val sample = if (floatMode) inputBuffer.float * 32768.0f else inputBuffer.short.toFloat()
++                scratch[channel][frame] = sample
+                 dry[dryTail] = sample
+                 dryTail++
+             }
+@@ -235,14 +252,18 @@ class ConvolutionReverbAudioProcessor(
+      * on each — that is the whole reason it is written down twice instead of left to each backend.
+      */
+     private fun blendIntoOutput(frames: Int) {
+-        val output = replaceOutputBuffer(frames * channelCount * SHORT_BYTES)
++        val output = replaceOutputBuffer(frames * channelCount * bytesPerSample)
+         val wetLevel = mix
+         val dryLevel = 1f - mix
+         for (frame in 0 until frames) {
+             for (channel in 0 until channelCount) {
+-                val blended = dry[dryHead].toFloat() * dryLevel + scratch[channel][frame] * wetLevel
++                val blended = dry[dryHead] * dryLevel + scratch[channel][frame] * wetLevel
+                 dryHead++
+-                output.putShort(blended.coerceIn(PCM16_MIN, PCM16_MAX).toInt().toShort())
++                if (floatMode) {
++                    output.putFloat(blended / 32768.0f)
++                } else {
++                    output.putShort(blended.coerceIn(PCM16_MIN, PCM16_MAX).toInt().toShort())
++                }
+             }
+         }
+         if (dryHead == dryTail) {
+@@ -304,7 +325,7 @@ class ConvolutionReverbAudioProcessor(
+             ensureScratch(carried)
+             for (channel in 0 until channelCount) {
+                 for (frame in 0 until carried) {
+-                    scratch[channel][frame] = dry[dryHead + frame * channelCount + channel].toFloat()
++                    scratch[channel][frame] = dry[dryHead + frame * channelCount + channel]
+                 }
+                 rebuilt[channel].write(scratch[channel], 0, carried)
+             }
+@@ -360,7 +381,7 @@ class ConvolutionReverbAudioProcessor(
+             while (capacity < kept + additional) {
+                 capacity *= 2
+             }
+-            val grown = ShortArray(capacity)
++            val grown = FloatArray(capacity)
+             dry.copyInto(grown, destinationOffset = 0, startIndex = dryHead, endIndex = dryTail)
+             dry = grown
+         } else {
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/CrossfadeFilterAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/CrossfadeFilterAudioProcessor.kt
+index 53ad802..8b89d02 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/audio/CrossfadeFilterAudioProcessor.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/CrossfadeFilterAudioProcessor.kt
+@@ -16,7 +16,8 @@ import java.nio.ByteOrder
+  * - When [enabled] is false, [isActive] returns false and ExoPlayer skips this processor
+  *   entirely — zero CPU overhead during normal playback.
+  * - Coefficient recalculation is lazy: only when cutoff or filter type changes.
+- * - Supports PCM 16-bit audio (mono and stereo).
++ * - Supports PCM 16-bit and Float32 audio (mono and stereo); float mode skips the ±1 clamp
++ *   the PCM16 path needs, so an overshooting neighbour stage keeps its headroom.
+  */
+ @UnstableApi
+ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
+@@ -67,11 +68,15 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
+ 
+     private var sampleRate = 0
+     private var channelCount = 0
++    private var floatMode = false
+ 
+     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
++        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
++            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
++        ) {
+             return AudioProcessor.AudioFormat.NOT_SET
+         }
++        floatMode = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+         sampleRate = inputAudioFormat.sampleRate
+         channelCount = inputAudioFormat.channelCount
+         coefficientsDirty = true
+@@ -106,8 +111,12 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
+         inputBuffer.order(ByteOrder.nativeOrder())
+ 
+         when (channelCount) {
+-            1 -> processMonoBlock(inputBuffer, output)
+-            2 -> processStereoBlock(inputBuffer, output)
++            1 -> {
++                if (floatMode) processMonoBlockFloat(inputBuffer, output) else processMonoBlock(inputBuffer, output)
++            }
++            2 -> {
++                if (floatMode) processStereoBlockFloat(inputBuffer, output) else processStereoBlock(inputBuffer, output)
++            }
+             else -> {
+                 // Unsupported channel count: pass through
+                 copyBuffer(inputBuffer, output, remaining)
+@@ -135,6 +144,29 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
+         src.position(pos + size)
+     }
+ 
++    private fun processMonoBlockFloat(
++        input: ByteBuffer,
++        output: ByteBuffer,
++    ) {
++        while (input.remaining() >= 4) {
++            val filtered = filter.processSampleMono(input.float.toDouble())
++            output.putFloat(filtered.toFloat())
++        }
++    }
++
++    private fun processStereoBlockFloat(
++        input: ByteBuffer,
++        output: ByteBuffer,
++    ) {
++        while (input.remaining() >= 8) {
++            val left = input.float.toDouble()
++            val right = input.float.toDouble()
++            val (filteredL, filteredR) = filter.processStereo(left, right)
++            output.putFloat(filteredL.toFloat())
++            output.putFloat(filteredR.toFloat())
++        }
++    }
++
+     private fun processMonoBlock(input: ByteBuffer, output: ByteBuffer) {
+         while (input.remaining() >= 2) {
+             val sample = input.short.toDouble() / Short.MAX_VALUE
+@@ -160,6 +192,7 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
+ 
+     override fun onReset() {
+         super.onReset()
++        floatMode = false
+         enabled = false
+         cutoffFrequencyHz = 20000f
+         filterType = BiquadFilter.FilterType.LOW_PASS
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/EchoAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/EchoAudioProcessor.kt
+index 5a24894..f96f0e6 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/audio/EchoAudioProcessor.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/EchoAudioProcessor.kt
+@@ -21,7 +21,8 @@ import java.nio.ByteOrder
+  *   playback is audible immediately;
+  * - one instance per player, since an [AudioProcessor] carries per-stream state, and they all read
+  *   the same supplier so a single write covers both players of a crossfade;
+- * - PCM 16-bit only, matching the rest of the chain and what the YouTube sources decode to.
++ * - PCM 16-bit and Float32 (#547): the kernel runs normalized in both modes, and the PCM16
++ *   entry point preserves the exact `aecho` integer arithmetic by power-of-two scaling.
+  *
+  * It sits after the equalizer and before the crossfade filter. That order is not cosmetic: the
+  * crossfade ramp has to be able to fade an echo tail out with the track it belongs to, which it can
+@@ -33,17 +34,22 @@ class EchoAudioProcessor(
+ ) : BaseAudioProcessor() {
+     private val kernel = EchoKernel()
+ 
++    private var floatMode = false
++
+     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
++        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
++            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
++        ) {
+             return AudioProcessor.AudioFormat.NOT_SET
+         }
++        floatMode = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+         kernel.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
+         return inputAudioFormat
+     }
+ 
+     // isActive() is deliberately NOT overridden, for the reason spelled out in
+     // EqualizerAudioProcessor: the base class answers it from the format onConfigure just returned,
+-    // which is exactly the right question — active for PCM 16-bit, dropped for anything else.
++    // which is exactly the right question — active for PCM 16-bit and Float32, dropped otherwise.
+     // Whether a delay is configured is a separate matter entirely, and is decided per buffer by the
+     // bypass branch below, because activity is only reconsidered on configure.
+ 
+@@ -55,6 +61,7 @@ class EchoAudioProcessor(
+ 
+     override fun onReset() {
+         kernel.reset()
++        floatMode = false
+     }
+ 
+     override fun queueInput(inputBuffer: ByteBuffer) {
+@@ -74,12 +81,18 @@ class EchoAudioProcessor(
+ 
+         inputBuffer.order(ByteOrder.nativeOrder())
+         kernel.beginBuffer()
+-        while (inputBuffer.remaining() >= 2) {
+-            output.putShort(kernel.processInterleaved(inputBuffer.short.toInt()).toShort())
++        if (floatMode) {
++            while (inputBuffer.remaining() >= 4) {
++                output.putFloat(kernel.processInterleavedFloat(inputBuffer.float))
++            }
++        } else {
++            while (inputBuffer.remaining() >= 2) {
++                output.putShort(kernel.processInterleaved(inputBuffer.short.toInt()).toShort())
++            }
+         }
+-        // PCM16 frames are always an even number of bytes, so this should never fire. It is here
+-        // because the contract is to consume the whole input: leaving a byte behind makes the
+-        // pipeline re-offer the same buffer forever, having made no progress.
++        // Whole frames are always a whole number of samples in the format, so this should
++        // never fire. It is here because the contract is to consume the whole input: leaving a
++        // byte behind makes the pipeline re-offer the same buffer forever, having made no progress.
+         while (inputBuffer.hasRemaining()) {
+             output.put(inputBuffer.get())
+         }
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/EchoKernel.kt b/media/media3/src/main/java/com/maxrave/media3/audio/EchoKernel.kt
+index 15ba2c3..c99d070 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/audio/EchoKernel.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/EchoKernel.kt
+@@ -49,12 +49,14 @@ class EchoKernel {
+     private var appliedEffects: AudioEffects? = null
+ 
+     /**
+-     * One ring per channel holding raw input samples, as `int16_t` exactly like `aecho`'s own
+-     * `s16p` delay buffer — so the arithmetic below reads back the same integers ffmpeg would.
++     * One ring per channel holding normalized input samples (`short / 32768`), so the same
++     * kernel serves the PCM16 chain and the Float32 bridge chain (#547). Division by a power
++     * of two is exact in floating point, and every tap product rounds its mantissa exactly as
++     * the old integer-domain version did, so the PCM16 entry point below stays bit-identical.
+      *
+      * Empty until a delay is actually configured; see [ensureLines].
+      */
+-    private var lines: Array<ShortArray> = emptyArray()
++    private var lines: Array<FloatArray> = emptyArray()
+ 
+     /**
+      * Length every ring will have once allocated, in samples per channel. Decided by the sample
+@@ -123,13 +125,16 @@ class EchoKernel {
+      * The size is still the fixed maximum rather than what the current setting needs, so dragging
+      * Time or Feedback afterwards re-points the taps inside a line that is already full: a
+      * reallocation would pull the recorded audio out from under a live echo and click.
++     *
++     * Float samples double that footprint (9.2 MB at the 48 kHz stereo maximum) versus the
++     * old `ShortArray` rings — the price of one kernel serving both chain formats.
+      */
+     private fun ensureLines(): Boolean {
+         if (lines.size == channelCount && lines.firstOrNull()?.size == ringLength) return true
+         if (channelCount <= 0 || ringLength <= 0) return false
+         // The one allocation, on the audio thread, at the moment the switch is flipped. A single
+         // buffer's worth of jitter there is the price of not holding the memory all the time.
+-        lines = Array(channelCount) { ShortArray(ringLength) }
++        lines = Array(channelCount) { FloatArray(ringLength) }
+         writeIndex = 0
+         channelCursor = 0
+         return true
+@@ -211,8 +216,27 @@ class EchoKernel {
+      *
+      * Channels must arrive in order: the ring only advances once the last channel of a frame has
+      * been handed over, so that every channel of a frame reads and writes the same slot.
++     *
++     * The arithmetic runs in the normalized domain and only this entry/exit pair scales, by a
++     * power of two, so every intermediate is the old integer-domain value divided by 32768
++     * exactly — including each tap product's float rounding, whose mantissa a power-of-two
++     * scale does not touch. Clip then truncate toward zero, which is what `av_clipd` into an
++     * `int16_t` does.
+      */
+     fun processInterleaved(input: Int): Int {
++        val out = processNormalized(input / 32768.0)
++        return (out * 32768.0).coerceIn(ECHO_PCM16_MIN, ECHO_PCM16_MAX).toInt()
++    }
++
++    /**
++     * One interleaved Float32 sample (normalized, unbounded) in, one out — the bridged-chain
++     * entry point (#547). No clipping: headroom is the point, and the end-of-chain limiter
++     * owns the ceiling.
++     */
++    fun processInterleavedFloat(input: Float): Float = processNormalized(input.toDouble()).toFloat()
++
++    /** The shared arithmetic, in the normalized domain. See [processInterleaved] for the parity argument. */
++    private fun processNormalized(input: Double): Double {
+         val line = lines[channelCursor]
+         var out = input * inGain
+         var tap = 0
+@@ -228,7 +252,7 @@ class EchoKernel {
+             tap++
+         }
+         out *= outGain
+-        line[writeIndex] = input.toShort()
++        line[writeIndex] = input.toFloat()
+ 
+         channelCursor++
+         if (channelCursor == channelCount) {
+@@ -236,7 +260,6 @@ class EchoKernel {
+             writeIndex++
+             if (writeIndex == ringLength) writeIndex = 0
+         }
+-        // Clip then truncate toward zero, which is what `av_clipd` into an `int16_t` does.
+-        return out.coerceIn(ECHO_PCM16_MIN, ECHO_PCM16_MAX).toInt()
++        return out
+     }
+ }
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/EqualizerAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/EqualizerAudioProcessor.kt
+index bd0d53a..6ce6f68 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/audio/EqualizerAudioProcessor.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/EqualizerAudioProcessor.kt
+@@ -32,6 +32,12 @@ private const val STATE_PER_BAND = 4
+ private const val PCM16_MIN = -32_768.0
+ private const val PCM16_MAX = 32_767.0
+ 
++/** Frames over which a curve change glides coefficients to their target (#547). */
++private const val GLIDE_FRAMES = 2048
++
++/** Sub-block size the glide advances in: coefficients update this often, never per sample. */
++private const val GLIDE_BLOCK_FRAMES = 256
++
+ /**
+  * One equalizer setting, as a single immutable value.
+  *
+@@ -66,7 +72,13 @@ data class EqualizerCurve(
+  *   music is playing is audible immediately;
+  * - one instance per player, since an [AudioProcessor] carries per-stream state, and they all read
+  *   the same supplier so a single write covers both players of a crossfade;
+- * - PCM 16-bit only, matching the rest of the chain and what the YouTube sources decode to.
++ * - PCM 16-bit and Float32 (#547): coefficients and state are format-independent (the biquads
++ *   are linear), so the same curve shapes either encoding; float mode simply stops clamping
++ *   at ±full scale between the preamp and the end-of-chain limiter.
++ * - Curve changes glide: coefficients and preamp interpolate to their target over
++ *   [GLIDE_FRAMES] frames in [GLIDE_BLOCK_FRAMES] sub-blocks, so dragging a band or toggling
++ *   the equalizer mid-track never clicks. The settled coefficients are exactly the ones this
++ *   processor has always computed — only the path between curves changed.
+  */
+ @UnstableApi
+ class EqualizerAudioProcessor(
+@@ -89,12 +101,31 @@ class EqualizerAudioProcessor(
+     /** True while the curve asks for nothing, which is the whole of playback for most users. */
+     private var bypass = true
+ 
++    private var floatMode = false
++
++    // Glide state (#547): targetCoefficients/targetPreampGain are where the curve wants to
++    // be; fromCoefficients/fromPreampGain are where it started this glide. glideElapsedFrames
++    // counts frames already interpolated; GLIDE_FRAMES means settled (the initial value).
++    private var targetCoefficients = DoubleArray(0)
++    private var targetPreampGain = 1.0
++    private var targetBypass = true
++    private var fromCoefficients = DoubleArray(0)
++    private var fromPreampGain = 1.0
++    private var glideElapsedFrames = GLIDE_FRAMES
++    private var gliding = false
++
+     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
++        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
++            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
++        ) {
+             return AudioProcessor.AudioFormat.NOT_SET
+         }
++        floatMode = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+         sampleRate = inputAudioFormat.sampleRate
+         channelCount = inputAudioFormat.channelCount
++        coefficients = DoubleArray(0)
++        gliding = false
++        glideElapsedFrames = GLIDE_FRAMES
+         // Sized here and never again: every band keeps a stage whatever its gain, so the array only
+         // depends on the format. That is what lets the curve change mid-track without dropping the
+         // filter history, which would be an audible click on every adjustment.
+@@ -106,9 +137,9 @@ class EqualizerAudioProcessor(
+ 
+     // isActive() is deliberately NOT overridden. The base class answers it from the format
+     // onConfigure just returned — `pendingOutputAudioFormat != NOT_SET`, assigned immediately
+-    // before the call — which is exactly the right question: active for PCM 16-bit, dropped for
+-    // anything else. Forcing it to true instead would claim the processor is in the chain while
+-    // handing back NOT_SET for a format it cannot read.
++    // before the call — which is exactly the right question: active for PCM 16-bit and Float32,
++    // dropped for anything else. Forcing it to true instead would claim the processor is in the
++    // chain while handing back NOT_SET for a format it cannot read.
+     //
+     // Note this is about the *format*, never about the curve. A flat curve keeps the processor
+     // active and takes the bulk-copy path below, because activity is only reconsidered on
+@@ -121,10 +152,15 @@ class EqualizerAudioProcessor(
+     override fun onReset() {
+         state = DoubleArray(0)
+         coefficients = DoubleArray(0)
++        targetCoefficients = DoubleArray(0)
++        fromCoefficients = DoubleArray(0)
+         appliedCurve = null
+         sampleRate = 0
+         channelCount = 0
+         bypass = true
++        floatMode = false
++        gliding = false
++        glideElapsedFrames = GLIDE_FRAMES
+     }
+ 
+     override fun queueInput(inputBuffer: ByteBuffer) {
+@@ -145,16 +181,29 @@ class EqualizerAudioProcessor(
+         inputBuffer.order(ByteOrder.nativeOrder())
+         // Media3 guarantees a whole number of frames per buffer, so restarting the channel counter
+         // here keeps every sample on its own channel's filter history.
++        val bytesPerSample = if (floatMode) 4 else 2
+         var channel = 0
+-        while (inputBuffer.remaining() >= 2) {
+-            val processed = process(inputBuffer.short.toDouble(), channel)
+-            output.putShort(processed.coerceIn(PCM16_MIN, PCM16_MAX).toInt().toShort())
++        var framesInGlideBlock = 0
++        while (inputBuffer.remaining() >= bytesPerSample) {
++            if (floatMode) {
++                output.putFloat(process(inputBuffer.float.toDouble(), channel).toFloat())
++            } else {
++                val processed = process(inputBuffer.short.toDouble(), channel)
++                output.putShort(processed.coerceIn(PCM16_MIN, PCM16_MAX).toInt().toShort())
++            }
+             channel++
+-            if (channel == channelCount) channel = 0
++            if (channel == channelCount) {
++                channel = 0
++                framesInGlideBlock++
++                if (framesInGlideBlock >= GLIDE_BLOCK_FRAMES) {
++                    framesInGlideBlock = 0
++                    advanceGlide(GLIDE_BLOCK_FRAMES)
++                }
++            }
+         }
+-        // PCM16 frames are always an even number of bytes, so this should never fire. It is here
+-        // because the contract is to consume the whole input: leaving a byte behind makes the
+-        // pipeline re-offer the same buffer forever, having made no progress.
++        // Whole frames are always a whole number of samples in the format, so this should never
++        // fire. It is here because the contract is to consume the whole input: leaving a byte
++        // behind makes the pipeline re-offer the same buffer forever, having made no progress.
+         while (inputBuffer.hasRemaining()) {
+             output.put(inputBuffer.get())
+         }
+@@ -172,18 +221,21 @@ class EqualizerAudioProcessor(
+ 
+     private fun rebuild(next: EqualizerCurve) {
+         val usable = channelCount > 0 && sampleRate > 0
+-        if (!usable || next.isFlat) {
++        if (!usable) {
+             // Entering bypass clears the history rather than freezing it: the samples in there were
+             // filtered by the old curve, and feeding them back in when the equalizer is switched on
+             // again would splice a fragment of the previous shape onto the front of the new one.
+             if (!bypass) state.fill(0.0)
+             bypass = true
++            targetBypass = true
++            gliding = false
+             return
+         }
+ 
+-        preampGain = 10.0.pow(next.preampDb / 20.0)
+-        if (coefficients.size != EQUALIZER_BANDS_HZ.size * COEFFS_PER_BAND) {
+-            coefficients = DoubleArray(EQUALIZER_BANDS_HZ.size * COEFFS_PER_BAND)
++        targetBypass = next.isFlat
++        targetPreampGain = 10.0.pow(next.preampDb / 20.0)
++        if (targetCoefficients.size != EQUALIZER_BANDS_HZ.size * COEFFS_PER_BAND) {
++            targetCoefficients = DoubleArray(EQUALIZER_BANDS_HZ.size * COEFFS_PER_BAND)
+         }
+ 
+         val nyquist = sampleRate / 2.0
+@@ -192,9 +244,93 @@ class EqualizerAudioProcessor(
+             // at 22.05 kHz, which some radio streams still use. Writing the identity stage rather
+             // than skipping it keeps the array layout fixed.
+             val gainDb = if (centreHz < nyquist) next.bandsDb.getOrElse(index) { 0f } else 0f
+-            writePeakingBiquad(index, centreHz.toDouble(), gainDb.toDouble())
++            writePeakingBiquad(targetCoefficients, index, centreHz.toDouble(), gainDb.toDouble())
++        }
++
++        val wasBypassed = bypass && !gliding
++        if (wasBypassed && targetBypass) {
++            // Already passing samples through untouched; nothing to glide.
++            gliding = false
++            return
++        }
++        if (coefficients.size != targetCoefficients.size) {
++            if (wasBypassed && !targetBypass) {
++                // First enable mid-stream with nothing sized yet: glide in from identity
++                // rather than switching the full curve on in one sample.
++                fromCoefficients = identityCoefficients()
++                fromPreampGain = 1.0
++                coefficients = fromCoefficients.copyOf()
++                preampGain = 1.0
++                state.fill(0.0)
++                glideElapsedFrames = 0
++                gliding = true
++                bypass = false
++            } else {
++                // First buffer after a configure: snap, exactly as before gliding existed.
++                coefficients = targetCoefficients.copyOf()
++                preampGain = targetPreampGain
++                gliding = false
++                glideElapsedFrames = GLIDE_FRAMES
++                if (targetBypass) {
++                    if (!wasBypassed) state.fill(0.0)
++                    bypass = true
++                } else {
++                    bypass = false
++                }
++            }
++            return
++        }
++
++        if (wasBypassed) {
++            // Enabling from bypass: the history was cleared on entry, so start the glide at
++            // identity with a clean state — reusing the stale curve's coefficients as the
++            // glide origin would splice its shape onto the first frames.
++            fromCoefficients = identityCoefficients()
++            fromPreampGain = 1.0
++            coefficients = fromCoefficients.copyOf()
++            preampGain = 1.0
++            state.fill(0.0)
++        } else {
++            fromCoefficients = coefficients.copyOf()
++            fromPreampGain = preampGain
++        }
++        glideElapsedFrames = 0
++        gliding = true
++        if (!targetBypass) bypass = false
++        // A glide toward flat keeps processing (through near-identity coefficients) until
++        // advanceGlide completes it and flips bypass — see advanceGlide.
++    }
++
++    /** Identity coefficients (every band at 0 dB): the glide origin for an enable transition. */
++    private fun identityCoefficients(): DoubleArray {
++        val identity = DoubleArray(EQUALIZER_BANDS_HZ.size * COEFFS_PER_BAND)
++        EQUALIZER_BANDS_HZ.forEachIndexed { index, centreHz ->
++            writePeakingBiquad(identity, index, centreHz.toDouble(), 0.0)
++        }
++        return identity
++    }
++
++    /**
++     * Advance the coefficient glide by [frames]. Called at sub-block boundaries from the
++     * processing loop; a no-op once settled. Completing a glide toward flat flips into
++     * bypass and clears the history, at a sub-block boundary where the identity coefficients
++     * make the switch sample-transparent.
++     */
++    private fun advanceGlide(frames: Int) {
++        if (!gliding) return
++        glideElapsedFrames += frames
++        val t = (glideElapsedFrames.toDouble() / GLIDE_FRAMES).coerceIn(0.0, 1.0)
++        for (i in coefficients.indices) {
++            coefficients[i] = fromCoefficients[i] + (targetCoefficients[i] - fromCoefficients[i]) * t
++        }
++        preampGain = fromPreampGain + (targetPreampGain - fromPreampGain) * t
++        if (t >= 1.0) {
++            gliding = false
++            if (targetBypass) {
++                state.fill(0.0)
++                bypass = true
++            }
+         }
+-        bypass = false
+     }
+ 
+     /**
+@@ -213,6 +349,7 @@ class EqualizerAudioProcessor(
+      * of its gain, and it is exactly why the state array never has to be resized.
+      */
+     private fun writePeakingBiquad(
++        dest: DoubleArray,
+         index: Int,
+         centreHz: Double,
+         gainDb: Double,
+@@ -224,11 +361,11 @@ class EqualizerAudioProcessor(
+ 
+         val a0 = 1.0 + alpha / a
+         val offset = index * COEFFS_PER_BAND
+-        coefficients[offset] = (1.0 + alpha * a) / a0
+-        coefficients[offset + 1] = (-2.0 * cosW0) / a0
+-        coefficients[offset + 2] = (1.0 - alpha * a) / a0
+-        coefficients[offset + 3] = (-2.0 * cosW0) / a0
+-        coefficients[offset + 4] = (1.0 - alpha / a) / a0
++        dest[offset] = (1.0 + alpha * a) / a0
++        dest[offset + 1] = (-2.0 * cosW0) / a0
++        dest[offset + 2] = (1.0 - alpha * a) / a0
++        dest[offset + 3] = (-2.0 * cosW0) / a0
++        dest[offset + 4] = (1.0 - alpha / a) / a0
+     }
+ 
+     /**
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/Float32HeadBridgeAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/Float32HeadBridgeAudioProcessor.kt
+new file mode 100644
+index 0000000..8794c0b
+--- /dev/null
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/Float32HeadBridgeAudioProcessor.kt
+@@ -0,0 +1,70 @@
++package com.maxrave.media3.audio
++
++import androidx.media3.common.C
++import androidx.media3.common.audio.AudioProcessor
++import androidx.media3.common.audio.BaseAudioProcessor
++import androidx.media3.common.util.UnstableApi
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++
++/**
++ * Head of the Float32 DSP bridge (#547): converts the chain's PCM16 input to Float32 so
++ * every stage after it works with headroom instead of clipping at ±1 between stages.
++ *
++ * This exists because `DefaultAudioSink` only runs custom processors on its PCM16 branch
++ * (its float branch drops the chain entirely in media3 1.11.1), so float DSP has to happen
++ * *inside* the chain: the sink prepends `ToInt16PcmAudioProcessor`, this bridge immediately
++ * un-quantizes to Float32 (`short / 32768`, exact in float — a power-of-two divisor), the
++ * Streamify stages run unbounded, and [Float32TailBridgeAudioProcessor] re-quantizes once
++ * at the end. On the phone's PCM16 route that is the only quantization/refinement boundary
++ * the samples cross after decoding.
++ *
++ * Float input passes through byte-identical: the bridge is also correct (if redundant) on a
++ * chain fed float directly.
++ */
++@UnstableApi
++class Float32HeadBridgeAudioProcessor : BaseAudioProcessor() {
++    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
++        if (inputAudioFormat.channelCount <= 0) {
++            return AudioProcessor.AudioFormat.NOT_SET
++        }
++        return when (inputAudioFormat.encoding) {
++            C.ENCODING_PCM_16BIT,
++            C.ENCODING_PCM_FLOAT,
++            -> {
++                AudioProcessor.AudioFormat(
++                    inputAudioFormat.sampleRate,
++                    inputAudioFormat.channelCount,
++                    C.ENCODING_PCM_FLOAT,
++                )
++            }
++            else -> {
++                AudioProcessor.AudioFormat.NOT_SET
++            }
++        }
++    }
++
++    override fun queueInput(inputBuffer: ByteBuffer) {
++        val remaining = inputBuffer.remaining()
++        if (remaining == 0) return
++
++        if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
++            val output = replaceOutputBuffer(remaining)
++            output.put(inputBuffer)
++            output.flip()
++            return
++        }
++
++        val output = replaceOutputBuffer(remaining * 2).order(ByteOrder.nativeOrder())
++        inputBuffer.order(ByteOrder.nativeOrder())
++        while (inputBuffer.remaining() >= 2) {
++            output.putFloat(inputBuffer.short / 32768.0f)
++        }
++        // Trailing partial-frame bytes cannot be decoded; copy them through so the buffer is
++        // always fully consumed (leaving a byte behind makes the pipeline re-offer it forever).
++        while (inputBuffer.hasRemaining()) {
++            output.put(inputBuffer.get())
++        }
++        output.flip()
++    }
++}
+\ No newline at end of file
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt
+new file mode 100644
+index 0000000..acb5655
+--- /dev/null
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/Float32TailBridgeAudioProcessor.kt
+@@ -0,0 +1,93 @@
++package com.maxrave.media3.audio
++
++import androidx.media3.common.C
++import androidx.media3.common.audio.AudioProcessor
++import androidx.media3.common.audio.BaseAudioProcessor
++import androidx.media3.common.util.UnstableApi
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++import kotlin.math.roundToInt
++
++/**
++ * Tail of the Float32 DSP bridge (#547): the single re-quantization point at the end of the
++ * chain, Float32 → PCM16 for the AudioTrack.
++ *
++ * TPDF dither is applied only while [ditherEnabled] says some upstream stage is actually
++ * altering samples — dither is only correct where precision is being reduced by processing,
++ * and adding it to an untouched signal would turn a bit-identical idle path into a noisy
++ * one. With dither off the encode is exact for every value the head bridge decoded
++ * (`short / 32768` then `round(x * 32768)`), so idle phone playback through the whole
++ * bridged chain is byte-identical to the unbridged chain. The supplier is sampled once per
++ * buffer, like every other stage's settings, so toggling any effect mid-track engages
++ * dither on the very next buffer.
++ *
++ * PCM16 input passes through untouched for standalone correctness outside the bridge.
++ */
++@UnstableApi
++class Float32TailBridgeAudioProcessor(
++    private val ditherEnabled: () -> Boolean,
++) : BaseAudioProcessor() {
++    // Xorshift64* — audio-thread confined (one instance per player), allocation-free, and
++    // good enough for dither (the requirement is decorrelated ±½LSB noise, not cryptography).
++    private var rngState = 0x2545F4914F6CDD1DL
++
++    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
++        if (inputAudioFormat.channelCount <= 0) {
++            return AudioProcessor.AudioFormat.NOT_SET
++        }
++        return when (inputAudioFormat.encoding) {
++            C.ENCODING_PCM_FLOAT -> {
++                AudioProcessor.AudioFormat(
++                    inputAudioFormat.sampleRate,
++                    inputAudioFormat.channelCount,
++                    C.ENCODING_PCM_16BIT,
++                )
++            }
++            C.ENCODING_PCM_16BIT -> {
++                inputAudioFormat
++            }
++            else -> {
++                AudioProcessor.AudioFormat.NOT_SET
++            }
++        }
++    }
++
++    override fun queueInput(inputBuffer: ByteBuffer) {
++        val remaining = inputBuffer.remaining()
++        if (remaining == 0) return
++
++        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) {
++            val output = replaceOutputBuffer(remaining)
++            output.put(inputBuffer)
++            output.flip()
++            return
++        }
++
++        val output = replaceOutputBuffer(remaining / 2 + remaining).order(ByteOrder.nativeOrder())
++        inputBuffer.order(ByteOrder.nativeOrder())
++        val dither = ditherEnabled()
++        while (inputBuffer.remaining() >= 4) {
++            var sample = inputBuffer.float
++            if (dither) sample += nextTpdf()
++            val scaled = (sample * 32768.0f).coerceIn(-32768.0f, 32767.0f)
++            output.putShort(scaled.roundToInt().toShort())
++        }
++        while (inputBuffer.hasRemaining()) {
++            output.put(inputBuffer.get())
++        }
++        output.flip()
++    }
++
++    /** Triangular PDF dither in LSB units: the sum of two uniforms minus one, scaled to ±½ LSB. */
++    private fun nextTpdf(): Float = (nextUnitFloat() + nextUnitFloat() - 1.0f) / 32768.0f
++
++    private fun nextUnitFloat(): Float {
++        var x = rngState
++        x = x xor (x ushr 12)
++        x = x xor (x shl 25)
++        x = x xor (x ushr 27)
++        rngState = x
++        val r = x * 0x2545F4914F6CDD1DL
++        return ((r ushr 40) and 0xFFFFFFL).toFloat() / 16777216.0f
++    }
++}
+\ No newline at end of file
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/SleepFadeAudioProcessor.kt b/media/media3/src/main/java/com/maxrave/media3/audio/SleepFadeAudioProcessor.kt
+index 2582f7c..10c9e6f 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/audio/SleepFadeAudioProcessor.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/SleepFadeAudioProcessor.kt
+@@ -25,17 +25,21 @@ import java.nio.ByteOrder
+  *   makes a single write cover every player at once.
+  * - At full gain the samples are passed through untouched, which is every moment except the last
+  *   few seconds of a sleep timer.
+- * - Supports PCM 16-bit, matching [CrossfadeFilterAudioProcessor] and what the YouTube sources
+- *   decode to.
++ * - Supports PCM 16-bit and Float32 (#547), matching [CrossfadeFilterAudioProcessor].
+  */
+ @UnstableApi
+ class SleepFadeAudioProcessor(
+     private val gain: () -> Float,
+ ) : BaseAudioProcessor() {
++    private var floatMode = false
++
+     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
++        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
++            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
++        ) {
+             return AudioProcessor.AudioFormat.NOT_SET
+         }
++        floatMode = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+         return inputAudioFormat
+     }
+ 
+@@ -66,12 +70,18 @@ class SleepFadeAudioProcessor(
+         inputBuffer.order(ByteOrder.nativeOrder())
+         // Channel count is irrelevant here: attenuation is per sample, and every channel of an
+         // interleaved frame takes the same factor.
+-        while (inputBuffer.remaining() >= 2) {
+-            output.putShort((inputBuffer.short * currentGain).toInt().toShort())
++        if (floatMode) {
++            while (inputBuffer.remaining() >= 4) {
++                output.putFloat(inputBuffer.float * currentGain)
++            }
++        } else {
++            while (inputBuffer.remaining() >= 2) {
++                output.putShort((inputBuffer.short * currentGain).toInt().toShort())
++            }
+         }
+-        // PCM16 frames are always an even number of bytes, so this should never fire. It is here
+-        // because the contract is to consume the whole input: leaving a byte behind makes the
+-        // pipeline re-offer the same buffer forever, having made no progress.
++        // Whole frames are always a whole number of samples in the format, so this should never
++        // fire. It is here because the contract is to consume the whole input: leaving a byte
++        // behind makes the pipeline re-offer the same buffer forever, having made no progress.
+         while (inputBuffer.hasRemaining()) {
+             output.put(inputBuffer.get())
+         }
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index 30bdc53..7ac4ef6 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -55,6 +55,8 @@ import com.maxrave.media3.audio.ConvolutionReverbAudioProcessor
+ import com.maxrave.media3.audio.CrossfadeFilterAudioProcessor
+ import com.maxrave.media3.audio.EchoAudioProcessor
+ import com.maxrave.media3.audio.EightDAudioProcessor
++import com.maxrave.media3.audio.Float32HeadBridgeAudioProcessor
++import com.maxrave.media3.audio.Float32TailBridgeAudioProcessor
+ import com.maxrave.media3.audio.EqualizerAudioProcessor
+ import com.maxrave.media3.audio.EqualizerCurve
+ import com.maxrave.media3.audio.SleepFadeAudioProcessor
+@@ -685,6 +687,22 @@ internal class CrossfadeExoPlayerAdapter(
+      * Audio focus is NOT handled per-player: it is managed once at the adapter level
+      * (see the Audio Focus section) so it survives every player swap (#2155).
+      */
++    /**
++     * Whether any stage of [crossfadeFilter]'s player chain is altering samples right now.
++     * The tail bridge samples this per buffer to decide whether its output needs TPDF
++     * dither (#547): dither on an untouched signal would only add noise to a path that
++     * should stay bit-identical.
++     */
++    private fun isAnyDspActive(crossfadeFilter: CrossfadeFilterAudioProcessor): Boolean =
++        !internalEqualizerCurve.isFlat ||
++            internalAudioEffects != AudioEffects.NONE ||
++            eightDOrbit.snapshot().effect != null ||
++            internalVolumeBoostGain != 1.0f ||
++            internalSleepFadeFactor < 1.0f ||
++            internalPlaybackSpeed != 1.0f ||
++            internalPlaybackPitch != 1.0f ||
++            crossfadeFilter.enabled
++
+     private fun createExoPlayerInstance(mediaId: String? = null): PlayerWithFilter {
+         val crossfadeFilter = CrossfadeFilterAudioProcessor()
+         val sleepFade = SleepFadeAudioProcessor { internalSleepFadeFactor }
+@@ -693,6 +711,12 @@ internal class CrossfadeExoPlayerAdapter(
+         val echo = EchoAudioProcessor { internalAudioEffects }
+         val reverb = ConvolutionReverbAudioProcessor { internalAudioEffects }
+         val eightD = EightDAudioProcessor(eightDOrbit)
++        // Float32 bridges bracket the chain (#547): the head un-quantizes PCM16 to Float32
++        // so no stage clips another at ±1, the tail re-quantizes once (TPDF only while a
++        // stage above it is altering samples). The sink stays on its PCM16 branch — its
++        // float branch would drop this whole chain — so the bridges are where float lives.
++        val headBridge = Float32HeadBridgeAudioProcessor()
++        val tailBridge = Float32TailBridgeAudioProcessor { isAnyDspActive(crossfadeFilter) }
+ 
+         val perPlayerRenderers =
+             object : DefaultRenderersFactory(context) {
+@@ -717,7 +741,7 @@ internal class CrossfadeExoPlayerAdapter(
+                                 // than the other way round. The sleep fade is the master
+                                 // attenuation; only the 8D pan, a gain matrix it commutes with,
+                                 // comes after it (see below).
+-                                arrayOf(equalizer, echo, reverb, crossfadeFilter, sleepFade),
++                                arrayOf(headBridge, equalizer, echo, reverb, crossfadeFilter, sleepFade),
+                                 SilenceSkippingAudioProcessor(
+                                     2_000_000,
+                                     (20_000 / 2_000_000).toFloat(),
+@@ -732,7 +756,8 @@ internal class CrossfadeExoPlayerAdapter(
+                                 // duration even when playback speed or DJ tempo changes.
+                                 // DefaultAudioSink builds its pipeline from getAudioProcessors()
+                                 // (media3 1.11.1 DefaultAudioSink.java:759).
+-                                private val processorsWithEightD = super.getAudioProcessors() + eightD + volumeBoost
++                                private val processorsWithEightD =
++                                    super.getAudioProcessors() + eightD + volumeBoost + tailBridge
+ 
+                                 override fun getAudioProcessors(): Array<AudioProcessor> = processorsWithEightD
+                             },
+diff --git a/media/media3/src/test/java/com/maxrave/media3/audio/EchoAudioProcessorTest.kt b/media/media3/src/test/java/com/maxrave/media3/audio/EchoAudioProcessorTest.kt
+index 0770fd2..985220b 100644
+--- a/media/media3/src/test/java/com/maxrave/media3/audio/EchoAudioProcessorTest.kt
++++ b/media/media3/src/test/java/com/maxrave/media3/audio/EchoAudioProcessorTest.kt
+@@ -137,6 +137,58 @@ class EchoAudioProcessorTest {
+         assertArrayEquals("a cleared line cannot echo", IntArray(out.size), out)
+     }
+ 
++    @Test
++    fun `float kernel matches int kernel on pcm16 inputs`() {
++        // Same samples through both entry points (#547): the float path must reproduce the
++        // integer path's answers to within the float return rounding (at most 1 LSB), because
++        // every intermediate is the integer-domain value scaled by a power of two.
++        val input = readSamples("/audio/echo_in.raw")
++        val intKernel = EchoKernel()
++        intKernel.configure(SAMPLE_RATE, CHANNELS)
++        intKernel.sync(AudioEffects(delay, null))
++        val floatKernel = EchoKernel()
++        floatKernel.configure(SAMPLE_RATE, CHANNELS)
++        floatKernel.sync(AudioEffects(delay, null))
++
++        var worst = 0
++        var offset = 0
++        while (offset < input.size) {
++            val count = minOf(CHUNK_FRAMES[0] * CHANNELS, input.size - offset)
++            intKernel.beginBuffer()
++            floatKernel.beginBuffer()
++            repeat(count) {
++                val intOut = intKernel.processInterleaved(input[offset])
++                val floatOut = (floatKernel.processInterleavedFloat(input[offset] / 32768.0f) * 32768.0f).toInt()
++                worst = maxOf(worst, abs(intOut - floatOut))
++                offset++
++            }
++        }
++        assertTrue("float/int kernel diverged by $worst LSB", worst <= 1)
++    }
++
++    @Test
++    fun `float kernel preserves headroom above full scale`() {
++        // An impulse louder than full scale echoes at its true float level instead of
++        // wrapping or clamping inside the kernel (#547 bridged chain).
++        val kernel = EchoKernel()
++        kernel.configure(SAMPLE_RATE, CHANNELS)
++        kernel.sync(AudioEffects(delay, null))
++
++        var peak = 0f
++        var offset = 0
++        val total = SAMPLE_RATE * CHANNELS
++        while (offset < total) {
++            val count = minOf(CHUNK_FRAMES[0] * CHANNELS, total - offset)
++            kernel.beginBuffer()
++            repeat(count) {
++                val input = if (offset == 0) 1.8f else 0f
++                peak = maxOf(peak, abs(kernel.processInterleavedFloat(input)))
++                offset++
++            }
++        }
++        assertTrue("echo of a 1.8 impulse never exceeded full scale (peak $peak)", peak > 1.0f)
++    }
++
+     private fun runKernel(
+         input: IntArray,
+         silentFramesAfter: Int,
+diff --git a/media/media3/src/test/java/com/maxrave/media3/audio/EqualizerFloatTest.kt b/media/media3/src/test/java/com/maxrave/media3/audio/EqualizerFloatTest.kt
+new file mode 100644
+index 0000000..57eb48b
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/audio/EqualizerFloatTest.kt
+@@ -0,0 +1,170 @@
++package com.maxrave.media3.audio
++
++import androidx.media3.common.C
++import androidx.media3.common.audio.AudioProcessor
++import androidx.media3.common.util.UnstableApi
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.sin
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++@OptIn(UnstableApi::class)
++class EqualizerFloatTest {
++    private fun sineFloats(frames: Int): FloatArray =
++        FloatArray(frames * CHANNELS) { idx ->
++            val frame = idx / CHANNELS
++            (0.5 * sin(2.0 * PI * 1_000.0 * frame / SAMPLE_RATE)).toFloat()
++        }
++
++    private fun runProcessor(
++        processor: EqualizerAudioProcessor,
++        encoding: Int,
++        bytes: ByteBuffer,
++    ): ByteBuffer {
++        val configured = processor.configure(AudioProcessor.AudioFormat(SAMPLE_RATE, CHANNELS, encoding))
++        assertEquals(encoding, configured.encoding)
++        processor.flush()
++        processor.queueInput(bytes)
++        val out = processor.getOutput()
++        // Drain any remainder the processor is still holding (none expected mid-stream).
++        val collected = mutableListOf<Byte>()
++        val chunk = ByteArray(8192)
++        while (out.hasRemaining()) {
++            val n = minOf(chunk.size, out.remaining())
++            out.get(chunk, 0, n)
++            collected.addAll(chunk.toList().subList(0, n))
++        }
++        return ByteBuffer.wrap(collected.toByteArray()).order(ByteOrder.LITTLE_ENDIAN)
++    }
++
++    private fun floatBuffer(floats: FloatArray): ByteBuffer {
++        val buf = ByteBuffer.allocateDirect(floats.size * 4).order(ByteOrder.LITTLE_ENDIAN)
++        floats.forEach { buf.putFloat(it) }
++        buf.flip()
++        return buf
++    }
++
++    private fun pcmBuffer(floats: FloatArray): ByteBuffer {
++        val buf = ByteBuffer.allocateDirect(floats.size * 2).order(ByteOrder.LITTLE_ENDIAN)
++        floats.forEach { buf.putShort((it * 32768.0).toInt().coerceIn(-32768, 32767).toShort()) }
++        buf.flip()
++        return buf
++    }
++
++    private fun floatsOf(buf: ByteBuffer): FloatArray {
++        buf.order(ByteOrder.LITTLE_ENDIAN)
++        return FloatArray(buf.remaining() / 4) { buf.getFloat(it * 4) }
++    }
++
++    private fun shortsOf(buf: ByteBuffer): ShortArray {
++        buf.order(ByteOrder.LITTLE_ENDIAN)
++        return ShortArray(buf.remaining() / 2) { buf.getShort(it * 2) }
++    }
++
++    private fun boostCurve() =
++        EqualizerCurve(
++            bandsDb = List(EQUALIZER_BANDS_HZ.size) { index -> if (index == BOOST_BAND) 12f else 0f },
++            preampDb = 0f,
++        )
++
++    @Test
++    fun flatCurvePassesFloatThroughExact() {
++        val input = sineFloats(1_024)
++        val out = floatsOf(runProcessor(EqualizerAudioProcessor { EqualizerCurve.FLAT }, C.ENCODING_PCM_FLOAT, floatBuffer(input)))
++        assertEquals(input.toList(), out.toList())
++    }
++
++    @Test
++    fun flatCurvePassesPcm16ThroughExact() {
++        val floats = sineFloats(1_024)
++        val expected = ShortArray(floats.size) { (floats[it] * 32768.0).toInt().coerceIn(-32768, 32767).toShort() }
++        val out = shortsOf(runProcessor(EqualizerAudioProcessor { EqualizerCurve.FLAT }, C.ENCODING_PCM_16BIT, pcmBuffer(floats)))
++        assertEquals(expected.toList(), out.toList())
++    }
++
++    @Test
++    fun floatModePreservesBoostHeadroomPcm16Clamps() {
++        val frames = 9_600
++        val floats = sineFloats(frames)
++        val curve = boostCurve()
++
++        val floatOut = floatsOf(runProcessor(EqualizerAudioProcessor { curve }, C.ENCODING_PCM_FLOAT, floatBuffer(floats)))
++        val floatPeak = floatOut.maxOf { abs(it) }
++        // +12 dB at the sine's own frequency on a 0.5-amplitude sine peaks near 2.0 in float.
++        assertTrue(floatPeak > 1.5f, "float boost peak was clamped: $floatPeak")
++
++        val pcmOut = shortsOf(runProcessor(EqualizerAudioProcessor { curve }, C.ENCODING_PCM_16BIT, pcmBuffer(floats)))
++        assertTrue(pcmOut.any { it == Short.MAX_VALUE }, "PCM16 boost peak should hard-clip at full scale")
++    }
++
++    @Test
++    fun settledFloatAndPcm16Agree() {
++        val frames = 49_152
++        // Both modes hear the identical samples: float values are the exact PCM16 shorts
++        // scaled, so any divergence is output quantization only.
++        val source = sineFloats(frames)
++        val floats = FloatArray(source.size) { (source[it] * 32768.0).toInt() / 32768.0f }
++        val curve =
++            EqualizerCurve(
++                bandsDb = List(EQUALIZER_BANDS_HZ.size) { index -> if (index == BOOST_BAND) 6f else 0f },
++                preampDb = -6f,
++            )
++
++        val floatOut = floatsOf(runProcessor(EqualizerAudioProcessor { curve }, C.ENCODING_PCM_FLOAT, floatBuffer(floats)))
++        val pcmOut = shortsOf(runProcessor(EqualizerAudioProcessor { curve }, C.ENCODING_PCM_16BIT, pcmBuffer(floats)))
++
++        // Settled segment only: identical biquad math in both modes, differing by quantization.
++        val tailStart = (frames - 2_048) * CHANNELS
++        for (i in tailStart until floatOut.size) {
++            val pcmAsFloat = pcmOut[i] / 32768.0f
++            assertTrue(
++                abs(floatOut[i] - pcmAsFloat) <= 2.0f / 32768.0f,
++                "settled sample $i diverged: float=${floatOut[i]} pcm=$pcmAsFloat",
++            )
++        }
++    }
++
++    @Test
++    fun curveEnableGlidesInsteadOfStepping() {
++        var curve = EqualizerCurve.FLAT
++        val processor = EqualizerAudioProcessor { curve }
++        processor.configure(AudioProcessor.AudioFormat(SAMPLE_RATE, CHANNELS, C.ENCODING_PCM_FLOAT))
++        processor.flush()
++
++        fun runSegment(frames: Int): FloatArray {
++            val buf = floatBuffer(sineFloats(frames))
++            processor.queueInput(buf)
++            val out = processor.getOutput().duplicate().order(ByteOrder.LITTLE_ENDIAN)
++            return FloatArray(out.remaining() / 4) { out.getFloat(it * 4) }
++        }
++
++        fun rms(values: FloatArray): Double = kotlin.math.sqrt(values.map { it.toDouble() * it }.average())
++
++        runSegment(4_800)
++        val settledFlatRms = rms(runSegment(4_800))
++
++        curve = boostCurve()
++        val firstBlockRms = rms(runSegment(256))
++
++        // Feed well past the 2048-frame glide and measure the settled level.
++        var settledRms = 0.0
++        repeat(10) { runSegment(4_800) }
++        settledRms = rms(runSegment(4_800))
++
++        assertTrue(settledRms > settledFlatRms * 2.0, "boost never engaged: flat=$settledFlatRms settled=$settledRms")
++        assertTrue(
++            firstBlockRms < (settledFlatRms + settledRms) / 2.0,
++            "first block after enable already at settled level: first=$firstBlockRms flat=$settledFlatRms settled=$settledRms",
++        )
++    }
++
++    private companion object {
++        const val SAMPLE_RATE = 48_000
++        const val CHANNELS = 2
++        const val BOOST_BAND = 5 // 1000 Hz in EQUALIZER_BANDS_HZ
++    }
++}
+\ No newline at end of file
+diff --git a/media/media3/src/test/java/com/maxrave/media3/audio/Float32BridgeTest.kt b/media/media3/src/test/java/com/maxrave/media3/audio/Float32BridgeTest.kt
+new file mode 100644
+index 0000000..b3b64d1
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/audio/Float32BridgeTest.kt
+@@ -0,0 +1,121 @@
++package com.maxrave.media3.audio
++
++import androidx.media3.common.C
++import androidx.media3.common.audio.AudioProcessor
++import androidx.media3.common.util.UnstableApi
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++@OptIn(UnstableApi::class)
++class Float32BridgeTest {
++    private fun runPcm16ToFloat(shorts: ShortArray): FloatArray {
++        val processor = Float32HeadBridgeAudioProcessor()
++        val configured = processor.configure(AudioProcessor.AudioFormat(SAMPLE_RATE, CHANNELS, C.ENCODING_PCM_16BIT))
++        assertEquals(C.ENCODING_PCM_FLOAT, configured.encoding)
++        processor.flush()
++        val input = ByteBuffer.allocateDirect(shorts.size * 2).order(ByteOrder.LITTLE_ENDIAN)
++        shorts.forEach { input.putShort(it) }
++        input.flip()
++        processor.queueInput(input)
++        val out = processor.getOutput()
++        val floats = FloatArray(out.remaining() / 4)
++        out.order(ByteOrder.LITTLE_ENDIAN)
++        floats.indices.forEach { floats[it] = out.float }
++        return floats
++    }
++
++    private fun runFloatToPcm16(
++        floats: FloatArray,
++        ditherEnabled: () -> Boolean,
++    ): ShortArray {
++        val processor = Float32TailBridgeAudioProcessor(ditherEnabled)
++        val configured = processor.configure(AudioProcessor.AudioFormat(SAMPLE_RATE, CHANNELS, C.ENCODING_PCM_FLOAT))
++        assertEquals(C.ENCODING_PCM_16BIT, configured.encoding)
++        processor.flush()
++        val input = ByteBuffer.allocateDirect(floats.size * 4).order(ByteOrder.LITTLE_ENDIAN)
++        floats.forEach { input.putFloat(it) }
++        input.flip()
++        processor.queueInput(input)
++        val out = processor.getOutput()
++        val shorts = ShortArray(out.remaining() / 2)
++        out.order(ByteOrder.LITTLE_ENDIAN)
++        shorts.indices.forEach { shorts[it] = out.short }
++        return shorts
++    }
++
++    @Test
++    fun headBridgeDecodesPcm16Exactly() {
++        val shorts = shortArrayOf(0, 1, -1, 32767, -32768, 12345, -22222)
++        val floats = runPcm16ToFloat(shorts)
++        shorts.indices.forEach { i ->
++            assertEquals(shorts[i] / 32768.0f, floats[i], "sample $i")
++        }
++    }
++
++    @Test
++    fun headBridgePassesFloatThrough() {
++        val processor = Float32HeadBridgeAudioProcessor()
++        val configured = processor.configure(AudioProcessor.AudioFormat(SAMPLE_RATE, CHANNELS, C.ENCODING_PCM_FLOAT))
++        assertEquals(C.ENCODING_PCM_FLOAT, configured.encoding)
++        processor.flush()
++        val floats = floatArrayOf(0.25f, -0.5f, 1.75f)
++        val input = ByteBuffer.allocateDirect(floats.size * 4).order(ByteOrder.LITTLE_ENDIAN)
++        floats.forEach { input.putFloat(it) }
++        input.flip()
++        processor.queueInput(input)
++        val out = processor.getOutput().order(ByteOrder.LITTLE_ENDIAN)
++        floats.indices.forEach { i -> assertEquals(floats[i], out.float, "sample $i") }
++    }
++
++    @Test
++    fun tailBridgeRoundTripsPcm16ExactlyWhenDitherOff() {
++        val shorts = shortArrayOf(0, 1, -1, 2, -2, 32767, -32768, 12345, -22222, 16384, -16384)
++        val floats = FloatArray(shorts.size) { shorts[it] / 32768.0f }
++        val roundTripped = runFloatToPcm16(floats) { false }
++        assertEquals(shorts.toList(), roundTripped.toList())
++    }
++
++    @Test
++    fun tailBridgeClampsOvershootInsteadOfWrapping() {
++        val floats = floatArrayOf(2.0f, -2.0f, 1.0f, -1.0f)
++        val shorts = runFloatToPcm16(floats) { false }
++        assertEquals(listOf(32767.toShort(), (-32768).toShort(), 32767.toShort(), (-32768).toShort()), shorts.toList())
++    }
++
++    @Test
++    fun tailBridgeDitherStaysWithinOneLsbAndVaries() {
++        // 100.4 LSB in float: undithered rounding always lands on 100; TPDF must spread the
++        // result over 99..101 without ever straying further, and must actually vary.
++        val value = 100.4f / 32768.0f
++        val floats = FloatArray(4_096) { value }
++        val shorts = runFloatToPcm16(floats) { true }
++        assertTrue(shorts.all { it in 99..101 }, "dithered samples strayed: ${shorts.toSet()}")
++        assertTrue(shorts.toSet().size > 1, "same fractional input produced a constant output — dither not applied")
++        // Mean stays unbiased at the true value (within a generous bound for 4096 samples).
++        val mean = shorts.map { it.toDouble() }.average()
++        assertTrue(mean in 99.4..101.4, "dithered mean drifted: $mean")
++    }
++
++    @Test
++    fun tailBridgePassesPcm16ThroughWhenStandalone() {
++        val processor = Float32TailBridgeAudioProcessor { true }
++        val configured = processor.configure(AudioProcessor.AudioFormat(SAMPLE_RATE, CHANNELS, C.ENCODING_PCM_16BIT))
++        assertEquals(C.ENCODING_PCM_16BIT, configured.encoding)
++        processor.flush()
++        val shorts = shortArrayOf(7, -9, 300)
++        val input = ByteBuffer.allocateDirect(shorts.size * 2).order(ByteOrder.LITTLE_ENDIAN)
++        shorts.forEach { input.putShort(it) }
++        input.flip()
++        processor.queueInput(input)
++        val out = processor.getOutput().order(ByteOrder.LITTLE_ENDIAN)
++        shorts.indices.forEach { i -> assertEquals(shorts[i], out.short, "sample $i") }
++    }
++
++    private companion object {
++        const val SAMPLE_RATE = 48_000
++        const val CHANNELS = 2
++    }
++}
+\ No newline at end of file
+diff --git a/media/media3/src/test/java/com/maxrave/media3/audio/FloatChainProcessorsTest.kt b/media/media3/src/test/java/com/maxrave/media3/audio/FloatChainProcessorsTest.kt
+new file mode 100644
+index 0000000..8686ce4
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/audio/FloatChainProcessorsTest.kt
+@@ -0,0 +1,137 @@
++package com.maxrave.media3.audio
++
++import androidx.media3.common.C
++import androidx.media3.common.audio.AudioProcessor
++import androidx.media3.common.util.UnstableApi
++import com.maxrave.domain.data.player.AudioEffects
++import com.maxrave.domain.data.player.ReverbEffect
++import com.maxrave.domain.data.player.ReverbPreset
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.sin
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNotEquals
++import kotlin.test.assertTrue
++
++@OptIn(UnstableApi::class)
++class FloatChainProcessorsTest {
++    private fun sineFloats(
++        frames: Int,
++        freqHz: Double = 440.0,
++        amplitude: Double = 0.5,
++    ): FloatArray =
++        FloatArray(frames * CHANNELS) { idx ->
++            val frame = idx / CHANNELS
++            (amplitude * sin(2.0 * PI * freqHz * frame / SAMPLE_RATE)).toFloat()
++        }
++
++    private fun floatBuffer(floats: FloatArray): ByteBuffer {
++        val buf = ByteBuffer.allocateDirect(floats.size * 4).order(ByteOrder.LITTLE_ENDIAN)
++        floats.forEach { buf.putFloat(it) }
++        buf.flip()
++        return buf
++    }
++
++    private fun drainFloats(processor: AudioProcessor): FloatArray {
++        val collected = mutableListOf<Float>()
++        while (true) {
++            val out = processor.getOutput()
++            if (!out.hasRemaining()) break
++            out.order(ByteOrder.LITTLE_ENDIAN)
++            while (out.remaining() >= 4) collected.add(out.float)
++            if (out.hasRemaining()) break
++        }
++        return collected.toFloatArray()
++    }
++
++    private fun <T : AudioProcessor> T.configureFloat(): T {
++        val configured = configure(AudioProcessor.AudioFormat(SAMPLE_RATE, CHANNELS, C.ENCODING_PCM_FLOAT))
++        assertEquals(C.ENCODING_PCM_FLOAT, configured.encoding)
++        flush()
++        return this
++    }
++
++    private fun rms(values: FloatArray): Double = if (values.isEmpty()) 0.0 else kotlin.math.sqrt(values.map { it.toDouble() * it }.average())
++
++    @Test
++    fun sleepFadeScalesFloatByGain() {
++        val processor = SleepFadeAudioProcessor { 0.5f }.configureFloat()
++        val input = sineFloats(2_048)
++        processor.queueInput(floatBuffer(input))
++        val out = drainFloats(processor)
++        assertEquals(input.size, out.size)
++        input.indices.forEach { i -> assertEquals(input[i] * 0.5f, out[i], 1e-7f, "sample $i") }
++    }
++
++    @Test
++    fun sleepFadeAtUnityGainPassesFloatExact() {
++        val processor = SleepFadeAudioProcessor { 1.0f }.configureFloat()
++        val input = sineFloats(2_048)
++        processor.queueInput(floatBuffer(input))
++        assertEquals(input.toList(), drainFloats(processor).toList())
++    }
++
++    @Test
++    fun crossfadeFilterAttenuatesHighFrequenciesInFloat() {
++        val processor = CrossfadeFilterAudioProcessor().configureFloat()
++        processor.enabled = true
++        processor.filterType = BiquadFilter.FilterType.LOW_PASS
++        processor.cutoffFrequencyHz = 500f
++
++        val input = sineFloats(9_600, freqHz = 8_000.0)
++        processor.queueInput(floatBuffer(input))
++        val out = drainFloats(processor)
++        assertEquals(input.size, out.size)
++        // Settled segment (skip the filter's first block of transient).
++        val tail = out.copyOfRange(out.size - 4_800, out.size)
++        assertTrue(rms(tail) < rms(input.copyOfRange(input.size - 4_800, input.size)) * 0.25, "8 kHz sine barely attenuated")
++        assertTrue(tail.all { it.isFinite() })
++    }
++
++    @Test
++    fun crossfadeFilterDisabledPassesFloatExact() {
++        val processor = CrossfadeFilterAudioProcessor().configureFloat()
++        val input = sineFloats(1_024)
++        processor.queueInput(floatBuffer(input))
++        assertEquals(input.toList(), drainFloats(processor).toList())
++    }
++
++    @Test
++    fun reverbBypassPassesFloatExact() {
++        val processor = ConvolutionReverbAudioProcessor { AudioEffects.NONE }.configureFloat()
++        val input = sineFloats(1_024)
++        processor.queueInput(floatBuffer(input))
++        assertEquals(input.toList(), drainFloats(processor).toList())
++    }
++
++    @Test
++    fun reverbWetFloatIsFiniteAndChangesSignal() {
++        val effects = AudioEffects(delay = null, reverb = ReverbEffect(ReverbPreset.ROOM, mix = 0.5f))
++        val wet = ConvolutionReverbAudioProcessor { effects }.configureFloat()
++        val input = sineFloats(16_384)
++        wet.queueInput(floatBuffer(input))
++        wet.queueEndOfStream()
++        val out = drainFloats(wet)
++
++        assertEquals(input.size, out.size)
++        assertTrue(out.all { it.isFinite() }, "wet float output not finite")
++        assertNotEquals(rms(input), rms(out), 1e-6, "wet output identical to dry — reverb did not run")
++        assertTrue(abs(out.maxOf { abs(it) }) < 50.0, "wet float output exploded")
++    }
++
++    @Test
++    fun echoProcessorFloatBypassPassesExact() {
++        val processor = EchoAudioProcessor { AudioEffects.NONE }.configureFloat()
++        val input = sineFloats(1_024)
++        processor.queueInput(floatBuffer(input))
++        assertEquals(input.toList(), drainFloats(processor).toList())
++    }
++
++    private companion object {
++        const val SAMPLE_RATE = 48_000
++        const val CHANNELS = 2
++    }
++}
+\ No newline at end of file
