@@ -110,7 +110,6 @@ import com.maxrave.simpmusic.extension.lengthLabel
 import com.maxrave.simpmusic.extension.smoothScrimBrush
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.LiquidGlassContainer
-import com.maxrave.simpmusic.ui.component.lyrics.LyricsByCaption
 import com.maxrave.simpmusic.ui.component.LiquidGlassIconButton
 import com.maxrave.simpmusic.ui.component.RippleIconButton
 import com.maxrave.simpmusic.ui.component.TIMESTAMP_REGEX
@@ -670,8 +669,6 @@ private fun NowPlayingSoundCloudLayout(
                     onClick = onOpenLyrics,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                // "Lyrics by …" caption: taps open the provider sheet.
-                LyricsByCaption(label = state.lyricsCaptionLabel, onClick = actions.onShowLyricsProviders)
 
                 // Best Part pill: under the lyric strip, above the waveform, only
                 // while the best part is still ahead. SoundCloud tracks resolve

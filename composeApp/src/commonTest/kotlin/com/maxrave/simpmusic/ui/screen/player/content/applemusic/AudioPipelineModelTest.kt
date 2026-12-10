@@ -291,6 +291,25 @@ class AudioPipelineModelTest {
     }
 
     @Test
+    fun unknownBitrateShowsDashNotZero() {
+        // ExoPlayer NO_VALUE (-1) from an unmeasured stream must not print "0 kbps" (#551),
+        // and neither must a format row written with unknown bitrate.
+        val fromPipeline =
+            buildPipelineModel(
+                inputs(pipeline = pipeline().copy(inputBitrateBps = -1)),
+                labels,
+            )
+        assertEquals("—", fromPipeline.row("Track", "Bitrate"))
+
+        val fromFormat =
+            buildPipelineModel(
+                inputs(pipeline = null, format = format().copy(bitrate = null)),
+                labels,
+            )
+        assertEquals("—", fromFormat.row("Track", "Bitrate"))
+    }
+
+    @Test
     fun passthroughWhenRatesMatch() {
         val model = buildPipelineModel(inputs(pipeline = pipeline(inputRateHz = 48_000, trackRateHz = 48_000)), labels)
         assertEquals("None", model.row("Resampler", "Type"))

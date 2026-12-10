@@ -171,7 +171,10 @@ internal fun buildPipelineModel(
     // codec but never the container the samples arrived in.
     val containerMime = pipeline?.inputContainerMimeType ?: format?.mimeType
     val inputCodecs = pipeline?.inputCodecs ?: format?.codecs
-    val inputBitrateBps = pipeline?.inputBitrateBps ?: format?.bitrate
+    // Positive figures only (#551): ExoPlayer reports NO_VALUE (-1) for a bitrate
+    // it never measured, and a row written with unknown bitrate carries null —
+    // either way the dialog shows the dash rather than a fabricated "0 kbps".
+    val inputBitrateBps = (pipeline?.inputBitrateBps ?: format?.bitrate)?.takeIf { it > 0 }
     val inputSampleRateHz = pipeline?.inputSampleRateHz ?: format?.sampleRate
     val inputChannels = pipeline?.inputChannelCount
 

@@ -261,6 +261,11 @@ fun LyricsView(
     looking: Boolean = false,
     // Host chrome hide/reveal wiring (#538 P3). Null leaves scrolling inert.
     controlsScrollConnection: NestedScrollConnection? = null,
+    // Host anchor choice, BitChord's `centerFocus` (#551): true holds the sung line
+    // mid-panel (half a viewport of top padding); false — the phone player's full-page
+    // lyrics — anchors the first lines at the top. The Apple renderer always anchors
+    // near the top regardless, so this only moves the Classic renderer.
+    centerFocus: Boolean = false,
     dataStoreManager: DataStoreManager = koinInject(),
     romanizer: LyricsRomanizerRepository = koinInject(),
 ) {
@@ -348,7 +353,7 @@ fun LyricsView(
             }
         }
     val focusLine = if (leadLine >= 0) leadLine else scrollLine
-    val centered = !appleStyle && isSynced
+    val centered = centerFocus && isSynced && !appleStyle
 
     // Translated lookup by nearest start time (gaps never receive one: they
     // render as dots rows without sub-lines). Unsynced sheets align by index.
@@ -506,13 +511,24 @@ fun LyricsView(
     BoxWithConstraints(modifier = modifier) {
         val viewportHeight = maxHeight
         // Anchor room: Apple keeps the sung line at the top even for the last
-        // line; centered Classic needs half a viewport above the first line.
-        val topPadding = if (centered) viewportHeight * 0.5f else 0.dp
+        // line; centered Classic needs half a viewport above the first line. Non-centered
+        // Classic gets BitChord's 40.dp - GLOW_ROOM (10.dp) = 30.dp breath; the Apple
+        // renderer insets its own lines, so it keeps zero.
+        val topPadding =
+            if (centered) {
+                viewportHeight * 0.5f
+            } else if (appleStyle) {
+                0.dp
+            } else {
+                30.dp
+            }
         val bottomPadding =
             when {
                 appleStyle -> viewportHeight * 0.72f
-                centered -> viewportHeight * 0.8f
-                else -> 0.dp
+                // BitChord parity (#551): the 0.8-viewport runway below the last line is
+                // unconditional there; without it a top-anchored list strands its final
+                // lines at the foot of the panel.
+                else -> viewportHeight * 0.8f
             }
         LazyColumn(
             state = listState,

@@ -254,6 +254,7 @@ fun NowPlayingScreenContent(
     val castState by sharedViewModel.castState.collectAsStateWithLifecycle()
     // Apple Music style's quality line under the progress bar — see NowPlayingContentState.toAudioQualityLabel.
     val formatState by sharedViewModel.format.collectAsStateWithLifecycle(initialValue = null)
+    val isUpgradingQuality by sharedViewModel.isUpgradingQuality.collectAsStateWithLifecycle(initialValue = false)
 
     val shouldShowVideo by sharedViewModel.getVideo.collectAsStateWithLifecycle()
     val translatedVoteState by sharedViewModel.translatedVoteState.collectAsStateWithLifecycle()
@@ -667,6 +668,8 @@ fun NowPlayingScreenContent(
             isExpanded = isExpanded,
             dismissIcon = dismissIcon,
             audioQualityLabel = formatState.toAudioQualityLabel(),
+            audioBitrateBps = formatState?.bitrate,
+            isUpgradingQuality = isUpgradingQuality,
             lyricsOffsetMs = effectiveLyricsOffsetMs.toLong(),
             videoAspectRatio = rememberVideoAspectRatio(MAIN_PLAYER) ?: 16f / 9,
             videoId = commentsVideoId,

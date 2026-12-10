@@ -143,6 +143,7 @@ import simpmusic.composeapp.generated.resources.updated
 import simpmusic.composeapp.generated.resources.vote_submitted
 import java.io.FileOutputStream
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.reflect.KClass
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -303,6 +304,17 @@ class SharedViewModel(
     private val _extractSource: MutableStateFlow<String?> = MutableStateFlow(null)
     val extractSource: StateFlow<String?> = _extractSource.asStateFlow()
 
+    /**
+     * True while JioSaavn resolution for the current track is still in flight in
+     * `StreamRepository.getStream` (#551) — the main player's "Upgrading quality"
+     * badge. Derived from the repository's racing set in [getFormat], so it
+     * tracks the current mediaId and never re-triggers on a seek rebuffer.
+     */
+    private val _isUpgradingQuality = MutableStateFlow(false)
+    val isUpgradingQuality: StateFlow<Boolean> = _isUpgradingQuality.asStateFlow()
+
+    private var racingJob: Job? = null
+
     private var _canvas: MutableStateFlow<CanvasResult?> = MutableStateFlow(null)
     val canvas: StateFlow<CanvasResult?> = _canvas
 
@@ -444,6 +456,12 @@ class SharedViewModel(
     val shareSavedLyrics: StateFlow<Boolean> get() = _shareSavedLyrics
 
     init {
+        // One-time purge of pre-JioSaavn YouTube format rows (#551): gated inside
+        // the repository (enabled + not yet purged), so this is a no-op after the
+        // first successful run and whenever JioSaavn is off.
+        viewModelScope.launch {
+            streamRepository.purgeStaleYouTubeFormatsOnce(dataStoreManager)
+        }
         viewModelScope.launch {
             getKoin().getOrNull<com.maxrave.domain.repository.ListenTogetherRepository>()?.room?.collect { room ->
                 val peers = room.members.map { it.userId }.filter { it.isNotBlank() && it != room.selfUserId }
@@ -1555,6 +1573,13 @@ class SharedViewModel(
         if (mediaId != _format.value?.videoId && !mediaId.isNullOrEmpty()) {
             _format.value = null
             _extractSource.value = streamRepository.getExtractSource(mediaId)
+            racingJob?.cancel()
+            racingJob =
+                viewModelScope.launch {
+                    streamRepository.racingVideoIds.collect { racing ->
+                        _isUpgradingQuality.value = mediaId in racing
+                    }
+                }
             getFormatFlowJob?.cancel()
             getFormatFlowJob =
                 viewModelScope.launch {
@@ -1567,7 +1592,10 @@ class SharedViewModel(
                         }
                         // Re-read on every emission: the first one usually lands before the
                         // extractor has finished, so the source is only known on a later pass.
-                        _extractSource.value = streamRepository.getExtractSource(mediaId)
+                        // A cached serve in a fresh process never re-extracts, so the
+                        // in-memory source stays null — fall back to what the cached row
+                        // itself proves (#551) instead of showing "Unknown".
+                        _extractSource.value = streamRepository.getExtractSource(mediaId) ?: deriveExtractSource(f)
                     }
                 }
         }
@@ -2877,4 +2905,24 @@ internal fun computeActiveLyricLineIndex(
         startMs + 60_000L
     }
     return if (nowMs in startMs..endMs) bestIdx else -1
+}
+
+/**
+ * Source label derived from a cached format row when the in-memory extract
+ * source is unknown (#551): a fresh process serving a cached row never ran
+ * the extractor, so [com.maxrave.domain.repository.StreamRepository.getExtractSource]
+ * stays null while the row itself still proves where the stream came from —
+ * itag 0 (or a saavncdn URL) is a JioSaavn row, any positive itag is YouTube.
+ * The bitrate is only claimed when the row carries one (#551 stopped the
+ * 320 kbps guess at the source).
+ */
+internal fun deriveExtractSource(format: NewFormatEntity?): String? {
+    val row = format ?: return null
+    val isSaavn = row.itag == 0 || row.audioUrl?.contains("saavncdn", ignoreCase = true) == true
+    val kbps = row.bitrate?.takeIf { it > 0 }?.let { (it / 1000.0).roundToInt() }
+    return when {
+        isSaavn -> if (kbps != null) "JioSaavn \u00b7 $kbps kbps AAC" else "JioSaavn \u00b7 AAC"
+        row.itag > 0 -> "YouTube"
+        else -> null
+    }
 }

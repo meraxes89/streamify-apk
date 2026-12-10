@@ -48,6 +48,7 @@ internal fun LyricsByCaption(
     label: String?,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    textAlign: TextAlign = TextAlign.Start,
 ) {
     if (label.isNullOrBlank()) return
     val textModifier =
@@ -62,7 +63,7 @@ internal fun LyricsByCaption(
         text = stringResource(Res.string.lyrics_by, label),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
+        textAlign = textAlign,
         textDecoration = if (onClick != null) TextDecoration.Underline else null,
         maxLines = 1,
         modifier = textModifier,
