@@ -284,7 +284,7 @@ index 5a24894..f96f0e6 100644
              output.put(inputBuffer.get())
          }
 diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/EchoKernel.kt b/media/media3/src/main/java/com/maxrave/media3/audio/EchoKernel.kt
-index 15ba2c3..c99d070 100644
+index 15ba2c3..b203a05 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/audio/EchoKernel.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/audio/EchoKernel.kt
 @@ -49,12 +49,14 @@ class EchoKernel {
@@ -323,6 +323,15 @@ index 15ba2c3..c99d070 100644
          writeIndex = 0
          channelCursor = 0
          return true
+@@ -137,7 +142,7 @@ class EchoKernel {
+ 
+     /** Drop the recorded audio but keep the rings; the format has not changed. */
+     fun flush() {
+-        lines.forEach { it.fill(0) }
++        lines.forEach { it.fill(0f) }
+         writeIndex = 0
+         channelCursor = 0
+     }
 @@ -211,8 +216,27 @@ class EchoKernel {
       *
       * Channels must arrive in order: the ring only advances once the last channel of a frame has
