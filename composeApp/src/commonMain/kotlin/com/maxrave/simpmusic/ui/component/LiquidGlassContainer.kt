@@ -392,7 +392,7 @@ internal fun rememberParentGlassBackdrop(
         .drawBehind {
             if (!posHolder.isInViewport || size.width <= 0.5f || size.height <= 0.5f) return@drawBehind
             val state = SovereignBackdropRegistry.get(backdrop) ?: return@drawBehind
-            state.readCaptureTick()
+            val captureTick = state.readCaptureTick()
             if (state.isRecording || state.layer.size.width <= 0 || state.layer.size.height <= 0) return@drawBehind
             val offset = posHolder.offset
             val currentSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
@@ -406,6 +406,7 @@ internal fun rememberParentGlassBackdrop(
                 cropScale = cropScale,
                 currentSize = currentSize,
                 captureAllowedThisFrame = state.captureAllowedThisFrame,
+                captureTickChanged = captureTick != cropCache.lastCaptureTick,
             )
             if (shouldCapture) {
                 val cropW = ((size.width + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
@@ -425,6 +426,7 @@ internal fun rememberParentGlassBackdrop(
                 cropCache.lastWindowPos = offset
                 cropCache.lastCropScale = cropScale
                 cropCache.lastSize = currentSize
+                cropCache.lastCaptureTick = captureTick
             }
         }
 
@@ -445,12 +447,14 @@ private class SovereignCropCache {
     var lastWindowPos: Offset = Offset(Float.NaN, Float.NaN)
     var lastCropScale: Float = -1f
     var lastSize: IntSize = IntSize.Zero
+    var lastCaptureTick: Int = -1
 
     fun reset() {
         lastCapturedVersion = -1L
         lastWindowPos = Offset(Float.NaN, Float.NaN)
         lastCropScale = -1f
         lastSize = IntSize.Zero
+        lastCaptureTick = -1
     }
 }
 
@@ -462,8 +466,8 @@ internal fun shouldConsumeFullOpticsSlot(
 
 /**
  * Pure decision helper for whether a dedicated widget backdrop crop must be re-recorded.
- * Geometry changes (morphing size, position, or crop scale) bypass pacer throttling so
- * animated surfaces like the folding tab bar never render shifted or stretched crops.
+ * Geometry changes (morphing size, position, or crop scale) and newly-captured source ticks
+ * bypass pacer throttling so animated or newly returned surfaces never render stale crops.
  */
 internal fun shouldCaptureDedicatedCrop(
     lastCapturedVersion: Long,
@@ -475,8 +479,9 @@ internal fun shouldCaptureDedicatedCrop(
     cropScale: Float,
     currentSize: IntSize,
     captureAllowedThisFrame: Boolean,
+    captureTickChanged: Boolean = false,
 ): Boolean {
-    if (lastCapturedVersion < 0L) return true
+    if (lastCapturedVersion < 0L || captureTickChanged) return true
     if (lastWindowPos != offset || lastCropScale != cropScale || lastSize != currentSize) {
         return true
     }
@@ -775,7 +780,7 @@ private fun Modifier.drawSovereignInteractiveGlass(
             val state = SovereignBackdropRegistry.get(backdrop)
             // Read captureTick in draw phase so captured source changes invalidate widget crops
             // without waking consumers on source-only trailing flushes.
-            state?.readCaptureTick()
+            val captureTick = state?.readCaptureTick() ?: -1
             if (state != null &&
                 !state.isRecording &&
                 sourceLayer.size.width > 0 &&
@@ -824,6 +829,7 @@ private fun Modifier.drawSovereignInteractiveGlass(
                             cropScale = cropScale,
                             currentSize = currentSize,
                             captureAllowedThisFrame = state.captureAllowedThisFrame,
+                            captureTickChanged = captureTick != cropCache.lastCaptureTick,
                         )
                         if (shouldCapture) {
                             val cropW = ((size.width + 2f * padPx) * cropScale).roundToInt().coerceAtLeast(1)
@@ -843,6 +849,7 @@ private fun Modifier.drawSovereignInteractiveGlass(
                             cropCache.lastWindowPos = offset
                             cropCache.lastCropScale = cropScale
                             cropCache.lastSize = currentSize
+                            cropCache.lastCaptureTick = captureTick
                         }
                     }
                 }

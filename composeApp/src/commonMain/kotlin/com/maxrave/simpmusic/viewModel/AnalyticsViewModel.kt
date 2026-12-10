@@ -106,6 +106,7 @@ class AnalyticsViewModel(
 
     private val queryFlow = MutableStateFlow<AnalyticsQuery?>(null)
     private var lastLoadedQuery: AnalyticsQuery? = null
+    private var lastSyncedAllTimeTopTrack: String? = null
 
     // Set by [showRange]. A view model opened for one fixed range must not have its lists replaced
     // by the navigator's own "latest period" load, which [init] starts asynchronously and which can
@@ -183,6 +184,7 @@ class AnalyticsViewModel(
                             unattributedArtistPlays = snapshot.unattributedArtistPlays,
                         )
                     }
+                    syncAllTimeTopTrackIfNeeded()
                 }
                 .launchIn(viewModelScope)
 
@@ -412,8 +414,29 @@ class AnalyticsViewModel(
                             it to song
                         }.let { pairs ->
                             _analyticsUIState.update { it.copy(topTracks = LocalResource.Success(pairs)) }
+                            syncAllTimeTopTrackIfNeeded()
                         }
                 }
+        }
+    }
+
+    private fun syncAllTimeTopTrackIfNeeded() {
+        viewModelScope.launch {
+            runCatching {
+                val top = analyticsRepository.queryTopPlayedSongsLastXDays(36_500).firstOrNull()?.firstOrNull()
+                    ?: return@launch
+                val song = songRepository.getSongById(top.videoId).lastOrNull() ?: return@launch
+                val label =
+                    com.streamify.supabase.SupabaseFriendSync.formatProfileTopTrack(
+                        title = song.title,
+                        artist = song.artistName?.joinToString(", "),
+                    )
+                if (label.isNotEmpty() && label != lastSyncedAllTimeTopTrack) {
+                    if (com.streamify.supabase.SupabaseFriendSync.syncProfileTopTrack(label).isSuccess) {
+                        lastSyncedAllTimeTopTrack = label
+                    }
+                }
+            }
         }
     }
 

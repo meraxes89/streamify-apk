@@ -21,6 +21,7 @@ import com.maxrave.domain.repository.PodcastRepository
 import com.maxrave.domain.repository.SearchRepository
 import com.maxrave.domain.repository.SongRepository
 import com.streamify.supabase.CloudEpisodeState
+import com.streamify.supabase.CloudListeningHistoryItem
 import com.streamify.supabase.CloudLibraryTrack
 import com.streamify.supabase.CloudPresence
 import com.streamify.supabase.CloudTrack
@@ -1189,6 +1190,22 @@ object StreamifySyncEngine : KoinComponent {
                     hlc = HybridLogicalClock.now(),
                     deviceId = deviceId,
                 )
+            }
+            val topTrackId =
+                selectMostPlayedTrackId(localEvents, cloudHistory)
+                    ?: analyticsRepository.queryTopPlayedSongsLastXDays(36_500).firstOrNull()?.firstOrNull()?.videoId
+            if (!topTrackId.isNullOrBlank()) {
+                val topSong = songRepository.getSongById(topTrackId).firstOrNull()
+                val formatted =
+                    topSong?.let {
+                        com.streamify.supabase.SupabaseFriendSync.formatProfileTopTrack(
+                            title = it.title,
+                            artist = it.artistName?.joinToString(", "),
+                        )
+                    }.orEmpty()
+                if (formatted.isNotEmpty()) {
+                    com.streamify.supabase.SupabaseFriendSync.syncProfileTopTrack(formatted)
+                }
             }
             return true
         } catch (e: CancellationException) {
@@ -2738,4 +2755,38 @@ object StreamifySyncEngine : KoinComponent {
             // Telemetry reporting must never crash syncAll pipeline
         }
     }
+}
+
+/**
+ * Selects the most-played non-placeholder track ID across [localEvents] and any non-duplicate
+ * [cloudItems], breaking ties by total listened seconds descending.
+ */
+internal fun selectMostPlayedTrackId(
+    localEvents: List<PlaybackEventEntity>,
+    cloudItems: List<CloudListeningHistoryItem> = emptyList(),
+): String? {
+    val seenSyncIds = HashSet<String>(localEvents.size)
+    val counts = HashMap<String, Int>()
+    val listened = HashMap<String, Long>()
+
+    fun accumulate(videoId: String, sec: Long) {
+        if (videoId.isBlank() || videoId.startsWith("trk_")) return
+        counts[videoId] = (counts[videoId] ?: 0) + 1
+        listened[videoId] = (listened[videoId] ?: 0L) + sec.coerceAtLeast(0L)
+    }
+
+    for (event in localEvents) {
+        event.syncId?.takeIf { it.isNotBlank() }?.let { seenSyncIds.add(it) }
+        accumulate(event.videoId, event.listenedSecond)
+    }
+    for (item in cloudItems) {
+        val cloudEventId = item.clientEventId?.takeIf { it.isNotBlank() } ?: item.id.takeIf { it.isNotBlank() }
+        if (cloudEventId != null && cloudEventId in seenSyncIds) continue
+        accumulate(item.trackId, item.listenedDurationSec.toLong())
+    }
+
+    return counts.keys.maxWithOrNull(
+        compareBy<String> { counts[it] ?: 0 }
+            .thenBy { listened[it] ?: 0L },
+    )
 }

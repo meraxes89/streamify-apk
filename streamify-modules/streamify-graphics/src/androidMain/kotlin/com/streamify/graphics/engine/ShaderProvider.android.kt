@@ -347,7 +347,9 @@ private class AgslCachedDataTexture(
 @RequiresApi(33)
 private class AgslGlassSurfaceEntry(
     val shader: android.graphics.RuntimeShader,
-    var blurRadiusPx: Float = -1f,
+    val uniformState: AgslUniformState = AgslUniformState(),
+    var cachedBlurRadiusPx: Float = -1f,
+    var cachedBlurEffect: android.graphics.RenderEffect? = null,
     var renderEffect: RenderEffect? = null,
 )
 
@@ -489,20 +491,23 @@ private class AgslRuntimeShaderEngine(
         }
         surfaceShader.setFloatUniform("uDispersion", effectiveDispersion)
         surfaceShader.setFloatUniform("uInlineBlurPx", inlineBlurPx)
-        surfaceShader.setFloatUniform("uPressProgress", request.pressProgress().coerceIn(0f, 1f))
+        val pressProgress = request.pressProgress().coerceIn(0f, 1f)
+        surfaceShader.setFloatUniform("uPressProgress", pressProgress)
         surfaceShader.setFloatUniform("uVibrancy", request.vibrancy)
+        val adaptiveDarkStrength: Float
+        val tintR: Float
+        val tintG: Float
+        val tintB: Float
+        val tintA: Float
         if (resolvedMaterial != null) {
             // GlassMaterialResolver already computed the theme-correct WCAG-safe scrim color & alpha.
-            surfaceShader.setFloatUniform("uAdaptiveDarkStrength", 0f)
-            surfaceShader.setFloatUniform(
-                "uTintColor",
-                resolvedMaterial.scrimColor.red,
-                resolvedMaterial.scrimColor.green,
-                resolvedMaterial.scrimColor.blue,
-                resolvedMaterial.scrimAlpha,
-            )
+            adaptiveDarkStrength = 0f
+            tintR = resolvedMaterial.scrimColor.red
+            tintG = resolvedMaterial.scrimColor.green
+            tintB = resolvedMaterial.scrimColor.blue
+            tintA = resolvedMaterial.scrimAlpha
         } else {
-            val adaptiveStrength = if (request.adaptiveDarkStrength > 0f) {
+            adaptiveDarkStrength = if (request.adaptiveDarkStrength > 0f) {
                 request.adaptiveDarkStrength
             } else {
                 AdaptiveLuminanceScrim.alphaFor(
@@ -511,14 +516,18 @@ private class AgslRuntimeShaderEngine(
                     maxScrim = request.maxScrim,
                 )
             }
-            surfaceShader.setFloatUniform("uAdaptiveDarkStrength", adaptiveStrength)
             val tint = if (request.tint == Color.Unspecified) {
                 SemanticTokens.surfaceGlassMuted
             } else {
                 request.tint
             }
-            surfaceShader.setFloatUniform("uTintColor", tint.red, tint.green, tint.blue, tint.alpha)
+            tintR = tint.red
+            tintG = tint.green
+            tintB = tint.blue
+            tintA = tint.alpha
         }
+        surfaceShader.setFloatUniform("uAdaptiveDarkStrength", adaptiveDarkStrength)
+        surfaceShader.setFloatUniform("uTintColor", tintR, tintG, tintB, tintA)
 
         val blurRadiusPx = if (request.backdropPreBlurred || inlineBlurPx > 0.01f) {
             // S24 v2: skip RenderEffect.createBlurEffect when pre-blurred or running inline 4-tap Kawase.
@@ -529,15 +538,45 @@ private class AgslRuntimeShaderEngine(
                 quantizedDp.dp.toPx()
             }
         }
-        if (entry.renderEffect == null || entry.blurRadiusPx != blurRadiusPx) {
-            entry.blurRadiusPx = blurRadiusPx
+        val uniformsUnchanged =
+            entry.uniformState.matchesAndUpdate(
+                width = w,
+                height = h,
+                padPx = padPx,
+                tr = tr,
+                br = br,
+                bl = bl,
+                tl = tl,
+                rimWidthPx = rimWidthPx,
+                refractPx = refractPx,
+                dispersion = effectiveDispersion,
+                inlineBlurPx = inlineBlurPx,
+                pressProgress = pressProgress,
+                vibrancy = request.vibrancy,
+                adaptiveDarkStrength = adaptiveDarkStrength,
+                tintR = tintR,
+                tintG = tintG,
+                tintB = tintB,
+                tintA = tintA,
+                blurRadiusPx = blurRadiusPx,
+            )
+        if (entry.renderEffect == null || !uniformsUnchanged) {
             val agslEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(surfaceShader, "backdrop")
             val combined = if (blurRadiusPx > 0f) {
-                val blurEffect = android.graphics.RenderEffect.createBlurEffect(
-                    blurRadiusPx,
-                    blurRadiusPx,
-                    android.graphics.Shader.TileMode.CLAMP,
-                )
+                val blurEffect =
+                    if (entry.cachedBlurEffect != null && entry.cachedBlurRadiusPx == blurRadiusPx) {
+                        entry.cachedBlurEffect!!
+                    } else {
+                        android.graphics.RenderEffect
+                            .createBlurEffect(
+                                blurRadiusPx,
+                                blurRadiusPx,
+                                android.graphics.Shader.TileMode.CLAMP,
+                            ).also {
+                                entry.cachedBlurRadiusPx = blurRadiusPx
+                                entry.cachedBlurEffect = it
+                            }
+                    }
                 android.graphics.RenderEffect.createChainEffect(agslEffect, blurEffect)
             } else {
                 agslEffect

@@ -84,4 +84,84 @@ class AcrylicScrimGlassEngineTest {
             ),
         )
     }
+
+    @Test
+    fun agslUniformStateInvalidatesOnWidthOrUniformChangeEvenWhenBlurRadiusMatches() {
+        val state = AgslUniformState()
+
+        // First bind always reports changed so RenderEffect is created.
+        assertFalse(
+            state.matchesAndUpdate(
+                width = 480f,
+                height = 112f,
+                padPx = 16f,
+                tr = 32f,
+                br = 32f,
+                bl = 32f,
+                tl = 32f,
+                rimWidthPx = 28f,
+                refractPx = 16f,
+                dispersion = 0f,
+                inlineBlurPx = 0f,
+                pressProgress = 0f,
+                vibrancy = 1.5f,
+                adaptiveDarkStrength = 0f,
+                tintR = 0.08f,
+                tintG = 0.08f,
+                tintB = 0.1f,
+                tintA = 0.7f,
+                blurRadiusPx = 12f,
+            ),
+        )
+
+        // Identical uniforms on steady-state frame return true (skip RenderEffect rebuild).
+        assertTrue(
+            state.matchesAndUpdate(
+                width = 480f,
+                height = 112f,
+                padPx = 16f,
+                tr = 32f,
+                br = 32f,
+                bl = 32f,
+                tl = 32f,
+                rimWidthPx = 28f,
+                refractPx = 16f,
+                dispersion = 0f,
+                inlineBlurPx = 0f,
+                pressProgress = 0f,
+                vibrancy = 1.5f,
+                adaptiveDarkStrength = 0f,
+                tintR = 0.08f,
+                tintG = 0.08f,
+                tintB = 0.1f,
+                tintA = 0.7f,
+                blurRadiusPx = 12f,
+            ),
+        )
+
+        // Expanding MiniPlayer width (480f -> 600f) with identical blurRadiusPx must invalidate.
+        assertFalse(
+            state.matchesAndUpdate(
+                width = 600f,
+                height = 112f,
+                padPx = 16f,
+                tr = 32f,
+                br = 32f,
+                bl = 32f,
+                tl = 32f,
+                rimWidthPx = 28f,
+                refractPx = 16f,
+                dispersion = 0f,
+                inlineBlurPx = 0f,
+                pressProgress = 0f,
+                vibrancy = 1.5f,
+                adaptiveDarkStrength = 0f,
+                tintR = 0.08f,
+                tintG = 0.08f,
+                tintB = 0.1f,
+                tintA = 0.7f,
+                blurRadiusPx = 12f,
+            ),
+        )
+    }
 }

@@ -97,8 +97,11 @@ import com.maxrave.simpmusic.expect.openUrl
 import com.maxrave.simpmusic.expect.ui.BindNavigationBackHandler
 import com.maxrave.simpmusic.expect.ui.PlatformBackHandler
 import com.maxrave.simpmusic.expect.ui.LocalWindowBackdrop
+import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
+import com.maxrave.simpmusic.expect.ui.invalidateBackdropScene
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
+import com.maxrave.simpmusic.expect.ui.shouldInvalidateBackdropForShellChange
 import com.maxrave.simpmusic.expect.ui.rememberIsReducedMotionEnabled
 import com.maxrave.simpmusic.ui.theme.motionSpec
 import com.maxrave.simpmusic.expect.ui.rememberStartupPermissionRequester
@@ -1335,6 +1338,45 @@ private fun MainAppContent(
                             )
                         }
                     }
+                    val capturePhoneBackdrop =
+                        bootStage == BootStage.INTERACTIVE_READY &&
+                            isLiquidGlassEnabled == TRUE &&
+                            !isDesktopShell &&
+                            !isInFullscreen &&
+                            isBottomBarVisible &&
+                            !isNavTransitionRunning
+                    val captureDesktopBackdrop =
+                        bootStage == BootStage.INTERACTIVE_READY &&
+                            isLiquidGlassEnabled == TRUE &&
+                            isDesktopShell &&
+                            isTablet &&
+                            !isInFullscreen &&
+                            !isNavTransitionRunning
+                    val isBackdropCaptureActive = capturePhoneBackdrop || captureDesktopBackdrop
+                    val currentNavRoute = navBackStackEntry?.destination?.route
+                    var wasBackdropCaptureActive by remember { mutableStateOf(isBackdropCaptureActive) }
+                    var previousNavRoute by remember { mutableStateOf(currentNavRoute) }
+                    LaunchedEffect(isBackdropCaptureActive, currentNavRoute) {
+                        if (previousNavRoute != currentNavRoute) {
+                            SovereignBackdropRegistry.setScrollInProgress(false)
+                        }
+                        val needsInvalidation =
+                            shouldInvalidateBackdropForShellChange(
+                                wasCaptureActive = wasBackdropCaptureActive,
+                                isCaptureActive = isBackdropCaptureActive,
+                                previousRoute = previousNavRoute,
+                                currentRoute = currentNavRoute,
+                            )
+                        wasBackdropCaptureActive = isBackdropCaptureActive
+                        previousNavRoute = currentNavRoute
+                        if (needsInvalidation) {
+                            invalidateBackdropScene(backdrop)
+                            // Re-flush once after entrance / crossfade animations finish settling (~320 ms)
+                            // so returning screens never leave half-faded patches behind the glass bars.
+                            kotlinx.coroutines.delay(320L)
+                            invalidateBackdropScene(backdrop)
+                        }
+                    }
                     Row(
                         Modifier.fillMaxSize(),
                     ) {
@@ -1353,7 +1395,7 @@ private fun MainAppContent(
                                     .then(
                                         // The Desktop capsule player's glass refracts this. Off, the capsule
                                         // draws flat and nothing reads the recording, so skip it.
-                                        if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && isDesktopShell && isTablet && !isInFullscreen && !isNavTransitionRunning) {
+                                        if (captureDesktopBackdrop) {
                                             Modifier.layerBackdrop(backdrop, replayOnCapture = true)
                                         } else {
                                             Modifier
@@ -1409,7 +1451,7 @@ private fun MainAppContent(
                                                 // Box so `layerBackdrop(backdrop)` never migrates between two nodes
                                                 // when a phone rotates between Compact and Medium/Expanded widths;
                                                 // Desktop records it on the Row above, which includes the sidebar.
-                                                if (bootStage == BootStage.INTERACTIVE_READY && isLiquidGlassEnabled == TRUE && !isDesktopShell && !isInFullscreen && isBottomBarVisible && !isNavTransitionRunning) {
+                                                if (capturePhoneBackdrop) {
                                                     Modifier.layerBackdrop(backdrop, replayOnCapture = true)
                                                 } else {
                                                     Modifier
