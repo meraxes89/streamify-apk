@@ -91,6 +91,7 @@ jobs:
               - 'settings.gradle.kts'
             core:
               - 'core/**'
+              - 'patches/core/**'
             android:
               - 'androidApp/**'
               - 'vivoAndroidApp/**'
