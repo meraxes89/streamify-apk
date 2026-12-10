@@ -58,4 +58,14 @@ class AppleMusicPlayerChromeTest {
         assertFalse(isSliderChromeVibrant(null, isCrossfading = false))
         assertFalse(isSliderChromeVibrant(null, isCrossfading = true))
     }
+
+    @Test
+    fun chromeDiscFillUsesNeutralInkWhenEnabledAndDarkFallbackWhenOff() {
+        val enabled = chromeDiscFill(chrome = true)
+        assertEquals(Color(0xFF999999), enabled.copy(alpha = 1f))
+        assertEquals(0.45f, enabled.alpha, 0.004f)
+
+        val disabled = chromeDiscFill(chrome = false)
+        assertEquals(Color.Black.copy(alpha = 0.45f), disabled)
+    }
 }

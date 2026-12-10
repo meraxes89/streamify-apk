@@ -1,14 +1,18 @@
 package com.maxrave.simpmusic.ui.screen.player.content.applemusic
 
+import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.isSupported
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.unit.dp
 
 /**
  * Whether the player's glyphs and secondary text are blended into the backdrop
@@ -204,3 +208,32 @@ internal fun isSliderChromeVibrant(
     sliderInk: SliderInk?,
     isCrossfading: Boolean = false,
 ): Boolean = sliderInk != null && !isCrossfading
+
+private const val CIRCLE_DISC_ALPHA = 0.18f
+private const val CIRCLE_DISC_DODGE_GAIN = 2.5f
+
+/**
+ * Fill for glass pills/discs (e.g. BestPartPill) over [Modifier.vibrantChrome]:
+ * neutral grey scaled by [CIRCLE_DISC_DODGE_GAIN] so the backdrop's hue comes through.
+ */
+internal fun chromeDiscFill(
+    chrome: Boolean,
+    alpha: Float = CIRCLE_DISC_ALPHA,
+): Color =
+    if (chrome) {
+        VibrantChromeInk.copy(alpha = (alpha * CIRCLE_DISC_DODGE_GAIN).coerceAtMost(1f))
+    } else {
+        Color.Black.copy(alpha = 0.45f)
+    }
+
+/** Directional glass highlight rim used around adaptive player pills. */
+internal fun Modifier.glassRim(shape: Shape): Modifier =
+    border(
+        width = 1.dp,
+        brush =
+            Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.42f),
+                1f to Color.White.copy(alpha = 0.14f),
+            ),
+        shape = shape,
+    )
