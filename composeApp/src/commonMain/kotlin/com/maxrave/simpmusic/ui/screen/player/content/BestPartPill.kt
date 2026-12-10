@@ -41,6 +41,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.simpmusic.ui.icon.MusicNote
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalPlayerChrome
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.chromeDiscFill
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.glassRim
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.vibrantChrome
 import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.best_part
@@ -101,39 +105,60 @@ internal fun BestPartPill(
                 shrinkVertically(tween(BEST_PART_FADE_MS, delayMillis = BEST_PART_FADE_MS / 2)),
         modifier = modifier,
     ) {
+        val chrome = LocalPlayerChrome.current
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
                 modifier =
                     Modifier
                         .padding(top = 8.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
                         .clickable(role = Role.Button) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             heard = true
                             actions.onBestPartClick()
-                        }.semantics { contentDescription = description }
-                        .padding(start = 12.dp, end = 15.dp, top = 7.dp, bottom = 7.dp),
+                        }.semantics { contentDescription = description },
             ) {
-                Icon(
-                    imageVector = SimpIcons.MusicNote,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(15.dp),
+                Box(
+                    modifier =
+                        Modifier
+                            .matchParentSize()
+                            .vibrantChrome(chrome)
+                            .background(chromeDiscFill(chrome)),
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = stringResource(Res.string.best_part),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
+                Box(
+                    modifier =
+                        Modifier
+                            .matchParentSize()
+                            .then(
+                                if (chrome) {
+                                    Modifier.glassRim(CircleShape)
+                                } else {
+                                    Modifier.border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                },
+                            ),
                 )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 12.dp, end = 15.dp, top = 7.dp, bottom = 7.dp),
+                ) {
+                    Icon(
+                        imageVector = SimpIcons.MusicNote,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(Res.string.best_part),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
