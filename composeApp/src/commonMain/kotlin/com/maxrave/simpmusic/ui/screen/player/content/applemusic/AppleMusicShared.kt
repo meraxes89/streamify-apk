@@ -128,6 +128,8 @@ import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.crossfading
 import simpmusic.composeapp.generated.resources.live_badge
+import simpmusic.composeapp.generated.resources.player_high_quality
+import simpmusic.composeapp.generated.resources.player_upgrading_quality
 import com.maxrave.simpmusic.extension.ensureLyricsBackdropContrast
 import kotlin.math.roundToLong
 import org.koin.compose.koinInject

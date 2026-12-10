@@ -159,18 +159,6 @@ jobs:
             -PskipExternalNativeBuild=true \
             --build-cache --configuration-cache
 
-      - name: "DEBUG generated resources (#551 diagnosis, temporary)"
-        if: always()
-        run: |
-          echo "=== converted composeResources strings.xml files ==="
-          find composeApp/build -name "strings.xml" -path "*compose*" 2>/dev/null | head -5
-          echo "=== player_high_quality in build dir ==="
-          grep -rl "player_high_quality" composeApp/build 2>/dev/null | head -10
-          echo "=== crossfading accessor files ==="
-          grep -rl "crossfading" composeApp/build/generated composeApp/build/compose 2>/dev/null | head -10
-          echo "=== checkout sanity ==="
-          grep -n "player_high_quality" composeApp/src/commonMain/composeResources/values/strings.xml | head -3
-
       - name: "Decode release keystore"
         if: inputs.release_mode
         env:
