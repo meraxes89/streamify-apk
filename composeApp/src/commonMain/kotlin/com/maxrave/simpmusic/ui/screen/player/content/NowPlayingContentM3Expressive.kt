@@ -99,7 +99,6 @@ import com.maxrave.simpmusic.extension.isElementVisible
 import com.maxrave.simpmusic.extension.smoothScrimBrush
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.LyricText
-import com.maxrave.simpmusic.ui.component.lyrics.LyricsByCaption
 import com.maxrave.simpmusic.ui.component.ExplicitBadge
 import com.maxrave.simpmusic.ui.component.heartBurst
 import com.maxrave.simpmusic.ui.component.rememberHeartBurstState
@@ -522,8 +521,6 @@ private fun NowPlayingM3ExpressiveLayout(
                             }
                         }
 
-                        // "Lyrics by …" caption: taps open the provider sheet.
-                        LyricsByCaption(label = state.lyricsCaptionLabel, onClick = actions.onShowLyricsProviders)
 
                         // Best Part pill: between the lyric gap and the info block, only
                         // while the best part is still ahead. See BestPartPill.

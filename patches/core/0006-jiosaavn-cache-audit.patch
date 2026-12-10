@@ -1,0 +1,357 @@
+diff --git a/data/src/commonMain/kotlin/DatabaseDao.kt b/data/src/commonMain/kotlin/DatabaseDao.kt
+index aa12469..1479f2a 100644
+--- a/data/src/commonMain/kotlin/DatabaseDao.kt
++++ b/data/src/commonMain/kotlin/DatabaseDao.kt
+@@ -789,6 +789,15 @@ interface DatabaseDao {
+     @Query("SELECT * FROM new_format WHERE videoId = :videoId")
+     fun getNewFormatAsFlow(videoId: String): Flow<NewFormatEntity?>
+ 
++    /**
++     * Deletes every YouTube-served row (#551 one-time purge): itag 0 marks a
++     * JioSaavn row, every positive itag is a YouTube extraction. Runs once when
++     * JioSaavn is enabled so pre-JioSaavn cached rows cannot pin a track to a
++     * stale ~150 kbps stream that a cached serve would never re-race.
++     */
++    @Query("DELETE FROM new_format WHERE itag > 0")
++    suspend fun deleteYouTubeNewFormats()
++
+     /**
+      * Drops every cached format row. Used when the stream provider preference
+      * flips (JioSaavn on/off) so a row resolved under the old provider cannot
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
+index f7a8cf4..aeecc81 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
+@@ -1582,6 +1582,19 @@ internal class DataStoreManagerImpl(
+         }
+     }
+ 
++    override val jioSaavnCachePurged: Flow<String> =
++        settingsDataStore.data.map { preferences ->
++            preferences[JIO_SAAVN_CACHE_PURGED] ?: FALSE
++        }
++
++    override suspend fun setJioSaavnCachePurged(purged: Boolean) {
++        withContext(Dispatchers.IO) {
++            settingsDataStore.edit { settings ->
++                settings[JIO_SAAVN_CACHE_PURGED] = if (purged) TRUE else FALSE
++            }
++        }
++    }
++
+     override val smartDownloadsCount: Flow<Int> =
+         settingsDataStore.data.map { preferences ->
+             preferences[SMART_DOWNLOADS_COUNT] ?: 50
+@@ -1959,6 +1972,7 @@ internal class DataStoreManagerImpl(
+         val AUTO_DOWNLOAD_LIKED_SONGS = stringPreferencesKey("auto_download_liked_songs")
+         val SMART_DOWNLOADS_ENABLED = stringPreferencesKey("smart_downloads_enabled")
+         val JIO_SAAVN_ENABLED = stringPreferencesKey("jio_saavn_enabled")
++        val JIO_SAAVN_CACHE_PURGED = stringPreferencesKey("jio_saavn_cache_purged")
+         val SMART_DOWNLOADS_COUNT = intPreferencesKey("smart_downloads_count")
+         val SMART_DOWNLOADS_LAST_RUN = longPreferencesKey("smart_downloads_last_run")
+         val LYRICS_PROVIDER = stringPreferencesKey("lyrics_provider")
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt b/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt
+index f8214be..346d946 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/db/datasource/LocalDataSource.kt
+@@ -551,6 +551,8 @@ internal class LocalDataSource(
+ 
+     suspend fun getNewFormatAsFlow(videoId: String) = databaseDao.getNewFormatAsFlow(videoId)
+ 
++    suspend fun deleteYouTubeNewFormats() = databaseDao.deleteYouTubeNewFormats()
++
+     suspend fun deleteAllNewFormats() = databaseDao.deleteAllNewFormats()
+ 
+     suspend fun insertSongInfo(songInfo: SongInfoEntity) = databaseDao.insertSongInfo(songInfo)
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnPolicy.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnPolicy.kt
+index 9c25ded..b7a0507 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnPolicy.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnPolicy.kt
+@@ -63,4 +63,15 @@ internal object JioSaavnPolicy {
+      * players fall back, discarding a perfectly playable stream.
+      */
+     fun isSaavnUrl(url: String): Boolean = url.contains("saavncdn.com", ignoreCase = true)
++
++    /**
++     * Whether the one-time stale-YouTube-cache purge (#551) should run: JioSaavn
++     * is on and the purge has not completed yet. Rows written before JioSaavn
++     * existed pin tracks to ~150 kbps YouTube streams (a cached serve never
++     * re-races), so they are deleted once; JioSaavn rows (itag 0) always survive.
++     */
++    fun shouldPurgeYouTubeCache(
++        jioSaavnEnabled: Boolean,
++        alreadyPurged: Boolean,
++    ): Boolean = jioSaavnEnabled && !alreadyPurged
+ }
+\ No newline at end of file
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index 593a3d0..4e0ded9 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -28,12 +28,30 @@ import kotlinx.coroutines.IO
+ import kotlinx.coroutines.async
+ import kotlinx.coroutines.coroutineScope
+ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.flow.flow
+ import kotlinx.coroutines.flow.flowOn
++import kotlinx.coroutines.flow.update
+ import kotlinx.coroutines.withContext
+ import kotlinx.coroutines.withTimeoutOrNull
+ 
++/** Videos with a JioSaavn resolution in flight (#551); see [StreamRepository.racingVideoIds]. */
++internal class RacingVideoIds {
++    private val _ids = MutableStateFlow<Set<String>>(emptySet())
++
++    val ids: StateFlow<Set<String>> = _ids
++
++    fun begin(videoId: String) {
++        _ids.update { it + videoId }
++    }
++
++    fun end(videoId: String) {
++        _ids.update { it - videoId }
++    }
++}
++
+ internal class StreamRepositoryImpl(
+     private val localDataSource: LocalDataSource,
+     private val youTube: YouTube,
+@@ -49,6 +67,21 @@ internal class StreamRepositoryImpl(
+ 
+     override fun getExtractSource(videoId: String): String? = youTube.getExtractSource(videoId)
+ 
++    private val racing = RacingVideoIds()
++
++    override val racingVideoIds: StateFlow<Set<String>> = racing.ids
++
++    override suspend fun purgeStaleYouTubeFormatsOnce(dataStoreManager: DataStoreManager) {
++        val enabled = dataStoreManager.jioSaavnEnabled.first() == TRUE
++        val purged = dataStoreManager.jioSaavnCachePurged.first() == TRUE
++        if (!JioSaavnPolicy.shouldPurgeYouTubeCache(enabled, purged)) return
++        withContext(Dispatchers.IO) {
++            localDataSource.deleteYouTubeNewFormats()
++            dataStoreManager.setJioSaavnCachePurged(true)
++            Logger.i("Stream", "Purged stale YouTube format rows (pre-JioSaavn cache, #551)")
++        }
++    }
++
+     override suspend fun updateFormat(videoId: String) {
+         localDataSource.getNewFormat(videoId)?.let { oldFormat ->
+             Logger.d("Stream", "oldFormatExpired: ${oldFormat.expiredTime}")
+@@ -131,6 +164,7 @@ internal class StreamRepositoryImpl(
+                     }
+                 val saavnEnabled = dataStoreManager.jioSaavnEnabled.first() == TRUE
+                 val trySaavn = JioSaavnPolicy.shouldTry(saavnEnabled, isVideo, muxed, saavnQualityLabel)
++                if (trySaavn) racing.begin(videoId)
+                 val saavnSong =
+                     if (trySaavn) {
+                         try {
+@@ -168,6 +202,9 @@ internal class StreamRepositoryImpl(
+                             }
+                         }
+                     }
++                // Settlement, failure and cancellation all complete the deferred, so the
++                // racing flag clears on every exit path of the parallel race (#551).
++                saavnDeferred?.invokeOnCompletion { racing.end(videoId) }
+                 youTube
+                     .player(
+                         videoId,
+@@ -266,27 +303,34 @@ internal class StreamRepositoryImpl(
+                                 if (saavnDeferred != null) {
+                                     withTimeoutOrNull(JioSaavnPolicy.TIMEOUT_MS) { saavnDeferred.await() }
+                                 } else {
+-                                    val details = response.videoDetails
+-                                    val seqTitle = details?.title
+-                                    if (seqTitle.isNullOrBlank()) {
+-                                        null
+-                                    } else {
+-                                        withTimeoutOrNull(JioSaavnPolicy.SEQUENTIAL_TIMEOUT_MS) {
+-                                            try {
+-                                                youTube.resolveJioSaavnStream(
+-                                                    title = seqTitle,
+-                                                    artist = details?.author.orEmpty(),
+-                                                    durationSec = details?.lengthSeconds?.toIntOrNull(),
+-                                                    album = null,
+-                                                    isExplicit = saavnSong?.isExplicit,
+-                                                )
+-                                            } catch (e: CancellationException) {
+-                                                throw e
+-                                            } catch (e: Exception) {
+-                                                Logger.e("Stream", "JioSaavn resolve error: ${e.message}", e)
+-                                                null
++                                    // Sequential ask: no deferred to hook completion on, so the
++                                    // racing flag (#551) clears in finally — settlement, failure
++                                    // and cancellation included.
++                                    try {
++                                        val details = response.videoDetails
++                                        val seqTitle = details?.title
++                                        if (seqTitle.isNullOrBlank()) {
++                                            null
++                                        } else {
++                                            withTimeoutOrNull(JioSaavnPolicy.SEQUENTIAL_TIMEOUT_MS) {
++                                                try {
++                                                    youTube.resolveJioSaavnStream(
++                                                        title = seqTitle,
++                                                        artist = details?.author.orEmpty(),
++                                                        durationSec = details?.lengthSeconds?.toIntOrNull(),
++                                                        album = null,
++                                                        isExplicit = saavnSong?.isExplicit,
++                                                    )
++                                                } catch (e: CancellationException) {
++                                                    throw e
++                                                } catch (e: Exception) {
++                                                    Logger.e("Stream", "JioSaavn resolve error: ${e.message}", e)
++                                                    null
++                                                }
+                                             }
+                                         }
++                                    } finally {
++                                        racing.end(videoId)
+                                     }
+                                 }
+                             if (resolved != null && JioSaavnPolicy.saavnWins(resolved.kbps, format?.bitrate)) {
+@@ -312,7 +356,9 @@ internal class StreamRepositoryImpl(
+                                         itag = 0,
+                                         mimeType = "audio/mp4",
+                                         codecs = "mp4a.40.2",
+-                                        bitrate = (resolved.kbps ?: 320) * 1000,
++                                        // Unknown rendition bitrate stays unknown (#551): claiming
++                                        // 320 kbps here made every surface downstream print it.
++                                        bitrate = resolved.kbps?.times(1000),
+                                         sampleRate = null,
+                                         contentLength = null,
+                                         loudnessDb =
+@@ -347,7 +393,14 @@ internal class StreamRepositoryImpl(
+                                         videoUrl = null,
+                                     ),
+                                 )
+-                                youTube.recordExtractSource(videoId, "JioSaavn · ${resolved.kbps ?: 320} kbps AAC")
++                                youTube.recordExtractSource(
++                                    videoId,
++                                    if (resolved.kbps != null) {
++                                        "JioSaavn · ${resolved.kbps} kbps AAC"
++                                    } else {
++                                        "JioSaavn · AAC"
++                                    },
++                                )
+                                 Logger.i(
+                                     "Stream",
+                                     "$videoId: JioSaavn ${resolved.kbps} kbps AAC over YouTube ${format?.bitrate?.div(1000)} kbps",
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnPolicyTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnPolicyTest.kt
+index 57c6bd7..47335b9 100644
+--- a/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnPolicyTest.kt
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnPolicyTest.kt
+@@ -59,6 +59,14 @@ class JioSaavnPolicyTest {
+         assertTrue(JioSaavnPolicy.SEQUENTIAL_TIMEOUT_MS < JioSaavnPolicy.TIMEOUT_MS)
+     }
+ 
++    @Test
++    fun purgeRunsOnceWhenJioSaavnEnabled() {
++        assertTrue(JioSaavnPolicy.shouldPurgeYouTubeCache(jioSaavnEnabled = true, alreadyPurged = false))
++        assertFalse(JioSaavnPolicy.shouldPurgeYouTubeCache(jioSaavnEnabled = true, alreadyPurged = true))
++        assertFalse(JioSaavnPolicy.shouldPurgeYouTubeCache(jioSaavnEnabled = false, alreadyPurged = false))
++        assertFalse(JioSaavnPolicy.shouldPurgeYouTubeCache(jioSaavnEnabled = false, alreadyPurged = true))
++    }
++
+     @Test
+     fun saavnCdnUrlsAreRecognised() {
+         assertTrue(JioSaavnPolicy.isSaavnUrl("https://aac.saavncdn.com/123/abc_320.mp4"))
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/RacingVideoIdsTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/RacingVideoIdsTest.kt
+new file mode 100644
+index 0000000..53d6ea5
+--- /dev/null
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/RacingVideoIdsTest.kt
+@@ -0,0 +1,35 @@
++package com.maxrave.data.repository
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++class RacingVideoIdsTest {
++    @Test
++    fun beginAndEndTrackMembership() {
++        val racing = RacingVideoIds()
++        assertTrue(racing.ids.value.isEmpty())
++
++        racing.begin("video-a")
++        racing.begin("video-b")
++        assertEquals(setOf("video-a", "video-b"), racing.ids.value)
++
++        racing.end("video-a")
++        assertEquals(setOf("video-b"), racing.ids.value)
++
++        racing.end("video-b")
++        assertTrue(racing.ids.value.isEmpty())
++        // Ending an id that never began is a no-op (every settlement path ends its own race).
++        racing.end("video-b")
++        assertFalse("video-b" in racing.ids.value)
++    }
++
++    @Test
++    fun beginIsIdempotentPerVideo() {
++        val racing = RacingVideoIds()
++        racing.begin("video-a")
++        racing.begin("video-a")
++        assertEquals(setOf("video-a"), racing.ids.value)
++    }
++}
+\ No newline at end of file
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt
+index 50f0af6..966541a 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/manager/DataStoreManager.kt
+@@ -510,6 +510,15 @@ interface DataStoreManager {
+ 
+     suspend fun setJioSaavnEnabled(enabled: Boolean)
+ 
++    /**
++     * Whether the one-time purge of pre-JioSaavn YouTube format rows has run
++     * (#551); see `JioSaavnPolicy.shouldPurgeYouTubeCache`. Defaults to FALSE,
++     * so the first launch with JioSaavn enabled performs the purge.
++     */
++    val jioSaavnCachePurged: Flow<String>
++
++    suspend fun setJioSaavnCachePurged(purged: Boolean)
++
+     /** How many songs Smart downloads keep: 25, 50 or 100. */
+     val smartDownloadsCount: Flow<Int>
+ 
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+index 9b00c59..e25eb4c 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+@@ -6,6 +6,7 @@ import com.maxrave.domain.data.model.mediaService.SponsorSkipSegments
+ import com.maxrave.domain.manager.DataStoreManager
+ import com.maxrave.domain.utils.Resource
+ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.StateFlow
+ 
+ interface StreamRepository {
+     suspend fun insertNewFormat(newFormat: NewFormatEntity)
+@@ -66,4 +67,20 @@ interface StreamRepository {
+      * describes one extraction rather than the format row, which outlives it in the cache.
+      */
+     fun getExtractSource(videoId: String): String?
++
++    /**
++     * Videos whose JioSaavn resolution is still in flight inside [getStream]
++     * (#551): added when a race/sequential ask starts, removed when it settles,
++     * fails or is cancelled. The player reads this to show "Upgrading quality"
++     * only while resolution is genuinely pending — never on a seek rebuffer,
++     * which happens long after the set is cleared.
++     */
++    val racingVideoIds: StateFlow<Set<String>>
++
++    /**
++     * Runs the one-time stale-YouTube-cache purge (#551) when the gate in
++     * `JioSaavnPolicy.shouldPurgeYouTubeCache` allows: JioSaavn enabled and
++     * not yet purged. Idempotent and safe to call on every app start.
++     */
++    suspend fun purgeStaleYouTubeFormatsOnce(dataStoreManager: DataStoreManager)
+ }
+\ No newline at end of file

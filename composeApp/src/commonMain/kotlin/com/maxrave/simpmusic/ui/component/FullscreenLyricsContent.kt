@@ -1140,6 +1140,7 @@ private fun FullscreenLyricsList(
             backgroundColor = color,
             looking = looking,
             controlsScrollConnection = controlsScrollConnection,
+            centerFocus = true,
             footerContent = {
                 LyricsByCaption(
                     label = lyricsCaptionLabel(ladderSource, lyricsData?.lyricsProvider),

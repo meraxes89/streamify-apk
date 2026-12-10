@@ -79,6 +79,32 @@ internal fun String.stripRichSyncTimestamps(): String =
         .replace(WHITESPACE_REGEX, " ")
         .trim()
 
+/** BitChord's main-player quality badge tiers (#551), replacing the raw kbps line. */
+internal enum class QualityBadge {
+    /** Resolution still in flight — "Upgrading quality", breathing. */
+    Upgrading,
+
+    /** Lossy but the good end of it (>= 256 kbps) — "High quality" + headphones. */
+    HighQuality,
+
+    /** Below the high tier (or unknown) — the slot stays empty at its fixed height. */
+    Hidden,
+}
+
+/** The badge tier for the stream now playing; raw figures stay in the Audio Pipeline dialog. */
+internal fun qualityBadge(
+    bitrateBps: Int?,
+    isUpgrading: Boolean,
+): QualityBadge =
+    when {
+        isUpgrading -> QualityBadge.Upgrading
+        (bitrateBps ?: 0) >= HIGH_QUALITY_MIN_BPS -> QualityBadge.HighQuality
+        else -> QualityBadge.Hidden
+    }
+
+/** Bitrate at or above which the main player announces "High quality" (#551). */
+internal const val HIGH_QUALITY_MIN_BPS = 256_000
+
 /**
  * "154 kbps · 48 kHz" — the Apple Music style's quality line, read off the format YouTube served
  * for the track now playing: its `bitrate` (the figure the Info sheet prints in bps) and its
@@ -133,6 +159,10 @@ data class NowPlayingContentState(
     val dismissIcon: ImageVector,
     /** "154 kbps · 48 kHz" for the stream now playing, or null while unknown — see [toAudioQualityLabel]. */
     val audioQualityLabel: String? = null,
+    /** Served bitrate of the current format, for the Apple Music quality badge tier (#551). */
+    val audioBitrateBps: Int? = null,
+    /** True while JioSaavn resolution for the current track is in flight (#551). */
+    val isUpgradingQuality: Boolean = false,
     /**
      * The user's lyrics delay, applied at read time. [currentLyricLineIndexFlow] already has it baked in;
      * this is for anything that times WITHIN a line (the Apple Music lyric strip's word sweep).

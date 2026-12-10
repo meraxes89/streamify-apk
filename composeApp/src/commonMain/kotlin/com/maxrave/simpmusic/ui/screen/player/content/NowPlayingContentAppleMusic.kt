@@ -104,7 +104,6 @@ import com.maxrave.simpmusic.extension.LeftToRight
 import com.maxrave.simpmusic.extension.smoothScrimBrush
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.LyricText
-import com.maxrave.simpmusic.ui.component.lyrics.LyricsByCaption
 import com.maxrave.simpmusic.ui.component.ExplicitBadge
 import com.maxrave.simpmusic.ui.component.LiquidGlassIconButton
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
@@ -656,8 +655,6 @@ private fun AppleMusicMainView(
                     typography = typography,
                     onClick = { onSelectView(AppleMusicView.LYRICS) },
                 )
-                // "Lyrics by …" caption: taps open the provider sheet.
-                LyricsByCaption(label = state.lyricsCaptionLabel, onClick = actions.onShowLyricsProviders)
 
                 // Best Part pill: under the lyric strip, above the bottom cluster,
                 // only while the best part is still ahead. See BestPartPill.

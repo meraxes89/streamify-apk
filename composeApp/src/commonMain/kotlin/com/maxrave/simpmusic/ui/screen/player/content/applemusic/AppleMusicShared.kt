@@ -2,6 +2,7 @@ package com.maxrave.simpmusic.ui.screen.player.content.applemusic
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -117,6 +118,8 @@ import com.maxrave.simpmusic.ui.icon.VolumeDown
 import com.maxrave.simpmusic.ui.icon.VolumeUp
 import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingContentActions
 import com.maxrave.simpmusic.ui.screen.player.content.NowPlayingContentState
+import com.maxrave.simpmusic.ui.screen.player.content.QualityBadge
+import com.maxrave.simpmusic.ui.screen.player.content.qualityBadge
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalReduceMotion
 import com.maxrave.simpmusic.ui.theme.typo
@@ -125,6 +128,8 @@ import org.jetbrains.compose.resources.stringResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.crossfading
 import simpmusic.composeapp.generated.resources.live_badge
+import simpmusic.composeapp.generated.resources.player_high_quality
+import simpmusic.composeapp.generated.resources.player_upgrading_quality
 import com.maxrave.simpmusic.extension.ensureLyricsBackdropContrast
 import kotlin.math.roundToLong
 import org.koin.compose.koinInject
@@ -620,13 +625,16 @@ internal fun AppleMusicTimesRow(
                 com.maxrave.simpmusic.ui.screen.player.content.rememberCrossfadeSweepHead(
                     isCrossfading = timeline.isCrossfading,
                 )
-            val quality = state.audioQualityLabel
+            // BitChord's badge tiers (#551): breathing "Upgrading quality" while
+            // resolution is in flight, a quiet "High quality" at/above 256 kbps,
+            // and an empty slot below that — raw figures live in the pipeline dialog.
+            val badgeTier = qualityBadge(state.audioBitrateBps, state.isUpgradingQuality)
             val crossfadeLabelAlpha by animateFloatAsState(
                 targetValue = if (timeline.isCrossfading) 1f else 0f,
                 label = "appleMusicCrossfadeLabelAlpha",
             )
             val qualityLabelAlpha by animateFloatAsState(
-                targetValue = if (!timeline.isCrossfading && quality != null) 1f else 0f,
+                targetValue = if (!timeline.isCrossfading && badgeTier != QualityBadge.Hidden) 1f else 0f,
                 label = "appleMusicQualityLabelAlpha",
             )
             Box(modifier = Modifier.graphicsLayer { alpha = crossfadeLabelAlpha }) {
@@ -660,12 +668,38 @@ internal fun AppleMusicTimesRow(
             // bare on the page and dimmer than the times either side of it. The figures change
             // with the track and so crossfade in with it rather than snapping.
             Crossfade(
-                targetState = quality,
+                targetState = badgeTier,
                 animationSpec = tween(300),
                 label = "appleMusicQualityLabel",
                 modifier = Modifier.alpha(qualityLabelAlpha),
-            ) { label ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            ) { badge ->
+                // The pulse breathes in the draw layer only (BitChord parity): the alpha
+                // is read inside graphicsLayer, so a breath redraws this one label with
+                // no recomposition or relayout. Reduced motion holds it still.
+                val reduceMotion = LocalReduceMotion.current
+                val pulse =
+                    if (badge == QualityBadge.Upgrading && !reduceMotion) {
+                        rememberInfiniteTransition(label = "upgradingPulse").animateFloat(
+                            initialValue = 1f,
+                            targetValue = UPGRADING_PULSE_LOW,
+                            animationSpec =
+                                infiniteRepeatable(
+                                    animation = tween(durationMillis = UPGRADING_PULSE_MS, easing = FastOutSlowInEasing),
+                                    repeatMode = RepeatMode.Reverse,
+                                ),
+                            label = "upgradingPulseAlpha",
+                        )
+                    } else {
+                        null
+                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier.graphicsLayer {
+                            alpha = pulse?.value ?: 1f
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        },
+                ) {
                     Icon(
                         imageVector = SimpIcons.Headphones,
                         contentDescription = null,
@@ -673,11 +707,15 @@ internal fun AppleMusicTimesRow(
                         modifier = Modifier.size(13.dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    // orEmpty(), not label!!: the null check drives the alpha above rather than
-                    // guarding this branch. It also renders while alpha is 0, which keeps the slot
-                    // its height.
+                    // Hidden renders empty text: the alpha above already hides the slot,
+                    // and rendering the row keeps its height so swaps never move the transport.
                     Text(
-                        text = label.orEmpty(),
+                        text =
+                            when (badge) {
+                                QualityBadge.Upgrading -> stringResource(Res.string.player_upgrading_quality)
+                                QualityBadge.HighQuality -> stringResource(Res.string.player_high_quality)
+                                QualityBadge.Hidden -> ""
+                            },
                         style = typography.times.copy(color = AppleMusicQualityLabel),
                         maxLines = 1,
                     )
@@ -689,6 +727,11 @@ internal fun AppleMusicTimesRow(
 
 // The quality line sits a step below the times either side of it.
 private val AppleMusicQualityLabel = Color.White.copy(alpha = 0.45f)
+
+/** BitChord's "Upgrading quality" breath (#551): 1f down to 0.4f over 900 ms, reversed. */
+private const val UPGRADING_PULSE_LOW = 0.4f
+
+private const val UPGRADING_PULSE_MS = 900
 
 /** FastRewind(44dp) → Previous, Play/Pause(62dp, plain white — no container disc), FastForward(44dp) → Next. */
 @Composable
