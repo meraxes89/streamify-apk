@@ -113,3 +113,39 @@ fun shouldCaptureHomeChipBackdrop(
         interactiveReady &&
         !transitionRunning &&
         !isLoading
+
+/**
+ * Adaptive layout metrics for the 4-row Quick Picks horizontal grid so thumbnails scale with
+ * screen width and rows pack tightly without excess top/bottom gaps.
+ */
+data class QuickPicksGridMetrics(
+    val thumbSizeDp: Float,
+    val rowSpacingDp: Float,
+    val gridHeightDp: Float,
+)
+
+/**
+ * Computes scalable thumbnail size, inter-row spacing, and exact 4-row grid height for Quick Picks.
+ */
+fun resolveQuickPicksGridMetrics(
+    containerWidthDp: Float,
+    isCompactPlatform: Boolean,
+    showDebugScores: Boolean = false,
+): QuickPicksGridMetrics {
+    val thumbSizeDp =
+        if (isCompactPlatform) {
+            (containerWidthDp * 0.14f).coerceIn(50f, 58f)
+        } else {
+            (containerWidthDp * 0.08f).coerceIn(54f, 60f)
+        }
+    val cardVerticalPaddingDp = if (isCompactPlatform) 4f else 6f
+    val rowSpacingDp = if (isCompactPlatform) 2f else 4f
+    val debugExtraDp = if (showDebugScores) 48f else 0f
+    val rowHeightDp = thumbSizeDp + cardVerticalPaddingDp * 2f + debugExtraDp
+    val gridHeightDp = rowHeightDp * 4f + rowSpacingDp * 3f
+    return QuickPicksGridMetrics(
+        thumbSizeDp = thumbSizeDp,
+        rowSpacingDp = rowSpacingDp,
+        gridHeightDp = gridHeightDp,
+    )
+}

@@ -131,6 +131,7 @@ import com.maxrave.simpmusic.utils.isQuickPicksShelf
 import com.maxrave.simpmusic.utils.filterForHybridBelowBrain
 import com.maxrave.simpmusic.utils.pinQuickPicksToTop
 import com.maxrave.simpmusic.utils.resolveHomeBarExpanded
+import com.maxrave.simpmusic.utils.resolveQuickPicksGridMetrics
 import com.maxrave.simpmusic.utils.shouldCaptureHomeChipBackdrop
 import com.maxrave.simpmusic.utils.shouldResetHomeScrollToTop
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1814,12 +1815,19 @@ fun QuickPicks(
                 )
             }
         }
+        val qpMetrics =
+            remember(widthDp, compact) {
+                resolveQuickPicksGridMetrics(
+                    containerWidthDp = widthDp.value,
+                    isCompactPlatform = compact,
+                )
+            }
         LazyHorizontalGrid(
-            rows = GridCells.Adaptive(minSize = if (compact) 52.dp else 56.dp),
-            // Adaptive rows (~56dp each; compact on Android).
+            rows = GridCells.Fixed(4),
+            verticalArrangement = Arrangement.spacedBy(qpMetrics.rowSpacingDp.dp),
             modifier =
                 Modifier
-                    .height(if (compact) 224.dp else 256.dp)
+                    .height(qpMetrics.gridHeightDp.dp)
                     .mouseDragScroll(lazyListState, snapperFlingBehavior),
             state = lazyListState,
             flingBehavior = snapperFlingBehavior,
@@ -1850,6 +1858,7 @@ fun QuickPicks(
                         },
                         data = it,
                         widthDp = if (isPortrait) (widthDp * 0.84f).coerceAtMost(320.dp) else minOf(widthDp, LandscapeGridItemMaxWidth + 30.dp),
+                        thumbSize = qpMetrics.thumbSizeDp.dp,
                     )
                 }
             }
