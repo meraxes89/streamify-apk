@@ -32,6 +32,7 @@ decision requires a new ADR that links back.
 | [ADR-022](ADR-022-embed-first-spotify-playlist-import.md) | Embed-first Spotify playlist retrieval and concurrent track resolution | Accepted (supersedes ADR-021) |
 | [ADR-023](ADR-023-core-patch-series-jiosaavn.md) | Ordered core patch series and default-on JioSaavn 320 kbps AAC provider | Accepted |
 | [ADR-024](ADR-024-saavn-resolution-store-determinism.md) | Persistent JioSaavn resolution store and scored matcher parity | Accepted |
+| [ADR-025](ADR-025-saavn-nonblocking-race-hot-swap.md) | Non-blocking JioSaavn race and zero-gap mid-playback hot-swap | Accepted |
 
 ## Format
 

@@ -1,0 +1,621 @@
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index 766d051..97e3d65 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -20,23 +20,34 @@ import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+ import com.maxrave.domain.repository.SaavnAttemptOutcome
+ import com.maxrave.domain.repository.SaavnResolution
+ import com.maxrave.domain.repository.SaavnUpgradeBudgets
++import com.maxrave.domain.repository.SaavnUpgradeEvent
++import com.maxrave.domain.repository.SaavnUpgradeSettleResult
+ import com.maxrave.domain.repository.SaavnVerdict
+ import com.maxrave.domain.repository.StreamRepository
+ import com.maxrave.domain.repository.UpgradeResult
+ import com.maxrave.domain.utils.Resource
+ import com.maxrave.kotlinytmusicscraper.YouTube
++import com.maxrave.kotlinytmusicscraper.jiosaavn.SaavnResolved
+ import com.maxrave.kotlinytmusicscraper.models.MediaType
+ import com.maxrave.kotlinytmusicscraper.models.response.PlayerResponse
+ import com.maxrave.logger.Logger
+ import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Deferred
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.IO
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.SupervisorJob
+ import kotlinx.coroutines.async
+ import kotlinx.coroutines.coroutineScope
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.MutableSharedFlow
+ import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.SharedFlow
+ import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asSharedFlow
++import kotlinx.coroutines.launch
+ import kotlinx.coroutines.TimeoutCancellationException
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.flow.flow
+@@ -52,6 +63,14 @@ import kotlin.time.ExperimentalTime
+ /** Breathing room between library-scan attempts (ADR-024): metadata only, spread over the radio. */
+ private const val SAAVN_SCAN_STAGGER_MS = 100L
+ 
++/**
++ * How long a detached win's racing badge stays held open while a consumer
++ * (the Android hot-swap) may still answer with `settleSaavnUpgrade` (#575):
++ * long enough for a muted prepare (≤5s) plus the swap itself, short enough
++ * that a consumer-less target (Desktop, a released adapter) never leaks it.
++ */
++private const val SAAVN_SETTLE_ACK_TIMEOUT_MS = 7_000L
++
+ /** Videos with a JioSaavn resolution in flight (#551); see [StreamRepository.racingVideoIds]. */
+ internal class RacingVideoIds {
+     private val _ids = MutableStateFlow<Set<String>>(emptySet())
+@@ -67,6 +86,36 @@ internal class RacingVideoIds {
+     }
+ }
+ 
++/**
++ * Wins whose `settleSaavnUpgrade` acknowledgement is still outstanding (#575),
++ * keyed by videoId to the timeout job that will clear the racing flag if no
++ * consumer ever answers. `take` removes atomically so exactly one of the
++ * timeout or the acknowledgement ends the race.
++ */
++internal class SaavnPendingAcks {
++    private val _jobs = MutableStateFlow<Map<String, Job>>(emptyMap())
++
++    val jobs: StateFlow<Map<String, Job>> = _jobs
++
++    fun register(
++        videoId: String,
++        job: Job,
++    ) {
++        _jobs.update { it + (videoId to job) }
++    }
++
++    fun take(videoId: String): Job? {
++        var taken: Job? = null
++        _jobs.update { jobs ->
++            taken = jobs[videoId]
++            jobs - videoId
++        }
++        return taken
++    }
++
++    fun contains(videoId: String): Boolean = videoId in jobs.value
++}
++
+ internal class StreamRepositoryImpl(
+     private val localDataSource: LocalDataSource,
+     private val youTube: YouTube,
+@@ -88,6 +137,65 @@ internal class StreamRepositoryImpl(
+ 
+     override val racingVideoIds: StateFlow<Set<String>> = racing.ids
+ 
++    /**
++     * Scope for work that must outlive the `getStream` flow that started it
++     * (#575): the first-past-the-post race itself is born here, so neither a
++     * collector finishing at the YouTube emit nor a caller cancellation can
++     * kill a still-running JioSaavn resolution. Singleton-lived like
++     * `SingleFlightUpgrades.scope`; in-flight work lost on process death is
++     * fine (the row simply never inserts).
++     */
++    private val detachedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
++
++    private val _saavnUpgradeEvents =
++        MutableSharedFlow<SaavnUpgradeEvent>(replay = 0, extraBufferCapacity = 16)
++
++    override val saavnUpgradeEvents: SharedFlow<SaavnUpgradeEvent> = _saavnUpgradeEvents.asSharedFlow()
++
++    private val pendingAcks = SaavnPendingAcks()
++
++    /**
++     * Publish one detached win (#575): hold the racing badge open (the attempt's
++     * own `finally`/`invokeOnCompletion` may already have cleared it — re-begin
++     * so "Upgrading quality" stays lit until the consumer settles; the gap is
++     * sub-frame on the same emission), arm the acknowledgement timeout, then
++     * emit without ever suspending the winner. A duplicate win for the same
++     * id supersedes the previous pending acknowledgement.
++     */
++    private fun emitSaavnUpgradeWon(
++        videoId: String,
++        url: String,
++        kbps: Int?,
++    ) {
++        pendingAcks.take(videoId)?.cancel()
++        val ackJob =
++            detachedScope.launch {
++                delay(SAAVN_SETTLE_ACK_TIMEOUT_MS)
++                pendingAcks.take(videoId)
++                racing.end(videoId)
++            }
++        pendingAcks.register(videoId, ackJob)
++        racing.begin(videoId)
++        _saavnUpgradeEvents.tryEmit(SaavnUpgradeEvent(videoId, url, kbps))
++    }
++
++    override suspend fun settleSaavnUpgrade(
++        videoId: String,
++        result: SaavnUpgradeSettleResult,
++    ) {
++        pendingAcks.take(videoId)?.cancel()
++        racing.end(videoId)
++        if (result == SaavnUpgradeSettleResult.REVERTED) {
++            try {
++                stamp(videoId, SaavnAttemptOutcome.TRANSIENT_ERROR)
++            } catch (e: CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                Logger.e("Stream", "Saavn revert stamp error: ${e.message}", e)
++            }
++        }
++    }
++
+     override suspend fun getSaavnResolution(videoId: String): SaavnResolution? = resolutionStore.getResolution(videoId)
+ 
+     @OptIn(ExperimentalTime::class)
+@@ -223,7 +331,14 @@ internal class StreamRepositoryImpl(
+                     return UpgradeResult.KeptYouTube(lastAttempt?.outcome ?: SaavnAttemptOutcome.NO_MATCH)
+                 else -> {
+                     val byId = attemptResolutionById(resolution, song, row)
+-                    if (byId != null) return byId
++                    if (byId != null) {
++                        // Detached win (#575): publish the hot-swap event exactly
++                        // once per single-flight leader, here at the funnel.
++                        if (byId is UpgradeResult.SaavnWon) {
++                            emitSaavnUpgradeWon(videoId, byId.audioUrl, byId.bitrateKbps)
++                        }
++                        return byId
++                    }
+                     // Stale mapping deleted inside: fall through to the gate below.
+                 }
+             }
+@@ -271,6 +386,12 @@ internal class StreamRepositoryImpl(
+             "upgrade videoId=$videoId gate=$gateToken outcome=$outcomeToken " +
+                 "waitMs=${Clock.System.now().toEpochMilliseconds() - nowMs} cb=${if (circuitOpen) "open" else "closed"}",
+         )
++        // Detached win (#575): one event per single-flight leader. The parallel
++        // race's grace-window win lands here; its detached win reports through
++        // the settlement handler instead (this result then reads budget-exceeded).
++        if (result is UpgradeResult.SaavnWon) {
++            emitSaavnUpgradeWon(videoId, result.audioUrl, result.bitrateKbps)
++        }
+         return result
+     }
+ 
+@@ -524,6 +645,13 @@ internal class StreamRepositoryImpl(
+                 Logger.e("Stream", "JioSaavn upgrade race error: ${e.message}", e)
+                 UpgradeResult.KeptYouTube(SaavnAttemptOutcome.TRANSIENT_ERROR)
+             }
++        // First-past-the-post (#575): getStream already emitted the YouTube URL
++        // while its JioSaavn race continues detached — stamping the YouTube row
++        // as NO_MATCH now would poison the attempt store (4h TTL) seconds before
++        // the detached settlement stamps its real outcome. Defer to it.
++        if (videoId in racingVideoIds.value && outcome !is UpgradeResult.SaavnWon) {
++            return UpgradeResult.BlockingBudgetExceeded
++        }
+         val stampedOutcome =
+             when (outcome) {
+                 is UpgradeResult.SaavnWon -> SaavnAttemptOutcome.SAAVN_WON
+@@ -548,6 +676,133 @@ internal class StreamRepositoryImpl(
+         )
+     }
+ 
++    /** Hand a grace-expired race to its detached settlement (#575) on the detached scope. */
++    private fun launchDetachedSettlement(
++        videoId: String,
++        deferred: Deferred<SaavnResolved?>,
++        youtubeBitrateBps: Int?,
++        lengthSeconds: Int?,
++    ) {
++        detachedScope.launch {
++            settleDetachedSaavn(videoId, deferred, youtubeBitrateBps, lengthSeconds)
++        }
++    }
++
++    /**
++     * Terminal settlement of a first-past-the-post race that lost the grace
++     * window (#575): bounded by [SaavnUpgradeBudgets.FULL_MS] from the YouTube
++     * emit, it owns the terminal attempt stamp (a won race stamps SAAVN_WON,
++     * a proven-but-thin match BITRATE_REJECTED, a miss NO_MATCH, a timeout
++     * TRANSIENT_ERROR) and, on a win, inserts the Saavn row and publishes the
++     * hot-swap event whose acknowledgement the consumer owes. The row insert
++     * is a whole-row REPLACE, so fields carry from a fresh row read (the
++     * YouTube row this very play just inserted), never a stale snapshot; a
++     * row already carrying this exact win means a concurrent settlement got
++     * there first and owns the event.
++     */
++    private suspend fun settleDetachedSaavn(
++        videoId: String,
++        deferred: Deferred<SaavnResolved?>,
++        youtubeBitrateBps: Int?,
++        lengthSeconds: Int?,
++    ) {
++        var pendingAck = false
++        try {
++            var timedOut = false
++            var failed = false
++            val resolved =
++                try {
++                    withTimeout(SaavnUpgradeBudgets.FULL_MS) { deferred.await() }
++                } catch (e: TimeoutCancellationException) {
++                    timedOut = true
++                    deferred.cancel()
++                    null
++                } catch (e: CancellationException) {
++                    throw e
++                } catch (e: Exception) {
++                    Logger.e("Stream", "JioSaavn detached resolve error: ${e.message}", e)
++                    failed = true
++                    null
++                }
++            when {
++                timedOut || failed -> stamp(videoId, SaavnAttemptOutcome.TRANSIENT_ERROR)
++                resolved == null -> stamp(videoId, SaavnAttemptOutcome.NO_MATCH)
++                !JioSaavnPolicy.saavnWins(resolved.kbps, youtubeBitrateBps) -> {
++                    if (resolved.id.isNotBlank()) {
++                        resolutionStore.putResolution(
++                            SaavnResolution(
++                                videoId = videoId,
++                                saavnId = resolved.id,
++                                kbps = resolved.kbps,
++                                verdict = SaavnVerdict.BITRATE_REJECTED,
++                                judgedAgainstBitrateBps = youtubeBitrateBps,
++                                matchedAtMs = currentTimeMs(),
++                            ),
++                        )
++                    }
++                    stamp(videoId, SaavnAttemptOutcome.BITRATE_REJECTED)
++                }
++                else -> {
++                    val carry =
++                        try {
++                            localDataSource.getNewFormat(videoId)
++                        } catch (e: CancellationException) {
++                            throw e
++                        } catch (e: Exception) {
++                            Logger.e("Stream", "JioSaavn detached row read error: ${e.message}", e)
++                            null
++                        }
++                    val alreadyWon = carry?.itag == 0 && carry.audioUrl == resolved.url
++                    if (!alreadyWon) {
++                        insertSaavnWin(
++                            videoId = videoId,
++                            url = resolved.url,
++                            kbps = resolved.kbps,
++                            carryFrom = carry,
++                            lengthSeconds = lengthSeconds ?: carry?.lengthSeconds,
++                        )
++                    }
++                    if (resolved.id.isNotBlank()) {
++                        resolutionStore.putResolution(
++                            SaavnResolution(
++                                videoId = videoId,
++                                saavnId = resolved.id,
++                                kbps = resolved.kbps,
++                                verdict = SaavnVerdict.WON,
++                                matchedAtMs = currentTimeMs(),
++                            ),
++                        )
++                    }
++                    stamp(videoId, SaavnAttemptOutcome.SAAVN_WON)
++                    Logger.i(
++                        "Stream",
++                        "upgrade videoId=$videoId path=detached_race outcome=saavn_won " +
++                            "kbps=${resolved.kbps} key=saavn",
++                    )
++                    if (!alreadyWon) {
++                        emitSaavnUpgradeWon(videoId, resolved.url, resolved.kbps)
++                        pendingAck = true
++                    }
++                }
++            }
++        } catch (e: CancellationException) {
++            throw e
++        } catch (e: Exception) {
++            Logger.e("Stream", "JioSaavn detached settlement error: ${e.message}", e)
++            try {
++                stamp(videoId, SaavnAttemptOutcome.TRANSIENT_ERROR)
++            } catch (stampError: CancellationException) {
++                throw stampError
++            } catch (_: Exception) {
++                // The settlement already failed; a failed stamp must not mask it.
++            }
++        } finally {
++            // A published win keeps the badge until its acknowledgement (the
++            // emit re-began it); every other exit ends the race here.
++            if (!pendingAck) racing.end(videoId)
++        }
++    }
++
+     override suspend fun updateFormat(videoId: String) {
+         localDataSource.getNewFormat(videoId)?.let { oldFormat ->
+             Logger.d("Stream", "oldFormatExpired: ${oldFormat.expiredTime}")
+@@ -642,6 +897,12 @@ internal class StreamRepositoryImpl(
+                 val saavnEnabled = dataStoreManager.jioSaavnEnabled.first() == TRUE
+                 val trySaavn = JioSaavnPolicy.shouldTry(saavnEnabled, isVideo, muxed, saavnQualityLabel)
+                 if (trySaavn) racing.begin(videoId)
++                // First-past-the-post (#575): a playback race that outlives the grace
++                // window settles detached instead of holding first audio hostage.
++                // Downloads are excluded — they resolve once, up front, and must
++                // never flip provider mid-download.
++                val detachedEligible = trySaavn && !isDownloading
++                var detachedLaunched = false
+                 val saavnSong =
+                     if (trySaavn) {
+                         try {
+@@ -662,7 +923,10 @@ internal class StreamRepositoryImpl(
+                         val durationSec = song.durationSeconds.takeIf { it > 0 }
+                         val album = song.albumName
+                         val explicit = song.isExplicit
+-                        async {
++                        // Born on the detached scope (#575): inside the flow's
++                        // coroutineScope a child would either hold .lastOrNull()
++                        // collectors until settlement or be cancelled with them.
++                        detachedScope.async {
+                             try {
+                                 youTube.resolveJioSaavnStream(
+                                     title = title,
+@@ -778,7 +1042,71 @@ internal class StreamRepositoryImpl(
+                         if (trySaavn) {
+                             val resolved =
+                                 if (saavnDeferred != null) {
+-                                    withTimeoutOrNull(JioSaavnPolicy.TIMEOUT_MS) { saavnDeferred.await() }
++                                    // First-past-the-post (#575): playback races get only
++                                    // the grace window before the YouTube stream below is
++                                    // emitted; a still-active race settles detached.
++                                    val waitMs =
++                                        if (detachedEligible) {
++                                            SaavnUpgradeBudgets.GRACE_MS
++                                        } else {
++                                            JioSaavnPolicy.TIMEOUT_MS
++                                        }
++                                    val graceResult = withTimeoutOrNull(waitMs) { saavnDeferred.await() }
++                                    if (graceResult == null && detachedEligible && saavnDeferred.isActive) {
++                                        detachedLaunched = true
++                                        launchDetachedSettlement(
++                                            videoId = videoId,
++                                            deferred = saavnDeferred,
++                                            youtubeBitrateBps = format?.bitrate,
++                                            lengthSeconds =
++                                                response.videoDetails?.lengthSeconds?.toIntOrNull()
++                                                    ?: saavnSong?.durationSeconds,
++                                        )
++                                    }
++                                    graceResult
++                                } else if (detachedEligible) {
++                                    // Sequential ask, detached identically (#575): search/home
++                                    // taps often have no local song row yet, so this path must
++                                    // not keep its old blocking 1500ms hold on first audio.
++                                    val details = response.videoDetails
++                                    val seqTitle = details?.title
++                                    if (seqTitle.isNullOrBlank()) {
++                                        racing.end(videoId)
++                                        null
++                                    } else {
++                                        val seqDeferred =
++                                            detachedScope.async {
++                                                try {
++                                                    youTube.resolveJioSaavnStream(
++                                                        title = seqTitle,
++                                                        artist = details?.author.orEmpty(),
++                                                        durationSec = details?.lengthSeconds?.toIntOrNull(),
++                                                        album = null,
++                                                        isExplicit = saavnSong?.isExplicit,
++                                                    )
++                                                } catch (e: CancellationException) {
++                                                    throw e
++                                                } catch (e: Exception) {
++                                                    Logger.e("Stream", "JioSaavn resolve error: ${e.message}", e)
++                                                    null
++                                                }
++                                            }
++                                        seqDeferred.invokeOnCompletion { racing.end(videoId) }
++                                        val graceResult =
++                                            withTimeoutOrNull(SaavnUpgradeBudgets.GRACE_MS) { seqDeferred.await() }
++                                        if (graceResult == null && seqDeferred.isActive) {
++                                            detachedLaunched = true
++                                            launchDetachedSettlement(
++                                                videoId = videoId,
++                                                deferred = seqDeferred,
++                                                youtubeBitrateBps = format?.bitrate,
++                                                lengthSeconds =
++                                                    details?.lengthSeconds?.toIntOrNull()
++                                                        ?: saavnSong?.durationSeconds,
++                                            )
++                                        }
++                                        graceResult
++                                    }
+                                 } else {
+                                     // Sequential ask: no deferred to hook completion on, so the
+                                     // racing flag (#551) clears in finally — settlement, failure
+@@ -899,7 +1227,9 @@ internal class StreamRepositoryImpl(
+                                 return@onSuccess
+                             }
+                         }
+-                        saavnDeferred?.cancel()
++                        // A launched detached settlement owns the race's outcome now;
++                        // cancelling here would kill the late hit it exists to save.
++                        if (!detachedLaunched) saavnDeferred?.cancel()
+                         val durationSecond = response.videoDetails?.lengthSeconds?.toIntOrNull()
+                         // AutoMix metadata from Tidal official API
+                         var tidalBpm: Int? = null
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnPendingAcksTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnPendingAcksTest.kt
+new file mode 100644
+index 0000000..a390512
+--- /dev/null
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnPendingAcksTest.kt
+@@ -0,0 +1,59 @@
++package com.maxrave.data.repository
++
++import com.maxrave.domain.repository.SaavnUpgradeBudgets
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.awaitCancellation
++import kotlinx.coroutines.launch
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNull
++import kotlin.test.assertSame
++import kotlin.test.assertTrue
++
++class SaavnPendingAcksTest {
++    private val scope = CoroutineScope(Dispatchers.Unconfined)
++
++    private fun newJob(): Job = scope.launch { awaitCancellation() }
++
++    @Test
++    fun registerTakeContainsRoundTrip() {
++        val acks = SaavnPendingAcks()
++        assertFalse(acks.contains("video-a"))
++
++        val jobA = newJob()
++        val jobB = newJob()
++        try {
++            acks.register("video-a", jobA)
++            acks.register("video-b", jobB)
++            assertTrue(acks.contains("video-a"))
++            assertTrue(acks.contains("video-b"))
++
++            // Exactly one taker wins: the timeout job and settleSaavnUpgrade race
++            // for the same entry, and the loser must see nothing to cancel.
++            assertSame(jobA, acks.take("video-a"))
++            assertNull(acks.take("video-a"))
++            assertFalse(acks.contains("video-a"))
++            assertTrue(acks.contains("video-b"))
++        } finally {
++            jobA.cancel()
++            jobB.cancel()
++        }
++    }
++
++    @Test
++    fun takeOfUnknownIdIsNoOp() {
++        val acks = SaavnPendingAcks()
++        assertNull(acks.take("never-registered"))
++        assertFalse(acks.contains("never-registered"))
++    }
++
++    @Test
++    fun graceWindowIsShorterThanDetachedCap() {
++        // #575 first-past-the-post: the caller-visible grace (#575) must stay well
++        // inside the detached settlement cap, or playback would block again.
++        assertTrue(SaavnUpgradeBudgets.GRACE_MS in 1 until SaavnUpgradeBudgets.FULL_MS)
++    }
++}
+\ No newline at end of file
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+index 24a70da..7e72c36 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+@@ -1,5 +1,8 @@
+ package com.maxrave.domain.repository
+ 
++import kotlinx.coroutines.flow.MutableSharedFlow
++import kotlinx.coroutines.flow.SharedFlow
++
+ /**
+  * Outcome of a JioSaavn upgrade attempt for one cached track (#557), persisted in the
+  * standalone attempt store (`data` module). TTLs split by error taxonomy: misses
+@@ -53,8 +56,45 @@ object SaavnUpgradeBudgets {
+ 
+     /** Detached cap for the same attempt once the caller has stopped waiting. */
+     const val FULL_MS = 2_500L
++
++    /**
++     * First-past-the-post grace (#575): once YouTube has resolved, JioSaavn gets
++     * this long to still start the track at 0:00; past it the YouTube stream is
++     * emitted immediately and the race settles detached (≤ [FULL_MS]).
++     */
++    const val GRACE_MS = 400L
++}
++
++/**
++ * A detached JioSaavn attempt won for [videoId] (#575): the format row is
++ * already inserted, so consumers re-read the row rather than trusting [url]
++ * after a delay — the URL is carried for immediacy (the winning player can
++ * prepare from it without a DB hop) and logs must never print it.
++ */
++data class SaavnUpgradeEvent(
++    val videoId: String,
++    val url: String,
++    val kbps: Int?,
++)
++
++/** How a consumer settled a [SaavnUpgradeEvent] (#575); see `StreamRepository.settleSaavnUpgrade`. */
++enum class SaavnUpgradeSettleResult {
++    /** The upgraded stream is now playing; the "Upgrading quality" badge may clear. */
++    SWAPPED,
++
++    /** No swap happened (guard failed, prepare timed out, track changed): badge clears, no stamp. */
++    ABORTED,
++
++    /** The upgraded stream errored after promotion and playback reverted to YouTube: stamp transient. */
++    REVERTED,
+ }
+ 
++/**
++ * The no-op event flow backing `StreamRepository.saavnUpgradeEvents` defaults:
++ * one shared instance (never a per-access flow, which nobody could collect).
++ */
++val EMPTY_SAAVN_UPGRADE_EVENTS: SharedFlow<SaavnUpgradeEvent> = MutableSharedFlow(replay = 0, extraBufferCapacity = 0)
++
+ /** How a proven JioSaavn match for a track was last judged against YouTube. */
+ enum class SaavnVerdict {
+     /** The Saavn stream beat the YouTube format under the win policy. */
+@@ -100,4 +140,4 @@ sealed interface UpgradeResult {
+ 
+     /** The blocking budget elapsed; the detached race is still running (≤ full race cap). */
+     data object BlockingBudgetExceeded : UpgradeResult
+-}
++}
+\ No newline at end of file
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+index 9dcfb70..992077a 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+@@ -6,6 +6,7 @@ import com.maxrave.domain.data.model.mediaService.SponsorSkipSegments
+ import com.maxrave.domain.manager.DataStoreManager
+ import com.maxrave.domain.utils.Resource
+ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.SharedFlow
+ import kotlinx.coroutines.flow.StateFlow
+ 
+ interface StreamRepository {
+@@ -77,6 +78,33 @@ interface StreamRepository {
+      */
+     val racingVideoIds: StateFlow<Set<String>>
+ 
++    /**
++     * Detached JioSaavn wins (#575): emitted exactly once per winning attempt,
++     * after its format row is inserted — cold races that outlived the grace
++     * window, cached-track upgrades and prefetch/scan wins. The Android
++     * Crossfade adapter hot-swaps the currently playing track onto the winner
++     * (zero-gap dual-player handoff) and must answer every event that concerns
++     * it via [settleSaavnUpgrade]. Replay is 0 with a small buffer: a win no
++     * collector saw applies from the next play through the inserted row.
++     * Defaulted empty so fakes/targets without a hot-swap consumer need no stub
++     * (Desktop MPV simply never subscribes; the row still applies next play).
++     */
++    val saavnUpgradeEvents: SharedFlow<SaavnUpgradeEvent>
++        get() = EMPTY_SAAVN_UPGRADE_EVENTS
++
++    /**
++     * Consumer acknowledgement for one [SaavnUpgradeEvent] (#575): clears the
++     * "Upgrading quality" racing flag (held open from the win until the swap
++     * actually lands or aborts — a repository-side timeout covers consumers
++     * that never answer) and, for [SaavnUpgradeSettleResult.REVERTED], stamps
++     * the attempt store transient so the failed upgraded stream is not
++     * retried immediately. Defaulted no-op for fakes/targets without events.
++     */
++    suspend fun settleSaavnUpgrade(
++        videoId: String,
++        result: SaavnUpgradeSettleResult,
++    ) {}
++
+     /**
+      * Runs the one-time stale-YouTube-cache purge (#551) when the gate in
+      * `JioSaavnPolicy.shouldPurgeYouTubeCache` allows: JioSaavn enabled and
