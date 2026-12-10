@@ -279,7 +279,7 @@ fun NowPlayingContentAppleMusic(
         // the mesh, which is already lit with the cover's own colours.
         CompositionLocalProvider(
             LocalPlayerChrome provides !isVideoBackdrop,
-            LocalChromeSoftened provides !fullscreenCanvas && !isVideoBackdrop,
+            LocalChromeSoftened provides (!fullscreenCanvas && !isVideoBackdrop),
         ) {
             Crossfade(targetState = viewState, animationSpec = tween(300), label = "appleMusicView") { view ->
                 when (view) {
