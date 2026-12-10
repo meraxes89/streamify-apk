@@ -86,7 +86,7 @@ internal fun AppleMusicLyricStrip(
             isPlaying = state.controllerState.isPlaying,
         )
 
-    val trackKey = state.screenData.videoId ?: state.screenData.nowPlayingTitle
+    val trackKey = state.videoId ?: state.screenData.nowPlayingTitle
     val introLines = stringArrayResource(Res.array.lyrics_intro_lines)
     val introLine = remember(trackKey) { introLines.random() }
     val instrumentalLabel = stringResource(Res.string.instrumental)
