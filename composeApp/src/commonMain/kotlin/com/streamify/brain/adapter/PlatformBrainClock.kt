@@ -13,6 +13,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
+import kotlin.time.TimeSource
 
 /**
  * Pure KMP [BrainClock] backed by `kotlin.time.Clock` and
@@ -45,7 +46,11 @@ class PlatformBrainClock(
         }
     }
 
+    private val bootMark = TimeSource.Monotonic.markNow()
+
     override fun nowEpochMs(): Long = Clock.System.now().toEpochMilliseconds()
+
+    override fun monotonicNowMs(): Long = bootMark.elapsedNow().inWholeMilliseconds
 
     override fun localHourOfDay(): Int =
         Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).hour

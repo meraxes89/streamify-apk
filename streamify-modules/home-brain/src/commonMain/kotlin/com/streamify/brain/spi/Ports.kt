@@ -312,6 +312,9 @@ interface AffectStorePort {
 interface BrainClock {
     fun nowEpochMs(): Long
 
+    /** Monotonic millisecond clock; defaults to [nowEpochMs] so fake clocks remain deterministic. */
+    fun monotonicNowMs(): Long = nowEpochMs()
+
     fun localHourOfDay(): Int
 
     fun regionCode(): String
