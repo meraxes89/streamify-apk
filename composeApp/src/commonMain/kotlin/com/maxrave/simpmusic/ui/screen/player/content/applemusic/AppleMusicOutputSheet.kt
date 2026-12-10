@@ -31,7 +31,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.data.player.AudioOutput
 import com.maxrave.domain.data.player.AudioOutputKind
+import com.maxrave.domain.data.player.AudioPipelineInfo
 import com.maxrave.domain.data.player.GenericCastState
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.simpmusic.Platform
@@ -53,6 +57,7 @@ import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.SurfaceDarkColors
 import com.maxrave.simpmusic.ui.component.rememberSurfaceDarkColors
 import com.maxrave.simpmusic.ui.icon.Check
+import com.maxrave.simpmusic.ui.icon.GraphicEq
 import com.maxrave.simpmusic.ui.icon.Headphones
 import com.maxrave.simpmusic.ui.icon.MusicCast
 import com.maxrave.simpmusic.ui.icon.SimpIcons
@@ -71,6 +76,8 @@ import simpmusic.composeapp.generated.resources.audio_output_playing_here
 import simpmusic.composeapp.generated.resources.audio_output_system_default
 import simpmusic.composeapp.generated.resources.audio_output_usb
 import simpmusic.composeapp.generated.resources.audio_output_wired
+import simpmusic.composeapp.generated.resources.audio_pipeline
+import simpmusic.composeapp.generated.resources.audio_pipeline_subtitle
 
 /**
  * [AppleMusicOutputSheet] wired straight to the player, for the Now Playing styles that only need
@@ -83,9 +90,11 @@ internal fun AudioOutputSheetHost(
 ) {
     val player = koinInject<MediaPlayerHandler>().player
     val audioOutputs by player.audioOutputs.collectAsStateWithLifecycle()
+    val audioPipeline by player.audioPipeline.collectAsStateWithLifecycle()
     AppleMusicOutputSheet(
         outputs = audioOutputs,
         castState = castState,
+        audioPipeline = audioPipeline,
         deviceVolumeController = rememberDeviceVolumeController(),
         onSelectOutput = { output -> player.selectAudioOutput(output.id) },
         onRefresh = { player.refreshAudioOutputs() },
@@ -106,12 +115,14 @@ internal fun AudioOutputSheetHost(
 internal fun AppleMusicOutputSheet(
     outputs: List<AudioOutput>,
     castState: GenericCastState,
+    audioPipeline: AudioPipelineInfo? = null,
     deviceVolumeController: DeviceVolumeController?,
     onSelectOutput: (AudioOutput) -> Unit,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = rememberSurfaceDarkColors()
+    var showAudioPipeline by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     // A pick is the whole job: the sheet slides away and the caption under the button names the new
@@ -203,6 +214,29 @@ internal fun AppleMusicOutputSheet(
                     )
                     AppleMusicVolumeRow(controller = controller, modifier = Modifier.padding(horizontal = 32.dp, vertical = 16.dp))
                 }
+                // The live signal-chain drill-down sits at the bottom of the sheet, under the
+                // volume. Hidden while the backend publishes no chain and nothing is casting:
+                // a row that can only ever say "unknown" is noise on those backends.
+                if (audioPipeline != null || castState.isRemote) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                        thickness = 1.dp,
+                        color = Color.White.copy(alpha = 0.10f),
+                    )
+                    OutputRow(
+                        icon = SimpIcons.GraphicEq,
+                        name = stringResource(Res.string.audio_pipeline),
+                        status =
+                            if (castState.isRemote) {
+                                castState.deviceName ?: stringResource(Res.string.audio_output_cast)
+                            } else {
+                                audioPipeline?.summaryLabel() ?: stringResource(Res.string.audio_pipeline_subtitle)
+                            },
+                        selected = false,
+                        colors = colors,
+                        onClick = { showAudioPipeline = true },
+                    )
+                }
                 Spacer(
                     modifier =
                         Modifier.height(
@@ -211,6 +245,14 @@ internal fun AppleMusicOutputSheet(
                 )
             }
         }
+    }
+
+    if (showAudioPipeline) {
+        AudioPipelineDialog(
+            pipeline = audioPipeline,
+            castState = castState,
+            onDismiss = { showAudioPipeline = false },
+        )
     }
 }
 

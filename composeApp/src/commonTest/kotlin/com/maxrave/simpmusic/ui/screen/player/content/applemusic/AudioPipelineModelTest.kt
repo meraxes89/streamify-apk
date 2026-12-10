@@ -1,0 +1,409 @@
+package com.maxrave.simpmusic.ui.screen.player.content.applemusic
+
+import com.maxrave.domain.data.entities.NewFormatEntity
+import com.maxrave.domain.data.player.AUDIO_ENCODING_PCM_16BIT
+import com.maxrave.domain.data.player.AUDIO_ENCODING_PCM_FLOAT
+import com.maxrave.domain.data.player.AudioOutputKind
+import com.maxrave.domain.data.player.AudioPipelineInfo
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class AudioPipelineModelTest {
+    private val labels =
+        PipelineLabels(
+            trackInfo = "Track",
+            decoder = "Decoder",
+            resampler = "Resampler",
+            dsp = "DSP",
+            outputDevice = "Output",
+            castOutput = "Cast Output",
+            cast = "Cast",
+            source = "Source",
+            format = "Format",
+            bitrate = "Bitrate",
+            sampleRate = "Sample Rate",
+            channels = "Channels",
+            decoderName = "Decoder Name",
+            inputCodec = "Input Codec",
+            ioRate = "I/O Rate",
+            type = "Type",
+            quality = "Quality",
+            pcmFormat = "PCM Format",
+            loudnessNormalization = "Loudness",
+            equalizer = "Equalizer",
+            volumeBoost = "Volume Boost",
+            eightD = "8D",
+            echo = "Echo",
+            reverb = "Reverb",
+            buffers = "Buffers",
+            bitExact = "Bit-exact",
+            deviceName = "Device Name",
+            route = "Route",
+            audioTrack = "AudioTrack",
+            systemMixer = "System Mixer",
+            usbCapability = "USB Capability",
+            bluetoothProfile = "Bluetooth Profile",
+            codec = "Codec",
+            codecSampleRate = "Codec Sample Rate",
+            codecBitDepth = "Codec Bit Depth",
+            codecBitrate = "Codec Bitrate",
+            mono = "Mono",
+            stereo = "Stereo",
+            none = "None",
+            passthrough = "Passthrough",
+            resampled = "Resampled",
+            off = "Off",
+            active = "Active",
+            flat = "Flat",
+            system = "System",
+            frames = "frames",
+            systemManaged = "System Managed",
+            unknown = "Unknown",
+            remotePlayback = "Remote Playback",
+            remoteBypass = "Bypassed",
+        )
+
+    private fun pipeline(
+        inputRateHz: Int? = 44_100,
+        trackRateHz: Int? = 48_000,
+        routeKind: AudioOutputKind? = AudioOutputKind.BLUETOOTH,
+        bluetoothCodecName: String? = "AAC",
+    ) = AudioPipelineInfo(
+        inputMimeType = "audio/mp4",
+        inputCodecs = "mp4a.40.2",
+        inputBitrateBps = 319_500,
+        inputSampleRateHz = inputRateHz,
+        inputChannelCount = 2,
+        decoderName = "c2.android.aac.dec",
+        audioTrackEncoding = AUDIO_ENCODING_PCM_FLOAT,
+        audioTrackSampleRateHz = trackRateHz,
+        audioTrackBufferSizeBytes = 192_000,
+        deviceName = "Pixel Buds",
+        routeKind = routeKind,
+        deviceSampleRatesHz = listOf(48_000),
+        deviceEncodings = listOf(AUDIO_ENCODING_PCM_FLOAT),
+        systemMixerSampleRateHz = 48_000,
+        bluetoothCodecName = bluetoothCodecName,
+        bluetoothSampleRateHz = 44_100,
+        bluetoothBitDepth = 24,
+    )
+
+    private fun format(loudnessDb: Float? = -7.0f) =
+        NewFormatEntity(
+            videoId = "vid",
+            itag = 140,
+            mimeType = "audio/mp4",
+            codecs = "mp4a.40.2",
+            bitrate = 128_000,
+            sampleRate = 44_100,
+            contentLength = null,
+            loudnessDb = loudnessDb,
+            lengthSeconds = 200,
+            playbackTrackingVideostatsPlaybackUrl = null,
+            playbackTrackingAtrUrl = null,
+            playbackTrackingVideostatsWatchtimeUrl = null,
+            cpn = null,
+        )
+
+    private fun inputs(
+        pipeline: AudioPipelineInfo? = pipeline(),
+        format: NewFormatEntity? = format(),
+        extractSource: String? = "JioSaavn · 320 kbps AAC",
+        isCasting: Boolean = false,
+        normalizeEnabled: Boolean = false,
+        equalizerEnabled: Boolean = false,
+        equalizerIsSystem: Boolean = false,
+        volumeBoostEnabled: Boolean = false,
+        volumeBoostPercent: Int = 100,
+        echoEnabled: Boolean = false,
+        reverbEnabled: Boolean = false,
+        eightDEnabled: Boolean = false,
+        eightDAvailable: Boolean = true,
+    ) = AudioPipelineInputs(
+        pipeline = pipeline,
+        format = format,
+        extractSource = extractSource,
+        isCasting = isCasting,
+        castDeviceName = "Living Room TV",
+        deviceDisplayName = pipeline?.deviceName,
+        routeDisplayName = "Bluetooth",
+        normalizeEnabled = normalizeEnabled,
+        equalizerEnabled = equalizerEnabled,
+        equalizerIsSystem = equalizerIsSystem,
+        volumeBoostEnabled = volumeBoostEnabled,
+        volumeBoostPercent = volumeBoostPercent,
+        echoEnabled = echoEnabled,
+        reverbEnabled = reverbEnabled,
+        eightDEnabled = eightDEnabled,
+        eightDAvailable = eightDAvailable,
+    )
+
+    private fun PipelineUiModel.row(
+        stageTitle: String,
+        label: String,
+    ): String =
+        stages
+            .first { it.title == stageTitle }
+            .rows
+            .first { it.label == label }
+            .value
+
+    @Test
+    fun rateTextFormatsKilohertzAndMegahertz() {
+        assertEquals("44.1 kHz", rateText(44_100))
+        assertEquals("48 kHz", rateText(48_000))
+        assertEquals("96 kHz", rateText(96_000))
+        assertEquals("192 kHz", rateText(192_000))
+        assertEquals("22.1 kHz", rateText(22_050))
+        assertEquals("1 MHz", rateText(1_000_000))
+        assertEquals("2.8224 MHz", rateText(2_822_400))
+        assertEquals("—", rateText(0))
+    }
+
+    @Test
+    fun codecAndFormatLabelsFromMimeAndCodecs() {
+        assertEquals("AAC", codecLabel("audio/mp4", "mp4a.40.2"))
+        assertEquals("Opus", codecLabel("audio/webm", "opus"))
+        assertEquals("AAC (M4A)", formatLabel("audio/mp4", "mp4a.40.2"))
+        assertEquals("Opus (WebM)", formatLabel("audio/webm", "opus"))
+        assertEquals("MP4", codecLabel("audio/mp4", null))
+        assertNull(codecLabel(null, null))
+        assertNull(formatLabel(null, null))
+    }
+
+    @Test
+    fun summaryLabelJoinsBothSides() {
+        assertEquals("AAC · 44.1 kHz → Float32 · 48 kHz", pipeline().summaryLabel())
+        assertEquals(
+            "Opus · 48 kHz",
+            AudioPipelineInfo(inputMimeType = "audio/webm", inputCodecs = "opus", inputSampleRateHz = 48_000).summaryLabel(),
+        )
+        assertEquals(
+            "PCM16 · 48 kHz",
+            AudioPipelineInfo(audioTrackEncoding = AUDIO_ENCODING_PCM_16BIT, audioTrackSampleRateHz = 48_000).summaryLabel(),
+        )
+        assertNull(AudioPipelineInfo().summaryLabel())
+    }
+
+    @Test
+    fun localModelBuildsFiveStagesFromPipelineFirst() {
+        val model = buildPipelineModel(inputs(normalizeEnabled = true), labels)
+
+        assertEquals(
+            listOf("Track", "Decoder", "Resampler", "DSP", "Output"),
+            model.stages.map { it.title },
+        )
+        assertEquals(
+            listOf(
+                PipelineStageIcon.TRACK,
+                PipelineStageIcon.DECODER,
+                PipelineStageIcon.RESAMPLER,
+                PipelineStageIcon.DSP,
+                PipelineStageIcon.OUTPUT,
+            ),
+            model.stages.map { it.icon },
+        )
+        // Pipeline facts win over the format row (320k pipeline bitrate, not the 128k entity).
+        assertEquals("JioSaavn · 320 kbps AAC", model.row("Track", "Source"))
+        assertEquals("AAC (M4A)", model.row("Track", "Format"))
+        assertEquals("320 kbps", model.row("Track", "Bitrate"))
+        assertEquals("44.1 kHz", model.row("Track", "Sample Rate"))
+        assertEquals("Stereo", model.row("Track", "Channels"))
+
+        assertEquals("c2.android.aac.dec", model.row("Decoder", "Decoder Name"))
+        assertEquals("AAC", model.row("Decoder", "Input Codec"))
+
+        assertEquals("44.1 kHz → 48 kHz", model.row("Resampler", "I/O Rate"))
+        assertEquals("Resampled", model.row("Resampler", "Type"))
+        assertEquals("Resampled", model.row("Resampler", "Quality"))
+
+        assertEquals("Float32", model.row("DSP", "PCM Format"))
+        assertEquals("+7.0 dB", model.row("DSP", "Loudness"))
+        assertEquals("Flat", model.row("DSP", "Equalizer"))
+        assertEquals("Off", model.row("DSP", "Volume Boost"))
+        // Float stereo: 192000 bytes / (4 bytes × 2 ch) = 24000 frames = 500ms at 48kHz.
+        assertEquals("500ms · 24000 frames", model.row("DSP", "Buffers"))
+
+        assertEquals("Pixel Buds", model.row("Output", "Device Name"))
+        assertEquals("Bluetooth", model.row("Output", "Route"))
+        assertEquals("Float32 / 48 kHz", model.row("Output", "AudioTrack"))
+        assertEquals("AudioFlinger 48 kHz", model.row("Output", "System Mixer"))
+        assertEquals("AAC", model.row("Output", "Codec"))
+        assertEquals("44.1 kHz", model.row("Output", "Codec Sample Rate"))
+        assertEquals("24-bit", model.row("Output", "Codec Bit Depth"))
+    }
+
+    @Test
+    fun passthroughWhenRatesMatch() {
+        val model = buildPipelineModel(inputs(pipeline = pipeline(inputRateHz = 48_000, trackRateHz = 48_000)), labels)
+        assertEquals("None", model.row("Resampler", "Type"))
+        assertEquals("Passthrough", model.row("Resampler", "Quality"))
+        assertEquals("48 kHz → 48 kHz", model.row("Resampler", "I/O Rate"))
+    }
+
+    @Test
+    fun missingPipelineFallsBackToFormatRowAndDashes() {
+        val model = buildPipelineModel(inputs(pipeline = null, extractSource = null), labels)
+        assertEquals("Unknown", model.row("Track", "Source"))
+        assertEquals("128 kbps", model.row("Track", "Bitrate"))
+        assertEquals("—", model.row("Track", "Channels"))
+        assertEquals("—", model.row("Decoder", "Decoder Name"))
+        assertEquals("44.1 kHz → —", model.row("Resampler", "I/O Rate"))
+        assertEquals("—", model.row("Resampler", "Type"))
+        assertEquals("—", model.row("DSP", "PCM Format"))
+        assertEquals("—", model.row("DSP", "Buffers"))
+    }
+
+    @Test
+    fun verdictPrecedenceFollowsChainOrder() {
+        fun verdictKindOf(vararg overrides: Pair<String, Any>): PipelineVerdictUi.Kind {
+            // Small local switch keeps each precedence step explicit without a data-class copy DSL.
+            var current = inputs(pipeline = pipeline(inputRateHz = 48_000, trackRateHz = 48_000))
+            return current.let { base ->
+                var next = base
+                for ((key, value) in overrides) {
+                    next =
+                        when (key) {
+                            "normalize" -> next.copy(normalizeEnabled = value as Boolean)
+                            "eq" -> next.copy(equalizerEnabled = value as Boolean)
+                            "boostOn" -> next.copy(volumeBoostEnabled = value as Boolean)
+                            "boostPct" -> next.copy(volumeBoostPercent = value as Int)
+                            "echo" -> next.copy(echoEnabled = value as Boolean)
+                            "reverb" -> next.copy(reverbEnabled = value as Boolean)
+                            "eightd" -> next.copy(eightDEnabled = value as Boolean)
+                            else -> next
+                        }
+                }
+                buildPipelineModel(next, labels).verdict.kind
+            }
+        }
+
+        // Clean baseline: matched rates, no DSP, but Bluetooth AAC still re-encodes.
+        assertEquals(PipelineVerdictUi.Kind.BLUETOOTH_LOSSY, verdictKindOf())
+        // Each cause beats every later one.
+        assertEquals(
+            PipelineVerdictUi.Kind.LOUDNESS,
+            verdictKindOf("normalize" to true, "eq" to true, "echo" to true),
+        )
+        assertEquals(
+            PipelineVerdictUi.Kind.EQUALIZER,
+            verdictKindOf("eq" to true, "boostOn" to true, "boostPct" to 200, "eightd" to true),
+        )
+        assertEquals(
+            PipelineVerdictUi.Kind.VOLUME_BOOST,
+            verdictKindOf("boostOn" to true, "boostPct" to 200, "echo" to true),
+        )
+        // Boost at exactly 100% is unity gain: not a cause.
+        assertEquals(
+            PipelineVerdictUi.Kind.BLUETOOTH_LOSSY,
+            verdictKindOf("boostOn" to true, "boostPct" to 100),
+        )
+        assertEquals(PipelineVerdictUi.Kind.ECHO, verdictKindOf("echo" to true, "reverb" to true))
+        assertEquals(PipelineVerdictUi.Kind.REVERB, verdictKindOf("reverb" to true, "eightd" to true))
+        assertEquals(PipelineVerdictUi.Kind.EIGHT_D, verdictKindOf("eightd" to true))
+    }
+
+    @Test
+    fun verdictResampleAndCleanBranches() {
+        val resampled = buildPipelineModel(inputs(), labels)
+        assertEquals(PipelineVerdictUi.Kind.RESAMPLED, resampled.verdict.kind)
+        assertEquals("44.1 kHz → 48 kHz", resampled.verdict.detail)
+
+        val wired =
+            buildPipelineModel(
+                inputs(pipeline = pipeline(inputRateHz = 48_000, trackRateHz = 48_000, routeKind = AudioOutputKind.WIRED)),
+                labels,
+            )
+        assertEquals(PipelineVerdictUi.Kind.CLEAN, wired.verdict.kind)
+
+        // aptX Lossless is bit-exact over A2DP: not a lossy re-encode.
+        val lossless =
+            buildPipelineModel(
+                inputs(
+                    pipeline =
+                        pipeline(
+                            inputRateHz = 48_000,
+                            trackRateHz = 48_000,
+                            bluetoothCodecName = "aptX Lossless",
+                        ),
+                ),
+                labels,
+            )
+        assertEquals(PipelineVerdictUi.Kind.CLEAN, lossless.verdict.kind)
+    }
+
+    @Test
+    fun loudnessGainNeedsNormalizationAndFigure() {
+        val off = buildPipelineModel(inputs(), labels)
+        assertEquals("Off", off.row("DSP", "Loudness"))
+
+        val onWithoutFigure = buildPipelineModel(inputs(normalizeEnabled = true, format = format(loudnessDb = null)), labels)
+        assertEquals("—", onWithoutFigure.row("DSP", "Loudness"))
+
+        val positiveFigure = buildPipelineModel(inputs(normalizeEnabled = true, format = format(loudnessDb = 3.0f)), labels)
+        assertEquals("-3.0 dB", positiveFigure.row("DSP", "Loudness"))
+    }
+
+    @Test
+    fun castModelCollapsesLocalChain() {
+        val model = buildPipelineModel(inputs(isCasting = true), labels)
+        assertEquals(listOf("Track", "Cast Output"), model.stages.map { it.title })
+        assertEquals(PipelineStageIcon.CAST, model.stages[1].icon)
+        assertEquals(PipelineVerdictUi.Kind.CAST_REMOTE, model.verdict.kind)
+        assertEquals("Living Room TV", model.row("Cast Output", "Device Name"))
+        assertEquals("Cast", model.row("Cast Output", "Route"))
+        assertEquals("Bypassed", model.row("Cast Output", "Remote Playback"))
+        // Track facts still describe what the receiver is playing.
+        assertEquals("AAC (M4A)", model.row("Track", "Format"))
+    }
+
+    @Test
+    fun bluetoothRowsDegradeToSystemManaged() {
+        val model =
+            buildPipelineModel(
+                inputs(
+                    pipeline =
+                        pipeline(bluetoothCodecName = null).copy(
+                            bluetoothSampleRateHz = null,
+                            bluetoothBitDepth = null,
+                        ),
+                ),
+                labels,
+            )
+        assertEquals("System Managed", model.row("Output", "Codec"))
+        val output = model.stages.first { it.title == "Output" }
+        assertTrue(output.rows.none { it.label == "Codec Sample Rate" })
+        assertTrue(output.rows.none { it.label == "Codec Bit Depth" })
+    }
+
+    @Test
+    fun usbCapabilityRowSummarizesAdvertisedFormats() {
+        val model =
+            buildPipelineModel(
+                inputs(
+                    pipeline =
+                        pipeline(routeKind = AudioOutputKind.USB).copy(
+                            deviceSampleRatesHz = listOf(96_000, 44_100, 48_000),
+                            deviceEncodings = listOf(AUDIO_ENCODING_PCM_FLOAT, AUDIO_ENCODING_PCM_16BIT),
+                        ),
+                ),
+                labels,
+            )
+        assertEquals("Float32 · PCM16 · 44.1 kHz, 48 kHz, 96 kHz", model.row("Output", "USB Capability"))
+    }
+
+    @Test
+    fun equalizerAndEightDRowValuesReflectSwitches() {
+        val systemEq = buildPipelineModel(inputs(equalizerEnabled = true, equalizerIsSystem = true), labels)
+        assertEquals("System", systemEq.row("DSP", "Equalizer"))
+
+        val builtinEq = buildPipelineModel(inputs(equalizerEnabled = true), labels)
+        assertEquals("Active", builtinEq.row("DSP", "Equalizer"))
+
+        val eightDUnavailable =
+            buildPipelineModel(inputs(eightDEnabled = true, eightDAvailable = false), labels)
+        assertEquals("Off", eightDUnavailable.row("DSP", "8D"))
+    }
+}

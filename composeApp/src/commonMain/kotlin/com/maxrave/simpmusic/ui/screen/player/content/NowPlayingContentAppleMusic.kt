@@ -235,6 +235,7 @@ fun NowPlayingContentAppleMusic(
     // ticked row can never disagree.
     val player = koinInject<MediaPlayerHandler>().player
     val audioOutputs by player.audioOutputs.collectAsStateWithLifecycle()
+    val audioPipeline by player.audioPipeline.collectAsStateWithLifecycle()
     val activeOutputName = audioOutputs.firstOrNull { it.isActive }?.displayName()
     val outputName = if (state.castState.isRemote) state.castState.deviceName else activeOutputName
     var showOutputSheet by rememberSaveable { mutableStateOf(false) }
@@ -370,6 +371,7 @@ fun NowPlayingContentAppleMusic(
             AppleMusicOutputSheet(
                 outputs = audioOutputs,
                 castState = state.castState,
+                audioPipeline = audioPipeline,
                 deviceVolumeController = deviceVolumeController,
                 onSelectOutput = { output -> player.selectAudioOutput(output.id) },
                 onRefresh = { player.refreshAudioOutputs() },
