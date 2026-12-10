@@ -214,7 +214,11 @@ internal fun AppleMusicLyricsView(
                         // next to it shouts. Two right-anchored lines read as one footnote block.
                         Column(
                             horizontalAlignment = Alignment.End,
-                            modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 20.dp, bottom = 8.dp)
+                                    .additiveChrome(LocalPlayerChrome.current),
                         ) {
                             if (lyricsData?.translatedLyrics?.second == LyricsProvider.AI) {
                                 Text(
@@ -234,7 +238,7 @@ internal fun AppleMusicLyricsView(
                             // wraps still ends up left-aligned within itself.
                             Text(
                                 text = lyricsData?.let { appleMusicLyricsSyncText(it) }.orEmpty(),
-                                style = typography.footer,
+                                style = typography.footer.copy(color = chromeWhite(0.55f)),
                                 textAlign = TextAlign.End,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -243,7 +247,7 @@ internal fun AppleMusicLyricsView(
                                 // Tappable: opens the provider sheet (hosted by the shell).
                                 Text(
                                     text = provider,
-                                    style = typography.footer,
+                                    style = typography.footer.copy(color = chromeWhite(0.55f)),
                                     textAlign = TextAlign.End,
                                     textDecoration = TextDecoration.Underline,
                                     modifier =

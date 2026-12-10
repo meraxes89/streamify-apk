@@ -45,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -118,6 +119,10 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicHeade
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricStrip
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricsView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMeshBackdrop
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalChromeSoftened
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalPlayerChrome
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.additiveChrome
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.chromeWhite
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicOutputSheet
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicQueueView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicTypography
@@ -210,6 +215,9 @@ fun NowPlayingContentAppleMusic(
     // artwork's own frame (see AppleMusicMainView), so it neither blacks the page out nor hides the
     // controls.
     val fullscreenCanvas = state.screenData.canvasData?.let { !it.isAnimatedArtwork() } == true
+    // A letterboxed video backdrop: the one backdrop the PlayerChrome blend stays off over (#558).
+    val isVideoBackdrop =
+        state.screenData.canvasData == null && state.screenData.isVideo && state.shouldShowVideo
     val showCanvasBackdrop =
         viewState == AppleMusicView.MAIN &&
             (fullscreenCanvas || (state.screenData.canvasData == null && state.screenData.isVideo && state.shouldShowVideo))
@@ -266,106 +274,121 @@ fun NowPlayingContentAppleMusic(
                 Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = canvasBackdropAlpha)))
             }
         }
-        Crossfade(targetState = viewState, animationSpec = tween(300), label = "appleMusicView") { view ->
-            when (view) {
-                AppleMusicView.MAIN ->
-                    AppleMusicMainView(
-                        state = state,
-                        actions = actions,
-                        typography = typography,
-                        viewState = view,
-                        onSelectView = { viewState = it },
-                        seedColorProvider = seedColorProvider,
-                        activePillContainer = activePillContainer,
-                        activePillContent = activePillContent,
-                        deviceVolumeController = deviceVolumeController,
-                        outputName = outputName,
-                        onOpenOutput = openOutput,
-                    )
+        // PlayerChrome (#558): secondary text and controls blend into the backdrop via
+        // Plus/ColorDodge instead of flat white. Off over a video backdrop; softened over
+        // the mesh, which is already lit with the cover's own colours.
+        CompositionLocalProvider(
+            LocalPlayerChrome provides !isVideoBackdrop,
+            LocalChromeSoftened provides (!fullscreenCanvas && !isVideoBackdrop),
+        ) {
+            Crossfade(targetState = viewState, animationSpec = tween(300), label = "appleMusicView") { view ->
+                when (view) {
+                    AppleMusicView.MAIN ->
+                        AppleMusicMainView(
+                            state = state,
+                            actions = actions,
+                            typography = typography,
+                            viewState = view,
+                            onSelectView = { viewState = it },
+                            seedColorProvider = seedColorProvider,
+                            activePillContainer = activePillContainer,
+                            activePillContent = activePillContent,
+                            deviceVolumeController = deviceVolumeController,
+                            outputName = outputName,
+                            onOpenOutput = openOutput,
+                        )
 
-                AppleMusicView.LYRICS ->
-                    AppleMusicLyricsView(
-                        state = state,
-                        actions = actions,
-                        typography = typography,
-                        viewState = view,
-                        onSelectView = { viewState = it },
-                        activePillContainer = activePillContainer,
-                        activePillContent = activePillContent,
-                        deviceVolumeController = deviceVolumeController,
-                        outputName = outputName,
-                        onOpenOutput = openOutput,
-                    )
+                    AppleMusicView.LYRICS ->
+                        AppleMusicLyricsView(
+                            state = state,
+                            actions = actions,
+                            typography = typography,
+                            viewState = view,
+                            onSelectView = { viewState = it },
+                            activePillContainer = activePillContainer,
+                            activePillContent = activePillContent,
+                            deviceVolumeController = deviceVolumeController,
+                            outputName = outputName,
+                            onOpenOutput = openOutput,
+                        )
 
-                AppleMusicView.QUEUE ->
-                    AppleMusicQueueView(
-                        state = state,
-                        actions = actions,
-                        typography = typography,
-                        viewState = view,
-                        onSelectView = { viewState = it },
-                        activePillContainer = activePillContainer,
-                        activePillContent = activePillContent,
-                        deviceVolumeController = deviceVolumeController,
-                        outputName = outputName,
-                        onOpenOutput = openOutput,
-                    )
+                    AppleMusicView.QUEUE ->
+                        AppleMusicQueueView(
+                            state = state,
+                            actions = actions,
+                            typography = typography,
+                            viewState = view,
+                            onSelectView = { viewState = it },
+                            activePillContainer = activePillContainer,
+                            activePillContent = activePillContent,
+                            deviceVolumeController = deviceVolumeController,
+                            outputName = outputName,
+                            onOpenOutput = openOutput,
+                        )
+                }
             }
-        }
 
-        // How the page is dismissed, and it differs by platform because the page itself does.
-        //
-        // On Android this is a bottom sheet, so a grabber is the native way out and tapping it
-        // dismisses. On Desktop the same content is a side panel that never slides anywhere — a
-        // grabber there is a handle for a gesture that does not exist, which is why this style
-        // shipped with no visible way to close the panel at all while Classic and M3 Expressive
-        // both draw state.dismissIcon in their top bar.
-        // MAIN only: Queue and Lyrics each have their own header, and a floating button over
-        // those reads as belonging to the list rather than to the panel.
-        if (getPlatform() == Platform.Desktop) {
-            if (viewState == AppleMusicView.MAIN) {
-                LiquidGlassIconButton(
-                    backdrop = panelBackdrop,
-                    imageVector = state.dismissIcon,
-                    shape = RoundedCornerShape(24.dp),
-                    // Same as AnalyticsScreen's back button: a 48dp circle catches only a short arc
-                    // of the default directional sweep and reads as rimless. 1.dp is the smallest
-                    // step that stays visible without looking like a plain border.
-                    highlight = Highlight(width = 1.dp),
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopStart)
-                            .padding(DISMISS_BUTTON_INSET)
-                            .size(DISMISS_BUTTON_SIZE),
-                    onClick = { actions.onDismiss() },
-                )
-            }
-        } else {
-            // Grabber. It sits ABOVE the Crossfade, not inside a view, so it stays put across a tab
-            // switch instead of fading with the body — and so Queue/Lyrics get it too. The shell's
-            // ModalBottomSheet passes dragHandle = {} for every style, so nothing above this draws one.
-            Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = with(localDensity) { WindowInsets.statusBars.getTop(localDensity).toDp() })
-                        .size(width = 64.dp, height = GRABBER_HEIGHT)
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() },
-                        ) { actions.onDismiss() },
-                contentAlignment = Alignment.Center,
-            ) {
+            // How the page is dismissed, and it differs by platform because the page itself does.
+            //
+            // On Android this is a bottom sheet, so a grabber is the native way out and tapping it
+            // dismisses. On Desktop the same content is a side panel that never slides anywhere — a
+            // grabber there is a handle for a gesture that does not exist, which is why this style
+            // shipped with no visible way to close the panel at all while Classic and M3 Expressive
+            // both draw state.dismissIcon in their top bar.
+            // MAIN only: Queue and Lyrics each have their own header, and a floating button over
+            // those reads as belonging to the list rather than to the panel.
+            if (getPlatform() == Platform.Desktop) {
+                if (viewState == AppleMusicView.MAIN) {
+                    LiquidGlassIconButton(
+                        backdrop = panelBackdrop,
+                        imageVector = state.dismissIcon,
+                        shape = RoundedCornerShape(24.dp),
+                        // Same as AnalyticsScreen's back button: a 48dp circle catches only a short arc
+                        // of the default directional sweep and reads as rimless. 1.dp is the smallest
+                        // step that stays visible without looking like a plain border.
+                        highlight = Highlight(width = 1.dp),
+                        modifier =
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .padding(DISMISS_BUTTON_INSET)
+                                .size(DISMISS_BUTTON_SIZE),
+                        onClick = { actions.onDismiss() },
+                    )
+                }
+            } else {
+                // Grabber. It sits ABOVE the Crossfade, not inside a view, so it stays put across a tab
+                // switch instead of fading with the body — and so Queue/Lyrics get it too. The shell's
+                // ModalBottomSheet passes dragHandle = {} for every style, so nothing above this draws one.
                 Box(
                     modifier =
                         Modifier
-                            .size(width = 36.dp, height = 5.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.35f)),
-                )
+                            .align(Alignment.TopCenter)
+                            .padding(top = with(localDensity) { WindowInsets.statusBars.getTop(localDensity).toDp() })
+                            .size(width = 64.dp, height = GRABBER_HEIGHT)
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() },
+                            ) { actions.onDismiss() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(width = 36.dp, height = 5.dp)
+                                .clip(RoundedCornerShape(50))
+                                .additiveChrome(LocalPlayerChrome.current)
+                                .background(
+                                    if (LocalPlayerChrome.current) {
+                                        chromeWhite(0.70f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.35f)
+                                    },
+                                ),
+                    )
+                }
             }
-        }
 
+        }
         if (showOutputSheet) {
             AppleMusicOutputSheet(
                 outputs = audioOutputs,
@@ -1016,7 +1039,13 @@ internal fun AppleMusicMainTitleRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f).songInfoSlide(artworkPagerState)) {
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .additiveChrome(LocalPlayerChrome.current)
+                    .songInfoSlide(artworkPagerState),
+        ) {
             Text(
                 text = state.screenData.nowPlayingTitle,
                 style = typography.mainTitle,
@@ -1034,7 +1063,7 @@ internal fun AppleMusicMainTitleRow(
                 }
                 Text(
                     text = state.screenData.artistName,
-                    style = typography.mainArtist,
+                    style = typography.mainArtist.copy(color = chromeWhite(0.55f)),
                     maxLines = 1,
                     modifier =
                         Modifier
