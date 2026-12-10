@@ -43,11 +43,13 @@ private const val MIN_FIT_SCALE = 0.6f
 private const val CURVE_SAMPLES = 16
 
 /**
- * Glyphs left exactly as Google drew them although they pass the live area. `Groups` spills only
+ * Glyphs left exactly as drawn although they pass the live area. `Groups` spills only
  * sideways: fitting its 24 width also cut its height, which was never too tall, from 12 to 10 of
- * 24, and it read shorter than every icon beside it.
+ * 24, and it read shorter than every icon beside it. `Instrumental` is hand-ported with arc
+ * segments, which [extent] cannot sample (it returns null on ArcTo), so it cannot be fitted
+ * mechanically; its extent sits ~0.6dp outside the square at 24dp, sub-pixel at strip sizes.
  */
-internal val KEEP_AS_DRAWN = setOf("Groups")
+internal val KEEP_AS_DRAWN = setOf("Groups", "Instrumental")
 
 /**
  * Ends every icon's builder. A glyph that spills past [ICON_LIVE_AREA] is shrunk about the centre
