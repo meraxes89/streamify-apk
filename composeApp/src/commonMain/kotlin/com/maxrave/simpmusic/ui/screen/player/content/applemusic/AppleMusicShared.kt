@@ -508,6 +508,7 @@ internal fun AppleMusicThinSlider(
     inactiveColor: Color = AppleMusicTrackInactive,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    vibrant: Boolean = false,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
     // The slider's "phồng" is a track that thickens while touched/dragged — same spring feel as
@@ -544,6 +545,7 @@ internal fun AppleMusicThinSlider(
                         Modifier
                             .fillMaxWidth()
                             .height(trackHeight)
+                            .vibrantChrome(vibrant)
                             .clip(RoundedCornerShape(percent = 50))
                             .background(inactiveColor),
                 ) {
@@ -937,6 +939,7 @@ internal fun AppleMusicVolumeRow(
                 activeColor = volumeInk?.active ?: AppleMusicTrackActive,
                 inactiveColor = volumeInk?.inactive ?: AppleMusicTrackInactive,
                 onValueChange = { controller.setVolumeFraction(it) },
+                vibrant = isSliderChromeVibrant(volumeInk),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -1190,6 +1193,7 @@ internal fun ColumnScope.AppleMusicPlaybackControls(
             activeColor = trackColor,
             inactiveColor = sliderInk?.inactive ?: AppleMusicTrackInactive,
             onValueChange = { progressState.onValueChange(it * 100f) },
+            vibrant = isSliderChromeVibrant(sliderInk, progressState.timeline.isCrossfading),
             onValueChangeFinished = progressState.onValueChangeFinished,
             modifier = Modifier.fillMaxWidth(),
         )

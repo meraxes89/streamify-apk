@@ -195,3 +195,12 @@ internal fun sliderInkFor(
 @Composable
 @ReadOnlyComposable
 internal fun sliderInk(): SliderInk? = sliderInkFor(LocalPlayerChrome.current, LocalChromeSoftened.current)
+
+/**
+ * Whether a slider track should dodge its ink into the backdrop via [Modifier.vibrantChrome].
+ * Crossfade tinting supplies its own amber color, so dodging is paused while crossfading.
+ */
+internal fun isSliderChromeVibrant(
+    sliderInk: SliderInk?,
+    isCrossfading: Boolean = false,
+): Boolean = sliderInk != null && !isCrossfading

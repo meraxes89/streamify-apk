@@ -3,6 +3,7 @@ package com.maxrave.simpmusic.ui.screen.player.content.applemusic
 import androidx.compose.ui.graphics.Color
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -47,5 +48,14 @@ class AppleMusicPlayerChromeTest {
         val softened = sliderInkFor(chrome = true, softened = true)
         assertEquals(Color(0xFFA8A8A8), softened?.active)
         assertTrue(softened != null && full != null && softened.active != full.active)
+    }
+
+    @Test
+    fun sliderChromeVibrantRequiresInkAndNoCrossfade() {
+        val ink = sliderInkFor(chrome = true, softened = true)
+        assertTrue(isSliderChromeVibrant(ink, isCrossfading = false))
+        assertFalse(isSliderChromeVibrant(ink, isCrossfading = true))
+        assertFalse(isSliderChromeVibrant(null, isCrossfading = false))
+        assertFalse(isSliderChromeVibrant(null, isCrossfading = true))
     }
 }
