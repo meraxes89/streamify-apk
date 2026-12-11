@@ -35,7 +35,7 @@ class HeroImageRequestTest {
         )
         assertEquals(Precision.INEXACT, request.precision)
         assertEquals(URL, request.diskCacheKey)
-        assertEquals(URL, request.memoryCacheKey?.key)
+        assertEquals(URL, request.memoryCacheKey)
         assertEquals(MemoryCache.Key("shelf-cover"), request.placeholderMemoryCacheKey)
         assertEquals(CachePolicy.ENABLED, request.memoryCachePolicy)
         assertEquals(CachePolicy.ENABLED, request.diskCachePolicy)
