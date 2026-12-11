@@ -91,7 +91,6 @@ import com.maxrave.domain.mediaservice.handler.RepeatState
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.DeviceVolumeController
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
-import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.maxrave.simpmusic.expect.ui.SovereignArtBlurCache
 import com.maxrave.simpmusic.expect.ui.isLiveRenderEffectBlurSupported
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
@@ -1277,8 +1276,9 @@ private fun AppleMusicArtworkPage(
                                     // like a card; wide ones run edge to edge and stay square.
                                     .then(if (ratio < 1f) Modifier.clip(ArtworkShape) else Modifier),
                         ) {
-                            val timelineState by state.timelineFlow.collectAsStateWithLifecycle()
-                            MediaPlayerViewWithSubtitle(
+                            TimelineMediaPlayerViewWithSubtitle(
+                                timelineFlow = state.timelineFlow,
+                                isSheetCollapsed = state.isSheetCollapsed,
                                 playerName = MAIN_PLAYER,
                                 // fillMaxWidth, never fillMaxSize: a free height lets the surface's
                                 // own aspect ratio apply, which is what stops it being stretched.
@@ -1286,7 +1286,6 @@ private fun AppleMusicArtworkPage(
                                 shouldShowSubtitle = showSubtitle,
                                 shouldPip = false,
                                 shouldScaleDownSubtitle = true,
-                                timelineState = timelineState,
                                 lyricsData = state.screenData.lyricsData?.lyrics,
                                 translatedLyricsData = state.screenData.lyricsData?.translatedLyrics?.first,
                                 isInPipMode = state.isInPipMode,

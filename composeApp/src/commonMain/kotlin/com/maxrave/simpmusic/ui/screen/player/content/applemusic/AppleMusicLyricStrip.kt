@@ -48,7 +48,7 @@ import com.maxrave.simpmusic.extension.ParsedRichSyncLine
 import com.maxrave.simpmusic.extension.parseRichSyncWords
 import com.maxrave.simpmusic.ui.component.SweptLyricLine
 import com.maxrave.simpmusic.ui.component.rememberLyricLayoutDirection
-import com.maxrave.simpmusic.ui.component.rememberSweepPlayhead
+import com.maxrave.simpmusic.ui.component.rememberSweepPlayheadState
 import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
 import com.maxrave.simpmusic.ui.icon.Instrumental
 import com.maxrave.simpmusic.ui.icon.SimpIcons
@@ -101,7 +101,13 @@ internal fun AppleMusicLyricStrip(
     val synced = lyrics?.lines != null && syncType != null && syncType != "UNSYNCED"
     val richSynced = synced && syncType == "RICH_SYNCED"
     val currentLyricLineIndex by state.currentLyricLineIndexFlow.collectAsStateWithLifecycle()
-    val timelineState by state.timelineFlow.collectAsStateWithLifecycle()
+    // State-fed raw playhead (#587): the strip root never reads the 50ms timeline directly; the
+    // sweep engine observes this derived state from its snapshot/frame contexts only.
+    val timelineState = state.timelineFlow.collectAsStateWithLifecycle()
+    val rawMsState =
+        remember(timelineState, state.lyricsOffsetMs) {
+            derivedStateOf { timelineState.value.current - state.lyricsOffsetMs }
+        }
     val domainKind = resolveLyricStripKind(lyrics?.lines, synced, currentLyricLineIndex)
     val sungLine = (domainKind as? LyricStripKind.Sung)?.line
     val renderLines = state.screenData.lyricsData?.lyricLines
@@ -110,10 +116,13 @@ internal fun AppleMusicLyricStrip(
     // the same playhead for their remaining-time fade in the draw phase, and
     // the render-model path derives its lead index from it.
     val playhead =
-        rememberSweepPlayhead(
-            rawMs = timelineState.current - state.lyricsOffsetMs,
+        rememberSweepPlayheadState(
+            rawState = rawMsState,
             running = sungLine != null || renderLines?.any { it.timeMs > 0L } == true,
             isPlaying = state.controllerState.isPlaying,
+            // Parked while the sheet is collapsed (#587): the engine holds position and resumes
+            // from the live report on expand, so the sweep never ticks hidden surfaces.
+            active = !state.isSheetCollapsed,
         )
 
     // Render-model parity path: leads only, backing nested away. Derived so

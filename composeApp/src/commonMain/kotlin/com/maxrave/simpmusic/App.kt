@@ -1527,6 +1527,9 @@ private fun MainAppContent(
                                         navController = navController,
                                         sharedViewModel = viewModel,
                                         isExpanded = true,
+                                        // Hidden panel stops ticking its leaves (#587), like the
+                                        // portrait sheet does while collapsed.
+                                        isSheetCollapsed = !isShowNowPlaylistScreen,
                                         dismissIcon = SimpIcons.ArrowForwardIos,
                                     ) {
                                         isShowNowPlaylistScreen = false

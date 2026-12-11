@@ -69,21 +69,24 @@ internal fun BestPartPill(
 ) {
     if (!state.showBestPartPill) return
     val startMs = state.bestPartStartMs ?: return
-    val timeline by state.timelineFlow.collectAsStateWithLifecycle()
+    // No `by` delegation at the root (#587): every read below goes through derivedStateOf, so
+    // the pill scope subscribes only to the derived booleans, not to each 50ms tick.
+    val timelineState = state.timelineFlow.collectAsStateWithLifecycle()
 
     // Remembered per track: having been heard is what puts the button away.
     var heard by remember(state.videoId) { mutableStateOf(false) }
     // Read through derivedStateOf, so the pill recomposes as the playhead
     // crosses the best part, not on every tick of it.
     val ahead by remember(startMs) {
-        derivedStateOf { timeline.current < startMs - AHEAD_SLACK_MS }
+        derivedStateOf { timelineState.value.current < startMs - AHEAD_SLACK_MS }
     }
     val reaching by remember(startMs) {
         // Only a playhead inside the best part counts as hearing it. Further on
         // is a reading left over from the last track, or a skip past it, and
         // the button should come back for a seek to before it.
-        derivedStateOf { timeline.current in (startMs - AHEAD_SLACK_MS)..(startMs + HEARD_WINDOW_MS) }
+        derivedStateOf { timelineState.value.current in (startMs - AHEAD_SLACK_MS)..(startMs + HEARD_WINDOW_MS) }
     }
+    val isLive by remember { derivedStateOf { timelineState.value.isLive } }
     LaunchedEffect(reaching) { if (reaching) heard = true }
 
     val visible =
@@ -91,7 +94,7 @@ internal fun BestPartPill(
             !heard &&
             !state.controllerState.isCrossfading &&
             !state.isInPipMode &&
-            !timeline.isLive
+            !isLive
     val haptics = LocalHapticFeedback.current
     val description = stringResource(Res.string.best_part_description)
 

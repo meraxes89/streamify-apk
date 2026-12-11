@@ -39,7 +39,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -82,7 +81,6 @@ import coil3.size.Precision
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
-import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.extension.LeftToRight
 import com.maxrave.simpmusic.extension.parseTimestampToMilliseconds
@@ -96,7 +94,6 @@ import com.maxrave.simpmusic.ui.component.HeartCheckBox
 import com.maxrave.simpmusic.ui.component.LyricsOffsetBar
 import com.maxrave.simpmusic.ui.component.LyricsView
 import com.maxrave.simpmusic.ui.component.lyrics.LyricsByCaption
-import com.maxrave.simpmusic.ui.component.PlayPauseButton
 import com.maxrave.simpmusic.ui.component.hasTiming
 import com.maxrave.simpmusic.ui.component.lyrics.ShareLyricsSheet
 import com.maxrave.simpmusic.ui.component.lyrics.toShareLyricsLines
@@ -385,14 +382,14 @@ internal fun ExpressiveArtworkCardPage(
                                     .background(Color.Black),
                         ) {
                             Box(Modifier.fillMaxSize()) {
-                                val timelineState by state.timelineFlow.collectAsStateWithLifecycle()
-                                MediaPlayerViewWithSubtitle(
+                                TimelineMediaPlayerViewWithSubtitle(
+                                    timelineFlow = state.timelineFlow,
+                                    isSheetCollapsed = state.isSheetCollapsed,
                                     playerName = MAIN_PLAYER,
                                     modifier = Modifier.align(Alignment.Center),
                                     shouldShowSubtitle = internalShowSubtitle,
                                     shouldPip = false,
                                     shouldScaleDownSubtitle = true,
-                                    timelineState = timelineState,
                                     lyricsData = state.screenData.lyricsData?.lyrics,
                                     translatedLyricsData = state.screenData.lyricsData?.translatedLyrics?.first,
                                     isInPipMode = state.isInPipMode,
@@ -1046,25 +1043,14 @@ internal fun ExpressiveCollapsedToolbar(
                         actions.onUIEvent(UIEvent.ToggleLike)
                     }
                     Spacer(modifier = Modifier.width(15.dp))
-                    val toolbarTimeline by state.timelineFlow.collectAsStateWithLifecycle()
-                    Crossfade(targetState = toolbarTimeline.loading, label = "") {
-                        if (it) {
-                            Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = colorScheme.onSurfaceVariant,
-                                    strokeWidth = 3.dp,
-                                )
-                            }
-                        } else {
-                            PlayPauseButton(
-                                isPlaying = state.controllerState.isPlaying,
-                                modifier = Modifier.size(48.dp),
-                                tint = colorScheme.onSurface,
-                            ) {
-                                actions.onUIEvent(UIEvent.PlayPause)
-                            }
-                        }
+                    ToolbarPlayPauseLeaf(
+                        timelineFlow = state.timelineFlow,
+                        isSheetCollapsed = state.isSheetCollapsed,
+                        isPlaying = state.controllerState.isPlaying,
+                        loadingColor = colorScheme.onSurfaceVariant,
+                        playPauseTint = colorScheme.onSurface,
+                    ) {
+                        actions.onUIEvent(UIEvent.PlayPause)
                     }
                 }
                 Box(

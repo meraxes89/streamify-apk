@@ -28,4 +28,57 @@ class PlayerTimelineRecompositionTest {
             flowValues.forEach { collected.add(it.current) }
             assertEquals(listOf(1000L, 2000L, 3000L), collected)
         }
+
+    @Test
+    fun distinctLoadingEmitsOnlyOnLoadingFlips() =
+        runTest {
+            val flips =
+                kotlinx.coroutines.flow.flowOf(
+                    TimeLine(current = 0L, total = 60_000L, bufferedPercent = 0, loading = true),
+                    TimeLine(current = 50L, total = 60_000L, bufferedPercent = 0, loading = true),
+                    TimeLine(current = 100L, total = 60_000L, bufferedPercent = 0, loading = false),
+                    TimeLine(current = 150L, total = 60_000L, bufferedPercent = 0, loading = false),
+                    TimeLine(current = 200L, total = 60_000L, bufferedPercent = 0, loading = true),
+                ).distinctLoading().toList()
+
+            assertEquals(listOf(true, false, true), flips)
+        }
+
+    @Test
+    fun skipWhenCollapsedDropsAllEmissionsUntilExpanded() =
+        runTest {
+            val source = MutableStateFlow(TimeLine(current = 0L, total = 60_000L, bufferedPercent = 0))
+            assertEquals(
+                emptyList(),
+                source.skipWhenCollapsed(collapsed = true).firstBatch(),
+            )
+            assertEquals(
+                listOf(0L),
+                source.skipWhenCollapsed(collapsed = false).firstBatch(),
+            )
+        }
+
+    @Test
+    fun timelineLabelSecondsRoundLikeFormatDuration() {
+        // Total label: whole seconds, negative totals keep the negative sentinel.
+        assertEquals(60L, timelineTotalLabelSeconds(60_000L))
+        assertEquals(59L, timelineTotalLabelSeconds(59_999L))
+        assertEquals(0L, timelineTotalLabelSeconds(0L))
+        assertEquals(-1L, timelineTotalLabelSeconds(-1L))
+
+        // Elapsed label: fraction of total, rounded then truncated to whole seconds.
+        assertEquals(30L, timelineElapsedLabelSeconds(60_000L, 0.5f))
+        assertEquals(0L, timelineElapsedLabelSeconds(60_000L, 0f))
+        assertEquals(59L, timelineElapsedLabelSeconds(59_999L, 1f))
+        assertEquals(-1L, timelineElapsedLabelSeconds(-1L, 0.5f))
+        // Zero fraction of a negative total is exactly 0 today (formatDuration(0)); keep it.
+        assertEquals(0L, timelineElapsedLabelSeconds(-1L, 0f))
+        // Fractions are clamped like the slider range that feeds them.
+        assertEquals(60L, timelineElapsedLabelSeconds(60_000L, 1.5f))
+    }
+
+    private suspend fun kotlinx.coroutines.flow.Flow<TimeLine>.firstBatch(): List<Long> =
+        kotlinx.coroutines.withTimeoutOrNull(50L) {
+            kotlinx.coroutines.flow.take(this, 1).toList().map { it.current }
+        } ?: emptyList()
 }

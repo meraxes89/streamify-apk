@@ -98,7 +98,6 @@ import com.maxrave.domain.data.model.comments.YouTubeComment
 import com.maxrave.domain.mediaservice.handler.RepeatState
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
-import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
@@ -961,15 +960,15 @@ private fun SoundCloudArtwork(
                             .padding(top = frameTop)
                             .size(width = frameHeight * ratio, height = frameHeight),
                 ) {
-                    val videoTimeline by state.timelineFlow.collectAsStateWithLifecycle()
-                    MediaPlayerViewWithSubtitle(
+                    TimelineMediaPlayerViewWithSubtitle(
+                        timelineFlow = state.timelineFlow,
+                        isSheetCollapsed = state.isSheetCollapsed,
                         playerName = MAIN_PLAYER,
                         // fillMaxWidth, never fillMaxSize: a free height lets the video keep its shape.
                         modifier = Modifier.fillMaxWidth().align(Alignment.Center),
                         shouldShowSubtitle = showSubtitle,
                         shouldScaleDownSubtitle = true,
                         isInPipMode = state.isInPipMode,
-                        timelineState = videoTimeline,
                         lyricsData = state.screenData.lyricsData?.lyrics,
                         translatedLyricsData = state.screenData.lyricsData?.translatedLyrics?.first,
                         mainTextStyle = typo().bodyLarge,
