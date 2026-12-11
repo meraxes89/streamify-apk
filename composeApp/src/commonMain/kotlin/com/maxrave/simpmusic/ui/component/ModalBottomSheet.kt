@@ -1732,19 +1732,31 @@ fun NowPlayingBottomSheet(
                     }
                     // A queue row is already in the queue: its own rows above move it instead.
                     if (queuePosition == null) {
-                        ActionButton(
-                            icon = SimpIcons.PlayCircle,
-                            text = Res.string.play_next,
-                        ) {
-                            viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.PlayNext)
-                        }
                         val addToQueueBlock = rememberAddToQueueBlock()
+                        // Blocked (radio/endless queue): appending has no end to land on, so
+                        // the Add button becomes Play next instead of a disabled dead end —
+                        // the same reroute the song-row swipe already does. The dedicated
+                        // Play next button above would duplicate it, so it hides then.
+                        if (addToQueueBlock == null) {
+                            ActionButton(
+                                icon = SimpIcons.PlayCircle,
+                                text = Res.string.play_next,
+                            ) {
+                                viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.PlayNext)
+                            }
+                        }
                         ActionButton(
-                            icon = SimpIcons.QueueMusic,
-                            text = addToQueueBlock.addToQueueLabel(),
-                            enable = addToQueueBlock == null,
+                            icon = if (addToQueueBlock != null) SimpIcons.PlayCircle else SimpIcons.QueueMusic,
+                            text = if (addToQueueBlock != null) Res.string.play_next else addToQueueBlock.addToQueueLabel(),
+                            enable = true,
                         ) {
-                            viewModel.onUIEvent(NowPlayingBottomSheetUIEvent.AddToQueue)
+                            viewModel.onUIEvent(
+                                if (addToQueueBlock != null) {
+                                    NowPlayingBottomSheetUIEvent.PlayNext
+                                } else {
+                                    NowPlayingBottomSheetUIEvent.AddToQueue
+                                },
+                            )
                         }
                     }
                     ActionButton(
@@ -2999,10 +3011,14 @@ fun PlaylistBottomSheet(
                 Spacer(modifier = Modifier.height(5.dp))
                 if (onAddToQueue != null) {
                     val addToQueueBlock = rememberAddToQueueBlock()
+                    // Blocked (radio/endless): onAddToQueue routes through addListToQueue,
+                    // which plays a single track next and appends a whole list at the end —
+                    // both work on a radio queue, so the button stays enabled instead of
+                    // rendering as a disabled dead end.
                     ActionButton(
                         icon = SimpIcons.QueueMusic,
-                        text = addToQueueBlock.addToQueueLabel(),
-                        enable = addToQueueBlock == null,
+                        text = if (addToQueueBlock != null) Res.string.add_to_queue else addToQueueBlock.addToQueueLabel(),
+                        enable = true,
                     ) {
                         onAddToQueue()
                         hideModalBottomSheet()
@@ -3190,10 +3206,14 @@ fun LocalPlaylistBottomSheet(
                         resultLauncher.launch()
                     }
                     val addToQueueBlock = rememberAddToQueueBlock()
+                    // Blocked (radio/endless): onAddToQueue routes through addListToQueue,
+                    // which plays a single track next and appends a whole list at the end —
+                    // both work on a radio queue, so the button stays enabled instead of
+                    // rendering as a disabled dead end.
                     ActionButton(
                         icon = SimpIcons.QueueMusic,
-                        text = addToQueueBlock.addToQueueLabel(),
-                        enable = addToQueueBlock == null,
+                        text = if (addToQueueBlock != null) Res.string.add_to_queue else addToQueueBlock.addToQueueLabel(),
+                        enable = true,
                     ) {
                         onAddToQueue()
                     }
