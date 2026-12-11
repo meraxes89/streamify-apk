@@ -136,7 +136,7 @@ class SimpMusicApplication :
         // file writers above as the only output. No-op when not debuggable.
         if (BuildConfig.DEBUG) {
             KermitLogger.setMinSeverity(Severity.Verbose)
-            KermitLogger.addLogWriter(LogcatWriter(Severity.Verbose))
+            KermitLogger.addLogWriter(LogcatWriter())
         }
         // HomeBrain segmented store root (filesDir/home-brain) — before Koin resolves brain adapters.
         com.streamify.brain.adapter.AndroidBrainSegmentWriter.install(this)
