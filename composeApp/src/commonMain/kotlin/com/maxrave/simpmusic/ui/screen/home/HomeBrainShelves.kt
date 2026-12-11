@@ -88,6 +88,7 @@ import com.maxrave.domain.data.model.home.chart.ItemArtist
 import com.maxrave.domain.data.model.searchResult.songs.Thumbnail
 import com.maxrave.domain.utils.toSongEntity
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import com.maxrave.simpmusic.expect.ui.HorizontalScrollBar
 import com.maxrave.simpmusic.extension.mouseDragScroll
 import com.maxrave.simpmusic.getPlatform
@@ -292,6 +293,7 @@ fun QuickPicksBrainShelf(
     viewModel: HomeViewModel,
 ) {
     val gridState = rememberLazyGridState()
+    BindSovereignScrollPacing(gridState)
     val snapperFlingBehavior = rememberSnapFlingBehavior(
         SnapLayoutInfoProvider(lazyGridState = gridState, snapPosition = SnapPosition.Start),
     )
@@ -416,6 +418,7 @@ fun QuickPicksBrainShelf(
             itemsIndexed(
                 items = shelf.items,
                 key = { _, item -> "qp_brain_${item.candidate.trackKey.value}" },
+                contentType = { _, _ -> "brain_quick_picks_item" },
             ) { idx, ranked ->
                 val content = remember(ranked) { ranked.toDomainContent() }
                 Column(
@@ -523,6 +526,7 @@ fun ArtistCarouselBrainShelf(
 ) {
     val navigator = LocalStreamifyNavigator.current
     val listState = rememberLazyListState()
+    BindSovereignScrollPacing(listState)
     val flingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = listState))
     val isCompact = LocalAppWindowSizeClass.current.isCompact
     val avatarSize = if (isCompact) 92.dp else 108.dp
@@ -549,6 +553,7 @@ fun ArtistCarouselBrainShelf(
             items(
                 items = shelf.artists,
                 key = { it.artist.artistId.value },
+                contentType = { _, _ -> "brain_artist_item" },
             ) { item ->
                 ArtistCircleBrainCard(
                     item = item,
@@ -662,6 +667,7 @@ fun MixGridBrainShelf(
 ) {
     val navigator = LocalStreamifyNavigator.current
     val listState = rememberLazyListState()
+    BindSovereignScrollPacing(listState)
     val flingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = listState))
     val accentPalette = LocalAppColors.current.brainAccentPalette
 
@@ -687,6 +693,7 @@ fun MixGridBrainShelf(
             itemsIndexed(
                 items = shelf.mixes,
                 key = { _, item -> "mix_${item.mix.id}" },
+                contentType = { _, _ -> "brain_mix_item" },
             ) { idx, item ->
                 val stripe = accentPalette[idx % accentPalette.size].toArgb().toLong()
                 MoodMomentAndGenreHomeItem(
@@ -785,6 +792,7 @@ fun ChartBrainShelf(
         if (shelf.tracks.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             val trackGridState = rememberLazyGridState()
+            BindSovereignScrollPacing(trackGridState)
             TrackGridImpressions(gridState = trackGridState, shelfId = shelf.id, items = shelf.tracks, viewModel = viewModel)
             val trackFling = rememberSnapFlingBehavior(
                 SnapLayoutInfoProvider(lazyGridState = trackGridState, snapPosition = SnapPosition.Start),
@@ -805,6 +813,7 @@ fun ChartBrainShelf(
                 itemsIndexed(
                     items = shelf.tracks,
                     key = { _, t -> "chart_trk_${t.candidate.trackKey.value}" },
+                    contentType = { _, _ -> "brain_chart_track_item" },
                 ) { idx, ranked ->
                     Column(
                         modifier = Modifier.width(itemWidth),
@@ -842,6 +851,7 @@ fun ChartBrainShelf(
         if (shelf.playlists.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
             val plListState = rememberLazyListState()
+            BindSovereignScrollPacing(plListState)
             val plFling = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = plListState))
             LazyRow(
                 state = plListState,
@@ -851,6 +861,7 @@ fun ChartBrainShelf(
                 itemsIndexed(
                     items = shelf.playlists,
                     key = { _, pl -> "chart_pl_${pl.playlist.playlistId.value}" },
+                    contentType = { _, _ -> "brain_chart_playlist_item" },
                 ) { _, item ->
                     val pl = item.playlist
                     val asResult = remember(pl) {
@@ -891,6 +902,7 @@ fun ChartBrainShelf(
         if (shelf.artists.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
             val artGridState = rememberLazyGridState()
+            BindSovereignScrollPacing(artGridState)
             val artFling = rememberSnapFlingBehavior(
                 SnapLayoutInfoProvider(lazyGridState = artGridState, snapPosition = SnapPosition.Start),
             )
@@ -905,6 +917,7 @@ fun ChartBrainShelf(
                 itemsIndexed(
                     items = shelf.artists,
                     key = { _, a -> "chart_art_${a.artist.artistId.value}" },
+                    contentType = { _, _ -> "brain_chart_artist_item" },
                 ) { idx, ranked ->
                     val a = ranked.artist
                     val itemArtist = remember(a, idx) {
@@ -939,6 +952,7 @@ fun PlaylistBrainShelf(
 ) {
     val navigator = LocalStreamifyNavigator.current
     val listState = rememberLazyListState()
+    BindSovereignScrollPacing(listState)
     val flingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = listState))
 
     val playlistShelfTitle = localizedBrainShelfTitle(shelf.id, shelf.title)
@@ -977,6 +991,7 @@ fun PlaylistBrainShelf(
             itemsIndexed(
                 items = shelf.playlists,
                 key = { _, item -> "local_pl_${item.playlist.playlistId.value}" },
+                contentType = { _, _ -> "brain_local_playlist_item" },
             ) { _, item ->
                 val pl = item.playlist
                 val trackCountLabel = pluralStringResource(Res.plurals.liked_songs_count, pl.trackCount, pl.trackCount)
@@ -1075,6 +1090,7 @@ fun NewReleasesBrainShelf(
         Spacer(modifier = Modifier.height(6.dp))
 
         val trackGridState = rememberLazyGridState()
+        BindSovereignScrollPacing(trackGridState)
         TrackGridImpressions(gridState = trackGridState, shelfId = shelf.id, items = shelf.items, viewModel = viewModel)
         val trackFling = rememberSnapFlingBehavior(
             SnapLayoutInfoProvider(lazyGridState = trackGridState, snapPosition = SnapPosition.Start),
@@ -1095,6 +1111,7 @@ fun NewReleasesBrainShelf(
             itemsIndexed(
                 items = shelf.items,
                 key = { _, t -> "newrel_trk_${t.candidate.trackKey.value}" },
+                contentType = { _, _ -> "brain_new_release_item" },
             ) { idx, ranked ->
                 val content = remember(ranked) { ranked.toDomainContent() }
                 Column(

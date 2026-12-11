@@ -1,6 +1,8 @@
 package com.maxrave.simpmusic.utils
 
+import com.maxrave.domain.data.model.home.Content
 import com.maxrave.domain.data.model.home.HomeItem
+import com.maxrave.domain.data.model.searchResult.songs.Artist
 import com.maxrave.simpmusic.extension.resolveShimmerActive
 import com.streamify.brain.api.HomeShelf
 import kotlin.test.Test
@@ -15,6 +17,42 @@ class HomeItemExtTest {
         title = title,
         itemsPerColumn = itemsPerColumn,
     )
+
+    @Test
+    fun withQuickPicksArtistsTrimmedDropsLastCreditAndNulls() {
+        fun content(title: String, artists: List<Artist>?): Content = Content(
+            album = null,
+            artists = artists,
+            description = null,
+            isExplicit = null,
+            playlistId = null,
+            browseId = null,
+            thumbnails = emptyList(),
+            title = title,
+            videoId = "v_$title",
+            views = null,
+        )
+        val shelf = HomeItem(
+            contents =
+                listOf(
+                    content("trio", listOf(Artist("1", "A"), Artist("2", "B"), Artist("3", "C"))),
+                    content("solo", listOf(Artist("1", "A"))),
+                    content("none", null),
+                    null,
+                ),
+            title = "Quick picks",
+            itemsPerColumn = 4,
+        )
+
+        val trimmed = shelf.withQuickPicksArtistsTrimmed()
+
+        assertEquals(3, trimmed.contents.size)
+        assertEquals(listOf("A", "B"), trimmed.contents[0]?.artists?.map { it.name })
+        assertEquals(listOf("A"), trimmed.contents[1]?.artists?.map { it.name })
+        assertEquals(null, trimmed.contents[2]?.artists)
+        // Original shelf is untouched (pure transform).
+        assertEquals(3, shelf.contents[0]?.artists?.size)
+    }
 
     @Test
     fun pinQuickPicksToTopIgnoresOtherFourRowSongShelves() {

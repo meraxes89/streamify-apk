@@ -3,6 +3,24 @@ package com.maxrave.simpmusic.utils
 import com.maxrave.domain.data.model.home.HomeItem
 import com.streamify.brain.api.HomeShelf
 
+/**
+ * Quick Picks artist trimming (#597): drops the final artist credit (featuring tail) from every
+ * content entry and null entries, exactly as the former inline composition transform in
+ * `HomeScreen` did. Pure — callers `remember` the result per shelf item.
+ */
+fun HomeItem.withQuickPicksArtistsTrimmed(): HomeItem =
+    copy(
+        contents =
+            contents.mapNotNull { ct ->
+                ct?.copy(
+                    artists =
+                        ct.artists?.let { art ->
+                            if (art.size > 1) art.dropLast(1) else art
+                        },
+                )
+            },
+    )
+
 fun HomeItem.isExactQuickPicksShelf(quickPicksTitle: String? = null): Boolean =
     (quickPicksTitle != null && title.equals(quickPicksTitle, ignoreCase = true)) ||
         title.equals("Quick picks", ignoreCase = true)

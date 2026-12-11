@@ -60,6 +60,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Precision
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import com.maxrave.simpmusic.expect.ui.HorizontalScrollBar
 import com.maxrave.simpmusic.extension.mouseDragScroll
 import com.maxrave.simpmusic.getPlatform
@@ -330,6 +331,7 @@ private fun SpeedDialRow(
     onVisible: (List<String>) -> Unit,
 ) {
     val listState = rememberLazyListState()
+    BindSovereignScrollPacing(listState)
     val flingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = listState))
     LaunchedEffect(listState, items) {
         snapshotFlow {
@@ -347,7 +349,7 @@ private fun SpeedDialRow(
                     .fillMaxWidth()
                     .mouseDragScroll(listState, flingBehavior),
         ) {
-            itemsIndexed(items = items, key = { _, item -> item.slotKey }) { _, item ->
+            itemsIndexed(items = items, key = { _, item -> item.slotKey }, contentType = { _, _ -> "speed_dial_item" }) { _, item ->
                 SpeedDialBelowTile(item = item, tileWidth = tileWidth, onOpen = onOpen)
             }
         }
