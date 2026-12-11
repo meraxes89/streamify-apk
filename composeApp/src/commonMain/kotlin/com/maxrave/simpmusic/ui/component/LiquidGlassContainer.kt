@@ -465,6 +465,21 @@ internal fun shouldConsumeFullOpticsSlot(
 ): Boolean = !hasParentBackdrop && activeTier != RenderTier.Tier4_Safe && cropScale > 0f
 
 /**
+ * Pure gate for recording a dedicated padded widget crop (Phase 7: all
+ * platforms). Both GPU lanes require an owned, recorded crop before they may
+ * attach a layer effect — Android AGSL and the Skiko layer-effect lane share
+ * this contract via `shouldDegradeToAcrylicScrim` in `:streamify-graphics` —
+ * so the gate is intentionally platform-free (the Android-only parent-blob
+ * pyramid in [rememberParentGlassBackdrop] stays gated separately).
+ */
+internal fun shouldUseDedicatedCropLayer(
+    isActivePill: Boolean,
+    activeTier: RenderTier,
+    cropScale: Float,
+    hasFullOpticsSlot: Boolean,
+): Boolean = !isActivePill && activeTier != RenderTier.Tier4_Safe && cropScale > 0f && hasFullOpticsSlot
+
+/**
  * Pure decision helper for whether a dedicated widget backdrop crop must be re-recorded.
  * Geometry changes (morphing size, position, or crop scale) and newly-captured source ticks
  * bypass pacer throttling so animated or newly returned surfaces never render stale crops.
@@ -551,7 +566,6 @@ private fun Modifier.drawSovereignInteractiveGlass(
     glassRole: GlassRole = GlassRole.CHROME_BAR,
     isVisible: Boolean = LocalGlassSurfaceVisible.current,
 ): Modifier {
-    val isAndroid = getPlatform() == Platform.Android
     val currentTier by SovereignGraphicsRuntime.tierFlow.collectAsState()
     val manualOverride by SovereignGraphicsRuntime.manualTierOverrideFlow.collectAsState()
     val activeTier = currentTier ?: RenderTier.Tier2_Balanced
@@ -630,20 +644,21 @@ private fun Modifier.drawSovereignInteractiveGlass(
     }
 
     val sourceLayer = parentBackdrop?.layer ?: backdropState?.layer ?: layer ?: dedicatedSurfaceLayer
-    val useDedicatedAndroidLayer = isAndroid &&
-        !isActivePill &&
-        activeTier != RenderTier.Tier4_Safe &&
-        cropScale > 0f &&
-        hasFullOpticsSlot
-    DisposableEffect(useDedicatedAndroidLayer, isVisible, activeTier) {
-        if (!useDedicatedAndroidLayer || !isVisible) {
+    val useDedicatedCropLayer = shouldUseDedicatedCropLayer(
+        isActivePill = isActivePill,
+        activeTier = activeTier,
+        cropScale = cropScale,
+        hasFullOpticsSlot = hasFullOpticsSlot,
+    )
+    DisposableEffect(useDedicatedCropLayer, isVisible, activeTier) {
+        if (!useDedicatedCropLayer || !isVisible) {
             cropCache.reset()
         }
         onDispose {
             cropCache.reset()
         }
     }
-    val requestLayer = if (useDedicatedAndroidLayer) {
+    val requestLayer = if (useDedicatedCropLayer) {
         dedicatedSurfaceLayer
     } else {
         sourceLayer
@@ -674,7 +689,7 @@ private fun Modifier.drawSovereignInteractiveGlass(
         minScrim,
         maxScrim,
         blurScale,
-        useDedicatedAndroidLayer,
+        useDedicatedCropLayer,
         backdropLevel,
         cropScale,
         padPx,
@@ -698,20 +713,20 @@ private fun Modifier.drawSovereignInteractiveGlass(
             minScrim = minScrim,
             maxScrim = maxScrim,
             blurScale = blurScale,
-            sourceOffset = if (useDedicatedAndroidLayer || requestLayer !== sourceLayer) {
+            sourceOffset = if (useDedicatedCropLayer || requestLayer !== sourceLayer) {
                 { Offset.Zero }
             } else {
                 { offsetHolder.offset }
             },
-            ownsBackdropLayer = useDedicatedAndroidLayer,
+            ownsBackdropLayer = useDedicatedCropLayer,
             backdropLevel = backdropLevel,
-            backdropScale = if (useDedicatedAndroidLayer) cropScale else 1f,
+            backdropScale = if (useDedicatedCropLayer) cropScale else 1f,
             backdropPreBlurred = false,
             pressProgress = { pressProgressOverride?.invoke() ?: interaction?.pressProgress ?: 0f },
             refractDepthDp = refractDepthDp,
-            padPx = if (useDedicatedAndroidLayer) padPx else 0f,
+            padPx = if (useDedicatedCropLayer) padPx else 0f,
             inlineBlurPx = inlineBlurPx,
-            cropScale = if (useDedicatedAndroidLayer) cropScale else 1f,
+            cropScale = if (useDedicatedCropLayer) cropScale else 1f,
             glassRole = glassRole,
             isDarkTheme = isDark,
             surfaceAnchor = surfaceAnchor,
@@ -770,11 +785,11 @@ private fun Modifier.drawSovereignInteractiveGlass(
         positioned
     }
 
-    val needsSharedLayerRecord = !useDedicatedAndroidLayer &&
+    val needsSharedLayerRecord = !useDedicatedCropLayer &&
         layer != null &&
         layer !== sourceLayer &&
         layer !== dedicatedSurfaceLayer
-    val prepared = if (isVisible && (useDedicatedAndroidLayer || needsSharedLayerRecord)) {
+    val prepared = if (isVisible && (useDedicatedCropLayer || needsSharedLayerRecord)) {
         scaled.drawBehind {
             if (!offsetHolder.isInViewport || size.width <= 0.5f || size.height <= 0.5f) return@drawBehind
             val state = SovereignBackdropRegistry.get(backdrop)
@@ -787,7 +802,7 @@ private fun Modifier.drawSovereignInteractiveGlass(
                 sourceLayer.size.height > 0
             ) {
                 val offset = offsetHolder.offset
-                val targetLayer = if (useDedicatedAndroidLayer) dedicatedSurfaceLayer else layer
+                val targetLayer = if (useDedicatedCropLayer) dedicatedSurfaceLayer else layer
                 val wInt = size.width.roundToInt().coerceAtLeast(1)
                 val hInt = size.height.roundToInt().coerceAtLeast(1)
                 val currentSize = IntSize(wInt, hInt)

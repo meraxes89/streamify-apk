@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: f66db71f6bf2f50ef9592452a5387a0ec1bc1b0b -->
+<!-- doc-verified-against: 12b85e9d8a7147e3e364dc3b5d408fd001ff51ad -->
 
 ---
 
@@ -309,6 +309,27 @@ python3 scripts/verify_docs.py
   targets on the first reliable sample; Android's `PLATFORM_FRAME_METRICS`
   path (and its `hasPlatformFrameMetricsBridge` suppression of the CPU probe)
   is unchanged.
+* **Skiko layer-effect GPU lane & platform-free dedicated crops (Phase 7):**
+  `SkikoRuntimeShaderEngine` gains a primary layer-effect lane mirroring
+  Android's AGSL engine: per-surface `RuntimeShaderBuilder`s (filter creation
+  snapshots builder state — pinned by `LayerEffectGoldenTest`), the canonical
+  shader attached to the backdrop `GraphicsLayer` via
+  `ImageFilter.makeRuntimeShader(builder, "backdrop", blurInput).asComposeRenderEffect()`
+  for the draw (set/restore discipline and `ownsBackdropLayer` retention mirror
+  Android), blur chained as the filter input with Compose's radius→sigma
+  conversion, and press/tint/arm quantities quantized (1/32 and 1/255 steps)
+  before the `AgslUniformState` change check so animated frames do not rebuild
+  filters. Eligibility mirrors `shouldDegradeToAcrylicScrim` (owned recorded
+  crop or pre-blurred input); ineligible/faulted requests fall through to the
+  retained snapshot offscreen lane and stopgap composite, and a fault latches
+  session-wide via `reportAgslFault`. `SkikoLiquidGlassProgram` construction
+  now also materializes the runtime-shader filter (Track D). In `composeApp`,
+  `drawSovereignInteractiveGlass` records dedicated padded crops on **all**
+  platforms (the `isAndroid` gate is gone; `shouldUseDedicatedCropLayer` is the
+  pure platform-free predicate, pinned in `SovereignBackdropPyramidTest`), so
+  Skiko slot-holding surfaces get real GPU refraction at the tier `cropScale`
+  instead of the stopgap composite. The Android-only parent-blob pyramid
+  (`rememberParentGlassBackdrop`) is unchanged.
 * **Universal Android Shared Downsampled Pyramid & Read-Only Telemetry (Phase 1):**
   `LiquidGlass.kt` (`SovereignBackdropState` + `SovereignPyramidPacer`) now
   skips `.nativeBackdrop(backdrop)` when `LocalSovereignGraphicsBeta` is `true`

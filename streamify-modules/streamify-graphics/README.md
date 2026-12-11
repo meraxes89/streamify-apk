@@ -32,7 +32,7 @@ All app integrations in `composeApp` are gated behind **`LocalSovereignGraphicsB
 | `effect/` | Pluggable shader effects: `GraphicsEffect`, `GraphicsEffectRegistry`, `VisualizerEffect`, `AmbientGlowEffect` (`AmbientGlowSource.kt`) |
 | `visualizer/` | Zero-alloc FFT staging: `FftDataTexture` (`1024×1` `RGBA_8888`, resamples shorter arrays), `GpuDataTexture`, `VisualizerSource` |
 | `governor/` | `CapabilityProbe`, `RenderTier` (`Tier1_Ultra`..`Tier4_Safe`), `ThermalStatus`, `TierGovernor`, `BackdropResolutionPolicy`, `PlatformDisplayRefresh` |
-| `engine/` | Platform adapters (`ShaderProvider.android.kt`, `ShaderProvider.skiko.kt`), `SkikoOffscreenGlassPass`, `SkikoDesktopBackendConfig`, `AcrylicScrimGlassEngine`, `LegacyRedirectGlassEngine`, `ShaderTierLadder`, `AgslDialect` |
+| `engine/` | Platform adapters (`ShaderProvider.android.kt`, `ShaderProvider.skiko.kt` — Skiko primary lane is the layer-effect `ImageFilter.makeRuntimeShader` path, snapshot offscreen pass retained as fallback), `SkikoOffscreenGlassPass`, `SkikoDesktopBackendConfig`, `AcrylicScrimGlassEngine`, `LegacyRedirectGlassEngine`, `ShaderTierLadder`, `AgslDialect` |
 | `telemetry/` | `GraphicsTelemetry`, `TelemetrySnapshot` (P50 / P90 / P99, bounded `TierTransitionEvent` ring) |
 | `tokens/` | Frozen 3-layer design tokens: `PrimitiveTokens`, `SemanticTokens`, `ComponentTokens` |
 | `di/` | `streamifyGraphicsModule` (Koin) and `GraphicsEnvironmentBridge` (`iosMain` native thermal/LPM/refresh attachment) |

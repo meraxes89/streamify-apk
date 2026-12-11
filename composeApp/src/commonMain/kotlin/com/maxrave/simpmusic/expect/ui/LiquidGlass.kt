@@ -407,9 +407,11 @@ fun rememberBackdrop(color: Color): PlatformBackdrop {
     }
     val pyramidSupported = remember { isSovereignPyramidSupported() }
     val sovereignLayer = rememberGraphicsLayer()
-    // Android AGSL / RenderEffect lanes consume GraphicsLayer directly on GPU, and all app
-    // consumers use `useMaterialResolver = true`, so the offscreen Skiko ImageBitmap snapshot
-    // bridge is not consumed and would otherwise allocate & rasterize a full-screen bitmap per tick.
+    // Every GPU lane now consumes GraphicsLayer directly on GPU (Android AGSL /
+    // RenderEffect, Skiko layer-effect), so the offscreen Skiko ImageBitmap snapshot
+    // bridge is not fed by the app: it remains in :streamify-graphics only as the
+    // engine's fallback lane and the golden-test harness, and feeding it would
+    // otherwise allocate & rasterize a full-screen bitmap per tick.
     val snapshot: GlassBackdropSnapshot? = null
     // Never key on `color` (async palette updates would recreate state and wipe sourceCoordinates).
     val state = remember(native, sovereignLayer, snapshot, pyramidSupported) {
