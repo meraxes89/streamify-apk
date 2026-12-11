@@ -3,7 +3,7 @@ id: ADR-025
 title: Non-blocking JioSaavn race and zero-gap mid-playback hot-swap
 status: Accepted
 date: 2026-12-11
-verified: 3292f752201d93c44ff23654e15a0a0e1f87ca19
+verified: aaec0200a638151d523dd89a7df3165cdd1c9a27
 ---
 
 # ADR-025: Non-blocking JioSaavn race and zero-gap mid-playback hot-swap
@@ -100,4 +100,4 @@ verified: 3292f752201d93c44ff23654e15a0a0e1f87ca19
 
 ---
 
-<!-- doc-verified-against: 3292f752201d93c44ff23654e15a0a0e1f87ca19 -->
+<!-- doc-verified-against: aaec0200a638151d523dd89a7df3165cdd1c9a27 -->
