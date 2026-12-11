@@ -3,7 +3,7 @@ id: ADR-027
 title: Playback-epoch scoping and level-triggered pending hot-swap
 status: Accepted
 date: 2026-12-11
-verified: 2356bed39d2a1b393c520bb627d707f9f073159a2e0a
+verified: 2a66c340e5609b5be2279fd7e786bd41152fd00a2e0a
 ---
 
 # ADR-027: Playback-epoch scoping and level-triggered pending hot-swap
@@ -100,4 +100,4 @@ Desktop MPV and wasm keep the defaulted no-op members):
 
 ---
 
-<!-- doc-verified-against: 2356bed39d2a1b393c520bb627d707f9f073159a -->
+<!-- doc-verified-against: 2a66c340e5609b5be2279fd7e786bd41152fd00a -->
