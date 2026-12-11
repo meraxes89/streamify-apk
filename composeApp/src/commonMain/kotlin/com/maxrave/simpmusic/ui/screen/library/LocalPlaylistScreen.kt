@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -115,11 +116,6 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import coil3.compose.AsyncImage
-import coil3.compose.LocalPlatformContext
-import coil3.request.CachePolicy
-import coil3.request.ImageRequest
-import coil3.request.crossfade
-import coil3.toBitmap
 import com.kyant.backdrop.highlight.Highlight
 import com.kmpalette.rememberPaletteState
 import com.maxrave.common.LOCAL_PLAYLIST_ID
@@ -438,9 +434,13 @@ fun LocalPlaylistScreen(
 
     LaunchedEffect(bitmap) {
         val bm = bitmap
-        if (bm != null && paletteGeneratedFor != paletteKey) {
-            paletteState.generate(bm)
-            paletteGeneratedFor = paletteKey
+        if (bm != null) {
+            if (paletteGeneratedFor != paletteKey) {
+                paletteState.generate(bm)
+                paletteGeneratedFor = paletteKey
+            }
+            // Release the full-res pin (#593); extraction holds its own ref during compute.
+            bitmap = null
         }
     }
 
@@ -602,21 +602,25 @@ fun LocalPlaylistScreen(
                             ) {
                                 // Inner Box — backdrop SOURCE (artwork + overlays only, NO glass)
                                 Box(modifier = Modifier.fillMaxSize().then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(artworkBackdrop) else Modifier)) {
-                                    PlaylistArtwork(
-                                        title = uiState.title,
-                                        thumbnailUrl = uiState.thumbnail,
-                                        trackIds = uiState.tracks,
-                                        resolvedThumbnails = trackThumbnails,
-                                        shape = RectangleShape,
+                                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                                        val heroDensity = LocalDensity.current
+                                        PlaylistArtwork(
+                                            title = uiState.title,
+                                            thumbnailUrl = uiState.thumbnail,
+                                            trackIds = uiState.tracks,
+                                            resolvedThumbnails = trackThumbnails,
+                                            targetSizePx = with(heroDensity) { maxWidth.roundToPx() }.coerceAtLeast(1),
+                                            shape = RectangleShape,
                                         onSuccessBitmap = {
                                             if (paletteGeneratedFor != paletteKey) {
                                                 bitmap = it
                                             }
                                         },
-                                        modifier =
-                                            Modifier
-                                                .fillMaxSize(),
-                                    )
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxSize(),
+                                        )
+                                    }
                                     // Scrim spans 70% of the artwork (not a fixed 200dp): the shorter the
                                     // ramp, the steeper the alpha, and a steep ramp is what makes the fade
                                     // read as an edge. See artworkScrimBrush for the curve itself.
@@ -795,6 +799,7 @@ fun LocalPlaylistScreen(
                                             thumbnailUrl = uiState.thumbnail,
                                             trackIds = uiState.tracks,
                                             resolvedThumbnails = trackThumbnails,
+                                            targetSizePx = with(LocalDensity.current) { 280.dp.roundToPx() },
                                             shape = ArtworkShape,
                                             onSuccessBitmap = {
                                                 if (paletteGeneratedFor != paletteKey) {

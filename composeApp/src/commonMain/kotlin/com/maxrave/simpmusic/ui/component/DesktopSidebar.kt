@@ -739,6 +739,7 @@ private fun SidebarCover(item: LibrarySidebarItem) {
             title = item.title,
             thumbnailUrl = item.thumbnail,
             trackIds = item.tracks,
+            targetSizePx = with(LocalDensity.current) { 48.dp.roundToPx() },
             shape = shape,
             modifier = Modifier.size(48.dp),
         )

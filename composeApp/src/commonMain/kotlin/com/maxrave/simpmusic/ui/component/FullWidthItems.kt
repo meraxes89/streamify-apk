@@ -76,6 +76,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.maxrave.domain.data.entities.AlbumEntity
 import com.maxrave.domain.data.entities.ArtistEntity
 import com.maxrave.domain.data.entities.DownloadState
@@ -383,6 +384,7 @@ fun SongFullWidthItems(
                                     .Builder(context)
                                     .data(thumb)
                                     .size(thumbPx, thumbPx)
+                                    .precision(Precision.INEXACT)
                                     .diskCachePolicy(CachePolicy.ENABLED)
                                     .diskCacheKey(thumb)
                                     .crossfade(150)
@@ -593,6 +595,7 @@ fun SuggestItems(
                             .Builder(context)
                             .data(thumb)
                             .size(thumbPx, thumbPx)
+                            .precision(Precision.INEXACT)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .diskCacheKey(thumb)
                             .crossfade(150)
@@ -794,6 +797,7 @@ fun PlaylistFullWidthItems(
                                 .Builder(context)
                                 .data(thumb)
                                 .size(thumbPx, thumbPx)
+                                .precision(Precision.INEXACT)
                                 .diskCachePolicy(CachePolicy.ENABLED)
                                 .diskCacheKey(thumb)
                                 .crossfade(150)
@@ -923,6 +927,7 @@ fun ArtistFullWidthItems(
                         .Builder(context)
                         .data(thumbnails)
                         .size(thumbPx, thumbPx)
+                        .precision(Precision.INEXACT)
                         .diskCachePolicy(CachePolicy.ENABLED)
                         .diskCacheKey(thumbnails)
                         .crossfade(150)

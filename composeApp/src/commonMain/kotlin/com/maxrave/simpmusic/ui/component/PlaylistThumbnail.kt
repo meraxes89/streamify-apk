@@ -55,6 +55,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.maxrave.domain.data.entities.LocalPlaylistEntity
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
@@ -191,6 +192,31 @@ fun PlaylistArtwork(
     )
 }
 
+
+/**
+ * Shared sized thumbnail request for playlist covers (#593): explicit size + saved
+ * [Precision.INEXACT] (the painter already defaulted INEXACT at this size, so decode dims and
+ * cache entries are unchanged); no explicit cache keys, matching the former inline builders.
+ */
+internal fun buildPlaylistThumbRequest(
+    context: coil3.PlatformContext,
+    url: String?,
+    sizePx: Int,
+): ImageRequest =
+    ImageRequest
+        .Builder(context)
+        .data(url)
+        .apply {
+            if (sizePx > 0) {
+                size(sizePx, sizePx)
+            }
+        }
+        .precision(Precision.INEXACT)
+        .diskCachePolicy(CachePolicy.ENABLED)
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .crossfade(150)
+        .build()
+
 @Composable
 private fun SingleArtworkCover(
     url: String,
@@ -202,13 +228,7 @@ private fun SingleArtworkCover(
     val context = LocalPlatformContext.current
     val fallback = rememberHolderPainter(square = true)
     val imageRequest = remember(url, targetSizePx, context) {
-        ImageRequest.Builder(context)
-            .data(url)
-            .size(targetSizePx, targetSizePx)
-            .diskCachePolicy(CachePolicy.ENABLED)
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .crossfade(150)
-            .build()
+        buildPlaylistThumbRequest(context, url, targetSizePx)
     }
     AsyncImage(
         model = imageRequest,
@@ -240,40 +260,16 @@ private fun QuadCollageCover(
     val url3 = urls.getOrNull(3)
 
     val req0 = remember(url0, tileSizePx, context) {
-        ImageRequest.Builder(context)
-            .data(url0)
-            .size(tileSizePx, tileSizePx)
-            .diskCachePolicy(CachePolicy.ENABLED)
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .crossfade(150)
-            .build()
+        buildPlaylistThumbRequest(context, url0, tileSizePx)
     }
     val req1 = remember(url1, tileSizePx, context) {
-        ImageRequest.Builder(context)
-            .data(url1)
-            .size(tileSizePx, tileSizePx)
-            .diskCachePolicy(CachePolicy.ENABLED)
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .crossfade(150)
-            .build()
+        buildPlaylistThumbRequest(context, url1, tileSizePx)
     }
     val req2 = remember(url2, tileSizePx, context) {
-        ImageRequest.Builder(context)
-            .data(url2)
-            .size(tileSizePx, tileSizePx)
-            .diskCachePolicy(CachePolicy.ENABLED)
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .crossfade(150)
-            .build()
+        buildPlaylistThumbRequest(context, url2, tileSizePx)
     }
     val req3 = remember(url3, tileSizePx, context) {
-        ImageRequest.Builder(context)
-            .data(url3)
-            .size(tileSizePx, tileSizePx)
-            .diskCachePolicy(CachePolicy.ENABLED)
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .crossfade(150)
-            .build()
+        buildPlaylistThumbRequest(context, url3, tileSizePx)
     }
 
     Column(modifier = modifier.fillMaxSize()) {
