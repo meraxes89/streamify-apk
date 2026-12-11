@@ -41,6 +41,10 @@ object AppLogCapture {
 
     const val CAPTURE_DURATION_MS: Long = 60L * 60L * 1000L
 
+    // Mirrors core Logger's rolling counts (its consts are private).
+    private const val APP_LOG_FILES = 3
+    private const val ERROR_LOG_FILES = 2
+
     private val _enabledUntilMs = MutableStateFlow(0L)
 
     /** Epoch-ms until which capture is on; 0 means off. */
@@ -51,9 +55,16 @@ object AppLogCapture {
 
     private var installed = false
 
+    /** Folder [install] writes to; null before install. Readback goes through here, not
+     *  core `Logger.logFiles()` — that one only knows the directory when
+     *  `Logger.enableFileLogging()` ran, which this gate replaced (#527 follow-up). */
+    var logDirectory: String? = null
+        private set
+
     fun install(directory: String) {
         if (installed) return
         installed = true
+        logDirectory = directory
         val path = Path(directory)
         // The writer opens its file but never creates the folder.
         runCatching { SystemFileSystem.createDirectories(path) }
@@ -62,17 +73,33 @@ object AppLogCapture {
                 directory = path,
                 name = Logger.APP_LOG,
                 rollOnSize = 1_000_000,
-                maxLogFiles = 3,
+                maxLogFiles = APP_LOG_FILES,
                 minSeverity = Severity.Info,
             ),
             GatedRollingFileWriter(
                 directory = path,
                 name = Logger.ERROR_LOG,
                 rollOnSize = 512_000,
-                maxLogFiles = 2,
+                maxLogFiles = ERROR_LOG_FILES,
                 minSeverity = Severity.Error,
             ),
         )
+    }
+
+    /** Rolling files behind [name], oldest first with the live file last — same naming
+     *  and ordering as core `Logger.logFiles()`, which `LogTail` depends on. */
+    fun logFiles(name: String): List<String> {
+        val directory = logDirectory ?: return emptyList()
+        val count = if (name == Logger.ERROR_LOG) ERROR_LOG_FILES else APP_LOG_FILES
+        return logFilePaths(directory, name, count)
+    }
+
+    internal fun logFilePaths(
+        directory: String,
+        name: String,
+        maxFiles: Int,
+    ): List<String> = (maxFiles - 1 downTo 0).map { index ->
+        Path(directory, if (index == 0) "$name.log" else "$name-$index.log").toString()
     }
 
     fun isCapturing(): Boolean = _enabledUntilMs.value > nowMs()
