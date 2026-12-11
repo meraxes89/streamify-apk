@@ -12,11 +12,11 @@ import coil3.size.Precision
  * offline stale fallback are unchanged: trimming RAM only forces a re-decode from the same
  * disk entry at the same displayed size, so settled pixels are identical.
  *
- * Precision note: on non-Android targets the loader default reaches requests that do not set
- * precision explicitly. On Android, `RequestService.updateRequest()` resolves precision itself
- * (EXACT for sized requests, INEXACT for original-size) and shadows this default; requests that
- * set precision explicitly (e.g. `ArtworkSeedColor`'s 64×64 EXACT seed sample) are untouched on
- * every platform. `maxBitmapSize` is deliberately not set: Coil's 4096×4096 default already
+ * Precision note: the loader default reaches `execute()` requests that do not set precision
+ * explicitly (non-Android applies loader defaults directly; Android's `RequestService` resolves
+ * precision itself for those). `AsyncImage` requests are INEXACT on every platform regardless:
+ * `AsyncImagePainter` pre-sets INEXACT whenever the request does not define precision. Requests
+ * that set precision explicitly (e.g. `ArtworkSeedColor`'s 64×64 EXACT seed sample) are untouched. `maxBitmapSize` is deliberately not set: Coil's 4096×4096 default already
  * binds, and a 2048 cap could shrink >2K sources displayed full-width on 2560px panels (#580 §4.1).
  */
 object ImageLoaderConfig {
