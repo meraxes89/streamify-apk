@@ -304,13 +304,15 @@ fun AlbumScreen(
                                                 BoxWithConstraints {
                                                     val heroContext = LocalPlatformContext.current
                                                     val heroDensity = LocalDensity.current
+                                                    val widthPx = with(heroDensity) { maxWidth.roundToPx() }
+                                                    val heightPx = with(heroDensity) { maxHeight.roundToPx() }
                                                     val heroRequest =
-                                                        remember(uiState.thumbnail, navSeed?.artworkCacheKey, heroContext, maxWidth, maxHeight) {
+                                                        remember(uiState.thumbnail, navSeed?.artworkCacheKey, heroContext, widthPx, heightPx) {
                                                             buildHeroImageRequest(
                                                                 context = heroContext,
                                                                 url = uiState.thumbnail,
-                                                                widthPx = with(heroDensity) { maxWidth.roundToPx() },
-                                                                heightPx = with(heroDensity) { maxHeight.roundToPx() },
+                                                                widthPx = widthPx,
+                                                                heightPx = heightPx,
                                                                 placeholderCacheKey = navSeed?.artworkCacheKey,
                                                             )
                                                         }
@@ -468,10 +470,10 @@ fun AlbumScreen(
                                                 ) {
                                                     val heroContext = LocalPlatformContext.current
                                                     val heroDensity = LocalDensity.current
+                                                    val heroSizePx = with(heroDensity) { 280.dp.roundToPx() }
                                                     AsyncImage(
                                                         model =
-                                                            remember(uiState.thumbnail) {
-                                                                val heroSizePx = with(heroDensity) { 280.dp.roundToPx() }
+                                                            remember(uiState.thumbnail, heroContext, heroSizePx) {
                                                                 buildHeroImageRequest(
                                                                     context = heroContext,
                                                                     url = uiState.thumbnail,
