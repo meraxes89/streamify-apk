@@ -553,7 +553,7 @@ fun ArtistCarouselBrainShelf(
             items(
                 items = shelf.artists,
                 key = { it.artist.artistId.value },
-                contentType = { _, _ -> "brain_artist_item" },
+                contentType = { _ -> "brain_artist_item" },
             ) { item ->
                 ArtistCircleBrainCard(
                     item = item,

@@ -1895,7 +1895,7 @@ fun MoodMomentAndGenre(
                 state = gridState,
                 flingBehavior = flingBehavior,
             ) {
-                items(section.items, key = { it.params }, contentType = { _, _ -> "mood_genre_item" }) { item ->
+                items(section.items, key = { it.params }, contentType = { _ -> "mood_genre_item" }) { item ->
                     MoodMomentAndGenreHomeItem(
                         title = item.title,
                         stripeColor = item.stripeColor,
@@ -1982,7 +1982,7 @@ fun ChartData(
                 items(item.playlists.size, key = { index ->
                     val data = item.playlists[index]
                     data.id.ifEmpty { "${data.title}_$index" }
-                }, contentType = { _, _ -> "playlist_row_item" }) {
+                }, contentType = { _ -> "playlist_row_item" }) {
                     val pl = item.playlists[it]
                     val thumbUrl = pl.thumbnails.lastOrNull()?.url ?: pl.thumbnails.firstOrNull()?.url
                     val chartHeroKey = HeroKeys.of(origin = "playlist", id = pl.id, mount = "home_chart_legacy")
@@ -2030,7 +2030,7 @@ fun ChartData(
             items(chart.artists.itemArtists.size, key = { index ->
                 val item = chart.artists.itemArtists[index]
                 item.browseId.ifEmpty { "${item.title}_$index" }
-            }, contentType = { _, _ -> "chart_artist_item" }) {
+            }, contentType = { _ -> "chart_artist_item" }) {
                 val data = chart.artists.itemArtists[it]
                 ItemArtistChart(
                     onClick = {
@@ -2073,7 +2073,7 @@ fun ChartData(
                 state = podcastGridState,
                 flingBehavior = podcastFlingBehavior,
             ) {
-                items(podcasts.shows.size, key = { index -> podcasts.shows[index].browseId.ifEmpty { "podcast_$index" } }, contentType = { _, _ -> "podcast_item" }) {
+                items(podcasts.shows.size, key = { index -> podcasts.shows[index].browseId.ifEmpty { "podcast_$index" } }, contentType = { _ -> "podcast_item" }) {
                     val data = podcasts.shows[it]
                     ItemArtistChart(
                         onClick = { navController.navigateGuarded(navigator, PodcastDestination(podcastId = data.browseId)) },
