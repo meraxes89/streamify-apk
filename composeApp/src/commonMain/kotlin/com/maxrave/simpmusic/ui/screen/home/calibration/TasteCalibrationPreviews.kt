@@ -2,7 +2,7 @@ package com.maxrave.simpmusic.ui.screen.home.calibration
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import org.jetbrains.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.Preview
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.simpmusic.ui.screen.home.TasteCalibrationContent
 import com.maxrave.simpmusic.ui.theme.AppTheme
