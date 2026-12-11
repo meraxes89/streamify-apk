@@ -510,6 +510,22 @@ python3 scripts/verify_docs.py
     `PlayerTimelineLeaf.kt` provides `Flow<TimeLine>.quantizeToSeconds()` (`1 Hz`
     text recomposition, verified by `PlayerTimelineRecompositionTest`) plus `~15 Hz`
     crossfade hue stepping.
+  - **Backstack/off-screen residency audit (#599):** the Graphics PSS tour residue is
+    dominated by Coil's decoded-bitmap cache (bounded to 64MB by #581) and driver-managed
+    Skia/Vulkan caches, not by retained screens: Navigation Compose disposes stopped
+    destinations' compositions (saveState retains ViewModels + saved scroll/query state only,
+    no bitmaps — `SharedViewModel` holds exactly one artwork bitmap, overwritten per track),
+    `rememberGraphicsLayer()` auto-releases on dispose (upstream `GraphicsContextObserver`),
+    Kyant `rememberLayerBackdrop` delegates to it, and `SovereignBackdropRegistry` unregisters
+    on dispose. In-memory caches are already strictly bounded and tiny (`AppleMusicMeshCache`
+    8 grid entries, `SovereignArtBlurCache` 6×128px, `ArtworkPaletteCache` 128 color entries,
+    seed cache 128 colors), so no trim wiring was added — clearing them under memory pressure
+    would save ~0.5MB at the cost of recompute flashes on return. The one bitmap held outside
+    Coil's eviction reach is `PlayerArtworkHandoff`'s single published bitmap; `publish` now
+    rejects estimated decodes over 16MB (today's largest publisher is ~9MB at tablet prewarm
+    sizes, so behaviour is unchanged; Coil memory-hit on expand is unaffected). Collapsed-sheet
+    backdrop pyramids stay retained while collapsed (recording stops when unplaced; textures
+    are reduced-scale) — releasing them would force an expand first-frame re-record.
   - **Scroll pacing refcount (#595):** `SovereignBackdropRegistry.isScrollInProgress` is now
     holder-counted (`acquireScrollPacing`/`releaseScrollPacing`; trailing flush only when the
     count reaches zero), replacing the single-writer boolean that Home alone drove — nested or

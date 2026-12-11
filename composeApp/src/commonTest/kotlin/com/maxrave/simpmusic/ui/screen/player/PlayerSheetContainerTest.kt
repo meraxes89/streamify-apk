@@ -125,6 +125,26 @@ class PlayerSheetContainerTest {
     }
 
     @Test
+    fun playerArtworkHandoffRejectsOversizedPublish() {
+        // Predicate boundaries (estimated ARGB_8888 bytes, 16MB cap): 2000x2000 = 16.0MB passes,
+        // anything over the cap is rejected without touching retained state (#599).
+        assertTrue(isPublishableHandoffSize(2000, 2000))
+        assertFalse(isPublishableHandoffSize(2001, 2000))
+        assertFalse(isPublishableHandoffSize(0, 100))
+        assertFalse(isPublishableHandoffSize(100, 0))
+
+        val handoff = PlayerArtworkHandoff()
+        val small = ImageBitmap(4, 4)
+        handoff.publish("https://example.com/small.jpg", small)
+        assertSame(small, handoff.bitmap)
+
+        val oversized = ImageBitmap(2049, 2049)
+        handoff.publish("https://example.com/small.jpg", oversized)
+        assertSame(small, handoff.bitmap)
+        assertEquals("https://example.com/small.jpg", handoff.url)
+    }
+
+    @Test
     fun shouldComposePlayerSheetContent_keepsContentMountedWhenAlphaVisibleEvenDuringDrag() {
         // Collapsed / pre-threshold stays unmounted when preserveContentWhenCollapsed is false
         assertFalse(

@@ -1,7 +1,7 @@
 package com.maxrave.simpmusic.ui.screen.player
 
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,12 +32,30 @@ class PlayerArtworkHandoff {
         url: String?,
         bitmap: ImageBitmap,
     ) {
-        if (url != null) {
-            this.url = url
-            this.bitmap = bitmap
-        }
+        if (url == null) return
+        // Retained-bitmap guardrail (#599): the handoff is the one bitmap held outside Coil's
+        // bounded cache, so oversized publishes are dropped instead of pinned. Today's largest
+        // publisher (displayed-size pre-decode) stays well under the cap; a dropped publish
+        // keeps any prior (smaller) bitmap and expanded screens still memory-hit in Coil.
+        if (!isPublishableHandoffSize(bitmap.width, bitmap.height)) return
+        this.url = url
+        this.bitmap = bitmap
+    }
+
+    companion object {
+        /** Estimated decoded-byte ceiling for a retained handoff bitmap (ARGB_8888 estimate). */
+        const val MAX_HANDOFF_BITMAP_BYTES: Long = 16L * 1024 * 1024
     }
 }
+
+/** Pure publish gate for [PlayerArtworkHandoff]: estimated decoded bytes within the cap. */
+internal fun isPublishableHandoffSize(
+    widthPx: Int,
+    heightPx: Int,
+): Boolean =
+    widthPx > 0 &&
+        heightPx > 0 &&
+        widthPx.toLong() * heightPx.toLong() * 4L <= PlayerArtworkHandoff.MAX_HANDOFF_BITMAP_BYTES
 
 val LocalPlayerArtworkHandoff = staticCompositionLocalOf<PlayerArtworkHandoff?> { null }
 
