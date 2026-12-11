@@ -34,6 +34,13 @@ class PlayerArtworkHandoff {
         bitmap: ImageBitmap,
     ) {
         if (url != null) {
+            val current = this.bitmap
+            if (this.url == url &&
+                current != null &&
+                bitmap.width.toLong() * bitmap.height.toLong() < current.width.toLong() * current.height.toLong()
+            ) {
+                return
+            }
             this.url = url
             this.bitmap = bitmap
         }

@@ -125,6 +125,21 @@ class PlayerSheetContainerTest {
     }
 
     @Test
+    fun playerArtworkHandoff_doesNotOverwriteLargerBitmapWithSmallerForSameUrl() {
+        val handoff = PlayerArtworkHandoff()
+        val large = ImageBitmap(128, 128)
+        val thumb = ImageBitmap(40, 40)
+
+        handoff.expect("https://example.com/a.jpg")
+        handoff.publish("https://example.com/a.jpg", large)
+        assertSame(large, handoff.bitmap)
+
+        // Smaller mini-player thumbnail finishing later must not clobber prewarmed bitmap.
+        handoff.publish("https://example.com/a.jpg", thumb)
+        assertSame(large, handoff.bitmap)
+    }
+
+    @Test
     fun shouldComposePlayerSheetContent_keepsContentMountedWhenAlphaVisibleEvenDuringDrag() {
         // Collapsed / pre-threshold stays unmounted when preserveContentWhenCollapsed is false
         assertFalse(

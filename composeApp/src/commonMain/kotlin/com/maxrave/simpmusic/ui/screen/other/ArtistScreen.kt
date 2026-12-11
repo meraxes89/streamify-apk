@@ -412,13 +412,15 @@ fun ArtistScreen(
                                             BoxWithConstraints(Modifier.fillMaxSize()) {
                                                 val heroContext = LocalPlatformContext.current
                                                 val heroDensity = LocalDensity.current
+                                                val widthPx = with(heroDensity) { maxWidth.roundToPx() }
+                                                val heightPx = with(heroDensity) { maxHeight.roundToPx() }
                                                 val heroRequest =
-                                                    remember(headerImageUrl, heroContext, maxWidth, maxHeight) {
+                                                    remember(headerImageUrl, heroContext, widthPx, heightPx) {
                                                         buildHeroImageRequest(
                                                             context = heroContext,
                                                             url = headerImageUrl,
-                                                            widthPx = with(heroDensity) { maxWidth.roundToPx() },
-                                                            heightPx = with(heroDensity) { maxHeight.roundToPx() },
+                                                            widthPx = widthPx,
+                                                            heightPx = heightPx,
                                                         )
                                                     }
                                                 AsyncImage(

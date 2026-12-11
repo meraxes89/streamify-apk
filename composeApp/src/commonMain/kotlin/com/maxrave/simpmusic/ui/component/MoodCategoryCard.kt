@@ -79,9 +79,10 @@ fun MoodCategoryCard(
     val badge = painterResource(Res.drawable.monochrome)
     val context = LocalPlatformContext.current
     val density = LocalDensity.current
+    val coverSizePx = with(density) { 64.dp.roundToPx() }
     val coverRequest =
-        remember(artworkUrl, context) {
-            buildMoodCoverRequest(context, artworkUrl, with(density) { 64.dp.roundToPx() })
+        remember(artworkUrl, coverSizePx, context) {
+            buildMoodCoverRequest(context, artworkUrl, coverSizePx)
         }
     Box(
         modifier =
