@@ -47,6 +47,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,12 +56,16 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.utils.connectArtists
+import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.ui.component.ExplicitBadge
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
+import com.maxrave.simpmusic.ui.screen.player.LocalPlayerArtworkHandoff
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.domain.data.model.streams.TimeLine
@@ -196,6 +201,52 @@ internal fun resolveMiniPlayerSwipeOutcome(
     return MiniPlayerSwipeOutcome.SNAP_BACK
 }
 
+/**
+ * Displayed-size-safe square pre-decode side for Now Playing artwork (#583): the window's short
+ * side minus the artwork's horizontal padding on both sides. Portrait sheet artwork is exactly
+ * this wide; landscape panel artwork is narrower, so the pre-decoded bitmap satisfies every
+ * style's displayed size. Expanded requests keep their painter-resolved layout size (never
+ * shrunk) and accept the cached bitmap under `Precision.INEXACT` validity (cached >= displayed).
+ */
+internal fun nowPlayingArtworkPrewarmSizePx(
+    windowWidthPx: Int,
+    windowHeightPx: Int,
+    artworkHorizontalPaddingPx: Int,
+): Int = (minOf(windowWidthPx, windowHeightPx) - 2 * artworkHorizontalPaddingPx).coerceAtLeast(1)
+
+@Composable
+private fun PrewarmCurrentTrackArtwork(
+    model: MiniPlayerSwipeModel,
+    targetPx: Int,
+) {
+    val context = LocalPlatformContext.current
+    val imageLoader = remember(context) { SingletonImageLoader.get(context) }
+    val artworkHandoff = LocalPlayerArtworkHandoff.current
+    val artworkUrl = model.current?.artworkUrl
+
+    LaunchedEffect(artworkUrl, targetPx) {
+        val url = artworkUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (targetPx <= 0) return@LaunchedEffect
+        val request =
+            ImageRequest
+                .Builder(context)
+                .data(url)
+                .size(targetPx, targetPx)
+                // Saved explicitly: this execute() path has no AsyncImagePainter to default it to
+                // INEXACT, and INEXACT is what lets the memory-cache entry satisfy the expanded
+                // request at any displayed size <= the decoded size.
+                .precision(Precision.INEXACT)
+                .diskCacheKey(url + "BIGGER")
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .build()
+        val result = imageLoader.execute(request) as? SuccessResult ?: return@LaunchedEffect
+        if (artworkHandoff?.url == url) {
+            artworkHandoff.publish(url, result.image.toImageBitmap())
+        }
+    }
+}
+
 @Composable
 private fun PrewarmMiniPlayerNeighborArtwork(
     model: MiniPlayerSwipeModel,
@@ -260,6 +311,12 @@ fun MiniPlayerSwipeTrackViewport(
     val flingThresholdPx = with(density) { 450.dp.toPx() }
     val artworkSizePx = with(density) { (if (isFlat) 26.dp else 40.dp).roundToPx() }
     PrewarmMiniPlayerNeighborArtwork(model, artworkSizePx)
+    val windowSize = LocalWindowInfo.current.containerSize
+    val artworkPaddingPx = with(density) { 20.dp.roundToPx() }
+    PrewarmCurrentTrackArtwork(
+        model,
+        nowPlayingArtworkPrewarmSizePx(windowSize.width, windowSize.height, artworkPaddingPx),
+    )
 
     Box(
         modifier =
@@ -447,6 +504,7 @@ fun MiniPlayerSwipeTrackViewport(
                 isFlat = isFlat,
                 textColor = textColor,
                 artworkSizePx = artworkSizePx,
+                isCurrent = true,
                 enableMarquee = !isGesturingOrSettling,
                 timelineFlow = timelineFlow,
                 isPlaying = isPlaying,
@@ -502,9 +560,17 @@ private fun MiniPlayerTrackSlotRow(
     enableMarquee: Boolean,
     timelineFlow: StateFlow<TimeLine>?,
     isPlaying: Boolean,
+    isCurrent: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalPlatformContext.current
+    // Only the settled current slot feeds the handoff (#583): prev/next slots compose transiently
+    // during a swipe and must not clobber the active track's expected artwork. The slot bitmap is
+    // the fast placeholder source; the displayed-size pre-decode publish overwrites it when ready.
+    val artworkHandoff = LocalPlayerArtworkHandoff.current.takeIf { isCurrent }
+    LaunchedEffect(artworkHandoff, slot.artworkUrl) {
+        artworkHandoff?.expect(slot.artworkUrl)
+    }
     val imageRequest =
         remember(slot.artworkUrl, artworkSizePx) {
             ImageRequest
@@ -541,6 +607,9 @@ private fun MiniPlayerTrackSlotRow(
             }
             AsyncImage(
                 model = imageRequest,
+                onSuccess = {
+                    artworkHandoff?.publish(slot.artworkUrl, it.result.image.toImageBitmap())
+                },
                 placeholder = rememberHolderPainter(),
                 error = rememberHolderPainter(),
                 contentDescription = null,

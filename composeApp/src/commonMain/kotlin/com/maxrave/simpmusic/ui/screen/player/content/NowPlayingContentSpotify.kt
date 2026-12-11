@@ -112,6 +112,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.kmpalette.rememberPaletteState
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.domain.mediaservice.handler.RepeatState
@@ -597,6 +598,9 @@ fun NowPlayingContentSpotify(
                                                         .data(artworkUrl)
                                                         .diskCachePolicy(CachePolicy.ENABLED)
                                                         .diskCacheKey(artworkUrl + "BIGGER")
+                                                        // Saved explicitly (#583): INEXACT lets the mini-player's
+                                                        // displayed-size pre-decode satisfy this request from memory.
+                                                        .precision(Precision.INEXACT)
                                                         .crossfade(550)
                                                         .build(),
                                                 contentDescription = "",

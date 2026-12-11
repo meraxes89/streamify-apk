@@ -1087,7 +1087,9 @@ private fun MainAppContent(
             CompositionLocalProvider(
                 LocalPlayerSheetContainer provides if (!isTabletLandscape) sheetContainerState else null,
                 LocalPlayerSheetState provides if (!isTabletLandscape) playerSheetState else null,
-                LocalPlayerArtworkHandoff provides if (!isTabletLandscape) artworkHandoff else null,
+                // Provided in landscape too (#583): the side panel's Now Playing reads the same
+                // pre-decoded handoff bitmap on open instead of decoding during the enter animation.
+                LocalPlayerArtworkHandoff provides artworkHandoff,
             ) {
         Scaffold(
             // Watches for userStarted without consuming anything. Dialogs and sheets are windows or

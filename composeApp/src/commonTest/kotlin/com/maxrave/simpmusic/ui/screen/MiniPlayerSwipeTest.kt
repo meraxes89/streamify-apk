@@ -162,4 +162,16 @@ class MiniPlayerSwipeTest {
             ) == MiniPlayerSwipeOutcome.SNAP_BACK,
         )
     }
+
+    @Test
+    fun nowPlayingPrewarmSizeUsesWindowShortSideMinusArtworkPadding() {
+        // Portrait tablet sheet: artwork is the full window width minus 20dp padding per side.
+        assertEquals(1510, nowPlayingArtworkPrewarmSizePx(1600, 2560, artworkHorizontalPaddingPx = 45))
+        // Landscape tablet: same square bound, still >= the side-panel artwork (~743px).
+        assertEquals(1510, nowPlayingArtworkPrewarmSizePx(2560, 1600, artworkHorizontalPaddingPx = 45))
+        // Phone portrait.
+        assertEquals(960, nowPlayingArtworkPrewarmSizePx(1080, 2400, artworkHorizontalPaddingPx = 60))
+        // Degenerate windows clamp to a positive size instead of a non-positive Coil size.
+        assertEquals(1, nowPlayingArtworkPrewarmSizePx(100, 100, artworkHorizontalPaddingPx = 60))
+    }
 }

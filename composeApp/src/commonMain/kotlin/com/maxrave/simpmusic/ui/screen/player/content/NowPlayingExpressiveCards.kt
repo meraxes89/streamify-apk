@@ -78,6 +78,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
@@ -100,6 +101,7 @@ import com.maxrave.simpmusic.ui.component.hasTiming
 import com.maxrave.simpmusic.ui.component.lyrics.ShareLyricsSheet
 import com.maxrave.simpmusic.ui.component.lyrics.toShareLyricsLines
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
+import com.maxrave.simpmusic.ui.screen.player.rememberPlayerArtworkHandoffPainter
 import com.maxrave.simpmusic.ui.icon.AvTimer
 import com.maxrave.simpmusic.ui.icon.Forward5
 import com.maxrave.simpmusic.ui.icon.Fullscreen
@@ -331,6 +333,9 @@ internal fun ExpressiveArtworkCardPage(
                                 .data(artworkUrl)
                                 .diskCachePolicy(CachePolicy.ENABLED)
                                 .diskCacheKey(artworkUrl + "BIGGER")
+                                // Saved explicitly (#583): INEXACT lets the mini-player's
+                                // displayed-size pre-decode satisfy this request from memory.
+                                .precision(Precision.INEXACT)
                                 .crossfade(550)
                                 .build(),
                         contentDescription = "",
@@ -344,7 +349,7 @@ internal fun ExpressiveArtworkCardPage(
                             if (fallback != null && fallback != artworkUrl) artworkUrl = fallback
                         },
                         contentScale = ContentScale.Crop,
-                        placeholder = rememberHolderPainter(),
+                        placeholder = rememberPlayerArtworkHandoffPainter(artworkUrl) ?: rememberHolderPainter(),
                         error = rememberHolderPainter(),
                         modifier =
                             Modifier

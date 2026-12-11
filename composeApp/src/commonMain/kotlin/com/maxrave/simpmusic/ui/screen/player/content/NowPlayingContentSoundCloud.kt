@@ -91,6 +91,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.domain.data.model.comments.YouTubeComment
@@ -146,6 +147,7 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AudioOutputShee
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicTypography
 import com.maxrave.simpmusic.ui.screen.player.content.soundcloud.SoundCloudWaveform
 import com.maxrave.simpmusic.ui.screen.player.content.soundcloud.rememberSteadyPlayhead
+import com.maxrave.simpmusic.ui.screen.player.rememberPlayerArtworkHandoffPainter
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.ui.theme.typo
@@ -887,7 +889,11 @@ private fun SoundCloudArtwork(
                         }
                     }
                     .diskCachePolicy(CachePolicy.ENABLED)
-                    .diskCacheKey(artworkUrl)
+                    // BIGGER alignment (#583): one shared disk entry with the mini-player
+                    // displayed-size pre-decode (previously this style's bare-URL key missed it).
+                    .diskCacheKey(artworkUrl + "BIGGER")
+                    // Saved explicitly (#583): INEXACT lets the pre-decode satisfy this request.
+                    .precision(Precision.INEXACT)
                     .crossfade(550)
                     .build()
             }
@@ -904,7 +910,7 @@ private fun SoundCloudArtwork(
                     if (fallback != null && fallback != artworkUrl) artworkUrl = fallback
                 },
                 contentScale = ContentScale.Crop,
-                placeholder = rememberHolderPainter(),
+                placeholder = rememberPlayerArtworkHandoffPainter(artworkUrl) ?: rememberHolderPainter(),
                 error = rememberHolderPainter(),
                 modifier =
                     Modifier

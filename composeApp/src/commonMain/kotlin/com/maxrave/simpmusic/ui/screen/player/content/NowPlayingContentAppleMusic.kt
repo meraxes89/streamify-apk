@@ -83,6 +83,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
@@ -136,6 +137,7 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.songInfoSlide
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.displayName
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicMesh
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicTypography
+import com.maxrave.simpmusic.ui.screen.player.rememberPlayerArtworkHandoffPainter
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
 import com.maxrave.simpmusic.ui.theme.seed
@@ -1163,7 +1165,11 @@ private fun AppleMusicArtworkPage(
                             }
                         }
                         .diskCachePolicy(CachePolicy.ENABLED)
-                        .diskCacheKey(artworkUrl)
+                        // BIGGER alignment (#583): one shared disk entry with the mini-player
+                        // displayed-size pre-decode (previously this style's bare-URL key missed it).
+                        .diskCacheKey(artworkUrl + "BIGGER")
+                        // Saved explicitly (#583): INEXACT lets the pre-decode satisfy this request.
+                        .precision(Precision.INEXACT)
                         .crossfade(550)
                         .build()
                 }
@@ -1193,7 +1199,7 @@ private fun AppleMusicArtworkPage(
                         if (fallback != null && fallback != artworkUrl) artworkUrl = fallback
                     },
                     contentScale = ContentScale.Crop,
-                    placeholder = rememberHolderPainter(),
+                    placeholder = rememberPlayerArtworkHandoffPainter(artworkUrl) ?: rememberHolderPainter(),
                     error = rememberHolderPainter(),
                     // The artwork DISSOLVES (alpha mask) instead of being covered by a colour
                     // overlay: that overlay had to land on exactly the page's colour at that Y,
