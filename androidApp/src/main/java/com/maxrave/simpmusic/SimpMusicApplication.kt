@@ -7,6 +7,9 @@ import android.util.Log
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import cat.ereza.customactivityoncrash.config.CaocConfig
+import co.touchlab.kermit.LogcatWriter
+import co.touchlab.kermit.Severity
+import co.touchlab.kermit.Logger as KermitLogger
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -128,6 +131,13 @@ class SimpMusicApplication :
         // First, so the rest of startup reaches the App log too (Settings → Developer option).
         // Capture stays off until the user turns it on in the App log screen (#527 follow-up).
         com.maxrave.simpmusic.ui.screen.other.AppLogCapture.install(File(filesDir, "logs").path)
+        // Debug builds only: mirror every log line (Debug and up) to logcat so an
+        // `adb logcat` capture needs no in-app toggle. Release builds keep the
+        // file writers above as the only output. No-op when not debuggable.
+        if (BuildConfig.DEBUG) {
+            KermitLogger.setMinSeverity(Severity.Verbose)
+            KermitLogger.addLogWriter(LogcatWriter(Severity.Verbose))
+        }
         // HomeBrain segmented store root (filesDir/home-brain) — before Koin resolves brain adapters.
         com.streamify.brain.adapter.AndroidBrainSegmentWriter.install(this)
         configCrashlytics(this, BuildKonfig.sentryDsn)
