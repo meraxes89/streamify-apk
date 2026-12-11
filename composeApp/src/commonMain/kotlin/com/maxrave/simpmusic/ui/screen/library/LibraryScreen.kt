@@ -712,7 +712,10 @@ private fun YourLibraryTabContent(
                             }
 
                             if (!localPlaylistsList.isNullOrEmpty()) {
+                                val localPlaylistsRowState = rememberLazyListState()
+                                BindSovereignScrollPacing(localPlaylistsRowState)
                                 LazyRow(
+                                    state = localPlaylistsRowState,
                                     modifier = Modifier.fillMaxWidth(),
                                     contentPadding = PaddingValues(horizontal = 10.dp),
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),

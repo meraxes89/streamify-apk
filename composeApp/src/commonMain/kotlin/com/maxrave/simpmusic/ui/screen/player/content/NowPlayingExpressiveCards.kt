@@ -1060,10 +1060,11 @@ internal fun ExpressiveCollapsedToolbar(
                             .align(Alignment.BottomCenter),
                 ) {
                     LeftToRight {
-                        val barTimeline by state.timelineFlow.collectAsStateWithLifecycle()
+                        val barTimelineState = state.timelineFlow.collectAsStateWithLifecycle()
                         ProgressRail(
                             progressProvider = {
-                                if (barTimeline.total > 0L) barTimeline.current.toFloat() / barTimeline.total else 0f
+                                val timeline = barTimelineState.value
+                                if (timeline.total > 0L) timeline.current.toFloat() / timeline.total else 0f
                             },
                             color = colorScheme.primary,
                             trackColor = colorScheme.surfaceContainerHighest,

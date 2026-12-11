@@ -67,6 +67,7 @@ class SimpMusicApplication :
     private val notificationRuntimeInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
 
     // Set only by newImageLoader(); onTrimMemory must never force-create the singleton to trim it.
+    @Volatile
     private var coilImageLoader: ImageLoader? = null
 
     override val workManagerConfiguration: Configuration
