@@ -114,6 +114,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.eygraber.uri.Uri
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.ui.theme.motionSpec
@@ -128,6 +129,7 @@ import com.maxrave.domain.data.model.mood.Mood
 import com.maxrave.domain.extension.now
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
 import com.maxrave.simpmusic.utils.isQuickPicksShelf
+import com.maxrave.simpmusic.utils.withQuickPicksArtistsTrimmed
 import com.maxrave.simpmusic.utils.filterForHybridBelowBrain
 import com.maxrave.simpmusic.utils.pinQuickPicksToTop
 import com.maxrave.simpmusic.utils.resolveHomeBarExpanded
@@ -148,7 +150,7 @@ import com.maxrave.simpmusic.expect.ui.HorizontalScrollBar
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
-import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.LocalWindowBackdrop
 import com.streamify.navigation.LocalNavAnimatedVisibilityScope
@@ -307,12 +309,9 @@ fun HomeScreen(
                 if (active) {
                     userHasScrolled = true
                 }
-                SovereignBackdropRegistry.setScrollInProgress(active)
             }
     }
-    DisposableEffect(Unit) {
-        onDispose { SovereignBackdropRegistry.setScrollInProgress(false) }
-    }
+    BindSovereignScrollPacing(scrollState)
     val isScrollingUp = scrollState.isScrollingUp()
     val accountInfo by viewModel.accountInfo.collectAsStateWithLifecycle()
     val homeData by viewModel.homeItemList.collectAsStateWithLifecycle()
@@ -999,6 +998,7 @@ fun HomeScreen(
                                                         .Builder(context)
                                                         .data(headerImage)
                                                         .size(360)
+                                                        .precision(Precision.INEXACT)
                                                         .crossfade(550)
                                                         .build()
                                                 }
@@ -1113,6 +1113,7 @@ fun HomeScreen(
                                                     .Builder(context)
                                                     .data(headerImage)
                                                     .size(360)
+                                                    .precision(Precision.INEXACT)
                                                     .crossfade(550)
                                                     .build()
                                             }
@@ -1165,24 +1166,7 @@ fun HomeScreen(
                                     if (getPlatform() != Platform.Android) Spacer(modifier = Modifier.height(8.dp))
                                     if (item.isQuickPicksShelf(quickPicksTitle)) {
                                         QuickPicks(
-                                            homeItem =
-                                                item.let { content ->
-                                                    content.copy(
-                                                        contents =
-                                                            content.contents.mapNotNull { ct ->
-                                                                ct?.copy(
-                                                                    artists =
-                                                                        ct.artists?.let { art ->
-                                                                            if (art.size > 1) {
-                                                                                art.dropLast(1)
-                                                                            } else {
-                                                                                art
-                                                                            }
-                                                                        },
-                                                                )
-                                                            },
-                                                    )
-                                                },
+                                            homeItem = remember(item) { item.withQuickPicksArtistsTrimmed() },
                                             navController = navController,
                                             viewModel = viewModel,
                                         )
@@ -1708,6 +1692,7 @@ private fun AccountAvatar(
                     .Builder(platformContext)
                     .data(thumbnailUrl)
                     .size(avatarSizePx, avatarSizePx)
+                    .precision(Precision.INEXACT)
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .diskCacheKey(thumbnailUrl)
                     .crossfade(true)
@@ -1753,6 +1738,7 @@ fun QuickPicks(
     viewModel: HomeViewModel = koinInject(),
 ) {
     val lazyListState = rememberLazyGridState()
+    BindSovereignScrollPacing(lazyListState)
     val snapperFlingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyGridState = lazyListState, snapPosition = SnapPosition.Start))
     val isPortrait = com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass.current.isCompact
     var bottomSheetShow by remember { mutableStateOf(false) }
@@ -1832,7 +1818,7 @@ fun QuickPicks(
             state = lazyListState,
             flingBehavior = snapperFlingBehavior,
         ) {
-            itemsIndexed(homeItem.contents, key = { idx, it -> it?.videoId ?: it?.browseId ?: "qp_${idx}_${it?.title}" }) { _, it ->
+            itemsIndexed(homeItem.contents, key = { idx, it -> it?.videoId ?: it?.browseId ?: "qp_${idx}_${it?.title}" }, contentType = { _, _ -> "quick_picks_item" }) { _, it ->
                 if (it != null) {
                     QuickPicksItem(
                         onClick = {
@@ -1891,6 +1877,7 @@ fun MoodMomentAndGenre(
         // "For you" section, and hid the real Genres section altogether.
         mood.sections.forEach { section ->
             val gridState = rememberLazyGridState()
+            BindSovereignScrollPacing(gridState)
             val flingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyGridState = gridState))
             Text(
                 text = section.title,
@@ -1908,7 +1895,7 @@ fun MoodMomentAndGenre(
                 state = gridState,
                 flingBehavior = flingBehavior,
             ) {
-                items(section.items, key = { it.params }) { item ->
+                items(section.items, key = { it.params }, contentType = { _ -> "mood_genre_item" }) { item ->
                     MoodMomentAndGenreHomeItem(
                         title = item.title,
                         stripeColor = item.stripeColor,
@@ -1964,6 +1951,7 @@ fun ChartData(
     val navigator = LocalStreamifyNavigator.current
 
     val lazyListState2 = rememberLazyGridState()
+    BindSovereignScrollPacing(lazyListState2)
     // Start, not the default Center: a centred column leaves the one before it cut through its rank.
     val snapperFlingBehavior2 =
         rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyGridState = lazyListState2, snapPosition = SnapPosition.Start))
@@ -1984,6 +1972,7 @@ fun ChartData(
                         .padding(vertical = 10.dp),
             )
             val lazyListState = rememberLazyListState()
+            BindSovereignScrollPacing(lazyListState)
             val snapperFlingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = lazyListState))
             LazyRow(
                 modifier = Modifier.mouseDragScroll(lazyListState, snapperFlingBehavior),
@@ -1993,7 +1982,7 @@ fun ChartData(
                 items(item.playlists.size, key = { index ->
                     val data = item.playlists[index]
                     data.id.ifEmpty { "${data.title}_$index" }
-                }) {
+                }, contentType = { _ -> "playlist_row_item" }) {
                     val pl = item.playlists[it]
                     val thumbUrl = pl.thumbnails.lastOrNull()?.url ?: pl.thumbnails.firstOrNull()?.url
                     val chartHeroKey = HeroKeys.of(origin = "playlist", id = pl.id, mount = "home_chart_legacy")
@@ -2041,7 +2030,7 @@ fun ChartData(
             items(chart.artists.itemArtists.size, key = { index ->
                 val item = chart.artists.itemArtists[index]
                 item.browseId.ifEmpty { "${item.title}_$index" }
-            }) {
+            }, contentType = { _ -> "chart_artist_item" }) {
                 val data = chart.artists.itemArtists[it]
                 ItemArtistChart(
                     onClick = {
@@ -2075,6 +2064,7 @@ fun ChartData(
                         .padding(vertical = 10.dp),
             )
             val podcastGridState = rememberLazyGridState()
+            BindSovereignScrollPacing(podcastGridState)
             val podcastFlingBehavior =
                 rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyGridState = podcastGridState, snapPosition = SnapPosition.Start))
             LazyHorizontalGrid(
@@ -2083,7 +2073,7 @@ fun ChartData(
                 state = podcastGridState,
                 flingBehavior = podcastFlingBehavior,
             ) {
-                items(podcasts.shows.size, key = { index -> podcasts.shows[index].browseId.ifEmpty { "podcast_$index" } }) {
+                items(podcasts.shows.size, key = { index -> podcasts.shows[index].browseId.ifEmpty { "podcast_$index" } }, contentType = { _ -> "podcast_item" }) {
                     val data = podcasts.shows[it]
                     ItemArtistChart(
                         onClick = { navController.navigateGuarded(navigator, PodcastDestination(podcastId = data.browseId)) },

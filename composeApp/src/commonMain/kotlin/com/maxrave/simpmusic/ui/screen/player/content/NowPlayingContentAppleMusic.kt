@@ -83,6 +83,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
@@ -90,7 +91,6 @@ import com.maxrave.domain.mediaservice.handler.RepeatState
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.DeviceVolumeController
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
-import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.maxrave.simpmusic.expect.ui.SovereignArtBlurCache
 import com.maxrave.simpmusic.expect.ui.isLiveRenderEffectBlurSupported
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
@@ -136,6 +136,7 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.songInfoSlide
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.displayName
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicMesh
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicTypography
+import com.maxrave.simpmusic.ui.screen.player.rememberPlayerArtworkHandoffPainter
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.LocalSovereignGraphicsBeta
 import com.maxrave.simpmusic.ui.theme.seed
@@ -1163,7 +1164,11 @@ private fun AppleMusicArtworkPage(
                             }
                         }
                         .diskCachePolicy(CachePolicy.ENABLED)
-                        .diskCacheKey(artworkUrl)
+                        // BIGGER alignment (#583): one shared disk entry with the mini-player
+                        // displayed-size pre-decode (previously this style's bare-URL key missed it).
+                        .diskCacheKey(artworkUrl?.let { it + "BIGGER" })
+                        // Saved explicitly (#583): INEXACT lets the pre-decode satisfy this request.
+                        .precision(Precision.INEXACT)
                         .crossfade(550)
                         .build()
                 }
@@ -1193,7 +1198,7 @@ private fun AppleMusicArtworkPage(
                         if (fallback != null && fallback != artworkUrl) artworkUrl = fallback
                     },
                     contentScale = ContentScale.Crop,
-                    placeholder = rememberHolderPainter(),
+                    placeholder = rememberPlayerArtworkHandoffPainter(artworkUrl) ?: rememberHolderPainter(),
                     error = rememberHolderPainter(),
                     // The artwork DISSOLVES (alpha mask) instead of being covered by a colour
                     // overlay: that overlay had to land on exactly the page's colour at that Y,
@@ -1271,8 +1276,9 @@ private fun AppleMusicArtworkPage(
                                     // like a card; wide ones run edge to edge and stay square.
                                     .then(if (ratio < 1f) Modifier.clip(ArtworkShape) else Modifier),
                         ) {
-                            val timelineState by state.timelineFlow.collectAsStateWithLifecycle()
-                            MediaPlayerViewWithSubtitle(
+                            TimelineMediaPlayerViewWithSubtitle(
+                                timelineFlow = state.timelineFlow,
+                                isSheetCollapsed = state.isSheetCollapsed,
                                 playerName = MAIN_PLAYER,
                                 // fillMaxWidth, never fillMaxSize: a free height lets the surface's
                                 // own aspect ratio apply, which is what stops it being stretched.
@@ -1280,7 +1286,6 @@ private fun AppleMusicArtworkPage(
                                 shouldShowSubtitle = showSubtitle,
                                 shouldPip = false,
                                 shouldScaleDownSubtitle = true,
-                                timelineState = timelineState,
                                 lyricsData = state.screenData.lyricsData?.lyrics,
                                 translatedLyricsData = state.screenData.lyricsData?.translatedLyrics?.first,
                                 isInPipMode = state.isInPipMode,

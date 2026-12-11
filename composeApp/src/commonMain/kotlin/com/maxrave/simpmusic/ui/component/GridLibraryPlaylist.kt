@@ -62,6 +62,7 @@ import com.maxrave.domain.data.type.MonthlyRecapItem
 import com.maxrave.domain.data.type.PlaylistType
 import com.maxrave.domain.utils.LocalResource
 import com.maxrave.logger.Logger
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.extension.angledGradientBackground
@@ -151,6 +152,7 @@ internal inline fun <reified T> GridLibraryPlaylist(
     noinline onReload: () -> Unit,
 ) {
     val isScrollingUp = state.isScrollingUp()
+    BindSovereignScrollPacing(state)
 
     var isGridView by rememberSaveable { mutableStateOf(true) }
     var sortOption by rememberSaveable { mutableStateOf(LibrarySortOption.DEFAULT) }
@@ -490,7 +492,13 @@ internal inline fun <reified T> GridLibraryPlaylist(
                                 else -> "${extractLibraryItemTitle(item)}_${item.hashCode()}"
                             }
                         },
-                        contentType = { if (isGridView) "grid" else "row" },
+                        contentType = { item ->
+                            when {
+                                !isGridView -> "row"
+                                item is LocalPlaylistEntity && item.thumbnail == null -> "grid_quad"
+                                else -> "grid"
+                            }
+                        },
                     ) { item ->
                         if (item !is PlaylistType) {
                             return@items

@@ -56,7 +56,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -112,12 +111,12 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.kmpalette.rememberPaletteState
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.domain.mediaservice.handler.RepeatState
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
-import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.extension.LeftToRight
 import com.maxrave.simpmusic.extension.elapsedLabel
@@ -137,7 +136,6 @@ import com.maxrave.simpmusic.ui.component.ExplicitBadge
 import com.maxrave.simpmusic.ui.component.HeartCheckBox
 import com.maxrave.simpmusic.ui.component.LyricsOffsetBar
 import com.maxrave.simpmusic.ui.component.LyricsView
-import com.maxrave.simpmusic.ui.component.PlayPauseButton
 import com.maxrave.simpmusic.ui.component.PlayerControlLayout
 import com.maxrave.simpmusic.ui.component.hasTiming
 import com.maxrave.simpmusic.ui.component.lyrics.ShareLyricsSheet
@@ -597,6 +595,9 @@ fun NowPlayingContentSpotify(
                                                         .data(artworkUrl)
                                                         .diskCachePolicy(CachePolicy.ENABLED)
                                                         .diskCacheKey(artworkUrl + "BIGGER")
+                                                        // Saved explicitly (#583): INEXACT lets the mini-player's
+                                                        // displayed-size pre-decode satisfy this request from memory.
+                                                        .precision(Precision.INEXACT)
                                                         .crossfade(550)
                                                         .build(),
                                                 contentDescription = "",
@@ -657,14 +658,14 @@ fun NowPlayingContentSpotify(
                                                         .background(Color.Black),
                                             ) {
                                                 Box(Modifier.fillMaxSize()) {
-                                                    val timelineState by state.timelineFlow.collectAsStateWithLifecycle()
-                                                    MediaPlayerViewWithSubtitle(
+                                                    TimelineMediaPlayerViewWithSubtitle(
+                                                        timelineFlow = state.timelineFlow,
+                                                        isSheetCollapsed = state.isSheetCollapsed,
                                                         playerName = MAIN_PLAYER,
                                                         modifier = Modifier.align(Alignment.Center),
                                                         shouldShowSubtitle = internalShowSubtitle,
                                                         shouldPip = false,
                                                         shouldScaleDownSubtitle = true,
-                                                        timelineState = timelineState,
                                                         lyricsData = state.screenData.lyricsData?.lyrics,
                                                         translatedLyricsData = state.screenData.lyricsData?.translatedLyrics?.first,
                                                         isInPipMode = state.isInPipMode,
@@ -1791,21 +1792,13 @@ fun NowPlayingContentSpotify(
                             actions.onUIEvent(UIEvent.ToggleLike)
                         }
                         Spacer(modifier = Modifier.width(15.dp))
-                        val toolbarTimeline by state.timelineFlow.collectAsStateWithLifecycle()
-                        Crossfade(targetState = toolbarTimeline.loading, label = "") {
-                            if (it) {
-                                Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        color = Color.LightGray,
-                                        strokeWidth = 3.dp,
-                                    )
-                                }
-                            } else {
-                                PlayPauseButton(isPlaying = state.controllerState.isPlaying, modifier = Modifier.size(48.dp)) {
-                                    actions.onUIEvent(UIEvent.PlayPause)
-                                }
-                            }
+                        ToolbarPlayPauseLeaf(
+                            timelineFlow = state.timelineFlow,
+                            isSheetCollapsed = state.isSheetCollapsed,
+                            isPlaying = state.controllerState.isPlaying,
+                            loadingColor = Color.LightGray,
+                        ) {
+                            actions.onUIEvent(UIEvent.PlayPause)
                         }
                     }
                     Box(
@@ -1814,10 +1807,11 @@ fun NowPlayingContentSpotify(
                                 .wrapContentSize(Alignment.Center)
                                 .align(Alignment.BottomCenter),
                     ) {
-                        val barTimeline by state.timelineFlow.collectAsStateWithLifecycle()
+                        val barTimelineState = state.timelineFlow.collectAsStateWithLifecycle()
                         ProgressRail(
                             progressProvider = {
-                                if (barTimeline.total > 0L) barTimeline.current.toFloat() / barTimeline.total else 0f
+                                val timeline = barTimelineState.value
+                                if (timeline.total > 0L) timeline.current.toFloat() / timeline.total else 0f
                             },
                             color = Color.White,
                             trackColor = Color.Gray.copy(alpha = 0.4f),

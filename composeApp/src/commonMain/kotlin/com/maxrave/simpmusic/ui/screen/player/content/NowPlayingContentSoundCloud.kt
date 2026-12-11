@@ -91,13 +91,13 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.domain.data.model.comments.YouTubeComment
 import com.maxrave.domain.mediaservice.handler.RepeatState
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.expect.ui.MediaPlayerView
-import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.isSovereignBlurAllowed
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
@@ -146,6 +146,7 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AudioOutputShee
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicTypography
 import com.maxrave.simpmusic.ui.screen.player.content.soundcloud.SoundCloudWaveform
 import com.maxrave.simpmusic.ui.screen.player.content.soundcloud.rememberSteadyPlayhead
+import com.maxrave.simpmusic.ui.screen.player.rememberPlayerArtworkHandoffPainter
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.seed
 import com.maxrave.simpmusic.ui.theme.typo
@@ -352,7 +353,8 @@ private fun NowPlayingSoundCloudLayout(
     // track's position after a paused skip). Collecting into a mutableLongStateOf
     // (the LyricsView rawReports pattern) makes the provider a snapshot read.
     val timelineMs = remember(state.timelineFlow) { mutableLongStateOf(state.timelineFlow.value.current) }
-    LaunchedEffect(state.timelineFlow) {
+    LaunchedEffect(state.timelineFlow, state.isSheetCollapsed) {
+        if (state.isSheetCollapsed) return@LaunchedEffect
         state.timelineFlow.collect { timelineMs.longValue = it.current }
     }
     // Not running while a scrub settles either: it then follows the reports, so it starts again from
@@ -887,7 +889,11 @@ private fun SoundCloudArtwork(
                         }
                     }
                     .diskCachePolicy(CachePolicy.ENABLED)
-                    .diskCacheKey(artworkUrl)
+                    // BIGGER alignment (#583): one shared disk entry with the mini-player
+                    // displayed-size pre-decode (previously this style's bare-URL key missed it).
+                    .diskCacheKey(artworkUrl?.let { it + "BIGGER" })
+                    // Saved explicitly (#583): INEXACT lets the pre-decode satisfy this request.
+                    .precision(Precision.INEXACT)
                     .crossfade(550)
                     .build()
             }
@@ -904,7 +910,7 @@ private fun SoundCloudArtwork(
                     if (fallback != null && fallback != artworkUrl) artworkUrl = fallback
                 },
                 contentScale = ContentScale.Crop,
-                placeholder = rememberHolderPainter(),
+                placeholder = rememberPlayerArtworkHandoffPainter(artworkUrl) ?: rememberHolderPainter(),
                 error = rememberHolderPainter(),
                 modifier =
                     Modifier
@@ -955,15 +961,15 @@ private fun SoundCloudArtwork(
                             .padding(top = frameTop)
                             .size(width = frameHeight * ratio, height = frameHeight),
                 ) {
-                    val videoTimeline by state.timelineFlow.collectAsStateWithLifecycle()
-                    MediaPlayerViewWithSubtitle(
+                    TimelineMediaPlayerViewWithSubtitle(
+                        timelineFlow = state.timelineFlow,
+                        isSheetCollapsed = state.isSheetCollapsed,
                         playerName = MAIN_PLAYER,
                         // fillMaxWidth, never fillMaxSize: a free height lets the video keep its shape.
                         modifier = Modifier.fillMaxWidth().align(Alignment.Center),
                         shouldShowSubtitle = showSubtitle,
                         shouldScaleDownSubtitle = true,
                         isInPipMode = state.isInPipMode,
-                        timelineState = videoTimeline,
                         lyricsData = state.screenData.lyricsData?.lyrics,
                         translatedLyricsData = state.screenData.lyricsData?.translatedLyrics?.first,
                         mainTextStyle = typo().bodyLarge,

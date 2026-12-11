@@ -58,6 +58,7 @@ import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,6 +69,9 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Dimension
+import coil3.size.Precision
+import coil3.size.Size
 import coil3.toBitmap
 import com.kmpalette.rememberPaletteState
 import com.maxrave.domain.data.model.browse.album.Track
@@ -138,6 +142,8 @@ fun PodcastScreen(
         val bm = bitmap
         if (bm != null) {
             paletteState.generate(bm)
+            // Release the full-res pin (#591); extraction holds its own ref during compute.
+            bitmap = null
         }
     }
 
@@ -217,15 +223,23 @@ fun PodcastScreen(
                                 Column(
                                     horizontalAlignment = Alignment.Start,
                                 ) {
+                                    val heroContext = LocalPlatformContext.current
+                                    val heroHeightPx = with(LocalDensity.current) { 250.dp.roundToPx() }.coerceAtLeast(1)
+                                    val heroUrl = data.thumbnail.lastOrNull()?.url
                                     AsyncImage(
                                         model =
-                                            ImageRequest
-                                                .Builder(LocalPlatformContext.current)
-                                                .data(data.thumbnail.lastOrNull()?.url)
-                                                .diskCachePolicy(CachePolicy.ENABLED)
-                                                .diskCacheKey(data.thumbnail.lastOrNull()?.url)
-                                                .crossfade(true)
-                                                .build(),
+                                            remember(heroUrl, heroHeightPx, heroContext) {
+                                                ImageRequest
+                                                    .Builder(heroContext)
+                                                    .data(heroUrl)
+                                                    .size(Size(Dimension.Undefined, Dimension.Pixels(heroHeightPx)))
+                                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                                    .memoryCachePolicy(CachePolicy.ENABLED)
+                                                    .precision(Precision.INEXACT)
+                                                    .diskCacheKey(heroUrl)
+                                                    .crossfade(true)
+                                                    .build()
+                                            },
                                         placeholder = rememberHolderPainter(square = true),
                                         error = rememberHolderPainter(square = true),
                                         contentDescription = null,

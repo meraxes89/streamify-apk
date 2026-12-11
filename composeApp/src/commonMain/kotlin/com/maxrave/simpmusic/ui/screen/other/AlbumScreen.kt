@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -72,10 +74,12 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kmpalette.rememberPaletteState
 import com.kyant.backdrop.highlight.Highlight
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.extension.sovereignBarBlurStyle
 import com.maxrave.simpmusic.ui.component.DownloadingIndicator
+import com.maxrave.simpmusic.ui.component.buildHeroImageRequest
 import com.maxrave.domain.data.entities.DownloadState
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.utils.toSongEntity
@@ -189,6 +193,7 @@ fun AlbumScreen(
     }
 
     val lazyState = rememberLazyListState()
+    BindSovereignScrollPacing(lazyState)
     val firstItemVisible by remember {
         derivedStateOf {
             lazyState.firstVisibleItemIndex == 0
@@ -213,9 +218,14 @@ fun AlbumScreen(
 
     LaunchedEffect(bitmap) {
         val bm = bitmap
-        if (bm != null && paletteGeneratedFor != uiState.thumbnail) {
-            paletteState.generate(bm)
-            paletteGeneratedFor = uiState.thumbnail
+        if (bm != null) {
+            if (paletteGeneratedFor != uiState.thumbnail) {
+                paletteState.generate(bm)
+                paletteGeneratedFor = uiState.thumbnail
+            }
+            // Release the full-res pin (#591): extraction holds its own ref during compute;
+            // our state ref would otherwise keep the GPU texture resident past Coil eviction.
+            bitmap = null
         }
     }
 
@@ -293,33 +303,37 @@ fun AlbumScreen(
                                         ) {
                                             // Inner Box — backdrop SOURCE (artwork + overlays only, NO glass)
                                             Box(modifier = Modifier.fillMaxSize().then(if (LocalLiquidGlassEnabled.current && LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true) Modifier.layerBackdrop(artworkBackdrop) else Modifier)) {
-                                                AsyncImage(
-                                                    model =
-                                                        ImageRequest
-                                                            .Builder(LocalPlatformContext.current)
-                                                            .data(uiState.thumbnail)
-                                                            .apply {
-                                                                navSeed?.artworkCacheKey?.let { placeholderMemoryCacheKey(it) }
-                                                            }
-                                                            .diskCachePolicy(CachePolicy.ENABLED)
-                                                            .memoryCachePolicy(CachePolicy.ENABLED)
-                                                            .diskCacheKey(uiState.thumbnail)
-                                                            .memoryCacheKey(uiState.thumbnail)
-                                                            .crossfade(550)
-                                                            .build(),
-                                                    placeholder = rememberHolderPainter(),
-                                                    error = rememberHolderPainter(),
-                                                    contentDescription = null,
-                                                    contentScale = ContentScale.Crop,
-                                                    onSuccess = {
-                                                        bitmap = it.result.image.toImageBitmap()
-                                                    },
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .then(
-                                                            navSeed?.heroKey?.let { Modifier.sharedHero(it) } ?: Modifier,
-                                                        ),
-                                                )
+                                                BoxWithConstraints {
+                                                    val heroContext = LocalPlatformContext.current
+                                                    val heroDensity = LocalDensity.current
+                                                    val widthPx = with(heroDensity) { maxWidth.roundToPx() }
+                                                    val heightPx = with(heroDensity) { maxHeight.roundToPx() }
+                                                    val heroRequest =
+                                                        remember(uiState.thumbnail, navSeed?.artworkCacheKey, heroContext, widthPx, heightPx) {
+                                                            buildHeroImageRequest(
+                                                                context = heroContext,
+                                                                url = uiState.thumbnail,
+                                                                widthPx = widthPx,
+                                                                heightPx = heightPx,
+                                                                placeholderCacheKey = navSeed?.artworkCacheKey,
+                                                            )
+                                                        }
+                                                    AsyncImage(
+                                                        model = heroRequest,
+                                                        placeholder = rememberHolderPainter(),
+                                                        error = rememberHolderPainter(),
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        onSuccess = {
+                                                            bitmap = it.result.image.toImageBitmap()
+                                                        },
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .then(
+                                                                navSeed?.heroKey?.let { Modifier.sharedHero(it) } ?: Modifier,
+                                                            ),
+                                                    )
+                                                }
                                                 // Subtle bottom gradient — keeps artwork visible behind
                                                 // the title text and blends artwork edge seamlessly into
                                                 // the muted palette page background (Apple Music style).
@@ -456,17 +470,19 @@ fun AlbumScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                                                     verticalAlignment = Alignment.Top,
                                                 ) {
+                                                    val heroContext = LocalPlatformContext.current
+                                                    val heroDensity = LocalDensity.current
+                                                    val heroSizePx = with(heroDensity) { 280.dp.roundToPx() }
                                                     AsyncImage(
                                                         model =
-                                                            ImageRequest
-                                                                .Builder(LocalPlatformContext.current)
-                                                                .data(uiState.thumbnail)
-                                                                .diskCachePolicy(CachePolicy.ENABLED)
-                                                                .memoryCachePolicy(CachePolicy.ENABLED)
-                                                                .diskCacheKey(uiState.thumbnail)
-                                                                .memoryCacheKey(uiState.thumbnail)
-                                                                .crossfade(550)
-                                                                .build(),
+                                                            remember(uiState.thumbnail, heroContext, heroSizePx) {
+                                                                buildHeroImageRequest(
+                                                                    context = heroContext,
+                                                                    url = uiState.thumbnail,
+                                                                    widthPx = heroSizePx,
+                                                                    heightPx = heroSizePx,
+                                                                )
+                                                            },
                                                         placeholder = rememberHolderPainter(),
                                                         error = rememberHolderPainter(),
                                                         contentDescription = null,
@@ -967,6 +983,7 @@ fun AlbumScreen(
                                         ),
                                 )
                                 val otherVersionRowState = rememberLazyListState()
+                                BindSovereignScrollPacing(otherVersionRowState)
                                 LazyRow(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.padding(horizontal = 12.dp).mouseDragScroll(otherVersionRowState),

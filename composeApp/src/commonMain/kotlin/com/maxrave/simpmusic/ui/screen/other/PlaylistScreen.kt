@@ -97,6 +97,7 @@ import coil3.request.crossfade
 import coil3.toBitmap
 import com.kyant.backdrop.highlight.Highlight
 import com.kmpalette.rememberPaletteState
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.extension.sovereignBarBlurStyle
@@ -219,6 +220,7 @@ fun PlaylistScreen(
     var searchBarHeightPx by remember { mutableStateOf(0) }
 
     val lazyState = rememberLazyListState()
+    BindSovereignScrollPacing(lazyState)
     val firstItemVisible by remember {
         derivedStateOf {
             lazyState.firstVisibleItemIndex == 0
@@ -351,9 +353,15 @@ fun PlaylistScreen(
 
     LaunchedEffect(bitmap) {
         val bm = bitmap
-        if (bm != null && currentThumbnail != null && paletteGeneratedFor != currentThumbnail) {
-            paletteState.generate(bm)
-            paletteGeneratedFor = currentThumbnail
+        if (bm != null) {
+            if (currentThumbnail != null && paletteGeneratedFor != currentThumbnail) {
+                paletteState.generate(bm)
+                paletteGeneratedFor = currentThumbnail
+            }
+            if (currentThumbnail != null) {
+                // Release the full-res pin (#591); extraction holds its own ref during compute.
+                bitmap = null
+            }
         }
     }
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -48,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import androidx.compose.ui.platform.LocalDensity
 import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -129,34 +132,36 @@ fun CollectionHeroHeader(
                         .height((state.screenHeightDp / 2).dp),
             ) {
                 Box(modifier = Modifier.fillMaxSize().then(if (LocalLiquidGlassEnabled.current && LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true) Modifier.layerBackdrop(artworkBackdrop) else Modifier)) {
-                    AsyncImage(
-                        model =
-                            ImageRequest
-                                .Builder(LocalPlatformContext.current)
-                                .data(state.artworkUrl)
-                                .apply {
-                                    state.artworkCacheKey?.let { placeholderMemoryCacheKey(it) }
-                                }.diskCachePolicy(CachePolicy.ENABLED)
-                                .memoryCachePolicy(CachePolicy.ENABLED)
-                                .apply {
-                                    state.artworkUrl?.let {
-                                        diskCacheKey(it)
-                                        memoryCacheKey(it)
-                                    }
-                                }.crossfade(550)
-                                .build(),
-                        placeholder = rememberHolderPainter(),
-                        error = rememberHolderPainter(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        onSuccess = { onImageBitmapReady(it.result.image.toImageBitmap()) },
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .then(
-                                    state.heroKey?.let { Modifier.sharedHero(it) } ?: Modifier,
-                                ),
-                    )
+                    BoxWithConstraints {
+                        val heroContext = LocalPlatformContext.current
+                        val heroDensity = LocalDensity.current
+                        val widthPx = with(heroDensity) { maxWidth.roundToPx() }
+                        val heightPx = with(heroDensity) { maxHeight.roundToPx() }
+                        val heroRequest =
+                            remember(state.artworkUrl, state.artworkCacheKey, heroContext, widthPx, heightPx) {
+                                buildHeroImageRequest(
+                                    context = heroContext,
+                                    url = state.artworkUrl,
+                                    widthPx = widthPx,
+                                    heightPx = heightPx,
+                                    placeholderCacheKey = state.artworkCacheKey,
+                                )
+                            }
+                        AsyncImage(
+                            model = heroRequest,
+                            placeholder = rememberHolderPainter(),
+                            error = rememberHolderPainter(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            onSuccess = { onImageBitmapReady(it.result.image.toImageBitmap()) },
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        state.heroKey?.let { Modifier.sharedHero(it) } ?: Modifier,
+                                    ),
+                        )
+                    }
                     Box(
                         modifier =
                             Modifier
@@ -309,20 +314,19 @@ fun CollectionHeroHeader(
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
+                        val heroContext = LocalPlatformContext.current
+                        val heroDensity = LocalDensity.current
+                        val heroSizePx = with(heroDensity) { 280.dp.roundToPx() }
                         AsyncImage(
                             model =
-                                ImageRequest
-                                    .Builder(LocalPlatformContext.current)
-                                    .data(state.artworkUrl)
-                                    .diskCachePolicy(CachePolicy.ENABLED)
-                                    .memoryCachePolicy(CachePolicy.ENABLED)
-                                    .apply {
-                                        state.artworkUrl?.let {
-                                            diskCacheKey(it)
-                                            memoryCacheKey(it)
-                                        }
-                                    }.crossfade(550)
-                                    .build(),
+                                remember(state.artworkUrl, heroContext, heroSizePx) {
+                                    buildHeroImageRequest(
+                                        context = heroContext,
+                                        url = state.artworkUrl,
+                                        widthPx = heroSizePx,
+                                        heightPx = heroSizePx,
+                                    )
+                                },
                             placeholder = rememberHolderPainter(),
                             error = rememberHolderPainter(),
                             contentDescription = null,

@@ -23,12 +23,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.maxrave.simpmusic.expect.openUrl
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.ui.component.liquidGlass
@@ -232,6 +234,8 @@ class StreamifySduiComposePorts(
                         AsyncImage(
                             model = ImageRequest.Builder(platformContext)
                                 .data(artworkUri)
+                                .size(with(LocalDensity.current) { 48.dp.roundToPx() })
+                                .precision(Precision.INEXACT)
                                 .memoryCacheKey(heroArtworkRequestKey(artworkUri, node.heroKey, 48, 48))
                                 .crossfade(true)
                                 .build(),
@@ -302,6 +306,11 @@ class StreamifySduiComposePorts(
                 AsyncImage(
                     model = ImageRequest.Builder(platformContext)
                         .data(artworkUri)
+                        .size(
+                            with(LocalDensity.current) { widthDp.dp.roundToPx() },
+                            with(LocalDensity.current) { heightDp.dp.roundToPx() },
+                        )
+                        .precision(Precision.INEXACT)
                         .memoryCacheKey(heroArtworkRequestKey(artworkUri, node.heroKey, widthDp, heightDp))
                         .crossfade(true)
                         .build(),
@@ -384,6 +393,7 @@ class StreamifySduiComposePorts(
         AsyncImage(
             model = ImageRequest.Builder(platformContext)
                 .data(node.artworkUri)
+                .precision(Precision.INEXACT)
                 .memoryCacheKey(heroArtworkRequestKey(node.artworkUri, node.heroKey, 256, 256))
                 .crossfade(true)
                 .build(),

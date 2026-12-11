@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,16 +20,46 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import coil3.PlatformContext
+import coil3.compose.LocalPlatformContext
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.size.Precision
 import com.maxrave.simpmusic.extension.angledGradientBackground
 import com.maxrave.simpmusic.ui.theme.ArtworkShape
 import com.maxrave.simpmusic.ui.theme.typo
 import org.jetbrains.compose.resources.painterResource
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.monochrome
+
+/**
+ * Display-sized request for the tilted mood cover (#589): decoded at exactly the 64dp box the
+ * painter would resolve from layout constraints, with explicitly saved [Precision.INEXACT] and
+ * the same disk entry the former raw-String model produced (Coil's default URL key).
+ */
+internal fun buildMoodCoverRequest(
+    context: PlatformContext,
+    artworkUrl: String?,
+    coverSizePx: Int,
+): ImageRequest =
+    ImageRequest
+        .Builder(context)
+        .data(artworkUrl)
+        .apply {
+            if (coverSizePx > 0) {
+                size(coverSizePx, coverSizePx)
+            }
+        }
+        .precision(Precision.INEXACT)
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .diskCachePolicy(CachePolicy.ENABLED)
+        .diskCacheKey(artworkUrl)
+        .build()
 
 /**
  * A "Moods & Genres" browse category tile: the [playlistTitleGradient] and SimpMusic badge of an
@@ -46,6 +77,13 @@ fun MoodCategoryCard(
     onClick: () -> Unit,
 ) {
     val badge = painterResource(Res.drawable.monochrome)
+    val context = LocalPlatformContext.current
+    val density = LocalDensity.current
+    val coverSizePx = with(density) { 64.dp.roundToPx() }
+    val coverRequest =
+        remember(artworkUrl, coverSizePx, context) {
+            buildMoodCoverRequest(context, artworkUrl, coverSizePx)
+        }
     Box(
         modifier =
             modifier
@@ -82,7 +120,7 @@ fun MoodCategoryCard(
     ) {
         if (artworkUrl != null) {
             AsyncImage(
-                model = artworkUrl,
+                model = coverRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier =

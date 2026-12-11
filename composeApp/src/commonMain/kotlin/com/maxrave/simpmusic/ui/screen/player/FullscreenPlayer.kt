@@ -43,6 +43,8 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,12 +66,9 @@ import androidx.navigation.NavController
 import com.maxrave.common.Config.MAIN_PLAYER
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.getPlatform
-import com.maxrave.simpmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.maxrave.simpmusic.extension.LeftToRight
 import com.maxrave.simpmusic.extension.artworkScrimBrush
-import com.maxrave.simpmusic.extension.elapsedLabel
 import com.maxrave.simpmusic.extension.formatDuration
-import com.maxrave.simpmusic.extension.lengthLabel
 import com.maxrave.simpmusic.extension.rememberIsInPipMode
 import com.maxrave.simpmusic.extension.smoothScrimBrush
 import com.maxrave.simpmusic.ui.component.AddLyricsSheet
@@ -89,6 +88,9 @@ import com.maxrave.simpmusic.ui.icon.SkipNext
 import com.maxrave.simpmusic.ui.icon.SkipPrevious
 import com.maxrave.simpmusic.ui.icon.Subtitles
 import com.maxrave.simpmusic.ui.icon.SubtitlesOff
+import com.maxrave.simpmusic.ui.screen.player.content.TimelineMediaPlayerViewWithSubtitle
+import com.maxrave.simpmusic.ui.screen.player.content.timelineElapsedLabelSeconds
+import com.maxrave.simpmusic.ui.screen.player.content.timelineTotalLabelSeconds
 import com.maxrave.simpmusic.ui.theme.overlay
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.SharedViewModel
@@ -99,6 +101,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.five_seconds
+import simpmusic.composeapp.generated.resources.live_badge
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,9 +134,9 @@ fun FullscreenPlayer(
     var isSliding by rememberSaveable {
         mutableStateOf(false)
     }
-    var sliderValue by rememberSaveable {
-        mutableFloatStateOf(0f)
-    }
+    // State holder passed down un-read (#587): the root never reads the slider value in
+    // composition, so 50ms ticks recompose only the seekbar/labels leaves, not this root.
+    val sliderValueState = rememberSaveable { mutableFloatStateOf(0f) }
     var showHideFullscreenOverlay by rememberSaveable {
         mutableStateOf(true)
     }
@@ -175,8 +178,9 @@ fun FullscreenPlayer(
     }
 
     Box {
-        FullscreenMediaSubtitleLeaf(
+        TimelineMediaPlayerViewWithSubtitle(
             timelineFlow = sharedViewModel.timeline,
+            isSheetCollapsed = false,
             playerName = MAIN_PLAYER,
             modifier =
                 Modifier
@@ -526,12 +530,12 @@ fun FullscreenPlayer(
                                 FullscreenSeekBarLeaf(
                                     timelineFlow = sharedViewModel.timeline,
                                     isSliding = isSliding,
-                                    sliderValue = sliderValue,
-                                    onSliderValueChange = { sliderValue = it },
+                                    sliderValueState = sliderValueState,
+                                    onSliderValueChange = { sliderValueState.floatValue = it },
                                     onSlidingChange = { isSliding = it },
                                     onSeekFinished = {
                                         sharedViewModel.onUIEvent(
-                                            UIEvent.UpdateProgress(sliderValue),
+                                            UIEvent.UpdateProgress(sliderValueState.floatValue),
                                         )
                                     },
                                 )
@@ -544,7 +548,7 @@ fun FullscreenPlayer(
                                 ) {
                                     FullscreenTimeLabelsLeaf(
                                         timelineFlow = sharedViewModel.timeline,
-                                        sliderValue = sliderValue,
+                                        sliderValueState = sliderValueState,
                                         modifier =
                                             Modifier
                                                 .wrapContentSize()
@@ -659,40 +663,12 @@ fun FullscreenPlayer(
     }
 }
 
-@Composable
-private fun FullscreenMediaSubtitleLeaf(
-    timelineFlow: kotlinx.coroutines.flow.StateFlow<com.maxrave.domain.data.model.streams.TimeLine>,
-    playerName: String,
-    modifier: Modifier,
-    shouldPip: Boolean,
-    shouldShowSubtitle: Boolean,
-    lyricsData: com.maxrave.domain.data.model.metadata.Lyrics?,
-    translatedLyricsData: com.maxrave.domain.data.model.metadata.Lyrics?,
-    isInPipMode: Boolean,
-    mainTextStyle: androidx.compose.ui.text.TextStyle,
-    translatedTextStyle: androidx.compose.ui.text.TextStyle,
-) {
-    val timelineState by timelineFlow.collectAsStateWithLifecycle()
-    MediaPlayerViewWithSubtitle(
-        playerName = playerName,
-        modifier = modifier,
-        shouldPip = shouldPip,
-        shouldShowSubtitle = shouldShowSubtitle,
-        timelineState = timelineState,
-        lyricsData = lyricsData,
-        translatedLyricsData = translatedLyricsData,
-        isInPipMode = isInPipMode,
-        mainTextStyle = mainTextStyle,
-        translatedTextStyle = translatedTextStyle,
-    )
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FullscreenSeekBarLeaf(
     timelineFlow: kotlinx.coroutines.flow.StateFlow<com.maxrave.domain.data.model.streams.TimeLine>,
     isSliding: Boolean,
-    sliderValue: Float,
+    sliderValueState: MutableFloatState,
     onSliderValueChange: (Float) -> Unit,
     onSlidingChange: (Boolean) -> Unit,
     onSeekFinished: () -> Unit,
@@ -755,7 +731,7 @@ private fun FullscreenSeekBarLeaf(
         }
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
             Slider(
-                value = sliderValue / 100f,
+                value = sliderValueState.floatValue / 100f,
                 onValueChange = { value ->
                     onSlidingChange(true)
                     onSliderValueChange(value * 100f)
@@ -807,21 +783,32 @@ private fun FullscreenSeekBarLeaf(
 @Composable
 private fun FullscreenTimeLabelsLeaf(
     timelineFlow: kotlinx.coroutines.flow.StateFlow<com.maxrave.domain.data.model.streams.TimeLine>,
-    sliderValue: Float,
+    sliderValueState: MutableFloatState,
     modifier: Modifier = Modifier,
 ) {
-    val timelineState by timelineFlow.collectAsStateWithLifecycle()
+    val timelineState = timelineFlow.collectAsStateWithLifecycle()
+    // Derived whole-second values (#587): this leaf recomposes only when the displayed second
+    // (or live/total) actually flips, not on every 50ms tick or slider step.
+    val isLive by remember(timelineState) { derivedStateOf { timelineState.value.isLive } }
+    val totalSeconds by remember(timelineState) {
+        derivedStateOf { timelineTotalLabelSeconds(timelineState.value.total) }
+    }
+    val elapsedSeconds by remember(timelineState, sliderValueState) {
+        derivedStateOf {
+            timelineElapsedLabelSeconds(timelineState.value.total, sliderValueState.floatValue / 100f)
+        }
+    }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = timelineState.elapsedLabel(sliderValue / 100f),
+            text = if (isLive) "" else formatDuration(elapsedSeconds * 1000L),
             style = typo().labelSmall,
         )
         Spacer(Modifier.width(4.dp))
         Text(
-            text = if (timelineState.isLive) timelineState.lengthLabel() else " / ${timelineState.lengthLabel()}",
+            text = if (isLive) stringResource(Res.string.live_badge) else " / ${formatDuration(totalSeconds * 1000L)}",
             style = typo().bodySmall,
         )
     }

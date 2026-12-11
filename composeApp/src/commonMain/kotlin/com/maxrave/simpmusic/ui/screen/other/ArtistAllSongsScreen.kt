@@ -124,6 +124,10 @@ fun ArtistAllSongsScreen(
         val bmp = bitmap ?: return@LaunchedEffect
         paletteState.generate(bmp)
         resolvedArtUrl?.let { ArtworkPaletteCache.shared.getOrExtract(it, bmp) }
+        if (resolvedArtUrl != null) {
+            // Release the full-res pin (#591); both extractions above hold their own refs.
+            bitmap = null
+        }
     }
 
     val seededFallbackBg = MaterialTheme.colorScheme.surface

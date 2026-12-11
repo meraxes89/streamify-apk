@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -89,6 +90,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.maxrave.common.Config
 import com.maxrave.domain.data.entities.AlbumEntity
 import com.maxrave.domain.data.entities.LocalPlaylistEntity
@@ -116,6 +118,7 @@ import com.maxrave.domain.mediaservice.handler.PlaylistType
 import com.maxrave.domain.mediaservice.handler.QueueData
 import com.maxrave.domain.utils.connectArtists
 import com.maxrave.domain.utils.toListName
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import com.maxrave.domain.utils.toSongEntity
 import com.maxrave.domain.utils.toTrack
 import com.maxrave.simpmusic.Platform
@@ -170,6 +173,7 @@ fun HomeItem(
     var bottomSheetShow by remember { mutableStateOf(false) }
 
     val lazyListState = rememberLazyListState()
+    BindSovereignScrollPacing(lazyListState)
     val snapperFlingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = lazyListState))
 
     var track by remember { mutableStateOf<Track?>(null) }
@@ -770,11 +774,19 @@ fun HomeItemContentPlaylist(
                     else -> null
                 }
             val thumbPx = with(LocalDensity.current) { thumbSize.roundToPx().coerceAtLeast(1) }
-            Box {
+            BoxWithConstraints {
+                // Cell-filling cards decode at the measured artwork width (#593), never the fixed
+                // thumbSize, so the retained bitmap is never smaller than the displayed pixels.
+                val effectiveThumbPx =
+                    if (fillMaxWidth) {
+                        with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
+                    } else {
+                        thumbPx
+                    }
                 if (data is LocalPlaylistEntity) {
                     PlaylistArtwork(
                         playlist = data,
-                        targetSizePx = thumbPx,
+                        targetSizePx = effectiveThumbPx,
                         modifier =
                             (if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.size(thumbSize))
                                 .aspectRatio(1f)
@@ -791,11 +803,12 @@ fun HomeItemContentPlaylist(
                 } else {
                     val context = LocalPlatformContext.current
                     val imageRequest =
-                        remember(thumb, thumbPx, context) {
+                        remember(thumb, effectiveThumbPx, context) {
                             ImageRequest
                                 .Builder(context)
                                 .data(thumb)
-                                .size(thumbPx, thumbPx)
+                                .size(effectiveThumbPx, effectiveThumbPx)
+                                .precision(Precision.INEXACT)
                                 .diskCachePolicy(CachePolicy.ENABLED)
                                 .memoryCachePolicy(CachePolicy.ENABLED)
                                 .diskCacheKey(thumb)
@@ -1809,6 +1822,7 @@ fun MoodAndGenresContentItem(
                     ).fillMaxWidth(),
         )
         val rowState = rememberLazyListState()
+        BindSovereignScrollPacing(rowState)
         LazyRow(
             modifier =
                 Modifier

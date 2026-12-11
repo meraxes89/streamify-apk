@@ -454,9 +454,10 @@ class SovereignBackdropPyramidTest {
 
     @Test
     fun scrollFreezeRegistryResetsCleanlyToFalse() {
-        SovereignBackdropRegistry.setScrollInProgress(true)
+        SovereignBackdropRegistry.resetScrollPacingForTest()
+        SovereignBackdropRegistry.acquireScrollPacing()
         assertTrue(SovereignBackdropRegistry.isScrollInProgress)
-        SovereignBackdropRegistry.setScrollInProgress(false)
+        SovereignBackdropRegistry.releaseScrollPacing()
         assertFalse(SovereignBackdropRegistry.isScrollInProgress)
     }
 
@@ -518,5 +519,65 @@ class SovereignBackdropPyramidTest {
                 currentRoute = "Home",
             ),
         )
+    }
+
+    @Test
+    fun shellBackdropInvalidationFreezesWhileSheetInMotion() {
+        // Capture reactivating mid-collapse (progress ~0.5) must not flush mid-morph (#585):
+        // the App effect freezes its trackers and this predicate suppresses regardless.
+        assertFalse(
+            shouldInvalidateBackdropForShellChange(
+                wasCaptureActive = false,
+                isCaptureActive = true,
+                previousRoute = "Home",
+                currentRoute = "Home",
+                isSheetInMotion = true,
+            ),
+        )
+        // Route switch during motion is likewise deferred, not dropped: at settle the caller
+        // re-evaluates with the pre-motion trackers and isSheetInMotion = false.
+        assertFalse(
+            shouldInvalidateBackdropForShellChange(
+                wasCaptureActive = true,
+                isCaptureActive = true,
+                previousRoute = "Search",
+                currentRoute = "Home",
+                isSheetInMotion = true,
+            ),
+        )
+        assertTrue(
+            shouldInvalidateBackdropForShellChange(
+                wasCaptureActive = true,
+                isCaptureActive = true,
+                previousRoute = "Search",
+                currentRoute = "Home",
+                isSheetInMotion = false,
+            ),
+        )
+    }
+
+    @Test
+    fun scrollPacingRefcountHoldsUntilLastRelease() {
+        SovereignBackdropRegistry.resetScrollPacingForTest()
+        try {
+            assertFalse(SovereignBackdropRegistry.isScrollInProgress)
+
+            SovereignBackdropRegistry.acquireScrollPacing()
+            SovereignBackdropRegistry.acquireScrollPacing()
+            assertTrue(SovereignBackdropRegistry.isScrollInProgress)
+
+            // One screen settling must not clear pacing for a list still flinging (#595).
+            SovereignBackdropRegistry.releaseScrollPacing()
+            assertTrue(SovereignBackdropRegistry.isScrollInProgress)
+
+            SovereignBackdropRegistry.releaseScrollPacing()
+            assertFalse(SovereignBackdropRegistry.isScrollInProgress)
+
+            // Over-release is a no-op, never negative or stuck.
+            SovereignBackdropRegistry.releaseScrollPacing()
+            assertFalse(SovereignBackdropRegistry.isScrollInProgress)
+        } finally {
+            SovereignBackdropRegistry.resetScrollPacingForTest()
+        }
     }
 }

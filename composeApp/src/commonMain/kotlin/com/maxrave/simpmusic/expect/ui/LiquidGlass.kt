@@ -3,11 +3,17 @@ package com.maxrave.simpmusic.expect.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -261,13 +267,24 @@ internal object SovereignBackdropRegistry {
     private val entries = mutableListOf<Pair<LayerBackdrop, SovereignBackdropState>>()
     private val disabledBackdrops = mutableListOf<LayerBackdrop>()
 
-    var isScrollInProgress: Boolean = false
-        private set
+    private var scrollPacingHolders: Int = 0
 
-    fun setScrollInProgress(active: Boolean) {
-        if (isScrollInProgress == active) return
-        isScrollInProgress = active
-        if (!active) {
+    /**
+     * True while at least one holder from [acquireScrollPacing] has not released. Refcounted
+     * (#595) instead of a shared boolean: several screens bind scroll pacing concurrently
+     * (nested lists, nav transitions), and dispose order across screens must never be able to
+     * clear pacing another screen is still using — or stick it on after the last release.
+     */
+    val isScrollInProgress: Boolean
+        get() = scrollPacingHolders > 0
+
+    fun acquireScrollPacing() {
+        scrollPacingHolders++
+    }
+
+    fun releaseScrollPacing() {
+        if (scrollPacingHolders <= 0) return
+        if (--scrollPacingHolders == 0) {
             entries.forEach { (_, state) ->
                 if (state.hasConsumers()) {
                     state.pacer.markSceneDirty()
@@ -275,6 +292,11 @@ internal object SovereignBackdropRegistry {
                 }
             }
         }
+    }
+
+    /** Test-only reset so the singleton counter cannot leak between test cases. */
+    internal fun resetScrollPacingForTest() {
+        scrollPacingHolders = 0
     }
 
     fun register(backdrop: LayerBackdrop, state: SovereignBackdropState) {
@@ -326,8 +348,39 @@ internal fun shouldInvalidateBackdropForShellChange(
     isCaptureActive: Boolean,
     previousRoute: String?,
     currentRoute: String?,
+    isSheetInMotion: Boolean = false,
 ): Boolean =
-    isCaptureActive && (!wasCaptureActive || previousRoute != currentRoute)
+    !isSheetInMotion && isCaptureActive && (!wasCaptureActive || previousRoute != currentRoute)
+
+/**
+ * Binds [scrollableState]'s scroll activity into [SovereignBackdropRegistry]'s refcounted
+ * pacing (#595): acquires while the state reports scrolling, releases when it settles or when
+ * the binder (or its screen) leaves composition. Balanced by construction — a binder can hold
+ * at most one acquisition at a time, and nested/multiple binders compose by count.
+ */
+@Composable
+fun BindSovereignScrollPacing(scrollableState: ScrollableState) {
+    var held by remember(scrollableState) { mutableStateOf(false) }
+    LaunchedEffect(scrollableState) {
+        snapshotFlow { scrollableState.isScrollInProgress }.collect { active ->
+            if (active && !held) {
+                SovereignBackdropRegistry.acquireScrollPacing()
+                held = true
+            } else if (!active && held) {
+                SovereignBackdropRegistry.releaseScrollPacing()
+                held = false
+            }
+        }
+    }
+    DisposableEffect(scrollableState) {
+        onDispose {
+            if (held) {
+                SovereignBackdropRegistry.releaseScrollPacing()
+                held = false
+            }
+        }
+    }
+}
 
 internal fun invalidateBackdropScene(backdrop: PlatformBackdrop) {
     SovereignBackdropRegistry.invalidateScene(backdrop)
