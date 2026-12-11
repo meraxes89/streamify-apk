@@ -66,4 +66,4 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 
 - Re-verify manifest permissions against current targetSdk.
 
-<!-- doc-verified-against: 33e3c4eeda6dc769fd68a4525de4b1701032851f -->
+<!-- doc-verified-against: 565767e8a40eb56157d857a3b5e869724bab8408 -->
