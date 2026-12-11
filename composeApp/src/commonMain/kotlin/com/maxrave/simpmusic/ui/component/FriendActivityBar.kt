@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -141,7 +143,10 @@ fun FriendActivityBar(
 
         Spacer(modifier = Modifier.height(4.dp))
 
+        val listState = rememberLazyListState()
+        BindSovereignScrollPacing(listState)
         LazyRow(
+            state = listState,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
         ) {

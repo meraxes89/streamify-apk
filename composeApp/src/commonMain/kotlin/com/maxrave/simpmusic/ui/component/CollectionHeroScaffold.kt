@@ -135,13 +135,15 @@ fun CollectionHeroHeader(
                     BoxWithConstraints {
                         val heroContext = LocalPlatformContext.current
                         val heroDensity = LocalDensity.current
+                        val widthPx = with(heroDensity) { maxWidth.roundToPx() }
+                        val heightPx = with(heroDensity) { maxHeight.roundToPx() }
                         val heroRequest =
-                            remember(state.artworkUrl, state.artworkCacheKey, heroContext, maxWidth, maxHeight) {
+                            remember(state.artworkUrl, state.artworkCacheKey, heroContext, widthPx, heightPx) {
                                 buildHeroImageRequest(
                                     context = heroContext,
                                     url = state.artworkUrl,
-                                    widthPx = with(heroDensity) { maxWidth.roundToPx() },
-                                    heightPx = with(heroDensity) { maxHeight.roundToPx() },
+                                    widthPx = widthPx,
+                                    heightPx = heightPx,
                                     placeholderCacheKey = state.artworkCacheKey,
                                 )
                             }
@@ -314,10 +316,10 @@ fun CollectionHeroHeader(
                     ) {
                         val heroContext = LocalPlatformContext.current
                         val heroDensity = LocalDensity.current
+                        val heroSizePx = with(heroDensity) { 280.dp.roundToPx() }
                         AsyncImage(
                             model =
-                                remember(state.artworkUrl) {
-                                    val heroSizePx = with(heroDensity) { 280.dp.roundToPx() }
+                                remember(state.artworkUrl, heroContext, heroSizePx) {
                                     buildHeroImageRequest(
                                         context = heroContext,
                                         url = state.artworkUrl,

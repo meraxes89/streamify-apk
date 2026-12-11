@@ -1166,7 +1166,7 @@ private fun AppleMusicArtworkPage(
                         .diskCachePolicy(CachePolicy.ENABLED)
                         // BIGGER alignment (#583): one shared disk entry with the mini-player
                         // displayed-size pre-decode (previously this style's bare-URL key missed it).
-                        .diskCacheKey(artworkUrl + "BIGGER")
+                        .diskCacheKey(artworkUrl?.let { it + "BIGGER" })
                         // Saved explicitly (#583): INEXACT lets the pre-decode satisfy this request.
                         .precision(Precision.INEXACT)
                         .crossfade(550)

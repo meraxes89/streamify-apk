@@ -39,6 +39,13 @@ class PlayerArtworkHandoff {
         // publisher (displayed-size pre-decode) stays well under the cap; a dropped publish
         // keeps any prior (smaller) bitmap and expanded screens still memory-hit in Coil.
         if (!isPublishableHandoffSize(bitmap.width, bitmap.height)) return
+        val current = this.bitmap
+        if (this.url == url &&
+            current != null &&
+            bitmap.width.toLong() * bitmap.height.toLong() < current.width.toLong() * current.height.toLong()
+        ) {
+            return
+        }
         this.url = url
         this.bitmap = bitmap
     }

@@ -142,6 +142,27 @@ class PlayerSheetContainerTest {
         handoff.publish("https://example.com/small.jpg", oversized)
         assertSame(small, handoff.bitmap)
         assertEquals("https://example.com/small.jpg", handoff.url)
+
+        // Switching expected URL clears prior bitmap, and an oversized publish leaves bitmap null.
+        handoff.expect("https://example.com/new.jpg")
+        handoff.publish("https://example.com/new.jpg", oversized)
+        assertEquals("https://example.com/new.jpg", handoff.url)
+        assertNull(handoff.bitmap)
+    }
+
+    @Test
+    fun playerArtworkHandoff_doesNotOverwriteLargerBitmapWithSmallerForSameUrl() {
+        val handoff = PlayerArtworkHandoff()
+        val large = ImageBitmap(128, 128)
+        val thumb = ImageBitmap(40, 40)
+
+        handoff.expect("https://example.com/a.jpg")
+        handoff.publish("https://example.com/a.jpg", large)
+        assertSame(large, handoff.bitmap)
+
+        // Smaller mini-player thumbnail finishing later must not clobber prewarmed bitmap.
+        handoff.publish("https://example.com/a.jpg", thumb)
+        assertSame(large, handoff.bitmap)
     }
 
     @Test

@@ -118,6 +118,7 @@ import com.maxrave.domain.mediaservice.handler.PlaylistType
 import com.maxrave.domain.mediaservice.handler.QueueData
 import com.maxrave.domain.utils.connectArtists
 import com.maxrave.domain.utils.toListName
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import com.maxrave.domain.utils.toSongEntity
 import com.maxrave.domain.utils.toTrack
 import com.maxrave.simpmusic.Platform
@@ -172,6 +173,7 @@ fun HomeItem(
     var bottomSheetShow by remember { mutableStateOf(false) }
 
     val lazyListState = rememberLazyListState()
+    BindSovereignScrollPacing(lazyListState)
     val snapperFlingBehavior = rememberSnapFlingBehavior(SnapLayoutInfoProvider(lazyListState = lazyListState))
 
     var track by remember { mutableStateOf<Track?>(null) }
@@ -1820,6 +1822,7 @@ fun MoodAndGenresContentItem(
                     ).fillMaxWidth(),
         )
         val rowState = rememberLazyListState()
+        BindSovereignScrollPacing(rowState)
         LazyRow(
             modifier =
                 Modifier
