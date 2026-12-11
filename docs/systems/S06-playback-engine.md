@@ -58,4 +58,4 @@ tests: [core/media/media3/src/test/]
 
 - Add an attention-matrix test and an explicit limiter stage to the processor chain.
 
-<!-- doc-verified-against: df88ac1a1c90297a94ca49727d9e2db07d62f037 -->
+<!-- doc-verified-against: 565767e8a40eb56157d857a3b5e869724bab8408 -->
