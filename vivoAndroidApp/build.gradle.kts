@@ -200,6 +200,8 @@ dependencies {
 
     implementation(projects.composeApp)
     implementation(projects.data)
+    // Same direct dep as androidApp: shared SimpMusicApplication wires the debug LogcatWriter.
+    implementation(libs.kermit.logging)
 
     if (isFullBuild) {
         implementation(projects.crashlytics)
