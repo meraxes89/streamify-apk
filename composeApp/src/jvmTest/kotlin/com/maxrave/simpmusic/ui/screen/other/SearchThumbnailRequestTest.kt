@@ -20,7 +20,7 @@ import kotlin.test.assertNotNull
 class SearchThumbnailRequestTest {
 
     @Test
-    fun searchThumbnailRequestSavesSizePrecisionAndCacheKeys() = runBlocking {
+    fun searchThumbnailRequestSavesSizePrecisionAndCacheKeys(): Unit = runBlocking {
         val request = buildSearchThumbnailRequest(
             context = PlatformContext.INSTANCE,
             url = URL,
@@ -37,7 +37,7 @@ class SearchThumbnailRequestTest {
     }
 
     @Test
-    fun searchThumbnailRequestWithoutPositiveSizeStaysOriginal() = runBlocking {
+    fun searchThumbnailRequestWithoutPositiveSizeStaysOriginal(): Unit = runBlocking {
         val request = buildSearchThumbnailRequest(
             context = PlatformContext.INSTANCE,
             url = URL,
@@ -49,7 +49,7 @@ class SearchThumbnailRequestTest {
     }
 
     @Test
-    fun moodCoverRequestMatchesFormerRawStringDecode() = runBlocking {
+    fun moodCoverRequestMatchesFormerRawStringDecode(): Unit = runBlocking {
         val request = buildMoodCoverRequest(
             context = PlatformContext.INSTANCE,
             artworkUrl = URL,

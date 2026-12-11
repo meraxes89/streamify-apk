@@ -70,7 +70,8 @@ class PlayerTimelineRecompositionTest {
         assertEquals(30L, timelineElapsedLabelSeconds(60_000L, 0.5f))
         assertEquals(0L, timelineElapsedLabelSeconds(60_000L, 0f))
         assertEquals(59L, timelineElapsedLabelSeconds(59_999L, 1f))
-        assertEquals(-1L, timelineElapsedLabelSeconds(-1L, 0.5f))
+        // (-1ms * 0.5).roundToLong() == 0, matching formatDuration(0) == "0:00" today.
+        assertEquals(0L, timelineElapsedLabelSeconds(-1L, 0.5f))
         // Zero fraction of a negative total is exactly 0 today (formatDuration(0)); keep it.
         assertEquals(0L, timelineElapsedLabelSeconds(-1L, 0f))
         // Fractions are clamped like the slider range that feeds them.
