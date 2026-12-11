@@ -11,6 +11,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.annotation.ExperimentalCoilApi
+import coil3.bitmapFactoryMaxParallelism
 import coil3.compose.preferEndFirstIntrinsicSize
 import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -26,7 +27,9 @@ import com.maxrave.simpmusic.service.backup.AutoBackupScheduler
 import com.maxrave.simpmusic.service.sync.LibrarySyncScheduler
 import com.maxrave.simpmusic.startup.BootStage
 import com.maxrave.simpmusic.startup.ColdStartGate
+import com.maxrave.simpmusic.utils.ImageLoaderConfig
 import com.maxrave.simpmusic.utils.NetworkFirstInterceptor
+import com.maxrave.simpmusic.utils.applyCommonImageLoaderBudget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -62,6 +65,9 @@ class SimpMusicApplication :
     private val mediaHalInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
     private val mediaCachesWarmed = java.util.concurrent.atomic.AtomicBoolean(false)
     private val notificationRuntimeInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    // Set only by newImageLoader(); onTrimMemory must never force-create the singleton to trim it.
+    private var coilImageLoader: ImageLoader? = null
 
     override val workManagerConfiguration: Configuration
         get() =
@@ -251,7 +257,32 @@ class SimpMusicApplication :
                 // CrossfadePainter otherwise sizes itself as max(placeholder, image) once and keeps it,
                 // so a square holder over a wide banner leaves the banner zoomed after the fade.
                 .preferEndFirstIntrinsicSize(true)
-                .build()
+                .applyCommonImageLoaderBudget(ImageLoaderConfig.ANDROID_MEMORY_CACHE_MAX_SIZE_BYTES)
+                .bitmapFactoryMaxParallelism(
+                    ImageLoaderConfig.bitmapFactoryMaxParallelism(
+                        availableProcessors = Runtime.getRuntime().availableProcessors(),
+                        isLowRamDevice =
+                            getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true,
+                    ),
+                ).build()
+        coilImageLoader = imageLoader
         return imageLoader
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val memoryCache = coilImageLoader?.memoryCache ?: return
+        when {
+            level >= TRIM_MEMORY_MODERATE -> memoryCache.clear()
+            level >= TRIM_MEMORY_UI_HIDDEN ->
+                memoryCache.trimToSize(ImageLoaderConfig.ANDROID_MEMORY_CACHE_MAX_SIZE_BYTES / 4)
+            level >= TRIM_MEMORY_RUNNING_CRITICAL ->
+                memoryCache.trimToSize(ImageLoaderConfig.ANDROID_MEMORY_CACHE_MAX_SIZE_BYTES / 2)
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        coilImageLoader?.memoryCache?.clear()
     }
 }

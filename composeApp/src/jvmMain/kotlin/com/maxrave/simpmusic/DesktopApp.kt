@@ -51,7 +51,9 @@ import com.maxrave.simpmusic.ui.mini_player.MiniPlayerManager
 import com.maxrave.simpmusic.ui.mini_player.MiniPlayerWindow
 import com.maxrave.simpmusic.ui.theme.isDarkTheme
 import com.maxrave.simpmusic.utils.ComposeResUtils
+import com.maxrave.simpmusic.utils.ImageLoaderConfig
 import com.maxrave.simpmusic.utils.NetworkFirstInterceptor
+import com.maxrave.simpmusic.utils.applyCommonImageLoaderBudget
 import com.maxrave.simpmusic.utils.VersionManager
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.changeLanguageNative
@@ -622,6 +624,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
                             // CrossfadePainter otherwise sizes itself as max(placeholder, image) once and keeps it,
                             // so a square holder over a wide banner leaves the banner zoomed after the fade.
                             .preferEndFirstIntrinsicSize(true)
+                            .applyCommonImageLoaderBudget(ImageLoaderConfig.DESKTOP_MEMORY_CACHE_MAX_SIZE_BYTES)
                             .build()
                     imageLoader
                 }
