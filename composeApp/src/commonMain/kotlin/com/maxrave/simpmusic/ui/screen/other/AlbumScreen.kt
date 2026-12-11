@@ -468,12 +468,14 @@ fun AlbumScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                                                     verticalAlignment = Alignment.Top,
                                                 ) {
+                                                    val heroContext = LocalPlatformContext.current
+                                                    val heroDensity = LocalDensity.current
                                                     AsyncImage(
                                                         model =
                                                             remember(uiState.thumbnail) {
-                                                                val heroSizePx = with(LocalDensity.current) { 280.dp.roundToPx() }
+                                                                val heroSizePx = with(heroDensity) { 280.dp.roundToPx() }
                                                                 buildHeroImageRequest(
-                                                                    context = LocalPlatformContext.current,
+                                                                    context = heroContext,
                                                                     url = uiState.thumbnail,
                                                                     widthPx = heroSizePx,
                                                                     heightPx = heroSizePx,
