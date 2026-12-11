@@ -6,12 +6,15 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -33,6 +36,7 @@ import com.streamify.graphics.governor.CapabilityProbe
 import com.streamify.graphics.governor.RenderTier
 import com.streamify.graphics.material.GlassMaterialResolver
 import com.streamify.graphics.material.GlassRole
+import com.streamify.graphics.material.ResolvedGlassMaterial
 import com.streamify.graphics.material.SovereignGlassTier
 import com.streamify.graphics.tokens.PrimitiveTokens
 import com.streamify.graphics.tokens.SemanticTokens
@@ -44,6 +48,7 @@ import org.jetbrains.skia.Color4f
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Gradient
+import org.jetbrains.skia.ImageFilter
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect
@@ -52,6 +57,7 @@ import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
 import kotlin.math.ceil
+import kotlin.math.round
 
 /**
  * Skiko actual of the platform shader adapter (desktop JVM + wasmJs + iOS shared
@@ -75,10 +81,14 @@ import kotlin.math.ceil
  *
  * ## The Skia dialect seam
  *
- * The canonical source's `uniform shader backdrop` child is bound through
- * `RuntimeShaderBuilder.child("backdrop", ...)` — the Skia dialect's
- * counterpart of Android AGSL's setInputBuffer lane (ARCHITECTURE.md
- * section 2). All nine uniforms bind through [SkikoLiquidGlassProgram].
+ * AGSL's `createRuntimeShaderEffect(shader, "backdrop")` has two Skia
+ * counterparts, both over the same canonical source and 12-uniform contract:
+ * the layer-effect lane binds the `backdrop` child to the layer's own content
+ * via `ImageFilter.makeRuntimeShader(builder, "backdrop", input)` (Phase 7,
+ * primary — GPU-evaluated during `drawLayer`, no readback), and the snapshot
+ * lane binds it explicitly via `RuntimeShaderBuilder.child("backdrop", ...)`
+ * over captured pixels (fallback/test harness). All uniforms bind through
+ * [SkikoLiquidGlassProgram] / `bindLiquidGlassUniforms`.
  *
  * ## TBDR-friendly dynamic resolution scaling (Track C)
  *
@@ -287,6 +297,10 @@ internal class SkikoLiquidGlassProgram internal constructor() {
             tintColorA = 1f,
         )
         builder.makeShader().close()
+        // Phase 7: also materialize the layer-effect filter path
+        // (runtime-shader ImageFilter over the layer input) so filter-creation
+        // failures on Metal/headless backends throw here, not mid-draw.
+        ImageFilter.makeRuntimeShader(builder, "backdrop", null).close()
     }
 
     /** Whether a backdrop child is currently bound (the offscreen snapshot seam). */
@@ -347,37 +361,100 @@ internal class SkikoLiquidGlassProgram internal constructor() {
         inlineBlurPx: Float = 0f,
         adaptiveDarkStrength: Float = PrimitiveTokens.adaptiveDarkStrength,
     ) {
-        builder.uniform("uSize", width, height)
-        builder.uniform("uPadPx", padPx.coerceAtLeast(0f))
-        builder.uniform(
-            "uCornerRadii",
-            cornerRadiusTopRight,
-            cornerRadiusBottomRight,
-            cornerRadiusBottomLeft,
-            cornerRadiusTopLeft,
-        )
-        builder.uniform("uRimWidthPx", rimWidthPx.coerceAtLeast(1f))
-        builder.uniform("uRefractPx", refractPx.coerceAtLeast(0f))
-        builder.uniform("uDispersion", if (chromaticSpread > 0f) 0.18f else 0f)
-        builder.uniform("uInlineBlurPx", inlineBlurPx.coerceAtLeast(0f))
-        builder.uniform("uPressProgress", pressProgress.coerceIn(0f, 1f))
-        builder.uniform("uTintColor", tintColorR, tintColorG, tintColorB, tintColorA)
-        builder.uniform("uVibrancy", vibrancy)
-        builder.uniform(
-            "uAdaptiveDarkStrength",
-            if (darkenAmount > 0f) darkenAmount else adaptiveDarkStrength,
+        builder.bindLiquidGlassUniforms(
+            width = width,
+            height = height,
+            chromaticSpread = chromaticSpread,
+            tintColorR = tintColorR,
+            tintColorG = tintColorG,
+            tintColorB = tintColorB,
+            tintColorA = tintColorA,
+            vibrancy = vibrancy,
+            darkenAmount = darkenAmount,
+            cornerRadiusTopRight = cornerRadiusTopRight,
+            cornerRadiusBottomRight = cornerRadiusBottomRight,
+            cornerRadiusBottomLeft = cornerRadiusBottomLeft,
+            cornerRadiusTopLeft = cornerRadiusTopLeft,
+            rimWidthPx = rimWidthPx,
+            refractPx = refractPx,
+            pressProgress = pressProgress,
+            padPx = padPx,
+            inlineBlurPx = inlineBlurPx,
+            adaptiveDarkStrength = adaptiveDarkStrength,
         )
     }
 
     /** Runs the final uniform-layout validation and builds the shader. */
     fun makeShader(): Shader = builder.makeShader()
+
+    /**
+     * A fresh builder over the shared compiled [effect] for one glass surface
+     * (Phase 7 layer-effect lane). `ImageFilter.makeRuntimeShader` copies builder
+     * state at filter creation, so per-surface builders never clobber each other.
+     */
+    fun newShaderBuilder(): RuntimeShaderBuilder = RuntimeShaderBuilder(effect)
+}
+
+/**
+ * Binds every non-child `LiquidGlassCore` uniform onto this builder — the single
+ * binding implementation shared by the program's own builder (offscreen-pass lane,
+ * tests) and each layer-effect surface entry's builder (Phase 7).
+ */
+internal fun RuntimeShaderBuilder.bindLiquidGlassUniforms(
+    width: Float,
+    height: Float,
+    chromaticSpread: Float,
+    tintColorR: Float,
+    tintColorG: Float,
+    tintColorB: Float,
+    tintColorA: Float,
+    vibrancy: Float = PrimitiveTokens.vibrancySaturation,
+    darkenAmount: Float = 0f,
+    cornerRadiusTopRight: Float = minOf(width, height) * 0.5f,
+    cornerRadiusBottomRight: Float = minOf(width, height) * 0.5f,
+    cornerRadiusBottomLeft: Float = minOf(width, height) * 0.5f,
+    cornerRadiusTopLeft: Float = minOf(width, height) * 0.5f,
+    rimWidthPx: Float = 28f,
+    refractPx: Float = 16f,
+    pressProgress: Float = 0f,
+    padPx: Float = 0f,
+    inlineBlurPx: Float = 0f,
+    adaptiveDarkStrength: Float = PrimitiveTokens.adaptiveDarkStrength,
+) {
+    uniform("uSize", width, height)
+    uniform("uPadPx", padPx.coerceAtLeast(0f))
+    uniform(
+        "uCornerRadii",
+        cornerRadiusTopRight,
+        cornerRadiusBottomRight,
+        cornerRadiusBottomLeft,
+        cornerRadiusTopLeft,
+    )
+    uniform("uRimWidthPx", rimWidthPx.coerceAtLeast(1f))
+    uniform("uRefractPx", refractPx.coerceAtLeast(0f))
+    uniform("uDispersion", if (chromaticSpread > 0f) 0.18f else 0f)
+    uniform("uInlineBlurPx", inlineBlurPx.coerceAtLeast(0f))
+    uniform("uPressProgress", pressProgress.coerceIn(0f, 1f))
+    uniform("uTintColor", tintColorR, tintColorG, tintColorB, tintColorA)
+    uniform("uVibrancy", vibrancy)
+    uniform(
+        "uAdaptiveDarkStrength",
+        if (darkenAmount > 0f) darkenAmount else adaptiveDarkStrength,
+    )
 }
 
 /**
  * Tier 1 / Tier 2 engine for the skiko targets.
  *
- * **Offscreen refraction lane (S24 Track B/C)** — when the request carries a
- * [GlassRenderRequest.snapshot] (captured off the draw phase by
+ * **Layer-effect lane (Phase 7, primary)** — when the request owns a recorded
+ * backdrop crop (or feeds a pre-blurred one), the engine attaches the compiled
+ * shader to that layer as a runtime-shader image filter for this draw: the GPU
+ * evaluates refraction/blur over the layer content during `drawLayer`, with
+ * per-surface builders, quantized press/tint uniforms, and rebuild-on-change
+ * caching (the Skiko twin of Android's AGSL lane).
+ *
+ * **Offscreen refraction lane (S24 Track B/C, fallback)** — when the request
+ * carries a [GlassRenderRequest.snapshot] (captured off the draw phase by
  * [rememberGlassBackdrop][com.streamify.graphics.api.rememberGlassBackdrop]),
  * the engine runs [SkikoOffscreenGlassPass] over the live backdrop pixels:
  * full-resolution dispersion on Tier 1, Dynamic Resolution Scaling (0.5x / 0.33x)
@@ -413,6 +490,27 @@ private class SkikoCachedDataTexture(
     var lastStamp: Long = -1L,
 )
 
+/**
+ * One cached glass surface for the layer-effect lane (Phase 7): its own
+ * [RuntimeShaderBuilder] (filter creation snapshots builder state, so surfaces
+ * never clobber each other), the shared uniform-change tracker, the cached blur
+ * input filter, and the materialized Compose [RenderEffect] attached to the
+ * backdrop layer while drawing.
+ */
+private class SkikoGlassSurfaceEntry(
+    val builder: RuntimeShaderBuilder,
+    val uniformState: AgslUniformState = AgslUniformState(),
+    var cachedBlurRadiusPx: Float = -1f,
+    var cachedBlurFilter: ImageFilter? = null,
+    var renderEffect: RenderEffect? = null,
+) {
+    fun close() {
+        cachedBlurFilter?.close()
+        cachedBlurFilter = null
+        renderEffect = null
+    }
+}
+
 internal class SkikoRuntimeShaderEngine(
     private val program: SkikoLiquidGlassProgram,
     private val chromaticSpread: Float,
@@ -426,6 +524,7 @@ internal class SkikoRuntimeShaderEngine(
     private val effectProgramCache = HashMap<String, SkikoCachedEffect?>()
     private val dataTextureCache = HashMap<String, MutableList<SkikoCachedDataTexture>>()
     private val offscreenPasses = LinkedHashMap<GlassRenderRequest, SkikoOffscreenGlassPass>()
+    private val glassSurfaceCache = LinkedHashMap<GlassRenderRequest, SkikoGlassSurfaceEntry>()
     private val effectPath = Path()
 
     val passScale: Float = if (backdropCaptureScale != 1.0f && passScale == 1.0f) backdropCaptureScale else passScale
@@ -446,6 +545,286 @@ internal class SkikoRuntimeShaderEngine(
         }
         offscreenPasses[request] = created
         return created
+    }
+
+    private fun surfaceFor(request: GlassRenderRequest): SkikoGlassSurfaceEntry {
+        val existing = glassSurfaceCache.remove(request)
+        if (existing != null) {
+            glassSurfaceCache[request] = existing
+            return existing
+        }
+        if (glassSurfaceCache.size >= MAX_GLASS_SURFACES) {
+            val eldestKey = glassSurfaceCache.keys.firstOrNull()
+            if (eldestKey != null) {
+                glassSurfaceCache.remove(eldestKey)?.close()
+            }
+        }
+        return SkikoGlassSurfaceEntry(builder = program.newShaderBuilder()).also {
+            glassSurfaceCache[request] = it
+        }
+    }
+
+    /**
+     * Primary lane (Phase 7): evaluate `LiquidGlassCore` on the GPU over the
+     * backdrop layer's own content via a runtime-shader image filter attached
+     * as the layer's `renderEffect` for this draw — the Skiko twin of Android's
+     * AGSL `createRuntimeShaderEffect` lane, with no snapshot readback or CPU
+     * raster pass. Ineligible requests (shared layer without a dedicated crop,
+     * mirroring [shouldDegradeToAcrylicScrim]) and faulted sessions return
+     * `false` so the caller falls through to the snapshot/stopgap lanes.
+     */
+    private fun tryApplyLayerEffectGlass(
+        scope: DrawScope,
+        request: GlassRenderRequest,
+        effectiveGlassTier: SovereignGlassTier,
+        resolvedMaterial: ResolvedGlassMaterial?,
+    ): Boolean {
+        if (skikoFaulted) return false
+        val backdropSize = request.backdrop.size
+        if (
+            shouldDegradeToAcrylicScrim(
+                ownsBackdropLayer = request.ownsBackdropLayer,
+                backdropPreBlurred = request.backdropPreBlurred,
+                backdropWidth = backdropSize.width,
+                backdropHeight = backdropSize.height,
+            )
+        ) {
+            return false
+        }
+        return try {
+            applyLayerEffectGlassInternal(scope, request, effectiveGlassTier, resolvedMaterial)
+            true
+        } catch (t: Throwable) {
+            // An owned layer keeps its effect attached after a draw (see the
+            // finally in applyLayerEffectGlassInternal); clear it so the
+            // fallback lanes below never replay content through a broken filter.
+            runCatching {
+                if (request.ownsBackdropLayer) request.backdrop.renderEffect = null
+            }
+            latchSkikoFault("${t::class.simpleName ?: "Throwable"}: ${t.message}")
+            false
+        }
+    }
+
+    private fun applyLayerEffectGlassInternal(
+        scope: DrawScope,
+        request: GlassRenderRequest,
+        effectiveGlassTier: SovereignGlassTier,
+        resolvedMaterial: ResolvedGlassMaterial?,
+    ) {
+        val entry = surfaceFor(request)
+        val scopeSize = scope.size
+        val w = (scopeSize.width * request.cropScale).coerceAtLeast(1f)
+        val h = (scopeSize.height * request.cropScale).coerceAtLeast(1f)
+        val padPx = (request.padPx * request.cropScale).coerceAtLeast(0f)
+        val outline = request.shape.createOutline(scopeSize, scope.layoutDirection, scope)
+        val maxR = minOf(scopeSize.width, scopeSize.height) * 0.5f
+        val tr: Float
+        val br: Float
+        val bl: Float
+        val tl: Float
+        if (outline is Outline.Rounded) {
+            val rr = outline.roundRect
+            tr = rr.topRightCornerRadius.x.coerceIn(0f, maxR) * request.cropScale
+            br = rr.bottomRightCornerRadius.x.coerceIn(0f, maxR) * request.cropScale
+            bl = rr.bottomLeftCornerRadius.x.coerceIn(0f, maxR) * request.cropScale
+            tl = rr.topLeftCornerRadius.x.coerceIn(0f, maxR) * request.cropScale
+        } else {
+            tr = 0f
+            br = 0f
+            bl = 0f
+            tl = 0f
+        }
+        val rimWidthPx = (with(scope) { 14.dp.toPx() } * request.cropScale).coerceAtLeast(1f)
+        val refractPx = (with(scope) { request.refractDepthDp.dp.toPx() } * request.cropScale).coerceAtLeast(0f)
+        val inlineBlurPx = when {
+            resolvedMaterial != null && resolvedMaterial.inlineKawaseRadiusDp > 0f ->
+                with(scope) { resolvedMaterial.inlineKawaseRadiusDp.dp.toPx() * request.cropScale }.coerceAtLeast(1f)
+            resolvedMaterial != null -> 0f
+            request.inlineBlurPx > 0f -> request.inlineBlurPx * request.cropScale
+            (request.renderTier?.let { it == RenderTier.Tier3_Legacy } ?: inlineKawase) && !request.backdropPreBlurred ->
+                (with(scope) { 4.dp.toPx() } * request.cropScale * request.blurScale).coerceAtLeast(1f)
+            else -> 0f
+        }
+        val effectiveDispersion =
+            if (effectiveGlassTier == SovereignGlassTier.TIER_1_FULL_GAUSSIAN && chromaticSpread > 0f) {
+                0.18f
+            } else {
+                0f
+            }
+        // Quantized before the change check (Phase 7): press springs and
+        // luminance-EMA tints move every frame, and an unquantized comparison
+        // would rebuild the image filter on every animated frame.
+        val pressProgress = quantizePressProgress(request.pressProgress())
+        val adaptiveDarkStrength: Float
+        val tintR: Float
+        val tintG: Float
+        val tintB: Float
+        val tintA: Float
+        if (resolvedMaterial != null) {
+            // GlassMaterialResolver already computed the theme-correct scrim.
+            adaptiveDarkStrength = 0f
+            tintR = quantizeUnitChannel(resolvedMaterial.scrimColor.red)
+            tintG = quantizeUnitChannel(resolvedMaterial.scrimColor.green)
+            tintB = quantizeUnitChannel(resolvedMaterial.scrimColor.blue)
+            tintA = quantizeUnitChannel(resolvedMaterial.scrimAlpha)
+        } else {
+            adaptiveDarkStrength = quantizeUnitChannel(
+                if (request.adaptiveDarkStrength > 0f) {
+                    request.adaptiveDarkStrength
+                } else {
+                    AdaptiveLuminanceScrim.alphaFor(
+                        luminance = request.luminance(),
+                        minScrim = request.minScrim,
+                        maxScrim = request.maxScrim,
+                    )
+                },
+            )
+            val tint = if (request.tint == Color.Unspecified) {
+                SemanticTokens.surfaceGlassMuted
+            } else {
+                request.tint
+            }
+            tintR = quantizeUnitChannel(tint.red)
+            tintG = quantizeUnitChannel(tint.green)
+            tintB = quantizeUnitChannel(tint.blue)
+            tintA = quantizeUnitChannel(tint.alpha)
+        }
+
+        val blurRadiusPx = if (request.backdropPreBlurred || inlineBlurPx > 0.01f) {
+            // Pre-blurred pyramid input or inline Kawase: no blur filter pass.
+            0f
+        } else {
+            with(scope) {
+                val rawDp = PrimitiveTokens.blurRadiusMedium.value * request.blurScale * request.cropScale
+                val quantizedDp = (round(rawDp * 2f) * 0.5f).coerceAtLeast(0f)
+                quantizedDp.dp.toPx()
+            }
+        }
+
+        entry.builder.bindLiquidGlassUniforms(
+            width = w,
+            height = h,
+            chromaticSpread = effectiveDispersion,
+            tintColorR = tintR,
+            tintColorG = tintG,
+            tintColorB = tintB,
+            tintColorA = tintA,
+            vibrancy = request.vibrancy,
+            darkenAmount = adaptiveDarkStrength,
+            cornerRadiusTopRight = tr,
+            cornerRadiusBottomRight = br,
+            cornerRadiusBottomLeft = bl,
+            cornerRadiusTopLeft = tl,
+            rimWidthPx = rimWidthPx,
+            refractPx = refractPx,
+            pressProgress = pressProgress,
+            padPx = padPx,
+            inlineBlurPx = inlineBlurPx,
+            adaptiveDarkStrength = adaptiveDarkStrength,
+        )
+        val uniformsUnchanged =
+            entry.uniformState.matchesAndUpdate(
+                width = w,
+                height = h,
+                padPx = padPx,
+                tr = tr,
+                br = br,
+                bl = bl,
+                tl = tl,
+                rimWidthPx = rimWidthPx,
+                refractPx = refractPx,
+                dispersion = effectiveDispersion,
+                inlineBlurPx = inlineBlurPx,
+                pressProgress = pressProgress,
+                vibrancy = request.vibrancy,
+                adaptiveDarkStrength = adaptiveDarkStrength,
+                tintR = tintR,
+                tintG = tintG,
+                tintB = tintB,
+                tintA = tintA,
+                blurRadiusPx = blurRadiusPx,
+            )
+        if (entry.renderEffect == null || !uniformsUnchanged) {
+            // Filter creation snapshots the builder (see LayerEffectGoldenTest),
+            // so the cached effect stays valid until a uniform actually changes.
+            val blurInput = blurFilterFor(entry, blurRadiusPx)
+            val filter = ImageFilter.makeRuntimeShader(entry.builder, "backdrop", blurInput)
+            entry.renderEffect = filter.asComposeRenderEffect()
+        }
+
+        val previousEffect = request.backdrop.renderEffect
+        request.backdrop.renderEffect = entry.renderEffect
+        try {
+            drawLayerEffectComposite(scope, request, outline)
+        } finally {
+            if (!request.ownsBackdropLayer) {
+                request.backdrop.renderEffect = previousEffect
+            }
+        }
+    }
+
+    /** Cached blur input filter for an entry; `null` when no blur pass runs. */
+    private fun blurFilterFor(entry: SkikoGlassSurfaceEntry, blurRadiusPx: Float): ImageFilter? {
+        if (blurRadiusPx <= 0f) return null
+        if (entry.cachedBlurFilter != null && entry.cachedBlurRadiusPx == blurRadiusPx) {
+            return entry.cachedBlurFilter
+        }
+        entry.cachedBlurFilter?.close()
+        // Radius-to-sigma conversion mirrors Compose BlurEffect.convertRadiusToSigma.
+        val sigma = blurRadiusPx * 0.57735f + 0.5f
+        return ImageFilter.makeBlur(sigma, sigma, FilterTileMode.CLAMP, null).also {
+            entry.cachedBlurFilter = it
+            entry.cachedBlurRadiusPx = blurRadiusPx
+        }
+    }
+
+    /**
+     * Clip + backdrop draw for the layer-effect lane, mirroring Android's AGSL
+     * composite: tint and adaptive scrim are folded into the shader, and the
+     * only vector rim is the crisp 0.5.dp bevel on downscaled crops (< 0.70×),
+     * where the shader rim would otherwise soften at this raster scale.
+     */
+    private fun drawLayerEffectComposite(scope: DrawScope, request: GlassRenderRequest, outline: Outline) {
+        effectPath.reset()
+        when (outline) {
+            is Outline.Rectangle -> effectPath.addRect(outline.rect)
+            is Outline.Rounded -> effectPath.addRoundRect(outline.roundRect)
+            is Outline.Generic -> effectPath.addPath(outline.path)
+        }
+        with(scope) {
+            clipPath(effectPath) {
+                val offset = request.sourceOffset()
+                val padShift = if (request.ownsBackdropLayer) request.padPx else 0f
+                val effectiveScale =
+                    if (request.ownsBackdropLayer && request.cropScale > 0f && request.cropScale != 1f) {
+                        request.cropScale
+                    } else {
+                        request.backdropScale
+                    }
+                val invScale = if (effectiveScale > 0f && effectiveScale != 1f) {
+                    1f / effectiveScale
+                } else {
+                    1f
+                }
+                translate(-(offset.x + padShift), -(offset.y + padShift)) {
+                    if (invScale != 1f) {
+                        scale(invScale, invScale, pivot = Offset.Zero) {
+                            drawLayer(request.backdrop)
+                        }
+                    } else {
+                        drawLayer(request.backdrop)
+                    }
+                }
+            }
+            if (request.cropScale in 0.01f..<0.70f) {
+                drawOutline(
+                    outline,
+                    SolidColor(SemanticTokens.specularBorderHighlight),
+                    style = Stroke(width = 0.5.dp.toPx()),
+                )
+            }
+        }
     }
 
     override fun applyGlass(scope: DrawScope, request: GlassRenderRequest) {
@@ -498,6 +877,13 @@ internal class SkikoRuntimeShaderEngine(
                 maxScrim = request.maxScrim,
             )
         }
+        // Primary lane (Phase 7): GPU layer-effect refraction when the request
+        // owns a recorded backdrop crop (or feeds a pre-blurred one). Falls
+        // through to the snapshot/stopgap lanes below on ineligibility/fault.
+        if (tryApplyLayerEffectGlass(scope, request, effectiveGlassTier, resolvedMaterial)) {
+            return
+        }
+
         val snapshot = request.snapshot
         if (snapshot != null && resolvedMaterial == null) {
             val widthPx = ceil(scope.size.width).toInt()
@@ -628,7 +1014,30 @@ internal class SkikoRuntimeShaderEngine(
 
     private companion object {
         private const val MAX_OFFSCREEN_PASSES = 24
+        private const val MAX_GLASS_SURFACES = 24
         private const val MAX_DATA_TEXTURES_PER_SLOT = 8
+
+        @Volatile
+        private var skikoFaulted: Boolean = false
+
+        /**
+         * Latches a layer-effect fault for the session (mirrors Android's AGSL
+         * fault latch): reports to the governor, which caps the session at
+         * Tier 3; this lane then short-circuits to the snapshot/stopgap lanes.
+         */
+        fun latchSkikoFault(reason: String) {
+            if (skikoFaulted) return
+            skikoFaulted = true
+            SovereignGraphicsRuntime.reportAgslFault(reason)
+        }
+
+        /** Press progress bucketed to 1/32 steps so spring animation does not rebuild filters per frame. */
+        fun quantizePressProgress(value: Float): Float =
+            round(value.coerceIn(0f, 1f) * 32f) / 32f
+
+        /** Unit channel bucketed to 1/255 steps so luminance-EMA tints do not rebuild filters per frame. */
+        fun quantizeUnitChannel(value: Float): Float =
+            round(value.coerceIn(0f, 1f) * 255f) / 255f
     }
 
     /**
