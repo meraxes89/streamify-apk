@@ -52,6 +52,7 @@ import com.maxrave.domain.mediaservice.handler.RepeatState
 import com.maxrave.domain.mediaservice.handler.SimpleMediaState
 import com.maxrave.domain.mediaservice.handler.SleepTimerState
 import com.maxrave.domain.mediaservice.handler.addToQueueBlock
+import com.maxrave.domain.repository.ActivePlaybackQuality
 import com.maxrave.domain.repository.AlbumRepository
 import com.maxrave.domain.repository.CacheRepository
 import com.maxrave.domain.repository.DiscordRepository
@@ -305,15 +306,12 @@ class SharedViewModel(
     val extractSource: StateFlow<String?> = _extractSource.asStateFlow()
 
     /**
-     * True while JioSaavn resolution for the current track is still in flight in
-     * `StreamRepository.getStream` (#551) — the main player's "Upgrading quality"
-     * badge. Derived from the repository's racing set in [getFormat], so it
-     * tracks the current mediaId and never re-triggers on a seek rebuffer.
+     * The quality of the audio actually playing (ADR-028): delegated straight
+     * to the playback engine's single authority — the badge never derives from
+     * the catalog format row or the repository racing set again.
      */
-    private val _isUpgradingQuality = MutableStateFlow(false)
-    val isUpgradingQuality: StateFlow<Boolean> = _isUpgradingQuality.asStateFlow()
-
-    private var racingJob: Job? = null
+    val activePlaybackQuality: StateFlow<ActivePlaybackQuality?>
+        get() = mediaPlayerHandler.player.activePlaybackQuality
 
     private var _canvas: MutableStateFlow<CanvasResult?> = MutableStateFlow(null)
     val canvas: StateFlow<CanvasResult?> = _canvas
@@ -1573,13 +1571,6 @@ class SharedViewModel(
         if (mediaId != _format.value?.videoId && !mediaId.isNullOrEmpty()) {
             _format.value = null
             _extractSource.value = streamRepository.getExtractSource(mediaId)
-            racingJob?.cancel()
-            racingJob =
-                viewModelScope.launch {
-                    streamRepository.racingVideoIds.collect { racing ->
-                        _isUpgradingQuality.value = mediaId in racing
-                    }
-                }
             getFormatFlowJob?.cancel()
             getFormatFlowJob =
                 viewModelScope.launch {

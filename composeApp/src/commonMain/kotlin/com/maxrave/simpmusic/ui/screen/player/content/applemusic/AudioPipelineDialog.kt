@@ -94,6 +94,7 @@ import simpmusic.composeapp.generated.resources.audio_pipeline
 import simpmusic.composeapp.generated.resources.audio_pipeline_done
 import simpmusic.composeapp.generated.resources.audio_pipeline_subtitle
 import simpmusic.composeapp.generated.resources.pipeline_active
+import simpmusic.composeapp.generated.resources.pipeline_active_stream
 import simpmusic.composeapp.generated.resources.pipeline_audio_track
 import simpmusic.composeapp.generated.resources.pipeline_bit_exact
 import simpmusic.composeapp.generated.resources.pipeline_bitrate
@@ -185,6 +186,7 @@ internal fun AudioPipelineDialog(
 
     val format by sharedViewModel.format.collectAsStateWithLifecycle()
     val extractSource by sharedViewModel.extractSource.collectAsStateWithLifecycle()
+    val activeQuality by player.activePlaybackQuality.collectAsStateWithLifecycle()
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
     val eightDAvailable by player.eightDAvailable.collectAsStateWithLifecycle()
 
@@ -203,6 +205,7 @@ internal fun AudioPipelineDialog(
             pipeline = pipeline,
             format = format,
             extractSource = extractSource,
+            activeQuality = activeQuality,
             isCasting = castState.isRemote,
             castDeviceName = castState.deviceName,
             deviceDisplayName = pipeline?.deviceName?.takeIf { it.isNotBlank() } ?: routeLabel,
@@ -288,6 +291,7 @@ private fun pipelineLabels(): PipelineLabels =
         unknown = stringResource(Res.string.unknown),
         remotePlayback = stringResource(Res.string.pipeline_remote_playback),
         remoteBypass = stringResource(Res.string.pipeline_remote_bypass),
+        activeStream = stringResource(Res.string.pipeline_active_stream),
     )
 
 @Composable

@@ -7,6 +7,8 @@ import com.maxrave.domain.data.player.AUDIO_ENCODING_PCM_32BIT
 import com.maxrave.domain.data.player.AUDIO_ENCODING_PCM_FLOAT
 import com.maxrave.domain.data.player.AudioOutputKind
 import com.maxrave.domain.data.player.AudioPipelineInfo
+import com.maxrave.domain.repository.ActiveAudioSource
+import com.maxrave.domain.repository.ActivePlaybackQuality
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -67,6 +69,7 @@ internal data class PipelineLabels(
     val unknown: String,
     val remotePlayback: String,
     val remoteBypass: String,
+    val activeStream: String = "Playing now",
 )
 
 /** One labeled fact in a stage. Both sides are final strings — the builder already localized. */
@@ -130,6 +133,8 @@ internal data class AudioPipelineInputs(
     val pipeline: AudioPipelineInfo?,
     val format: NewFormatEntity?,
     val extractSource: String?,
+    /** Live engine quality (ADR-028): what is actually playing, beside the catalog row above. */
+    val activeQuality: ActivePlaybackQuality? = null,
     val isCasting: Boolean,
     val castDeviceName: String?,
     val deviceDisplayName: String?,
@@ -183,13 +188,18 @@ internal fun buildPipelineModel(
             title = labels.trackInfo,
             icon = PipelineStageIcon.TRACK,
             rows =
-                listOf(
-                    PipelineRowUi(labels.source, inputs.extractSource?.takeIf { it.isNotBlank() } ?: labels.unknown),
-                    PipelineRowUi(labels.format, formatLabel(inputMime, inputCodecs, containerMime) ?: PIPELINE_DASH),
-                    PipelineRowUi(labels.bitrate, inputBitrateBps?.let { "${it.kbpsRound()} kbps" } ?: PIPELINE_DASH),
-                    PipelineRowUi(labels.sampleRate, inputSampleRateHz?.let { rateText(it) } ?: PIPELINE_DASH),
-                    PipelineRowUi(labels.channels, channelsLabel(inputChannels, labels) ?: PIPELINE_DASH),
-                ),
+                buildList {
+                    add(PipelineRowUi(labels.source, inputs.extractSource?.takeIf { it.isNotBlank() } ?: labels.unknown))
+                    // ADR-028 parity: what the engine is actually playing, beside
+                    // the catalog row — the two disagree after an aborted swap.
+                    inputs.activeQuality?.let { active ->
+                        add(PipelineRowUi(labels.activeStream, activeQualityLabel(active)))
+                    }
+                    add(PipelineRowUi(labels.format, formatLabel(inputMime, inputCodecs, containerMime) ?: PIPELINE_DASH))
+                    add(PipelineRowUi(labels.bitrate, inputBitrateBps?.let { "${it.kbpsRound()} kbps" } ?: PIPELINE_DASH))
+                    add(PipelineRowUi(labels.sampleRate, inputSampleRateHz?.let { rateText(it) } ?: PIPELINE_DASH))
+                    add(PipelineRowUi(labels.channels, channelsLabel(inputChannels, labels) ?: PIPELINE_DASH))
+                },
         )
 
     if (inputs.isCasting) {
@@ -477,6 +487,19 @@ internal fun containerLabel(mimeType: String?): String? =
         "aac" -> "AAC"
         else -> null
     }
+
+/** "JioSaavn · 320 kbps" for the live engine quality (ADR-028); bitrate omitted when unverified. */
+internal fun activeQualityLabel(active: ActivePlaybackQuality): String {
+    val source =
+        when (active.source) {
+            ActiveAudioSource.YOUTUBE -> "YouTube"
+            ActiveAudioSource.SAAVN -> "JioSaavn"
+            ActiveAudioSource.LOCAL_DOWNLOAD -> "Download"
+            ActiveAudioSource.UNKNOWN -> "Unknown"
+        }
+    val bitrate = active.verifiedBitrateBps?.takeIf { it > 0 }?.let { " · ${it.kbpsRound()} kbps" }.orEmpty()
+    return source + bitrate
+}
 
 /** "AAC (M4A)" when both halves are known, the known half alone otherwise, null when neither. */
 internal fun formatLabel(

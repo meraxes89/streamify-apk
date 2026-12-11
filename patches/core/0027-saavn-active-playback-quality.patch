@@ -1,0 +1,815 @@
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index f686a13..0056579 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -66,14 +66,6 @@ import kotlin.time.ExperimentalTime
+ /** Breathing room between library-scan attempts (ADR-024): metadata only, spread over the radio. */
+ private const val SAAVN_SCAN_STAGGER_MS = 100L
+ 
+-/**
+- * How long a detached win's racing badge stays held open while a consumer
+- * (the Android hot-swap) may still answer with `settleSaavnUpgrade` (#575):
+- * long enough for a muted prepare (≤5s) plus the swap itself, short enough
+- * that a consumer-less target (Desktop, a released adapter) never leaks it.
+- */
+-private const val SAAVN_SETTLE_ACK_TIMEOUT_MS = 7_000L
+-
+ /** Videos with a JioSaavn resolution in flight (#551); see [StreamRepository.racingVideoIds]. */
+ internal class RacingVideoIds {
+     private val _ids = MutableStateFlow<Set<String>>(emptySet())
+@@ -89,36 +81,6 @@ internal class RacingVideoIds {
+     }
+ }
+ 
+-/**
+- * Wins whose `settleSaavnUpgrade` acknowledgement is still outstanding (#575),
+- * keyed by videoId to the timeout job that will clear the racing flag if no
+- * consumer ever answers. `take` removes atomically so exactly one of the
+- * timeout or the acknowledgement ends the race.
+- */
+-internal class SaavnPendingAcks {
+-    private val _jobs = MutableStateFlow<Map<String, Job>>(emptyMap())
+-
+-    val jobs: StateFlow<Map<String, Job>> = _jobs
+-
+-    fun register(
+-        videoId: String,
+-        job: Job,
+-    ) {
+-        _jobs.update { it + (videoId to job) }
+-    }
+-
+-    fun take(videoId: String): Job? {
+-        var taken: Job? = null
+-        _jobs.update { jobs ->
+-            taken = jobs[videoId]
+-            jobs - videoId
+-        }
+-        return taken
+-    }
+-
+-    fun contains(videoId: String): Boolean = videoId in jobs.value
+-}
+-
+ internal class StreamRepositoryImpl(
+     private val localDataSource: LocalDataSource,
+     private val youTube: YouTube,
+@@ -155,30 +117,18 @@ internal class StreamRepositoryImpl(
+ 
+     override val saavnUpgradeEvents: SharedFlow<SaavnUpgradeEvent> = _saavnUpgradeEvents.asSharedFlow()
+ 
+-    private val pendingAcks = SaavnPendingAcks()
+-
+     /**
+-     * Publish one detached win (#575): hold the racing badge open (the attempt's
+-     * own `finally`/`invokeOnCompletion` may already have cleared it — re-begin
+-     * so "Upgrading quality" stays lit until the consumer settles; the gap is
+-     * sub-frame on the same emission), arm the acknowledgement timeout, then
+-     * emit without ever suspending the winner. A duplicate win for the same
+-     * id supersedes the previous pending acknowledgement.
++     * Publish one detached win (#575/ADR-028): emit without ever suspending
++     * the winner. No acknowledgement registry or racing hold (deleted): the
++     * settlement's own `finally` ends the racing flag, and the adapter's
++     * pending-swap slot — not an ack timer — owns execution timing, while
++     * the badge reads the engine's quality state, not this set.
+      */
+     private fun emitSaavnUpgradeWon(
+         videoId: String,
+         url: String,
+         kbps: Int?,
+     ) {
+-        pendingAcks.take(videoId)?.cancel()
+-        val ackJob =
+-            detachedScope.launch {
+-                delay(SAAVN_SETTLE_ACK_TIMEOUT_MS)
+-                pendingAcks.take(videoId)
+-                racing.end(videoId)
+-            }
+-        pendingAcks.register(videoId, ackJob)
+-        racing.begin(videoId)
+         _saavnUpgradeEvents.tryEmit(SaavnUpgradeEvent(videoId, url, kbps))
+     }
+ 
+@@ -186,7 +136,6 @@ internal class StreamRepositoryImpl(
+         videoId: String,
+         result: SaavnUpgradeSettleResult,
+     ) {
+-        pendingAcks.take(videoId)?.cancel()
+         racing.end(videoId)
+         if (result == SaavnUpgradeSettleResult.REVERTED) {
+             try {
+@@ -777,7 +726,6 @@ internal class StreamRepositoryImpl(
+         lengthSeconds: Int?,
+         origin: UpgradeOrigin,
+     ) {
+-        var pendingAck = false
+         try {
+             var timedOut = false
+             var failed = false
+@@ -855,7 +803,6 @@ internal class StreamRepositoryImpl(
+                     )
+                     if (!alreadyWon) {
+                         emitSaavnUpgradeWon(videoId, resolved.url, resolved.kbps)
+-                        pendingAck = true
+                     }
+                 }
+             }
+@@ -871,9 +818,9 @@ internal class StreamRepositoryImpl(
+                 // The settlement already failed; a failed stamp must not mask it.
+             }
+         } finally {
+-            // A published win keeps the badge until its acknowledgement (the
+-            // emit re-began it); every other exit ends the race here.
+-            if (!pendingAck) racing.end(videoId)
++            // Settlement is terminal for the race (ADR-028): the badge no
++            // longer reads this flag, and consumer-less targets must not leak.
++            racing.end(videoId)
+         }
+     }
+ 
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnPendingAcksTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnPendingAcksTest.kt
+deleted file mode 100644
+index a390512..0000000
+--- a/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnPendingAcksTest.kt
++++ /dev/null
+@@ -1,59 +0,0 @@
+-package com.maxrave.data.repository
+-
+-import com.maxrave.domain.repository.SaavnUpgradeBudgets
+-import kotlinx.coroutines.CoroutineScope
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.Job
+-import kotlinx.coroutines.awaitCancellation
+-import kotlinx.coroutines.launch
+-import kotlin.test.Test
+-import kotlin.test.assertEquals
+-import kotlin.test.assertFalse
+-import kotlin.test.assertNull
+-import kotlin.test.assertSame
+-import kotlin.test.assertTrue
+-
+-class SaavnPendingAcksTest {
+-    private val scope = CoroutineScope(Dispatchers.Unconfined)
+-
+-    private fun newJob(): Job = scope.launch { awaitCancellation() }
+-
+-    @Test
+-    fun registerTakeContainsRoundTrip() {
+-        val acks = SaavnPendingAcks()
+-        assertFalse(acks.contains("video-a"))
+-
+-        val jobA = newJob()
+-        val jobB = newJob()
+-        try {
+-            acks.register("video-a", jobA)
+-            acks.register("video-b", jobB)
+-            assertTrue(acks.contains("video-a"))
+-            assertTrue(acks.contains("video-b"))
+-
+-            // Exactly one taker wins: the timeout job and settleSaavnUpgrade race
+-            // for the same entry, and the loser must see nothing to cancel.
+-            assertSame(jobA, acks.take("video-a"))
+-            assertNull(acks.take("video-a"))
+-            assertFalse(acks.contains("video-a"))
+-            assertTrue(acks.contains("video-b"))
+-        } finally {
+-            jobA.cancel()
+-            jobB.cancel()
+-        }
+-    }
+-
+-    @Test
+-    fun takeOfUnknownIdIsNoOp() {
+-        val acks = SaavnPendingAcks()
+-        assertNull(acks.take("never-registered"))
+-        assertFalse(acks.contains("never-registered"))
+-    }
+-
+-    @Test
+-    fun graceWindowIsShorterThanDetachedCap() {
+-        // #575 first-past-the-post: the caller-visible grace (#575) must stay well
+-        // inside the detached settlement cap, or playback would block again.
+-        assertTrue(SaavnUpgradeBudgets.GRACE_MS in 1 until SaavnUpgradeBudgets.FULL_MS)
+-    }
+-}
+\ No newline at end of file
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/player/MediaPlayerInterface.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/player/MediaPlayerInterface.kt
+index d799f62..b23ba6d 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/player/MediaPlayerInterface.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/player/MediaPlayerInterface.kt
+@@ -6,6 +6,8 @@ import com.maxrave.domain.data.player.AudioPipelineInfo
+ import com.maxrave.domain.data.player.EightDEffect
+ import com.maxrave.domain.data.player.GenericMediaItem
+ import com.maxrave.domain.data.player.GenericPlaybackParameters
++import com.maxrave.domain.repository.ActivePlaybackQuality
++import com.maxrave.domain.repository.EMPTY_ACTIVE_PLAYBACK_QUALITY
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ 
+@@ -260,6 +262,16 @@ interface MediaPlayerInterface {
+     val audioPipeline: StateFlow<AudioPipelineInfo?>
+         get() = NO_AUDIO_PIPELINE
+ 
++    /**
++     * The quality of the audio actually playing now (ADR-028): source, upgrade
++     * phase and verified bitrate for the current playback instance, published
++     * by the playback engine itself — the main player's badge reads this and
++     * never the catalog format row. Null while nothing is published (the
++     * default on backends without a hot-swap, before the first track).
++     */
++    val activePlaybackQuality: StateFlow<ActivePlaybackQuality?>
++        get() = EMPTY_ACTIVE_PLAYBACK_QUALITY
++
+     /**
+      * The loudness outline of [mediaId]'s audio for the SoundCloud style's waveform: one value per
+      * 1 / [WAVEFORM_BARS_PER_SECOND] seconds of the track, each 0..1 against the track's loudest
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+index 1f0977b..d48e8c8 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+@@ -1,7 +1,9 @@
+ package com.maxrave.domain.repository
+ 
+ import kotlinx.coroutines.flow.MutableSharedFlow
++import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.SharedFlow
++import kotlinx.coroutines.flow.StateFlow
+ 
+ /**
+  * Current version of the Saavn verdict rules (ADR-026): a stored
+@@ -180,6 +182,48 @@ data class SaavnResolution(
+     val expiresAtMs: Long = 0L,
+ )
+ 
++/** Phase of a track's quality-upgrade lifecycle (ADR-028, Phase 3). */
++enum class QualityUpgradePhase {
++    /** Normal playback: the source below is what is actually playing. */
++    IDLE,
++
++    /** A detached Saavn resolution is in flight for this playback instance. */
++    RESOLVING,
++
++    /** The Saavn secondary player is preparing/aligning for the swap. */
++    PREPARING_SWAP,
++
++    /** The mid-playback hot-swap committed; Saavn audio is now playing. */
++    LIVE_UPGRADED,
++}
++
++/** The provider whose bytes the active player is actually rendering. */
++enum class ActiveAudioSource {
++    YOUTUBE,
++    SAAVN,
++    LOCAL_DOWNLOAD,
++    UNKNOWN,
++}
++
++/**
++ * The single badge authority (ADR-028): the quality of the audio actually
++ * playing in this playback instance, published by the playback engine —
++ * never derived from the catalog format row, which a detached win replaces
++ * before (and regardless of whether) the swap lands. [verifiedBitrateBps]
++ * is read from the playing player's selected audio track where the backend
++ * can observe it; null means honestly unknown.
++ */
++data class ActivePlaybackQuality(
++    val playbackEpoch: Long,
++    val mediaId: String,
++    val source: ActiveAudioSource,
++    val phase: QualityUpgradePhase,
++    val verifiedBitrateBps: Int?,
++)
++
++/** The no-quality flow backing `MediaPlayerInterface.activePlaybackQuality` defaults. */
++val EMPTY_ACTIVE_PLAYBACK_QUALITY: StateFlow<ActivePlaybackQuality?> = MutableStateFlow(null)
++
+ /** Result of `StreamRepository.upgradeCachedFormat` (#557). */
+ sealed interface UpgradeResult {
+     /** JioSaavn won; [audioUrl] is playable now and the Saavn format row is cached. */
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+index 992077a..77e5984 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+@@ -72,9 +72,9 @@ interface StreamRepository {
+     /**
+      * Videos whose JioSaavn resolution is still in flight inside [getStream]
+      * (#551): added when a race/sequential ask starts, removed when it settles,
+-     * fails or is cancelled. The player reads this to show "Upgrading quality"
+-     * only while resolution is genuinely pending — never on a seek rebuffer,
+-     * which happens long after the set is cleared.
++     * fails or is cancelled. Repository-internal since ADR-028 (stamp
++     * deferral while a detached race owns the outcome); the player badge
++     * reads `MediaPlayerInterface.activePlaybackQuality` instead.
+      */
+     val racingVideoIds: StateFlow<Set<String>>
+ 
+@@ -93,12 +93,12 @@ interface StreamRepository {
+         get() = EMPTY_SAAVN_UPGRADE_EVENTS
+ 
+     /**
+-     * Consumer acknowledgement for one [SaavnUpgradeEvent] (#575): clears the
+-     * "Upgrading quality" racing flag (held open from the win until the swap
+-     * actually lands or aborts — a repository-side timeout covers consumers
+-     * that never answer) and, for [SaavnUpgradeSettleResult.REVERTED], stamps
+-     * the attempt store transient so the failed upgraded stream is not
+-     * retried immediately. Defaulted no-op for fakes/targets without events.
++     * Consumer acknowledgement for one [SaavnUpgradeEvent] (#575/ADR-028):
++     * clears the racing flag and, for [SaavnUpgradeSettleResult.REVERTED],
++     * stamps the attempt store transient so the failed upgraded stream is
++     * not retried immediately. No acknowledgement timer is held (deleted):
++     * the adapter's pending-swap slot owns execution timing. Defaulted
++     * no-op for fakes/targets without events.
+      */
+     suspend fun settleSaavnUpgrade(
+         videoId: String,
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/ActivePlaybackQualityState.kt b/media/media3/src/main/java/com/maxrave/media3/di/ActivePlaybackQualityState.kt
+new file mode 100644
+index 0000000..4edcf82
+--- /dev/null
++++ b/media/media3/src/main/java/com/maxrave/media3/di/ActivePlaybackQualityState.kt
+@@ -0,0 +1,85 @@
++package com.maxrave.media3.di
++
++import com.maxrave.domain.repository.ActiveAudioSource
++import com.maxrave.domain.repository.ActivePlaybackQuality
++import com.maxrave.domain.repository.QualityUpgradePhase
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
++
++/**
++ * Process-wide holder for the single badge authority (ADR-028): the quality
++ * of the audio actually playing, written by the two components that know —
++ * the resolver (direct Saavn serves, detached-launch RESOLVING) and the
++ * adapter (initial provenance at READY, PREPARING_SWAP, LIVE_UPGRADED, and
++ * honest IDLE fallbacks). The adapter stamps its monotonic playback epoch
++ * here on every new instance; resolver writes adopt that epoch so a stale
++ * write from a previous instance can never resurrect over a newer one
++ * ([publish] drops qualities whose epoch is behind the adapter's).
++ *
++ * One holder per process mirrors the single adapter instance the app runs;
++ * the flow is the exact object `CrossfadeExoPlayerAdapter.activePlaybackQuality`
++ * exposes through `MediaPlayerInterface`.
++ */
++internal object ActivePlaybackQualityState {
++    private val _flow = MutableStateFlow<ActivePlaybackQuality?>(null)
++
++    val flow: StateFlow<ActivePlaybackQuality?> = _flow.asStateFlow()
++
++    @Volatile
++    var adapterEpoch: Long = 0L
++        private set
++
++    fun setAdapterEpoch(epoch: Long) {
++        adapterEpoch = epoch
++    }
++
++    /** Publishes [quality]; stale-epoch writes (behind the adapter's) are dropped. */
++    fun publish(quality: ActivePlaybackQuality) {
++        val current = _flow.value
++        if (current != null && quality.playbackEpoch < current.playbackEpoch) return
++        _flow.value = quality
++    }
++
++    /** Resolver-side publish at the adapter's current epoch. */
++    fun publishFromResolver(
++        mediaId: String,
++        source: ActiveAudioSource,
++        phase: QualityUpgradePhase,
++        verifiedBitrateBps: Int?,
++    ) {
++        publish(
++            ActivePlaybackQuality(
++                playbackEpoch = adapterEpoch,
++                mediaId = mediaId,
++                source = source,
++                phase = phase,
++                verifiedBitrateBps = verifiedBitrateBps,
++            ),
++        )
++    }
++
++    /**
++     * Updates source/bitrate in place (phase preserved) when [mediaId] is the
++     * track the holder currently describes for the adapter's epoch — used by
++     * the adapter's STATE_READY provenance read so it cannot clobber a
++     * RESOLVING/PREPARING phase the resolver or a swap already published.
++     */
++    fun updateProvenance(
++        mediaId: String,
++        source: ActiveAudioSource,
++        verifiedBitrateBps: Int?,
++    ) {
++        val current = _flow.value ?: return
++        if (current.mediaId != mediaId || current.playbackEpoch != adapterEpoch) return
++        _flow.value =
++            current.copy(
++                source = source,
++                verifiedBitrateBps = verifiedBitrateBps ?: current.verifiedBitrateBps,
++            )
++    }
++
++    fun clear() {
++        _flow.value = null
++    }
++}
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index 90f00e4..2c3d4ef 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -57,10 +57,12 @@ import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
+ import com.maxrave.domain.mediaservice.handler.DownloadHandler
+ import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+ import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
++import com.maxrave.domain.repository.ActiveAudioSource
+ import com.maxrave.domain.repository.CacheRepository
+ import com.maxrave.domain.repository.HomeRepository
+ import com.maxrave.domain.repository.LocalPlaylistRepository
+ import com.maxrave.domain.repository.PlaylistRepository
++import com.maxrave.domain.repository.QualityUpgradePhase
+ import com.maxrave.domain.repository.SaavnCacheKeys
+ import com.maxrave.domain.repository.SaavnUpgradeBudgets
+ import com.maxrave.domain.repository.SearchRepository
+@@ -504,6 +506,13 @@ private fun provideResolvingDataSourceFactory(
+         // dedupe — later chunk opens route by it (resolveByPin YOUTUBE) and
+         // never re-enter track-start until a new epoch drops the pin.
+         sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
++        // ADR-028: the badge authority enters RESOLVING for this instance.
++        ActivePlaybackQualityState.publishFromResolver(
++            mediaId = videoId,
++            source = ActiveAudioSource.YOUTUBE,
++            phase = QualityUpgradePhase.RESOLVING,
++            verifiedBitrateBps = null,
++        )
+         coroutineScope.launch(Dispatchers.IO) {
+             runCatching {
+                 streamRepository.upgradeCachedFormat(
+@@ -538,6 +547,12 @@ private fun provideResolvingDataSourceFactory(
+         // 4a: complete Saavn copy on disk — provenance is in the key, no DB row needed.
+         if (playerCache.isFullyCached(saavnKey, 0L)) {
+             sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
++            ActivePlaybackQualityState.publishFromResolver(
++                mediaId = videoId,
++                source = ActiveAudioSource.SAAVN,
++                phase = QualityUpgradePhase.IDLE,
++                verifiedBitrateBps = null,
++            )
+             coroutineScope.launch(Dispatchers.IO) {
+                 runCatching { playerCache.removeResource(mediaId) }
+             }
+@@ -554,6 +569,12 @@ private fun provideResolvingDataSourceFactory(
+                 }
+             if (!is403Url) {
+                 sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
++                ActivePlaybackQualityState.publishFromResolver(
++                    mediaId = videoId,
++                    source = ActiveAudioSource.SAAVN,
++                    phase = QualityUpgradePhase.IDLE,
++                    verifiedBitrateBps = row.bitrate,
++                )
+                 Logger.i("Stream", "upgrade videoId=$videoId path=saavn_row_prefetch outcome=saavn_won waitMs=0 kbps=${row.bitrate?.div(1000)} key=saavn")
+                 return dataSpec.withSaavnNetworkUriAndKey(saavnKey, saavnUrl)
+             }
+@@ -594,6 +615,17 @@ private fun provideResolvingDataSourceFactory(
+                 // cold track with no bytes stays unpinned for the cold resolve.
+                 if (hasPlayerBytes || hasDownloadBytes || isPremiumYouTubeRow) {
+                     sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
++                    ActivePlaybackQualityState.publishFromResolver(
++                        mediaId = videoId,
++                        source =
++                            if (hasDownloadBytes) {
++                                ActiveAudioSource.LOCAL_DOWNLOAD
++                            } else {
++                                ActiveAudioSource.YOUTUBE
++                            },
++                        phase = QualityUpgradePhase.IDLE,
++                        verifiedBitrateBps = row?.bitrate,
++                    )
+                 }
+                 Logger.i("Stream", "upgrade videoId=$videoId path=yt_cache_race outcome=serve_youtube waitMs=0 kbps=- key=yt")
+                 null
+@@ -634,8 +666,15 @@ private fun provideResolvingDataSourceFactory(
+                 )
+             }
+         return when (result) {
+-            is UpgradeResult.SaavnWon ->
++            is UpgradeResult.SaavnWon -> {
++                ActivePlaybackQualityState.publishFromResolver(
++                    mediaId = videoId,
++                    source = ActiveAudioSource.SAAVN,
++                    phase = QualityUpgradePhase.IDLE,
++                    verifiedBitrateBps = result.bitrateKbps?.times(1000),
++                )
+                 dataSpec.withSaavnNetworkUriAndKey(saavnKey, result.audioUrl)
++            }
+             else ->
+                 throw java.io.IOException("JioSaavn session refresh failed for $mediaId")
+         }
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index eefb690..2657469 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -49,13 +49,17 @@ import com.maxrave.domain.extension.isVideo
+ import com.maxrave.domain.manager.DataStoreManager
+ import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
+ import com.maxrave.domain.mediaservice.player.MediaPlayerListener
++import com.maxrave.domain.repository.ActiveAudioSource
++import com.maxrave.domain.repository.ActivePlaybackQuality
+ import com.maxrave.domain.repository.CacheRepository
++import com.maxrave.domain.repository.QualityUpgradePhase
+ import com.maxrave.domain.repository.SaavnUpgradeBudgets
+ import com.maxrave.domain.repository.SaavnUpgradeEvent
+ import com.maxrave.domain.repository.SaavnUpgradeSettleResult
+ import com.maxrave.domain.repository.StreamRepository
+ import com.maxrave.logger.Logger
+ import com.maxrave.media3.audio.BiquadFilter
++import com.maxrave.media3.di.ActivePlaybackQualityState
+ import com.maxrave.media3.di.SaavnSessionPins
+ import com.maxrave.media3.di.SaavnSessionProvider
+ import com.maxrave.media3.waveform.WaveformReader
+@@ -552,6 +556,11 @@ internal class CrossfadeExoPlayerAdapter(
+     override val audioPipeline: StateFlow<AudioPipelineInfo?>
+         get() = pipelineCollector.info
+ 
++    /** The single badge authority (ADR-028): written by this adapter and the
++     * resolver into [ActivePlaybackQualityState], never derived from Room. */
++    override val activePlaybackQuality: StateFlow<ActivePlaybackQuality?>
++        get() = ActivePlaybackQualityState.flow
++
+     init {
+         // Fill the output list synchronously so the first player built below already
+         // resolves its float-track policy against a pre-connected device, instead of
+@@ -2460,6 +2469,28 @@ internal class CrossfadeExoPlayerAdapter(
+                             // Reset retry counter on successful playback
+                             retryCount = 0
+                             retryVideoId = null
++                            // ADR-028 provenance: first READY of this instance
++                            // publishes the honest initial quality (pin source +
++                            // selected-track bitrate); later readies only update
++                            // provenance in place so a RESOLVING/PREPARING phase
++                            // published by the resolver/swap is never clobbered.
++                            val readyBareId = currentMediaItem?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)
++                            if (readyBareId != null) {
++                                val published = ActivePlaybackQualityState.flow.value
++                                if (
++                                    published == null ||
++                                    published.mediaId != readyBareId ||
++                                    published.playbackEpoch != activePlaybackEpoch
++                                ) {
++                                    publishIdleForCurrent(bitrateBps = verifiedBitrateOf(player))
++                                } else {
++                                    ActivePlaybackQualityState.updateProvenance(
++                                        readyBareId,
++                                        pinnedAudioSource(),
++                                        verifiedBitrateOf(player),
++                                    )
++                                }
++                            }
+                             // ADR-027 level trigger: a pending Saavn swap held
+                             // while buffering executes the moment we are ready.
+                             evaluatePendingSwap("state_ready")
+@@ -4019,6 +4050,11 @@ internal class CrossfadeExoPlayerAdapter(
+         evaluatePending: Boolean = true,
+     ) {
+         activePlaybackEpoch++
++        // ADR-028: the new instance starts with no published quality; the
++        // resolver's RESOLVING/direct-serve writes and the READY provenance
++        // read fill it for this epoch.
++        ActivePlaybackQualityState.setAdapterEpoch(activePlaybackEpoch)
++        ActivePlaybackQualityState.clear()
+         if (bumpPinEpoch) {
+             sessionPins?.nextEpoch(mediaId)
+         }
+@@ -4034,6 +4070,42 @@ internal class CrossfadeExoPlayerAdapter(
+         }
+     }
+ 
++    /** Selected audio-track bitrate of [player] as the decoder reports it (ADR-028). */
++    private fun verifiedBitrateOf(player: ExoPlayer?): Int? =
++        runCatching {
++            player?.currentTracks?.groups
++                ?.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
++                ?.let { group ->
++                    (0 until group.length)
++                        .firstNotNullOfOrNull { group.getTrackFormat(it).bitrate.takeIf { b -> b > 0 } }
++                }
++        }.getOrNull()
++
++    /** Source implied by the current session pin (ADR-028 provenance reads). */
++    private fun pinnedAudioSource(): ActiveAudioSource =
++        when (sessionPins?.pinOf(currentMediaItem?.mediaId ?: "")) {
++            SaavnSessionProvider.SAAVN -> ActiveAudioSource.SAAVN
++            SaavnSessionProvider.YOUTUBE -> ActiveAudioSource.YOUTUBE
++            null -> ActiveAudioSource.UNKNOWN
++        }
++
++    /** Publishes the honest settled state for the current track (ADR-028). */
++    private fun publishIdleForCurrent(
++        source: ActiveAudioSource = pinnedAudioSource(),
++        bitrateBps: Int? = verifiedBitrateOf(currentPlayer),
++    ) {
++        val rawMediaId = currentMediaItem?.mediaId ?: return
++        ActivePlaybackQualityState.publish(
++            ActivePlaybackQuality(
++                playbackEpoch = activePlaybackEpoch,
++                mediaId = rawMediaId.removePrefix(MERGING_DATA_TYPE.VIDEO),
++                source = source,
++                phase = QualityUpgradePhase.IDLE,
++                verifiedBitrateBps = bitrateBps,
++            ),
++        )
++    }
++
+     /** Speed-scaled remaining media time (the crossfade trigger divides the same way). */
+     private fun currentRemainingMs(player: ExoPlayer?): Long {
+         val durationMs = player?.duration?.takeIf { it > 0L } ?: cachedDuration
+@@ -4094,6 +4166,7 @@ internal class CrossfadeExoPlayerAdapter(
+                 "epoch=$activePlaybackEpoch id=$bareId phase=expired trigger=$trigger " +
+                     "guard=ABORT:PENDING_EXPIRED ageMs=${nowMs - pending.resolvedAtElapsedMs}",
+             )
++            publishIdleForCurrent()
+             coroutineScope.launch {
+                 settleSaavnUpgradeEvent(bareId, SaavnUpgradeSettleResult.ABORTED)
+                 refreshExpiredPendingById(pending)
+@@ -4146,9 +4219,25 @@ internal class CrossfadeExoPlayerAdapter(
+                     "epoch=$activePlaybackEpoch id=$bareId phase=preparing trigger=$trigger " +
+                         "guard=READY claimedBps=${pending.claimedBitrateBps}",
+                 )
++                ActivePlaybackQualityState.publish(
++                    ActivePlaybackQuality(
++                        playbackEpoch = activePlaybackEpoch,
++                        mediaId = bareId,
++                        source = pinnedAudioSource(),
++                        phase = QualityUpgradePhase.PREPARING_SWAP,
++                        verifiedBitrateBps = pending.claimedBitrateBps,
++                    ),
++                )
+                 startPendingSwap(pending, rawMediaId, item, localCurrentMediaItemIndex, player)
+             }
+-            is SwapGuardDecision.HoldTransient -> logSwapHold(pending, decision.reason, trigger)
++            is SwapGuardDecision.HoldTransient -> {
++                logSwapHold(pending, decision.reason, trigger)
++                // Paused holds settle the badge out of the spinner (ADR-028):
++                // the ticket stays armed, the phase honestly reads IDLE.
++                if (decision.reason == TransientHoldReason.NOT_PLAYING) {
++                    publishIdleForCurrent()
++                }
++            }
+             is SwapGuardDecision.AbortTerminal -> {
+                 pendingSwaps.remove(bareId)
+                 Logger.i(
+@@ -4156,6 +4245,14 @@ internal class CrossfadeExoPlayerAdapter(
+                     "epoch=$activePlaybackEpoch id=$bareId phase=aborted trigger=$trigger " +
+                         "guard=ABORT:${decision.reason}",
+                 )
++                publishIdleForCurrent(
++                    source =
++                        if (decision.reason == TerminalAbortReason.DOWNLOADED_TRACK) {
++                            ActiveAudioSource.LOCAL_DOWNLOAD
++                        } else {
++                            pinnedAudioSource()
++                        },
++                )
+                 coroutineScope.launch {
+                     settleSaavnUpgradeEvent(bareId, SaavnUpgradeSettleResult.ABORTED)
+                 }
+@@ -4247,6 +4344,7 @@ internal class CrossfadeExoPlayerAdapter(
+                 "epoch=$activePlaybackEpoch id=${pending.videoId} phase=aborted " +
+                     "guard=ABORT:MAX_PREPARE_RETRIES attempts=$attempts",
+             )
++            publishIdleForCurrent()
+             // REVERTED stamps TRANSIENT_ERROR in the attempt store (15m TTL):
+             // the promoted stream never existed, but the failure is transient
+             // network/CDN weather, not a catalogue verdict.
+@@ -4304,14 +4402,7 @@ internal class CrossfadeExoPlayerAdapter(
+                 // (ADR-027): the decoder's truth at READY, falling back to the
+                 // claimed rendition bitrate — never a catalog-row guess.
+                 val verifiedBitrateBps =
+-                    runCatching {
+-                        newPlayer.currentTracks.groups
+-                            .firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
+-                            ?.let { group ->
+-                                (0 until group.length)
+-                                    .firstNotNullOfOrNull { group.getTrackFormat(it).bitrate.takeIf { b -> b > 0 } }
+-                            }
+-                    }.getOrNull() ?: pending.claimedBitrateBps
++                    verifiedBitrateOf(newPlayer) ?: pending.claimedBitrateBps
+                 lastHotSwapBitrateBps = verifiedBitrateBps
+                 Logger.i(
+                     "SaavnQuality",
+@@ -4398,6 +4489,17 @@ internal class CrossfadeExoPlayerAdapter(
+                 it.onMediaItemTransition(item, PlayerConstants.MEDIA_ITEM_TRANSITION_REASON_HOT_SWAP)
+             }
+             outcome = SwapOutcome.Promoted
++            // ADR-028 atomic frame: the badge flips to the upgraded source with
++            // the verified bitrate on the same frame the delegate swaps.
++            ActivePlaybackQualityState.publish(
++                ActivePlaybackQuality(
++                    playbackEpoch = activePlaybackEpoch,
++                    mediaId = pending.videoId,
++                    source = ActiveAudioSource.SAAVN,
++                    phase = QualityUpgradePhase.LIVE_UPGRADED,
++                    verifiedBitrateBps = lastHotSwapBitrateBps,
++                ),
++            )
+             startSaavnHotSwapWatch(rawMediaId, indexAtStart)
+         } catch (e: CancellationException) {
+             // Transport cancellation (pause/seek/skip during prepare): the
+@@ -4511,6 +4613,7 @@ internal class CrossfadeExoPlayerAdapter(
+                 it.onMediaItemTransition(item, PlayerConstants.MEDIA_ITEM_TRANSITION_REASON_HOT_SWAP)
+             }
+         }
++        publishIdleForCurrent(source = ActiveAudioSource.YOUTUBE, bitrateBps = verifiedBitrateOf(old))
+         coroutineScope.launch {
+             settleSaavnUpgradeEvent(bareId, SaavnUpgradeSettleResult.REVERTED)
+         }
+diff --git a/media/media3/src/test/java/com/maxrave/media3/di/ActivePlaybackQualityStateTest.kt b/media/media3/src/test/java/com/maxrave/media3/di/ActivePlaybackQualityStateTest.kt
+new file mode 100644
+index 0000000..7eb5d16
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/di/ActivePlaybackQualityStateTest.kt
+@@ -0,0 +1,84 @@
++package com.maxrave.media3.di
++
++import com.maxrave.domain.repository.ActiveAudioSource
++import com.maxrave.domain.repository.ActivePlaybackQuality
++import com.maxrave.domain.repository.QualityUpgradePhase
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Before
++import org.junit.Test
++
++/**
++ * Pins the badge-authority holder (ADR-028): resolver writes adopt the
++ * adapter's epoch, stale-epoch publishes are dropped, and provenance updates
++ * preserve the published phase.
++ */
++class ActivePlaybackQualityStateTest {
++    @Before
++    fun resetHolder() {
++        ActivePlaybackQualityState.clear()
++        ActivePlaybackQualityState.setAdapterEpoch(0L)
++    }
++
++    private fun quality(
++        epoch: Long = 1L,
++        mediaId: String = "track-a",
++        source: ActiveAudioSource = ActiveAudioSource.YOUTUBE,
++        phase: QualityUpgradePhase = QualityUpgradePhase.RESOLVING,
++        bitrateBps: Int? = null,
++    ) = ActivePlaybackQuality(epoch, mediaId, source, phase, bitrateBps)
++
++    @Test
++    fun resolverPublishAdoptsAdapterEpoch() {
++        ActivePlaybackQualityState.clear()
++        ActivePlaybackQualityState.setAdapterEpoch(7L)
++
++        ActivePlaybackQualityState.publishFromResolver(
++            mediaId = "track-a",
++            source = ActiveAudioSource.YOUTUBE,
++            phase = QualityUpgradePhase.RESOLVING,
++            verifiedBitrateBps = null,
++        )
++
++        val published = ActivePlaybackQualityState.flow.value
++        assertEquals(7L, published?.playbackEpoch)
++        assertEquals(QualityUpgradePhase.RESOLVING, published?.phase)
++    }
++
++    @Test
++    fun staleEpochPublishIsDropped() {
++        ActivePlaybackQualityState.clear()
++        ActivePlaybackQualityState.setAdapterEpoch(3L)
++        ActivePlaybackQualityState.publish(quality(epoch = 3L))
++
++        ActivePlaybackQualityState.publish(quality(epoch = 2L, phase = QualityUpgradePhase.IDLE))
++
++        assertEquals(3L, ActivePlaybackQualityState.flow.value?.playbackEpoch)
++        assertEquals(QualityUpgradePhase.RESOLVING, ActivePlaybackQualityState.flow.value?.phase)
++    }
++
++    @Test
++    fun provenanceUpdatePreservesPhaseAndFillsBitrate() {
++        ActivePlaybackQualityState.clear()
++        ActivePlaybackQualityState.setAdapterEpoch(1L)
++        ActivePlaybackQualityState.publish(quality())
++
++        ActivePlaybackQualityState.updateProvenance("track-a", ActiveAudioSource.YOUTUBE, 160_000)
++
++        val updated = ActivePlaybackQualityState.flow.value
++        assertEquals(QualityUpgradePhase.RESOLVING, updated?.phase)
++        assertEquals(160_000, updated?.verifiedBitrateBps)
++
++        // A provenance update for another track never touches the holder.
++        ActivePlaybackQualityState.updateProvenance("track-b", ActiveAudioSource.SAAVN, 320_000)
++        assertEquals(160_000, ActivePlaybackQualityState.flow.value?.verifiedBitrateBps)
++    }
++
++    @Test
++    fun clearEmptiesHolder() {
++        ActivePlaybackQualityState.setAdapterEpoch(1L)
++        ActivePlaybackQualityState.publish(quality())
++        ActivePlaybackQualityState.clear()
++        assertNull(ActivePlaybackQualityState.flow.value)
++    }
++}
