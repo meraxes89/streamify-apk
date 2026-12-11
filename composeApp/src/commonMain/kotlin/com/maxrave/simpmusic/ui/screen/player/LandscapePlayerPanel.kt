@@ -6,20 +6,20 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -78,91 +78,95 @@ internal fun LandscapePlayerPanel(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val density = LocalDensity.current
-        val railPx = with(density) { 80.dp.roundToPx() }
-        val desktopInsetPx = if (isDesktopShell) with(density) { 8.dp.roundToPx() } else 0
-        val panelWidthPx = landscapePanelWidthPx(
-            parentMaxWidthPx = with(density) { maxWidth.roundToPx() },
-            railWidthPx = railPx,
-            desktopInsetPx = desktopInsetPx,
-        )
-        val panelHeightPx = with(density) { maxHeight.roundToPx() }
-        val spatialSpec: FiniteAnimationSpec<IntSize> =
-            remember(motionScheme) { motionScheme.defaultSpatialSpec() }
-        val fastEffectsSpec: FiniteAnimationSpec<Float> =
-            remember(motionScheme) { motionScheme.fastEffectsSpec() }
-        val sizeAnim = remember { Animatable(initialValue = IntSize(0, 0), typeConverter = IntSize.VectorConverter) }
-        val fadeAnim = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    val railPx = with(density) { 80.dp.roundToPx() }
+    val desktopInsetPx = if (isDesktopShell) with(density) { 8.dp.roundToPx() } else 0
+    var panelWidthPx by remember { mutableIntStateOf(0) }
+    var panelHeightPx by remember { mutableIntStateOf(0) }
+    val spatialSpec: FiniteAnimationSpec<IntSize> =
+        remember(motionScheme) { motionScheme.defaultSpatialSpec() }
+    val fastEffectsSpec: FiniteAnimationSpec<Float> =
+        remember(motionScheme) { motionScheme.fastEffectsSpec() }
+    val sizeAnim = remember { Animatable(initialValue = IntSize(0, 0), typeConverter = IntSize.VectorConverter) }
+    val fadeAnim = remember { Animatable(0f) }
 
-        LaunchedEffect(isVisibleTarget, panelWidthPx, panelHeightPx, reduceMotion) {
-            val fullSize = IntSize(panelWidthPx, panelHeightPx)
-            val hiddenSize = IntSize(0, panelHeightPx)
-            // The foundation transition starts from (0, fullHeight): snap the height component on
-            // first run so only the width springs, exactly as expandHorizontally does.
-            if (sizeAnim.value.height == 0) {
-                sizeAnim.snapTo(IntSize(sizeAnim.value.width, panelHeightPx))
-            }
-            if (reduceMotion) {
-                sizeAnim.snapTo(if (isVisibleTarget) fullSize else hiddenSize)
-                fadeAnim.animateTo(
-                    if (isVisibleTarget) 1f else 0f,
-                    tween(if (isVisibleTarget) 150 else 120),
-                )
-            } else if (isVisibleTarget) {
-                launch { sizeAnim.animateTo(fullSize, spatialSpec) }
-                fadeAnim.animateTo(1f, fastEffectsSpec)
-            } else {
-                launch { sizeAnim.animateTo(hiddenSize, spatialSpec) }
-                fadeAnim.animateTo(0f, fastEffectsSpec)
-            }
+    LaunchedEffect(isVisibleTarget, panelWidthPx, panelHeightPx, reduceMotion) {
+        if (panelWidthPx <= 0 || panelHeightPx <= 0) return@LaunchedEffect
+        val fullSize = IntSize(panelWidthPx, panelHeightPx)
+        val hiddenSize = IntSize(0, panelHeightPx)
+        // The foundation transition starts from (0, fullHeight): snap the height component on
+        // first run so only the width springs, exactly as expandHorizontally does.
+        if (sizeAnim.value.height == 0) {
+            sizeAnim.snapTo(IntSize(if (isVisibleTarget) panelWidthPx else 0, panelHeightPx))
         }
+        if (reduceMotion) {
+            sizeAnim.snapTo(if (isVisibleTarget) fullSize else hiddenSize)
+            fadeAnim.animateTo(
+                if (isVisibleTarget) 1f else 0f,
+                tween(if (isVisibleTarget) 150 else 120),
+            )
+        } else if (isVisibleTarget) {
+            launch { sizeAnim.animateTo(fullSize, spatialSpec) }
+            fadeAnim.animateTo(1f, fastEffectsSpec)
+        } else {
+            launch { sizeAnim.animateTo(hiddenSize, spatialSpec) }
+            fadeAnim.animateTo(0f, fastEffectsSpec)
+        }
+    }
 
-        Box(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .width(with(density) { panelWidthPx.toDp() })
-                .clipToBounds()
-                .focusProperties {
-                    onEnter = { if (fadeAnim.value < 1f) cancelFocusChange() }
+    Box(
+        modifier
+            .fillMaxHeight()
+            .clipToBounds()
+            .focusProperties {
+                onEnter = { if (fadeAnim.value < 1f) cancelFocusChange() }
+            }
+            .semantics { if (fadeAnim.value <= 0f) hideFromAccessibility() }
+            .graphicsLayer { alpha = fadeAnim.value }
+            .layout { measurable, constraints ->
+                val targetWidth =
+                    landscapePanelWidthPx(
+                        parentMaxWidthPx = constraints.maxWidth,
+                        railWidthPx = railPx,
+                        desktopInsetPx = desktopInsetPx,
+                    )
+                val targetHeight = constraints.maxHeight
+                if (panelWidthPx != targetWidth) panelWidthPx = targetWidth
+                if (panelHeightPx != targetHeight) panelHeightPx = targetHeight
+                val childConstraints = constraints.copy(minWidth = targetWidth, maxWidth = targetWidth)
+                val placeable = measurable.measure(childConstraints)
+                val visibleWidthPx = sizeAnim.value.width.coerceIn(0, targetWidth)
+                layout(visibleWidthPx, placeable.height) {
+                    placeable.placeRelative(
+                        landscapePanelChildOffsetPx(visibleWidthPx, targetWidth),
+                        0,
+                    )
                 }
-                .semantics { if (fadeAnim.value <= 0f) hideFromAccessibility() }
-                .graphicsLayer { alpha = fadeAnim.value }
-                .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints)
-                    layout(placeable.width, placeable.height) {
-                        placeable.placeRelative(
-                            landscapePanelChildOffsetPx(sizeAnim.value.width, panelWidthPx),
-                            0,
-                        )
-                    }
-                },
-        ) {
-            Row(Modifier.fillMaxHeight()) {
-                if (!isDesktopShell) Spacer(Modifier.width(8.dp))
-                Box(
-                    Modifier
-                        .padding(contentPadding)
-                        .then(
-                            // Matches the inset of the content panel so the two read as a pair of
-                            // floating cards, not one panel with a seam down the middle.
-                            if (isDesktopShell) {
-                                Modifier.padding(top = 8.dp, end = 8.dp, bottom = 8.dp)
-                            } else {
-                                Modifier
-                            },
-                        ).clip(RoundedCornerShape(12.dp))
-                        .then(
-                            if (isDesktopShell) {
-                                Modifier.background(desktopPanel)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                ) {
-                    content()
-                }
+            },
+    ) {
+        Row(Modifier.fillMaxHeight()) {
+            if (!isDesktopShell) Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .padding(contentPadding)
+                    .then(
+                        // Matches the inset of the content panel so the two read as a pair of
+                        // floating cards, not one panel with a seam down the middle.
+                        if (isDesktopShell) {
+                            Modifier.padding(top = 8.dp, end = 8.dp, bottom = 8.dp)
+                        } else {
+                            Modifier
+                        },
+                    ).clip(RoundedCornerShape(12.dp))
+                    .then(
+                        if (isDesktopShell) {
+                            Modifier.background(desktopPanel)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                content()
             }
         }
     }
