@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -311,12 +312,14 @@ fun CollectionHeroHeader(
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
+                        val heroContext = LocalPlatformContext.current
+                        val heroDensity = LocalDensity.current
                         AsyncImage(
                             model =
                                 remember(state.artworkUrl) {
-                                    val heroSizePx = with(LocalDensity.current) { 280.dp.roundToPx() }
+                                    val heroSizePx = with(heroDensity) { 280.dp.roundToPx() }
                                     buildHeroImageRequest(
-                                        context = LocalPlatformContext.current,
+                                        context = heroContext,
                                         url = state.artworkUrl,
                                         widthPx = heroSizePx,
                                         heightPx = heroSizePx,
