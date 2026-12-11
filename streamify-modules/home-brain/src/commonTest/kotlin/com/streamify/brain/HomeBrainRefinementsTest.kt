@@ -104,6 +104,33 @@ class HomeBrainRefinementsTest {
     }
 
     @Test
+    fun mergeKeepsArtistIdsAndNamesFromSameSideWhenWinnerDesyncs() {
+        // Winner carries one combined name and no ids; loser carries the coherent
+        // names+ids pair. Merging per-list would pair the combined name with the
+        // loser's ids, rendering channel IDs as artist names downstream.
+        val combinedOnly = com.streamify.brain.api.CandidateItem(
+            trackKey = TrackKey("collab_merge"),
+            videoId = "collab_merge",
+            title = "Collab",
+            artistIds = emptyList(),
+            artistNames = listOf("Artist One, Artist Two"),
+            videoType = "MUSIC_VIDEO_TYPE_ATV",
+            sourcePool = SlotPool.DISCOVERY,
+            originTag = OriginTag.FAVORITES,
+        )
+        val coherentPair = combinedOnly.copy(
+            artistIds = listOf(ArtistId("UC_one"), ArtistId("UC_two")),
+            artistNames = listOf("Artist One", "Artist Two"),
+            originTag = OriginTag.CACHED_REMOTE,
+        )
+
+        val merged = DefaultIdentityResolver().deduplicateTracks(listOf(combinedOnly, coherentPair)).single()
+
+        assertEquals(listOf("Artist One", "Artist Two"), merged.primary.artistNames)
+        assertEquals(listOf(ArtistId("UC_one"), ArtistId("UC_two")), merged.primary.artistIds)
+    }
+
+    @Test
     fun hideArtistSuppressesTopicAndOfficialVariantsAcrossIdsAndBareNames() = runTest {
         val harness = BrainTestHarness(scope = backgroundScope)
         val brain = harness.brain
