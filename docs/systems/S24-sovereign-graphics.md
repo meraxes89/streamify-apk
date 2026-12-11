@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 032bd3088a284f5740fa72a213e1557bfd9ee2f9 -->
+<!-- doc-verified-against: f66db71f6bf2f50ef9592452a5387a0ec1bc1b0b -->
 
 ---
 
@@ -289,6 +289,26 @@ python3 scripts/verify_docs.py
   state, separated frame/CPU/GPU P99s, active timing source/fallback, and retired
   `docs/gpu/PHASED_PLAN.md` comment references in `streamify-graphics` were
   updated to `docs/systems/S24-sovereign-graphics.md` / `docs/gpu/README.md`.
+* **Presentation-pacing feeds, off-Android (Phase 6, #405 follow-up):**
+  `BindSovereignGraphicsEnvironment` iOS/Desktop/Web actuals now run the shared
+  `PresentationPacingFeedEffect` (`composeApp/.../ui/theme/SovereignGraphicsFrameMonitor.kt`):
+  each display-linked animation-frame tick (`withInfiniteAnimationFrameNanos` —
+  CADisplayLink on iOS, Skiko vsync under `DesktopFrameGovernor` on Desktop,
+  rAF on Web) forwards one `recordFramePacing(PRESENTATION_PACING)` sample, but
+  **only when the root draw actually happened** since the previous tick
+  (`Modifier.sovereignFrameTiming` pokes `PresentationPacingProbe` per draw;
+  idle/static ticks feed nothing, zero idle wakeups, and minimized/hidden
+  windows suspend the frame clock entirely). A raw vsync delta equals the frame
+  period even for zero work, so it can never stand in as pacing work: cadence-held
+  ticks feed the measured CPU draw duration as the pacing lower bound, while
+  ticks beyond 1.5× the effective period feed the raw delta as dropped-frame
+  evidence (GPU-bound workloads break cadence and demote even when CPU draw is
+  fast). Desktop passes `DesktopFrameGovernor.currentFrameIntervalNanos()` as the
+  effective period while unfocused, so its intentional 30 fps quantization never
+  reads as dropped frames. The governor leaves `CONSERVATIVE_HOLD` on these
+  targets on the first reliable sample; Android's `PLATFORM_FRAME_METRICS`
+  path (and its `hasPlatformFrameMetricsBridge` suppression of the CPU probe)
+  is unchanged.
 * **Universal Android Shared Downsampled Pyramid & Read-Only Telemetry (Phase 1):**
   `LiquidGlass.kt` (`SovereignBackdropState` + `SovereignPyramidPacer`) now
   skips `.nativeBackdrop(backdrop)` when `LocalSovereignGraphicsBeta` is `true`

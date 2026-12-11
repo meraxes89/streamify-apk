@@ -85,6 +85,106 @@ class SovereignGraphicsFrameMonitorTest {
     }
 
     @Test
+    fun buildPresentationPacingSampleFeedsCpuDrawWhenCadenceHeldAndDeltaWhenDropped() {
+        // Cadence held at 120 Hz (delta == period): pacing is the measured CPU draw.
+        val held =
+            assertNotNull(
+                buildPresentationPacingSample(
+                    tickDeltaMs = 8.3,
+                    drewSinceLastTick = true,
+                    lastCpuDrawMs = 3.5,
+                    periodMs = 8.3,
+                ),
+            )
+        assertEquals(FrameTimingSource.PRESENTATION_PACING, held.source)
+        assertEquals(3.5, held.framePacingMs)
+        assertEquals(3.5, held.cpuDrawDurationMs)
+        assertNull(held.gpuExecutionMs)
+
+        // Just under the 1.5x drop threshold still counts as cadence held.
+        val atThreshold =
+            assertNotNull(
+                buildPresentationPacingSample(
+                    tickDeltaMs = 12.0,
+                    drewSinceLastTick = true,
+                    lastCpuDrawMs = 3.5,
+                    periodMs = 8.3,
+                ),
+            )
+        assertEquals(3.5, atThreshold.framePacingMs)
+
+        // Cadence broken (3 dropped periods): pacing is the raw delta even though
+        // CPU draw was fast — this is the GPU-bound evidence that must demote.
+        val dropped =
+            assertNotNull(
+                buildPresentationPacingSample(
+                    tickDeltaMs = 24.9,
+                    drewSinceLastTick = true,
+                    lastCpuDrawMs = 3.5,
+                    periodMs = 8.3,
+                ),
+            )
+        assertEquals(24.9, dropped.framePacingMs)
+        assertEquals(3.5, dropped.cpuDrawDurationMs)
+    }
+
+    @Test
+    fun buildPresentationPacingSampleRejectsIdleTicksGapsAndInvalidInputs() {
+        // Idle/static screen: no draw since the previous tick feeds nothing.
+        assertNull(
+            buildPresentationPacingSample(
+                tickDeltaMs = 8.3,
+                drewSinceLastTick = false,
+                lastCpuDrawMs = 3.5,
+                periodMs = 8.3,
+            ),
+        )
+        // Hidden/background gaps and invalid deltas are rejected.
+        for (deltaMs in listOf(0.0, -1.0, 100.1, 5_000.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertNull(
+                buildPresentationPacingSample(
+                    tickDeltaMs = deltaMs,
+                    drewSinceLastTick = true,
+                    lastCpuDrawMs = 3.5,
+                    periodMs = 8.3,
+                ),
+                "deltaMs=$deltaMs",
+            )
+        }
+        // Missing/invalid CPU draw measurement cannot stand in as pacing.
+        for (cpuMs in listOf<Double?>(null, 0.0, -1.0, Double.NaN)) {
+            assertNull(
+                buildPresentationPacingSample(
+                    tickDeltaMs = 8.3,
+                    drewSinceLastTick = true,
+                    lastCpuDrawMs = cpuMs,
+                    periodMs = 8.3,
+                ),
+                "cpuMs=$cpuMs",
+            )
+        }
+        // Unknown period falls back to 60 Hz instead of dividing by zero.
+        val fallbackPeriod =
+            assertNotNull(
+                buildPresentationPacingSample(
+                    tickDeltaMs = 16.7,
+                    drewSinceLastTick = true,
+                    lastCpuDrawMs = 4.0,
+                    periodMs = 0.0,
+                ),
+            )
+        assertEquals(4.0, fallbackPeriod.framePacingMs)
+    }
+
+    @Test
+    fun presentationPacingProbePublishesCpuDrawBeforeCount() {
+        val countBefore = PresentationPacingProbe.drawCount
+        PresentationPacingProbe.noteDraw(2.5)
+        assertEquals(countBefore + 1, PresentationPacingProbe.drawCount)
+        assertEquals(2.5, PresentationPacingProbe.lastCpuDrawMs)
+    }
+
+    @Test
     fun diagnosticsSubtitleSeparatesFramePacingCpuDrawAndFallbackMode() {
         val instrumentedDiagnostics = SovereignGraphicsDiagnostics(
             currentTier = RenderTier.Tier2_Balanced,
