@@ -454,9 +454,10 @@ class SovereignBackdropPyramidTest {
 
     @Test
     fun scrollFreezeRegistryResetsCleanlyToFalse() {
-        SovereignBackdropRegistry.setScrollInProgress(true)
+        SovereignBackdropRegistry.resetScrollPacingForTest()
+        SovereignBackdropRegistry.acquireScrollPacing()
         assertTrue(SovereignBackdropRegistry.isScrollInProgress)
-        SovereignBackdropRegistry.setScrollInProgress(false)
+        SovereignBackdropRegistry.releaseScrollPacing()
         assertFalse(SovereignBackdropRegistry.isScrollInProgress)
     }
 
