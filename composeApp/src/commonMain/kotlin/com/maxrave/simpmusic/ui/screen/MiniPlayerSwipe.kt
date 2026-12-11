@@ -227,6 +227,7 @@ private fun PrewarmCurrentTrackArtwork(
     LaunchedEffect(artworkUrl, targetPx) {
         val url = artworkUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         if (targetPx <= 0) return@LaunchedEffect
+        artworkHandoff?.expect(url)
         val request =
             ImageRequest
                 .Builder(context)
