@@ -62,4 +62,4 @@ tests: [core/service/kotlinYtmusicScraper/src/commonTest/]
 
 - Add one shared retry schedule and document tier fallback order.
 
-<!-- doc-verified-against: b8bd1d1717fb85680721b5dd4f371c04bad93d2e -->
+<!-- doc-verified-against: 8cb8b61d21a91828958893cc4fa9d9449c967b93 -->

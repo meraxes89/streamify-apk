@@ -3,7 +3,7 @@ id: ADR-029
 title: Review-driven critical fixes for the Saavn consolidation (0025–0027)
 status: Accepted
 date: 2026-12-11
-verified: 8a75fc7b50ec4944e4b066cb1eb6d0183c117a8a
+verified: 8cb8b61d21a91828958893cc4fa9d9449c967b93
 ---
 
 # ADR-029: Review-driven critical fixes for the Saavn consolidation (0025–0027)
@@ -83,4 +83,4 @@ functions, not wiring. The Criticals:
 
 ---
 
-<!-- doc-verified-against: 8a75fc7b50ec4944e4b066cb1eb6d0183c117a8a -->
+<!-- doc-verified-against: 8cb8b61d21a91828958893cc4fa9d9449c967b93 -->
