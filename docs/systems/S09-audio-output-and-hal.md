@@ -43,4 +43,4 @@ tests: []
 
 - Rewrite module docstrings to match reality and wire the latency model or delete it.
 
-<!-- doc-verified-against: c6952b2dafc288b2f74650625ec1c9679aabde16 -->
+<!-- doc-verified-against: a109efeed6d0a66a359e5254cbe0737224134ffc -->
