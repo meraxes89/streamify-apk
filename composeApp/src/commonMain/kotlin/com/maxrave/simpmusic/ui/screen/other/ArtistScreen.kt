@@ -22,6 +22,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -81,6 +82,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -123,6 +125,7 @@ import com.maxrave.simpmusic.extension.rgbFactor
 import com.maxrave.simpmusic.extension.rememberPaletteColor
 import com.maxrave.simpmusic.extension.toSquareThumbnailUrl
 import com.maxrave.simpmusic.ui.component.AddToPlaylistModalBottomSheet
+import com.maxrave.simpmusic.ui.component.buildHeroImageRequest
 import com.maxrave.simpmusic.ui.component.SeededListLoadingSkeleton
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
 import com.maxrave.simpmusic.ui.component.DescriptionView
@@ -254,14 +257,23 @@ fun ArtistScreen(
     // Palette extraction from the artist artwork (portrait Apple-style only).
     val paletteState = com.kmpalette.rememberPaletteState()
     var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    // Dimensions retained after the bitmap itself is released post-extraction (#591): the
+    // landscape frame follows the banner aspect without pinning the full-res bitmap.
+    var artworkAspect by remember { mutableStateOf<Float?>(null) }
     var paletteGeneratedFor by remember { mutableStateOf<String?>(null) }
     val currentImageUrl = (artistScreenState as? ArtistScreenState.Success)?.data?.imageUrl
 
     LaunchedEffect(bitmap) {
         val bm = bitmap
-        if (bm != null && currentImageUrl != null && paletteGeneratedFor != currentImageUrl) {
-            paletteState.generate(bm)
-            paletteGeneratedFor = currentImageUrl
+        if (bm != null) {
+            if (currentImageUrl != null && paletteGeneratedFor != currentImageUrl) {
+                paletteState.generate(bm)
+                paletteGeneratedFor = currentImageUrl
+            }
+            if (currentImageUrl != null) {
+                // Release the full-res pin (#591); extraction holds its own ref during compute.
+                bitmap = null
+            }
         }
     }
 
@@ -364,9 +376,7 @@ fun ArtistScreen(
                                                     // cropped into a fixed hDP/2 strip. 2.4:1 (YouTube's
                                                     // w2880-h1200) until it decodes; a square bitmap left over
                                                     // from portrait is ignored so the frame never goes square.
-                                                    Modifier.aspectRatio(
-                                                        bitmap?.takeIf { it.width > it.height }?.let { it.width.toFloat() / it.height } ?: 2.4f,
-                                                    )
+                                                    Modifier.aspectRatio(artworkAspect ?: 2.4f)
                                                 },
                                             ),
                                 ) {
@@ -397,17 +407,20 @@ fun ArtistScreen(
                                                     onFirstFrame = { videoShown = true },
                                                 )
                                             }
-                                            AsyncImage(
-                                                model =
-                                                    ImageRequest
-                                                        .Builder(LocalPlatformContext.current)
-                                                        .data(headerImageUrl)
-                                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                                        .memoryCachePolicy(CachePolicy.ENABLED)
-                                                        .diskCacheKey(headerImageUrl)
-                                                        .memoryCacheKey(headerImageUrl)
-                                                        .crossfade(550)
-                                                        .build(),
+                                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                                val heroContext = LocalPlatformContext.current
+                                                val heroDensity = LocalDensity.current
+                                                val heroRequest =
+                                                    remember(headerImageUrl, heroContext, maxWidth, maxHeight) {
+                                                        buildHeroImageRequest(
+                                                            context = heroContext,
+                                                            url = headerImageUrl,
+                                                            widthPx = with(heroDensity) { maxWidth.roundToPx() },
+                                                            heightPx = with(heroDensity) { maxHeight.roundToPx() },
+                                                        )
+                                                    }
+                                                AsyncImage(
+                                                    model = heroRequest,
                                                 placeholder = rememberHolderPainter(),
                                                 error = rememberHolderPainter(),
                                                 contentDescription = null,
@@ -419,7 +432,10 @@ fun ArtistScreen(
                                                 // Always decoded so the page background color can be extracted
                                                 // from the artwork palette, even when the video is playing.
                                                 onSuccess = {
-                                                    bitmap = it.result.image.toImageBitmap()
+                                                    val bmp = it.result.image.toImageBitmap()
+                                                    bitmap = bmp
+                                                    artworkAspect =
+                                                        if (bmp.width > bmp.height) bmp.width.toFloat() / bmp.height else null
                                                 },
                                                 // Faded out (but still decoded above) once the video has drawn
                                                 // its first frame. No video -> artwork is shown.
@@ -438,12 +454,7 @@ fun ArtistScreen(
                                             // artwork, and is dropped once the video has taken over.
                                             if (artworkAlpha > 0f) {
                                                 AsyncImage(
-                                                    model =
-                                                        ImageRequest
-                                                            .Builder(LocalPlatformContext.current)
-                                                            .data(headerImageUrl)
-                                                            .crossfade(550)
-                                                            .build(),
+                                                    model = heroRequest,
                                                     contentDescription = null,
                                                     contentScale =
                                                         if (isPortrait) ContentScale.FillWidth else ContentScale.Crop,
@@ -466,6 +477,7 @@ fun ArtistScreen(
                                                                 )
                                                             }.sovereignBlur(32.dp),
                                                 )
+                                            }
                                             }
                                         } // end media layer
                                         // 5% black over the artwork/video, under the fade and scrim, so

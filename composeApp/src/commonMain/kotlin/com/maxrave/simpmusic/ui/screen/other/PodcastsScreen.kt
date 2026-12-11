@@ -68,6 +68,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import coil3.toBitmap
 import com.kmpalette.rememberPaletteState
 import com.maxrave.domain.data.model.browse.album.Track
@@ -138,6 +139,8 @@ fun PodcastScreen(
         val bm = bitmap
         if (bm != null) {
             paletteState.generate(bm)
+            // Release the full-res pin (#591); extraction holds its own ref during compute.
+            bitmap = null
         }
     }
 
@@ -223,6 +226,10 @@ fun PodcastScreen(
                                                 .Builder(LocalPlatformContext.current)
                                                 .data(data.thumbnail.lastOrNull()?.url)
                                                 .diskCachePolicy(CachePolicy.ENABLED)
+                                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                                // Saved explicitly (#591); width stays painter-resolved
+                                                // because the displayed width is aspect-dependent.
+                                                .precision(Precision.INEXACT)
                                                 .diskCacheKey(data.thumbnail.lastOrNull()?.url)
                                                 .crossfade(true)
                                                 .build(),

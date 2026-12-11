@@ -351,9 +351,15 @@ fun PlaylistScreen(
 
     LaunchedEffect(bitmap) {
         val bm = bitmap
-        if (bm != null && currentThumbnail != null && paletteGeneratedFor != currentThumbnail) {
-            paletteState.generate(bm)
-            paletteGeneratedFor = currentThumbnail
+        if (bm != null) {
+            if (currentThumbnail != null && paletteGeneratedFor != currentThumbnail) {
+                paletteState.generate(bm)
+                paletteGeneratedFor = currentThumbnail
+            }
+            if (currentThumbnail != null) {
+                // Release the full-res pin (#591); extraction holds its own ref during compute.
+                bitmap = null
+            }
         }
     }
 
