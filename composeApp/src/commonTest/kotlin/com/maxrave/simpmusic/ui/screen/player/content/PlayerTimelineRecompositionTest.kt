@@ -79,6 +79,6 @@ class PlayerTimelineRecompositionTest {
 
     private suspend fun kotlinx.coroutines.flow.Flow<TimeLine>.firstBatch(): List<Long> =
         kotlinx.coroutines.withTimeoutOrNull(50L) {
-            kotlinx.coroutines.flow.take(this, 1).toList().map { it.current }
+            take(1).toList().map { it.current }
         } ?: emptyList()
 }
