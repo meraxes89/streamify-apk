@@ -91,8 +91,8 @@ internal fun LandscapePlayerPanel(
             remember(motionScheme) { motionScheme.defaultSpatialSpec() }
         val fastEffectsSpec: FiniteAnimationSpec<Float> =
             remember(motionScheme) { motionScheme.fastEffectsSpec() }
-        val sizeAnim: Animatable<IntSize> = remember { Animatable<IntSize>(IntSize(0, 0)) }
-        val fadeAnim: Animatable<Float> = remember { Animatable<Float>(0f) }
+        val sizeAnim = remember { Animatable(initialValue = IntSize(0, 0), typeConverter = IntSize.VectorConverter) }
+        val fadeAnim = remember { Animatable(0f) }
 
         LaunchedEffect(isVisibleTarget, panelWidthPx, panelHeightPx, reduceMotion) {
             val fullSize = IntSize(panelWidthPx, panelHeightPx)
