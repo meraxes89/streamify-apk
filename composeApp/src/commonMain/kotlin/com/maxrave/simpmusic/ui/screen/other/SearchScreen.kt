@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -964,7 +965,10 @@ fun SearchScreen(
                                     )
                                 }
                                 item(span = { GridItemSpan(maxLineSpan) }) {
+                                    val suggestedArtistsRowState = rememberLazyListState()
+                                    BindSovereignScrollPacing(suggestedArtistsRowState)
                                     LazyRow(
+                                        state = suggestedArtistsRowState,
                                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
