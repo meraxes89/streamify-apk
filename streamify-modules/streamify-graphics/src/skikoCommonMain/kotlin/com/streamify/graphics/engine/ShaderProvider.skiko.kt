@@ -92,13 +92,15 @@ import kotlin.math.round
  *
  * ## TBDR-friendly dynamic resolution scaling (Track C)
  *
- * The Tier 2 (single-tap) engine is constructed with the capture scale
- * [BackdropResolutionPolicy] yields for the target's display density
- * ([skikoDisplayDensityScale]): on Retina 2x/3x displays the engine owns a
- * [DynamicResolutionOffscreenPass] that renders the refraction composite
- * at logical-1x resolution whenever a backdrop snapshot is bound, cutting
- * Apple-Silicon tile-buffer flushes by ~75%. Tier 1 (earned full-res) and
- * the scrim lanes construct no pass.
+ * DRS on the primary lane comes from the recording side: the app records a
+ * dedicated crop at the tier's `cropScale` ([BackdropResolutionPolicy]
+ * frosted/clear scales), and the layer-effect shader evaluates at that raster
+ * size. The snapshot fallback lane additionally applies the density-based
+ * [BackdropResolutionPolicy.captureScale] (`passScale`, Tier 2 on Retina
+ * densities) at engine construction. (The former dedicated
+ * `DynamicResolutionOffscreenPass` had no production callers and was deleted
+ * in Phase 8; its raster behaviour is covered by `LayerEffectGoldenTest` and
+ * `BackdropResolutionPolicyTest`.)
  *
  * ## Tier 1/2 application seam
  *
@@ -462,11 +464,11 @@ internal fun RuntimeShaderBuilder.bindLiquidGlassUniforms(
  * surface, conversions and result by snapshot identity, so a steady-state
  * draw is one `drawImage` + rim stroke — zero allocation.
  *
- * **TBDR dynamic resolution path** — when [backdropCaptureScale] is below 1.0
- * and the program carries a bound backdrop snapshot shader, the refraction
- * composite renders through [DynamicResolutionOffscreenPass] at the reduced
- * capture resolution and is upscaled back into the destination outline with
- * hardware bilinear filtering.
+ * **TBDR dynamic resolution path** — on the primary lane the shader evaluates
+ * over the dedicated crop at its recorded `cropScale` raster (see the file
+ * header); on the snapshot fallback lane, when [backdropCaptureScale] is
+ * below 1.0 the pass renders at the reduced capture resolution and is
+ * upscaled back into the destination outline with hardware bilinear filtering.
  *
  * **Stopgap lane** — without a snapshot the request-driven uniforms are
  * rebound on the shared [SkikoLiquidGlassProgram] (kept live and

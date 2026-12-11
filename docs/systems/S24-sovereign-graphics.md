@@ -11,13 +11,13 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 # S24 — Sovereign GPU Engine: Apple Silicon & iOS/macOS GPU Spectrum Matrix
 
 * System: `S24` — Sovereign GPU Engine (`:streamify-modules:streamify-graphics`)
-* Status: **Active** (Apple matrix landed on `feat/gpu-universal-apple-matrix` → `integration/sovereign-graphics`)
+* Status: **Active** (Apple matrix landed on `feat/gpu-universal-apple-matrix` → `integration/sovereign-graphics`; presentation-pacing feeds + Skiko layer-effect GPU lane on `feat/sovereign-gpu-pacing-skiko`, Phases 6–8)
 * Owner: graphics subsystem (`docs/gpu/`)
 * Decision record: [ADR-012](../adr/ADR-012-sovereign-gpu-engine.md) · [ADR-013](../adr/ADR-013-sovereign-gpu-beta-toggle.md)
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 12b85e9d8a7147e3e364dc3b5d408fd001ff51ad -->
+<!-- doc-verified-against: cada7c41db64502e78ef4e4d86799335b482bfd0 -->
 
 ---
 
@@ -129,8 +129,8 @@ instant and absolute.
 ## 4. Track C — TBDR-Friendly Dynamic Resolution Scaling (Retina 3x)
 
 **Files:** `src/commonMain/.../governor/BackdropResolutionPolicy.kt`,
-`src/skikoCommonMain/.../engine/DynamicResolutionOffscreenPass.kt`,
-`src/skikoCommonMain/.../engine/ShaderProvider.skiko.kt`,
+`src/skikoCommonMain/.../engine/ShaderProvider.skiko.kt` (layer-effect lane +
+snapshot fallback),
 `src/skikoCommonMain/.../engine/SkikoPlatformSignals.kt` (density expect),
 `src/iosMain/.../engine/AppleSkikoSignals.ios.kt` (`UIScreen.mainScreen.scale`).
 
@@ -144,15 +144,15 @@ converge on the Tier 2 + Retina row *through the governor*):
 | Tier 2 | < 2.0 | 1.0 | logical 1x is full resolution |
 | Tier 3 / 4 | any | 1.0 | scrim lanes: no blur/refraction pass |
 
-When the Tier 2 engine runs on a Retina-class display and the program's
-`backdrop` child is bound (the facade offscreen snapshot seam), the
-`DynamicResolutionOffscreenPass` renders the refraction composite at the
-reduced capture resolution into a cached raster surface and the engine
-upscales it into the destination outline with hardware bilinear filtering
-(`FilterQuality.Low`). At 3x that is 1/9th the pixels and ~75% less TBDR
-tile-flush traffic during rapid sheet/modal scrolling. The pass surface is
-allocated per capture size (steady draw loops reuse it); the Tier 1 and
-scrim lanes construct no pass.
+On the primary layer-effect lane, DRS comes from the recording side: the app
+records the dedicated backdrop crop at the tier's `cropScale` (Tier 2 frosted
+0.55× / clear 0.75×; see Phase 7), so the shader evaluates at the reduced
+raster size — at 3x density the Tier 2 frosted crop is ~1/9th the pixels of a
+full-res capture. On the snapshot fallback lane, the density-based
+`captureScale` row above still applies: the pass renders at the reduced
+capture resolution and the engine upscales with hardware bilinear filtering
+(`FilterQuality.Low`). (The former dedicated `DynamicResolutionOffscreenPass`
+was deleted in Phase 8 — zero production callers.)
 
 ## 5. Track D — Metal Resilience & Simulator/Headless Safety
 
@@ -180,9 +180,9 @@ scrim lanes construct no pass.
 |---|---|---|
 | Thermal mapping table | `desktopTest/.../governor/AppleThermalStateMappingTest.kt` | nominal/fair/serious/critical → status + demotion consequence; conservative unknowns |
 | Foundation-constant weld | `iosTest/.../governor/AppleThermalStateWeldTest.kt` | iosMain `mapThermalState` == common table |
-| Governor transitions | `desktopTest/.../governor/TierGovernorTest.kt` | thermal ladder (T3/T4), stepped P95, LPM cap + 60 Hz pin, 120 Hz vs 60 Hz budgets, cadence recalibration, hysteresis, race-freedom |
+| Governor transitions | `desktopTest/.../governor/TierGovernorTest.kt` | thermal ladder (T3/T4), stepped P90, LPM Tier 4 clamp + 60 Hz pin, 120 Hz vs 60 Hz budgets, cadence recalibration, hysteresis, race-freedom |
 | DRS policy | `desktopTest/.../governor/BackdropResolutionPolicyTest.kt` | the full (tier × density) decision table |
-| DRS offscreen pass | `desktopTest/.../engine/DynamicResolutionOffscreenPassTest.kt` | 1/3-raster dimensions, spatially varying alpha-preserving output, surface reuse, engine wiring |
+| Layer-effect seam | `desktopTest/.../engine/LayerEffectGoldenTest.kt` | filter-input binding, blur chaining, builder snapshot semantics vs the child-shader reference |
 | Bridge smoke | `iosTest/.../di/GraphicsEnvironmentBridgeTest.kt` | attach/detach/idempotency on the simulator, live thermal read |
 | Kotlin/Native compile | `.github/workflows/_ci-graphics.yml` | `compileKotlinIosArm64` + `compileKotlinIosSimulatorArm64` (ubuntu, klib) and `iosSimulatorArm64Test` (macOS runner) — zero warnings, zero linker failures |
 
@@ -317,7 +317,7 @@ python3 scripts/verify_docs.py
   `ImageFilter.makeRuntimeShader(builder, "backdrop", blurInput).asComposeRenderEffect()`
   for the draw (set/restore discipline and `ownsBackdropLayer` retention mirror
   Android), blur chained as the filter input with Compose's radius→sigma
-  conversion, and press/tint/arm quantities quantized (1/32 and 1/255 steps)
+  conversion, and press/tint/adaptive quantities quantized (1/32 and 1/255 steps)
   before the `AgslUniformState` change check so animated frames do not rebuild
   filters. Eligibility mirrors `shouldDegradeToAcrylicScrim` (owned recorded
   crop or pre-blurred input); ineligible/faulted requests fall through to the
@@ -330,6 +330,24 @@ python3 scripts/verify_docs.py
   Skiko slot-holding surfaces get real GPU refraction at the tier `cropScale`
   instead of the stopgap composite. The Android-only parent-blob pyramid
   (`rememberParentGlassBackdrop`) is unchanged.
+* **Dead-pass removal & doc reconciliation (Phase 8):** the dedicated
+  `DynamicResolutionOffscreenPass` (131 LOC, zero production callers — only its
+  own test and doc comments referenced it) is deleted with its test; DRS
+  coverage now lives in `BackdropResolutionPolicyTest` (decision table) and
+  `LayerEffectGoldenTest` (seam semantics), and doc references in
+  `BackdropResolutionPolicy`, `ShaderProvider.skiko.kt`, and
+  `docs/gpu/CI_TESTING_SPEC.md` point at the cropScale/layer-effect mechanism.
+  The snapshot lane (`GlassBackdropSnapshot`, `SkikoOffscreenGlassPass`,
+  engine fall-through, `GlassRenderRequest.snapshot` plumbing) is **retained**
+  as the engine fallback and golden harness for now: its removal was gated on
+  the layer-effect lane being proven green in CI on the macOS/Desktop runners,
+  which has not happened yet at the time of writing, so deleting the fallback
+  first would trade a known-safe lane for an unproven one. Also reconciled:
+  `TierGovernor` KDoc (P90 windows, LPM → Tier 4, promotion contract),
+  the beta default in the module README (default **on**), `ARCHITECTURE.md`
+  §2 (canonical 12-uniform shader spliced verbatim) / §3 (P90 budgets,
+  LPM Tier 4, demote-only `GpuProfileClassifier` exception), and the CI spec's
+  governor bullets.
 * **Universal Android Shared Downsampled Pyramid & Read-Only Telemetry (Phase 1):**
   `LiquidGlass.kt` (`SovereignBackdropState` + `SovereignPyramidPacer`) now
   skips `.nativeBackdrop(backdrop)` when `LocalSovereignGraphicsBeta` is `true`

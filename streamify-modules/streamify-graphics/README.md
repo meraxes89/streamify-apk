@@ -10,9 +10,9 @@ Multiplatform shader, liquid-glass, custom fragment effect, GPU data-texture vis
 
 ## Core Toggle Model (`sovereignGraphicsBeta`)
 
-All app integrations in `composeApp` are gated behind **`LocalSovereignGraphicsBeta`** (default **`false`**) driven by `SovereignGraphicsBetaController` and `DataStore`:
+All app integrations in `composeApp` are gated behind **`LocalSovereignGraphicsBeta`** (default **on**; a persisted opt-out in `DataStore` or the remote kill-switch turns it off) driven by `SovereignGraphicsBetaController` and `DataStore`:
 
-- **When `sovereignGraphicsBeta == false` (default):**
+- **When `sovereignGraphicsBeta == false`:**
   - App UI stays on the shipped Kyant `drawBackdrop` / Haze / Compose / CPU path (byte-identical visuals).
   - `SovereignBackdropRegistry` stays empty (**zero** extra backdrop capture or GPU→CPU readback).
   - `SovereignGraphicsFrameMonitor`, `Modifier.sovereignFrameTiming`, and Android/Desktop environment listeners attach **nothing**.
@@ -44,7 +44,7 @@ All app integrations in `composeApp` are gated behind **`LocalSovereignGraphicsB
 
 ### 1. Flag, Persistence, Kill-Switch & Settings Diagnostics
 - **`SovereignGraphicsBetaController`** (`composeApp/src/commonMain/.../ui/theme/SovereignGraphicsBetaController.kt`)
-  - Persists `"sovereign_graphics_beta"` via `DataStoreManager.getString` / `putString` (default off).
+  - Persists `"sovereign_graphics_beta"` via `DataStoreManager.getString` / `putString` (default on; only a persisted `false` opts out).
   - Enforces remote kill-switch `"sovereign_graphics_beta_killed"` from `RemoteGreetingManager`.
   - Calls `SovereignGraphicsRuntime.resetEngineCache()` whenever effective beta state changes.
 - **`AppTheme` & Root Composition** (`composeApp/src/commonMain/.../ui/theme/Theme.kt`, `App.kt`)

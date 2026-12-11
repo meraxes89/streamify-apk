@@ -37,89 +37,141 @@ Native GPU Driver (Dispatched via Skia / HWUI)
 SkSL is Skia's native shading language; Android's AGSL is a direct dialect. The entire refraction and liquid glass pipeline is defined in a single canonical shader (`LiquidGlassCore.sksl`):
 
 ```glsl
-// LiquidGlassCore — canonical Sovereign GPU Engine refraction shader.
+// Streamify Sovereign Graphics — LiquidGlassCore
+// Canonical SkSL surface shader (S24 v2 — Analytical SDF + Inline Kawase Cropped-Optics)
 //
-// Kyant optical parity (S24): the five optical pillars of the
-// io.github.kyant0:backdrop catalog look —
-//   1. Directional 45° specular rim (top-left light, cosine falloff,
-//      subtle ambient rim on the opposite side)
-//   2. Vibrancy: luminance-preserving saturation (1.5x) before the tint
-//   3. Edge-only curvature (refraction strictly inside the lensRadius band)
-//   4. Adaptive luminance scrim ("đục đen" ramp bound as darkenAmount)
-//   5. Fluid spring & touch glow (facade-level, not in this shader)
-uniform shader backdrop;          // Captured, pre-blurred backdrop layer
-uniform float2 resolution;
-uniform float  lensRadius;        // Edge curvature boundary
-uniform float  refractionIndex;   // IOR (e.g. 1.25)
-uniform float  chromaticSpread;   // Dispersion delta (Tier 1 only)
-uniform half4  tintColor;
-uniform float  vibrancy;          // Luminance-preserving saturation multiplier (Kyant parity: 1.5)
-uniform float  darkenAmount;      // Adaptive luminance scrim, 0..1 ("đục đen" ramp)
-uniform float  specularIntensity; // Directional 45° rim strength (Kyant parity: 0.35)
+// Dialect notes: canonical SkSL. AGSL variances (`uniform half/half4` -> `uniform float/float4`)
+// are resolved by AgslDialect.transpile; Skia child binding is resolved in
+// ShaderProvider.skiko.kt.
+//
+// Precision contract (docs/gpu/ARCHITECTURE.md §2a):
+//   float (highp) — SDF geometry, normals, inward Snell refraction, tap clamping.
+//   half (mediump) — backdrop samples (`half3 c = half3(`), Fresnel/rim (`half fr =`),
+//     vibrancy, adaptive dark scrim, and inner press shadow.
 
-half4 main(float2 coord) {
-    // Geometry: highp — normals and tap offsets must stay sub-pixel.
-    float2 uv = coord / resolution;
-    float2 p  = uv - 0.5;
-    float  d  = length(p);
-    float3 n  = float3(0.0, 0.0, 1.0);
+uniform shader backdrop;
+uniform float2 uSize;                 // Scaled widget size (W * S, H * S) in FBO px
+uniform float  uPadPx;                // Scaled halo padding (P * S) in FBO px
+uniform float4 uCornerRadii;          // (TR, BR, BL, TL) * S in FBO px
+uniform float  uRimWidthPx;           // Optical bevel width * S
+uniform float  uRefractPx;            // Max lens displacement * S
+uniform float  uDispersion;           // 0.0 (1-tap) or 0.16..0.22 (3-tap rim chromatic)
+uniform float  uInlineBlurPx;         // 0.0 when RenderEffect blur ran; >0 for inline 4-tap Kawase
+uniform float  uPressProgress;        // 0.0..1.0 interactive press/drag depth
+uniform half4  uTintColor;            // Base glass tint (rgb, baseAlpha)
+uniform half   uVibrancy;             // 1.20..1.50 saturation boost (Apple vibrancy)
+uniform half   uAdaptiveDarkStrength; // 0.18..0.35 adaptive dark scrim ("đục đen") on bright content
 
-    // Pillar 3 — edge-only curvature: the lens normal bends strictly inside
-    // the lensRadius band along the boundary (d > 0.5 - lensRadius). The
-    // interior core keeps the flat (0, 0, 1) normal, so its refraction
-    // offset is zero and the content behind it samples undisplaced.
-    if (d > 0.5 - lensRadius) {
-        float e = (d - (0.5 - lensRadius)) / lensRadius;
-        n = normalize(float3(p * e, 1.0 - e));
+// Analytical rounded-box SDF + outward unit normal in ONE evaluation (zero finite diffs!)
+// Returns float3(signedDist, normal.x, normal.y)
+float3 sdgRoundedBox(float2 p, float2 b, float4 r) {
+    float2 rr = (p.x > 0.0) ? r.xy : r.wz;
+    float rad = min((p.y > 0.0) ? rr.y : rr.x, min(b.x, b.y));
+
+    float2 s = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+    float2 w = abs(p) - (b - float2(rad));
+    float2 q = max(w, float2(0.0));
+    float  m = max(w.x, w.y);
+
+    float lSq = dot(q, q);
+    float invL = inversesqrt(max(lSq, 1e-6));
+    float sd = (m > 0.0) ? (lSq * invL - rad) : (m - rad);
+
+    float2 nAbs = (m > 0.0)
+        ? (q * invL)
+        : ((w.x > w.y) ? float2(1.0, 0.0) : float2(0.0, 1.0));
+
+    return float3(sd, s * nAbs);
+}
+
+// Inline 8-tap dual-ring rotated Kawase blur (0 extra FBOs; dissolves sharp text on Tier 3)
+half3 sampleGlass(float2 coord, float2 minC, float2 maxC) {
+    if (uInlineBlurPx <= 0.01) {
+        return backdrop.eval(clamp(coord, minC, maxC)).rgb;
     }
+    float r1 = uInlineBlurPx * 0.45;
+    float r2 = uInlineBlurPx;
+    half3 acc = backdrop.eval(clamp(coord, minC, maxC)).rgb * half(0.20);
+    acc      += backdrop.eval(clamp(coord + float2( r1,  r1), minC, maxC)).rgb * half(0.12);
+    acc      += backdrop.eval(clamp(coord + float2(-r1,  r1), minC, maxC)).rgb * half(0.12);
+    acc      += backdrop.eval(clamp(coord + float2( r1, -r1), minC, maxC)).rgb * half(0.12);
+    acc      += backdrop.eval(clamp(coord + float2(-r1, -r1), minC, maxC)).rgb * half(0.12);
+    acc      += backdrop.eval(clamp(coord + float2( r2,  0.0), minC, maxC)).rgb * half(0.08);
+    acc      += backdrop.eval(clamp(coord + float2(-r2,  0.0), minC, maxC)).rgb * half(0.08);
+    acc      += backdrop.eval(clamp(coord + float2( 0.0,  r2), minC, maxC)).rgb * half(0.08);
+    acc      += backdrop.eval(clamp(coord + float2( 0.0, -r2), minC, maxC)).rgb * half(0.08);
+    return acc;
+}
 
-    float2 off = n.xy * (refractionIndex - 1.0) * 0.05 * resolution;
+half4 main(float2 fragCoord) {
+    float2 halfSize = uSize * 0.5;
+    float2 p = fragCoord - (float2(uPadPx) + halfSize);
 
-    // Color path: mediump — the sampled channels are 8-bit targets.
-    // Tier 1: 3-tap chromatic dispersion
-    // Tier 2: Single-tap refraction (chromaticSpread set to 0.0)
-    half3 c = half3(
-        backdrop.eval(coord + off * (1.0 + chromaticSpread)).r,
-        backdrop.eval(coord + off).g,
-        backdrop.eval(coord + off * (1.0 - chromaticSpread)).b
-    );
-    half a = backdrop.eval(coord + off).a;
+    float3 sdg = sdgRoundedBox(p, halfSize, uCornerRadii);
+    float sd = sdg.x;
 
-    // Schlick Fresnel approximation — the highp -> mediump boundary.
-    half fr = half(pow(1.0 - max(n.z, 0.0), 3.0));
+    // Crisp antialiased SDF mask; zeroes out the padded halo cleanly
+    half mask = half(clamp(0.5 - sd, 0.0, 1.0));
+    if (mask <= half(0.001)) return half4(0.0);
 
-    // Pillar 2 — vibrancy: the Kyant colorControls saturation pass, applied
-    // before the tint mix. c' = luma + (c - luma) * vibrancy preserves
-    // luminance while deepening chroma, so bright artwork reads through the
-    // glass instead of collapsing into milky white fog.
-    half  luma = dot(c, half3(0.2126, 0.7152, 0.0722));
-    half3 vibrant = clamp(mix(half3(luma), c, half3(vibrancy)), half3(0.0), half3(1.0));
+    // Normalized rim band: 1.0 at border, 0.0 in flat interior
+    float edgeT = clamp(1.0 + sd / max(uRimWidthPx, 1.0), 0.0, 1.0);
+    float2 normal2D = sdg.yz;
 
-    // Pillar 1 — directional 45° specular rim. Light travels from the
-    // top-left: the boundary whose outward radial direction faces the light
-    // receives the full highlight with a cosine falloff (Kyant
-    // HighlightStyle.Default: angle 45°, falloff 1.0), while the opposite
-    // boundary keeps a subtle ambient rim (25% of the lit term). The Schlick
-    // Fresnel term stays as the grazing-angle envelope, so the rim still
-    // peaks exactly at the edge and never bleeds into the flat core.
-    float2 lightDir = normalize(float2(-1.0, -1.0));
-    float2 radial = p / max(d, 1e-6);
-    float  lit = clamp(dot(radial, lightDir), 0.0, 1.0);
-    half   rim = fr * half(lit + 0.25 * (1.0 - lit)) * half(specularIntensity);
+    // Convex inward Snell lens displacement (amplified slightly on interactive press)
+    float lensSlope = edgeT * edgeT * (3.0 - 2.0 * edgeT);
+    float pressBoost = 1.0 + 0.25 * uPressProgress;
+    float2 baseOffset = -normal2D * (uRefractPx * lensSlope * pressBoost);
 
-    half3 composite = mix(vibrant, tintColor.rgb, tintColor.a);
+    float2 minC = float2(0.5);
+    float2 maxC = max(uSize + float2(uPadPx * 2.0 - 0.5), float2(1.0));
+    float2 sampleCoord = fragCoord + baseOffset;
 
-    // Pillar 4 — adaptive luminance scrim: the "đục đen" darkening ramp,
-    // bound by the platform adapters from the backdrop luminance. Applied
-    // after the tint and the rim exactly like Kyant's onDrawSurface scrim
-    // rect, so over bright album art the surface deepens instead of washing
-    // out and overlaying typography stays legible.
-    half3 darkened = clamp((composite + half3(rim)) * half3(1.0 - darkenAmount), half3(0.0), half3(1.0));
-    return half4(darkened, a);
+    // 1. Refraction + rim-only chromatic dispersion (interior skips 3-tap automatically)
+    // Precision-contract boundary: half3 c = half3(
+    half3 sampled;
+    if (uDispersion > 0.001 && edgeT > 0.04) {
+        float2 offR = baseOffset * (1.0 + uDispersion);
+        float2 offB = baseOffset * (1.0 - uDispersion);
+        half rCh = sampleGlass(fragCoord + offR, minC, maxC).r;
+        half gCh = sampleGlass(sampleCoord,      minC, maxC).g;
+        half bCh = sampleGlass(fragCoord + offB, minC, maxC).b;
+        sampled = half3(rCh, gCh, bCh);
+    } else {
+        sampled = sampleGlass(sampleCoord, minC, maxC);
+    }
+    half3 c = half3(sampled);
+
+    // 2. Luminance-preserving vibrancy + adaptive dark scrim ("đục đen")
+    half luma = dot(c, half3(0.2126, 0.7152, 0.0722));
+    c = clamp(mix(half3(luma), c, uVibrancy), half3(0.0), half3(1.0));
+    half adaptiveAlpha = clamp(uTintColor.a + luma * uAdaptiveDarkStrength, half(0.0), half(0.96));
+    c = mix(c, uTintColor.rgb, adaptiveAlpha);
+
+    // 3. Zero-pow() Schlick/polynomial directional Fresnel specular rim (4 MULs total)
+    half hEdge = half(edgeT);
+    half fr = smoothstep(half(0.64), half(0.99), hEdge);
+    half2 hNorm = half2(normal2D);
+    half2 lightDir = half2(-0.62, -0.78);
+
+    half d1 = max(dot(hNorm, lightDir), half(0.0));
+    half specTop = (d1 * d1) * d1;
+    half d2 = max(dot(hNorm, -lightDir), half(0.0));
+    half d2Sq = d2 * d2;
+    half specBot = d2Sq * d2Sq;
+
+    half rimBoost = half(0.14) + half(0.46) * specTop + half(0.26) * specBot;
+    c += half3(1.0) * fr * rimBoost * (half(1.0) + half(0.20) * half(uPressProgress));
+
+    // 4. Single-pass press/drag inner depth shadow
+    half innerShadow = smoothstep(half(0.42), half(1.0), hEdge) * (half(0.07) + half(0.17) * half(uPressProgress));
+    c = clamp(c * (half(1.0) - innerShadow), half3(0.0), half3(1.0));
+
+    return half4(c * mask, mask);
 }
 ```
 
-The small dialect variances between AGSL (`setInputBuffer`) and SkSL (`child("backdrop", ...)`) are handled inside the platform-specific `ShaderProvider` implementations.
+The small dialect variances between AGSL (`setInputBuffer` / `createRuntimeShaderEffect(shader, "backdrop")`) and SkSL (`child("backdrop", ...)` for snapshot-bound shaders; `ImageFilter.makeRuntimeShader(builder, "backdrop", input)` for the layer-effect lane) are handled inside the platform-specific `ShaderProvider` implementations.
 
 ### 2a. Precision Contract (Track A — mediump / highp)
 
@@ -135,14 +187,14 @@ Older Mali (Midgard/Bifrost) and Adreno 5xx unified-ALU parts run 16-bit (`half`
 
 On AGSL both `half` and `float` are 32-bit aliases (`half` is a GPU-targeting hint), so the same source compiles identically on the Android and Skia lanes — pinned by the `AgslDialectEquivalenceTest` pixel gate.
 
-**Kyant optical parity (S24).** The three S24 uniforms are bound by both platform adapters from the frozen token layer: `vibrancy` = 1.5x (`colorControls` saturation parity), `darkenAmount` = the CPU-evaluated `lerp(0.12, 0.50, clamp((luminance - 0.3) / 0.5))` "đục đen" ramp, and `specularIntensity` = 0.35. The ramp keeps white text legible over bright album art instead of letting the glass wash out. Pixel-for-pixel equivalence with the reference model is gated in CI by `KyantParityGoldenTest` (MSE < 5e-4 across light, dark and saturated backdrops); pre-rendered comparison twins live in `docs/gpu/parity/`.
+**Kyant optical parity (S24).** The parity uniforms are bound by both platform adapters from the frozen token layer: `uVibrancy` = 1.5x (`colorControls` saturation parity) and `uAdaptiveDarkStrength` = the CPU-evaluated `lerp(0.12, 0.50, clamp((luminance - 0.3) / 0.5))` "đục đen" ramp (material-resolver surfaces instead fold their WCAG-safe scrim into `uTintColor` and bind adaptive strength 0). The ramp keeps white text legible over bright album art instead of letting the glass wash out. Pixel-for-pixel equivalence with the reference model is gated in CI by `KyantParityGoldenTest` (MSE < 1.5e-3 across light, dark and saturated backdrops); pre-rendered comparison twins live in `docs/gpu/parity/`.
 
 ---
 
 ## 3. The 4-Tier Hardware Capability Matrix
 
 ### Tier Determination Logic
-The engine **never** relies on GPU marketing names (e.g., Adreno 506 vs Mali-G71) — the one surgical exception is the Track D denylist below, which names *proven compiler defects*, never performance judgments. Tiering is evaluated along three orthogonal axes:
+The engine **never** relies on GPU marketing names (e.g., Adreno 506 vs Mali-G71) to *promote* — the exceptions are all demote-only: the Track D denylist below (proven compiler defects), and `GpuProfileClassifier`, which caps the ceiling at Tier 3 on entry/mid-tier renderer markers when the display pixel rate reaches ≥ 250 Mpix/s (bandwidth protection; it can only lower a ceiling, never raise one). Tiering is evaluated along three orthogonal axes:
 1. **API / Driver Capability**:
    - Android API $\ge 33$: AGSL capable $\to$ Tier 1/2 candidate.
    - Android API 31–32: `RenderEffect.createBlurEffect()` $\to$ Tier 2.
@@ -155,10 +207,10 @@ The engine **never** relies on GPU marketing names (e.g., Adreno 506 vs Mali-G71
    - Headless / generic: `SwiftShader`, `Software`.
    - Any of these markers in the renderer description immediately pins **Tier 4 (Safe)**. The desktop adapter sources the live string through a layered seam (`streamify.graphics.renderer` override property → forced-software environment → Skiko `renderApi` graphics backend properties → conservative empty default); a contextless `glGetString` is deliberately **not** attempted (undefined behavior without a current GL context — skiko's JNI wrapper does not null-check the driver's return).
 3. **Runtime Governor & Thermals**:
-   - Measures rolling $P_{95}$ frame render times over 60-frame windows.
+   - Measures rolling $P_{90}$ frame work times over 60-frame demotion / 90-frame promotion windows (the `P95_*` constant names are retained for source compatibility).
    - Android `PowerManager.getThermalHeadroom()` / `addThermalStatusListener`; Apple `NSProcessInfo.thermalState` via the iosMain environment bridge (`serious` → MODERATE, `critical` → CRITICAL — see [docs/systems/S24-sovereign-graphics.md](../systems/S24-sovereign-graphics.md)).
-   - Cold starts at **Tier 2 (Balanced)**. Promotes to **Tier 1** only after 120 consecutive frames under the live fast-frame budget (display-cadence calibrated: 4.16 ms at 120 Hz ProMotion, 8.3 ms at 60 Hz) with NOMINAL thermal status. Budgets recalibrate on display-link changes; Low Power Mode pins them to the 60 Hz lane and caps the ceiling at Tier 2.
-   - Thermal demotion is immediate and synchronous: MODERATE/SEVERE → **Tier 3**; CRITICAL/EMERGENCY → **Tier 4**. P95 violations demote **one tier at a time** (Tier 1 → Tier 2 single-tap → Tier 3), so a ProMotion device dropping from 120 to 90 FPS keeps rendering glass instead of bouncing to the scrim. Hysteresis (300 frames) prevents visual bouncing.
+   - Cold starts at **Tier 2 (Balanced)**. Promotes one tier at a time only when the rolling P90 stays within the live fast-frame budget (display-cadence calibrated: 4.16 ms at 120 Hz ProMotion, 8.3 ms at 60 Hz) with NOMINAL thermal status, within the session promotion cap. Budgets recalibrate on display-link changes; Low Power Mode pins them to the 60 Hz lane, caps the ceiling at **Tier 4**, and demotes any live tier to Tier 4 synchronously.
+   - Thermal demotion is immediate and synchronous: MODERATE/SEVERE → **Tier 3**; CRITICAL/EMERGENCY → **Tier 4**. P90 violations demote **one tier at a time** (Tier 1 → Tier 2 single-tap → Tier 3), so a ProMotion device dropping from 120 to 90 FPS keeps rendering glass instead of bouncing to the scrim. Hysteresis (300 frames) prevents visual bouncing.
    - **Monitor refresh rate budgeting (S24)**: `TierGovernor.forRefreshRate(probe, displayHz)` scales both budgets proportionally with the live panel rate (120 Hz → 4.16/8.33 ms, 144 Hz → 3.47/6.94 ms, 240 Hz → 2.08/4.16 ms) so struggling iGPUs demote promptly against their real panel target while discrete GPUs sustain Tier 1. The desktop adapter feeds the default screen device's AWT display mode; non-desktop targets keep the 60 Hz calibration.
    - **TBDR-friendly dynamic resolution scaling:** the Tier 2 lane on Retina-class densities (≥ 2x) downsamples its backdrop capture/refraction pass to logical 1x (0.5×/0.33×) and upscales with hardware bilinear filtering — ~75% less Apple-Silicon tile-flush traffic; Tier 1 earns full resolution.
 4. **Known Driver Quirks (Track D)** — a surgical denylist of *proven* driver compiler defects, keyed to renderer markers that identify the broken driver revision:
