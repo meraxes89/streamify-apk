@@ -48,4 +48,4 @@ tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search
 
 - Track the V4 catalog/user-graph decoupling from RFC-002.
 
-<!-- doc-verified-against: ea241f96108e82612fcdd269c265eb7852253d9b -->
+<!-- doc-verified-against: c845b2f11d2ef248ffc2296b93dd9bc680216f1a -->
