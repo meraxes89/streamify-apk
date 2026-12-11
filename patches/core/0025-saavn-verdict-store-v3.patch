@@ -1,0 +1,1059 @@
+diff --git a/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt b/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
+index 47aca13..8988893 100644
+--- a/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
++++ b/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
+@@ -4,6 +4,7 @@ import android.content.ContentValues
+ import android.content.Context
+ import android.database.sqlite.SQLiteDatabase
+ import android.database.sqlite.SQLiteOpenHelper
++import com.maxrave.domain.repository.CURRENT_SAAVN_VERDICT_RULE_VERSION
+ import com.maxrave.domain.repository.SaavnAttemptOutcome
+ import com.maxrave.domain.repository.SaavnResolution
+ import com.maxrave.domain.repository.SaavnVerdict
+@@ -21,7 +22,12 @@ import org.koin.mp.KoinPlatform.getKoin
+  *
+  * Schema v2 adds `saavn_resolution`; the migration preserves both tables
+  * (resolutions are catalogue facts worth keeping, attempts are cheap to
+- * keep too). Corruption recovery is drop-and-recreate in `onDowngrade`.
++ * keep too). Schema v3 (ADR-026) versions verdict rules: it adds
++ * `rule_version`/`expires_at_ms` to `saavn_resolution` and atomically purges
++ * every pre-v2-rule `BITRATE_REJECTED` verdict (including rows the pre-0019
++ * self-judging bug poisoned) plus every stale `NO_MATCH` attempt stamp —
++ * unversioned verdicts froze cached tracks forever, so v3 keeps none of
++ * them. Corruption recovery is drop-and-recreate in `onDowngrade`.
+  */
+ private class AndroidSaavnAttemptStore(
+     context: Context,
+@@ -40,8 +46,32 @@ private class AndroidSaavnAttemptStore(
+                 oldVersion: Int,
+                 newVersion: Int,
+             ) {
+-                // v1 -> v2: add the resolution table, preserve attempts.
+-                db.execSQL(CREATE_RESOLUTION)
++                // v1 -> v2: add the resolution table (already at the v3 shape:
++                // a table created here never needs the ALTERs below), preserve
++                // attempts.
++                if (oldVersion < 2) {
++                    db.execSQL(CREATE_RESOLUTION)
++                }
++                // v2 -> v3 (ADR-026): version the verdict rules, then purge the
++                // unversioned poison atomically in the same migration.
++                if (oldVersion == 2) {
++                    db.execSQL(
++                        "ALTER TABLE $RESOLUTION_TABLE ADD COLUMN rule_version INTEGER NOT NULL DEFAULT 1",
++                    )
++                    db.execSQL(
++                        "ALTER TABLE $RESOLUTION_TABLE ADD COLUMN expires_at_ms INTEGER NOT NULL DEFAULT 0",
++                    )
++                }
++                if (oldVersion < 3) {
++                    db.execSQL(
++                        "DELETE FROM $RESOLUTION_TABLE WHERE verdict = " +
++                            "${SaavnVerdict.BITRATE_REJECTED.ordinal} AND rule_version < " +
++                            CURRENT_SAAVN_VERDICT_RULE_VERSION,
++                    )
++                    db.execSQL(
++                        "DELETE FROM $TABLE WHERE outcome = ${SaavnAttemptOutcome.NO_MATCH.code}",
++                    )
++                }
+             }
+ 
+             override fun onDowngrade(
+@@ -109,7 +139,15 @@ private class AndroidSaavnAttemptStore(
+         withContext(Dispatchers.IO) {
+             helper.readableDatabase.query(
+                 RESOLUTION_TABLE,
+-                arrayOf("saavn_id", "kbps", "verdict", "judged_against_bps", "matched_at_ms"),
++                arrayOf(
++                    "saavn_id",
++                    "kbps",
++                    "verdict",
++                    "judged_against_bps",
++                    "matched_at_ms",
++                    "rule_version",
++                    "expires_at_ms",
++                ),
+                 "video_id = ?",
+                 arrayOf(videoId),
+                 null,
+@@ -126,6 +164,8 @@ private class AndroidSaavnAttemptStore(
+                         verdict = SaavnVerdict.entries.getOrNull(cursor.getInt(2)) ?: SaavnVerdict.WON,
+                         judgedAgainstBitrateBps = if (cursor.isNull(3)) null else cursor.getInt(3),
+                         matchedAtMs = cursor.getLong(4),
++                        ruleVersion = cursor.getInt(5),
++                        expiresAtMs = cursor.getLong(6),
+                     )
+                 }
+             }
+@@ -151,6 +191,8 @@ private class AndroidSaavnAttemptStore(
+                         put("judged_against_bps", resolution.judgedAgainstBitrateBps)
+                     }
+                     put("matched_at_ms", resolution.matchedAtMs)
++                    put("rule_version", resolution.ruleVersion)
++                    put("expires_at_ms", resolution.expiresAtMs)
+                 },
+                 SQLiteDatabase.CONFLICT_REPLACE,
+             )
+@@ -165,7 +207,7 @@ private class AndroidSaavnAttemptStore(
+ 
+     companion object {
+         private const val DB_NAME = "saavn_attempt.db"
+-        private const val DB_VERSION = 2
++        private const val DB_VERSION = 3
+         private const val TABLE = "saavn_attempt"
+         private const val RESOLUTION_TABLE = "saavn_resolution"
+ 
+@@ -182,7 +224,9 @@ private class AndroidSaavnAttemptStore(
+                 "kbps INTEGER, " +
+                 "verdict INTEGER NOT NULL, " +
+                 "judged_against_bps INTEGER, " +
+-                "matched_at_ms INTEGER NOT NULL)"
++                "matched_at_ms INTEGER NOT NULL, " +
++                "rule_version INTEGER NOT NULL DEFAULT 1, " +
++                "expires_at_ms INTEGER NOT NULL DEFAULT 0)"
+ 
+         private fun createAll(db: SQLiteDatabase) {
+             db.execSQL(CREATE_ATTEMPT)
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt
+index ab91985..db9b8b0 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt
+@@ -1,9 +1,13 @@
+ package com.maxrave.data.repository
+ 
++import com.maxrave.domain.repository.CURRENT_SAAVN_VERDICT_RULE_VERSION
+ import com.maxrave.domain.repository.SaavnAttemptOutcome
+ import com.maxrave.domain.repository.SaavnResolution
+ import com.maxrave.domain.repository.SaavnUpgradeBudgets
+ import com.maxrave.domain.repository.SaavnVerdict
++import com.maxrave.domain.repository.UpgradeOrigin
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
+ 
+ /** One persisted upgrade-attempt outcome for a track (#557), as read from the attempt store. */
+ internal data class SaavnAttemptRecord(
+@@ -88,17 +92,48 @@ internal object JioSaavnUpgradePolicy {
+     }
+ 
+     /**
+-     * Whether a stored bitrate verdict still describes the warm row: the row
+-     * it was judged against is unchanged, so re-asking Saavn would only
+-     * reproduce the same rejection. A different row bitrate re-judges.
++     * Whether a stored bitrate verdict still describes the warm row (ADR-026):
++     * all three must hold — the verdict was written under the current rule
++     * version, it has not expired (14-day TTL), and the row it was judged
++     * against is unchanged, so re-asking Saavn would only reproduce the same
++     * rejection. A legacy/unversioned, expired, or differently-judged verdict
++     * is re-judged by a fresh attempt.
+      */
+     fun isBitrateVerdictCurrent(
+         resolution: SaavnResolution?,
+         rowBitrateBps: Int?,
++        nowMs: Long,
+     ): Boolean =
+         resolution?.verdict == SaavnVerdict.BITRATE_REJECTED &&
++            resolution.ruleVersion == CURRENT_SAAVN_VERDICT_RULE_VERSION &&
+             resolution.judgedAgainstBitrateBps != null &&
+-            rowBitrateBps == resolution.judgedAgainstBitrateBps
++            rowBitrateBps == resolution.judgedAgainstBitrateBps &&
++            resolution.expiresAtMs > nowMs
++
++    /**
++     * Self-rejection guard (ADR-026): a `BITRATE_REJECTED` verdict may only be
++     * persisted against a YouTube row (`itag > 0`). Judging Saavn against its
++     * own itag-0 row is how pre-0019 rows poisoned the store; a null itag
++     * (no row snapshot) may persist — the verdict then re-judges on any row.
++     */
++    fun shouldPersistBitrateVerdict(rowItag: Int?): Boolean = rowItag == null || rowItag > 0
++
++    /**
++     * Where an attempt outcome is stamped (ADR-026 origin isolation): only a
++     * foreground miss earns the persistent 4-hour `NO_MATCH` stamp; a
++     * background miss (prefetch/scan speculation) goes to the short-lived
++     * in-memory cache instead, so it can never freeze the user's actual play.
++     * Every other outcome stamps the attempt store regardless of origin.
++     */
++    fun stampTarget(
++        origin: UpgradeOrigin,
++        outcome: SaavnAttemptOutcome,
++    ): StampTarget =
++        if (outcome == SaavnAttemptOutcome.NO_MATCH && origin != UpgradeOrigin.FOREGROUND_PLAY) {
++            StampTarget.BACKGROUND_MISS_CACHE
++        } else {
++            StampTarget.ATTEMPT_STORE
++        }
+ 
+     /** Whether a new attempt may run given the last stamped outcome. `SAAVN_WON` never suppresses. */
+     fun isAttemptDue(
+@@ -111,6 +146,62 @@ internal object JioSaavnUpgradePolicy {
+     }
+ }
+ 
++/** Where an attempt outcome is recorded; see [JioSaavnUpgradePolicy.stampTarget]. */
++internal enum class StampTarget {
++    /** The persistent attempt store (survives process death). */
++    ATTEMPT_STORE,
++
++    /** The in-memory [BackgroundMissCache] consulted only by background origins. */
++    BACKGROUND_MISS_CACHE,
++}
++
++/**
++ * In-memory 30-minute miss cache for background upgrade origins (ADR-026):
++ * prefetch/scan misses land here instead of the persistent attempt store, so a
++ * speculative failure cannot suppress the foreground play that follows — while
++ * repeated background sweeps still avoid re-asking about the same track for
++ * half an hour. Foreground plays never consult it. Process-scoped by design:
++ * entries die with the process, exactly like the circuit breaker.
++ */
++internal class BackgroundMissCache {
++    private val mutex = Mutex()
++    private val misses = LinkedHashMap<String, Long>()
++
++    /** True when [videoId] missed within [BACKGROUND_MISS_TTL_MS] of [nowMs]. */
++    suspend fun isFresh(
++        videoId: String,
++        nowMs: Long,
++    ): Boolean =
++        mutex.withLock {
++            val atMs = misses[videoId] ?: return@withLock false
++            if (nowMs - atMs >= BACKGROUND_MISS_TTL_MS) {
++                misses.remove(videoId)
++                return@withLock false
++            }
++            true
++        }
++
++    suspend fun record(
++        videoId: String,
++        nowMs: Long,
++    ) {
++        mutex.withLock {
++            misses[videoId] = nowMs
++            // Bound the cache: evict expired entries on write, then eldest-first.
++            val expired = misses.entries.filter { nowMs - it.value >= BACKGROUND_MISS_TTL_MS }.map { it.key }
++            misses.keys.removeAll(expired.toSet())
++            while (misses.size > MAX_ENTRIES) {
++                misses.remove(misses.keys.first())
++            }
++        }
++    }
++
++    companion object {
++        const val BACKGROUND_MISS_TTL_MS = 30L * 60_000
++        private const val MAX_ENTRIES = 512
++    }
++}
++
+ /** How an upgrade attempt is allowed to run; see [JioSaavnUpgradePolicy.evaluateGate]. */
+ internal sealed interface UpgradeGate {
+     /** Ask Saavn alone against the warm row's bitrate; no YouTube `player()` call. */
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index f0ef6bd..f686a13 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -17,6 +17,8 @@ import com.maxrave.domain.extension.now
+ import com.maxrave.domain.extension.plusSeconds
+ import com.maxrave.domain.manager.DataStoreManager
+ import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
++import com.maxrave.domain.repository.CURRENT_SAAVN_VERDICT_RULE_VERSION
++import com.maxrave.domain.repository.SAAVN_BITRATE_VERDICT_TTL_MS
+ import com.maxrave.domain.repository.SaavnAttemptOutcome
+ import com.maxrave.domain.repository.SaavnResolution
+ import com.maxrave.domain.repository.SaavnUpgradeBudgets
+@@ -24,6 +26,7 @@ import com.maxrave.domain.repository.SaavnUpgradeEvent
+ import com.maxrave.domain.repository.SaavnUpgradeSettleResult
+ import com.maxrave.domain.repository.SaavnVerdict
+ import com.maxrave.domain.repository.StreamRepository
++import com.maxrave.domain.repository.UpgradeOrigin
+ import com.maxrave.domain.repository.UpgradeResult
+ import com.maxrave.domain.utils.Resource
+ import com.maxrave.kotlinytmusicscraper.YouTube
+@@ -214,15 +217,31 @@ internal class StreamRepositoryImpl(
+ 
+     private val singleFlight = SingleFlightUpgrades()
+ 
++    /** Background-origin miss throttle (ADR-026): never consulted by foreground plays. */
++    private val backgroundMisses = BackgroundMissCache()
++
+     override suspend fun upgradeCachedFormat(
+         dataStoreManager: DataStoreManager,
+         videoId: String,
+         blockingBudgetMs: Long,
+         isOnline: Boolean,
++    ): UpgradeResult = upgradeWithOrigin(dataStoreManager, videoId, blockingBudgetMs, isOnline, UpgradeOrigin.FOREGROUND_PLAY)
++
++    /**
++     * The single-flight upgrade entry with its origin (ADR-026): foreground
++     * plays enter here, the library scan re-enters as [UpgradeOrigin.LIBRARY_SCAN]
++     * so its misses can never stamp the persistent attempt store.
++     */
++    private suspend fun upgradeWithOrigin(
++        dataStoreManager: DataStoreManager,
++        videoId: String,
++        blockingBudgetMs: Long,
++        isOnline: Boolean,
++        origin: UpgradeOrigin,
+     ): UpgradeResult {
+         val deferred =
+             singleFlight.execute(videoId) {
+-                doUpgrade(dataStoreManager, videoId, isOnline)
++                doUpgrade(dataStoreManager, videoId, isOnline, origin)
+             }
+         // The deferred runs on the detached single-flight scope: timing out (or the
+         // caller being cancelled) never cancels the attempt or its row writes.
+@@ -236,7 +255,7 @@ internal class StreamRepositoryImpl(
+         isOnline: Boolean,
+     ) {
+         singleFlight.execute(videoId) {
+-            doUpgrade(dataStoreManager, videoId, isOnline)
++            doUpgrade(dataStoreManager, videoId, isOnline, UpgradeOrigin.NEXT_PREFETCH)
+         }
+     }
+ 
+@@ -267,7 +286,7 @@ internal class StreamRepositoryImpl(
+             val resolution = resolutionStore.getResolution(videoId)
+             if (resolution?.verdict == SaavnVerdict.WON) continue
+             val row = localDataSource.getNewFormat(videoId)
+-            if (JioSaavnUpgradePolicy.isBitrateVerdictCurrent(resolution, row?.bitrate)) continue
++            if (JioSaavnUpgradePolicy.isBitrateVerdictCurrent(resolution, row?.bitrate, currentTimeMs())) continue
+             // Sweep attempts are discovery-only fast paths: without a usable
+             // warm YouTube row + local metadata the attempt would fall to the
+             // parallel race (full player() + Tidal per track) — that discovery
+@@ -276,7 +295,13 @@ internal class StreamRepositoryImpl(
+             if (localDataSource.getSong(videoId) == null) continue
+             attempted++
+             try {
+-                upgradeCachedFormat(dataStoreManager, videoId, SaavnUpgradeBudgets.FULL_MS, isOnline)
++                upgradeWithOrigin(
++                    dataStoreManager,
++                    videoId,
++                    SaavnUpgradeBudgets.FULL_MS,
++                    isOnline,
++                    UpgradeOrigin.LIBRARY_SCAN,
++                )
+             } catch (e: CancellationException) {
+                 throw e
+             } catch (e: Exception) {
+@@ -294,6 +319,7 @@ internal class StreamRepositoryImpl(
+         dataStoreManager: DataStoreManager,
+         videoId: String,
+         isOnline: Boolean,
++        origin: UpgradeOrigin,
+     ): UpgradeResult {
+         val nowMs = Clock.System.now().toEpochMilliseconds()
+         val saavnEnabled = dataStoreManager.jioSaavnEnabled.first() == TRUE
+@@ -302,6 +328,11 @@ internal class StreamRepositoryImpl(
+         if (!JioSaavnPolicy.shouldTry(saavnEnabled, isVideo = false, muxed = false, qualityLabel)) {
+             return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.NO_MATCH)
+         }
++        // Origin isolation (ADR-026): a recent background miss throttles only
++        // further background work — a foreground play never consults this cache.
++        if (origin != UpgradeOrigin.FOREGROUND_PLAY && backgroundMisses.isFresh(videoId, nowMs)) {
++            return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.NO_MATCH)
++        }
+         val song =
+             try {
+                 localDataSource.getSong(videoId)
+@@ -330,7 +361,7 @@ internal class StreamRepositoryImpl(
+                 !JioSaavnUpgradePolicy.isAttemptDue(lastAttempt, nowMs) ->
+                     return UpgradeResult.KeptYouTube(lastAttempt?.outcome ?: SaavnAttemptOutcome.NO_MATCH)
+                 else -> {
+-                    val byId = attemptResolutionById(resolution, song, row)
++                    val byId = attemptResolutionById(resolution, song, row, origin)
+                     if (byId != null) {
+                         // Detached win (#575): publish the hot-swap event exactly
+                         // once per single-flight leader, here at the funnel.
+@@ -343,7 +374,12 @@ internal class StreamRepositoryImpl(
+                 }
+             }
+         }
+-        if (JioSaavnUpgradePolicy.isBitrateVerdictCurrent(resolution, row?.bitrate)) {
++        if (JioSaavnUpgradePolicy.isBitrateVerdictCurrent(resolution, row?.bitrate, nowMs)) {
++            Logger.i(
++                "Stream",
++                "upgrade videoId=$videoId origin=$origin outcome=bitrate_rejected verdict=current " +
++                    "ruleV=${resolution?.ruleVersion} expiresAtMs=${resolution?.expiresAtMs} judgedBps=${row?.bitrate}",
++            )
+             return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.BITRATE_REJECTED)
+         }
+         val gate =
+@@ -363,11 +399,11 @@ internal class StreamRepositoryImpl(
+                     UpgradeResult.KeptYouTube(lastAttempt?.outcome ?: SaavnAttemptOutcome.NO_MATCH)
+                 UpgradeGate.RunSaavnOnly ->
+                     if (song != null && row != null) {
+-                        attemptSaavnOnly(song, row)
++                        attemptSaavnOnly(song, row, origin)
+                     } else {
+-                        attemptParallelRace(dataStoreManager, videoId)
++                        attemptParallelRace(dataStoreManager, videoId, origin)
+                     }
+-                UpgradeGate.RunParallelRace -> attemptParallelRace(dataStoreManager, videoId)
++                UpgradeGate.RunParallelRace -> attemptParallelRace(dataStoreManager, videoId, origin)
+             }
+         val gateToken =
+             when (gate) {
+@@ -383,7 +419,7 @@ internal class StreamRepositoryImpl(
+             }
+         Logger.i(
+             "Stream",
+-            "upgrade videoId=$videoId gate=$gateToken outcome=$outcomeToken " +
++            "upgrade videoId=$videoId origin=$origin gate=$gateToken outcome=$outcomeToken " +
+                 "waitMs=${Clock.System.now().toEpochMilliseconds() - nowMs} cb=${if (circuitOpen) "open" else "closed"}",
+         )
+         // Detached win (#575): one event per single-flight leader. The parallel
+@@ -452,6 +488,7 @@ internal class StreamRepositoryImpl(
+         resolution: SaavnResolution,
+         song: SongEntity?,
+         row: NewFormatEntity?,
++        origin: UpgradeOrigin,
+     ): UpgradeResult? {
+         if (resolution.verdict != SaavnVerdict.WON || resolution.saavnId.isBlank()) return null
+         val videoId = resolution.videoId
+@@ -475,7 +512,7 @@ internal class StreamRepositoryImpl(
+                     null
+                 }
+             if (timedOut || failed) {
+-                stamp(videoId, SaavnAttemptOutcome.TRANSIENT_ERROR)
++                stamp(videoId, SaavnAttemptOutcome.TRANSIENT_ERROR, origin)
+                 return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.TRANSIENT_ERROR)
+             }
+             if (resolved == null) {
+@@ -489,15 +526,22 @@ internal class StreamRepositoryImpl(
+             // itself or the verdict flips.
+             val wins = row == null || row.itag == 0 || JioSaavnPolicy.saavnWins(resolved.kbps, row.bitrate)
+             if (!wins) {
+-                resolutionStore.putResolution(
+-                    resolution.copy(
+-                        kbps = resolved.kbps,
+-                        verdict = SaavnVerdict.BITRATE_REJECTED,
+-                        judgedAgainstBitrateBps = row?.bitrate,
+-                        matchedAtMs = currentTimeMs(),
+-                    ),
+-                )
+-                stamp(videoId, SaavnAttemptOutcome.BITRATE_REJECTED)
++                // Self-rejection guard (ADR-026): never persist a rejection
++                // judged against Saavn's own itag-0 row. Unreachable today
++                // (itag 0 wins above) — kept as the invariant's enforcement.
++                if (JioSaavnUpgradePolicy.shouldPersistBitrateVerdict(row?.itag)) {
++                    resolutionStore.putResolution(
++                        resolution.copy(
++                            kbps = resolved.kbps,
++                            verdict = SaavnVerdict.BITRATE_REJECTED,
++                            judgedAgainstBitrateBps = row?.bitrate,
++                            matchedAtMs = currentTimeMs(),
++                            ruleVersion = CURRENT_SAAVN_VERDICT_RULE_VERSION,
++                            expiresAtMs = currentTimeMs() + SAAVN_BITRATE_VERDICT_TTL_MS,
++                        ),
++                    )
++                }
++                stamp(videoId, SaavnAttemptOutcome.BITRATE_REJECTED, origin)
+                 return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.BITRATE_REJECTED)
+             }
+             insertSaavnWin(
+@@ -514,9 +558,10 @@ internal class StreamRepositoryImpl(
+                     kbps = resolved.kbps,
+                     verdict = SaavnVerdict.WON,
+                     matchedAtMs = currentTimeMs(),
++                    ruleVersion = CURRENT_SAAVN_VERDICT_RULE_VERSION,
+                 ),
+             )
+-            stamp(videoId, SaavnAttemptOutcome.SAAVN_WON)
++            stamp(videoId, SaavnAttemptOutcome.SAAVN_WON, origin)
+             return UpgradeResult.SaavnWon(resolved.url, resolved.kbps)
+         } finally {
+             racing.end(videoId)
+@@ -532,10 +577,12 @@ internal class StreamRepositoryImpl(
+     private suspend fun attemptSaavnOnly(
+         song: SongEntity,
+         row: NewFormatEntity,
++        origin: UpgradeOrigin,
+     ): UpgradeResult {
+         racing.begin(song.videoId)
+         try {
+             var timedOut = false
++            var failed = false
+             val resolved =
+                 try {
+                     withTimeout(JioSaavnUpgradePolicy.FULL_RACE_TIMEOUT_MS) {
+@@ -553,19 +600,24 @@ internal class StreamRepositoryImpl(
+                 } catch (e: CancellationException) {
+                     throw e
+                 } catch (e: Exception) {
++                    // Honest classification (ADR-026): a thrown resolve (network
++                    // IOException, HTTP 429/5xx, parse failure) is transient —
++                    // never a catalogue miss. Only a clean resolution that
++                    // returns null (HTTP 200, zero usable candidates) is NO_MATCH.
+                     Logger.e("Stream", "JioSaavn upgrade resolve error: ${e.message}", e)
++                    failed = true
+                     null
+                 }
+-            if (timedOut) {
+-                stamp(song.videoId, SaavnAttemptOutcome.TRANSIENT_ERROR)
++            if (timedOut || failed) {
++                stamp(song.videoId, SaavnAttemptOutcome.TRANSIENT_ERROR, origin)
+                 return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.TRANSIENT_ERROR)
+             }
+             if (resolved == null) {
+-                stamp(song.videoId, SaavnAttemptOutcome.NO_MATCH)
++                stamp(song.videoId, SaavnAttemptOutcome.NO_MATCH, origin)
+                 return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.NO_MATCH)
+             }
+             if (!JioSaavnPolicy.saavnWins(resolved.kbps, row.bitrate)) {
+-                if (resolved.id.isNotBlank()) {
++                if (resolved.id.isNotBlank() && JioSaavnUpgradePolicy.shouldPersistBitrateVerdict(row.itag)) {
+                     resolutionStore.putResolution(
+                         SaavnResolution(
+                             videoId = song.videoId,
+@@ -574,10 +626,12 @@ internal class StreamRepositoryImpl(
+                             verdict = SaavnVerdict.BITRATE_REJECTED,
+                             judgedAgainstBitrateBps = row.bitrate,
+                             matchedAtMs = currentTimeMs(),
++                            ruleVersion = CURRENT_SAAVN_VERDICT_RULE_VERSION,
++                            expiresAtMs = currentTimeMs() + SAAVN_BITRATE_VERDICT_TTL_MS,
+                         ),
+                     )
+                 }
+-                stamp(song.videoId, SaavnAttemptOutcome.BITRATE_REJECTED)
++                stamp(song.videoId, SaavnAttemptOutcome.BITRATE_REJECTED, origin)
+                 return UpgradeResult.KeptYouTube(SaavnAttemptOutcome.BITRATE_REJECTED)
+             }
+             insertSaavnWin(
+@@ -595,10 +649,11 @@ internal class StreamRepositoryImpl(
+                         kbps = resolved.kbps,
+                         verdict = SaavnVerdict.WON,
+                         matchedAtMs = currentTimeMs(),
++                        ruleVersion = CURRENT_SAAVN_VERDICT_RULE_VERSION,
+                     ),
+                 )
+             }
+-            stamp(song.videoId, SaavnAttemptOutcome.SAAVN_WON)
++            stamp(song.videoId, SaavnAttemptOutcome.SAAVN_WON, origin)
+             Logger.i(
+                 "Stream",
+                 "${song.videoId}: JioSaavn upgrade won ${resolved.kbps} kbps AAC over YouTube ${row.bitrate?.div(1000)} kbps",
+@@ -617,16 +672,18 @@ internal class StreamRepositoryImpl(
+     private suspend fun attemptParallelRace(
+         dataStoreManager: DataStoreManager,
+         videoId: String,
++        origin: UpgradeOrigin,
+     ): UpgradeResult {
+         val outcome =
+             try {
+                 val emitted =
+-                    getStream(
++                    getStreamInternal(
+                         dataStoreManager = dataStoreManager,
+                         videoId = videoId,
+                         isDownloading = false,
+                         isVideo = false,
+                         muxed = false,
++                        origin = origin,
+                     ).lastOrNull()
+                 if (emitted == null) {
+                     UpgradeResult.KeptYouTube(SaavnAttemptOutcome.TRANSIENT_ERROR)
+@@ -658,22 +715,34 @@ internal class StreamRepositoryImpl(
+                 is UpgradeResult.KeptYouTube -> outcome.outcome
+                 UpgradeResult.BlockingBudgetExceeded -> SaavnAttemptOutcome.TRANSIENT_ERROR
+             }
+-        stamp(videoId, stampedOutcome)
++        stamp(videoId, stampedOutcome, origin)
+         return outcome
+     }
+ 
++    /**
++     * Records an attempt outcome under origin isolation (ADR-026): a background
++     * `NO_MATCH` goes to the in-memory [BackgroundMissCache] and never reaches
++     * the persistent attempt store, so speculative work cannot freeze a later
++     * foreground play; everything else stamps authoritatively.
++     */
+     @OptIn(ExperimentalTime::class)
+     private suspend fun stamp(
+         videoId: String,
+         outcome: SaavnAttemptOutcome,
++        origin: UpgradeOrigin = UpgradeOrigin.FOREGROUND_PLAY,
+     ) {
+-        attemptStore.record(
+-            SaavnAttemptRecord(
+-                videoId = videoId,
+-                checkedAtMs = Clock.System.now().toEpochMilliseconds(),
+-                outcome = outcome,
+-            ),
+-        )
++        val nowMs = Clock.System.now().toEpochMilliseconds()
++        when (JioSaavnUpgradePolicy.stampTarget(origin, outcome)) {
++            StampTarget.BACKGROUND_MISS_CACHE -> backgroundMisses.record(videoId, nowMs)
++            StampTarget.ATTEMPT_STORE ->
++                attemptStore.record(
++                    SaavnAttemptRecord(
++                        videoId = videoId,
++                        checkedAtMs = nowMs,
++                        outcome = outcome,
++                    ),
++                )
++        }
+     }
+ 
+     /** Hand a grace-expired race to its detached settlement (#575) on the detached scope. */
+@@ -682,9 +751,10 @@ internal class StreamRepositoryImpl(
+         deferred: Deferred<SaavnResolved?>,
+         youtubeBitrateBps: Int?,
+         lengthSeconds: Int?,
++        origin: UpgradeOrigin,
+     ) {
+         detachedScope.launch {
+-            settleDetachedSaavn(videoId, deferred, youtubeBitrateBps, lengthSeconds)
++            settleDetachedSaavn(videoId, deferred, youtubeBitrateBps, lengthSeconds, origin)
+         }
+     }
+ 
+@@ -705,6 +775,7 @@ internal class StreamRepositoryImpl(
+         deferred: Deferred<SaavnResolved?>,
+         youtubeBitrateBps: Int?,
+         lengthSeconds: Int?,
++        origin: UpgradeOrigin,
+     ) {
+         var pendingAck = false
+         try {
+@@ -725,8 +796,8 @@ internal class StreamRepositoryImpl(
+                     null
+                 }
+             when {
+-                timedOut || failed -> stamp(videoId, SaavnAttemptOutcome.TRANSIENT_ERROR)
+-                resolved == null -> stamp(videoId, SaavnAttemptOutcome.NO_MATCH)
++                timedOut || failed -> stamp(videoId, SaavnAttemptOutcome.TRANSIENT_ERROR, origin)
++                resolved == null -> stamp(videoId, SaavnAttemptOutcome.NO_MATCH, origin)
+                 !JioSaavnPolicy.saavnWins(resolved.kbps, youtubeBitrateBps) -> {
+                     if (resolved.id.isNotBlank()) {
+                         resolutionStore.putResolution(
+@@ -737,10 +808,12 @@ internal class StreamRepositoryImpl(
+                                 verdict = SaavnVerdict.BITRATE_REJECTED,
+                                 judgedAgainstBitrateBps = youtubeBitrateBps,
+                                 matchedAtMs = currentTimeMs(),
++                                ruleVersion = CURRENT_SAAVN_VERDICT_RULE_VERSION,
++                                expiresAtMs = currentTimeMs() + SAAVN_BITRATE_VERDICT_TTL_MS,
+                             ),
+                         )
+                     }
+-                    stamp(videoId, SaavnAttemptOutcome.BITRATE_REJECTED)
++                    stamp(videoId, SaavnAttemptOutcome.BITRATE_REJECTED, origin)
+                 }
+                 else -> {
+                     val carry =
+@@ -770,10 +843,11 @@ internal class StreamRepositoryImpl(
+                                 kbps = resolved.kbps,
+                                 verdict = SaavnVerdict.WON,
+                                 matchedAtMs = currentTimeMs(),
++                                ruleVersion = CURRENT_SAAVN_VERDICT_RULE_VERSION,
+                             ),
+                         )
+                     }
+-                    stamp(videoId, SaavnAttemptOutcome.SAAVN_WON)
++                    stamp(videoId, SaavnAttemptOutcome.SAAVN_WON, origin)
+                     Logger.i(
+                         "Stream",
+                         "upgrade videoId=$videoId path=detached_race outcome=saavn_won " +
+@@ -790,7 +864,7 @@ internal class StreamRepositoryImpl(
+         } catch (e: Exception) {
+             Logger.e("Stream", "JioSaavn detached settlement error: ${e.message}", e)
+             try {
+-                stamp(videoId, SaavnAttemptOutcome.TRANSIENT_ERROR)
++                stamp(videoId, SaavnAttemptOutcome.TRANSIENT_ERROR, origin)
+             } catch (stampError: CancellationException) {
+                 throw stampError
+             } catch (_: Exception) {
+@@ -859,6 +933,21 @@ internal class StreamRepositoryImpl(
+         isDownloading: Boolean,
+         isVideo: Boolean,
+         muxed: Boolean,
++    ): Flow<String?> =
++        getStreamInternal(dataStoreManager, videoId, isDownloading, isVideo, muxed, UpgradeOrigin.FOREGROUND_PLAY)
++
++    /**
++     * [getStream] with its origin (ADR-026): the parallel-race upgrade path
++     * re-enters here with its own origin so a detached settlement stamps
++     * exactly what that origin may stamp. Public plays are foreground.
++     */
++    private fun getStreamInternal(
++        dataStoreManager: DataStoreManager,
++        videoId: String,
++        isDownloading: Boolean,
++        isVideo: Boolean,
++        muxed: Boolean,
++        origin: UpgradeOrigin,
+     ): Flow<String?> =
+         flow {
+             coroutineScope {
+@@ -1063,6 +1152,7 @@ internal class StreamRepositoryImpl(
+                                             lengthSeconds =
+                                                 response.videoDetails?.lengthSeconds?.toIntOrNull()
+                                                     ?: saavnSong?.durationSeconds,
++                                            origin = origin,
+                                         )
+                                     }
+                                     graceResult
+@@ -1107,6 +1197,7 @@ internal class StreamRepositoryImpl(
+                                                 lengthSeconds =
+                                                     details?.lengthSeconds?.toIntOrNull()
+                                                         ?: saavnSong?.durationSeconds,
++                                                origin = origin,
+                                             )
+                                         }
+                                         graceResult
+@@ -1220,6 +1311,7 @@ internal class StreamRepositoryImpl(
+                                             kbps = resolved.kbps,
+                                             verdict = SaavnVerdict.WON,
+                                             matchedAtMs = currentTimeMs(),
++                                            ruleVersion = CURRENT_SAAVN_VERDICT_RULE_VERSION,
+                                         ),
+                                     )
+                                 }
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt
+index 964f3d5..143e921 100644
+--- a/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt
+@@ -1,9 +1,11 @@
+ package com.maxrave.data.repository
+ 
++import com.maxrave.domain.repository.CURRENT_SAAVN_VERDICT_RULE_VERSION
+ import com.maxrave.domain.repository.SaavnAttemptOutcome
+ import com.maxrave.domain.repository.SaavnCacheKeys
+ import com.maxrave.domain.repository.SaavnResolution
+ import com.maxrave.domain.repository.SaavnVerdict
++import com.maxrave.domain.repository.UpgradeOrigin
+ import kotlin.test.Test
+ import kotlin.test.assertEquals
+ import kotlin.test.assertFalse
+@@ -122,23 +124,102 @@ class JioSaavnUpgradePolicyTest {
+ 
+     @Test
+     fun bitrateVerdictStandsOnlyWhileRowBitrateUnchanged() {
+-        val rejected =
+-            SaavnResolution(
+-                videoId = "video-a",
+-                saavnId = "saavn-1",
+-                kbps = 320,
+-                verdict = SaavnVerdict.BITRATE_REJECTED,
+-                judgedAgainstBitrateBps = 256_000,
+-            )
+-        assertTrue(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(rejected, 256_000))
++        val rejected = currentVerdict()
++        assertTrue(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(rejected, 256_000, nowMs))
+         // A re-resolved row at a different bitrate must be re-judged.
+-        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(rejected, 160_000))
+-        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(rejected, null))
+-        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(null, 256_000))
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(rejected, 160_000, nowMs))
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(rejected, null, nowMs))
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(null, 256_000, nowMs))
+         val won = rejected.copy(verdict = SaavnVerdict.WON)
+-        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(won, 256_000))
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(won, 256_000, nowMs))
++    }
++
++    private fun currentVerdict() =
++        SaavnResolution(
++            videoId = "video-a",
++            saavnId = "saavn-1",
++            kbps = 320,
++            verdict = SaavnVerdict.BITRATE_REJECTED,
++            judgedAgainstBitrateBps = 256_000,
++            ruleVersion = CURRENT_SAAVN_VERDICT_RULE_VERSION,
++            expiresAtMs = nowMs + 1_000L,
++        )
++
++    @Test
++    fun legacyUnversionedVerdictNeverCurrent() {
++        // Pre-v3 rows (ruleVersion defaults to the legacy class, expiresAtMs 0)
++        // must never suppress a fresh attempt — the v2->v3 migration purges
++        // them on Android; this pins the same rule for in-memory stores.
++        val legacy = currentVerdict().copy(ruleVersion = 1, expiresAtMs = nowMs + 1_000L)
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(legacy, 256_000, nowMs))
++        val unexpired = currentVerdict().copy(expiresAtMs = 0L)
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(unexpired, 256_000, nowMs))
++    }
++
++    @Test
++    fun expiredVerdictRejudgesAtExpiry() {
++        val rejected = currentVerdict()
++        assertTrue(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(rejected, 256_000, nowMs + 999L))
++        // expiresAtMs is exclusive: at the expiry instant the verdict is stale.
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(rejected, 256_000, nowMs + 1_000L))
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(rejected, 256_000, nowMs + 86_400_000L))
++    }
++
++    @Test
++    fun bitrateVerdictNeverPersistedAgainstSaavnOwnRow() {
++        // Self-rejection guard (ADR-026): itag 0 is Saavn's own row.
++        assertFalse(JioSaavnUpgradePolicy.shouldPersistBitrateVerdict(rowItag = 0))
++        assertTrue(JioSaavnUpgradePolicy.shouldPersistBitrateVerdict(rowItag = 251))
++        assertTrue(JioSaavnUpgradePolicy.shouldPersistBitrateVerdict(rowItag = null))
++    }
++
++    @Test
++    fun stampTargetIsolatesBackgroundMisses() {
++        // Only a foreground NO_MATCH earns the persistent 4h stamp.
++        assertEquals(
++            StampTarget.ATTEMPT_STORE,
++            JioSaavnUpgradePolicy.stampTarget(UpgradeOrigin.FOREGROUND_PLAY, SaavnAttemptOutcome.NO_MATCH),
++        )
++        assertEquals(
++            StampTarget.BACKGROUND_MISS_CACHE,
++            JioSaavnUpgradePolicy.stampTarget(UpgradeOrigin.NEXT_PREFETCH, SaavnAttemptOutcome.NO_MATCH),
++        )
++        assertEquals(
++            StampTarget.BACKGROUND_MISS_CACHE,
++            JioSaavnUpgradePolicy.stampTarget(UpgradeOrigin.LIBRARY_SCAN, SaavnAttemptOutcome.NO_MATCH),
++        )
++        // Every other outcome stamps authoritatively from any origin.
++        for (origin in UpgradeOrigin.entries) {
++            assertEquals(
++                StampTarget.ATTEMPT_STORE,
++                JioSaavnUpgradePolicy.stampTarget(origin, SaavnAttemptOutcome.TRANSIENT_ERROR),
++            )
++            assertEquals(
++                StampTarget.ATTEMPT_STORE,
++                JioSaavnUpgradePolicy.stampTarget(origin, SaavnAttemptOutcome.BITRATE_REJECTED),
++            )
++            assertEquals(
++                StampTarget.ATTEMPT_STORE,
++                JioSaavnUpgradePolicy.stampTarget(origin, SaavnAttemptOutcome.SAAVN_WON),
++            )
++        }
+     }
+ 
++    @Test
++    fun backgroundMissCacheExpiresAfterTtl() =
++        kotlinx.coroutines.runBlocking {
++            val cache = BackgroundMissCache()
++            assertFalse(cache.isFresh("video-a", nowMs))
++            cache.record("video-a", nowMs)
++            assertTrue(cache.isFresh("video-a", nowMs))
++            assertTrue(cache.isFresh("video-a", nowMs + BackgroundMissCache.BACKGROUND_MISS_TTL_MS - 1L))
++            assertFalse(cache.isFresh("video-a", nowMs + BackgroundMissCache.BACKGROUND_MISS_TTL_MS))
++            // Other tracks are unaffected by one track's miss.
++            cache.record("video-b", nowMs)
++            assertFalse(cache.isFresh("video-a", nowMs))
++            assertTrue(cache.isFresh("video-b", nowMs))
++        }
++
+     @Test
+     fun cacheKeyNamespacesAreDisjoint() {
+         assertEquals("saavn:video-a", SaavnCacheKeys.of("video-a"))
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnResolutionStoreTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnResolutionStoreTest.kt
+index c122328..63399b7 100644
+--- a/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnResolutionStoreTest.kt
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnResolutionStoreTest.kt
+@@ -1,5 +1,6 @@
+ package com.maxrave.data.repository
+ 
++import com.maxrave.domain.repository.CURRENT_SAAVN_VERDICT_RULE_VERSION
+ import com.maxrave.domain.repository.SaavnResolution
+ import com.maxrave.domain.repository.SaavnVerdict
+ import kotlinx.coroutines.runBlocking
+@@ -37,6 +38,19 @@ class SaavnResolutionStoreTest {
+             assertNull(store.getResolution("video-b"))
+         }
+ 
++    @Test
++    fun ruleVersionAndExpiryRoundTrip() =
++        runBlocking {
++            val store = InMemorySaavnResolutionStore()
++            val rejected =
++                resolution(verdict = SaavnVerdict.BITRATE_REJECTED, judgedAgainstBitrateBps = 256_000)
++                    .copy(ruleVersion = CURRENT_SAAVN_VERDICT_RULE_VERSION, expiresAtMs = 999_000L)
++            store.putResolution(rejected)
++            val read = store.getResolution("video-a")
++            assertEquals(CURRENT_SAAVN_VERDICT_RULE_VERSION, read?.ruleVersion)
++            assertEquals(999_000L, read?.expiresAtMs)
++        }
++
+     @Test
+     fun deleteRemovesOnlyThatVideo() =
+         runBlocking {
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+index 0a9adac..1f0977b 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/SaavnUpgrade.kt
+@@ -3,12 +3,49 @@ package com.maxrave.domain.repository
+ import kotlinx.coroutines.flow.MutableSharedFlow
+ import kotlinx.coroutines.flow.SharedFlow
+ 
++/**
++ * Current version of the Saavn verdict rules (ADR-026): a stored
++ * [SaavnVerdict.BITRATE_REJECTED] verdict is authoritative only when written
++ * under this rule version. The v2→v3 store migration purges every older
++ * verdict — including rows the pre-0019 self-judging bug poisoned — so no
++ * unversioned rejection can freeze a track again.
++ */
++const val CURRENT_SAAVN_VERDICT_RULE_VERSION = 2
++
++/**
++ * Lifetime of a [SaavnVerdict.BITRATE_REJECTED] verdict (ADR-026): 14 days.
++ * A verdict also stands only while the warm row keeps the bitrate it was
++ * judged against, but unlike the pre-v3 rule it can never stand forever —
++ * catalogues, renditions and row metadata all move within two weeks.
++ */
++const val SAAVN_BITRATE_VERDICT_TTL_MS = 14L * 24 * 3600_000
++
++/**
++ * Who initiated an upgrade attempt (ADR-026): background speculative work
++ * (next-track prefetch, library scan) must never starve a foreground play, so
++ * origin decides which stamps an attempt may write — only [FOREGROUND_PLAY]
++ * stamps a [SaavnAttemptOutcome.NO_MATCH]; background origins route misses to
++ * a short-lived in-memory cache the foreground never consults.
++ */
++enum class UpgradeOrigin {
++    /** The user is actively playing this track: full attempt, authoritative stamps. */
++    FOREGROUND_PLAY,
++
++    /** Speculative next-track prefetch: may confirm wins/rejections, never a miss stamp. */
++    NEXT_PREFETCH,
++
++    /** Background library sweep: may confirm wins/rejections, never a miss stamp. */
++    LIBRARY_SCAN,
++    ;
++}
++
+ /**
+  * Outcome of a JioSaavn upgrade attempt for one cached track (#557), persisted in the
+  * standalone attempt store (`data` module). TTLs split by error taxonomy: misses
+  * retry in hours (catalogues and local metadata both move), bitrate rejections in
+- * a day — and, once a resolution verdict is stored (ADR-024), only while the row
+- * bitrate it was judged against is unchanged. Transient failures retry in
++ * a day — and, once a resolution verdict is stored (ADR-024/026), only while the row
++ * bitrate it was judged against is unchanged, the verdict is unexpired, and it was
++ * written under [CURRENT_SAAVN_VERDICT_RULE_VERSION]. Transient failures retry in
+  * minutes, and an offline skip is never stamped at all.
+  */
+ enum class SaavnAttemptOutcome(
+@@ -130,6 +167,17 @@ data class SaavnResolution(
+      */
+     val judgedAgainstBitrateBps: Int? = null,
+     val matchedAtMs: Long = 0L,
++    /**
++     * Verdict rule version the writer ran under (ADR-026). Defaults to the
++     * legacy unversioned class (1): such rows are purged by the v2→v3 store
++     * migration on Android and never count as current anywhere.
++     */
++    val ruleVersion: Int = 1,
++    /**
++     * Expiry (epoch ms) of a [SaavnVerdict.BITRATE_REJECTED] verdict; 0 for
++     * [SaavnVerdict.WON] (wins do not expire) and for legacy rows.
++     */
++    val expiresAtMs: Long = 0L,
+ )
+ 
+ /** Result of `StreamRepository.upgradeCachedFormat` (#557). */
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index 8188ee5..57d70c0 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -416,6 +416,20 @@ internal fun servesSaavnUncapped(
+     itag: Int?,
+ ): Boolean = upgradeOn && itag == 0
+ 
++/**
++ * Provenance guard for the plain-key legacy serve (ADR-026): while this
++ * playback instance is pinned to YouTube, an itag-0 Saavn row must never be
++ * served under the plain videoId key — a detached win's row insert replaces
++ * the YouTube row mid-session, and serving it past the cached span would
++ * write Saavn bytes into the YouTube cache namespace (byte mixing the pins
++ * exist to prevent). The row is skipped and the cold resolve re-fetches a
++ * YouTube stream instead; only the adapter's hot-swap may flip the pin.
++ */
++internal fun pinnedYouTubeMayServeRow(
++    pin: SaavnSessionProvider?,
++    itag: Int,
++): Boolean = pin != SaavnSessionProvider.YOUTUBE || itag > 0
++
+ /**
+  * The DataSpec for a Saavn *network* open: uri+key swapped, length deliberately
+  * NOT capped to the resolver chunk. A capped length reports a false total to
+@@ -802,7 +816,15 @@ private fun provideResolvingDataSourceFactory(
+                         dataStoreManager.jioSaavnCacheUpgradeEnabled.first() == TRUE
+                 streamRepository.getNewFormat(mediaId).lastOrNull()?.let { row ->
+                     val audioUrl = row.audioUrl
+-                    if (audioUrl != null && row.expiredTime > now()) {
++                    // Strict provenance (ADR-026): a YouTube-pinned session never
++                    // serves an itag-0 Saavn row under the plain key — skip the
++                    // row and let the cold resolve below fetch YouTube bytes.
++                    val pinnedYouTubeRowBlocked =
++                        !pinnedYouTubeMayServeRow(sessionPins.pinOf(mediaId), row.itag)
++                    if (pinnedYouTubeRowBlocked) {
++                        Logger.d("Stream", "Pinned YouTube session ignores Saavn row for $mediaId")
++                    }
++                    if (!pinnedYouTubeRowBlocked && audioUrl != null && row.expiredTime > now()) {
+                         Logger.d("Stream", audioUrl)
+                         Logger.d("Stream", "Audio from format")
+                         val is403Url = streamRepository.is403Url(audioUrl).firstOrNull() != false
+@@ -843,12 +865,21 @@ private fun provideResolvingDataSourceFactory(
+                         Logger.d("Stream", "Audio")
+                         var servedSpec = dataSpec.withUri(streamedUrl.toUri())
+                         var isSaavnWinner = false
++                        var pinnedSaavnWinner = false
+                         if (saavnUpgradeOn) {
+                             val winnerRow = streamRepository.getNewFormat(mediaId).lastOrNull()
+                             if (servesSaavnUncapped(saavnUpgradeOn, winnerRow?.itag) && sessionPins.pinOf(mediaId) != SaavnSessionProvider.YOUTUBE) {
+                                 sessionPins.pin(mediaId, SaavnSessionProvider.SAAVN)
+                                 servedSpec = servedSpec.withCacheKey(SaavnCacheKeys.of(mediaId))
+                                 isSaavnWinner = true
++                            } else if (sessionPins.pinOf(mediaId) == SaavnSessionProvider.YOUTUBE && winnerRow?.itag == 0) {
++                                // Strict provenance (ADR-026): the cold race won
++                                // Saavn inside a YouTube-pinned session. Serving
++                                // it under the plain key would mix encodings;
++                                // fail the chunk open instead — the adapter's
++                                // hot-swap promotion flips the pin and the retry
++                                // then resolves through the Saavn namespace.
++                                pinnedSaavnWinner = true
+                             } else if (
+                                 sessionPins.pinOf(mediaId) == null &&
+                                 mediaId in streamRepository.racingVideoIds.value
+@@ -861,6 +892,11 @@ private fun provideResolvingDataSourceFactory(
+                                 sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
+                             }
+                         }
++                        if (pinnedSaavnWinner) {
++                            throw java.io.IOException(
++                                "Pinned YouTube session resolved a Saavn winner for $mediaId; refusing plain-key serve",
++                            )
++                        }
+                         // Saavn winners open unbounded (true length to the parser);
+                         // YouTube winners keep the bounded-range serve.
+                         dataSpecReturn =
+diff --git a/media/media3/src/test/java/com/maxrave/media3/di/SaavnPinnedServeTest.kt b/media/media3/src/test/java/com/maxrave/media3/di/SaavnPinnedServeTest.kt
+new file mode 100644
+index 0000000..d8d7e0e
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/di/SaavnPinnedServeTest.kt
+@@ -0,0 +1,30 @@
++package com.maxrave.media3.di
++
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * Pins the strict-provenance serve gate (ADR-026): a YouTube-pinned session
++ * never serves an itag-0 Saavn row under the plain videoId key, whatever the
++ * upgrade toggle state. Unpinned and Saavn-pinned sessions keep their
++ * existing serves.
++ */
++class SaavnPinnedServeTest {
++    @Test
++    fun pinnedYouTubeNeverServesSaavnRowUnderPlainKey() {
++        assertFalse(pinnedYouTubeMayServeRow(SaavnSessionProvider.YOUTUBE, itag = 0))
++    }
++
++    @Test
++    fun pinnedYouTubeStillServesYouTubeRows() {
++        assertTrue(pinnedYouTubeMayServeRow(SaavnSessionProvider.YOUTUBE, itag = 251))
++        assertTrue(pinnedYouTubeMayServeRow(SaavnSessionProvider.YOUTUBE, itag = 140))
++    }
++
++    @Test
++    fun unpinnedAndSaavnPinnedSessionsUnaffected() {
++        assertTrue(pinnedYouTubeMayServeRow(pin = null, itag = 0))
++        assertTrue(pinnedYouTubeMayServeRow(SaavnSessionProvider.SAAVN, itag = 0))
++    }
++}
