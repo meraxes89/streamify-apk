@@ -178,12 +178,15 @@ class NavigationRegressionTest {
 
         val albumSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/AlbumScreen.kt")
         assertTrue(albumSource.contains("Modifier.sharedHero("))
-        assertTrue(albumSource.contains("placeholderMemoryCacheKey("))
+        assertTrue(albumSource.contains("buildHeroImageRequest("))
+
+        val heroRequestSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/HeroImageRequest.kt")
+        assertTrue(heroRequestSource.contains("placeholderMemoryCacheKey("))
         assertTrue(albumSource.contains("allowBlur ="))
 
         val heroScaffoldSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/CollectionHeroScaffold.kt")
         assertTrue(heroScaffoldSource.contains("Modifier.sharedHero("))
-        assertTrue(heroScaffoldSource.contains("placeholderMemoryCacheKey("))
+        assertTrue(heroScaffoldSource.contains("buildHeroImageRequest("))
 
         val playlistSource = repoFile("composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/PlaylistScreen.kt")
         assertTrue(playlistSource.contains("CollectionHeroHeader("))
