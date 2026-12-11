@@ -1,0 +1,13 @@
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
+index 9befde3..7681d63 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DataStoreManagerImpl.kt
+@@ -1433,7 +1433,7 @@ internal class DataStoreManagerImpl(
+ 
+     override val killServiceOnExit: Flow<String> =
+         settingsDataStore.data.map { preferences ->
+-            preferences[KILL_SERVICE_ON_EXIT] ?: FALSE
++            preferences[KILL_SERVICE_ON_EXIT] ?: TRUE
+         }
+ 
+     override suspend fun setKillServiceOnExit(kill: Boolean) {
