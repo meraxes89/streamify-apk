@@ -166,6 +166,62 @@ class SovereignBackdropPyramidTest {
     }
 
     @Test
+    fun dedicatedCropLayerGateIsPlatformFreeAndSlotBound() {
+        // Phase 7: the dedicated-crop gate no longer depends on the platform —
+        // Android AGSL and the Skiko layer-effect lane share the owned-crop contract.
+        assertTrue(
+            shouldUseDedicatedCropLayer(
+                isActivePill = false,
+                activeTier = RenderTier.Tier2_Balanced,
+                cropScale = 0.55f,
+                hasFullOpticsSlot = true,
+            ),
+        )
+        assertTrue(
+            shouldUseDedicatedCropLayer(
+                isActivePill = false,
+                activeTier = RenderTier.Tier1_Ultra,
+                cropScale = 1f,
+                hasFullOpticsSlot = true,
+            ),
+        )
+        // Active pills ride the parent capsule and never record their own crop.
+        assertFalse(
+            shouldUseDedicatedCropLayer(
+                isActivePill = true,
+                activeTier = RenderTier.Tier1_Ultra,
+                cropScale = 1f,
+                hasFullOpticsSlot = true,
+            ),
+        )
+        // Tier 4 / zero scale / slot-capped surfaces fall back to the shared layer.
+        assertFalse(
+            shouldUseDedicatedCropLayer(
+                isActivePill = false,
+                activeTier = RenderTier.Tier4_Safe,
+                cropScale = 0.55f,
+                hasFullOpticsSlot = true,
+            ),
+        )
+        assertFalse(
+            shouldUseDedicatedCropLayer(
+                isActivePill = false,
+                activeTier = RenderTier.Tier2_Balanced,
+                cropScale = 0f,
+                hasFullOpticsSlot = true,
+            ),
+        )
+        assertFalse(
+            shouldUseDedicatedCropLayer(
+                isActivePill = false,
+                activeTier = RenderTier.Tier2_Balanced,
+                cropScale = 0.55f,
+                hasFullOpticsSlot = false,
+            ),
+        )
+    }
+
+    @Test
     fun dedicatedCropBypassPacerWhenMorphGeometryChanges() {
         val basePos = Offset(24f, 800f)
         val baseSize = IntSize(600, 120)

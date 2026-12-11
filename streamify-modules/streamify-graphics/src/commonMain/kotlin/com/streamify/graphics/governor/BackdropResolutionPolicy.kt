@@ -33,11 +33,13 @@ package com.streamify.graphics.governor
  * | Tier 2    | < 2.0         | 1.0                    | logical 1x *is* full resolution on 1x displays       |
  * | Tier 3/4  | any           | 1.0                    | scrim lanes: zero blur/refraction passes to shrink  |
  *
- * The blur/refraction pass that consumes the capture (the skiko
- * `DynamicResolutionOffscreenPass`) renders at `captureScale` resolution
- * and upscales back into the destination outline with hardware bilinear
- * filtering; the upscale is the cheap fixed-function pass, the expensive
- * multi-tap sampling runs at 1/9th the pixels at 3x.
+ * The blur/refraction pass that consumes the capture evaluates at
+ * `captureScale` resolution: on the primary layer-effect lanes the backdrop
+ * is recorded at that scale (app-side dedicated crops) and the shader never
+ * touches full-res pixels; on the snapshot fallback lane the reduced result
+ * upscales back into the destination outline with hardware bilinear
+ * filtering. Either way the expensive multi-tap sampling runs at 1/9th the
+ * pixels at 3x.
  */
 object BackdropResolutionPolicy {
 

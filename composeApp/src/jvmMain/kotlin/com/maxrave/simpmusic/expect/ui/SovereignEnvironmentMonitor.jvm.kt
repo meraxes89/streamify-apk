@@ -2,6 +2,8 @@ package com.maxrave.simpmusic.expect.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.maxrave.simpmusic.DesktopFrameGovernor
+import com.maxrave.simpmusic.ui.theme.PresentationPacingFeedEffect
 import com.streamify.graphics.api.SovereignGraphicsRuntime
 import com.streamify.graphics.engine.SkikoDesktopBackendConfig
 
@@ -10,11 +12,12 @@ import com.streamify.graphics.engine.SkikoDesktopBackendConfig
  * keeps [com.maxrave.simpmusic.DesktopFrameGovernor] as the sole window-focus/minimize
  * animation policy and syncs the AWT monitor refresh rate when enabled.
  *
- * Platform fallback (issue #405): Desktop/Skiko does not currently expose swap
- * / GPU presentation timestamps here, so Compose `sovereignFrameTiming` only
- * reports CPU draw traversal (`recordCpuDrawDuration`) and `TierGovernor`
- * explicitly holds [com.streamify.graphics.governor.TimingFallbackMode.CONSERVATIVE_HOLD]
- * (never promoting to `Tier1_Ultra` on CPU draw duration alone).
+ * Presentation pacing (#405 follow-up): the frame-clock feed under
+ * `DesktopFrameGovernor` supplies cadence samples via `recordFramePacing`, so the
+ * governor leaves `CONSERVATIVE_HOLD` on the first reliable tick. The governor's
+ * unfocused 30 fps quantization is passed as the effective period (never read as
+ * dropped frames); off-screen windows suspend the frame clock entirely. CPU draw
+ * duration alone still never promotes.
  */
 internal actual fun isSovereignPyramidSupported(): Boolean = false
 
@@ -30,4 +33,10 @@ actual fun BindSovereignGraphicsEnvironment(enabled: Boolean) {
             SkikoDesktopBackendConfig.currentDisplayRefreshRateHz(),
         )
     }
+    PresentationPacingFeedEffect(
+        periodMsProvider = {
+            val intervalNanos = DesktopFrameGovernor.currentFrameIntervalNanos()
+            if (intervalNanos > 0L) intervalNanos / 1_000_000.0 else null
+        },
+    )
 }

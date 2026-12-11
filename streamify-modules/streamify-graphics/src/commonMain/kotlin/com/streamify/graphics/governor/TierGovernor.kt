@@ -101,10 +101,12 @@ enum class ThermalStatus {
  *    8.1 / API 27) and to [RenderTier.Tier4_Safe] on software rasterizers.
  *    The cold-start tier never exceeds the probe's
  *    [CapabilityProbe.hardwareCeiling].
- *  * **Promotion** — to `min(Tier1_Ultra, hardwareCeiling)` only after
- *    [PROMOTION_FRAME_COUNT] *consecutive* frames rendered under the live
- *    fast-frame budget (the display-cadence budget, [fastFrameBudgetMs])
- *    while the thermal status is [ThermalStatus.NOMINAL].
+ *  * **Promotion** — one tier at a time toward
+ *    `min(Tier1_Ultra, hardwareCeiling)`, only when the rolling P90 of the
+ *    last [PROMOTION_WINDOW_FRAMES] active frames stays within the live
+ *    fast-frame budget ([fastFrameBudgetMs]), thermal status is
+ *    [ThermalStatus.NOMINAL], and the session promotion cap
+ *    ([MAX_SESSION_PROMOTIONS]) has not been reached.
  *  * **Thermal demotion** — immediate (synchronous, from whichever thread
  *    observes the event): [ThermalStatus.MODERATE] / [ThermalStatus.SEVERE]
  *    demote to [RenderTier.Tier3_Legacy]; [ThermalStatus.CRITICAL] /
@@ -114,9 +116,10 @@ enum class ThermalStatus {
  *    (`serious` maps to MODERATE, `critical` to CRITICAL — see
  *    [AppleThermalStateMapping]); Android feeds them from
  *    `PowerManager.OnThermalStatusChangedListener`.
- *  * **P95 demotion (stepped)** — on the frame where the nearest-rank P95
- *    of the last [P95_WINDOW_FRAMES] frame times exceeds the live P95
- *    budget, the governor steps down **exactly one tier**
+ *  * **P90 demotion (stepped)** — when the nearest-rank P90 of the last
+ *    [P95_WINDOW_FRAMES] active frame times exceeds the live demote budget
+ *    on [DEMOTE_CONSECUTIVE_WINDOWS] consecutive windows, the governor steps
+ *    down **exactly one tier**
  *    (Tier 1 → Tier 2 single-tap → Tier 3) instead of dropping straight to
  *    the legacy lane. A ProMotion device whose liquid-glass pass falls from
  *    120 FPS to 90 FPS therefore lands on the cheaper single-tap shader and
@@ -124,8 +127,8 @@ enum class ThermalStatus {
  *  * **Low Power Mode** — [onLowPowerModeEnabled] (Apple
  *    `NSProcessInfo.isLowPowerModeEnabled`, observed via
  *    `NSProcessInfoPowerStateDidChangeNotification`) caps the promotion
- *    ceiling at [RenderTier.Tier2_Balanced], demotes any live Tier 1
- *    synchronously, and pins the frame budgets to the 60 Hz lane.
+ *    ceiling at [RenderTier.Tier4_Safe], demotes any live tier synchronously
+ *    to [RenderTier.Tier4_Safe], and pins the frame budgets to the 60 Hz lane.
  *  * **Display cadence** — [onDisplayRefreshRateChanged] recalibrates both
  *    budgets to a new display-link frequency (ProMotion 10–120 Hz).
  *  * **Hysteresis** — every tier transition re-arms a
@@ -584,9 +587,10 @@ class TierGovernor(
      * saver maps here too). Safe from any thread.
      *
      * Enabling Low Power Mode:
-     *  * caps the promotion ceiling at [RenderTier.Tier2_Balanced],
-     *  * demotes a live [RenderTier.Tier1_Ultra] synchronously to
-     *    [RenderTier.Tier2_Balanced] (re-arming the hysteresis cooldown),
+     *  * caps the promotion ceiling at [RenderTier.Tier4_Safe] (no promotion
+     *    while enabled),
+     *  * demotes any live tier synchronously to [RenderTier.Tier4_Safe]
+     *    (re-arming the hysteresis cooldown),
      *  * pins both frame budgets to the 60 Hz lane — the display link is
      *    capped at 60 Hz in this mode, so a ProMotion device stops being
      *    judged against the 8.33 ms budget.
@@ -735,13 +739,11 @@ class TierGovernor(
     // ------------------------------------------------------------------
 
     /**
-     * Nearest-rank P95 gate over the full [P95_WINDOW_FRAMES]-sample window,
-     * computed without sorting: the nearest-rank P95 of 60 samples is the
-     * 57th smallest (index `ceil(0.95 * 60) - 1 = 56`), and it exceeds
-     * [P95_FRAME_BUDGET_MS] **iff** at least
-     * `60 - 57 + 1 = [P95_TOLERATED_SPIKES] + 1` samples do. I.e. up to
-     * three spikes per 60-frame window are tolerated, the fourth crosses
-     * the P95 budget.
+     * Nearest-rank P90 gate over the newest `windowLen` samples, computed
+     * without sorting: the P90 exceeds the budget **iff** more than
+     * `(windowLen * 0.10)` samples do (60-frame window: up to
+     * [P95_TOLERATED_SPIKES] spikes tolerated, the seventh crosses).
+     * The `P95_*` constant names are retained for source compatibility.
      */
     private fun p90Exceeds(
         budgetMs: Double,

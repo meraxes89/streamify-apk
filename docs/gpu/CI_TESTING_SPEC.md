@@ -37,11 +37,11 @@ Tier 3 Gate: CI Gate (Blocking)
   - Starts cold at **Tier 2 (Balanced)**.
   - Promotes to **Tier 1** only after 120 consecutive simulated frames under the live fast-frame budget (8.3 ms at 60 Hz; 4.16 ms at 120 Hz ProMotion via `forRefreshRate`).
   - Demotes immediately to **Tier 3** upon receiving `PowerManager.THERMAL_STATUS_MODERATE` / `_SEVERE`, and to **Tier 4** upon `THERMAL_STATUS_CRITICAL` / `_EMERGENCY` (Apple `thermalState` `serious`/`critical` map to those rows via the iosMain bridge).
-  - P95 violations demote **one tier at a time** (Tier 1 → Tier 2 single-tap → Tier 3) — the ProMotion micro-stutter invariant.
-  - Low Power Mode (`onLowPowerModeEnabled(true)`) caps the ceiling at **Tier 2**, demotes a live Tier 1 synchronously, and pins both budgets to the 60 Hz lane.
+  - P90 violations demote **one tier at a time** (Tier 1 → Tier 2 single-tap → Tier 3) — the ProMotion micro-stutter invariant.
+  - Low Power Mode (`onLowPowerModeEnabled(true)`) caps the ceiling at **Tier 4**, demotes any live tier synchronously to Tier 4, and pins both budgets to the 60 Hz lane.
   - Display cadence changes (`onDisplayRefreshRateChanged`) recalibrate the live budgets (120 Hz → 4.16/8.33 ms; 60 Hz → 8.3/16.66 ms).
   - Enforces a 300-frame hysteresis delay before any subsequent re-promotion.
-* **Related suites**: `AppleThermalStateMappingTest.kt` (the `nominal`/`fair`/`serious`/`critical` mapping table), `BackdropResolutionPolicyTest.kt` (the (tier × density) DRS decision table), `DynamicResolutionOffscreenPassTest.kt` (the reduced-raster offscreen pass).
+* **Related suites**: `AppleThermalStateMappingTest.kt` (the `nominal`/`fair`/`serious`/`critical` mapping table), `BackdropResolutionPolicyTest.kt` (the (tier × density) DRS decision table), `LayerEffectGoldenTest.kt` (the layer-effect filter seam: input binding, blur chaining, builder snapshot).
 
 ### 2. Android 8.1 / API 27 (Vivo 1712 Profile) Test
 * **Target**: Robolectric test configured with `@Config(sdk = 27)`

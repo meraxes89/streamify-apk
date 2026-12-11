@@ -63,6 +63,13 @@ object DesktopFrameGovernor : InfiniteAnimationPolicy {
     // costs 30 fps, where starting off screen would freeze every animation in the app.
     private val mode = MutableStateFlow<Mode>(Mode.OnScreen(NANOS_PER_SECOND / UNFOCUSED_FPS))
 
+    /**
+     * Current governor quantization interval in ns (`0` = vsync-capped while focused,
+     * `-1` = off screen). Lets frame-pacing observers distinguish this governor's
+     * unfocused 30 fps quantization from genuinely dropped frames.
+     */
+    internal fun currentFrameIntervalNanos(): Long = (mode.value as? Mode.OnScreen)?.frameIntervalNanos ?: -1L
+
     @Volatile
     private var appHidden = false
 
