@@ -60,8 +60,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.data.player.AudioOutputKind
 import com.maxrave.domain.data.player.AudioPipelineInfo
@@ -94,6 +94,7 @@ import simpmusic.composeapp.generated.resources.audio_pipeline
 import simpmusic.composeapp.generated.resources.audio_pipeline_done
 import simpmusic.composeapp.generated.resources.audio_pipeline_subtitle
 import simpmusic.composeapp.generated.resources.pipeline_active
+import simpmusic.composeapp.generated.resources.pipeline_active_stream
 import simpmusic.composeapp.generated.resources.pipeline_audio_track
 import simpmusic.composeapp.generated.resources.pipeline_bit_exact
 import simpmusic.composeapp.generated.resources.pipeline_bitrate
@@ -185,6 +186,7 @@ internal fun AudioPipelineDialog(
 
     val format by sharedViewModel.format.collectAsStateWithLifecycle()
     val extractSource by sharedViewModel.extractSource.collectAsStateWithLifecycle()
+    val activeQuality by player.activePlaybackQuality.collectAsStateWithLifecycle()
     val controllerState by sharedViewModel.controllerState.collectAsStateWithLifecycle()
     val eightDAvailable by player.eightDAvailable.collectAsStateWithLifecycle()
 
@@ -203,6 +205,7 @@ internal fun AudioPipelineDialog(
             pipeline = pipeline,
             format = format,
             extractSource = extractSource,
+            activeQuality = activeQuality,
             isCasting = castState.isRemote,
             castDeviceName = castState.deviceName,
             deviceDisplayName = pipeline?.deviceName?.takeIf { it.isNotBlank() } ?: routeLabel,
@@ -288,6 +291,7 @@ private fun pipelineLabels(): PipelineLabels =
         unknown = stringResource(Res.string.unknown),
         remotePlayback = stringResource(Res.string.pipeline_remote_playback),
         remoteBypass = stringResource(Res.string.pipeline_remote_bypass),
+        activeStream = stringResource(Res.string.pipeline_active_stream),
     )
 
 @Composable
@@ -369,18 +373,22 @@ private fun AudioPopupCard(
 ) {
     val colors = rememberSurfaceDarkColors()
     val cardColor = pipelineFrostedContainer(colors.container)
-    // Popup, not Dialog: a Dialog window would stack its own dim over the output sheet's
-    // ModalBottomSheet scrim, and the inner scrim below would make three. Popup applies
-    // no dim of its own, so the sheet's scrim plus this one scrim is the whole stack.
-    Popup(
-        alignment = Alignment.Center,
-        properties =
-            PopupProperties(
-                focusable = true,
-                dismissOnBackPress = true,
-                dismissOnClickOutside = false,
-            ),
+    // Dialog, not Popup: the output sheet's ModalBottomSheet hosts its card in a
+    // Dialog window, and a Popup lives in the activity window hierarchy below
+    // Dialog windows — the pipeline rendered *behind* the sheet and died with
+    // it on dismissal. A Dialog created after the sheet stacks above it (back
+    // press dismisses this first); the inner scrim below stays the tap-outside
+    // surface. The extra window dim over the sheet scrim is the accepted cost.
+    Dialog(
         onDismissRequest = onDismiss,
+        properties =
+            DialogProperties(
+                dismissOnBackPress = true,
+                // ADR-030 review #11: the window itself dismisses on outside tap
+                // (the inner scrim may not cover the screen off Android).
+                dismissOnClickOutside = true,
+                usePlatformDefaultWidth = false,
+            ),
     ) {
         Box(
             modifier =

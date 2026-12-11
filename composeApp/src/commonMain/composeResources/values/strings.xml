@@ -812,6 +812,7 @@
     <string name="pipeline_output_device">Output Device</string>
     <string name="pipeline_cast_output">Cast Output</string>
     <string name="pipeline_source">Source</string>
+    <string name="pipeline_active_stream">Playing now</string>
     <string name="pipeline_format">Format</string>
     <string name="pipeline_bitrate">Bitrate</string>
     <string name="pipeline_sample_rate">Sample Rate</string>

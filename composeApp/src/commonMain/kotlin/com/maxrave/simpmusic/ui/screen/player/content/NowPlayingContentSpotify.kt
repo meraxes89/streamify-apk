@@ -1847,12 +1847,13 @@ fun NowPlayingContentSpotify(
         }
     }
 
-    if (showOutputSheet) {
-        AudioOutputSheetHost(
-            castState = state.castState,
-            onDismiss = { showOutputSheet = false },
-        )
-    }
+    // Always composed: the host owns the pipeline dialog above the sheet gate,
+    // so closing the sheet never disposes it (see AudioOutputSheetHost).
+    AudioOutputSheetHost(
+        showOutputSheet = showOutputSheet,
+        castState = state.castState,
+        onDismiss = { showOutputSheet = false },
+    )
 }
 
 // The focused info layout (controls visible) and the canvas-unfocused overlay rendered this

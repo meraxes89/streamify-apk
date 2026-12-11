@@ -647,7 +647,7 @@ internal fun AppleMusicTimesRow(
             // BitChord's badge tiers (#551): breathing "Upgrading quality" while
             // resolution is in flight, a quiet "High quality" at/above 256 kbps,
             // and an empty slot below that — raw figures live in the pipeline dialog.
-            val badgeTier = qualityBadge(state.audioBitrateBps, state.isUpgradingQuality)
+            val badgeTier = qualityBadge(state.activePlaybackQuality)
             val crossfadeLabelAlpha by animateFloatAsState(
                 targetValue = if (timeline.isCrossfading) 1f else 0f,
                 label = "appleMusicCrossfadeLabelAlpha",

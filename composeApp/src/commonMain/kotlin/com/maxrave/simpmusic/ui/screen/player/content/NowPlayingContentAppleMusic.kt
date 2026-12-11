@@ -123,7 +123,7 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalChromeSoft
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalPlayerChrome
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.additiveChrome
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.chromeWhite
-import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicOutputSheet
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AudioOutputSheetHost
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicQueueView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicTypography
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicView
@@ -389,17 +389,19 @@ fun NowPlayingContentAppleMusic(
             }
 
         }
-        if (showOutputSheet) {
-            AppleMusicOutputSheet(
-                outputs = audioOutputs,
-                castState = state.castState,
-                audioPipeline = audioPipeline,
-                deviceVolumeController = deviceVolumeController,
-                onSelectOutput = { output -> player.selectAudioOutput(output.id) },
-                onRefresh = { player.refreshAudioOutputs() },
-                onDismiss = { showOutputSheet = false },
-            )
-        }
+        // ADR-030 review #18: same host as every other style (its collected
+        // values are overridden with this content's snapshots so the sheet
+        // reads the exact instances the rest of the page already collected).
+        AudioOutputSheetHost(
+            showOutputSheet = showOutputSheet,
+            castState = state.castState,
+            onDismiss = { showOutputSheet = false },
+            outputsOverride = audioOutputs,
+            audioPipelineOverride = audioPipeline,
+            deviceVolumeControllerOverride = deviceVolumeController,
+            onSelectOutputOverride = { output -> player.selectAudioOutput(output.id) },
+            onRefreshOverride = { player.refreshAudioOutputs() },
+        )
     }
 }
 

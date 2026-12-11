@@ -115,6 +115,7 @@ class AudioPipelineModelTest {
         pipeline: AudioPipelineInfo? = pipeline(),
         format: NewFormatEntity? = format(),
         extractSource: String? = "JioSaavn · 320 kbps AAC",
+        activeQuality: com.maxrave.domain.repository.ActivePlaybackQuality? = null,
         isCasting: Boolean = false,
         normalizeEnabled: Boolean = false,
         equalizerEnabled: Boolean = false,
@@ -129,6 +130,7 @@ class AudioPipelineModelTest {
         pipeline = pipeline,
         format = format,
         extractSource = extractSource,
+        activeQuality = activeQuality,
         isCasting = isCasting,
         castDeviceName = "Living Room TV",
         deviceDisplayName = pipeline?.deviceName,
@@ -483,5 +485,50 @@ class AudioPipelineModelTest {
         val eightDUnavailable =
             buildPipelineModel(inputs(eightDEnabled = true, eightDAvailable = false), labels)
         assertEquals("Off", eightDUnavailable.row("DSP", "8D"))
+    }
+
+    @Test
+    fun activeQualityRowShowsLiveProvenanceBesideCatalogRow() {
+        // ADR-028: after an aborted swap the catalog row says JioSaavn 320k
+        // while the engine honestly reports YouTube 128k — both rows exist so
+        // the disagreement is visible at a glance.
+        val aborted =
+            buildPipelineModel(
+                inputs(
+                    activeQuality =
+                        com.maxrave.domain.repository.ActivePlaybackQuality(
+                            playbackEpoch = 1L,
+                            mediaId = "vid",
+                            source = com.maxrave.domain.repository.ActiveAudioSource.YOUTUBE,
+                            phase = com.maxrave.domain.repository.QualityUpgradePhase.IDLE,
+                            verifiedBitrateBps = 128_000,
+                        ),
+                ),
+                labels,
+            )
+        assertEquals("YouTube · 128 kbps", aborted.row("Track", "Playing now"))
+        assertEquals("JioSaavn · 320 kbps AAC", aborted.row("Track", "Source"))
+
+        val upgraded =
+            buildPipelineModel(
+                inputs(
+                    activeQuality =
+                        com.maxrave.domain.repository.ActivePlaybackQuality(
+                            playbackEpoch = 1L,
+                            mediaId = "vid",
+                            source = com.maxrave.domain.repository.ActiveAudioSource.SAAVN,
+                            phase = com.maxrave.domain.repository.QualityUpgradePhase.LIVE_UPGRADED,
+                            verifiedBitrateBps = 320_000,
+                        ),
+                ),
+                labels,
+            )
+        assertEquals("JioSaavn · 320 kbps", upgraded.row("Track", "Playing now"))
+
+        // No live quality published: the row is absent entirely.
+        val none = buildPipelineModel(inputs(), labels)
+        assertTrue(
+            none.stages.first { it.title == "Track" }.rows.none { it.label == "Playing now" },
+        )
     }
 }

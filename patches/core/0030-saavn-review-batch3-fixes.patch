@@ -1,0 +1,986 @@
+diff --git a/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt b/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
+index 8988893..9c1bcd6 100644
+--- a/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
++++ b/data/src/androidMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.android.kt
+@@ -4,7 +4,6 @@ import android.content.ContentValues
+ import android.content.Context
+ import android.database.sqlite.SQLiteDatabase
+ import android.database.sqlite.SQLiteOpenHelper
+-import com.maxrave.domain.repository.CURRENT_SAAVN_VERDICT_RULE_VERSION
+ import com.maxrave.domain.repository.SaavnAttemptOutcome
+ import com.maxrave.domain.repository.SaavnResolution
+ import com.maxrave.domain.repository.SaavnVerdict
+@@ -46,32 +45,9 @@ private class AndroidSaavnAttemptStore(
+                 oldVersion: Int,
+                 newVersion: Int,
+             ) {
+-                // v1 -> v2: add the resolution table (already at the v3 shape:
+-                // a table created here never needs the ALTERs below), preserve
+-                // attempts.
+-                if (oldVersion < 2) {
+-                    db.execSQL(CREATE_RESOLUTION)
+-                }
+-                // v2 -> v3 (ADR-026): version the verdict rules, then purge the
+-                // unversioned poison atomically in the same migration.
+-                if (oldVersion == 2) {
+-                    db.execSQL(
+-                        "ALTER TABLE $RESOLUTION_TABLE ADD COLUMN rule_version INTEGER NOT NULL DEFAULT 1",
+-                    )
+-                    db.execSQL(
+-                        "ALTER TABLE $RESOLUTION_TABLE ADD COLUMN expires_at_ms INTEGER NOT NULL DEFAULT 0",
+-                    )
+-                }
+-                if (oldVersion < 3) {
+-                    db.execSQL(
+-                        "DELETE FROM $RESOLUTION_TABLE WHERE verdict = " +
+-                            "${SaavnVerdict.BITRATE_REJECTED.ordinal} AND rule_version < " +
+-                            CURRENT_SAAVN_VERDICT_RULE_VERSION,
+-                    )
+-                    db.execSQL(
+-                        "DELETE FROM $TABLE WHERE outcome = ${SaavnAttemptOutcome.NO_MATCH.code}",
+-                    )
+-                }
++                // Pure SQL in SaavnStoreMigrations (ADR-030 review #12) so the
++                // purge statements are unit-tested; executed verbatim here.
++                SaavnStoreMigrations.upgradeSql(oldVersion).forEach { db.execSQL(it) }
+             }
+ 
+             override fun onDowngrade(
+@@ -211,22 +187,9 @@ private class AndroidSaavnAttemptStore(
+         private const val TABLE = "saavn_attempt"
+         private const val RESOLUTION_TABLE = "saavn_resolution"
+ 
+-        private const val CREATE_ATTEMPT =
+-            "CREATE TABLE IF NOT EXISTS saavn_attempt (" +
+-                "video_id TEXT PRIMARY KEY NOT NULL, " +
+-                "checked_at_ms INTEGER NOT NULL, " +
+-                "outcome INTEGER NOT NULL)"
+-
+-        private const val CREATE_RESOLUTION =
+-            "CREATE TABLE IF NOT EXISTS saavn_resolution (" +
+-                "video_id TEXT PRIMARY KEY NOT NULL, " +
+-                "saavn_id TEXT NOT NULL, " +
+-                "kbps INTEGER, " +
+-                "verdict INTEGER NOT NULL, " +
+-                "judged_against_bps INTEGER, " +
+-                "matched_at_ms INTEGER NOT NULL, " +
+-                "rule_version INTEGER NOT NULL DEFAULT 1, " +
+-                "expires_at_ms INTEGER NOT NULL DEFAULT 0)"
++        private const val CREATE_ATTEMPT = SaavnStoreMigrations.CREATE_ATTEMPT_SQL
++
++        private const val CREATE_RESOLUTION = SaavnStoreMigrations.CREATE_RESOLUTION_SQL
+ 
+         private fun createAll(db: SQLiteDatabase) {
+             db.execSQL(CREATE_ATTEMPT)
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt
+index db9b8b0..1d4d821 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicy.kt
+@@ -108,6 +108,7 @@ internal object JioSaavnUpgradePolicy {
+             resolution.ruleVersion == CURRENT_SAAVN_VERDICT_RULE_VERSION &&
+             resolution.judgedAgainstBitrateBps != null &&
+             rowBitrateBps == resolution.judgedAgainstBitrateBps &&
++            resolution.matchedAtMs <= nowMs &&
+             resolution.expiresAtMs > nowMs
+ 
+     /**
+@@ -141,6 +142,9 @@ internal object JioSaavnUpgradePolicy {
+         nowMs: Long,
+     ): Boolean {
+         if (lastAttempt == null) return true
++        // Future-dated stamps (wall clock moved backwards) are due now —
++        // a rollback must not extend a freeze (ADR-030 review #14).
++        if (lastAttempt.checkedAtMs > nowMs) return true
+         val ttlMs = lastAttempt.outcome.ttlMs
+         return ttlMs <= 0L || nowMs - lastAttempt.checkedAtMs >= ttlMs
+     }
+@@ -174,7 +178,9 @@ internal class BackgroundMissCache {
+     ): Boolean =
+         mutex.withLock {
+             val atMs = misses[videoId] ?: return@withLock false
+-            if (nowMs - atMs >= BACKGROUND_MISS_TTL_MS) {
++            // Future-dated (wall clock moved backwards): never fresh — a
++            // rollback must not un-expire entries (ADR-030 review #14).
++            if (atMs > nowMs || nowMs - atMs >= BACKGROUND_MISS_TTL_MS) {
+                 misses.remove(videoId)
+                 return@withLock false
+             }
+@@ -186,6 +192,9 @@ internal class BackgroundMissCache {
+         nowMs: Long,
+     ) {
+         mutex.withLock {
++            // Re-insert at the tail: a refreshed entry must not keep its
++            // original FIFO position and self-evict at the cap (ADR-030 #14).
++            misses.remove(videoId)
+             misses[videoId] = nowMs
+             // Bound the cache: evict expired entries on write, then eldest-first.
+             val expired = misses.entries.filter { nowMs - it.value >= BACKGROUND_MISS_TTL_MS }.map { it.key }
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.kt
+index 2678037..e365384 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/SaavnAttemptStore.kt
+@@ -67,3 +67,56 @@ internal class InMemorySaavnAttemptStore : SaavnAttemptStore {
+ }
+ 
+ internal expect fun createSaavnAttemptStore(): SaavnAttemptStore
++
++/**
++ * Pure SQL for the `saavn_attempt.db` schema steps (ADR-030 review #12):
++ * extracted from the Android `SQLiteOpenHelper` so the v1→v3/v2→v3 purge
++ * statements are pinned by unit tests instead of only by on-device runs.
++ * The Android actual executes [upgradeSql] verbatim in `onUpgrade`.
++ */
++internal object SaavnStoreMigrations {
++    const val ATTEMPT_TABLE = "saavn_attempt"
++    const val RESOLUTION_TABLE = "saavn_resolution"
++
++    const val CREATE_ATTEMPT_SQL =
++        "CREATE TABLE IF NOT EXISTS saavn_attempt (" +
++            "video_id TEXT PRIMARY KEY NOT NULL, " +
++            "checked_at_ms INTEGER NOT NULL, " +
++            "outcome INTEGER NOT NULL)"
++
++    const val CREATE_RESOLUTION_SQL =
++        "CREATE TABLE IF NOT EXISTS saavn_resolution (" +
++            "video_id TEXT PRIMARY KEY NOT NULL, " +
++            "saavn_id TEXT NOT NULL, " +
++            "kbps INTEGER, " +
++            "verdict INTEGER NOT NULL, " +
++            "judged_against_bps INTEGER, " +
++            "matched_at_ms INTEGER NOT NULL, " +
++            "rule_version INTEGER NOT NULL DEFAULT 1, " +
++            "expires_at_ms INTEGER NOT NULL DEFAULT 0)"
++
++    /** Ordered statements migrating a DB at [oldVersion] to the current v3. */
++    fun upgradeSql(oldVersion: Int): List<String> =
++        buildList {
++            // v1 -> v2: add the resolution table (already at the v3 shape).
++            if (oldVersion < 2) {
++                add(CREATE_RESOLUTION_SQL)
++            }
++            // v2 -> v3 (ADR-026): version the verdict rules, then purge.
++            if (oldVersion == 2) {
++                add("ALTER TABLE $RESOLUTION_TABLE ADD COLUMN rule_version INTEGER NOT NULL DEFAULT 1")
++                add("ALTER TABLE $RESOLUTION_TABLE ADD COLUMN expires_at_ms INTEGER NOT NULL DEFAULT 0")
++            }
++            if (oldVersion < 3) {
++                add(
++                    "DELETE FROM $RESOLUTION_TABLE WHERE verdict = " +
++                        "${com.maxrave.domain.repository.SaavnVerdict.BITRATE_REJECTED.ordinal} AND rule_version < " +
++                        com.maxrave.domain.repository.CURRENT_SAAVN_VERDICT_RULE_VERSION,
++                )
++                add(
++                    "DELETE FROM $ATTEMPT_TABLE WHERE outcome = " +
++                        com.maxrave.domain.repository.SaavnAttemptOutcome.NO_MATCH.code,
++                )
++            }
++        }
++}
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index 80f7a17..a3aeed5 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -237,6 +237,14 @@ internal class StreamRepositoryImpl(
+         isOnline: Boolean,
+     ): UpgradeResult = upgradeWithOrigin(dataStoreManager, videoId, blockingBudgetMs, isOnline, UpgradeOrigin.FOREGROUND_PLAY)
+ 
++    override suspend fun upgradeCachedFormatForOrigin(
++        dataStoreManager: DataStoreManager,
++        videoId: String,
++        blockingBudgetMs: Long,
++        isOnline: Boolean,
++        origin: UpgradeOrigin,
++    ): UpgradeResult = upgradeWithOrigin(dataStoreManager, videoId, blockingBudgetMs, isOnline, origin)
++
+     /**
+      * The single-flight upgrade entry with its origin (ADR-026): foreground
+      * plays enter here, the library scan re-enters as [UpgradeOrigin.LIBRARY_SCAN]
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt
+index 143e921..36586ce 100644
+--- a/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/JioSaavnUpgradePolicyTest.kt
+@@ -220,6 +220,32 @@ class JioSaavnUpgradePolicyTest {
+             assertTrue(cache.isFresh("video-b", nowMs))
+         }
+ 
++    @Test
++    fun futureDatedRecordsNeverReadAsFresh() {
++        // ADR-030 review #14: a wall clock moved backwards must not un-expire
++        // verdicts, attempts or background misses.
++        val futureVerdict = currentVerdict().copy(matchedAtMs = nowMs + 86_400_000L)
++        assertFalse(JioSaavnUpgradePolicy.isBitrateVerdictCurrent(futureVerdict, 256_000, nowMs))
++
++        val futureAttempt =
++            SaavnAttemptRecord("video-a", nowMs + 86_400_000L, SaavnAttemptOutcome.NO_MATCH)
++        assertTrue(JioSaavnUpgradePolicy.isAttemptDue(futureAttempt, nowMs))
++    }
++
++    @Test
++    fun backgroundMissCacheReRecordMovesToTail() =
++        kotlinx.coroutines.runBlocking {
++            val cache = BackgroundMissCache()
++            cache.record("video-a", nowMs)
++            repeat(511) { i -> cache.record("filler-$i", nowMs) }
++            // Re-recording the eldest refreshes its eviction position.
++            cache.record("video-a", nowMs)
++            cache.record("video-new", nowMs)
++            assertTrue(cache.isFresh("video-a", nowMs))
++            assertFalse(cache.isFresh("filler-0", nowMs))
++            assertTrue(cache.isFresh("video-new", nowMs))
++        }
++
+     @Test
+     fun cacheKeyNamespacesAreDisjoint() {
+         assertEquals("saavn:video-a", SaavnCacheKeys.of("video-a"))
+diff --git a/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnStoreMigrationTest.kt b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnStoreMigrationTest.kt
+new file mode 100644
+index 0000000..b75842e
+--- /dev/null
++++ b/data/src/jvmTest/kotlin/com/maxrave/data/repository/SaavnStoreMigrationTest.kt
+@@ -0,0 +1,53 @@
++package com.maxrave.data.repository
++
++import com.maxrave.domain.repository.CURRENT_SAAVN_VERDICT_RULE_VERSION
++import com.maxrave.domain.repository.SaavnAttemptOutcome
++import com.maxrave.domain.repository.SaavnVerdict
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++/**
++ * Pins the v1/v2 -> v3 upgrade SQL (ADR-026/030 review #12): deleting the
++ * purge statements must fail here even though no Android SQLite harness
++ * runs in this suite.
++ */
++class SaavnStoreMigrationTest {
++    @Test
++    fun v2ToV3AltersThenPurgesUnversionedVerdictsAndMisses() {
++        val sql = SaavnStoreMigrations.upgradeSql(oldVersion = 2)
++
++        assertEquals(4, sql.size)
++        assertTrue(sql[0].contains("ALTER TABLE saavn_resolution ADD COLUMN rule_version"))
++        assertTrue(sql[1].contains("ALTER TABLE saavn_resolution ADD COLUMN expires_at_ms"))
++        assertEquals(
++            "DELETE FROM saavn_resolution WHERE verdict = ${SaavnVerdict.BITRATE_REJECTED.ordinal} " +
++                "AND rule_version < $CURRENT_SAAVN_VERDICT_RULE_VERSION",
++            sql[2],
++        )
++        assertEquals(
++            "DELETE FROM saavn_attempt WHERE outcome = ${SaavnAttemptOutcome.NO_MATCH.code}",
++            sql[3],
++        )
++    }
++
++    @Test
++    fun v1ToV3CreatesVersionedTableWithoutAlters() {
++        val sql = SaavnStoreMigrations.upgradeSql(oldVersion = 1)
++
++        // Create (already v3-shaped) + the two purge DELETEs; never ALTER a
++        // table that was just created with the columns present.
++        assertEquals(3, sql.size)
++        assertTrue(sql[0].contains("CREATE TABLE IF NOT EXISTS saavn_resolution"))
++        assertTrue(sql[0].contains("rule_version INTEGER NOT NULL DEFAULT 1"))
++        assertTrue(sql[0].contains("expires_at_ms INTEGER NOT NULL DEFAULT 0"))
++        assertTrue(sql.none { it.contains("ALTER TABLE") })
++        assertTrue(sql[1].contains("DELETE FROM saavn_resolution"))
++        assertTrue(sql[2].contains("DELETE FROM saavn_attempt"))
++    }
++
++    @Test
++    fun currentVersionIsNoOp() {
++        assertTrue(SaavnStoreMigrations.upgradeSql(oldVersion = 3).isEmpty())
++    }
++}
+diff --git a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+index 4f482b9..e530e76 100644
+--- a/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
++++ b/domain/src/commonMain/kotlin/com/maxrave/domain/repository/StreamRepository.kt
+@@ -145,6 +145,20 @@ interface StreamRepository {
+         isOnline: Boolean = true,
+     ): UpgradeResult
+ 
++    /**
++     * [upgradeCachedFormat] with an explicit [UpgradeOrigin] (ADR-030 review
++     * #5): the Media3 resolver uses it so precache-player launches stamp as
++     * background speculation instead of foreground plays. Defaulted to the
++     * foreground entry for fakes/targets without origin routing.
++     */
++    suspend fun upgradeCachedFormatForOrigin(
++        dataStoreManager: DataStoreManager,
++        videoId: String,
++        blockingBudgetMs: Long,
++        isOnline: Boolean = true,
++        origin: UpgradeOrigin,
++    ): UpgradeResult = upgradeCachedFormat(dataStoreManager, videoId, blockingBudgetMs, isOnline)
++
+     /** Detached [upgradeCachedFormat] at the full race budget, for next-item prefetch (#557). */
+     suspend fun prefetchNextUpgrade(
+         dataStoreManager: DataStoreManager,
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/ActivePlaybackQualityState.kt b/media/media3/src/main/java/com/maxrave/media3/di/ActivePlaybackQualityState.kt
+index 5f6b5a2..6557a71 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/ActivePlaybackQualityState.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/ActivePlaybackQualityState.kt
+@@ -6,6 +6,7 @@ import com.maxrave.domain.repository.QualityUpgradePhase
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.update
+ 
+ /**
+  * Process-wide holder for the single badge authority (ADR-028): the quality
+@@ -41,15 +42,25 @@ internal object ActivePlaybackQualityState {
+      * instance over the new one).
+      */
+     fun publish(quality: ActivePlaybackQuality) {
+-        if (quality.playbackEpoch < adapterEpoch) return
+-        _flow.value = quality
++        _flow.update { current ->
++            if (quality.playbackEpoch < adapterEpoch) {
++                current
++            } else {
++                quality
++            }
++        }
+     }
+ 
+     /**
+-     * Resolver-side publish at the adapter's current epoch. Dropped when a
+-     * *different* track already owns this epoch's badge (precache chunk-0
+-     * writes for the next track must never overwrite the playing track's
+-     * quality) — the commit/READY provenance publish re-claims it then.
++     * Resolver-side publish at the adapter's current epoch, atomically
++     * guarded (ADR-030 review — check-then-act across resolver IO threads
++     * and the Main adapter could resurrect a stale-checked write):
++     * dropped when a *different* track already owns this epoch's badge
++     * (precache chunk-0 writes must never overwrite the playing track),
++     * never downgrades LIVE_UPGRADED/PREPARING_SWAP to IDLE for the same
++     * track+epoch, and never replaces a verified bitrate with null.
++     * Resolver publishes carry no decoder-verified bitrate (null) — the
++     * adapter's READY/promotion reads fill it (ADR-028's whole point).
+      */
+     fun publishFromResolver(
+         mediaId: String,
+@@ -57,17 +68,33 @@ internal object ActivePlaybackQualityState {
+         phase: QualityUpgradePhase,
+         verifiedBitrateBps: Int?,
+     ) {
+-        val current = _flow.value
+-        if (current != null && current.mediaId != mediaId && current.playbackEpoch == adapterEpoch) return
+-        publish(
+-            ActivePlaybackQuality(
+-                playbackEpoch = adapterEpoch,
+-                mediaId = mediaId,
+-                source = source,
+-                phase = phase,
+-                verifiedBitrateBps = verifiedBitrateBps,
+-            ),
+-        )
++        _flow.update { current ->
++            when {
++                current != null && current.mediaId != mediaId && current.playbackEpoch == adapterEpoch ->
++                    current
++                current != null &&
++                    current.mediaId == mediaId &&
++                    current.playbackEpoch == adapterEpoch &&
++                    phase == QualityUpgradePhase.IDLE &&
++                    (
++                        current.phase == QualityUpgradePhase.LIVE_UPGRADED ||
++                            current.phase == QualityUpgradePhase.PREPARING_SWAP
++                        ) ->
++                    current
++                else ->
++                    ActivePlaybackQuality(
++                        playbackEpoch = adapterEpoch,
++                        mediaId = mediaId,
++                        source = source,
++                        phase = phase,
++                        verifiedBitrateBps =
++                            verifiedBitrateBps
++                                ?: current
++                                    ?.takeIf { it.mediaId == mediaId && it.playbackEpoch == adapterEpoch }
++                                    ?.verifiedBitrateBps,
++                    )
++            }
++        }
+     }
+ 
+     /**
+@@ -75,19 +102,23 @@ internal object ActivePlaybackQualityState {
+      * track the holder currently describes for the adapter's epoch — used by
+      * the adapter's STATE_READY provenance read so it cannot clobber a
+      * RESOLVING/PREPARING phase the resolver or a swap already published.
++     * Atomic (ADR-030 review): the guard and the copy land in one update.
+      */
+     fun updateProvenance(
+         mediaId: String,
+         source: ActiveAudioSource,
+         verifiedBitrateBps: Int?,
+     ) {
+-        val current = _flow.value ?: return
+-        if (current.mediaId != mediaId || current.playbackEpoch != adapterEpoch) return
+-        _flow.value =
+-            current.copy(
+-                source = source,
+-                verifiedBitrateBps = verifiedBitrateBps ?: current.verifiedBitrateBps,
+-            )
++        _flow.update { current ->
++            if (current == null || current.mediaId != mediaId || current.playbackEpoch != adapterEpoch) {
++                current
++            } else {
++                current.copy(
++                    source = source,
++                    verifiedBitrateBps = verifiedBitrateBps ?: current.verifiedBitrateBps,
++                )
++            }
++        }
+     }
+ 
+     fun clear() {
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index 7e8c016..c49cf5c 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -68,6 +68,7 @@ import com.maxrave.domain.repository.SaavnUpgradeBudgets
+ import com.maxrave.domain.repository.SearchRepository
+ import com.maxrave.domain.repository.SongRepository
+ import com.maxrave.domain.repository.StreamRepository
++import com.maxrave.domain.repository.UpgradeOrigin
+ import com.maxrave.domain.repository.UpgradeResult
+ import com.maxrave.logger.Logger
+ import com.maxrave.media3.audio.LimiterAudioProcessor
+@@ -330,14 +331,31 @@ internal class SaavnSessionPins(
+      * play's pin. Called by the adapter at fresh-load/precache boundaries;
+      * crossfade commits continue the precache's epoch (no bump).
+      */
++    // Kind of each mediaId's current epoch (ADR-030 review #5): precache-rolled
++    // epochs launch upgrades as background speculation, fresh-load epochs as
++    // foreground plays. Bounded alongside [epochs] by hand-trimming eldest.
++    private val precacheEpochKinds = LinkedHashMap<String, Boolean>()
++
+     @Synchronized
+-    fun nextEpoch(mediaId: String): Long {
++    fun nextEpoch(
++        mediaId: String,
++        isPrecache: Boolean = false,
++    ): Long {
+         val epoch = currentEpochLocked(mediaId) + 1L
+         epochs[mediaId] = epoch
++        precacheEpochKinds.remove(mediaId)
++        precacheEpochKinds[mediaId] = isPrecache
++        while (precacheEpochKinds.size > maxEntries) {
++            precacheEpochKinds.remove(precacheEpochKinds.keys.first())
++        }
+         pins.remove(mediaId)
+         return epoch
+     }
+ 
++    /** True when [mediaId]'s current epoch began as a precache load (ADR-030 #5). */
++    @Synchronized
++    fun isPrecacheEpoch(mediaId: String): Boolean = precacheEpochKinds[mediaId] == true
++
+     @Synchronized
+     fun pin(
+         mediaId: String,
+@@ -510,11 +528,17 @@ private fun provideResolvingDataSourceFactory(
+         )
+         coroutineScope.launch(Dispatchers.IO) {
+             runCatching {
+-                streamRepository.upgradeCachedFormat(
++                streamRepository.upgradeCachedFormatForOrigin(
+                     dataStoreManager,
+                     videoId,
+                     SaavnUpgradeBudgets.FULL_MS,
+                     isOnlineNow(context),
++                    origin =
++                        if (sessionPins.isPrecacheEpoch(mediaId)) {
++                            UpgradeOrigin.NEXT_PREFETCH
++                        } else {
++                            UpgradeOrigin.FOREGROUND_PLAY
++                        },
+                 )
+             }
+         }
+@@ -568,7 +592,7 @@ private fun provideResolvingDataSourceFactory(
+                     mediaId = videoId,
+                     source = ActiveAudioSource.SAAVN,
+                     phase = QualityUpgradePhase.IDLE,
+-                    verifiedBitrateBps = row.bitrate,
++                    verifiedBitrateBps = null,
+                 )
+                 Logger.i("Stream", "upgrade videoId=$videoId path=saavn_row_prefetch outcome=saavn_won waitMs=0 kbps=${row.bitrate?.div(1000)} key=saavn")
+                 return dataSpec.withSaavnNetworkUriAndKey(saavnKey, saavnUrl)
+@@ -616,7 +640,7 @@ private fun provideResolvingDataSourceFactory(
+                                 ActiveAudioSource.YOUTUBE
+                             },
+                         phase = QualityUpgradePhase.IDLE,
+-                        verifiedBitrateBps = row?.bitrate,
++                        verifiedBitrateBps = null,
+                     )
+                 }
+                 Logger.i("Stream", "upgrade videoId=$videoId path=yt_cache_race outcome=serve_youtube waitMs=0 kbps=- key=yt")
+@@ -663,7 +687,7 @@ private fun provideResolvingDataSourceFactory(
+                     mediaId = videoId,
+                     source = ActiveAudioSource.SAAVN,
+                     phase = QualityUpgradePhase.IDLE,
+-                    verifiedBitrateBps = result.bitrateKbps?.times(1000),
++                    verifiedBitrateBps = null,
+                 )
+                 dataSpec.withSaavnNetworkUriAndKey(saavnKey, result.audioUrl)
+             }
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index b0da86b..eeb0bab 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -234,11 +234,13 @@ internal class PendingHotSwapStore {
+      * evicts eldest-first but never [protectedVideoId] (the playing track)
+      * or the just-inserted entry (ADR-029 review).
+      */
++    /** Returns evicted videoIds (ADR-030 review #16) so callers settle them. */
+     @Synchronized
+     fun upsert(
+         swap: PendingHotSwap,
+         protectedVideoId: String? = null,
+-    ) {
++    ): List<String> {
++        val evicted = mutableListOf<String>()
+         pending.remove(swap.videoId)
+         pending[swap.videoId] = swap
+         while (pending.size > MAX_ENTRIES) {
+@@ -246,7 +248,9 @@ internal class PendingHotSwapStore {
+                 pending.keys.firstOrNull { it != protectedVideoId && it != swap.videoId }
+                     ?: pending.keys.first()
+             pending.remove(victim)
++            evicted.add(victim)
+         }
++        return evicted
+     }
+ 
+     @Synchronized
+@@ -262,6 +266,32 @@ internal class PendingHotSwapStore {
+     }
+ }
+ 
++/**
++ * Revalidation for the async download-check branch (ADR-030 review, issue
++ * #578.1): every input is re-read after the suspending cache check — a
++ * pause, crossfade, cast, track change, epoch roll or a newer ticket must
++ * never let a stale Ready decision flip the pin and prepare a secondary.
++ * Pure so the matrix is unit-testable without an ExoPlayer.
++ */
++internal fun shouldStartSwapAfterDownloadCheck(
++    epochUnchanged: Boolean,
++    playerUnchanged: Boolean,
++    ticketStillArmed: Boolean,
++    playWhenReady: Boolean,
++    isCrossfading: Boolean,
++    isCastActive: Boolean,
++    playerReady: Boolean,
++    alreadySwapping: Boolean,
++): Boolean =
++    epochUnchanged &&
++        playerUnchanged &&
++        ticketStillArmed &&
++        playWhenReady &&
++        !isCrossfading &&
++        !isCastActive &&
++        playerReady &&
++        !alreadySwapping
++
+ /**
+  * ExoPlayer implementation of [MediaPlayerInterface] with crossfade support.
+  *
+@@ -1305,6 +1335,9 @@ internal class CrossfadeExoPlayerAdapter(
+         }
+         coroutineScope.launch {
+             cancelSaavnHotSwap()
++            // ADR-030 review #3: a stopped player must not keep a spinning
++            // PREPARING/RESOLVING badge — settle to honest IDLE now.
++            publishIdleForCurrent()
+             autoAdvance.clearAll()
+             cancelCrossfadeMessage()
+             forwardingPlayer.suppressPlaybackEnded = false
+@@ -1331,6 +1364,13 @@ internal class CrossfadeExoPlayerAdapter(
+         cachedPosition = positionMs
+         autoAdvance.clearAll()
+         coroutineScope.launch {
++            // ADR-030 review #7: seek-to-start is a new playback instance —
++            // roll the epoch (drops the stale YOUTUBE pin) before seeking.
++            if (positionMs == 0L) {
++                currentMediaItem?.mediaId?.let {
++                    onNewPlaybackInstance(it, "seek_to_start", evaluatePending = false)
++                }
++            }
+             cancelSaavnHotSwap()
+             // Seeking mid-crossfade: commit the incoming track (A+1) as current first, the same way
+             // pause() does. The progress bar the user just dragged belongs to A+1 — that is the
+@@ -1362,6 +1402,13 @@ internal class CrossfadeExoPlayerAdapter(
+         if (mediaItemIndex !in playlist.indices) return
+ 
+         coroutineScope.launch {
++            // ADR-030 review #7: same-item restart at 0 is a new instance
++            // (the load path's funnel only fires for different items).
++            if (positionMs == 0L && mediaItemIndex == localCurrentMediaItemIndex) {
++                playlist.getOrNull(mediaItemIndex)?.mediaId?.let {
++                    onNewPlaybackInstance(it, "seek_to_start", evaluatePending = false)
++                }
++            }
+             cancelSaavnHotSwap()
+             autoAdvance.clearAll()
+             cancelCrossfadeMessage()
+@@ -2294,7 +2341,10 @@ internal class CrossfadeExoPlayerAdapter(
+                 mediaItem.mediaId != loadedMediaId ||
+                     internalState == InternalState.IDLE ||
+                     internalState == InternalState.ENDED
+-                )
++                ) &&
++            // ADR-030 review #15: a precached entry already rolled this
++            // mediaId's pin epoch at precache creation — don't roll twice.
++            !precachedPlayers.containsKey(videoId)
+         ) {
+             onNewPlaybackInstance(videoId, "fresh_load", bumpPinEpoch = true, evaluatePending = false)
+         }
+@@ -2377,12 +2427,16 @@ internal class CrossfadeExoPlayerAdapter(
+                     // 4. Setup our listener on new player
+                     setupPlayerListenerInternal(player)
+ 
+-                    // ADR-029 review: a reused precached player is already READY —
+-                    // no STATE_READY will ever fire for this load, so publish its
+-                    // provenance and evaluate a parked win explicitly here.
++                    // ADR-029/030 review: a reused precached player is already
++                    // READY — no STATE_READY will ever fire for this load.
++                    // Publish provenance now, but evaluate via the scheduler
++                    // (0ms): this load is still PREPARING at this point, so a
++                    // direct evaluate would hold PLAYER_NOT_READY and strand
++                    // the ticket; the scheduled run lands after PLAYING.
+                     if (cachedPlayerEntry != null) {
++                        onNewPlaybackInstance(videoId, "precached_promotion", bumpPinEpoch = false, evaluatePending = false)
+                         publishIdleForCurrent()
+-                        evaluatePendingSwap("precached_promotion")
++                        scheduleEvaluatePendingSwap(0L, "precached_promotion")
+                     }
+ 
+                     // 5. Swap ForwardingPlayer delegate (moves MediaSession's listeners from old to new)
+@@ -4085,15 +4139,21 @@ internal class CrossfadeExoPlayerAdapter(
+             settleSaavnUpgradeEvent(bareId, SaavnUpgradeSettleResult.ABORTED)
+             return
+         }
+-        pendingSwaps.upsert(
+-            PendingHotSwap(
+-                videoId = bareId,
+-                url = event.url,
+-                claimedBitrateBps = event.kbps?.times(1000),
+-                resolvedAtElapsedMs = SystemClock.elapsedRealtime(),
+-            ),
+-            protectedVideoId = currentBareId,
+-        )
++        val evicted =
++            pendingSwaps.upsert(
++                PendingHotSwap(
++                    videoId = bareId,
++                    url = event.url,
++                    claimedBitrateBps = event.kbps?.times(1000),
++                    resolvedAtElapsedMs = SystemClock.elapsedRealtime(),
++                ),
++                protectedVideoId = currentBareId,
++            )
++        // ADR-030 review #16: evicted tickets settle immediately, never linger.
++        evicted.forEach { evictedId ->
++            Logger.d(TAG, "Saavn pending swap evicted for $evictedId (cap ${PendingHotSwapStore.MAX_ENTRIES})")
++            settleSaavnUpgradeEvent(evictedId, SaavnUpgradeSettleResult.ABORTED)
++        }
+         evaluatePendingSwap("win_arrived")
+     }
+ 
+@@ -4132,19 +4192,42 @@ internal class CrossfadeExoPlayerAdapter(
+         // Fresh-load callers pass false: currentMediaItem still names the old
+         // track here; the load's STATE_READY trigger evaluates instead.
+         if (evaluatePending) {
+-            publishIdleForCurrent()
++            // ADR-030 review #10: a precached/cold race already in flight for
++            // the incoming track means RESOLVING, not IDLE — the badge would
++            // otherwise never show the upgrade transient on autoplay-next.
++            val bareId = mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
++            if (bareId in streamRepository.racingVideoIds.value) {
++                ActivePlaybackQualityState.publish(
++                    ActivePlaybackQuality(
++                        playbackEpoch = activePlaybackEpoch,
++                        mediaId = bareId,
++                        source = pinnedAudioSource(),
++                        phase = QualityUpgradePhase.RESOLVING,
++                        verifiedBitrateBps = verifiedBitrateOf(currentPlayer),
++                    ),
++                )
++            } else {
++                publishIdleForCurrent()
++            }
+             evaluatePendingSwap("track_commit:$reason")
+         }
+     }
+ 
+-    /** Selected audio-track bitrate of [player] as the decoder reports it (ADR-028). */
++    /**
++     * Selected audio-track bitrate of [player] as the decoder reports it
++     * (ADR-028/030): prefer the group's selected format, fall back to the
++     * first format carrying a bitrate (single-track progressive files).
++     */
+     private fun verifiedBitrateOf(player: ExoPlayer?): Int? =
+         runCatching {
+             player?.currentTracks?.groups
+                 ?.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
+                 ?.let { group ->
+                     (0 until group.length)
+-                        .firstNotNullOfOrNull { group.getTrackFormat(it).bitrate.takeIf { b -> b > 0 } }
++                        .firstOrNull { group.isTrackSelected(it) }
++                        ?.let { group.getTrackFormat(it).bitrate.takeIf { b -> b > 0 } }
++                        ?: (0 until group.length)
++                            .firstNotNullOfOrNull { group.getTrackFormat(it).bitrate.takeIf { b -> b > 0 } }
+                 }
+         }.getOrNull()
+ 
+@@ -4181,11 +4264,21 @@ internal class CrossfadeExoPlayerAdapter(
+      */
+     private fun settleResolvingBadgeIfRaceLost(racing: Set<String>) {
+         val published = ActivePlaybackQualityState.flow.value ?: return
+-        if (published.phase != QualityUpgradePhase.RESOLVING || published.playbackEpoch != activePlaybackEpoch) return
++        if (published.playbackEpoch != activePlaybackEpoch) return
+         val bareId = currentMediaItem?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO) ?: return
+-        if (published.mediaId != bareId || bareId in racing) return
+-        if (pendingSwaps.get(bareId) != null) return
+-        publishIdleForCurrent()
++        if (published.mediaId != bareId) return
++        when {
++            // ADR-030 review #10: race gained this track (cold/precache launch
++            // the resolver-holder writes missed) — enter RESOLVING honestly.
++            published.phase == QualityUpgradePhase.IDLE && bareId in racing ->
++                ActivePlaybackQualityState.publish(
++                    published.copy(phase = QualityUpgradePhase.RESOLVING),
++                )
++            published.phase == QualityUpgradePhase.RESOLVING && bareId !in racing -> {
++                if (pendingSwaps.get(bareId) != null) return
++                publishIdleForCurrent()
++            }
++        }
+     }
+ 
+     /** Speed-scaled remaining media time (the crossfade trigger divides the same way). */
+@@ -4237,6 +4330,10 @@ internal class CrossfadeExoPlayerAdapter(
+      * seek settle and retry backoff; safe to call redundantly.
+      */
+     private fun evaluatePendingSwap(trigger: String) {
++        // ADR-030 review #8: scrub seeks schedule a debounced evaluation;
++        // a buffering→READY settle mid-drag must not bypass it and churn
++        // secondary players per drag tick.
++        if (trigger == "state_ready" && pendingSwapEvalJob?.isActive == true) return
+         val rawMediaId = currentMediaItem?.mediaId ?: return
+         val bareId = rawMediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+         val pending = pendingSwaps.get(bareId) ?: return
+@@ -4310,7 +4407,15 @@ internal class CrossfadeExoPlayerAdapter(
+                     logSwapHold(pending, TransientHoldReason.PLAYER_NOT_READY, trigger)
+                     return
+                 }
+-                startPendingSwapWhenDownloadChecked(pending, rawMediaId, bareId, trigger, item, player)
++                startPendingSwapWhenDownloadChecked(
++                    pending,
++                    rawMediaId,
++                    bareId,
++                    trigger,
++                    item,
++                    player,
++                    capturedEpoch = activePlaybackEpoch,
++                )
+             }
+             is SwapGuardDecision.HoldTransient -> {
+                 logSwapHold(pending, decision.reason, trigger)
+@@ -4356,6 +4461,7 @@ internal class CrossfadeExoPlayerAdapter(
+         trigger: String,
+         item: GenericMediaItem,
+         player: ExoPlayer,
++        capturedEpoch: Long,
+     ) {
+         coroutineScope.launch {
+             val hasDownloadBytes =
+@@ -4363,7 +4469,14 @@ internal class CrossfadeExoPlayerAdapter(
+                     val keys = cacheRepository.getAllCacheKeys(Config.DOWNLOAD_CACHE)
+                     rawMediaId in keys || bareId in keys
+                 }.getOrDefault(false)
++            // Identity revalidation (ADR-030 review #1): the ticket, track,
++            // player and epoch captured at evaluate time must all still hold,
++            // and playback must still be in the state the guard admitted.
++            val ticketStillArmed =
++                pendingSwaps.get(bareId)?.resolvedAtElapsedMs == pending.resolvedAtElapsedMs &&
++                    currentMediaItem?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO) == bareId
+             if (hasDownloadBytes) {
++                if (!ticketStillArmed) return@launch
+                 pendingSwaps.remove(bareId)
+                 Logger.i(
+                     "SaavnQuality",
+@@ -4375,9 +4488,18 @@ internal class CrossfadeExoPlayerAdapter(
+                 return@launch
+             }
+             val stillArmed =
+-                pendingSwaps.get(bareId)?.resolvedAtElapsedMs == pending.resolvedAtElapsedMs &&
+-                    currentMediaItem?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO) == bareId &&
+-                    !isHotSwapping
++                shouldStartSwapAfterDownloadCheck(
++                    epochUnchanged = activePlaybackEpoch == capturedEpoch,
++                    playerUnchanged = currentPlayer === player,
++                    ticketStillArmed = ticketStillArmed,
++                    playWhenReady = internalPlayWhenReady,
++                    isCrossfading = isCrossfading,
++                    isCastActive = isCastActive,
++                    playerReady =
++                        internalState.isInReadyState() &&
++                            player.playbackState == Player.STATE_READY,
++                    alreadySwapping = isHotSwapping,
++                )
+             if (!stillArmed) return@launch
+             Logger.i(
+                 "SaavnQuality",
+@@ -4444,19 +4566,27 @@ internal class CrossfadeExoPlayerAdapter(
+         hotSwapJob =
+             coroutineScope.launch {
+                 val outcome = performSaavnHotSwap(pending, rawMediaId, item, indexAtStart, player)
+-                // Transport-cancelled jobs land here inactive: the ticket
+-                // stays armed for the next trigger, nothing settles.
+-                if (!currentCoroutineContext().isActive) return@launch
+                 when (outcome) {
++                    // ADR-030 review #3: handle BEFORE the isActive gate —
++                    // publishIdle is non-suspending and safe in a cancelled
++                    // coroutine; a pause-cancelled prepare must not spin.
++                    SwapOutcome.KeptArmed ->
++                        if (!internalPlayWhenReady) publishIdleForCurrent()
+                     SwapOutcome.Promoted -> {
+                         pendingSwaps.remove(pending.videoId)
+-                        settleSaavnUpgradeEvent(pending.videoId, SaavnUpgradeSettleResult.SWAPPED)
++                        if (currentCoroutineContext().isActive) {
++                            settleSaavnUpgradeEvent(pending.videoId, SaavnUpgradeSettleResult.SWAPPED)
++                        }
+                     }
+-                    SwapOutcome.PrepareFailed -> handleSwapPrepareFailed(pending)
+-                    // Transport-cancelled while paused: settle the badge out
+-                    // of PREPARING_SWAP (ticket stays armed, spun again on play).
+-                    SwapOutcome.KeptArmed ->
+-                        if (!internalPlayWhenReady) publishIdleForCurrent()
++                    SwapOutcome.PrepareFailed ->
++                        if (currentCoroutineContext().isActive) {
++                            handleSwapPrepareFailed(pending)
++                        }
++                }
++                // ADR-030 review #6: a ticket held SWAP_IN_PROGRESS while this
++                // swap ran re-evaluates now that the slot is free.
++                if (currentCoroutineContext().isActive) {
++                    evaluatePendingSwap("swap_finished")
+                 }
+             }
+     }
+@@ -4471,13 +4601,15 @@ internal class CrossfadeExoPlayerAdapter(
+                 "guard=attempt=$attempts remainingMs=$remainingMs",
+         )
+         if (attempts < SAAVN_PREPARE_MAX_ATTEMPTS && remainingMs >= SAAVN_PREPARE_RETRY_MIN_REMAINING_MS) {
+-            pendingSwaps.upsert(
+-                current.copy(
+-                    prepareAttempts = attempts,
+-                    nextEligibleRetryMs = SystemClock.elapsedRealtime() + SAAVN_PREPARE_RETRY_BACKOFF_MS,
+-                ),
+-                protectedVideoId = current.videoId,
+-            )
++            val evicted =
++                pendingSwaps.upsert(
++                    current.copy(
++                        prepareAttempts = attempts,
++                        nextEligibleRetryMs = SystemClock.elapsedRealtime() + SAAVN_PREPARE_RETRY_BACKOFF_MS,
++                    ),
++                    protectedVideoId = current.videoId,
++                )
++            evicted.forEach { settleSaavnUpgradeEvent(it, SaavnUpgradeSettleResult.ABORTED) }
+             // Out of PREPARING_SWAP during the backoff window (ADR-029 review).
+             publishIdleForCurrent()
+             scheduleEvaluatePendingSwap(SAAVN_PREPARE_RETRY_BACKOFF_MS, "retry_backoff")
+@@ -4515,6 +4647,7 @@ internal class CrossfadeExoPlayerAdapter(
+     ): SwapOutcome {
+         var newPlayerRef: ExoPlayer? = null
+         var promoted = false
++        var rampStarted = false
+         var outcome: SwapOutcome = SwapOutcome.KeptArmed
+         try {
+             sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.SAAVN)
+@@ -4589,6 +4722,7 @@ internal class CrossfadeExoPlayerAdapter(
+                 if (!reReady) throw SaavnHotSwapAbortedException(prepareFailed = true)
+             }
+             val fromVolume = oldPlayer.volume
++            rampStarted = true
+             for (step in 1..SAAVN_HOT_SWAP_RAMP_STEPS) {
+                 currentCoroutineContext().ensureActive()
+                 val fraction = step.toFloat() / SAAVN_HOT_SWAP_RAMP_STEPS.toFloat()
+@@ -4659,9 +4793,13 @@ internal class CrossfadeExoPlayerAdapter(
+             Logger.w(TAG, "Saavn hot-swap aborted for ${pending.videoId}: ${e.message}")
+         } finally {
+             if (!promoted) {
+-                // ADR-029 review: a ramp aborted mid-fade left the outgoing
+-                // player's volume at a partial fraction — restore it.
+-                runCatching { oldPlayer.volume = internalVolume * duckGain }
++                // ADR-029/030 review: a ramp aborted mid-fade left the outgoing
++                // player's volume at a partial fraction — restore it, but only
++                // if the ramp actually started (never stomp a just-started
++                // crossfade's fade-in with a full-volume reset).
++                if (rampStarted) {
++                    runCatching { oldPlayer.volume = internalVolume * duckGain }
++                }
+                 newPlayerRef?.let { cleanupPlayerInternal(it) }
+                 if (hotSwapPlayer === newPlayerRef) {
+                     hotSwapPlayer = null
+@@ -5038,7 +5176,7 @@ internal class CrossfadeExoPlayerAdapter(
+                             // playing track itself. The epoch continues across the
+                             // crossfade commit that promotes this precache.
+                             if (mediaItem.mediaId != currentMediaItem?.mediaId) {
+-                                sessionPins?.nextEpoch(mediaItem.mediaId)
++                                sessionPins?.nextEpoch(mediaItem.mediaId, isPrecache = true)
+                             }
+                             val pwf = createExoPlayerInstance(mediaItem.mediaId)
+                             pwf.player.setMediaItem(mediaItem.toMedia3MediaItem())
+diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt
+index 02f3122..d61daf6 100644
+--- a/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt
++++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt
+@@ -118,6 +118,41 @@ class SaavnHotSwapGuardTest {
+         )
+     }
+ 
++    @Test
++    fun downloadCheckRevalidationRequiresUnchangedWorld() {
++        // ADR-030 review #1: the async download check must re-prove every
++        // input the synchronous guard admitted, after the suspension point.
++        fun check(
++            epochUnchanged: Boolean = true,
++            playerUnchanged: Boolean = true,
++            ticketStillArmed: Boolean = true,
++            playWhenReady: Boolean = true,
++            isCrossfading: Boolean = false,
++            isCastActive: Boolean = false,
++            playerReady: Boolean = true,
++            alreadySwapping: Boolean = false,
++        ) = shouldStartSwapAfterDownloadCheck(
++            epochUnchanged = epochUnchanged,
++            playerUnchanged = playerUnchanged,
++            ticketStillArmed = ticketStillArmed,
++            playWhenReady = playWhenReady,
++            isCrossfading = isCrossfading,
++            isCastActive = isCastActive,
++            playerReady = playerReady,
++            alreadySwapping = alreadySwapping,
++        )
++
++        org.junit.Assert.assertTrue(check())
++        org.junit.Assert.assertFalse(check(epochUnchanged = false))
++        org.junit.Assert.assertFalse(check(playerUnchanged = false))
++        org.junit.Assert.assertFalse(check(ticketStillArmed = false))
++        org.junit.Assert.assertFalse(check(playWhenReady = false))
++        org.junit.Assert.assertFalse(check(isCrossfading = true))
++        org.junit.Assert.assertFalse(check(isCastActive = true))
++        org.junit.Assert.assertFalse(check(playerReady = false))
++        org.junit.Assert.assertFalse(check(alreadySwapping = true))
++    }
++
+     @Test
+     fun terminalBeatsTransientWhenBothApply() {
+         // A downloaded track that is also paused aborts now instead of

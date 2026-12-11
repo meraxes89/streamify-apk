@@ -13,6 +13,8 @@ import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.streams.TimeLine
 import com.maxrave.domain.data.player.GenericCastState
 import com.maxrave.domain.mediaservice.handler.ControlState
+import com.maxrave.domain.repository.ActivePlaybackQuality
+import com.maxrave.domain.repository.QualityUpgradePhase
 import com.maxrave.simpmusic.extension.GradientOffset
 import com.maxrave.simpmusic.viewModel.LyricsProvider
 import com.maxrave.simpmusic.viewModel.NowPlayingScreenData
@@ -91,14 +93,18 @@ internal enum class QualityBadge {
     Hidden,
 }
 
-/** The badge tier for the stream now playing; raw figures stay in the Audio Pipeline dialog. */
-internal fun qualityBadge(
-    bitrateBps: Int?,
-    isUpgrading: Boolean,
-): QualityBadge =
+/**
+ * The badge tier for the stream now playing (ADR-028): read strictly from the
+ * playback engine's [ActivePlaybackQuality] — never the catalog format row,
+ * which a detached win replaces before (and regardless of whether) the swap
+ * lands. Raw figures stay in the Audio Pipeline dialog.
+ */
+internal fun qualityBadge(active: ActivePlaybackQuality?): QualityBadge =
     when {
-        isUpgrading -> QualityBadge.Upgrading
-        (bitrateBps ?: 0) >= HIGH_QUALITY_MIN_BPS -> QualityBadge.HighQuality
+        active == null -> QualityBadge.Hidden
+        active.phase == QualityUpgradePhase.RESOLVING || active.phase == QualityUpgradePhase.PREPARING_SWAP ->
+            QualityBadge.Upgrading
+        (active.verifiedBitrateBps ?: 0) >= HIGH_QUALITY_MIN_BPS -> QualityBadge.HighQuality
         else -> QualityBadge.Hidden
     }
 
@@ -164,12 +170,10 @@ data class NowPlayingContentState(
      */
     val isSheetCollapsed: Boolean = false,
     val dismissIcon: ImageVector,
-    /** "154 kbps · 48 kHz" for the stream now playing, or null while unknown — see [toAudioQualityLabel]. */
+    /** "154 kbps · 48 kHz" for the served format row, or null while unknown — see [toAudioQualityLabel]. */
     val audioQualityLabel: String? = null,
-    /** Served bitrate of the current format, for the Apple Music quality badge tier (#551). */
-    val audioBitrateBps: Int? = null,
-    /** True while JioSaavn resolution for the current track is in flight (#551). */
-    val isUpgradingQuality: Boolean = false,
+    /** Live engine-published quality of the audio actually playing (ADR-028), for the badge tier. */
+    val activePlaybackQuality: ActivePlaybackQuality? = null,
     /**
      * The user's lyrics delay, applied at read time. [currentLyricLineIndexFlow] already has it baked in;
      * this is for anything that times WITHIN a line (the Apple Music lyric strip's word sweep).

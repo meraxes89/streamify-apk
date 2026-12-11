@@ -33,6 +33,12 @@ decision requires a new ADR that links back.
 | [ADR-023](ADR-023-core-patch-series-jiosaavn.md) | Ordered core patch series and default-on JioSaavn 320 kbps AAC provider | Accepted |
 | [ADR-024](ADR-024-saavn-resolution-store-determinism.md) | Persistent JioSaavn resolution store and scored matcher parity | Accepted |
 | [ADR-025](ADR-025-saavn-nonblocking-race-hot-swap.md) | Non-blocking JioSaavn race and zero-gap mid-playback hot-swap | Accepted |
+| [ADR-026](ADR-026-saavn-verdict-store-v3-origin.md) | Versioned, origin-aware Saavn verdict store (saavn_attempt.db v3) | Accepted |
+| [ADR-027](ADR-027-saavn-epoch-pending-hotswap.md) | Playback-epoch scoping and level-triggered pending hot-swap | Accepted |
+| [ADR-028](ADR-028-saavn-active-playback-quality-badge.md) | Single-authority ActivePlaybackQuality badge (engine-published truth) | Accepted |
+| [ADR-029](ADR-029-saavn-review-critical-fixes.md) | Review-driven critical fixes for the Saavn consolidation (0025–0027) | Accepted |
+| [ADR-030](ADR-030-saavn-review-batch2.md) | Review batch 2 — transient error channel, epoch funnel, pending hygiene | Accepted |
+| [ADR-031](ADR-031-saavn-issue-578-fixes.md) | Issue #578 fixes — paused/pre-READY swap races, badge settles, wiring tests | Accepted |
 
 ## Format
 
@@ -70,4 +76,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: ee8b036bad512d8068dd00b75918139c4e66a7d3 -->
+<!-- doc-verified-against: 10bc707533f422d6f04c6c7a8ffbcec00d46b1c2 -->

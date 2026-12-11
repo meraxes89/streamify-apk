@@ -1,0 +1,1263 @@
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index 57d70c0..90f00e4 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -296,22 +296,65 @@ internal enum class SaavnSessionProvider {
+ internal class SaavnSessionPins(
+     private val maxEntries: Int = 16,
+ ) {
++    /** A pin plus the playback-epoch (ADR-027) it was written for. */
++    private data class PinEntry(
++        val provider: SaavnSessionProvider,
++        val epoch: Long,
++    )
++
+     private val pins =
+-        object : LinkedHashMap<String, SaavnSessionProvider>(maxEntries, 0.75f, true) {
+-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SaavnSessionProvider>): Boolean =
++        object : LinkedHashMap<String, PinEntry>(maxEntries, 0.75f, true) {
++            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PinEntry>): Boolean =
+                 size > maxEntries
+         }
+ 
++    // Per-mediaId epoch counters, bounded exactly like [pins] (review #576
++    // class): an unbounded map would grow one entry per distinct track for
++    // the process lifetime. An evicted registration reads as epoch 0, so its
++    // pins simply re-decide — same contract as pin eviction.
++    private val epochs =
++        object : LinkedHashMap<String, Long>(maxEntries, 0.75f, true) {
++            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>): Boolean =
++                size > maxEntries
++        }
++
++    @Synchronized
++    private fun currentEpochLocked(mediaId: String): Long = epochs[mediaId] ?: 0L
++
++    /**
++     * Begins a new playback epoch for [mediaId] (ADR-027): bumps its counter
++     * and drops any pin from the previous play, so repeat-one, stop→replay
++     * and fresh loads re-decide their provider instead of inheriting a prior
++     * play's pin. Called by the adapter at fresh-load/precache boundaries;
++     * crossfade commits continue the precache's epoch (no bump).
++     */
++    @Synchronized
++    fun nextEpoch(mediaId: String): Long {
++        val epoch = currentEpochLocked(mediaId) + 1L
++        epochs[mediaId] = epoch
++        pins.remove(mediaId)
++        return epoch
++    }
++
+     @Synchronized
+     fun pin(
+         mediaId: String,
+         provider: SaavnSessionProvider,
+     ) {
+-        pins.putIfAbsent(mediaId, provider)
++        val epoch = currentEpochLocked(mediaId)
++        val existing = pins[mediaId]
++        // First-writer-wins within an epoch; a stale-epoch entry is replaced.
++        if (existing == null || existing.epoch != epoch) {
++            pins[mediaId] = PinEntry(provider, epoch)
++        }
+     }
+ 
++    /** The pin for [mediaId]'s current epoch, or null when none/stale (re-decide). */
+     @Synchronized
+-    fun pinOf(mediaId: String): SaavnSessionProvider? = pins[mediaId]
++    fun pinOf(mediaId: String): SaavnSessionProvider? {
++        val entry = pins[mediaId] ?: return null
++        return entry.takeIf { it.epoch == currentEpochLocked(mediaId) }?.provider
++    }
+ 
+     /**
+      * Overwrites any existing pin (#575 hot-swap): the mid-playback provider
+@@ -324,37 +367,13 @@ internal class SaavnSessionPins(
+         mediaId: String,
+         provider: SaavnSessionProvider,
+     ) {
+-        pins[mediaId] = provider
+-    }
+-
+-    // Bounded exactly like [pins]: an unbounded set would grow one entry per
+-    // distinct track for the process lifetime (review #576).
+-    private val launchedUpgrades =
+-        object : LinkedHashMap<String, Boolean>(maxEntries, 0.75f, true) {
+-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>): Boolean =
+-                size > maxEntries
+-        }
+-
+-    /**
+-     * Claims this session's one detached upgrade launch (#575): true only for
+-     * the first caller, so repeated chunk opens (every ~5MiB) and concurrent
+-     * loader threads cannot re-fire gate reads until the pin itself decides.
+-     */
+-    @Synchronized
+-    fun markUpgradeLaunched(mediaId: String): Boolean {
+-        val alreadyLaunched = launchedUpgrades.containsKey(mediaId)
+-        launchedUpgrades[mediaId] = true
+-        return !alreadyLaunched
++        pins[mediaId] = PinEntry(provider, currentEpochLocked(mediaId))
+     }
+ 
+-    @Synchronized
+-    fun isUpgradeLaunched(mediaId: String): Boolean = launchedUpgrades.containsKey(mediaId)
+-
+     /** Drops the pin so the next fresh load of [mediaId] re-decides its provider. */
+     @Synchronized
+     fun clear(mediaId: String) {
+         pins.remove(mediaId)
+-        launchedUpgrades.remove(mediaId)
+     }
+ }
+ 
+@@ -481,7 +500,9 @@ private fun provideResolvingDataSourceFactory(
+         mediaId: String,
+         videoId: String,
+     ) {
+-        if (!sessionPins.markUpgradeLaunched(mediaId)) return
++        // No launched-once marker (ADR-027): the synchronous pin below is the
++        // dedupe — later chunk opens route by it (resolveByPin YOUTUBE) and
++        // never re-enter track-start until a new epoch drops the pin.
+         sessionPins.pin(mediaId, SaavnSessionProvider.YOUTUBE)
+         coroutineScope.launch(Dispatchers.IO) {
+             runCatching {
+@@ -556,7 +577,9 @@ private fun provideResolvingDataSourceFactory(
+                 hasDownloadBytes = hasDownloadBytes,
+                 hasPlayerBytes = hasPlayerBytes,
+                 isPremiumYouTubeRow = isPremiumYouTubeRow,
+-                alreadyLaunched = sessionPins.isUpgradeLaunched(mediaId),
++                // Pins route chunk opens, so track-start only runs unpinned —
++                // the launched-once marker is gone (ADR-027).
++                alreadyLaunched = false,
+             )
+         ) {
+             SaavnTrackStartDecision.LAUNCH_DETACHED_SERVE_YOUTUBE -> {
+@@ -668,8 +691,7 @@ private fun provideResolvingDataSourceFactory(
+                         if (
+                             upgradeOn &&
+                             hasBytesAtPosition &&
+-                            !hasDownloadBytesAt(mediaId) &&
+-                            !sessionPins.isUpgradeLaunched(mediaId)
++                            !hasDownloadBytesAt(mediaId)
+                         ) {
+                             val row =
+                                 runBlocking(Dispatchers.IO) {
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index 88609be..eefb690 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -50,6 +50,7 @@ import com.maxrave.domain.manager.DataStoreManager
+ import com.maxrave.domain.mediaservice.player.MediaPlayerInterface
+ import com.maxrave.domain.mediaservice.player.MediaPlayerListener
+ import com.maxrave.domain.repository.CacheRepository
++import com.maxrave.domain.repository.SaavnUpgradeBudgets
+ import com.maxrave.domain.repository.SaavnUpgradeEvent
+ import com.maxrave.domain.repository.SaavnUpgradeSettleResult
+ import com.maxrave.domain.repository.StreamRepository
+@@ -78,7 +79,6 @@ import kotlinx.coroutines.CompletableDeferred
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
+-import kotlinx.coroutines.NonCancellable
+ import kotlinx.coroutines.cancel
+ import kotlinx.coroutines.currentCoroutineContext
+ import kotlinx.coroutines.delay
+@@ -91,7 +91,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.flow.flowOn
+ import kotlinx.coroutines.isActive
+ import kotlinx.coroutines.launch
+-import kotlinx.coroutines.withContext
+ import kotlinx.coroutines.withTimeoutOrNull
+ import java.util.Collections
+ import java.util.IdentityHashMap
+@@ -106,28 +105,65 @@ import kotlin.random.Random
+ 
+ private const val TAG = "CrossfadeExoPlayerAdapter"
+ 
+-/** Raised inside the hot-swap coroutine when a guard re-check aborts the swap (#575). */
+-private class SaavnHotSwapAbortedException : Exception()
++/**
++ * Raised inside the hot-swap coroutine when a guard re-check stops the swap
++ * (#575). [prepareFailed] distinguishes a secondary-player prepare failure
++ * (bounded retry, ADR-027) from an identity/transport stop (keep the pending
++ * swap armed — the next level trigger re-evaluates it).
++ */
++private class SaavnHotSwapAbortedException(
++    val prepareFailed: Boolean,
++) : Exception()
++
++/** Why a pending hot-swap cannot run *yet* but stays armed (ADR-027). */
++internal enum class TransientHoldReason {
++    PLAYER_NOT_READY,
++    NOT_PLAYING,
++    CROSSFADING,
++    NOT_YET_CURRENT,
++    SWAP_IN_PROGRESS,
++}
++
++/** Why a pending hot-swap is dropped for this playback instance (ADR-027). */
++internal enum class TerminalAbortReason {
++    CAST_ACTIVE,
++    DOWNLOADED_TRACK,
++    LIVE_OR_VIDEO,
++    REMAINING_TOO_SHORT,
++    PENDING_EXPIRED,
++    MAX_PREPARE_RETRIES,
++    ALREADY_SAAVN,
++}
++
++/** Level-triggered admission decision for a pending hot-swap (ADR-027). */
++internal sealed interface SwapGuardDecision {
++    data object Ready : SwapGuardDecision
++
++    data class HoldTransient(
++        val reason: TransientHoldReason,
++    ) : SwapGuardDecision
++
++    data class AbortTerminal(
++        val reason: TerminalAbortReason,
++    ) : SwapGuardDecision
++}
+ 
+ /**
+- * Pure admission guards for the JioSaavn mid-playback hot-swap (#575), split
+- * out so the matrix is unit-testable without an ExoPlayer. A failed guard
+- * settles the event ABORTED (badge clears, no stamp) — the win still applies
+- * from the next play through its inserted row.
++ * Pure admission guards for the JioSaavn mid-playback hot-swap (#575/ADR-027),
++ * split out so the matrix is unit-testable without an ExoPlayer. Transient
++ * ineligibility (buffering, paused, crossfading, not-yet-current) HOLDS the
++ * pending swap armed for the next level trigger instead of dropping the win;
++ * only terminal conditions abort it. The post-transition settle grace is NOT
++ * an abort condition (review #576): `performSaavnHotSwap` waits it out.
+  */
+ internal object SaavnHotSwapGuard {
+-    /**
+-     * Instant-admission guards only. The post-transition settle grace is NOT
+-     * an abort condition (review #576): most detached wins land 400–1500 ms
+-     * after track load, and BitChord's `swapIn` delays instead of dropping
+-     * them — `performSaavnHotSwap` waits out the remainder before promoting.
+-     */
+-    fun shouldSwap(
++    fun evaluate(
+         isCurrentTrack: Boolean,
+         isCastActive: Boolean,
+         isCrossfading: Boolean,
+         alreadySwapping: Boolean,
+         remainingMs: Long,
++        durationKnown: Boolean,
+         alreadySaavnPinned: Boolean,
+         isLive: Boolean,
+         isVideo: Boolean,
+@@ -135,18 +171,80 @@ internal object SaavnHotSwapGuard {
+         hasDownloadBytes: Boolean,
+         playerReady: Boolean,
+         minRemainingMs: Long = 10_000L,
+-    ): Boolean =
+-        isCurrentTrack &&
+-            !isCastActive &&
+-            !isCrossfading &&
+-            !alreadySwapping &&
+-            remainingMs >= minRemainingMs &&
+-            !alreadySaavnPinned &&
+-            !isLive &&
+-            !isVideo &&
+-            playWhenReady &&
+-            !hasDownloadBytes &&
+-            playerReady
++    ): SwapGuardDecision =
++        when {
++            !isCurrentTrack ->
++                SwapGuardDecision.HoldTransient(TransientHoldReason.NOT_YET_CURRENT)
++            alreadySaavnPinned ->
++                SwapGuardDecision.AbortTerminal(TerminalAbortReason.ALREADY_SAAVN)
++            isCastActive ->
++                SwapGuardDecision.AbortTerminal(TerminalAbortReason.CAST_ACTIVE)
++            isLive || isVideo ->
++                SwapGuardDecision.AbortTerminal(TerminalAbortReason.LIVE_OR_VIDEO)
++            hasDownloadBytes ->
++                SwapGuardDecision.AbortTerminal(TerminalAbortReason.DOWNLOADED_TRACK)
++            alreadySwapping ->
++                SwapGuardDecision.HoldTransient(TransientHoldReason.SWAP_IN_PROGRESS)
++            // Unknown duration (still buffering before READY) is a hold, not a
++            // terminal short-remaining abort: the win must survive the
++            // buffering window it most likely arrives in.
++            durationKnown && remainingMs < minRemainingMs ->
++                SwapGuardDecision.AbortTerminal(TerminalAbortReason.REMAINING_TOO_SHORT)
++            isCrossfading ->
++                SwapGuardDecision.HoldTransient(TransientHoldReason.CROSSFADING)
++            !playWhenReady ->
++                SwapGuardDecision.HoldTransient(TransientHoldReason.NOT_PLAYING)
++            !playerReady ->
++                SwapGuardDecision.HoldTransient(TransientHoldReason.PLAYER_NOT_READY)
++            else -> SwapGuardDecision.Ready
++        }
++}
++
++/**
++ * A won Saavn resolution parked for level-triggered execution (ADR-027): the
++ * URL is already resolved, so holding costs zero network calls — executing
++ * later (ready, playing, committed) reuses it verbatim until the 90 s TTL.
++ */
++internal data class PendingHotSwap(
++    /** Media-item id as the resolver pins it (usually the bare videoId for audio). */
++    val mediaId: String,
++    /** Bare YouTube videoId the win was proven for. */
++    val videoId: String,
++    val url: String,
++    val claimedBitrateBps: Int?,
++    val resolvedAtElapsedMs: Long,
++    val prepareAttempts: Int = 0,
++    val nextEligibleRetryMs: Long = 0L,
++)
++
++/**
++ * At most two armed swaps — the playing track and the precached next track
++ * (ADR-027): a crossfade commit must find the next track's win already
++ * parked, not dropped as not-current. Eldest-first eviction on overflow;
++ * the just-inserted entry is never the eldest while size > 1.
++ */
++internal class PendingHotSwapStore {
++    private val pending = LinkedHashMap<String, PendingHotSwap>()
++
++    @Synchronized
++    fun upsert(swap: PendingHotSwap) {
++        pending[swap.videoId] = swap
++        while (pending.size > MAX_ENTRIES) {
++            pending.remove(pending.keys.first())
++        }
++    }
++
++    @Synchronized
++    fun get(videoId: String): PendingHotSwap? = pending[videoId]
++
++    @Synchronized
++    fun remove(videoId: String) {
++        pending.remove(videoId)
++    }
++
++    companion object {
++        const val MAX_ENTRIES = 2
++    }
+ }
+ 
+ /**
+@@ -600,6 +698,29 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+     private var saavnHotSwapCollectJob: Job? = null
+ 
++    /**
++     * Monotonic playback-instance counter (ADR-027): bumped at every fresh
++     * load, crossfade commit, repeat-one restart and replay-after-end, so
++     * pending swaps, holds and (Phase 3) the quality badge are scoped to the
++     * instance actually playing — never to a bare videoId reused across plays.
++     */
++    @Volatile
++    private var activePlaybackEpoch: Long = 0L
++
++    /** Armed detached wins awaiting a level trigger (ADR-027); see [PendingHotSwapStore]. */
++    private val pendingSwaps = PendingHotSwapStore()
++
++    /** Scheduled re-evaluation (seek debounce / prepare-retry backoff, ADR-027). */
++    private var pendingSwapEvalJob: Job? = null
++
++    /** Dedupes hold logging to once per (videoId, reason, epoch). */
++    private var lastHoldLogKey: String? = null
++
++    /** Bitrate read from the secondary player's selected audio track at the
++     * last successful swap commit (ADR-027); Phase 3's badge source. */
++    @Volatile
++    private var lastHotSwapBitrateBps: Int? = null
++
+     /** elapsedRealtime of the last track transition (load promote / crossfade finalize / commit). */
+     @Volatile
+     private var lastTransitionMs: Long = 0L
+@@ -1040,6 +1161,10 @@ internal class CrossfadeExoPlayerAdapter(
+                         // ignored. Rewind first so the last track replays.
+                         if (internalState == InternalState.ENDED) {
+                             Logger.d(TAG, "Play: replaying from the start after end of queue")
++                            // ADR-027: replay-after-end is a new playback instance
++                            // of the same song — fresh pin epoch, parked wins
++                            // re-arm under the new epoch.
++                            currentMediaItem?.mediaId?.let { onNewPlaybackInstance(it, "replay_after_end") }
+                             player.seekTo(0L)
+                         }
+                         player.play()
+@@ -1062,6 +1187,11 @@ internal class CrossfadeExoPlayerAdapter(
+                     Logger.w(TAG, "Play: Called in invalid state: $internalState")
+                 }
+             }
++            // ADR-027 level trigger: a swap held while paused executes now
++            // that play was requested (guard re-checks readiness inside).
++            if (internalPlayWhenReady) {
++                evaluatePendingSwap("play_when_ready")
++            }
+         }
+     }
+ 
+@@ -1173,6 +1303,10 @@ internal class CrossfadeExoPlayerAdapter(
+                     Logger.e(TAG, "Seek exception: ${e.message}", e)
+                 }
+             }
++            // ADR-027: the seek cancelled any in-flight prepare (pending stays
++            // armed); re-evaluate once the seek settles, debounced so scrub
++            // drag ticks don't churn secondary players.
++            scheduleEvaluatePendingSwap(SAAVN_SEEK_EVAL_DEBOUNCE_MS, "seek_settled")
+         }
+     }
+ 
+@@ -2102,13 +2236,22 @@ internal class CrossfadeExoPlayerAdapter(
+         val mediaItem = playlist[index]
+         val videoId = mediaItem.mediaId
+ 
+-        // Fresh-load session boundary (#573 review): a load starting at 0 re-decides
+-        // the Saavn provider instead of inheriting a previous play's pin, so an
+-        // earlier YouTube fallback cannot lock this play out of a landed Saavn row.
+-        // Reloads of the currently loaded item keep their pin (same-load re-opens
+-        // must not flip mid-stream); resume loads at a position keep it too.
+-        if (startPositionMs == 0L && mediaItem.mediaId != currentMediaItem?.mediaId) {
+-            sessionPins?.clear(videoId)
++        // Fresh-load session boundary (#573 review, ADR-027 epoch): a load starting
++        // at 0 re-decides the Saavn provider instead of inheriting a previous play's
++        // pin, so an earlier YouTube fallback cannot lock this play out of a landed
++        // Saavn row. Reloads of the currently loaded item keep their pin (same-load
++        // re-opens must not flip mid-stream); resume loads at a position keep it too.
++        // Stop→replay (IDLE/ENDED same-item loads) also starts a new instance —
++        // repeat-one bumps explicitly in handleTrackEndInternal before seekTo.
++        if (
++            startPositionMs == 0L &&
++            (
++                mediaItem.mediaId != currentMediaItem?.mediaId ||
++                    internalState == InternalState.IDLE ||
++                    internalState == InternalState.ENDED
++                )
++        ) {
++            onNewPlaybackInstance(videoId, "fresh_load", bumpPinEpoch = true, evaluatePending = false)
+         }
+ 
+         // While casting, playback starts on the receiver — never on a local ExoPlayer.
+@@ -2317,6 +2460,9 @@ internal class CrossfadeExoPlayerAdapter(
+                             // Reset retry counter on successful playback
+                             retryCount = 0
+                             retryVideoId = null
++                            // ADR-027 level trigger: a pending Saavn swap held
++                            // while buffering executes the moment we are ready.
++                            evaluatePendingSwap("state_ready")
+                         }
+ 
+                         Player.STATE_BUFFERING -> {
+@@ -2613,6 +2759,13 @@ internal class CrossfadeExoPlayerAdapter(
+         setCrossfading(false)
+         crossfadeFromIndex = -1
+         lastTransitionMs = SystemClock.elapsedRealtime()
++
++        // ADR-027: the committed incoming track is a new playback instance —
++        // its precache-time pin epoch continues (no pin bump), a parked
++        // precached win arms immediately.
++        currentMediaItem?.mediaId?.let { incomingId ->
++            onNewPlaybackInstance(incomingId, "crossfade_commit", bumpPinEpoch = false)
++        }
+     }
+ 
+     // ========== Internal: Track End ==========
+@@ -2686,6 +2839,12 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+         if (internalRepeatMode == PlayerConstants.REPEAT_MODE_ONE) {
+             resetCrossfadeStateInternal()
++            // ADR-027: a repeat-one restart is a new playback instance of the
++            // same song — fresh pin epoch instead of the ended play's pin.
++            // Evaluation waits for the reload's STATE_READY trigger.
++            currentMediaItem?.mediaId?.let {
++                onNewPlaybackInstance(it, "repeat_one", bumpPinEpoch = true, evaluatePending = false)
++            }
+             seekTo(localCurrentMediaItemIndex, 0)
+             return
+         }
+@@ -3713,7 +3872,20 @@ internal class CrossfadeExoPlayerAdapter(
+         // JioSaavn hot-swap (#575): generous READY bound for a fresh AAC open on
+         // weak networks (the 0020 silent-start premise); the outgoing player is
+         // retained paused for this long after promotion so a revert is instant.
+-        private const val SAAVN_HOT_SWAP_READY_TIMEOUT_MS = 5_000L
++        private const val SAAVN_HOT_SWAP_READY_TIMEOUT_MS = 8_000L
++
++        /** Execution TTL for a parked win (ADR-027): past it the URL is stale —
++         * drop the ticket and refresh by-id instead of swapping on a dead URL. */
++        private const val SAAVN_PENDING_SWAP_TTL_MS = 90_000L
++
++        /** Bounded prepare retries per pending swap (ADR-027), pause/seek cancels excluded. */
++        private const val SAAVN_PREPARE_MAX_ATTEMPTS = 2
++        private const val SAAVN_PREPARE_RETRY_BACKOFF_MS = 3_000L
++        private const val SAAVN_PREPARE_RETRY_MIN_REMAINING_MS = 20_000L
++
++        /** Seek-triggered re-evaluation debounce (ADR-027): scrubbing must not
++         * allocate/release secondary players per drag tick. */
++        private const val SAAVN_SEEK_EVAL_DEBOUNCE_MS = 300L
+         private const val SAAVN_HOT_SWAP_WATCH_MS = 10_000L
+         private const val SAAVN_HOT_SWAP_MIN_REMAINING_MS = 10_000L
+         private const val SAAVN_HOT_SWAP_TRANSITION_SETTLE_MS = 1_500L
+@@ -3782,6 +3954,12 @@ internal class CrossfadeExoPlayerAdapter(
+         startPositionUpdates()
+         lastTransitionMs = SystemClock.elapsedRealtime()
+ 
++        // ADR-027: normal crossfade completion is a level trigger — a win that
++        // landed mid-fade (held CROSSFADING) executes now that the incoming
++        // track is fully current. The instance began at fade start; the
++        // precache's pin epoch continues, so no epoch bump here.
++        evaluatePendingSwap("crossfade_finalize")
++
+         // Trigger next precache
+         triggerPrecachingInternal()
+     }
+@@ -3802,41 +3980,150 @@ internal class CrossfadeExoPlayerAdapter(
+     }
+ 
+     /**
+-     * One detached win arrived (#575): swap only if it concerns the track
+-     * playing right now and every guard passes on Main at receipt. Every
+-     * non-swap path settles ABORTED so the badge never leaks — a win for a
+-     * queued/prefetched track simply applies at its next play via the row.
++     * One detached win arrived (#575/ADR-027): park it as a level-triggered
++     * [PendingHotSwap] and evaluate immediately. Nothing is dropped for being
++     * early, paused, buffering or not-yet-current — the ticket stays armed
++     * (≤90 s) and the next trigger (STATE_READY, play, crossfade commit,
++     * retry backoff) executes it with zero extra network calls. Only a
++     * terminal guard outcome or expiry settles the event.
+      */
+     private suspend fun handleSaavnUpgradeEvent(event: SaavnUpgradeEvent) {
+-        val rawMediaId = currentMediaItem?.mediaId
+-        val bareMediaId = rawMediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)
+-        if (bareMediaId == null || bareMediaId != event.videoId) {
+-            settleSaavnUpgradeEvent(event.videoId, SaavnUpgradeSettleResult.ABORTED)
+-            return
++        val bareId = event.videoId
++        val rawMediaId =
++            playlist.firstOrNull { it.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO) == bareId }?.mediaId
++                ?: currentMediaItem?.mediaId?.takeIf { it.removePrefix(MERGING_DATA_TYPE.VIDEO) == bareId }
++                ?: bareId
++        pendingSwaps.upsert(
++            PendingHotSwap(
++                mediaId = rawMediaId,
++                videoId = bareId,
++                url = event.url,
++                claimedBitrateBps = event.kbps?.times(1000),
++                resolvedAtElapsedMs = SystemClock.elapsedRealtime(),
++            ),
++        )
++        evaluatePendingSwap("win_arrived")
++    }
++
++    /**
++     * Starts a new playback instance (ADR-027): bumps [activePlaybackEpoch],
++     * optionally rolls the mediaId's pin epoch (fresh loads and precache
++     * creation; crossfade commits continue the precache's epoch), cancels any
++     * in-flight prepare from the old instance (its pending swap stays armed),
++     * and evaluates a parked win for the incoming track.
++     */
++    private fun onNewPlaybackInstance(
++        mediaId: String,
++        reason: String,
++        bumpPinEpoch: Boolean = true,
++        evaluatePending: Boolean = true,
++    ) {
++        activePlaybackEpoch++
++        if (bumpPinEpoch) {
++            sessionPins?.nextEpoch(mediaId)
+         }
+-        val player = currentPlayer
++        cancelSaavnHotSwap()
++        Logger.i(
++            "SaavnQuality",
++            "epoch=$activePlaybackEpoch id=$mediaId phase=new_instance reason=$reason",
++        )
++        // Fresh-load callers pass false: currentMediaItem still names the old
++        // track here; the load's STATE_READY trigger evaluates instead.
++        if (evaluatePending) {
++            evaluatePendingSwap("track_commit:$reason")
++        }
++    }
++
++    /** Speed-scaled remaining media time (the crossfade trigger divides the same way). */
++    private fun currentRemainingMs(player: ExoPlayer?): Long {
+         val durationMs = player?.duration?.takeIf { it > 0L } ?: cachedDuration
+         val positionMs = player?.currentPosition?.takeIf { it >= 0L } ?: cachedPosition
+-        // Speed-scaled media time (the crossfade trigger divides the same way):
+-        // at 2x the wall-clock remaining is half the media remaining.
+-        val remainingMs =
+-            if (durationMs > 0L) {
+-                ((durationMs - positionMs) / internalPlaybackSpeed.coerceAtLeast(0.1f)).toLong()
+-            } else {
+-                0L
++        return if (durationMs > 0L) {
++            ((durationMs - positionMs) / internalPlaybackSpeed.coerceAtLeast(0.1f)).toLong()
++        } else {
++            0L
++        }
++    }
++
++    /** Schedules a delayed [evaluatePendingSwap] (retry backoff / seek debounce). */
++    private fun scheduleEvaluatePendingSwap(
++        delayMs: Long,
++        trigger: String,
++    ) {
++        pendingSwapEvalJob?.cancel()
++        pendingSwapEvalJob =
++            coroutineScope.launch {
++                delay(delayMs.coerceAtLeast(0L))
++                evaluatePendingSwap(trigger)
+             }
++    }
++
++    private fun logSwapHold(
++        pending: PendingHotSwap,
++        reason: TransientHoldReason,
++        trigger: String,
++    ) {
++        val key = "${pending.videoId}:$reason:$activePlaybackEpoch"
++        if (lastHoldLogKey != key) {
++            lastHoldLogKey = key
++            Logger.i(
++                "SaavnQuality",
++                "epoch=$activePlaybackEpoch id=${pending.videoId} phase=hold trigger=$trigger " +
++                    "guard=HOLD:$reason claimedBps=${pending.claimedBitrateBps}",
++            )
++        }
++    }
++
++    /**
++     * Level-triggered pending-swap evaluation (ADR-027): runs the guard for
++     * the currently playing track's parked win and either starts the swap,
++     * holds it armed with a logged reason, or drops it terminally (settle
++     * ABORTED, no stamp — the inserted row still applies from the next play).
++     * Called from the event collector, STATE_READY, play, crossfade commit,
++     * seek settle and retry backoff; safe to call redundantly.
++     */
++    private fun evaluatePendingSwap(trigger: String) {
++        val rawMediaId = currentMediaItem?.mediaId ?: return
++        val bareId = rawMediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
++        val pending = pendingSwaps.get(bareId) ?: return
++        val nowMs = SystemClock.elapsedRealtime()
++        if (nowMs - pending.resolvedAtElapsedMs > SAAVN_PENDING_SWAP_TTL_MS) {
++            pendingSwaps.remove(bareId)
++            Logger.i(
++                "SaavnQuality",
++                "epoch=$activePlaybackEpoch id=$bareId phase=expired trigger=$trigger " +
++                    "guard=ABORT:PENDING_EXPIRED ageMs=${nowMs - pending.resolvedAtElapsedMs}",
++            )
++            coroutineScope.launch {
++                settleSaavnUpgradeEvent(bareId, SaavnUpgradeSettleResult.ABORTED)
++                refreshExpiredPendingById(pending)
++            }
++            return
++        }
++        if (nowMs < pending.nextEligibleRetryMs) {
++            scheduleEvaluatePendingSwap(pending.nextEligibleRetryMs - nowMs, "retry_backoff")
++            return
++        }
++        if (isHotSwapping) {
++            logSwapHold(pending, TransientHoldReason.SWAP_IN_PROGRESS, trigger)
++            return
++        }
++        val player = currentPlayer
++        val durationKnown =
++            (player?.duration?.takeIf { it > 0L } ?: cachedDuration) > 0L
+         val hasDownloadBytes =
+             runCatching {
+                 val keys = cacheRepository.getAllCacheKeys(Config.DOWNLOAD_CACHE)
+-                rawMediaId in keys || event.videoId in keys
++                rawMediaId in keys || bareId in keys
+             }.getOrDefault(false)
+-        val shouldSwap =
+-            SaavnHotSwapGuard.shouldSwap(
++        val decision =
++            SaavnHotSwapGuard.evaluate(
+                 isCurrentTrack = true,
+                 isCastActive = isCastActive,
+                 isCrossfading = isCrossfading,
+-                alreadySwapping = isHotSwapping,
+-                remainingMs = remainingMs,
++                alreadySwapping = false,
++                remainingMs = currentRemainingMs(player),
++                durationKnown = durationKnown,
+                 alreadySaavnPinned = sessionPins?.pinOf(rawMediaId) == SaavnSessionProvider.SAAVN,
+                 isLive = isCurrentTrackLive(),
+                 isVideo = isCurrentTrackVideo(),
+@@ -3847,42 +4134,146 @@ internal class CrossfadeExoPlayerAdapter(
+                         player?.playbackState == Player.STATE_READY,
+                 minRemainingMs = SAAVN_HOT_SWAP_MIN_REMAINING_MS,
+             )
+-        if (!shouldSwap || player == null) {
+-            Logger.d(TAG, "Saavn hot-swap skipped for ${event.videoId} (guard)")
+-            settleSaavnUpgradeEvent(event.videoId, SaavnUpgradeSettleResult.ABORTED)
+-            return
++        when (decision) {
++            SwapGuardDecision.Ready -> {
++                val item = currentMediaItem
++                if (item == null || player == null) {
++                    logSwapHold(pending, TransientHoldReason.PLAYER_NOT_READY, trigger)
++                    return
++                }
++                Logger.i(
++                    "SaavnQuality",
++                    "epoch=$activePlaybackEpoch id=$bareId phase=preparing trigger=$trigger " +
++                        "guard=READY claimedBps=${pending.claimedBitrateBps}",
++                )
++                startPendingSwap(pending, rawMediaId, item, localCurrentMediaItemIndex, player)
++            }
++            is SwapGuardDecision.HoldTransient -> logSwapHold(pending, decision.reason, trigger)
++            is SwapGuardDecision.AbortTerminal -> {
++                pendingSwaps.remove(bareId)
++                Logger.i(
++                    "SaavnQuality",
++                    "epoch=$activePlaybackEpoch id=$bareId phase=aborted trigger=$trigger " +
++                        "guard=ABORT:${decision.reason}",
++                )
++                coroutineScope.launch {
++                    settleSaavnUpgradeEvent(bareId, SaavnUpgradeSettleResult.ABORTED)
++                }
++            }
+         }
+-        val item = currentMediaItem
+-        if (item == null) {
+-            settleSaavnUpgradeEvent(event.videoId, SaavnUpgradeSettleResult.ABORTED)
+-            return
++    }
++
++    /**
++     * A parked win outlived its 90 s execution TTL (ADR-027): drop it, then
++     * re-resolve by the proven catalogue id — one details round-trip through
++     * the stored WON resolution, never a fresh search. The new win parks a
++     * fresh [PendingHotSwap] via the event collector.
++     */
++    private suspend fun refreshExpiredPendingById(pending: PendingHotSwap) {
++        try {
++            streamRepository.upgradeCachedFormat(
++                dataStoreManager,
++                pending.videoId,
++                SaavnUpgradeBudgets.FULL_MS,
++                isOnlineNow(context),
++            )
++        } catch (e: CancellationException) {
++            throw e
++        } catch (e: Exception) {
++            Logger.d(TAG, "Saavn pending-swap expiry refresh failed for ${pending.videoId}: ${e.message}")
+         }
++    }
++
++    /** Terminal outcome of one [performSaavnHotSwap] run (ADR-027). */
++    private enum class SwapOutcome {
++        Promoted,
++        PrepareFailed,
++        KeptArmed,
++    }
++
++    /**
++     * Runs one armed swap (ADR-027): promotion clears the pending slot and
++     * settles SWAPPED; a prepare failure counts one attempt (bounded retry
++     * or terminal transient stamp); a transport cancellation keeps the
++     * ticket armed with no settle and no attempt counted.
++     */
++    private fun startPendingSwap(
++        pending: PendingHotSwap,
++        rawMediaId: String,
++        item: GenericMediaItem,
++        indexAtStart: Int,
++        player: ExoPlayer,
++    ) {
+         hotSwapPromoted = false
+         hotSwapPinFlipped = false
+-        val indexAtStart = localCurrentMediaItemIndex
+         hotSwapJob =
+             coroutineScope.launch {
+-                performSaavnHotSwap(event, rawMediaId, item, indexAtStart, player)
++                val outcome = performSaavnHotSwap(pending, rawMediaId, item, indexAtStart, player)
++                // Transport-cancelled jobs land here inactive: the ticket
++                // stays armed for the next trigger, nothing settles.
++                if (!currentCoroutineContext().isActive) return@launch
++                when (outcome) {
++                    SwapOutcome.Promoted -> {
++                        pendingSwaps.remove(pending.videoId)
++                        settleSaavnUpgradeEvent(pending.videoId, SaavnUpgradeSettleResult.SWAPPED)
++                    }
++                    SwapOutcome.PrepareFailed -> handleSwapPrepareFailed(pending)
++                    SwapOutcome.KeptArmed -> Unit
++                }
+             }
+     }
+ 
++    private suspend fun handleSwapPrepareFailed(pending: PendingHotSwap) {
++        val current = pendingSwaps.get(pending.videoId) ?: return
++        val attempts = current.prepareAttempts + 1
++        val remainingMs = currentRemainingMs(currentPlayer)
++        Logger.i(
++            "SaavnQuality",
++            "epoch=$activePlaybackEpoch id=${pending.videoId} phase=prepare_failed " +
++                "guard=attempt=$attempts remainingMs=$remainingMs",
++        )
++        if (attempts < SAAVN_PREPARE_MAX_ATTEMPTS && remainingMs >= SAAVN_PREPARE_RETRY_MIN_REMAINING_MS) {
++            pendingSwaps.upsert(
++                current.copy(
++                    prepareAttempts = attempts,
++                    nextEligibleRetryMs = SystemClock.elapsedRealtime() + SAAVN_PREPARE_RETRY_BACKOFF_MS,
++                ),
++            )
++            scheduleEvaluatePendingSwap(SAAVN_PREPARE_RETRY_BACKOFF_MS, "retry_backoff")
++        } else {
++            pendingSwaps.remove(pending.videoId)
++            Logger.i(
++                "SaavnQuality",
++                "epoch=$activePlaybackEpoch id=${pending.videoId} phase=aborted " +
++                    "guard=ABORT:MAX_PREPARE_RETRIES attempts=$attempts",
++            )
++            // REVERTED stamps TRANSIENT_ERROR in the attempt store (15m TTL):
++            // the promoted stream never existed, but the failure is transient
++            // network/CDN weather, not a catalogue verdict.
++            settleSaavnUpgradeEvent(pending.videoId, SaavnUpgradeSettleResult.REVERTED)
++        }
++    }
++
+     /**
+-     * Zero-gap dual-player handoff (#575): pin flips to Saavn (the only
++     * Zero-gap dual-player handoff (#575/ADR-027): pin flips to Saavn (the only
+      * mid-track flip, at a player boundary), a secondary player prepares
+      * muted ahead of the live position, then a ~125ms ramp and promotion
+      * swap delegates atomically. The outgoing player stays retained paused
+      * through the watch window; any abort before promotion restores the
+-     * YouTube pin synchronously in [cancelSaavnHotSwap] and here.
++     * YouTube pin synchronously in [cancelSaavnHotSwap] and here, and reports
++     * [SwapOutcome] instead of settling — the caller owns the ack so a
++     * transport cancel can keep the pending swap armed.
+      */
+     private suspend fun performSaavnHotSwap(
+-        event: SaavnUpgradeEvent,
++        pending: PendingHotSwap,
+         rawMediaId: String,
+         item: GenericMediaItem,
+         indexAtStart: Int,
+         oldPlayer: ExoPlayer,
+-    ) {
++    ): SwapOutcome {
+         var newPlayerRef: ExoPlayer? = null
+         var promoted = false
++        var outcome: SwapOutcome = SwapOutcome.KeptArmed
+         try {
+             sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.SAAVN)
+             hotSwapPinFlipped = true
+@@ -3908,6 +4299,26 @@ internal class CrossfadeExoPlayerAdapter(
+             // ahead of the swap point instead of freezing at the seek target.
+             newPlayer.play()
+             val ready = awaitPlayerReadyForCrossfade(newPlayer, SAAVN_HOT_SWAP_READY_TIMEOUT_MS)
++            if (ready) {
++                // Verified bitrate from the secondary's selected audio track
++                // (ADR-027): the decoder's truth at READY, falling back to the
++                // claimed rendition bitrate — never a catalog-row guess.
++                val verifiedBitrateBps =
++                    runCatching {
++                        newPlayer.currentTracks.groups
++                            .firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
++                            ?.let { group ->
++                                (0 until group.length)
++                                    .firstNotNullOfOrNull { group.getTrackFormat(it).bitrate.takeIf { b -> b > 0 } }
++                            }
++                    }.getOrNull() ?: pending.claimedBitrateBps
++                lastHotSwapBitrateBps = verifiedBitrateBps
++                Logger.i(
++                    "SaavnQuality",
++                    "epoch=$activePlaybackEpoch id=${pending.videoId} phase=prepared " +
++                        "verifiedBps=$verifiedBitrateBps claimedBps=${pending.claimedBitrateBps}",
++                )
++            }
+             // Post-transition settle grace (review #576): delay — never abort —
+             // until >=1500ms after the last track transition, BitChord-style.
+             // Prepare time already counts toward it; transport cancellation
+@@ -3916,15 +4327,19 @@ internal class CrossfadeExoPlayerAdapter(
+                 SAAVN_HOT_SWAP_TRANSITION_SETTLE_MS -
+                     (SystemClock.elapsedRealtime() - lastTransitionMs)
+             if (settleWaitMs > 0L) delay(settleWaitMs)
++            if (!ready) {
++                throw SaavnHotSwapAbortedException(prepareFailed = true)
++            }
+             if (
+-                !ready ||
+                 currentPlayer !== oldPlayer ||
+                 localCurrentMediaItemIndex != indexAtStart ||
+                 currentMediaItem?.mediaId != rawMediaId ||
+                 isCrossfading ||
+                 isCastActive
+             ) {
+-                throw SaavnHotSwapAbortedException()
++                // Identity/transport moved on: keep the ticket armed for the
++                // next instance/trigger instead of counting a prepare failure.
++                throw SaavnHotSwapAbortedException(prepareFailed = false)
+             }
+             // Drift correction at the swap instant: parallel play can stall
+             // independently, so re-seek onto the live position under the ramp.
+@@ -3936,7 +4351,7 @@ internal class CrossfadeExoPlayerAdapter(
+                 // ramp, or abort instead of promoting into a rebuffer gap.
+                 val reReady =
+                     awaitPlayerReadyForCrossfade(newPlayer, SAAVN_HOT_SWAP_READY_TIMEOUT_MS)
+-                if (!reReady) throw SaavnHotSwapAbortedException()
++                if (!reReady) throw SaavnHotSwapAbortedException(prepareFailed = true)
+             }
+             val fromVolume = oldPlayer.volume
+             for (step in 1..SAAVN_HOT_SWAP_RAMP_STEPS) {
+@@ -3982,12 +4397,20 @@ internal class CrossfadeExoPlayerAdapter(
+             listeners.forEach {
+                 it.onMediaItemTransition(item, PlayerConstants.MEDIA_ITEM_TRANSITION_REASON_HOT_SWAP)
+             }
+-            settleSaavnUpgradeEvent(event.videoId, SaavnUpgradeSettleResult.SWAPPED)
++            outcome = SwapOutcome.Promoted
+             startSaavnHotSwapWatch(rawMediaId, indexAtStart)
+         } catch (e: CancellationException) {
+-            throw e
++            // Transport cancellation (pause/seek/skip during prepare): the
++            // pending swap stays armed for the next trigger (ADR-027) — no
++            // settle, no attempt counted. Cleanup runs in finally below.
++            outcome = SwapOutcome.KeptArmed
++            Logger.d(TAG, "Saavn hot-swap cancelled for ${pending.videoId}; pending swap stays armed")
++        } catch (e: SaavnHotSwapAbortedException) {
++            outcome = if (promoted) SwapOutcome.Promoted else if (e.prepareFailed) SwapOutcome.PrepareFailed else SwapOutcome.KeptArmed
++            Logger.w(TAG, "Saavn hot-swap aborted for ${pending.videoId}: ${e.message}")
+         } catch (e: Exception) {
+-            Logger.w(TAG, "Saavn hot-swap aborted for ${event.videoId}: ${e.message}")
++            outcome = if (promoted) SwapOutcome.Promoted else SwapOutcome.PrepareFailed
++            Logger.w(TAG, "Saavn hot-swap aborted for ${pending.videoId}: ${e.message}")
+         } finally {
+             if (!promoted) {
+                 newPlayerRef?.let { cleanupPlayerInternal(it) }
+@@ -4003,11 +4426,9 @@ internal class CrossfadeExoPlayerAdapter(
+                     sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.YOUTUBE)
+                     hotSwapPinFlipped = false
+                 }
+-                withContext(NonCancellable) {
+-                    settleSaavnUpgradeEvent(event.videoId, SaavnUpgradeSettleResult.ABORTED)
+-                }
+             }
+         }
++        return outcome
+     }
+ 
+     /** Retain the outgoing player paused for the watch window, then release it. */
+@@ -4363,9 +4784,11 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+                         try {
+                             // New precache load = fresh session for this mediaId (#573
+-                            // review), unless it is the currently playing track itself.
++                            // review, ADR-027 pin epoch), unless it is the currently
++                            // playing track itself. The epoch continues across the
++                            // crossfade commit that promotes this precache.
+                             if (mediaItem.mediaId != currentMediaItem?.mediaId) {
+-                                sessionPins?.clear(mediaItem.mediaId)
++                                sessionPins?.nextEpoch(mediaItem.mediaId)
+                             }
+                             val pwf = createExoPlayerInstance(mediaItem.mediaId)
+                             pwf.player.setMediaItem(mediaItem.toMedia3MediaItem())
+diff --git a/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt b/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
+index 5aaf7c2..bf53a78 100644
+--- a/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
++++ b/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
+@@ -1,9 +1,7 @@
+ package com.maxrave.media3.di
+ 
+ import org.junit.Assert.assertEquals
+-import org.junit.Assert.assertFalse
+ import org.junit.Assert.assertNull
+-import org.junit.Assert.assertTrue
+ import org.junit.Test
+ 
+ class SaavnSessionPinsTest {
+@@ -72,36 +70,55 @@ class SaavnSessionPinsTest {
+     }
+ 
+     @Test
+-    fun upgradeLaunchIsClaimedOncePerSession() {
++    fun nextEpochDropsPreviousPlayPinAndRedecides() {
++        // ADR-027: repeat-one / stop→replay / fresh loads roll the pin epoch;
++        // the previous play's pin must never govern the new instance.
+         val pins = SaavnSessionPins()
+ 
+-        assertFalse(pins.isUpgradeLaunched("track-a"))
+-        assertTrue(pins.markUpgradeLaunched("track-a"))
+-        assertTrue(pins.isUpgradeLaunched("track-a"))
+-        // Repeated chunk opens must not re-fire the detached launch.
+-        assertFalse(pins.markUpgradeLaunched("track-a"))
++        pins.pin("track-a", SaavnSessionProvider.YOUTUBE)
++        assertEquals(SaavnSessionProvider.YOUTUBE, pins.pinOf("track-a"))
+ 
+-        // clear() is the fresh-load boundary: the next play may launch again.
+-        pins.clear("track-a")
+-        assertFalse(pins.isUpgradeLaunched("track-a"))
+-        assertTrue(pins.markUpgradeLaunched("track-a"))
++        val epoch = pins.nextEpoch("track-a")
++        assertNull(pins.pinOf("track-a"))
++
++        pins.pin("track-a", SaavnSessionProvider.SAAVN)
++        assertEquals(SaavnSessionProvider.SAAVN, pins.pinOf("track-a"))
++        assertEquals(1L, epoch)
++        assertEquals(2L, pins.nextEpoch("track-a"))
++        assertNull(pins.pinOf("track-a"))
++    }
++
++    @Test
++    fun firstWriterWinsStillHoldsWithinAnEpoch() {
++        val pins = SaavnSessionPins()
++        pins.nextEpoch("track-a")
++
++        pins.pin("track-a", SaavnSessionProvider.YOUTUBE)
++        pins.pin("track-a", SaavnSessionProvider.SAAVN)
++        assertEquals(SaavnSessionProvider.YOUTUBE, pins.pinOf("track-a"))
++
++        // forcePin (hot-swap handoff) still overwrites within the epoch.
++        pins.forcePin("track-a", SaavnSessionProvider.SAAVN)
++        assertEquals(SaavnSessionProvider.SAAVN, pins.pinOf("track-a"))
+     }
+ 
+     @Test
+-    fun launchedUpgradesAreBoundedLikePins() {
+-        // Review #576: the launched marker must not grow one entry per distinct
+-        // track for the process lifetime.
++    fun epochsAreBoundedLikePins() {
++        // Review #576 class: epoch registrations must not grow one entry per
++        // distinct track for the process lifetime. An evicted registration
++        // reads as epoch 0, so its pins simply re-decide.
+         val pins = SaavnSessionPins(maxEntries = 2)
+ 
+-        assertTrue(pins.markUpgradeLaunched("track-a"))
+-        assertTrue(pins.markUpgradeLaunched("track-b"))
+-        assertTrue(pins.markUpgradeLaunched("track-c"))
++        pins.nextEpoch("track-a")
++        pins.nextEpoch("track-b")
++        pins.nextEpoch("track-c")
++        pins.pin("track-c", SaavnSessionProvider.SAAVN)
++        assertEquals(SaavnSessionProvider.SAAVN, pins.pinOf("track-c"))
+ 
+-        assertFalse(pins.isUpgradeLaunched("track-a"))
+-        assertTrue(pins.isUpgradeLaunched("track-b"))
+-        assertTrue(pins.isUpgradeLaunched("track-c"))
+-        // An evicted marker may claim again — same contract as pin eviction.
+-        assertTrue(pins.markUpgradeLaunched("track-a"))
++        // track-a's registration was evicted: nextEpoch restarts its counter
++        // and its (evicted) pin re-decides cleanly.
++        assertEquals(1L, pins.nextEpoch("track-a"))
++        assertNull(pins.pinOf("track-a"))
+     }
+ 
+     @Test
+diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt
+index a456b8d..b7e52be 100644
+--- a/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt
++++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnHotSwapGuardTest.kt
+@@ -1,29 +1,36 @@
+ package com.maxrave.media3.exoplayer
+ 
+-import org.junit.Assert.assertFalse
+-import org.junit.Assert.assertTrue
++import org.junit.Assert.assertEquals
+ import org.junit.Test
+ 
++/**
++ * Pins the level-triggered guard classification (ADR-027): transient
++ * ineligibility HOLDS the pending swap armed; only terminal conditions
++ * abort it. The >=1500ms post-transition settle grace stays a delay inside
++ * performSaavnHotSwap, never an admission abort (review #576).
++ */
+ class SaavnHotSwapGuardTest {
+-    private fun shouldSwap(
++    private fun evaluate(
+         isCurrentTrack: Boolean = true,
+         isCastActive: Boolean = false,
+         isCrossfading: Boolean = false,
+         alreadySwapping: Boolean = false,
+         remainingMs: Long = 60_000L,
++        durationKnown: Boolean = true,
+         alreadySaavnPinned: Boolean = false,
+         isLive: Boolean = false,
+         isVideo: Boolean = false,
+         playWhenReady: Boolean = true,
+         hasDownloadBytes: Boolean = false,
+         playerReady: Boolean = true,
+-    ): Boolean =
+-        SaavnHotSwapGuard.shouldSwap(
++    ): SwapGuardDecision =
++        SaavnHotSwapGuard.evaluate(
+             isCurrentTrack = isCurrentTrack,
+             isCastActive = isCastActive,
+             isCrossfading = isCrossfading,
+             alreadySwapping = alreadySwapping,
+             remainingMs = remainingMs,
++            durationKnown = durationKnown,
+             alreadySaavnPinned = alreadySaavnPinned,
+             isLive = isLive,
+             isVideo = isVideo,
+@@ -33,32 +40,81 @@ class SaavnHotSwapGuardTest {
+         )
+ 
+     @Test
+-    fun allGuardsPassingSwaps() {
+-        assertTrue(shouldSwap())
++    fun allGuardsPassingIsReady() {
++        assertEquals(SwapGuardDecision.Ready, evaluate())
+     }
+ 
+     @Test
+-    fun everySingleGuardBlocks() {
+-        assertFalse(shouldSwap(isCurrentTrack = false))
+-        assertFalse(shouldSwap(isCastActive = true))
+-        assertFalse(shouldSwap(isCrossfading = true))
+-        assertFalse(shouldSwap(alreadySwapping = true))
+-        assertFalse(shouldSwap(alreadySaavnPinned = true))
+-        assertFalse(shouldSwap(isLive = true))
+-        assertFalse(shouldSwap(isVideo = true))
+-        assertFalse(shouldSwap(playWhenReady = false))
+-        assertFalse(shouldSwap(hasDownloadBytes = true))
+-        assertFalse(shouldSwap(playerReady = false))
++    fun transientIneligibilityHoldsInsteadOfDropping() {
++        assertEquals(
++            SwapGuardDecision.HoldTransient(TransientHoldReason.PLAYER_NOT_READY),
++            evaluate(playerReady = false),
++        )
++        assertEquals(
++            SwapGuardDecision.HoldTransient(TransientHoldReason.NOT_PLAYING),
++            evaluate(playWhenReady = false),
++        )
++        assertEquals(
++            SwapGuardDecision.HoldTransient(TransientHoldReason.CROSSFADING),
++            evaluate(isCrossfading = true),
++        )
++        assertEquals(
++            SwapGuardDecision.HoldTransient(TransientHoldReason.NOT_YET_CURRENT),
++            evaluate(isCurrentTrack = false),
++        )
++        assertEquals(
++            SwapGuardDecision.HoldTransient(TransientHoldReason.SWAP_IN_PROGRESS),
++            evaluate(alreadySwapping = true),
++        )
++    }
++
++    @Test
++    fun terminalConditionsAbort() {
++        assertEquals(
++            SwapGuardDecision.AbortTerminal(TerminalAbortReason.CAST_ACTIVE),
++            evaluate(isCastActive = true),
++        )
++        assertEquals(
++            SwapGuardDecision.AbortTerminal(TerminalAbortReason.DOWNLOADED_TRACK),
++            evaluate(hasDownloadBytes = true),
++        )
++        assertEquals(
++            SwapGuardDecision.AbortTerminal(TerminalAbortReason.LIVE_OR_VIDEO),
++            evaluate(isLive = true),
++        )
++        assertEquals(
++            SwapGuardDecision.AbortTerminal(TerminalAbortReason.LIVE_OR_VIDEO),
++            evaluate(isVideo = true),
++        )
++        assertEquals(
++            SwapGuardDecision.AbortTerminal(TerminalAbortReason.ALREADY_SAAVN),
++            evaluate(alreadySaavnPinned = true),
++        )
+     }
+ 
+-    // No transition-settle case here by design (review #576): the >=1500ms
+-    // grace is a delay inside performSaavnHotSwap, never an admission abort —
+-    // most detached wins land 400-1500ms after track load.
++    @Test
++    fun remainingBoundaryIsInclusiveAndUnknownDurationHolds() {
++        // Never disrupt the tail of a song (#575): 9999ms aborts, 10000ms swaps.
++        assertEquals(
++            SwapGuardDecision.AbortTerminal(TerminalAbortReason.REMAINING_TOO_SHORT),
++            evaluate(remainingMs = 9_999L),
++        )
++        assertEquals(SwapGuardDecision.Ready, evaluate(remainingMs = 10_000L))
++        // Duration not yet known (still buffering): hold, never terminal —
++        // most detached wins land in exactly this window.
++        assertEquals(
++            SwapGuardDecision.Ready,
++            evaluate(remainingMs = 0L, durationKnown = false),
++        )
++    }
+ 
+     @Test
+-    fun remainingDurationBoundaryIsInclusive() {
+-        // Never disrupt the tail of a song (#575): 9999ms blocks, 10000ms swaps.
+-        assertFalse(shouldSwap(remainingMs = 9_999L))
+-        assertTrue(shouldSwap(remainingMs = 10_000L))
++    fun terminalBeatsTransientWhenBothApply() {
++        // A downloaded track that is also paused aborts now instead of
++        // holding a ticket that can never execute.
++        assertEquals(
++            SwapGuardDecision.AbortTerminal(TerminalAbortReason.DOWNLOADED_TRACK),
++            evaluate(hasDownloadBytes = true, playWhenReady = false, playerReady = false),
++        )
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnPendingSwapStoreTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnPendingSwapStoreTest.kt
+new file mode 100644
+index 0000000..104bcae
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnPendingSwapStoreTest.kt
+@@ -0,0 +1,62 @@
++package com.maxrave.media3.exoplayer
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Test
++
++/**
++ * Pins the two-slot pending-swap store (ADR-027): the playing track and the
++ * precached next track stay armed simultaneously so a crossfade commit finds
++ * its win parked; overflow evicts eldest-first, never the newest entry.
++ */
++class SaavnPendingSwapStoreTest {
++    private fun swap(
++        videoId: String,
++        prepareAttempts: Int = 0,
++    ) = PendingHotSwap(
++        mediaId = videoId,
++        videoId = videoId,
++        url = "https://example.invalid/$videoId.m4a",
++        claimedBitrateBps = 320_000,
++        resolvedAtElapsedMs = 1_000L,
++        prepareAttempts = prepareAttempts,
++    )
++
++    @Test
++    fun upsertGetRemoveRoundTrip() {
++        val store = PendingHotSwapStore()
++        assertNull(store.get("track-a"))
++
++        store.upsert(swap("track-a"))
++        assertEquals(swap("track-a"), store.get("track-a"))
++
++        // Re-upsert (prepare-retry bookkeeping) replaces in place.
++        store.upsert(swap("track-a", prepareAttempts = 1))
++        assertEquals(1, store.get("track-a")?.prepareAttempts)
++
++        store.remove("track-a")
++        assertNull(store.get("track-a"))
++    }
++
++    @Test
++    fun holdsActiveAndPrecachedSimultaneously() {
++        val store = PendingHotSwapStore()
++        store.upsert(swap("track-a"))
++        store.upsert(swap("track-b"))
++
++        assertEquals(swap("track-a"), store.get("track-a"))
++        assertEquals(swap("track-b"), store.get("track-b"))
++    }
++
++    @Test
++    fun overflowEvictsEldestNeverNewest() {
++        val store = PendingHotSwapStore()
++        store.upsert(swap("track-a"))
++        store.upsert(swap("track-b"))
++        store.upsert(swap("track-c"))
++
++        assertNull(store.get("track-a"))
++        assertEquals(swap("track-b"), store.get("track-b"))
++        assertEquals(swap("track-c"), store.get("track-c"))
++    }
++}

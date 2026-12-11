@@ -767,12 +767,13 @@ private fun NowPlayingSoundCloudLayout(
         }
     }
 
-    if (showOutputSheet) {
-        AudioOutputSheetHost(
-            castState = state.castState,
-            onDismiss = { showOutputSheet = false },
-        )
-    }
+    // Always composed: the host owns the pipeline dialog above the sheet gate,
+    // so closing the sheet never disposes it (see AudioOutputSheetHost).
+    AudioOutputSheetHost(
+        showOutputSheet = showOutputSheet,
+        castState = state.castState,
+        onDismiss = { showOutputSheet = false },
+    )
 }
 
 /** One stable slot by the waveform: crossfade status takes the stream-quality line's place. */

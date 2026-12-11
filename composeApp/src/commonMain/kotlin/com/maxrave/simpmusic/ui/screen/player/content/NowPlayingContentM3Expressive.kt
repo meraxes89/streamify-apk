@@ -691,12 +691,13 @@ private fun NowPlayingM3ExpressiveLayout(
         ExpressiveCollapsedToolbar(state = state, actions = actions)
     }
 
-    if (showOutputSheet) {
-        AudioOutputSheetHost(
-            castState = state.castState,
-            onDismiss = { showOutputSheet = false },
-        )
-    }
+    // Always composed: the host owns the pipeline dialog above the sheet gate,
+    // so closing the sheet never disposes it (see AudioOutputSheetHost).
+    AudioOutputSheetHost(
+        showOutputSheet = showOutputSheet,
+        castState = state.castState,
+        onDismiss = { showOutputSheet = false },
+    )
 }
 
 /**
