@@ -3,7 +3,7 @@ id: ADR-031
 title: Issue #578 fixes — paused/pre-READY swap races, badge settles, wiring tests
 status: Accepted
 date: 2026-12-11
-verified: 0f17376e7691bfcf90e918b94978538fcfab786a00
+verified: 10bc707533f422d6f04c6c7a8ffbcec00d46b1c2
 ---
 
 # ADR-031: Issue #578 fixes — paused/pre-READY swap races, badge settles, wiring tests
@@ -89,4 +89,4 @@ unit harness.
 
 ---
 
-<!-- doc-verified-against: 0f17376e7691bfcf90e918b94978538fcfab786a00 -->
+<!-- doc-verified-against: 10bc707533f422d6f04c6c7a8ffbcec00d46b1c2 -->
