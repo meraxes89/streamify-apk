@@ -353,7 +353,8 @@ private fun NowPlayingSoundCloudLayout(
     // track's position after a paused skip). Collecting into a mutableLongStateOf
     // (the LyricsView rawReports pattern) makes the provider a snapshot read.
     val timelineMs = remember(state.timelineFlow) { mutableLongStateOf(state.timelineFlow.value.current) }
-    LaunchedEffect(state.timelineFlow) {
+    LaunchedEffect(state.timelineFlow, state.isSheetCollapsed) {
+        if (state.isSheetCollapsed) return@LaunchedEffect
         state.timelineFlow.collect { timelineMs.longValue = it.current }
     }
     // Not running while a scrub settles either: it then follows the reports, so it starts again from
