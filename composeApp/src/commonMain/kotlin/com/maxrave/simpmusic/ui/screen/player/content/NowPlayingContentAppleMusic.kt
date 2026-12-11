@@ -119,6 +119,7 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicHeade
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricStrip
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricsView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMeshBackdrop
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AudioPipelineDialog
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalChromeSoftened
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalPlayerChrome
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.additiveChrome
@@ -246,6 +247,9 @@ fun NowPlayingContentAppleMusic(
     val activeOutputName = audioOutputs.firstOrNull { it.isActive }?.displayName()
     val outputName = if (state.castState.isRemote) state.castState.deviceName else activeOutputName
     var showOutputSheet by rememberSaveable { mutableStateOf(false) }
+    // Pipeline visibility lives above the sheet gate: closing the output sheet
+    // must never dispose the drill-down dialog composed below (see AudioOutputSheetHost).
+    var showAudioPipeline by rememberSaveable { mutableStateOf(false) }
     val openOutput = { showOutputSheet = true }
 
     // Backdrop source for the Desktop dismiss button below. The glass layers MUST be a sibling of
@@ -398,6 +402,14 @@ fun NowPlayingContentAppleMusic(
                 onSelectOutput = { output -> player.selectAudioOutput(output.id) },
                 onRefresh = { player.refreshAudioOutputs() },
                 onDismiss = { showOutputSheet = false },
+                onAudioPipelineClick = { showAudioPipeline = true },
+            )
+        }
+        if (showAudioPipeline) {
+            AudioPipelineDialog(
+                pipeline = audioPipeline,
+                castState = state.castState,
+                onDismiss = { showAudioPipeline = false },
             )
         }
     }

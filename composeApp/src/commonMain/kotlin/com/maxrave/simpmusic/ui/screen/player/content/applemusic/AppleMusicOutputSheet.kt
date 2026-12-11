@@ -82,24 +82,40 @@ import simpmusic.composeapp.generated.resources.audio_pipeline_subtitle
 /**
  * [AppleMusicOutputSheet] wired straight to the player, for the Now Playing styles that only need
  * the output list inside the sheet (Classic and M3 Expressive open it from their headphones button).
+ *
+ * Always composed by the call sites (never gated on [showOutputSheet]): the sheet and the
+ * audio-pipeline dialog are siblings here, so dismissing the sheet can never dispose the
+ * pipeline dialog underneath it — its visibility lives in this host, above the sheet gate.
  */
 @Composable
 internal fun AudioOutputSheetHost(
+    showOutputSheet: Boolean,
     castState: GenericCastState,
     onDismiss: () -> Unit,
 ) {
     val player = koinInject<MediaPlayerHandler>().player
     val audioOutputs by player.audioOutputs.collectAsStateWithLifecycle()
     val audioPipeline by player.audioPipeline.collectAsStateWithLifecycle()
-    AppleMusicOutputSheet(
-        outputs = audioOutputs,
-        castState = castState,
-        audioPipeline = audioPipeline,
-        deviceVolumeController = rememberDeviceVolumeController(),
-        onSelectOutput = { output -> player.selectAudioOutput(output.id) },
-        onRefresh = { player.refreshAudioOutputs() },
-        onDismiss = onDismiss,
-    )
+    var showAudioPipeline by rememberSaveable { mutableStateOf(false) }
+    if (showOutputSheet) {
+        AppleMusicOutputSheet(
+            outputs = audioOutputs,
+            castState = castState,
+            audioPipeline = audioPipeline,
+            deviceVolumeController = rememberDeviceVolumeController(),
+            onSelectOutput = { output -> player.selectAudioOutput(output.id) },
+            onRefresh = { player.refreshAudioOutputs() },
+            onDismiss = onDismiss,
+            onAudioPipelineClick = { showAudioPipeline = true },
+        )
+    }
+    if (showAudioPipeline) {
+        AudioPipelineDialog(
+            pipeline = audioPipeline,
+            castState = castState,
+            onDismiss = { showAudioPipeline = false },
+        )
+    }
 }
 
 /**
@@ -120,9 +136,9 @@ internal fun AppleMusicOutputSheet(
     onSelectOutput: (AudioOutput) -> Unit,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
+    onAudioPipelineClick: () -> Unit = {},
 ) {
     val colors = rememberSurfaceDarkColors()
-    var showAudioPipeline by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     // A pick is the whole job: the sheet slides away and the caption under the button names the new
@@ -234,7 +250,7 @@ internal fun AppleMusicOutputSheet(
                             },
                         selected = false,
                         colors = colors,
-                        onClick = { showAudioPipeline = true },
+                        onClick = onAudioPipelineClick,
                     )
                 }
                 Spacer(
@@ -245,14 +261,6 @@ internal fun AppleMusicOutputSheet(
                 )
             }
         }
-    }
-
-    if (showAudioPipeline) {
-        AudioPipelineDialog(
-            pipeline = audioPipeline,
-            castState = castState,
-            onDismiss = { showAudioPipeline = false },
-        )
     }
 }
 

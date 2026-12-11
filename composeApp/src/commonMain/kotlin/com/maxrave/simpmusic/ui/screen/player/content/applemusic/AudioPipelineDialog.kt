@@ -60,8 +60,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.maxrave.domain.data.player.AudioOutputKind
 import com.maxrave.domain.data.player.AudioPipelineInfo
@@ -373,18 +373,21 @@ private fun AudioPopupCard(
 ) {
     val colors = rememberSurfaceDarkColors()
     val cardColor = pipelineFrostedContainer(colors.container)
-    // Popup, not Dialog: a Dialog window would stack its own dim over the output sheet's
-    // ModalBottomSheet scrim, and the inner scrim below would make three. Popup applies
-    // no dim of its own, so the sheet's scrim plus this one scrim is the whole stack.
-    Popup(
-        alignment = Alignment.Center,
+    // Dialog, not Popup: the output sheet's ModalBottomSheet hosts its card in a
+    // Dialog window, and a Popup lives in the activity window hierarchy below
+    // Dialog windows — the pipeline rendered *behind* the sheet and died with
+    // it on dismissal. A Dialog created after the sheet stacks above it (back
+    // press dismisses this first); the inner scrim below stays the tap-outside
+    // surface. The extra window dim over the sheet scrim is the accepted cost.
+    Dialog(
+        onDismissRequest = onDismiss,
         properties =
-            PopupProperties(
-                focusable = true,
+            DialogProperties(
                 dismissOnBackPress = true,
                 dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
             ),
-        onDismissRequest = onDismiss,
     ) {
         Box(
             modifier =
