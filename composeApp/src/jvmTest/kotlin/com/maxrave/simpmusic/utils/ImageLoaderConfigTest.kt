@@ -27,7 +27,6 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -47,9 +46,15 @@ class ImageLoaderConfigTest {
             put("c")
 
             assertEquals(100L, cache.maxSize)
-            assertTrue(cache.size <= 100L, "cache size ${cache.size} exceeds the 100-byte cap")
-            assertFalse(cache.keys.contains(MemoryCache.Key("a")), "eldest entry must be evicted first")
+            // Strong-tier size is capped: three 40-byte entries in a 100-byte cache hold exactly
+            // two. (Combined `keys` also lists the weak tier, where evicted entries linger until
+            // GC, so size — strong-only by construction in RealMemoryCache — is the assertion.)
+            assertEquals(80L, cache.size)
             assertTrue(cache.keys.contains(MemoryCache.Key("c")))
+
+            put("d")
+            assertEquals(80L, cache.size)
+            assertTrue(cache.keys.contains(MemoryCache.Key("d")))
         } finally {
             loader.shutdown()
         }
