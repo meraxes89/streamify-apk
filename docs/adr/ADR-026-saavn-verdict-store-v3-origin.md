@@ -3,7 +3,7 @@ id: ADR-026
 title: Versioned, origin-aware Saavn verdict store (saavn_attempt.db v3)
 status: Accepted
 date: 2026-12-11
-verified: aaec0200a638151d523dd89a7df3165cdd1c9a27
+verified: caf17964af4eca1785e8a6c509f35e69b9fbd882
 ---
 
 # ADR-026: Versioned, origin-aware Saavn verdict store (saavn_attempt.db v3)
@@ -94,4 +94,4 @@ verified: aaec0200a638151d523dd89a7df3165cdd1c9a27
 
 ---
 
-<!-- doc-verified-against: aaec0200a638151d523dd89a7df3165cdd1c9a27 -->
+<!-- doc-verified-against: caf17964af4eca1785e8a6c509f35e69b9fbd882 -->
