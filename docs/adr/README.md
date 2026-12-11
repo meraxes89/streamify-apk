@@ -34,6 +34,7 @@ decision requires a new ADR that links back.
 | [ADR-024](ADR-024-saavn-resolution-store-determinism.md) | Persistent JioSaavn resolution store and scored matcher parity | Accepted |
 | [ADR-025](ADR-025-saavn-nonblocking-race-hot-swap.md) | Non-blocking JioSaavn race and zero-gap mid-playback hot-swap | Accepted |
 | [ADR-026](ADR-026-saavn-verdict-store-v3-origin.md) | Versioned, origin-aware Saavn verdict store (saavn_attempt.db v3) | Accepted |
+| [ADR-027](ADR-027-saavn-epoch-pending-hotswap.md) | Playback-epoch scoping and level-triggered pending hot-swap | Accepted |
 
 ## Format
 
