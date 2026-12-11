@@ -1,0 +1,44 @@
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index eeb0bab..b8a0bfc 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -1221,6 +1221,10 @@ internal class CrossfadeExoPlayerAdapter(
+             return
+         }
+         coroutineScope.launch {
++            // Intent is state-independent: record it before branching so a play() that
++            // lands mid-load (PREPARING/PLAYING/IDLE) is never lost when the READY
++            // self-heal or the winning load reads it back.
++            internalPlayWhenReady = true
+             when (internalState) {
+                 InternalState.READY, InternalState.ENDED, InternalState.PAUSED -> {
+                     currentPlayer?.let { player ->
+@@ -2469,11 +2473,13 @@ internal class CrossfadeExoPlayerAdapter(
+                     player.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
+                     player.skipSilenceEnabled = internalSkipSilence
+ 
+-                    // Seek if needed
+-                    if (startPositionMs > 0) {
+-                        player.seekTo(startPositionMs)
+-                        cachedPosition = startPositionMs
+-                    }
++                    // Flush-seek every load (including 0): a fresh or precache-promoted
++                    // instance whose sink/chain was built under another route or while
++                    // paused can otherwise render silence at full frame rate until the
++                    // user seeks — the seek discontinuity reconfigures both. Precache
++                    // instances sit at their start, so seeking there loses no buffer.
++                    player.seekTo(startPositionMs)
++                    cachedPosition = startPositionMs
+ 
+                     // Auto-play if requested
+                     if (shouldPlay) {
+@@ -2851,6 +2857,9 @@ internal class CrossfadeExoPlayerAdapter(
+ 
+         currentPlayer?.let { cleanupPlayerInternal(it) }
+         currentPlayer = null
++        // No player, no stale state: a following play() must not read PLAYING/PREPARING
++        // from the released track and swallow the intent in a flag-only branch.
++        transitionToState(InternalState.IDLE)
+     }
+ 
+     /**
