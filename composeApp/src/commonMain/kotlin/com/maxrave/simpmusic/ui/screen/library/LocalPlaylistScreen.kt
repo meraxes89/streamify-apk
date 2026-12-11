@@ -610,7 +610,7 @@ fun LocalPlaylistScreen(
                                             thumbnailUrl = uiState.thumbnail,
                                             trackIds = uiState.tracks,
                                             resolvedThumbnails = trackThumbnails,
-                                            targetSizePx = with(heroDensity) { maxWidth.roundToPx() }.coerceAtLeast(1),
+                                            targetSizePx = with(heroDensity) { maxOf(maxWidth, maxHeight).roundToPx() }.coerceAtLeast(1),
                                             shape = RectangleShape,
                                         onSuccessBitmap = {
                                             if (paletteGeneratedFor != paletteKey) {

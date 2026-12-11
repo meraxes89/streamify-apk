@@ -490,7 +490,13 @@ internal inline fun <reified T> GridLibraryPlaylist(
                                 else -> "${extractLibraryItemTitle(item)}_${item.hashCode()}"
                             }
                         },
-                        contentType = { if (isGridView) "grid" else "row" },
+                        contentType = { item ->
+                            when {
+                                !isGridView -> "row"
+                                item is LocalPlaylistEntity && item.thumbnail == null -> "grid_quad"
+                                else -> "grid"
+                            }
+                        },
                     ) { item ->
                         if (item !is PlaylistType) {
                             return@items
