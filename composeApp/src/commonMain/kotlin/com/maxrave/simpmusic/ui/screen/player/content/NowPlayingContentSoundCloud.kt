@@ -353,7 +353,8 @@ private fun NowPlayingSoundCloudLayout(
     // track's position after a paused skip). Collecting into a mutableLongStateOf
     // (the LyricsView rawReports pattern) makes the provider a snapshot read.
     val timelineMs = remember(state.timelineFlow) { mutableLongStateOf(state.timelineFlow.value.current) }
-    LaunchedEffect(state.timelineFlow) {
+    LaunchedEffect(state.timelineFlow, state.isSheetCollapsed) {
+        if (state.isSheetCollapsed) return@LaunchedEffect
         state.timelineFlow.collect { timelineMs.longValue = it.current }
     }
     // Not running while a scrub settles either: it then follows the reports, so it starts again from
@@ -890,7 +891,7 @@ private fun SoundCloudArtwork(
                     .diskCachePolicy(CachePolicy.ENABLED)
                     // BIGGER alignment (#583): one shared disk entry with the mini-player
                     // displayed-size pre-decode (previously this style's bare-URL key missed it).
-                    .diskCacheKey(artworkUrl + "BIGGER")
+                    .diskCacheKey(artworkUrl?.let { it + "BIGGER" })
                     // Saved explicitly (#583): INEXACT lets the pre-decode satisfy this request.
                     .precision(Precision.INEXACT)
                     .crossfade(550)

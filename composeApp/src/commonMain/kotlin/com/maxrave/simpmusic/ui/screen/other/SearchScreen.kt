@@ -1809,9 +1809,10 @@ fun SuggestItemRow(
             }
 
         val density = LocalDensity.current
+        val thumbSizePx = with(density) { 40.dp.roundToPx() }
         val imageRequest =
-            remember(url, context) {
-                buildSearchThumbnailRequest(context, url, with(density) { 40.dp.roundToPx() })
+            remember(url, thumbSizePx, context) {
+                buildSearchThumbnailRequest(context, url, thumbSizePx)
             }
 
         Box(
@@ -2032,8 +2033,8 @@ fun TopResultHeroCard(
             ) {
                 val context = LocalPlatformContext.current
                 val density = LocalDensity.current
-                val imageRequest = remember(thumb, context) {
-                    val sizePx = with(density) { 72.dp.roundToPx() }
+                val sizePx = with(density) { 72.dp.roundToPx() }
+                val imageRequest = remember(thumb, sizePx, context) {
                     ImageRequest.Builder(context)
                         .data(thumb)
                         .size(sizePx, sizePx)
@@ -2430,12 +2431,13 @@ private fun LocalInstantHitRow(
     ) {
         val context = LocalPlatformContext.current
         val density = LocalDensity.current
+        val thumbSizePx = with(density) { 48.dp.roundToPx() }
         val imageRequest =
-            remember(hit.doc.thumbnailUrl, context) {
+            remember(hit.doc.thumbnailUrl, thumbSizePx, context) {
                 buildSearchThumbnailRequest(
                     context,
                     hit.doc.thumbnailUrl,
-                    with(density) { 48.dp.roundToPx() },
+                    thumbSizePx,
                 )
             }
         AsyncImage(

@@ -48,6 +48,7 @@ import com.maxrave.simpmusic.extension.ParsedRichSyncLine
 import com.maxrave.simpmusic.extension.parseRichSyncWords
 import com.maxrave.simpmusic.ui.component.SweptLyricLine
 import com.maxrave.simpmusic.ui.component.rememberLyricLayoutDirection
+import com.maxrave.simpmusic.ui.screen.player.content.skipWhenCollapsed
 import com.maxrave.simpmusic.ui.component.rememberSweepPlayheadState
 import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
 import com.maxrave.simpmusic.ui.icon.Instrumental
@@ -103,7 +104,10 @@ internal fun AppleMusicLyricStrip(
     val currentLyricLineIndex by state.currentLyricLineIndexFlow.collectAsStateWithLifecycle()
     // State-fed raw playhead (#587): the strip root never reads the 50ms timeline directly; the
     // sweep engine observes this derived state from its snapshot/frame contexts only.
-    val timelineState = state.timelineFlow.collectAsStateWithLifecycle()
+    val timelineState =
+        remember(state.timelineFlow, state.isSheetCollapsed) {
+            state.timelineFlow.skipWhenCollapsed(state.isSheetCollapsed)
+        }.collectAsStateWithLifecycle(initialValue = state.timelineFlow.value)
     val rawMsState =
         remember(timelineState, state.lyricsOffsetMs) {
             derivedStateOf { timelineState.value.current - state.lyricsOffsetMs }
