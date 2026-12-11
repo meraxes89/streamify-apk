@@ -326,8 +326,9 @@ internal fun shouldInvalidateBackdropForShellChange(
     isCaptureActive: Boolean,
     previousRoute: String?,
     currentRoute: String?,
+    isSheetInMotion: Boolean = false,
 ): Boolean =
-    isCaptureActive && (!wasCaptureActive || previousRoute != currentRoute)
+    !isSheetInMotion && isCaptureActive && (!wasCaptureActive || previousRoute != currentRoute)
 
 internal fun invalidateBackdropScene(backdrop: PlatformBackdrop) {
     SovereignBackdropRegistry.invalidateScene(backdrop)

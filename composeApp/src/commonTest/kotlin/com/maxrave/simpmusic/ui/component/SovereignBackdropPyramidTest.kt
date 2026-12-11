@@ -519,4 +519,39 @@ class SovereignBackdropPyramidTest {
             ),
         )
     }
+
+    @Test
+    fun shellBackdropInvalidationFreezesWhileSheetInMotion() {
+        // Capture reactivating mid-collapse (progress ~0.5) must not flush mid-morph (#585):
+        // the App effect freezes its trackers and this predicate suppresses regardless.
+        assertFalse(
+            shouldInvalidateBackdropForShellChange(
+                wasCaptureActive = false,
+                isCaptureActive = true,
+                previousRoute = "Home",
+                currentRoute = "Home",
+                isSheetInMotion = true,
+            ),
+        )
+        // Route switch during motion is likewise deferred, not dropped: at settle the caller
+        // re-evaluates with the pre-motion trackers and isSheetInMotion = false.
+        assertFalse(
+            shouldInvalidateBackdropForShellChange(
+                wasCaptureActive = true,
+                isCaptureActive = true,
+                previousRoute = "Search",
+                currentRoute = "Home",
+                isSheetInMotion = true,
+            ),
+        )
+        assertTrue(
+            shouldInvalidateBackdropForShellChange(
+                wasCaptureActive = true,
+                isCaptureActive = true,
+                previousRoute = "Search",
+                currentRoute = "Home",
+                isSheetInMotion = false,
+            ),
+        )
+    }
 }

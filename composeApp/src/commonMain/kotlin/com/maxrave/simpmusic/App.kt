@@ -5,10 +5,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -157,6 +155,7 @@ import com.maxrave.simpmusic.ui.screen.other.AppLogCapture
 import com.maxrave.simpmusic.ui.screen.other.StreamifySplashScreen
 import com.streamify.supabase.AuthState
 import com.streamify.supabase.StreamifyAuthManager
+import com.maxrave.simpmusic.ui.screen.player.LandscapePlayerPanel
 import com.maxrave.simpmusic.ui.screen.player.LocalPlayerArtworkHandoff
 import com.maxrave.simpmusic.ui.screen.player.LocalPlayerSheetContainer
 import com.maxrave.simpmusic.ui.screen.player.LocalPlayerSheetState
@@ -1084,6 +1083,16 @@ private fun MainAppContent(
                 }
             }
 
+            // Backdrop captures freeze while the sheet morphs (#585): the Scaffold content under
+            // the glass cannot change while the sheet is open, so the pre-morph patch is already
+            // pixel-identical and re-capturing mid-collapse only burns two full-scene records.
+            val isSheetInMotion by remember(playerSheetState) {
+                derivedStateOf {
+                    (playerSheetState.progress > 0f && playerSheetState.progress < 1f) ||
+                        playerSheetState.isDragging
+                }
+            }
+
             CompositionLocalProvider(
                 LocalPlayerSheetContainer provides if (!isTabletLandscape) sheetContainerState else null,
                 LocalPlayerSheetState provides if (!isTabletLandscape) playerSheetState else null,
@@ -1358,7 +1367,11 @@ private fun MainAppContent(
                     val currentNavRoute = navBackStackEntry?.destination?.route
                     var wasBackdropCaptureActive by remember { mutableStateOf(isBackdropCaptureActive) }
                     var previousNavRoute by remember { mutableStateOf(currentNavRoute) }
-                    LaunchedEffect(isBackdropCaptureActive, currentNavRoute) {
+                    LaunchedEffect(isBackdropCaptureActive, currentNavRoute, isSheetInMotion) {
+                        // Freeze capture bookkeeping during the morph: trackers stay at their
+                        // pre-motion values so the flush fires once at settle (existing predicate),
+                        // never mid-collapse. Route changes detected on settle flush the same way.
+                        if (isSheetInMotion) return@LaunchedEffect
                         if (previousNavRoute != currentNavRoute) {
                             SovereignBackdropRegistry.setScrollInProgress(false)
                         }
@@ -1368,6 +1381,7 @@ private fun MainAppContent(
                                 isCaptureActive = isBackdropCaptureActive,
                                 previousRoute = previousNavRoute,
                                 currentRoute = currentNavRoute,
+                                isSheetInMotion = isSheetInMotion,
                             )
                         wasBackdropCaptureActive = isBackdropCaptureActive
                         previousNavRoute = currentNavRoute
@@ -1500,90 +1514,22 @@ private fun MainAppContent(
                             }
                         }
                         if (isTablet && isTabletLandscape && !isInFullscreen) {
-                            val reduceMotion = LocalMotionConfig.current.reduceMotion
-                            val sidePanelEnter = remember(reduceMotion, sheetMotionScheme) {
-                                if (reduceMotion) {
-                                    fadeIn(tween(150))
-                                } else {
-                                    expandHorizontally(
-                                        animationSpec = sheetMotionScheme.defaultSpatialSpec(),
-                                        expandFrom = Alignment.End,
-                                    ) + fadeIn(animationSpec = sheetMotionScheme.fastEffectsSpec())
-                                }
-                            }
-                            val sidePanelExit = remember(reduceMotion, sheetMotionScheme) {
-                                if (reduceMotion) {
-                                    fadeOut(tween(120))
-                                } else {
-                                    shrinkHorizontally(
-                                        animationSpec = sheetMotionScheme.defaultSpatialSpec(),
-                                        shrinkTowards = Alignment.End,
-                                    ) + fadeOut(animationSpec = sheetMotionScheme.fastEffectsSpec())
-                                }
-                            }
-                            AnimatedVisibility(
-                                isShowNowPlaylistScreen,
-                                enter = sidePanelEnter,
-                                exit = sidePanelExit,
+                            LandscapePlayerPanel(
+                                isVisibleTarget = isShowNowPlaylistScreen,
+                                reduceMotion = LocalMotionConfig.current.reduceMotion,
+                                isDesktopShell = isDesktopShell,
+                                desktopPanel = desktopPanel,
+                                contentPadding = innerPadding.copy(start = 0.dp, top = 0.dp, bottom = 0.dp),
+                                motionScheme = sheetMotionScheme,
                             ) {
-                                Row(
-                                    Modifier
-                                        .fillMaxHeight()
-                                        // The width Now Playing has always had: `fillMaxWidth(0.35f)` of what the
-                                        // 80dp NavigationRail left in this Row. The rail and the sidebar now sit
-                                        // inside the weighted Box, so that share is taken by hand from the Row's
-                                        // own width; otherwise it would follow the sidebar. On Desktop it is 8dp
-                                        // less, the spacer it no longer has, so the card keeps its exact size.
-                                        .layout { measurable, constraints ->
-                                            val width =
-                                                (
-                                                    ((constraints.maxWidth - 80.dp.roundToPx()) * 0.35f).roundToInt() -
-                                                        if (isDesktopShell) 8.dp.roundToPx() else 0
-                                                ).coerceIn(0, constraints.maxWidth)
-                                            val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                                            layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
-                                        },
-                                ) {
-                                    // On Desktop the content panel's own 8dp end padding is already the gap,
-                                    // the same 8dp it keeps from the sidebar; a spacer here doubled it.
-                                    if (!isDesktopShell) Spacer(Modifier.width(8.dp))
-                                    Box(
-                                        Modifier
-                                            .padding(
-                                                innerPadding.copy(
-                                                    start = 0.dp,
-                                                    top = 0.dp,
-                                                    bottom = 0.dp,
-                                                ),
-                                            ).then(
-                                                // Matches the inset of the content panel so the two
-                                                // read as a pair of floating cards, not one panel
-                                                // with a seam down the middle.
-                                                if (isDesktopShell) {
-                                                    Modifier.padding(top = 8.dp, end = 8.dp, bottom = 8.dp)
-                                                } else {
-                                                    Modifier
-                                                },
-                                            ).clip(
-                                                RoundedCornerShape(12.dp),
-                                            ).then(
-                                                if (isDesktopShell) {
-                                                    Modifier.background(desktopPanel)
-                                                } else {
-                                                    Modifier
-                                                },
-                                            ),
+                                ForceDarkContent {
+                                    NowPlayingScreenContent(
+                                        navController = navController,
+                                        sharedViewModel = viewModel,
+                                        isExpanded = true,
+                                        dismissIcon = SimpIcons.ArrowForwardIos,
                                     ) {
-                                        ForceDarkContent {
-                                            NowPlayingScreenContent(
-                                                navController = navController,
-                                                sharedViewModel = viewModel,
-                                                isExpanded = true,
-                                                dismissIcon = SimpIcons.ArrowForwardIos,
-                                            ) {
-                                                isShowNowPlaylistScreen = false
-                                            }
-                                        }
+                                        isShowNowPlaylistScreen = false
                                     }
                                 }
                             }

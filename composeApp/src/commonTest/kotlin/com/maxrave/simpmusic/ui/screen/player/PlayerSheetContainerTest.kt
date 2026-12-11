@@ -158,4 +158,26 @@ class PlayerSheetContainerTest {
             ),
         )
     }
+
+    @Test
+    fun landscapePanelWidthMatchesLegacyRowFormula() {
+        // Tablet baseline (1600x2560 landscape window, 80dp rail at 2.25 density = 180px):
+        // ((2560 - 180) * 0.35).roundToInt() – 0 = 833.
+        assertEquals(833, landscapePanelWidthPx(parentMaxWidthPx = 2560, railWidthPx = 180, desktopInsetPx = 0))
+        // Desktop subtracts its 8dp inset (the spacer it no longer has).
+        assertEquals(815, landscapePanelWidthPx(parentMaxWidthPx = 2560, railWidthPx = 180, desktopInsetPx = 18))
+        // Degenerate parents clamp into range instead of going negative.
+        assertEquals(0, landscapePanelWidthPx(parentMaxWidthPx = 100, railWidthPx = 180, desktopInsetPx = 0))
+        assertEquals(35, landscapePanelWidthPx(parentMaxWidthPx = 100, railWidthPx = 0, desktopInsetPx = 0))
+    }
+
+    @Test
+    fun landscapePanelChildOffsetRevealsFromEndEdge() {
+        // Hidden: content sits fully outside the end-aligned panel bounds (clipped away).
+        assertEquals(-833, landscapePanelChildOffsetPx(visibleWidthPx = 0, panelWidthPx = 833))
+        // Half revealed: the right half of the final layout is what expandFrom = End shows.
+        assertEquals(-416, landscapePanelChildOffsetPx(visibleWidthPx = 417, panelWidthPx = 833))
+        // Settled: content flush with the panel bounds.
+        assertEquals(0, landscapePanelChildOffsetPx(visibleWidthPx = 833, panelWidthPx = 833))
+    }
 }
