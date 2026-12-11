@@ -92,4 +92,4 @@ tests: [streamify-modules/home-brain/src/commonTest, composeApp/src/commonTest/k
 
 - `HomeBrain` singleton resolution is pre-warmed on `Dispatchers.Default` during `ColdStartGate.SPLASH_ACTIVE` (`App.kt`) so `MainAppContent` mount avoids synchronous main-thread construction.
 
-<!-- doc-verified-against: 2f3982339ff3805279d6311263f1de78538dd5f4 -->
+<!-- doc-verified-against: 2e80abd40c160465187175d307d8674274d6cd39 -->
