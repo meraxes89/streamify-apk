@@ -38,6 +38,7 @@ decision requires a new ADR that links back.
 | [ADR-028](ADR-028-saavn-active-playback-quality-badge.md) | Single-authority ActivePlaybackQuality badge (engine-published truth) | Accepted |
 | [ADR-029](ADR-029-saavn-review-critical-fixes.md) | Review-driven critical fixes for the Saavn consolidation (0025–0027) | Accepted |
 | [ADR-030](ADR-030-saavn-review-batch2.md) | Review batch 2 — transient error channel, epoch funnel, pending hygiene | Accepted |
+| [ADR-031](ADR-031-saavn-issue-578-fixes.md) | Issue #578 fixes — paused/pre-READY swap races, badge settles, wiring tests | Accepted |
 
 ## Format
 

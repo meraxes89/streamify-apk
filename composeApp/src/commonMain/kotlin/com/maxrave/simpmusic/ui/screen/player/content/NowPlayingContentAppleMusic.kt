@@ -119,12 +119,11 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicHeade
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricStrip
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricsView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMeshBackdrop
-import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AudioPipelineDialog
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalChromeSoftened
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalPlayerChrome
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.additiveChrome
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.chromeWhite
-import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicOutputSheet
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AudioOutputSheetHost
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicQueueView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicTypography
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicView
@@ -247,9 +246,6 @@ fun NowPlayingContentAppleMusic(
     val activeOutputName = audioOutputs.firstOrNull { it.isActive }?.displayName()
     val outputName = if (state.castState.isRemote) state.castState.deviceName else activeOutputName
     var showOutputSheet by rememberSaveable { mutableStateOf(false) }
-    // Pipeline visibility lives above the sheet gate: closing the output sheet
-    // must never dispose the drill-down dialog composed below (see AudioOutputSheetHost).
-    var showAudioPipeline by rememberSaveable { mutableStateOf(false) }
     val openOutput = { showOutputSheet = true }
 
     // Backdrop source for the Desktop dismiss button below. The glass layers MUST be a sibling of
@@ -393,25 +389,19 @@ fun NowPlayingContentAppleMusic(
             }
 
         }
-        if (showOutputSheet) {
-            AppleMusicOutputSheet(
-                outputs = audioOutputs,
-                castState = state.castState,
-                audioPipeline = audioPipeline,
-                deviceVolumeController = deviceVolumeController,
-                onSelectOutput = { output -> player.selectAudioOutput(output.id) },
-                onRefresh = { player.refreshAudioOutputs() },
-                onDismiss = { showOutputSheet = false },
-                onAudioPipelineClick = { showAudioPipeline = true },
-            )
-        }
-        if (showAudioPipeline) {
-            AudioPipelineDialog(
-                pipeline = audioPipeline,
-                castState = state.castState,
-                onDismiss = { showAudioPipeline = false },
-            )
-        }
+        // ADR-030 review #18: same host as every other style (its collected
+        // values are overridden with this content's snapshots so the sheet
+        // reads the exact instances the rest of the page already collected).
+        AudioOutputSheetHost(
+            showOutputSheet = showOutputSheet,
+            castState = state.castState,
+            onDismiss = { showOutputSheet = false },
+            outputsOverride = audioOutputs,
+            audioPipelineOverride = audioPipeline,
+            deviceVolumeControllerOverride = deviceVolumeController,
+            onSelectOutputOverride = { output -> player.selectAudioOutput(output.id) },
+            onRefreshOverride = { player.refreshAudioOutputs() },
+        )
     }
 }
 

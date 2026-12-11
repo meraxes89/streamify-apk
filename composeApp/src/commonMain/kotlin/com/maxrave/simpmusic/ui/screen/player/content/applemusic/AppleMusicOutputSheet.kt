@@ -92,19 +92,26 @@ internal fun AudioOutputSheetHost(
     showOutputSheet: Boolean,
     castState: GenericCastState,
     onDismiss: () -> Unit,
+    outputsOverride: List<AudioOutput>? = null,
+    audioPipelineOverride: AudioPipelineInfo? = null,
+    deviceVolumeControllerOverride: DeviceVolumeController? = null,
+    onSelectOutputOverride: ((AudioOutput) -> Unit)? = null,
+    onRefreshOverride: (() -> Unit)? = null,
 ) {
     val player = koinInject<MediaPlayerHandler>().player
-    val audioOutputs by player.audioOutputs.collectAsStateWithLifecycle()
-    val audioPipeline by player.audioPipeline.collectAsStateWithLifecycle()
+    val collectedOutputs by player.audioOutputs.collectAsStateWithLifecycle()
+    val collectedPipeline by player.audioPipeline.collectAsStateWithLifecycle()
+    val audioOutputs = outputsOverride ?: collectedOutputs
+    val audioPipeline = audioPipelineOverride ?: collectedPipeline
     var showAudioPipeline by rememberSaveable { mutableStateOf(false) }
     if (showOutputSheet) {
         AppleMusicOutputSheet(
             outputs = audioOutputs,
             castState = castState,
             audioPipeline = audioPipeline,
-            deviceVolumeController = rememberDeviceVolumeController(),
-            onSelectOutput = { output -> player.selectAudioOutput(output.id) },
-            onRefresh = { player.refreshAudioOutputs() },
+            deviceVolumeController = deviceVolumeControllerOverride ?: rememberDeviceVolumeController(),
+            onSelectOutput = onSelectOutputOverride ?: { output -> player.selectAudioOutput(output.id) },
+            onRefresh = onRefreshOverride ?: { player.refreshAudioOutputs() },
             onDismiss = onDismiss,
             onAudioPipelineClick = { showAudioPipeline = true },
         )

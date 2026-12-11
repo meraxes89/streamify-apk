@@ -384,7 +384,9 @@ private fun AudioPopupCard(
         properties =
             DialogProperties(
                 dismissOnBackPress = true,
-                dismissOnClickOutside = false,
+                // ADR-030 review #11: the window itself dismisses on outside tap
+                // (the inner scrim may not cover the screen off Android).
+                dismissOnClickOutside = true,
                 usePlatformDefaultWidth = false,
             ),
     ) {
