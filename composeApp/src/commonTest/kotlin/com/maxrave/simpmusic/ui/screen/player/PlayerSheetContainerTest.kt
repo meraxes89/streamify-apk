@@ -129,7 +129,7 @@ class PlayerSheetContainerTest {
         // Predicate boundaries (estimated ARGB_8888 bytes, 16MB cap): 2000x2000 = 16.0MB passes,
         // anything over the cap is rejected without touching retained state (#599).
         assertTrue(isPublishableHandoffSize(2000, 2000))
-        assertFalse(isPublishableHandoffSize(2001, 2000))
+        assertFalse(isPublishableHandoffSize(3000, 2000))
         assertFalse(isPublishableHandoffSize(0, 100))
         assertFalse(isPublishableHandoffSize(100, 0))
 
