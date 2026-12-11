@@ -386,7 +386,6 @@ private fun AudioPopupCard(
                 dismissOnBackPress = true,
                 dismissOnClickOutside = false,
                 usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
             ),
     ) {
         Box(
