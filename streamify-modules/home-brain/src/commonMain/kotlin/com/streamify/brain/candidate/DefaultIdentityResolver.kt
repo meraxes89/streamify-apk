@@ -184,23 +184,24 @@ class DefaultIdentityResolver : IdentityResolver {
                 else -> max(latestRecency!!, other.recencyEpochMs)
             }
 
-            if (qualityScore(other) > qualityScore(primary)) {
-                primary = other.copy(
-                    genres = (other.genres + primary.genres).distinct(),
-                    artistIds = if (other.artistIds.isNotEmpty()) other.artistIds else primary.artistIds,
-                    artistNames = if (other.artistNames.isNotEmpty()) other.artistNames else primary.artistNames,
-                    thumbnailUrl = other.thumbnailUrl ?: primary.thumbnailUrl,
-                    audioFeatures = other.audioFeatures ?: primary.audioFeatures,
-                )
-            } else {
-                primary = primary.copy(
-                    genres = (primary.genres + other.genres).distinct(),
-                    artistIds = if (primary.artistIds.isNotEmpty()) primary.artistIds else other.artistIds,
-                    artistNames = if (primary.artistNames.isNotEmpty()) primary.artistNames else other.artistNames,
-                    thumbnailUrl = primary.thumbnailUrl ?: other.thumbnailUrl,
-                    audioFeatures = primary.audioFeatures ?: other.audioFeatures,
-                )
-            }
+            val otherWins = qualityScore(other) > qualityScore(primary)
+            val winner = if (otherWins) other else primary
+            val loser = if (otherWins) primary else other
+
+            // artistIds/artistNames are parallel lists: never mix one side's ids
+            // with the other's names (a combined-string name paired with another
+            // side's ids rendered channel IDs as artist names downstream).
+            // Prefer a coherent pair when the winner's own lists desync.
+            fun coherent(item: CandidateItem) = item.artistNames.isNotEmpty() && item.artistIds.size == item.artistNames.size
+
+            val pair = if (!coherent(winner) && coherent(loser)) loser else winner
+            primary = winner.copy(
+                genres = (winner.genres + loser.genres).distinct(),
+                artistIds = pair.artistIds.ifEmpty { loser.artistIds },
+                artistNames = pair.artistNames.ifEmpty { loser.artistNames },
+                thumbnailUrl = winner.thumbnailUrl ?: loser.thumbnailUrl,
+                audioFeatures = winner.audioFeatures ?: loser.audioFeatures,
+            )
         }
 
         fun toMerged(): MergedCandidate {

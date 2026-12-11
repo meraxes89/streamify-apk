@@ -211,6 +211,9 @@ dependencies {
 
     implementation(projects.composeApp)
     implementation(projects.data)
+    // Direct (not transitive via composeApp) so SimpMusicApplication can wire the
+    // debug-only Kermit LogcatWriter; same artifact composeApp already depends on.
+    implementation(libs.kermit.logging)
 
     if (isFullBuild) {
         implementation(projects.crashlytics)

@@ -23,6 +23,7 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 
 ## Current truth
 
+- Debug builds mirror all Kermit logs to logcat: `SimpMusicApplication.onCreate()` installs a `LogcatWriter(Severity.Verbose)` and `setMinSeverity(Verbose)` under `BuildConfig.DEBUG` only (direct `libs.kermit.logging` dependency in `androidApp`), so `adb logcat` captures adapter `Logger.d` diagnostics with no in-app toggle; release builds keep only the gated Info+ file writers (`AppLogCapture`).
 - Vivo variant is a separate shell (S02). `androidApp/build.gradle.kts` declares the packaging excludes; native packaging was removed with the retired engine.
 - `DataStoreManagerImpl` (`core.patch`) defaults unset `THEME_MODE` to `THEME_MODE_DARK`, and `StreamifyDefaultsInitializer` applies one-time defaults (guarded by `streamify_defaults_v2_applied`, `streamify_album_art_theme_default_v1_applied`, and `streamify_liquid_glass_default_v1_applied`, with `streamify_defaults_v4_all_applied` fast path) setting `THEME_MODE_SYSTEM`, `THEME_COLOR_ALBUM_ART` (upgrading `DEFAULT`/`WALLPAPER` while preserving `CUSTOM`), `normalizeVolume = true`, and `enableLiquidGlass = true` (with matching `MainActivity` `StartupThemeSnapshot` cold-start fallback) without overwriting subsequent user choices.
 - Shared KMP Compose UI hoists playback timeline collection to leaf composables (`PlayerTimelineLeaf.kt`, `SharedViewModel.currentLyricLineIndex`), provides `LocalAppWindowSizeClass` (`Compact`/`Medium`/`Expanded`) from `App.kt`, attaches `contentDescription` / `Role.Button` semantics on shared interactive controls, and keeps `Modifier.layerBackdrop(backdrop)` anchored to a single content `Box` across `isTablet` orientation transitions on phones.
@@ -66,4 +67,4 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 
 - Re-verify manifest permissions against current targetSdk.
 
-<!-- doc-verified-against: 565767e8a40eb56157d857a3b5e869724bab8408 -->
+<!-- doc-verified-against: aa89f07a3bf93ca034ccf1f50960e0f8666cfac1 -->

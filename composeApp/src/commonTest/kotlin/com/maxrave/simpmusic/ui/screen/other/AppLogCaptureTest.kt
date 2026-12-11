@@ -76,6 +76,17 @@ class AppLogCaptureTest {
     }
 
     @Test
+    fun logFilesAreEmptyBeforeInstallAndLiveFileIsLast() {
+        // Readback must come from AppLogCapture's own directory: core
+        // Logger.logFiles() stays empty because enableFileLogging() never runs.
+        assertEquals(emptyList(), AppLogCapture.logFiles("app"))
+
+        val app = AppLogCapture.logFilePaths("/logs", "app", 3)
+        assertEquals(listOf("/logs/app-2.log", "/logs/app-1.log", "/logs/app.log"), app)
+        assertEquals(listOf("/logs/error.log"), AppLogCapture.logFilePaths("/logs", "error", 1))
+    }
+
+    @Test
     fun resolveDeadlineBoundary() {
         assertEquals(0L, AppLogCapture.resolveDeadline(100L, 100L))
         assertEquals(101L, AppLogCapture.resolveDeadline(101L, 100L))

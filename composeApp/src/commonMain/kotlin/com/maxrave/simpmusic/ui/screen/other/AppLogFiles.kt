@@ -41,7 +41,7 @@ internal data class LogLine(
 internal fun levelRank(level: Char): Int = "VDIWEA".indexOf(level)
 
 /**
- * Follows one rolling log ([Logger.logFiles]) the way `tail -f` follows a file: the first call
+ * Follows one rolling log ([AppLogCapture.logFiles]) the way `tail -f` follows a file: the first call
  * reads every file of it, later calls only what was appended to the live file since. Not
  * thread-safe; one caller at a time.
  */
@@ -63,7 +63,7 @@ internal class LogTail(
 
     /** True when [lines] changed. */
     fun poll(): Boolean {
-        val files = Logger.logFiles(name).map(::File)
+        val files = AppLogCapture.logFiles(name).map(::File)
         val live = files.lastOrNull() ?: return false
         val size = live.length()
         return when {
@@ -219,7 +219,7 @@ internal suspend fun exportLog(chooserTitle: String): Boolean {
                     for (name in listOf(Logger.APP_LOG, Logger.ERROR_LOG)) {
                         appendLine()
                         appendLine("===== $name.log =====")
-                        Logger.logFiles(name).map(::File).filter(File::exists).forEach { append(it.readText()) }
+                        AppLogCapture.logFiles(name).map(::File).filter(File::exists).forEach { append(it.readText()) }
                     }
                 }.let(::redactSecrets).encodeToByteArray()
             }.getOrNull()

@@ -95,6 +95,32 @@ class HomeBrainUiMappersTest {
     }
 
     @Test
+    fun desyncedArtistListsNeverRenderChannelIdsAsNames() {
+        // Identity-merge desync shape: one combined name, three ids. Entries past
+        // the names list must be dropped, not rendered with their channel ID.
+        val desynced = CandidateItem(
+            trackKey = TrackKey("vid_desync"),
+            videoId = "vid_desync",
+            title = "Collab Song",
+            artistIds = listOf(ArtistId("UCaaaaaaaaaaaaaaaaaaaaa1"), ArtistId("UCaaaaaaaaaaaaaaaaaaaaa2")),
+            artistNames = listOf("Artist One, Artist Two"),
+            sourcePool = SlotPool.FAMILIAR,
+            originTag = OriginTag.FAVORITES,
+        )
+        val content = desynced.toDomainContent()
+        assertEquals(1, content.artists?.size)
+        assertEquals("Artist One, Artist Two", content.artists?.first()?.name)
+
+        // DB-poisoned shape: stored names already equal their ids.
+        val poisoned = desynced.copy(
+            artistNames = listOf("UCaaaaaaaaaaaaaaaaaaaaa1", "Real Name"),
+        )
+        val poisonedContent = poisoned.toDomainContent()
+        assertEquals(1, poisonedContent.artists?.size)
+        assertEquals("Real Name", poisonedContent.artists?.first()?.name)
+    }
+
+    @Test
     fun scoreFormattingIsConciseAndPreservesNegativeSign() {
         assertEquals("2.46", formatBrainScore(2.456))
         assertEquals("0.05", formatBrainScore(0.05))

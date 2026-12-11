@@ -8,6 +8,7 @@ import com.maxrave.domain.data.model.searchResult.songs.Album
 import com.maxrave.domain.data.model.searchResult.songs.Artist
 import com.maxrave.domain.data.model.searchResult.songs.Thumbnail
 import com.maxrave.domain.utils.toTrack
+import com.streamify.brain.api.ArtistId
 import com.streamify.brain.api.CandidateItem
 import com.streamify.brain.api.HomeShelf
 import com.streamify.brain.api.RankedTrackItem
@@ -57,15 +58,24 @@ import simpmusic.composeapp.generated.resources.quick_picks
 import simpmusic.composeapp.generated.resources.speed_dial
 import kotlin.math.roundToInt
 
-fun CandidateItem.toDomainContent(): Content {
-    val artistPairs = buildList {
-        val count = maxOf(artistIds.size, artistNames.size)
+// ids/names are parallel lists and can desync upstream (identity merge): an
+// entry whose only "name" is its own channel ID must never render as an artist.
+private fun buildArtistPairs(
+    ids: List<ArtistId>,
+    names: List<String>,
+): List<Artist> {
+    return buildList {
+        val count = maxOf(ids.size, names.size)
         for (i in 0 until count) {
-            val id = artistIds.getOrNull(i)?.value?.takeIf { it.isNotBlank() }
-            val name = artistNames.getOrNull(i)?.takeIf { it.isNotBlank() } ?: id ?: continue
+            val id = ids.getOrNull(i)?.value?.takeIf { it.isNotBlank() }
+            val name = names.getOrNull(i)?.takeIf { it.isNotBlank() && it != id } ?: continue
             add(Artist(id = id, name = name))
         }
     }
+}
+
+fun CandidateItem.toDomainContent(): Content {
+    val artistPairs = buildArtistPairs(artistIds, artistNames)
     return Content(
         album = albumId?.let { Album(id = it, name = albumName.orEmpty()) }
             ?: albumName?.takeIf { it.isNotBlank() }?.let { Album(id = "", name = it) },
@@ -113,14 +123,7 @@ fun HomeShelf.YtmPassthroughShelf.toDomainHomeItem(): HomeItem {
 }
 
 fun YtmPassthroughItem.toDomainContent(): Content {
-    val artistPairs = buildList {
-        val count = maxOf(artistIds.size, artistNames.size)
-        for (i in 0 until count) {
-            val aid = artistIds.getOrNull(i)?.value?.takeIf { it.isNotBlank() }
-            val name = artistNames.getOrNull(i)?.takeIf { it.isNotBlank() } ?: aid ?: continue
-            add(Artist(id = aid, name = name))
-        }
-    }
+    val artistPairs = buildArtistPairs(artistIds, artistNames)
     return Content(
         album = albumId?.takeIf { it.isNotBlank() }?.let { Album(id = it, name = "") },
         artists = artistPairs.ifEmpty { null },
