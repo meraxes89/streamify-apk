@@ -3,7 +3,7 @@ id: ADR-030
 title: Review batch 2 — transient error channel, epoch funnel, pending hygiene
 status: Accepted
 date: 2026-12-11
-verified: 0354e748a86c62895731ec9669d99bbe9ed5dfa90
+verified: ee823ee04ece46e8a627e65f6c70d18ea6daa627
 ---
 
 # ADR-030: Review batch 2 — transient error channel, epoch funnel, pending hygiene
@@ -86,4 +86,4 @@ playing track by background speculation.
 
 ---
 
-<!-- doc-verified-against: 0354e748a86c62895731ec9669d99bbe9ed5dfa90 -->
+<!-- doc-verified-against: ee823ee04ece46e8a627e65f6c70d18ea6daa627 -->
