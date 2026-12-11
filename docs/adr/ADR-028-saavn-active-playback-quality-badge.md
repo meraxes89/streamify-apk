@@ -3,7 +3,7 @@ id: ADR-028
 title: Single-authority ActivePlaybackQuality badge (engine-published truth)
 status: Accepted
 date: 2026-12-11
-verified: de6d3496e8f75f0da4733dff911cb497360ad6de
+verified: b8bd1d1717fb85680721b5dd4f371c04bad93d2e
 ---
 
 # ADR-028: Single-authority ActivePlaybackQuality badge
@@ -78,4 +78,4 @@ Phase 3 of the senior consolidation (`0027` + composeApp):
 
 ---
 
-<!-- doc-verified-against: de6d3496e8f75f0da4733dff911cb497360ad6de -->
+<!-- doc-verified-against: b8bd1d1717fb85680721b5dd4f371c04bad93d2e -->
