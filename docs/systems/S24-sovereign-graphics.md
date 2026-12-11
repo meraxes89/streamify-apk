@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: cada7c41db64502e78ef4e4d86799335b482bfd0 -->
+<!-- doc-verified-against: bd973e57c944d4d8e8b96cb5014f9b4828616208 -->
 
 ---
 
