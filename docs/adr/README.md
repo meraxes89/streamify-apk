@@ -36,6 +36,7 @@ decision requires a new ADR that links back.
 | [ADR-026](ADR-026-saavn-verdict-store-v3-origin.md) | Versioned, origin-aware Saavn verdict store (saavn_attempt.db v3) | Accepted |
 | [ADR-027](ADR-027-saavn-epoch-pending-hotswap.md) | Playback-epoch scoping and level-triggered pending hot-swap | Accepted |
 | [ADR-028](ADR-028-saavn-active-playback-quality-badge.md) | Single-authority ActivePlaybackQuality badge (engine-published truth) | Accepted |
+| [ADR-029](ADR-029-saavn-review-critical-fixes.md) | Review-driven critical fixes for the Saavn consolidation (0025–0027) | Accepted |
 
 ## Format
 
