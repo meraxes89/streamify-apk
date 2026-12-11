@@ -27,11 +27,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.invisibleToBounds
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * The width Now Playing has always had in landscape: `fillMaxWidth(0.35f)` of what the 80dp
@@ -90,8 +91,8 @@ internal fun LandscapePlayerPanel(
             remember(motionScheme) { motionScheme.defaultSpatialSpec() }
         val fastEffectsSpec: FiniteAnimationSpec<Float> =
             remember(motionScheme) { motionScheme.fastEffectsSpec() }
-        val sizeAnim = remember { Animatable(IntSize(0, 0)) }
-        val fadeAnim = remember { Animatable(0f) }
+        val sizeAnim: Animatable<IntSize> = remember { Animatable<IntSize>(IntSize(0, 0)) }
+        val fadeAnim: Animatable<Float> = remember { Animatable<Float>(0f) }
 
         LaunchedEffect(isVisibleTarget, panelWidthPx, panelHeightPx, reduceMotion) {
             val fullSize = IntSize(panelWidthPx, panelHeightPx)
@@ -99,7 +100,7 @@ internal fun LandscapePlayerPanel(
             // The foundation transition starts from (0, fullHeight): snap the height component on
             // first run so only the width springs, exactly as expandHorizontally does.
             if (sizeAnim.value.height == 0) {
-                sizeAnim.snapTo(sizeAnim.value.copy(height = panelHeightPx))
+                sizeAnim.snapTo(IntSize(sizeAnim.value.width, panelHeightPx))
             }
             if (reduceMotion) {
                 sizeAnim.snapTo(if (isVisibleTarget) fullSize else hiddenSize)
@@ -125,7 +126,7 @@ internal fun LandscapePlayerPanel(
                 .focusProperties {
                     onEnter = { if (fadeAnim.value < 1f) cancelFocusChange() }
                 }
-                .semantics { invisibleToBounds() }
+                .semantics { if (fadeAnim.value <= 0f) hideFromAccessibility() }
                 .graphicsLayer { alpha = fadeAnim.value }
                 .layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints)
