@@ -1,0 +1,653 @@
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index 15bf0ef..80f7a17 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -31,6 +31,7 @@ import com.maxrave.domain.repository.UpgradeResult
+ import com.maxrave.domain.utils.Resource
+ import com.maxrave.kotlinytmusicscraper.YouTube
+ import com.maxrave.kotlinytmusicscraper.jiosaavn.SaavnResolved
++import com.maxrave.kotlinytmusicscraper.jiosaavn.SaavnTransientException
+ import com.maxrave.kotlinytmusicscraper.models.MediaType
+ import com.maxrave.kotlinytmusicscraper.models.response.PlayerResponse
+ import com.maxrave.logger.Logger
+@@ -223,6 +224,12 @@ internal class StreamRepositoryImpl(
+     /** Background-origin miss throttle (ADR-026): never consulted by foreground plays. */
+     private val backgroundMisses = BackgroundMissCache()
+ 
++    /** Single-flight key per origin class (ADR-029 review): foreground plays never join a background leader. */
++    private fun singleFlightKey(
++        videoId: String,
++        origin: UpgradeOrigin,
++    ): String = if (origin == UpgradeOrigin.FOREGROUND_PLAY) "fg:$videoId" else "bg:$videoId"
++
+     override suspend fun upgradeCachedFormat(
+         dataStoreManager: DataStoreManager,
+         videoId: String,
+@@ -242,8 +249,10 @@ internal class StreamRepositoryImpl(
+         isOnline: Boolean,
+         origin: UpgradeOrigin,
+     ): UpgradeResult {
++        // ADR-029 review: single-flight is keyed per origin class — a foreground
++        // play must never join (and inherit the stamps of) a background leader.
+         val deferred =
+-            singleFlight.execute(videoId) {
++            singleFlight.execute(singleFlightKey(videoId, origin)) {
+                 doUpgrade(dataStoreManager, videoId, isOnline, origin)
+             }
+         // The deferred runs on the detached single-flight scope: timing out (or the
+@@ -257,7 +266,7 @@ internal class StreamRepositoryImpl(
+         videoId: String,
+         isOnline: Boolean,
+     ) {
+-        singleFlight.execute(videoId) {
++        singleFlight.execute(singleFlightKey(videoId, UpgradeOrigin.NEXT_PREFETCH)) {
+             doUpgrade(dataStoreManager, videoId, isOnline, UpgradeOrigin.NEXT_PREFETCH)
+         }
+     }
+@@ -509,6 +518,10 @@ internal class StreamRepositoryImpl(
+                     null
+                 } catch (e: CancellationException) {
+                     throw e
++                } catch (e: SaavnTransientException) {
++                    Logger.e("Stream", "JioSaavn by-id resolve transient: ${e.message}", e)
++                    failed = true
++                    null
+                 } catch (e: Exception) {
+                     Logger.e("Stream", "JioSaavn by-id resolve error: ${e.message}", e)
+                     failed = true
+@@ -602,11 +615,14 @@ internal class StreamRepositoryImpl(
+                     null
+                 } catch (e: CancellationException) {
+                     throw e
++                } catch (e: SaavnTransientException) {
++                    // ADR-029: the service now throws transient failures instead
++                    // of returning null — fast network/HTTP/parse failures land
++                    // here, never as a catalogue miss.
++                    Logger.e("Stream", "JioSaavn upgrade resolve transient: ${e.message}", e)
++                    failed = true
++                    null
+                 } catch (e: Exception) {
+-                    // Honest classification (ADR-026): a thrown resolve (network
+-                    // IOException, HTTP 429/5xx, parse failure) is transient —
+-                    // never a catalogue miss. Only a clean resolution that
+-                    // returns null (HTTP 200, zero usable candidates) is NO_MATCH.
+                     Logger.e("Stream", "JioSaavn upgrade resolve error: ${e.message}", e)
+                     failed = true
+                     null
+@@ -1047,6 +1063,10 @@ internal class StreamRepositoryImpl(
+                                 )
+                             } catch (e: CancellationException) {
+                                 throw e
++                            } catch (e: SaavnTransientException) {
++                                // ADR-029: complete exceptionally so the detached
++                                // settlement stamps TRANSIENT, not a miss.
++                                throw e
+                             } catch (e: Exception) {
+                                 Logger.e("Stream", "JioSaavn resolve error: ${e.message}", e)
+                                 null
+@@ -1163,8 +1183,18 @@ internal class StreamRepositoryImpl(
+                                         } else {
+                                             JioSaavnPolicy.TIMEOUT_MS
+                                         }
+-                                    val graceResult = withTimeoutOrNull(waitMs) { saavnDeferred.await() }
+-                                    if (graceResult == null && detachedEligible && saavnDeferred.isActive) {
++                                    var graceTransient = false
++                                    val graceResult =
++                                        try {
++                                            withTimeoutOrNull(waitMs) { saavnDeferred.await() }
++                                        } catch (e: SaavnTransientException) {
++                                            // Fast transient failure (ADR-029): the race is
++                                            // already over — settlement still stamps it.
++                                            graceTransient = true
++                                            Logger.d("Stream", "JioSaavn race transient failure: ${e.message}")
++                                            null
++                                        }
++                                    if (graceResult == null && detachedEligible && (saavnDeferred.isActive || graceTransient)) {
+                                         detachedLaunched = true
+                                         launchDetachedSettlement(
+                                             videoId = videoId,
+@@ -1199,6 +1229,8 @@ internal class StreamRepositoryImpl(
+                                                     )
+                                                 } catch (e: CancellationException) {
+                                                     throw e
++                                                } catch (e: SaavnTransientException) {
++                                                    throw e
+                                                 } catch (e: Exception) {
+                                                     Logger.e("Stream", "JioSaavn resolve error: ${e.message}", e)
+                                                     null
+@@ -1207,9 +1239,16 @@ internal class StreamRepositoryImpl(
+                                         seqDeferred.invokeOnCompletion {
+                                             if (!detachedLaunched) racing.end(videoId)
+                                         }
++                                        var graceTransient = false
+                                         val graceResult =
+-                                            withTimeoutOrNull(SaavnUpgradeBudgets.GRACE_MS) { seqDeferred.await() }
+-                                        if (graceResult == null && seqDeferred.isActive) {
++                                            try {
++                                                withTimeoutOrNull(SaavnUpgradeBudgets.GRACE_MS) { seqDeferred.await() }
++                                            } catch (e: SaavnTransientException) {
++                                                graceTransient = true
++                                                Logger.d("Stream", "JioSaavn race transient failure: ${e.message}")
++                                                null
++                                            }
++                                        if (graceResult == null && (seqDeferred.isActive || graceTransient)) {
+                                             detachedLaunched = true
+                                             launchDetachedSettlement(
+                                                 videoId = videoId,
+diff --git a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+index 8a0f3ab..7e8c016 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/di/Media3ServiceModule.kt
+@@ -372,11 +372,6 @@ internal class SaavnSessionPins(
+         pins[mediaId] = PinEntry(provider, currentEpochLocked(mediaId))
+     }
+ 
+-    /** Drops the pin so the next fresh load of [mediaId] re-decides its provider. */
+-    @Synchronized
+-    fun clear(mediaId: String) {
+-        pins.remove(mediaId)
+-    }
+ }
+ 
+ /** What track-start resolution decided (#575), split out so every branch is unit-testable. */
+@@ -392,8 +387,9 @@ internal enum class SaavnTrackStartDecision {
+  * Saavn row serve direct at 0ms; any other warm YouTube presence (full,
+  * partial, or a resume whose position already has bytes) launches ONE
+  * detached upgrade and serves YouTube now. Downloads, premium rows Saavn
+- * can never beat, an already-launched session, and cold tracks (no player
+- * bytes at all — the cold resolve below owns those) never launch.
++ * can never beat, and cold tracks (no player bytes at all — the cold
++ * resolve below owns those) never launch; the synchronous pin written by
++ * the launch dedupes repeat chunk opens within the epoch.
+  */
+ internal fun saavnTrackStartDecision(
+     completeSaavnCache: Boolean,
+@@ -401,7 +397,6 @@ internal fun saavnTrackStartDecision(
+     hasDownloadBytes: Boolean,
+     hasPlayerBytes: Boolean,
+     isPremiumYouTubeRow: Boolean,
+-    alreadyLaunched: Boolean,
+ ): SaavnTrackStartDecision =
+     when {
+         completeSaavnCache -> {
+@@ -410,7 +405,7 @@ internal fun saavnTrackStartDecision(
+         liveSaavnRow -> {
+             SaavnTrackStartDecision.SERVE_SAAVN_ROW
+         }
+-        hasDownloadBytes || isPremiumYouTubeRow || alreadyLaunched || !hasPlayerBytes -> {
++        hasDownloadBytes || isPremiumYouTubeRow || !hasPlayerBytes -> {
+             SaavnTrackStartDecision.SERVE_YOUTUBE
+         }
+         else -> {
+@@ -598,9 +593,6 @@ private fun provideResolvingDataSourceFactory(
+                 hasDownloadBytes = hasDownloadBytes,
+                 hasPlayerBytes = hasPlayerBytes,
+                 isPremiumYouTubeRow = isPremiumYouTubeRow,
+-                // Pins route chunk opens, so track-start only runs unpinned —
+-                // the launched-once marker is gone (ADR-027).
+-                alreadyLaunched = false,
+             )
+         ) {
+             SaavnTrackStartDecision.LAUNCH_DETACHED_SERVE_YOUTUBE -> {
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index 670aef2..b0da86b 100644
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -211,8 +211,6 @@ internal object SaavnHotSwapGuard {
+  * later (ready, playing, committed) reuses it verbatim until the 90 s TTL.
+  */
+ internal data class PendingHotSwap(
+-    /** Media-item id as the resolver pins it (usually the bare videoId for audio). */
+-    val mediaId: String,
+     /** Bare YouTube videoId the win was proven for. */
+     val videoId: String,
+     val url: String,
+@@ -231,11 +229,23 @@ internal data class PendingHotSwap(
+ internal class PendingHotSwapStore {
+     private val pending = LinkedHashMap<String, PendingHotSwap>()
+ 
++    /**
++     * Parks [swap] as newest (re-upsert moves it to the tail). Overflow
++     * evicts eldest-first but never [protectedVideoId] (the playing track)
++     * or the just-inserted entry (ADR-029 review).
++     */
+     @Synchronized
+-    fun upsert(swap: PendingHotSwap) {
++    fun upsert(
++        swap: PendingHotSwap,
++        protectedVideoId: String? = null,
++    ) {
++        pending.remove(swap.videoId)
+         pending[swap.videoId] = swap
+         while (pending.size > MAX_ENTRIES) {
+-            pending.remove(pending.keys.first())
++            val victim =
++                pending.keys.firstOrNull { it != protectedVideoId && it != swap.videoId }
++                    ?: pending.keys.first()
++            pending.remove(victim)
+         }
+     }
+ 
+@@ -717,6 +727,14 @@ internal class CrossfadeExoPlayerAdapter(
+     @Volatile
+     private var activePlaybackEpoch: Long = 0L
+ 
++    /**
++     * MediaId of the last load/commit instance (ADR-029 review): callers
++     * pre-set the playlist index before loading, so `currentMediaItem` cannot
++     * distinguish a fresh load from a same-load re-open — this can.
++     */
++    @Volatile
++    private var loadedMediaId: String? = null
++
+     /** Armed detached wins awaiting a level trigger (ADR-027); see [PendingHotSwapStore]. */
+     private val pendingSwaps = PendingHotSwapStore()
+ 
+@@ -2273,13 +2291,14 @@ internal class CrossfadeExoPlayerAdapter(
+         if (
+             startPositionMs == 0L &&
+             (
+-                mediaItem.mediaId != currentMediaItem?.mediaId ||
++                mediaItem.mediaId != loadedMediaId ||
+                     internalState == InternalState.IDLE ||
+                     internalState == InternalState.ENDED
+                 )
+         ) {
+             onNewPlaybackInstance(videoId, "fresh_load", bumpPinEpoch = true, evaluatePending = false)
+         }
++        loadedMediaId = videoId
+ 
+         // While casting, playback starts on the receiver — never on a local ExoPlayer.
+         castPlaybackRouter?.takeIf { isCastActive }?.let { router ->
+@@ -2358,6 +2377,14 @@ internal class CrossfadeExoPlayerAdapter(
+                     // 4. Setup our listener on new player
+                     setupPlayerListenerInternal(player)
+ 
++                    // ADR-029 review: a reused precached player is already READY —
++                    // no STATE_READY will ever fire for this load, so publish its
++                    // provenance and evaluate a parked win explicitly here.
++                    if (cachedPlayerEntry != null) {
++                        publishIdleForCurrent()
++                        evaluatePendingSwap("precached_promotion")
++                    }
++
+                     // 5. Swap ForwardingPlayer delegate (moves MediaSession's listeners from old to new)
+                     forwardingPlayer.swapDelegate(player)
+ 
+@@ -2695,6 +2722,11 @@ internal class CrossfadeExoPlayerAdapter(
+                         val dur = player.duration
+                         if (dur > 0) scheduleCrossfadeMessage(player, dur)
+                         listeners.forEach { it.onSeeked(newPosition.positionMs) }
++                        // ADR-029 review: MediaSession/raw-delegate seeks bypass
++                        // the adapter seekTo() cancel+debounce — cover them here
++                        // (idempotent for adapter-path seeks, which also fire this).
++                        cancelSaavnHotSwap()
++                        scheduleEvaluatePendingSwap(SAAVN_SEEK_EVAL_DEBOUNCE_MS, "raw_seek_settled")
+                     }
+                 }
+ 
+@@ -4003,11 +4035,15 @@ internal class CrossfadeExoPlayerAdapter(
+         startPositionUpdates()
+         lastTransitionMs = SystemClock.elapsedRealtime()
+ 
+-        // ADR-027: normal crossfade completion is a level trigger — a win that
+-        // landed mid-fade (held CROSSFADING) executes now that the incoming
+-        // track is fully current. The instance began at fade start; the
+-        // precache's pin epoch continues, so no epoch bump here.
+-        evaluatePendingSwap("crossfade_finalize")
++        // ADR-027/029: normal crossfade completion starts the incoming
++        // track's playback instance (epoch bump, precache pin epoch continues)
++        // — a win that landed mid-fade (held CROSSFADING) executes now that
++        // the incoming track is fully current, and its provenance publishes
++        // even when no win is parked (the incoming READY already fired
++        // mid-fade, before promotion).
++        currentMediaItem?.mediaId?.let { incomingId ->
++            onNewPlaybackInstance(incomingId, "crossfade_finalize", bumpPinEpoch = false)
++        }
+ 
+         // Trigger next precache
+         triggerPrecachingInternal()
+@@ -4038,18 +4074,25 @@ internal class CrossfadeExoPlayerAdapter(
+      */
+     private suspend fun handleSaavnUpgradeEvent(event: SaavnUpgradeEvent) {
+         val bareId = event.videoId
+-        val rawMediaId =
+-            playlist.firstOrNull { it.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO) == bareId }?.mediaId
+-                ?: currentMediaItem?.mediaId?.takeIf { it.removePrefix(MERGING_DATA_TYPE.VIDEO) == bareId }
+-                ?: bareId
++        val currentBareId = currentMediaItem?.mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)
++        // ADR-029 review: only queue tracks park tickets. Library-scan wins for
++        // tracks outside the playlist previously occupied cap-2 slots and
++        // could evict the playing track's ticket; their row still applies
++        // whenever the track next plays.
++        val inPlaylist = playlist.any { it.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO) == bareId }
++        if (!inPlaylist && bareId != currentBareId) {
++            Logger.d(TAG, "Saavn win for non-queued $bareId not parked (applies at next play)")
++            settleSaavnUpgradeEvent(bareId, SaavnUpgradeSettleResult.ABORTED)
++            return
++        }
+         pendingSwaps.upsert(
+             PendingHotSwap(
+-                mediaId = rawMediaId,
+                 videoId = bareId,
+                 url = event.url,
+                 claimedBitrateBps = event.kbps?.times(1000),
+                 resolvedAtElapsedMs = SystemClock.elapsedRealtime(),
+             ),
++            protectedVideoId = currentBareId,
+         )
+         evaluatePendingSwap("win_arrived")
+     }
+@@ -4068,6 +4111,12 @@ internal class CrossfadeExoPlayerAdapter(
+         evaluatePending: Boolean = true,
+     ) {
+         activePlaybackEpoch++
++        loadedMediaId = mediaId
++        // ADR-029 review: cancel BEFORE rolling the pin epoch — the cancelled
++        // swap's pin-restore must land in the OLD epoch, or its finally
++        // force-pins YouTube under the new one and blocks the new instance's
++        // Saavn direct-serve.
++        cancelSaavnHotSwap()
+         // ADR-028: the new instance starts with no published quality; the
+         // resolver's RESOLVING/direct-serve writes and the READY provenance
+         // read fill it for this epoch.
+@@ -4076,7 +4125,6 @@ internal class CrossfadeExoPlayerAdapter(
+         if (bumpPinEpoch) {
+             sessionPins?.nextEpoch(mediaId)
+         }
+-        cancelSaavnHotSwap()
+         Logger.i(
+             "SaavnQuality",
+             "epoch=$activePlaybackEpoch id=$mediaId phase=new_instance reason=$reason",
+@@ -4084,6 +4132,7 @@ internal class CrossfadeExoPlayerAdapter(
+         // Fresh-load callers pass false: currentMediaItem still names the old
+         // track here; the load's STATE_READY trigger evaluates instead.
+         if (evaluatePending) {
++            publishIdleForCurrent()
+             evaluatePendingSwap("track_commit:$reason")
+         }
+     }
+@@ -4192,6 +4241,12 @@ internal class CrossfadeExoPlayerAdapter(
+         val bareId = rawMediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+         val pending = pendingSwaps.get(bareId) ?: return
+         val nowMs = SystemClock.elapsedRealtime()
++        // An in-flight swap for this ticket wins over expiry (ADR-029 review):
++        // it was admitted inside the TTL and promotion is the outcome.
++        if (isHotSwapping) {
++            logSwapHold(pending, TransientHoldReason.SWAP_IN_PROGRESS, trigger)
++            return
++        }
+         if (nowMs - pending.resolvedAtElapsedMs > SAAVN_PENDING_SWAP_TTL_MS) {
+             pendingSwaps.remove(bareId)
+             Logger.i(
+@@ -4210,10 +4265,6 @@ internal class CrossfadeExoPlayerAdapter(
+             scheduleEvaluatePendingSwap(pending.nextEligibleRetryMs - nowMs, "retry_backoff")
+             return
+         }
+-        if (isHotSwapping) {
+-            logSwapHold(pending, TransientHoldReason.SWAP_IN_PROGRESS, trigger)
+-            return
+-        }
+         val player = currentPlayer
+         // Mid-crossfade the timeline player is the incoming (secondary) one:
+         // duration/remaining must be read from it, never the outgoing player
+@@ -4425,6 +4476,7 @@ internal class CrossfadeExoPlayerAdapter(
+                     prepareAttempts = attempts,
+                     nextEligibleRetryMs = SystemClock.elapsedRealtime() + SAAVN_PREPARE_RETRY_BACKOFF_MS,
+                 ),
++                protectedVideoId = current.videoId,
+             )
+             // Out of PREPARING_SWAP during the backoff window (ADR-029 review).
+             publishIdleForCurrent()
+@@ -4607,6 +4659,9 @@ internal class CrossfadeExoPlayerAdapter(
+             Logger.w(TAG, "Saavn hot-swap aborted for ${pending.videoId}: ${e.message}")
+         } finally {
+             if (!promoted) {
++                // ADR-029 review: a ramp aborted mid-fade left the outgoing
++                // player's volume at a partial fraction — restore it.
++                runCatching { oldPlayer.volume = internalVolume * duckGain }
+                 newPlayerRef?.let { cleanupPlayerInternal(it) }
+                 if (hotSwapPlayer === newPlayerRef) {
+                     hotSwapPlayer = null
+diff --git a/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt b/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
+index bf53a78..223c2f8 100644
+--- a/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
++++ b/media/media3/src/test/java/com/maxrave/media3/di/SaavnSessionPinsTest.kt
+@@ -38,7 +38,7 @@ class SaavnSessionPinsTest {
+         val pins = SaavnSessionPins(maxEntries = 2)
+ 
+         pins.pin("track-a", SaavnSessionProvider.YOUTUBE)
+-        pins.clear("track-a")
++        pins.nextEpoch("track-a")
+         assertNull(pins.pinOf("track-a"))
+ 
+         // A fresh playback session re-decides after clear (#573 review).
+diff --git a/media/media3/src/test/java/com/maxrave/media3/di/SaavnTrackStartDecisionTest.kt b/media/media3/src/test/java/com/maxrave/media3/di/SaavnTrackStartDecisionTest.kt
+index 25e9e09..8706a30 100644
+--- a/media/media3/src/test/java/com/maxrave/media3/di/SaavnTrackStartDecisionTest.kt
++++ b/media/media3/src/test/java/com/maxrave/media3/di/SaavnTrackStartDecisionTest.kt
+@@ -10,7 +10,6 @@ class SaavnTrackStartDecisionTest {
+         hasDownloadBytes: Boolean = false,
+         hasPlayerBytes: Boolean = false,
+         isPremiumYouTubeRow: Boolean = false,
+-        alreadyLaunched: Boolean = false,
+     ): SaavnTrackStartDecision =
+         saavnTrackStartDecision(
+             completeSaavnCache = completeSaavnCache,
+@@ -18,7 +17,6 @@ class SaavnTrackStartDecisionTest {
+             hasDownloadBytes = hasDownloadBytes,
+             hasPlayerBytes = hasPlayerBytes,
+             isPremiumYouTubeRow = isPremiumYouTubeRow,
+-            alreadyLaunched = alreadyLaunched,
+         )
+ 
+     @Test
+@@ -63,14 +61,6 @@ class SaavnTrackStartDecisionTest {
+         )
+     }
+ 
+-    @Test
+-    fun alreadyLaunchedSessionNeverRelaunches() {
+-        assertEquals(
+-            SaavnTrackStartDecision.SERVE_YOUTUBE,
+-            decide(hasPlayerBytes = true, alreadyLaunched = true),
+-        )
+-    }
+-
+     @Test
+     fun coldTrackWithoutBytesNeverLaunches() {
+         assertEquals(SaavnTrackStartDecision.SERVE_YOUTUBE, decide())
+@@ -85,7 +75,6 @@ class SaavnTrackStartDecisionTest {
+                 hasPlayerBytes = true,
+                 hasDownloadBytes = true,
+                 isPremiumYouTubeRow = true,
+-                alreadyLaunched = true,
+             ),
+         )
+         assertEquals(
+@@ -95,7 +84,6 @@ class SaavnTrackStartDecisionTest {
+                 hasPlayerBytes = true,
+                 hasDownloadBytes = true,
+                 isPremiumYouTubeRow = true,
+-                alreadyLaunched = true,
+             ),
+         )
+     }
+diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnPendingSwapStoreTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnPendingSwapStoreTest.kt
+index 104bcae..573e687 100644
+--- a/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnPendingSwapStoreTest.kt
++++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/SaavnPendingSwapStoreTest.kt
+@@ -14,7 +14,6 @@ class SaavnPendingSwapStoreTest {
+         videoId: String,
+         prepareAttempts: Int = 0,
+     ) = PendingHotSwap(
+-        mediaId = videoId,
+         videoId = videoId,
+         url = "https://example.invalid/$videoId.m4a",
+         claimedBitrateBps = 320_000,
+@@ -59,4 +58,18 @@ class SaavnPendingSwapStoreTest {
+         assertEquals(swap("track-b"), store.get("track-b"))
+         assertEquals(swap("track-c"), store.get("track-c"))
+     }
++
++    @Test
++    fun protectedEntrySurvivesOverflow() {
++        // ADR-029 review: the playing track's ticket is protected from
++        // eviction by later scan/prefetch wins.
++        val store = PendingHotSwapStore()
++        store.upsert(swap("track-a"), protectedVideoId = "track-a")
++        store.upsert(swap("track-b"), protectedVideoId = "track-a")
++        store.upsert(swap("track-c"), protectedVideoId = "track-a")
++
++        assertEquals(swap("track-a"), store.get("track-a"))
++        assertEquals(swap("track-c"), store.get("track-c"))
++        assertNull(store.get("track-b"))
++    }
+ }
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
+index 717bb7d..ab28a1c 100644
+--- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/YouTube.kt
+@@ -2389,6 +2389,9 @@ class YouTube {
+      * floor. Search, collision-guarded matching, details and DES decryption
+      * all happen inside `jiosaavn`; callers race this against [player] under
+      * their own timeout and fall back to the YouTube format on null.
++     * Transient network/HTTP failures throw `SaavnTransientException`
++     * (ADR-029) instead of returning null, so callers can stamp transient
++     * rather than a persistent catalogue miss.
+      */
+     suspend fun resolveJioSaavnStream(
+         title: String,
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
+index d82a8f2..c16f0ea 100644
+--- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
+@@ -29,6 +29,19 @@ data class SaavnResolved(
+     val id: String = "",
+ )
+ 
++/**
++ * A transient JioSaavn failure — network error, HTTP 429/5xx, or an
++ * unparseable response — as opposed to a clean catalogue miss (ADR-029
++ * review): thrown by [JioSaavnService.resolve]/[JioSaavnService.getStreamById]
++ * instead of returning null, so callers stamp transient (minutes) rather
++ * than a persistent catalogue miss (hours) and never delete a proven
++ * resolution over a network blip. Null remains the clean-miss signal only.
++ */
++class SaavnTransientException(
++    message: String?,
++    cause: Throwable? = null,
++) : Exception(message, cause)
++
+ /** A decoded CDN URL and the bitrate it will really deliver. */
+ internal data class SaavnStream(
+     val url: String,
+@@ -172,17 +185,20 @@ internal object JioSaavnService {
+                 throw e
+             } catch (e: Exception) {
+                 Logger.w(TAG, "JioSaavn search error: ${e.message}")
+-                return emptyList()
++                throw SaavnTransientException("search network error: ${e.message}", e)
+             }
+         if (response.status != HttpStatusCode.OK) {
+             Logger.w(TAG, "JioSaavn search failed: HTTP ${response.status.value}")
+-            return emptyList()
++            throw SaavnTransientException("search HTTP ${response.status.value}")
++        }
++        try {
++            return parseSearchResponse(response.bodyAsText())
++        } catch (e: CancellationException) {
++            throw e
++        } catch (e: Exception) {
++            Logger.w(TAG, "JioSaavn search parse error: ${e.message}")
++            throw SaavnTransientException("search parse error: ${e.message}", e)
+         }
+-        return runCatching { parseSearchResponse(response.bodyAsText()) }
+-            .onFailure {
+-                if (it is CancellationException) throw it
+-                Logger.w(TAG, "JioSaavn search parse error: ${it.message}")
+-            }.getOrDefault(emptyList())
+     }
+ 
+     suspend fun fetchSong(songId: String): RawSongItem? {
+@@ -200,21 +216,26 @@ internal object JioSaavnService {
+                 throw e
+             } catch (e: Exception) {
+                 Logger.w(TAG, "JioSaavn getDetails error: ${e.message}")
+-                return null
++                throw SaavnTransientException("getDetails network error: ${e.message}", e)
+             }
+         if (response.status != HttpStatusCode.OK) {
+             Logger.w(TAG, "JioSaavn getDetails failed: HTTP ${response.status.value}")
+-            return null
++            throw SaavnTransientException("getDetails HTTP ${response.status.value}")
++        }
++        try {
++            return parseSongDetails(response.bodyAsText())
++        } catch (e: CancellationException) {
++            throw e
++        } catch (e: Exception) {
++            Logger.w(TAG, "JioSaavn getDetails parse error: ${e.message}")
++            throw SaavnTransientException("getDetails parse error: ${e.message}", e)
+         }
+-        return runCatching { parseSongDetails(response.bodyAsText()) }
+-            .onFailure {
+-                if (it is CancellationException) throw it
+-                Logger.w(TAG, "JioSaavn getDetails parse error: ${it.message}")
+-            }.getOrNull()
+     }
+ 
+     /**
+-     * Resolve [target] to a playable stream or null. Each query asks once;
++     * Resolve [target] to a playable stream or null (clean catalogue miss);
++     * transient network/HTTP/parse failures throw [SaavnTransientException]
++     * when no query produced a usable stream (ADR-029). Each query asks once;
+      * the matcher ranks every provable candidate, and up to
+      * [STREAM_ATTEMPTS] of them are opened in confidence order: a row that
+      * only offers a thin or unlabelled rendition refuses that row, not the
+@@ -222,8 +243,18 @@ internal object JioSaavnService {
+      * encrypted URL only when the search row lacks it.
+      */
+     suspend fun resolve(target: JioSaavnMatcher.Target): SaavnResolved? {
++        // Transient failures aggregate across queries (ADR-029): a later query
++        // or a search-row-only candidate may still win; only when nothing
++        // resolved does a seen transient rethrow instead of a clean miss.
++        var sawTransient: SaavnTransientException? = null
+         for (query in JioSaavnMatcher.queries(target)) {
+-            val raw = prioritizeExplicit(searchSongs(query))
++            val raw =
++                try {
++                    prioritizeExplicit(searchSongs(query))
++                } catch (e: SaavnTransientException) {
++                    sawTransient = e
++                    continue
++                }
+             if (raw.isEmpty()) continue
+             val ranked = JioSaavnMatcher.rankedWithDiagnostics(raw.map { it.toCandidate() }, target)
+             if (ranked.rejects.isNotEmpty()) {
+@@ -236,12 +267,24 @@ internal object JioSaavnService {
+                 val rawPick = raw.firstOrNull { it.id == candidate.id } ?: continue
+                 // The search row usually already carries the encrypted URL and the
+                 // 320 flag; the details round-trip only fills gaps in that data.
+-                val source = if (hasCompleteStreamInfo(rawPick)) rawPick else fetchSong(rawPick.id) ?: rawPick
++                // A transient details failure falls back to the search row.
++                val source =
++                    if (hasCompleteStreamInfo(rawPick)) {
++                        rawPick
++                    } else {
++                        try {
++                            fetchSong(rawPick.id) ?: rawPick
++                        } catch (e: SaavnTransientException) {
++                            sawTransient = e
++                            rawPick
++                        }
++                    }
+                 val stream = bestStream(source.moreInfo.encryptedMediaUrl, source.moreInfo.supports320)
+                 val resolved = firstUsableSaavnStream(listOf(candidate), mapOf(candidate.id to stream))
+                 if (resolved != null) return resolved
+             }
+         }
++        sawTransient?.let { throw it }
+         return null
+     }
+ 

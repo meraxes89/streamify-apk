@@ -12,9 +12,9 @@ import com.maxrave.domain.data.entities.NewFormatEntity
 import com.maxrave.domain.data.model.browse.album.Track
 import com.maxrave.domain.data.model.streams.TimeLine
 import com.maxrave.domain.data.player.GenericCastState
+import com.maxrave.domain.mediaservice.handler.ControlState
 import com.maxrave.domain.repository.ActivePlaybackQuality
 import com.maxrave.domain.repository.QualityUpgradePhase
-import com.maxrave.domain.mediaservice.handler.ControlState
 import com.maxrave.simpmusic.extension.GradientOffset
 import com.maxrave.simpmusic.viewModel.LyricsProvider
 import com.maxrave.simpmusic.viewModel.NowPlayingScreenData
