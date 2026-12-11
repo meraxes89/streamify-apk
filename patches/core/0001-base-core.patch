@@ -5647,7 +5647,7 @@ index 6638db5..81fb809 100644
      override val nowPlayingStyle =
          settingsDataStore.data.map { preferences ->
 -            preferences[NOW_PLAYING_STYLE] ?: DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY
-+            preferences[NOW_PLAYING_STYLE] ?: defaultNowPlayingStyle()
++            DataStoreManager.NOW_PLAYING_STYLE_APPLE_MUSIC
          }
  
      override suspend fun setNowPlayingStyle(style: String) {
@@ -5656,16 +5656,15 @@ new file mode 100644
 index 0000000..f1b1079
 --- /dev/null
 +++ b/data/src/commonMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.kt
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,10 @@
 +package com.maxrave.data.dataStore
 +
 +/**
-+ * The Now Playing style used when the user has never chosen one (#538 P2,
-+ * carried in core.patch): Apple Music on Android (minSdk 26 — every surface
-+ * has an API 26-30 fallback), Spotify on every other target. An explicit
-+ * `NOW_PLAYING_STYLE` preference always wins; see
-+ * [DataStoreManagerImpl.nowPlayingStyle]. Mirrors the composeApp expect of
-+ * the same name used to seed collector initials — keep the two in step.
++ * The Now Playing style pinned for every install (#538 P2, carried in
++ * core.patch): Apple Music always — neither a stored preference nor a
++ * synced setting overrides it; see
++ * [DataStoreManagerImpl.nowPlayingStyle]. Mirrors the composeApp expect
++ * of the same name used to seed collector initials — keep in step.
 + */
 +expect fun defaultNowPlayingStyle(): String
 diff --git a/data/src/iosMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.ios.kt b/data/src/iosMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.ios.kt
@@ -5678,7 +5677,7 @@ index 0000000..8761e61
 +
 +import com.maxrave.domain.manager.DataStoreManager
 +
-+actual fun defaultNowPlayingStyle(): String = DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY
++actual fun defaultNowPlayingStyle(): String = DataStoreManager.NOW_PLAYING_STYLE_APPLE_MUSIC
 diff --git a/data/src/jvmMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.jvm.kt b/data/src/jvmMain/kotlin/com/maxrave/data/dataStore/DefaultNowPlayingStyle.jvm.kt
 new file mode 100644
 index 0000000..8761e61
@@ -5689,4 +5688,4 @@ index 0000000..8761e61
 +
 +import com.maxrave.domain.manager.DataStoreManager
 +
-+actual fun defaultNowPlayingStyle(): String = DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY
++actual fun defaultNowPlayingStyle(): String = DataStoreManager.NOW_PLAYING_STYLE_APPLE_MUSIC
