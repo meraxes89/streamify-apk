@@ -554,4 +554,29 @@ class SovereignBackdropPyramidTest {
             ),
         )
     }
+
+    @Test
+    fun scrollPacingRefcountHoldsUntilLastRelease() {
+        SovereignBackdropRegistry.resetScrollPacingForTest()
+        try {
+            assertFalse(SovereignBackdropRegistry.isScrollInProgress)
+
+            SovereignBackdropRegistry.acquireScrollPacing()
+            SovereignBackdropRegistry.acquireScrollPacing()
+            assertTrue(SovereignBackdropRegistry.isScrollInProgress)
+
+            // One screen settling must not clear pacing for a list still flinging (#595).
+            SovereignBackdropRegistry.releaseScrollPacing()
+            assertTrue(SovereignBackdropRegistry.isScrollInProgress)
+
+            SovereignBackdropRegistry.releaseScrollPacing()
+            assertFalse(SovereignBackdropRegistry.isScrollInProgress)
+
+            // Over-release is a no-op, never negative or stuck.
+            SovereignBackdropRegistry.releaseScrollPacing()
+            assertFalse(SovereignBackdropRegistry.isScrollInProgress)
+        } finally {
+            SovereignBackdropRegistry.resetScrollPacingForTest()
+        }
+    }
 }

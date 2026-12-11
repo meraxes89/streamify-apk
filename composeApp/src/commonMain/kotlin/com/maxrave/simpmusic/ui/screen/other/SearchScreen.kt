@@ -118,6 +118,7 @@ import com.maxrave.domain.utils.connectArtists
 import com.maxrave.domain.utils.toSongEntity
 import com.maxrave.domain.utils.toTrack
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.SongRecognitionSheet
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
@@ -265,6 +266,11 @@ fun SearchScreen(
     val moodGridState = rememberLazyGridState()
     val resultsState = rememberLazyListState()
     val resultsGridState = rememberLazyGridState()
+    BindSovereignScrollPacing(suggestionsState)
+    BindSovereignScrollPacing(historyState)
+    BindSovereignScrollPacing(moodGridState)
+    BindSovereignScrollPacing(resultsState)
+    BindSovereignScrollPacing(resultsGridState)
     var searchBarHeightPx by remember { mutableIntStateOf(0) }
     val searchBarHeight = with(LocalDensity.current) { searchBarHeightPx.toDp() }
     val isContentAtTop by remember {

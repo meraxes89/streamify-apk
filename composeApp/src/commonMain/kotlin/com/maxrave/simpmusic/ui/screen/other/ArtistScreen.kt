@@ -104,6 +104,7 @@ import com.maxrave.domain.mediaservice.handler.PlaylistType
 import com.maxrave.domain.mediaservice.handler.QueueData
 import com.maxrave.domain.utils.toSongEntity
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.getPlatform
@@ -304,6 +305,7 @@ fun ArtistScreen(
 
     val hazeState = rememberHazeState()
     val lazyState = rememberLazyListState()
+    BindSovereignScrollPacing(lazyState)
     val firstItemVisible by remember {
         derivedStateOf { lazyState.firstVisibleItemIndex == 0 }
     }
@@ -1082,6 +1084,7 @@ private fun ArtistSections(
                     )
                 }
                 val singlesRowState = rememberLazyListState()
+                BindSovereignScrollPacing(singlesRowState)
                 LazyRow(
                     modifier = Modifier.mouseDragScroll(singlesRowState),
                     state = singlesRowState,
@@ -1147,6 +1150,7 @@ private fun ArtistSections(
                     )
                 }
                 val albumsRowState = rememberLazyListState()
+                BindSovereignScrollPacing(albumsRowState)
                 LazyRow(
                     modifier = Modifier.mouseDragScroll(albumsRowState),
                     state = albumsRowState,
@@ -1210,6 +1214,7 @@ private fun ArtistSections(
                     )
                 }
                 val videosRowState = rememberLazyListState()
+                BindSovereignScrollPacing(videosRowState)
                 LazyRow(
                     modifier = Modifier.mouseDragScroll(videosRowState),
                     state = videosRowState,
@@ -1280,6 +1285,7 @@ private fun ArtistSections(
                     )
                 }
                 val featuredRowState = rememberLazyListState()
+                BindSovereignScrollPacing(featuredRowState)
                 LazyRow(
                     modifier = Modifier.mouseDragScroll(featuredRowState),
                     state = featuredRowState,
@@ -1332,6 +1338,7 @@ private fun ArtistSections(
                     )
                 }
                 val relatedRowState = rememberLazyListState()
+                BindSovereignScrollPacing(relatedRowState)
                 LazyRow(
                     modifier = Modifier.mouseDragScroll(relatedRowState),
                     state = relatedRowState,

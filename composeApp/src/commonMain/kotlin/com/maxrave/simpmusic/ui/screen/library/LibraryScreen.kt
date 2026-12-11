@@ -77,6 +77,7 @@ import com.maxrave.domain.data.type.RecentlyType
 import com.maxrave.domain.utils.LocalResource
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.maxrave.simpmusic.expect.ui.LocalWindowBackdrop
@@ -639,6 +640,7 @@ private fun YourLibraryTabContent(
         modifier = Modifier.fillMaxSize(),
     ) {
         val state = rememberLazyListState()
+        BindSovereignScrollPacing(state)
         val isScrollingUp = state.isScrollingUp()
         LaunchedEffect(state) {
             snapshotFlow { state.firstVisibleItemIndex }

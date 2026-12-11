@@ -95,7 +95,6 @@ import com.maxrave.simpmusic.expect.openUrl
 import com.maxrave.simpmusic.expect.ui.BindNavigationBackHandler
 import com.maxrave.simpmusic.expect.ui.PlatformBackHandler
 import com.maxrave.simpmusic.expect.ui.LocalWindowBackdrop
-import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
 import com.maxrave.simpmusic.expect.ui.invalidateBackdropScene
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.rememberBackdrop
@@ -1372,9 +1371,6 @@ private fun MainAppContent(
                         // pre-motion values so the flush fires once at settle (existing predicate),
                         // never mid-collapse. Route changes detected on settle flush the same way.
                         if (isSheetInMotion) return@LaunchedEffect
-                        if (previousNavRoute != currentNavRoute) {
-                            SovereignBackdropRegistry.setScrollInProgress(false)
-                        }
                         val needsInvalidation =
                             shouldInvalidateBackdropForShellChange(
                                 wasCaptureActive = wasBackdropCaptureActive,

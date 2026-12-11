@@ -148,7 +148,7 @@ import com.maxrave.simpmusic.expect.ui.HorizontalScrollBar
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
 import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
-import com.maxrave.simpmusic.expect.ui.SovereignBackdropRegistry
+import com.maxrave.simpmusic.expect.ui.BindSovereignScrollPacing
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
 import com.maxrave.simpmusic.expect.ui.LocalWindowBackdrop
 import com.streamify.navigation.LocalNavAnimatedVisibilityScope
@@ -307,12 +307,9 @@ fun HomeScreen(
                 if (active) {
                     userHasScrolled = true
                 }
-                SovereignBackdropRegistry.setScrollInProgress(active)
             }
     }
-    DisposableEffect(Unit) {
-        onDispose { SovereignBackdropRegistry.setScrollInProgress(false) }
-    }
+    BindSovereignScrollPacing(scrollState)
     val isScrollingUp = scrollState.isScrollingUp()
     val accountInfo by viewModel.accountInfo.collectAsStateWithLifecycle()
     val homeData by viewModel.homeItemList.collectAsStateWithLifecycle()

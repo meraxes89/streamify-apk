@@ -498,8 +498,8 @@ python3 scripts/verify_docs.py
   - `SovereignPyramidPacer.markSceneCaptured()` in `LiquidGlass.kt` eliminates
     the self-induced trailing VSYNC re-record loop after `layer.record`, and
     `Modifier.layerBackdrop` draws live `drawContent()` while freezing backdrop
-    captures during `SovereignBackdropRegistry.isScrollInProgress` (wired from
-    `HomeScreen.kt`) with a single trailing flush on scroll settle (`SovereignBackdropPyramidTest`).
+    captures during `SovereignBackdropRegistry.isScrollInProgress` (refcounted via
+    `BindSovereignScrollPacing`, #595) with a single trailing flush on scroll settle (`SovereignBackdropPyramidTest`).
   - `App.kt` gates `Modifier.layerBackdrop(backdrop)` with `!playerSheetState.isExpanded`
     and drops the unused `Modifier.hazeSource(hazeState)`; `NowPlayingContentAppleMusic.kt`
     gates `panelBackdrop` `layerBackdrop` to `Platform.Desktop` only.
@@ -510,6 +510,18 @@ python3 scripts/verify_docs.py
     `PlayerTimelineLeaf.kt` provides `Flow<TimeLine>.quantizeToSeconds()` (`1 Hz`
     text recomposition, verified by `PlayerTimelineRecompositionTest`) plus `~15 Hz`
     crossfade hue stepping.
+  - **Scroll pacing refcount (#595):** `SovereignBackdropRegistry.isScrollInProgress` is now
+    holder-counted (`acquireScrollPacing`/`releaseScrollPacing`; trailing flush only when the
+    count reaches zero), replacing the single-writer boolean that Home alone drove — nested or
+    concurrent screens (Search's five list/grid states, Library grid + list, Album/Playlist/
+    Artist/LocalPlaylist main lists and Artist/Album horizontal rows) bind via
+    `BindSovereignScrollPacing(scrollableState)`, which acquires on scroll start and releases
+    on settle or dispose, so pacing can neither stick nor be cleared early by a sibling's
+    dispose. `App.kt`'s route-change boolean reset is removed (binder dispose supersedes it).
+    Stacked `layerBackdrop` + `hazeSource` captures on Search/Library/Album/Playlist/Artist are
+    both genuinely consumed (glass chips/buttons refract `chipBackdrop`/hero backdrops while
+    top scrims blur `hazeState`) and are kept; pacing freezes only the sovereign pyramid.
+    Pinned by `SovereignBackdropPyramidTest` refcount cases.
 * **Native Performance Parity Phase 2 (Sheet, Mesh Cache, & Draw-Phase Shimmer):**
   - `PlayerBottomSheet.kt` switches `CompositingStrategy.Offscreen` to
     `CompositingStrategy.ModulateAlpha` during sheet alpha fades and defers mounting
