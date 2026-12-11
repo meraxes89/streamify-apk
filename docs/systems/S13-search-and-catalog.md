@@ -5,7 +5,7 @@ tier: feature
 status: active
 owner: catalog
 sources: [server-rs/src/catalog/, core/service/spotify/, streamify-modules/search-core/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/search/]
-tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search/SearchCoreTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/SearchCorpusHarvesterTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/UnfilteredSearchParserTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/screen/other/SearchScrollResetTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/utils/HomeItemExtTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/viewModel/HomeViewModelTest.kt, composeApp/src/commonTest/kotlin/com/streamify/brain/adapter/HomeSingleFlightCacheTest.kt]
+tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search/SearchCoreTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/SearchCorpusHarvesterTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/UnfilteredSearchParserTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/screen/other/SearchScrollResetTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/utils/HomeItemExtTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/viewModel/HomeViewModelTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/ui/screen/other/SearchThumbnailRequestTest.kt, composeApp/src/commonTest/kotlin/com/streamify/brain/adapter/HomeSingleFlightCacheTest.kt]
 ---
 
 # S13 — Search & catalog
@@ -21,6 +21,8 @@ tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search
 - Stream URLs (S12), library state (S10/S11).
 
 ## Current truth
+
+- Search thumbnail decode sizing (#589): every SearchScreen/Mood image request now saves an explicit display size + `Precision.INEXACT` via `buildSearchThumbnailRequest` (grid cards measure their artwork width with `BoxWithConstraints` — exact by construction, never a replicated `GridCells.Adaptive` formula; `SuggestItemRow` 40dp, `LocalInstantHitRow` 48dp, `TopResultHeroCard` 72dp already-sized, shared `SongFullWidthItems`/`ArtistCircleBrainCard` already sized) and `MoodCategoryCard` builds a 64dp request instead of a raw String model. Audit note: all of these already decoded at painter-resolved layout size in INEXACT today (`AsyncImagePainter` + `ConstraintsSizeResolver`), so decode dims, cache keys, the 200ms crossfade, and settled pixels are unchanged — the win is pinned request sizes (no resolver re-resolution or momentary-constraint decodes) with the contract unit-tested in `SearchThumbnailRequestTest`. `animateItem()` on the results grid is kept (insertion animations; steady fling does not animate placements).
 
 - `server/ARCHITECTURE_PLAN.md` makes catalog a vertical slice of the monolith, not a separate service.
 - Artist "All Songs" (`ArtistAllSongsScreen` / `ArtistDiscographyEngine`) preserves `albumSection?.moreEndpoint` and `singleSection?.moreEndpoint` in `core.patch` (`ArtistParser.kt` + `ArtistRepository.browseArtistItemsPage`), paginates full discographies in parallel with `Semaphore(4)` pacing + `429/503` backoff, caches per-artist snapshots via `BrainSegmentWriter` (`ArtistDiscographyCache`, 72h TTL / 64-artist LRU), deduplicates studio editions via `DiscographyTrackMerger`, and shares `CollectionHeroHeader` (`CollectionHeroScaffold.kt`) with `PlaylistScreen`.

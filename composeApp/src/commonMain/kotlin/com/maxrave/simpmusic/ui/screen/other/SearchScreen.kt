@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -94,11 +95,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import coil3.PlatformContext
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.maxrave.common.Config
 import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.data.model.browse.album.Track
@@ -1735,6 +1738,33 @@ fun SearchScreen(
     }
 }
 
+/**
+ * Shared display-sized thumbnail request for Search rows/cards (#589): decoded at exactly the
+ * displayed pixel size with explicitly saved [Precision.INEXACT] (Coil's painter would default
+ * to INEXACT at layout size anyway; saving it here keeps the decode identical if the request is
+ * ever executed without a painter, and pins the size against momentary constraint changes).
+ * Cache keys and the 200ms crossfade are unchanged from the former inline builders.
+ */
+internal fun buildSearchThumbnailRequest(
+    context: PlatformContext,
+    url: String?,
+    sizePx: Int,
+): ImageRequest =
+    ImageRequest
+        .Builder(context)
+        .data(url)
+        .apply {
+            if (sizePx > 0) {
+                size(sizePx, sizePx)
+            }
+        }
+        .precision(Precision.INEXACT)
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .diskCachePolicy(CachePolicy.ENABLED)
+        .diskCacheKey(url)
+        .crossfade(true)
+        .build()
+
 @Composable
 fun SuggestItemRow(
     searchResult: SearchResultType,
@@ -1778,15 +1808,10 @@ fun SuggestItemRow(
                 }
             }
 
+        val density = LocalDensity.current
         val imageRequest =
             remember(url, context) {
-                ImageRequest
-                    .Builder(context)
-                    .data(url)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .diskCacheKey(url)
-                    .crossfade(true)
-                    .build()
+                buildSearchThumbnailRequest(context, url, with(density) { 40.dp.roundToPx() })
             }
 
         Box(
@@ -2012,6 +2037,8 @@ fun TopResultHeroCard(
                     ImageRequest.Builder(context)
                         .data(thumb)
                         .size(sizePx, sizePx)
+                        .precision(Precision.INEXACT)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
                         .diskCachePolicy(CachePolicy.ENABLED)
                         .diskCacheKey(thumb)
                         .crossfade(true)
@@ -2095,6 +2122,37 @@ fun TopResultHeroCard(
 }
 
 /**
+ * Square grid artwork sized from its own measured width (#589): `BoxWithConstraints` sees the
+ * exact displayed pixel width the painter would resolve, so the explicit decode size can never
+ * undershoot the rendered cell (unlike a replicated `GridCells.Adaptive` formula). INEXACT and
+ * cache keys are saved via [buildSearchThumbnailRequest]; decode dims match the former
+ * painter-resolved decode exactly.
+ */
+@Composable
+private fun SearchGridArtworkImage(
+    thumb: String?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        val context = LocalPlatformContext.current
+        val density = LocalDensity.current
+        val widthPx = with(density) { maxWidth.roundToPx() }
+        val imageRequest = remember(thumb, widthPx, context) {
+            buildSearchThumbnailRequest(context, thumb, widthPx)
+        }
+        AsyncImage(
+            model = imageRequest,
+            placeholder = rememberHolderPainter(),
+            error = rememberHolderPainter(),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/**
  * Responsive Visual Grid Card for Album Search Results.
  */
 @Composable
@@ -2111,29 +2169,13 @@ fun SearchAlbumGridCard(
             .padding(4.dp),
     ) {
         val thumb = album.thumbnails.lastOrNull()?.url
-        val context = LocalPlatformContext.current
-        val imageRequest = remember(thumb, context) {
-            ImageRequest.Builder(context)
-                .data(thumb)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .diskCacheKey(thumb)
-                .crossfade(true)
-                .build()
-        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(12.dp)),
         ) {
-            AsyncImage(
-                model = imageRequest,
-                placeholder = rememberHolderPainter(),
-                error = rememberHolderPainter(),
-                contentDescription = album.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            SearchGridArtworkImage(thumb = thumb, contentDescription = album.title)
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
@@ -2176,29 +2218,13 @@ fun SearchArtistGridCard(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val thumb = artist.thumbnails.lastOrNull()?.url
-        val context = LocalPlatformContext.current
-        val imageRequest = remember(thumb, context) {
-            ImageRequest.Builder(context)
-                .data(thumb)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .diskCacheKey(thumb)
-                .crossfade(true)
-                .build()
-        }
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.88f)
                 .aspectRatio(1f)
                 .clip(CircleShape),
         ) {
-            AsyncImage(
-                model = imageRequest,
-                placeholder = rememberHolderPainter(),
-                error = rememberHolderPainter(),
-                contentDescription = artist.artist,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            SearchGridArtworkImage(thumb = thumb, contentDescription = artist.artist)
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
@@ -2238,29 +2264,13 @@ fun SearchPlaylistGridCard(
             .padding(4.dp),
     ) {
         val thumb = playlist.thumbnails.lastOrNull()?.url
-        val context = LocalPlatformContext.current
-        val imageRequest = remember(thumb, context) {
-            ImageRequest.Builder(context)
-                .data(thumb)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .diskCacheKey(thumb)
-                .crossfade(true)
-                .build()
-        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(12.dp)),
         ) {
-            AsyncImage(
-                model = imageRequest,
-                placeholder = rememberHolderPainter(),
-                error = rememberHolderPainter(),
-                contentDescription = playlist.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            SearchGridArtworkImage(thumb = thumb, contentDescription = playlist.title)
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
@@ -2419,15 +2429,14 @@ private fun LocalInstantHitRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val context = LocalPlatformContext.current
+        val density = LocalDensity.current
         val imageRequest =
             remember(hit.doc.thumbnailUrl, context) {
-                ImageRequest
-                    .Builder(context)
-                    .data(hit.doc.thumbnailUrl)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .diskCacheKey(hit.doc.thumbnailUrl)
-                    .crossfade(true)
-                    .build()
+                buildSearchThumbnailRequest(
+                    context,
+                    hit.doc.thumbnailUrl,
+                    with(density) { 48.dp.roundToPx() },
+                )
             }
         AsyncImage(
             model = imageRequest,
