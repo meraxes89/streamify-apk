@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.other
 
+import kotlinx.io.files.Path
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -82,8 +83,21 @@ class AppLogCaptureTest {
         assertEquals(emptyList(), AppLogCapture.logFiles("app"))
 
         val app = AppLogCapture.logFilePaths("/logs", "app", 3)
-        assertEquals(listOf("/logs/app-2.log", "/logs/app-1.log", "/logs/app.log"), app)
-        assertEquals(listOf("/logs/error.log"), AppLogCapture.logFilePaths("/logs", "error", 1))
+        // Expected paths go through Path too: toString() uses the platform
+        // separator (backslash on Windows), so hardcoded "/logs/..." literals
+        // only match on Unix-like systems.
+        assertEquals(
+            listOf(
+                Path("/logs", "app-2.log").toString(),
+                Path("/logs", "app-1.log").toString(),
+                Path("/logs", "app.log").toString(),
+            ),
+            app,
+        )
+        assertEquals(
+            listOf(Path("/logs", "error.log").toString()),
+            AppLogCapture.logFilePaths("/logs", "error", 1),
+        )
     }
 
     @Test

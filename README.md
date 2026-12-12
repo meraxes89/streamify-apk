@@ -1,15 +1,126 @@
-# Streamify
+<p align="center">
+  <img src="composeApp/icon/circle_app_icon.png" alt="Streamify" width="100" />
+</p>
+
+<h1 align="center">Streamify</h1>
+<h3 align="center">The free, open-source, cross-platform music streaming client.</h3>
+
+<div align="center">
+
+<img src="asset/screenshot/desktop/desktop-home.png" alt="Streamify on desktop: navigation rail, quick picks and trending playlists" width="100%" />
+
+<p align="center">
+  <a href="https://github.com/meraxes89/streamify-apk/releases"><img src="https://img.shields.io/github/downloads/meraxes89/streamify-apk/total?style=flat&logo=github&logoColor=F8F8F8&label=Downloads&labelColor=212123&color=0568FD" alt="Total Downloads" /></a>
+  <a href="https://github.com/meraxes89/streamify-apk/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/meraxes89/streamify-apk/ci.yml?style=flat&logo=githubactions&logoColor=F8F8F8&label=Build&labelColor=000000" alt="Build Status" /></a>
+  <a href="https://github.com/meraxes89/streamify-apk/releases/latest"><img src="https://img.shields.io/github/v/release/meraxes89/streamify-apk?style=flat&logo=semver&logoColor=F8F8F8&label=Release&labelColor=212123&color=0568FD" alt="Latest Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/meraxes89/streamify-apk?style=flat&label=License&labelColor=212123&color=0568FD" alt="License: AGPL-3.0-or-later" /></a>
+</p>
+
+<p align="center">
+  <a href="https://www.star-history.com/meraxes89/streamify-apk"><img src="https://api.star-history.com/badge?repo=meraxes89/streamify-apk&type=rank" alt="Star History Rank" height="62" /></a>
+</p>
+
+</div>
+
+> [!IMPORTANT]
+> **Official builds come only from [GitHub Releases](https://github.com/meraxes89/streamify-apk/releases).** Releases are published through the unified CI pipeline, with a `SHA256SUMS` file in every release for verifying downloads. The Liquid Glass theme described below is a beta feature.
+
+## About
 
 Streamify is a free music streaming client built with Kotlin Compose
 Multiplatform. It plays YouTube Music catalogs, renders synchronized lyrics,
-and keeps a local-first library that syncs to Supabase. Audio processing is
-Kotlin on Android (`AudioProcessor` chain) and ffmpeg filters through libmpv on
-Desktop; there is no native DSP core in the shipped app
-([ADR-009](docs/adr/ADR-009-kotlin-only-audio-pipeline.md)). Start exploring at
-the [23-subsystem index](docs/SYSTEMS.md). The project descends from SimpMusic;
-the shared data/domain modules arrive through the `core` git submodule
-(`maxrave-dev/core`) with the ordered local patch series in
+and keeps a local-first library that syncs to Supabase. The project descends
+from SimpMusic; the shared data/domain modules arrive through the `core` git
+submodule (`maxrave-dev/core`) with the ordered local patch series in
 `patches/core/` applied on top (see [`patches/core/README.md`](patches/core/README.md)).
+
+Audio processing is Kotlin on Android (the Media3 `AudioProcessor` chain)
+and ffmpeg filters through libmpv on Desktop; there is no native DSP core in
+the shipped app ([ADR-009](docs/adr/ADR-009-kotlin-only-audio-pipeline.md)).
+
+## Highlights
+
+- **Liquid Glass (BETA).** The same Compose Multiplatform UI reflows from a
+  1440 x 900 desktop canvas down to a 390 x 844 phone: an adaptive navigation
+  rail, a floating mini-player pill, and a frosted-glass treatment wherever
+  panels dock over content. Enable it under
+  `Settings > Appearance > Enable liquid glass (BETA)` (or set
+  `localStorage.enableLiquidGlass = "true"` on the wasm shell) and the
+  translucent glass surfaces pick up the artwork and feed behind them.
+- **YouTube Music playback.** Browse and play YouTube Music catalogs in the
+  shared Compose UI, with background/media-session playback on Android.
+- **Synchronized lyrics.** Synced lyrics rendered in the player across the
+  phone, desktop, and wasm shells.
+- **Local-first library.** Room SQLite on device, with optional sync to
+  Supabase Postgres (LWW upserts, RLS, RPC) for libraries shared across
+  devices.
+- **Platform audio pipelines.** Android uses the Kotlin Media3
+  `AudioProcessor` chain; Desktop uses libmpv via JNA with ffmpeg filter
+  graphs. No native DSP core ships in the app (ADR-009).
+- **One UI, every shell.** One Compose Multiplatform codebase (`composeApp`)
+  runs on Android (`androidApp`, plus the `vivoAndroidApp` store variant),
+  desktop (`desktopApp`), and in the browser as a wasmJs shell.
+- **Desktop installers.** Windows, macOS, and Linux builds are packaged with
+  Conveyor (`.msi`, `.dmg`, `.deb`/`.rpm`) and published to GitHub Releases.
+- **Android integration.** Home-screen widgets, a media-session service, and
+  ABI-split release APKs from the Android shell.
+
+## Download
+
+Official builds are published through the unified CI pipeline under
+[GitHub Releases](https://github.com/meraxes89/streamify-apk/releases).
+Every release attaches its binaries plus a `SHA256SUMS` file; verify a
+download against it before installing. The Liquid Glass theme is beta, so
+[report](https://github.com/meraxes89/streamify-apk/issues) anything that
+breaks.
+
+**Platforms** (assets of the latest release, `v1.0.7` at the time of writing)
+
+- **Android** - `Streamify-v<tag>.apk` for most phones. Vivo phones get the
+  separate `Streamify-vivo-v<tag>.apk` variant from `vivoAndroidApp`.
+- **Windows** - `Streamify-<tag>.msi` (x86_64).
+- **macOS** - `Streamify-<tag>.dmg`, Intel and Apple silicon. The shipped
+  build requires macOS 15 or newer.
+- **Linux** - `streamify_<tag>_amd64.deb` and
+  `streamify-<tag>-1.x86_64.rpm` (x86_64).
+- **Web** - `Streamify-main-web-wasm.zip`, the wasmJs browser shell archive.
+
+## Build from source
+
+Prerequisites: JDK 21, Android SDK with compileSdk 37, git. The Gradle wrapper
+(9.8.1) fetches itself.
+
+```bash
+git clone --recursive https://github.com/meraxes89/streamify-apk.git
+cd streamify-apk
+for p in patches/core/*.patch; do git -C core apply --ignore-space-change --ignore-whitespace "../$p"; done  # same series CI applies
+./gradlew :androidApp:assembleDebug
+# androidApp/build/outputs/apk/debug/androidApp-debug.apk
+```
+
+Audio playback runs on the Kotlin Media3 `AudioProcessor` pipeline on Android
+and `libmpv` via JNA on Desktop.
+
+Other targets:
+
+```bash
+./gradlew :androidApp:testDebugUnitTest                                  # JVM tests
+./gradlew :desktopApp:packageDistributionForCurrentOS                   # desktop installers
+cd server && npm ci && npm start                                         # relay on :3000
+```
+
+## How to Contribute
+
+> [!IMPORTANT]
+> The best way to contribute is to grab a build from the
+> [Releases](https://github.com/meraxes89/streamify-apk/releases) page and
+> use it: find where it breaks, and say where it could be better.
+>
+> Ready to write code? [CONTRIBUTING.md](CONTRIBUTING.md) covers the
+> workflow, tests, and review rules, and the
+> [23-subsystem index](docs/SYSTEMS.md) is the place to start exploring.
+> Security issues are not issues: report them privately per
+> [SECURITY.md](SECURITY.md). See also the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## UI showcase — Liquid Glass (BETA)
 
@@ -52,6 +163,8 @@ translucent glass surfaces pick up the artwork and feed behind them.
 
 <sub>Captured against the live wasmJs shell with Liquid Glass (BETA) enabled; viewports 1440 × 900 (desktop) and 390 × 844 (mobile). The phone bottom bar in the wasm demo keeps its flat variant — the folding glass bar ships on the Android/iOS/desktop shells.</sub>
 
+## Architecture
+
 ```
 Platform shells                 androidApp, vivoAndroidApp, desktopApp,
                                 composeApp (wasmJs browser, iOS framework)
@@ -70,30 +183,6 @@ Side planes: Room SQLite (WAL) <-> Supabase Postgres (LWW, RLS, RPC)
 > removed (commit `50b937f7`; [ADR-009](docs/adr/ADR-009-kotlin-only-audio-pipeline.md)).
 > Older prose in `docs/architecture/ARCHITECTURE.md` and engine spec 02
 > describes them as lineage, not current state.
-
-## Build in 60 seconds (Android debug APK)
-
-Prerequisites: JDK 21, Android SDK with compileSdk 37, git. The Gradle wrapper
-(9.8.1) fetches itself.
-
-```bash
-git clone --recursive https://github.com/meraxes89/streamify-apk.git
-cd streamify-apk
-for p in patches/core/*.patch; do git -C core apply --ignore-space-change --ignore-whitespace "../$p"; done  # same series CI applies
-./gradlew :androidApp:assembleDebug
-# androidApp/build/outputs/apk/debug/androidApp-debug.apk
-```
-
-Audio playback runs on the Kotlin Media3 `AudioProcessor` pipeline on Android
-and `libmpv` via JNA on Desktop.
-
-Other targets:
-
-```bash
-./gradlew :androidApp:testDebugUnitTest                                  # JVM tests
-./gradlew :desktopApp:packageDistributionForCurrentOS                   # desktop installers
-cd server && npm ci && npm start                                         # relay on :3000
-```
 
 ## Repository layout
 
@@ -123,9 +212,21 @@ cd server && npm ci && npm start                                         # relay
 - [Hybrid sync architecture](supabase/HYBRID_SYNC_ARCHITECTURE.md)
 - [Contributing](CONTRIBUTING.md), [Security policy](SECURITY.md), [Code of conduct](CODE_OF_CONDUCT.md)
 
-Releases are published through the unified CI pipeline under
-[GitHub Releases](https://github.com/meraxes89/streamify-apk/releases).
-Streamify is licensed under the [MIT License](LICENSE).
+## Star History
+
+<a href="https://www.star-history.com/?repos=meraxes89%2Fstreamify-apk&type=date&releases=&legend=bottom-right">
+ <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=meraxes89/streamify-apk&type=date&legend=bottom-right" />
+</a>
+
+## Contributors
+
+<a href="https://github.com/meraxes89/streamify-apk/graphs/contributors">
+  <img alt="Contributors" src="https://contrib.rocks/image?repo=meraxes89/streamify-apk">
+</a>
+
+## Licence
+
+Streamify is free software under the [GNU Affero General Public License, version 3 or later (AGPL-3.0-or-later)](LICENSE).
 
 ---
-<!-- doc-verified-against: 2440078051a463955d2a75521e1f8b7f76d20f0b -->
+<!-- doc-verified-against: 61e2a9902b91919f752fdaa67d10a1f078551ae9 -->
