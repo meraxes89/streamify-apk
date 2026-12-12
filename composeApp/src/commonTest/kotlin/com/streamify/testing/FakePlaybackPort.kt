@@ -101,7 +101,6 @@ class FakeQueueController {
     fun playNext(id: String): Int {
         val insertAt = (currentIndex + 1).coerceIn(0, queue.size)
         queue.add(insertAt, id)
-        if (currentIndex >= insertAt) currentIndex++
         operations += "playNext:$id"
         return insertAt
     }
