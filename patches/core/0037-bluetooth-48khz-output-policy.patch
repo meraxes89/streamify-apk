@@ -24,14 +24,14 @@ diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/AudioOutput
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-@@ -1103,6 +1103,9 @@
+@@ -1100,6 +1100,9 @@
                  256,
              )
          val sonic = SonicAudioProcessor()
 +        AudioOutputPolicy.preferredBluetoothSampleRateHz(activeOutput?.kind)?.let { targetRateHz ->
 +            sonic.setOutputSampleRateHz(targetRateHz)
 +        }
- 
+         var playerRef: ExoPlayer? = null
          val dspProcessors: Array<AudioProcessor> =
              arrayOf(
 diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/BluetoothOutputSampleRateTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/BluetoothOutputSampleRateTest.kt

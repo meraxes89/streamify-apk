@@ -1,18 +1,13 @@
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+index 4e7704a..c5b95f2 100644
 --- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
-@@ -304,6 +304,22 @@
+@@ -304,6 +304,16 @@ internal fun shouldSeekOnTrackLoad(
      outgoingWasPlaying: Boolean,
  ): Boolean = startPositionMs > 0L || (hasPrecachedEntry && outgoingWasPlaying)
  
-+/** Maximum idle precached players held beside the active player (2-player pool, ADR-032). */
++/** Maximum idle precached players held beside the active player (ADR-032). */
 +internal const val MAX_IDLE_PRECACHE_PLAYERS = 1
-+
-+/**
-+ * Only the session-owning (active) player registers for becoming-noisy events, matching
-+ * BitChord's `ownsSession` split (ADR-032).
-+ */
-+internal fun shouldEnableBecomingNoisy(ownsSession: Boolean): Boolean = ownsSession
 +
 +/**
 + * Whether to issue a pre-listener `seekTo(startPositionMs)` during track load (ADR-032).
@@ -24,7 +19,7 @@ diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeEx
  /**
   * ExoPlayer implementation of [MediaPlayerInterface] with crossfade support.
   *
-@@ -670,7 +686,7 @@
+@@ -670,7 +680,7 @@ internal class CrossfadeExoPlayerAdapter(
          }
      }
      private var precacheEnabled = true
@@ -33,7 +28,7 @@ diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeEx
      private var precacheJob: Job? = null
      private var saavnPrefetchJob: Job? = null
      private var saavnPrefetchRetriggerJob: Job? = null
-@@ -1039,7 +1055,10 @@
+@@ -1039,7 +1049,10 @@ internal class CrossfadeExoPlayerAdapter(
       * Audio focus is NOT handled per-player: it is managed once at the adapter level
       * (see the Audio Focus section) so it survives every player swap (#2155).
       */
@@ -45,16 +40,16 @@ diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeEx
          val crossfadeFilter = CrossfadeFilterAudioProcessor()
          val sleepFade = SleepFadeAudioProcessor { internalSleepFadeFactor }
          val equalizer = EqualizerAudioProcessor { internalEqualizerCurve }
-@@ -1160,7 +1179,7 @@
+@@ -1160,7 +1173,7 @@ internal class CrossfadeExoPlayerAdapter(
                              2000,
                          ).build(),
                  ).setWakeMode(C.WAKE_MODE_NETWORK)
 -                .setHandleAudioBecomingNoisy(true)
-+                .setHandleAudioBecomingNoisy(shouldEnableBecomingNoisy(ownsSession))
++                .setHandleAudioBecomingNoisy(ownsSession)
                  .setSeekForwardIncrementMs(5000)
                  .setSeekBackIncrementMs(5000)
                  .setMediaSourceFactory(mediaSourceFactory)
-@@ -1170,12 +1189,12 @@
+@@ -1170,12 +1183,12 @@ internal class CrossfadeExoPlayerAdapter(
          // The output the user picked, if any: a player built for the next track, a crossfade or a
          // precache starts where the others are playing rather than back on the system's choice.
          outputRouter.preferredDevice?.let { player.setPreferredAudioDevice(it) }
@@ -69,18 +64,23 @@ diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeEx
                  "floatTrack=$useFloatTrack btBitDepth=${bluetoothTracker.codec.value?.bitDepth} " +
                  "session=${player.audioSessionId} shared=$sharedAudioSessionId",
          )
-@@ -2497,6 +2516,9 @@
+@@ -2497,6 +2510,10 @@ internal class CrossfadeExoPlayerAdapter(
                          Logger.d(TAG, "Using precached player for $videoId")
                          player = cachedPlayerEntry.player
                          playerFilter = cachedPlayerEntry.filter
 +                        if (sharedAudioSessionId > 0 && player.audioSessionId != sharedAudioSessionId) {
 +                            player.audioSessionId = sharedAudioSessionId
 +                        }
++                        player.setHandleAudioBecomingNoisy(true)
                      } else {
                          Logger.d(TAG, "Creating new player for $videoId")
                          val pwf = createExoPlayerInstance(mediaItem.mediaId)
-@@ -2540,9 +2562,8 @@
-                             "preSeek=${shouldSeekOnTrackLoad(startPositionMs, cachedPlayerEntry != null, oldPlayerWasPlaying)}",
+@@ -2537,12 +2554,11 @@ internal class CrossfadeExoPlayerAdapter(
+                             "oldWasPlaying=$oldPlayerWasPlaying oldSession=$oldSessionId " +
+                             "newSession=${player.audioSessionId} shared=$sharedAudioSessionId " +
+                             "startPos=$startPositionMs shouldPlay=$shouldPlay " +
+-                            "preSeek=${shouldSeekOnTrackLoad(startPositionMs, cachedPlayerEntry != null, oldPlayerWasPlaying)}",
++                            "preSeek=${shouldPreSeekOnTrackLoad(startPositionMs)}",
                      )
  
 -                    // 5. Seek/flush before attaching active listener so a promotion-time flush does
@@ -91,7 +91,49 @@ diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeEx
                          player.seekTo(startPositionMs)
                          cachedPosition = startPositionMs
                      }
-@@ -5296,7 +5317,7 @@
+@@ -3317,7 +3333,7 @@ internal class CrossfadeExoPlayerAdapter(
+                     // A precached player sits at 0 with the intro buffered, so this seek stays inside it.
+                     if (incomingStartMs > 0) nextPlayer.seekTo(incomingStartMs)
+                 } else {
+-                    val pwf = createExoPlayerInstance(nextMediaItem.mediaId)
++                    val pwf = createExoPlayerInstance(nextMediaItem.mediaId, ownsSession = false)
+                     nextPlayer = pwf.player
+                     nextFilter = pwf.filter
+                     nextPlayer.setMediaItem(nextMediaItem.toMedia3MediaItem(), incomingStartMs)
+@@ -3343,7 +3359,11 @@ internal class CrossfadeExoPlayerAdapter(
+                     return@launch
+                 }
+ 
+-                // Setup secondary player
++                // Setup secondary player — acquire session ownership and becoming-noisy before play().
++                if (sharedAudioSessionId > 0 && nextPlayer.audioSessionId != sharedAudioSessionId) {
++                    nextPlayer.audioSessionId = sharedAudioSessionId
++                }
++                nextPlayer.setHandleAudioBecomingNoisy(true)
+                 secondaryPlayer = nextPlayer
+                 secondaryPlayerFilter = nextFilter
+                 // *** KEY: Move our custom listener from current to next player ***
+@@ -4770,7 +4790,7 @@ internal class CrossfadeExoPlayerAdapter(
+         try {
+             sessionPins?.forcePin(rawMediaId, SaavnSessionProvider.SAAVN)
+             hotSwapPinFlipped = true
+-            val pwf = createExoPlayerInstance(rawMediaId)
++            val pwf = createExoPlayerInstance(rawMediaId, ownsSession = false)
+             val newPlayer = pwf.player
+             newPlayerRef = newPlayer
+             hotSwapPlayer = newPlayer
+@@ -4860,6 +4880,10 @@ internal class CrossfadeExoPlayerAdapter(
+             // must still land in revertSaavnHotSwap, not the generic retry.
+             hotSwapWatchUntilMs = SystemClock.elapsedRealtime() + SAAVN_HOT_SWAP_WATCH_MS
+             cleanupPlayerListenerInternal()
++            if (sharedAudioSessionId > 0 && newPlayer.audioSessionId != sharedAudioSessionId) {
++                newPlayer.audioSessionId = sharedAudioSessionId
++            }
++            newPlayer.setHandleAudioBecomingNoisy(true)
+             currentPlayer = newPlayer
+             promoted = true
+             hotSwapPromoted = true
+@@ -5296,7 +5320,7 @@ internal class CrossfadeExoPlayerAdapter(
                              if (mediaItem.mediaId != currentMediaItem?.mediaId) {
                                  sessionPins?.nextEpoch(mediaItem.mediaId, isPrecache = true)
                              }
@@ -102,9 +144,10 @@ diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeEx
                              pwf.player.addListener(retryListener)
 diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/PlayerPoolPolicyTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/PlayerPoolPolicyTest.kt
 new file mode 100644
+index 0000000..48bb68c
 --- /dev/null
 +++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/PlayerPoolPolicyTest.kt
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,20 @@
 +package com.maxrave.media3.exoplayer
 +
 +import kotlin.test.Test
@@ -116,12 +159,6 @@ new file mode 100644
 +    @Test
 +    fun poolCapsIdlePrecachePlayersToOne() {
 +        assertEquals(1, MAX_IDLE_PRECACHE_PLAYERS)
-+    }
-+
-+    @Test
-+    fun onlySessionOwnerEnablesBecomingNoisy() {
-+        assertTrue(shouldEnableBecomingNoisy(ownsSession = true))
-+        assertFalse(shouldEnableBecomingNoisy(ownsSession = false))
 +    }
 +
 +    @Test
