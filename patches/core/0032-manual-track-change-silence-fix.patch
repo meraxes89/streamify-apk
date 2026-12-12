@@ -1,0 +1,331 @@
+diff --git a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
+--- a/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
++++ b/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/MediaServiceHandlerImpl.kt
+@@ -1387,10 +1387,8 @@
+         mediaItem: GenericMediaItem,
+         playWhenReady: Boolean,
+     ) {
+-        player.clearMediaItems()
++        player.playWhenReady = playWhenReady
+         player.setMediaItem(mediaItem)
+-        player.prepare()
+-        player.playWhenReady = playWhenReady
+     }
+ 
+     override fun clearMediaItems() {
+@@ -1405,9 +1403,8 @@
+ 
+     override fun playMediaItemInMediaSource(index: Int) {
+         val i = if (player.shuffleModeEnabled) player.getUnshuffledIndex(index) else index
++        player.playWhenReady = true
+         player.seekTo(i, 0)
+-        player.prepare()
+-        player.playWhenReady = true
+     }
+ 
+     override fun currentSongIndex(): Int = player.currentMediaItemIndex
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -293,6 +293,18 @@
+         !alreadySwapping
+ 
+ /**
++ * Whether [CrossfadeExoPlayerAdapter] should issue a pre-listener `seekTo(startPositionMs)`
++ * when loading a track (#606): always when resuming at a non-zero offset, and on precache
++ * promotion while an outgoing player was actively streaming so the promoted sink/AudioTrack
++ * flushes cleanly before playback starts.
++ */
++internal fun shouldSeekOnTrackLoad(
++    startPositionMs: Long,
++    hasPrecachedEntry: Boolean,
++    outgoingWasPlaying: Boolean,
++): Boolean = startPositionMs > 0L || (hasPrecachedEntry && outgoingWasPlaying)
++
++/**
+  * ExoPlayer implementation of [MediaPlayerInterface] with crossfade support.
+  *
+  * Architecture mirrors [com.simpmusic.media_jvm.GstreamerPlayerAdapter]:
+@@ -842,6 +854,14 @@
+     private val autoAdvance = AutoAdvanceCoordinator(clockMs = { SystemClock.elapsedRealtime() })
+ 
+     // ========== ForwardingPlayer for MediaSession ==========
++
++    // Single audio session shared across all players this adapter builds (#606): prevents
++    // per-track AudioFlinger/HAL session churn and keeps LoudnessEnhancer/OEM effects stable.
++    private val sharedAudioSessionId: Int =
++        audioManager
++            ?.generateAudioSessionId()
++            ?.takeIf { it != AudioManager.ERROR && it > 0 }
++            ?: 0
+ 
+     // Create an initial idle ExoPlayer for MediaSession to hold
+     private val initialPlayerWithFilter = createExoPlayerInstance()
+@@ -1150,6 +1170,9 @@
+         // The output the user picked, if any: a player built for the next track, a crossfade or a
+         // precache starts where the others are playing rather than back on the system's choice.
+         outputRouter.preferredDevice?.let { player.setPreferredAudioDevice(it) }
++        if (sharedAudioSessionId > 0) {
++            player.audioSessionId = sharedAudioSessionId
++        }
+ 
+         // Every way a player starts (play(), a precache promoted, a crossfade's incoming player)
+         // goes through playWhenReady, so 8D learns it here without being threaded through them all.
+@@ -1221,6 +1244,7 @@
+             return
+         }
+         coroutineScope.launch {
++            internalPlayWhenReady = true
+             when (internalState) {
+                 InternalState.READY, InternalState.ENDED, InternalState.PAUSED -> {
+                     currentPlayer?.let { player ->
+@@ -1240,17 +1264,14 @@
+                         }
+                         player.play()
+                         transitionToState(InternalState.PLAYING)
+-                        internalPlayWhenReady = true
+                     } ?: Logger.w(TAG, "Play called but currentPlayer is null")
+                 }
+ 
+                 InternalState.PREPARING -> {
+-                    internalPlayWhenReady = true
+                     Logger.d(TAG, "Play: During PREPARING - will auto-play when ready")
+                 }
+ 
+                 InternalState.PLAYING -> {
+-                    internalPlayWhenReady = true
+                     cachedIsLoading = false
+                 }
+ 
+@@ -1525,9 +1546,9 @@
+     }
+ 
+     override fun prepare() {
+-        if (playlist.isNotEmpty() && localCurrentMediaItemIndex >= 0) {
+-            coroutineScope.launch {
+-                loadAndPlayTrackInternal(localCurrentMediaItemIndex, 0, false)
++        coroutineScope.launch {
++            if (playlist.isNotEmpty() && localCurrentMediaItemIndex >= 0 && currentLoadJob?.isActive != true) {
++                loadAndPlayTrackInternal(localCurrentMediaItemIndex, 0, internalPlayWhenReady)
+             }
+         }
+     }
+@@ -2209,7 +2230,7 @@
+ 
+         abandonAudioFocusInternal()
+         coroutineScope.cancel()
+-        cleanupCurrentPlayerInternal()
++        cleanupCurrentPlayerInternal(resetStateToIdle = false)
+         clearAllPrecacheInternal()
+         outputRouter.release()
+         bluetoothTracker.stop()
+@@ -2368,12 +2389,26 @@
+                 try {
+                     transitionToState(InternalState.PREPARING)
+ 
+-                    // Notify media item transition
+-                    listeners.forEach {
+-                        it.onMediaItemTransition(
+-                            mediaItem,
+-                            PlayerConstants.MEDIA_ITEM_TRANSITION_REASON_AUTO,
+-                        )
++                    // 1. Quiesce and detach the outgoing player before creating/promoting the
++                    // incoming player so its AudioTrack stops feeding before the new one starts (#606).
++                    cleanupPlayerListenerInternal()
++                    stopPositionUpdates()
++                    cancelCrossfadeMessage()
++                    autoAdvance.resetStallWatchdog()
++                    crossfadeJob?.cancel()
++                    crossfadeJob = null
++                    setCrossfading(false)
++
++                    val oldPlayer = currentPlayer
++                    val oldPlayerWasPlaying =
++                        oldPlayer?.let { it.playWhenReady && it.playbackState != Player.STATE_ENDED } == true
++                    if (oldPlayer != null) {
++                        try {
++                            oldPlayer.pause()
++                            oldPlayer.stop()
++                        } catch (e: Exception) {
++                            Logger.w(TAG, "Error stopping old player: ${e.message}")
++                        }
+                     }
+ 
+                     // Use precached player if available — unless it already failed. A precache that
+@@ -2407,24 +2442,32 @@
+ 
+                     // === CAREFUL ORDER for ForwardingPlayer integration ===
+ 
+-                    // 1. Remove our active listener from old player
+-                    cleanupPlayerListenerInternal()
+-                    stopPositionUpdates()
+-                    cancelCrossfadeMessage()
+-                    autoAdvance.resetStallWatchdog()
+-                    crossfadeJob?.cancel()
+-                    crossfadeJob = null
+-                    setCrossfading(false)
+-
+-                    // 2. Save old player reference
+-                    val oldPlayer = currentPlayer
+-
+-                    // 3. Set new player as current
++                    // 2. Set new player as current
+                     currentPlayer = player
+                     currentPlayerFilter = playerFilter
+                     pipelineCollector.promote(player)
+ 
+-                    // 4. Setup our listener on new player
++                    // 3. Swap ForwardingPlayer delegate (moves MediaSession's listeners from old to new)
++                    forwardingPlayer.swapDelegate(player)
++
++                    // 4. NOW release old player (it has no listeners anymore)
++                    if (oldPlayer != null && oldPlayer !== player) {
++                        pipelineCollector.detach(oldPlayer)
++                        try {
++                            oldPlayer.release()
++                        } catch (e: Exception) {
++                            Logger.w(TAG, "Error releasing old player: ${e.message}")
++                        }
++                    }
++
++                    // 5. Seek/flush before attaching active listener so a promotion-time flush does
++                    // not emit spurious onSeeked(0) or cancel the precached_promotion swap eval.
++                    if (shouldSeekOnTrackLoad(startPositionMs, cachedPlayerEntry != null, oldPlayerWasPlaying)) {
++                        player.seekTo(startPositionMs)
++                        cachedPosition = startPositionMs
++                    }
++
++                    // 6. Setup our listener on new player
+                     setupPlayerListenerInternal(player)
+ 
+                     // ADR-029/030 review: a reused precached player is already
+@@ -2439,40 +2482,14 @@
+                         scheduleEvaluatePendingSwap(0L, "precached_promotion")
+                     }
+ 
+-                    // 5. Swap ForwardingPlayer delegate (moves MediaSession's listeners from old to new)
+-                    forwardingPlayer.swapDelegate(player)
+-
+-                    // 5b. Notify MediaSession about the new media item
+-                    // The MediaItem was set before the swap (either during precache or above),
+-                    // so MediaSession's listener missed the onMediaItemTransition event.
+-                    // play() below will trigger onIsPlayingChanged which causes MediaSession
+-                    // to re-query metadata, but this explicit notify is safer and ensures
+-                    // the notification updates immediately even if play() is delayed.
++                    // 6b. Notify MediaSession and adapter listeners AFTER currentPlayer is updated,
++                    // so MediaServiceHandlerImpl.mayBeNormalizeVolume() binds to the new session (#606).
+                     forwardingPlayer.notifyMediaItemChanged()
+-
+-                    // 6. NOW release old player (it has no listeners anymore)
+-                    if (oldPlayer != null && oldPlayer !== player) {
+-                        pipelineCollector.detach(oldPlayer)
+-                        try {
+-                            oldPlayer.stop()
+-                            oldPlayer.release()
+-                        } catch (e: Exception) {
+-                            Logger.w(TAG, "Error releasing old player: ${e.message}")
+-                        }
+-                    }
+-
+-                    // Audio focus is held at the adapter level (see Audio Focus section),
+-                    // not per-player, so it survives this swap (#2155).
+-
+-                    // Apply settings
+-                    player.volume = internalVolume
+-                    player.playbackParameters = PlaybackParameters(internalPlaybackSpeed, internalPlaybackPitch)
+-                    player.skipSilenceEnabled = internalSkipSilence
+-
+-                    // Seek if needed
+-                    if (startPositionMs > 0) {
+-                        player.seekTo(startPositionMs)
+-                        cachedPosition = startPositionMs
++                    listeners.forEach {
++                        it.onMediaItemTransition(
++                            mediaItem,
++                            PlayerConstants.MEDIA_ITEM_TRANSITION_REASON_AUTO,
++                        )
+                     }
+ 
+                     // Auto-play if requested
+@@ -2839,7 +2856,7 @@
+         }
+     }
+ 
+-    private fun cleanupCurrentPlayerInternal() {
++    private fun cleanupCurrentPlayerInternal(resetStateToIdle: Boolean = true) {
+         stopPositionUpdates()
+         cleanupPlayerListenerInternal()
+         cancelSaavnHotSwap()
+@@ -2851,6 +2868,9 @@
+ 
+         currentPlayer?.let { cleanupPlayerInternal(it) }
+         currentPlayer = null
++        if (resetStateToIdle) {
++            transitionToState(InternalState.IDLE)
++        }
+     }
+ 
+     /**
+diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/ManualTrackSwitchFixTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/ManualTrackSwitchFixTest.kt
+new file mode 100644
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/ManualTrackSwitchFixTest.kt
+@@ -0,0 +1,58 @@
++package com.maxrave.media3.exoplayer
++
++import kotlin.test.Test
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++class ManualTrackSwitchFixTest {
++    @Test
++    fun freshLoadAtZeroWithoutPrecacheDoesNotSeek() {
++        assertFalse(
++            shouldSeekOnTrackLoad(
++                startPositionMs = 0L,
++                hasPrecachedEntry = false,
++                outgoingWasPlaying = true,
++            ),
++        )
++    }
++
++    @Test
++    fun precachePromotionWhileOutgoingWasPlayingFlushesWithZeroSeek() {
++        assertTrue(
++            shouldSeekOnTrackLoad(
++                startPositionMs = 0L,
++                hasPrecachedEntry = true,
++                outgoingWasPlaying = true,
++            ),
++        )
++    }
++
++    @Test
++    fun precachePromotionAfterEndedAutoAdvanceDoesNotSeek() {
++        assertFalse(
++            shouldSeekOnTrackLoad(
++                startPositionMs = 0L,
++                hasPrecachedEntry = true,
++                outgoingWasPlaying = false,
++            ),
++        )
++    }
++
++    @Test
++    fun nonZeroStartPositionAlwaysSeeks() {
++        assertTrue(
++            shouldSeekOnTrackLoad(
++                startPositionMs = 15_000L,
++                hasPrecachedEntry = false,
++                outgoingWasPlaying = false,
++            ),
++        )
++        assertTrue(
++            shouldSeekOnTrackLoad(
++                startPositionMs = 1_500L,
++                hasPrecachedEntry = true,
++                outgoingWasPlaying = false,
++            ),
++        )
++    }
++}
