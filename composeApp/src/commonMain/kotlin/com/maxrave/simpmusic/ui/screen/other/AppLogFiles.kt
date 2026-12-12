@@ -29,7 +29,10 @@ internal data class LogLine(
     val isError get() = level == 'E' || level == 'A'
 
     fun matches(query: String): Boolean =
-        query.isBlank() || tag.contains(query, ignoreCase = true) || message.contains(query, ignoreCase = true)
+        query.isBlank() ||
+            tag.contains(query, ignoreCase = true) ||
+            message.contains(query, ignoreCase = true) ||
+            detail.contains(query, ignoreCase = true)
 
     fun render(): String =
         buildString {
@@ -40,6 +43,9 @@ internal data class LogLine(
 
 internal fun levelRank(level: Char): Int = "VDIWEA".indexOf(level)
 
+private const val MAX_READ_CHUNK_BYTES = 2 * 1024 * 1024
+private const val HEAD_SIGNATURE_BYTES = 64
+
 /**
  * Follows one rolling log ([AppLogCapture.logFiles]) the way `tail -f` follows a file: the first call
  * reads every file of it, later calls only what was appended to the live file since. Not
@@ -48,8 +54,10 @@ internal fun levelRank(level: Char): Int = "VDIWEA".indexOf(level)
 internal class LogTail(
     private val name: String,
     private val keep: Int,
+    private val filesProvider: () -> List<File> = { AppLogCapture.logFiles(name).map(::File) },
 ) {
     private var liveOffset = -1L
+    private var liveHeadSignature: ByteArray? = null
     private var nextId = 0L
 
     var lines: List<LogLine> = emptyList()
@@ -58,29 +66,45 @@ internal class LogTail(
     /** Forgets what was read; the next [poll] takes every file again from the top. */
     fun reset() {
         liveOffset = -1L
+        liveHeadSignature = null
         lines = emptyList()
     }
 
     /** True when [lines] changed. */
     fun poll(): Boolean {
-        val files = AppLogCapture.logFiles(name).map(::File)
+        val files = filesProvider()
         val live = files.lastOrNull() ?: return false
-        val size = live.length()
-        return when {
-            // First read, or the live file rolled over and started again from empty.
-            liveOffset < 0 || size < liveOffset -> {
+        if (!live.exists()) {
+            if (liveOffset < 0) {
                 reload(files)
-                true
+                return lines.isNotEmpty()
             }
+            reset()
+            return true
+        }
+        return RandomAccessFile(live, "r").use { raf ->
+            val size = raf.length()
+            val head = readHeadSignature(raf, size)
+            val rotated =
+                liveOffset < 0 ||
+                    size < liveOffset ||
+                    (liveHeadSignature != null && !head.contentEquals(liveHeadSignature))
+            when {
+                rotated -> {
+                    reload(files)
+                    true
+                }
 
-            size == liveOffset -> false
+                size == liveOffset -> false
 
-            else -> {
-                val (text, end) = readCompleteLines(live, liveOffset)
-                liveOffset = end
-                if (text.isEmpty()) return false
-                append(text)
-                true
+                else -> {
+                    val (text, end) = readCompleteLines(raf, liveOffset)
+                    liveOffset = end
+                    liveHeadSignature = readHeadSignature(raf, raf.length())
+                    if (text.isEmpty()) return@use false
+                    append(text)
+                    true
+                }
             }
         }
     }
@@ -89,9 +113,18 @@ internal class LogTail(
         nextId = 0
         val text = StringBuilder()
         files.dropLast(1).filter(File::exists).forEach { text.append(it.readText()) }
-        val (liveText, end) = readCompleteLines(files.last(), 0)
-        text.append(liveText)
-        liveOffset = end
+        val live = files.last()
+        if (live.exists()) {
+            RandomAccessFile(live, "r").use { raf ->
+                val (liveText, end) = readCompleteLines(raf, 0)
+                text.append(liveText)
+                liveOffset = end
+                liveHeadSignature = readHeadSignature(raf, raf.length())
+            }
+        } else {
+            liveOffset = 0L
+            liveHeadSignature = null
+        }
         lines = emptyList()
         append(text.toString())
     }
@@ -101,31 +134,58 @@ internal class LogTail(
         nextId += parsed.lines.size
         var current = lines
         // A read can end between a head line and its stack trace; the rest belongs to the last entry.
-        if (parsed.leading.isNotEmpty() && current.isNotEmpty()) {
-            val last = current.last()
-            val detail = listOf(last.detail, parsed.leading).filter(String::isNotEmpty).joinToString("\n")
-            current = current.dropLast(1) + last.copy(detail = detail)
+        // If current is empty (e.g. rollover started mid-stack-trace), keep it as a continuation entry
+        // instead of silently dropping it.
+        if (parsed.leading.isNotEmpty()) {
+            if (current.isNotEmpty()) {
+                val last = current.last()
+                val detail = listOf(last.detail, parsed.leading).filter(String::isNotEmpty).joinToString("\n")
+                current = current.dropLast(1) + last.copy(detail = detail)
+            } else {
+                val fallbackTime = parsed.lines.firstOrNull()?.epochMillis ?: nowEpochMillis()
+                current =
+                    listOf(
+                        LogLine(
+                            id = nextId++,
+                            epochMillis = fallbackTime,
+                            level = 'I',
+                            tag = "Log",
+                            message = "(continued)",
+                            detail = parsed.leading,
+                        ),
+                    )
+            }
         }
         lines = (current + parsed.lines).takeLast(keep)
     }
 }
 
-/** Everything from [from] to the last complete line, and the offset just past it. */
+private fun readHeadSignature(
+    raf: RandomAccessFile,
+    length: Long,
+): ByteArray {
+    val count = minOf(length, HEAD_SIGNATURE_BYTES.toLong()).toInt()
+    if (count <= 0) return ByteArray(0)
+    val bytes = ByteArray(count)
+    raf.seek(0)
+    raf.readFully(bytes)
+    return bytes
+}
+
+/** Everything from [from] to the last complete line (bounded to [MAX_READ_CHUNK_BYTES]), and the offset just past it. */
 private fun readCompleteLines(
-    file: File,
+    raf: RandomAccessFile,
     from: Long,
 ): Pair<String, Long> {
-    if (!file.exists()) return "" to 0L
-    RandomAccessFile(file, "r").use { raf ->
-        val length = raf.length()
-        if (length <= from) return "" to from
-        val bytes = ByteArray((length - from).toInt())
-        raf.seek(from)
-        raf.readFully(bytes)
-        val end = bytes.lastIndexOf('\n'.code.toByte())
-        if (end < 0) return "" to from
-        return bytes.decodeToString(0, end + 1) to from + end + 1
-    }
+    val length = raf.length()
+    if (length <= from) return "" to from
+    val toRead = minOf(length - from, MAX_READ_CHUNK_BYTES.toLong()).toInt()
+    val bytes = ByteArray(toRead)
+    raf.seek(from)
+    raf.readFully(bytes)
+    val end = bytes.lastIndexOf('\n'.code.toByte())
+    if (end < 0) return "" to from
+    return bytes.decodeToString(0, end + 1) to from + end + 1
 }
 
 private class ParsedLog(
@@ -199,6 +259,8 @@ private val SECRETS =
         Regex("""\b(SAPISID|APISID|HSID|SSID|SID|SIDCC|LOGIN_INFO|sp_dc|sp_key|__Secure-[\w-]+)=[^;\s&"']+""") to "$1=[redacted]",
         Regex("""(?i)([?&](?:key|token|access_token|refresh_token|api_key|sig|signature)=)[^&\s"']+""") to "$1[redacted]",
         Regex("""(?i)\b(bearer\s+)[\w.~+/=-]+""") to "$1[redacted]",
+        // JSON fields carrying tokens, passwords, or client secrets.
+        Regex("""(?i)("(?:access_token|refresh_token|id_token|api_key|password|client_secret|token|authorization|cookie)"\s*:\s*")[^"]*(")""") to "$1[redacted]$2",
         // AI provider keys: OpenAI, OpenRouter, Anthropic and most compatible routers start with sk-.
         Regex("""\bsk-[\w-]{16,}""") to "sk-[redacted]",
         // Netscape cookie-file rows (domain, flag, path, secure, expiry, name, value), tab separated.
@@ -207,9 +269,34 @@ private val SECRETS =
         Regex("""(?i)([?&/]ip[=/])[0-9a-f:.]+""") to "$1[redacted]",
     )
 
-private fun redactSecrets(text: String): String = SECRETS.fold(text) { acc, (pattern, replacement) -> pattern.replace(acc, replacement) }
+internal fun redactSecrets(text: String): String = SECRETS.fold(text) { acc, (pattern, replacement) -> pattern.replace(acc, replacement) }
 
-/** Every log file, oldest first, as one redacted text file handed to [shareImage]. */
+/** Deletes rotated backups and truncates the active log file to 0 bytes so open writers stay valid. */
+internal fun clearLogFiles(filesByName: Map<String, List<File>>) {
+    for (files in filesByName.values) {
+        files.dropLast(1).forEach { runCatching { if (it.exists()) it.delete() } }
+        files.lastOrNull()?.let { live ->
+            runCatching {
+                if (live.exists()) {
+                    RandomAccessFile(live, "rw").use { it.setLength(0L) }
+                }
+            }
+        }
+    }
+}
+
+internal suspend fun clearAllLogs() {
+    withContext(Dispatchers.IO) {
+        clearLogFiles(
+            mapOf(
+                Logger.APP_LOG to AppLogCapture.logFiles(Logger.APP_LOG).map(::File),
+                Logger.ERROR_LOG to AppLogCapture.logFiles(Logger.ERROR_LOG).map(::File),
+            ),
+        )
+    }
+}
+
+/** Every log file, oldest first, streamed line-by-line and redacted into one text file handed to [shareImage]. */
 internal suspend fun exportLog(chooserTitle: String): Boolean {
     val bytes =
         withContext(Dispatchers.IO) {
@@ -219,9 +306,17 @@ internal suspend fun exportLog(chooserTitle: String): Boolean {
                     for (name in listOf(Logger.APP_LOG, Logger.ERROR_LOG)) {
                         appendLine()
                         appendLine("===== $name.log =====")
-                        AppLogCapture.logFiles(name).map(::File).filter(File::exists).forEach { append(it.readText()) }
+                        AppLogCapture
+                            .logFiles(name)
+                            .map(::File)
+                            .filter(File::exists)
+                            .forEach { file ->
+                                file.bufferedReader().useLines { seq ->
+                                    seq.forEach { line -> appendLine(redactSecrets(line)) }
+                                }
+                            }
                     }
-                }.let(::redactSecrets).encodeToByteArray()
+                }.encodeToByteArray()
             }.getOrNull()
         } ?: return false
     val stamp = now()
