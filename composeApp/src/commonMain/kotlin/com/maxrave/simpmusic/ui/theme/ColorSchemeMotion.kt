@@ -18,6 +18,11 @@ import kotlin.math.roundToInt
 internal fun quantizeColorSchemeFraction(fraction: Float): Float =
     (fraction.coerceIn(0f, 1f) * 255f).roundToInt() / 255f
 
+internal fun hasColorSchemeChanged(
+    start: ColorScheme,
+    end: ColorScheme,
+): Boolean = start != end
+
 private class ColorSchemeInterpolationCache {
     var start: ColorScheme? = null
     var end: ColorScheme? = null
@@ -30,7 +35,7 @@ private class ColorSchemeInterpolationCache {
         fraction: Float,
         enabled: Boolean,
     ): ColorScheme {
-        if (!enabled || start === end) return end
+        if (!enabled || start === end || !hasColorSchemeChanged(start, end)) return end
         val q = quantizeColorSchemeFraction(fraction)
         if (q <= 0f) return start
         if (q >= 1f) return end
@@ -76,7 +81,7 @@ fun animateColorScheme(
     LaunchedEffect(colorScheme, enabled, animationSpec) {
         start = current
         end = colorScheme
-        val changed = start !== end
+        val changed = hasColorSchemeChanged(start, end)
         val animate = enabled && changed && hasSettledInitialChange
         if (changed) {
             hasSettledInitialChange = true
@@ -137,7 +142,7 @@ internal fun animateColorSchemePair(
         primaryEnd = primaryScheme
         darkStart = currentDark
         darkEnd = forcedDarkScheme
-        val changed = primaryStart !== primaryEnd || darkStart !== darkEnd
+        val changed = hasColorSchemeChanged(primaryStart, primaryEnd) || hasColorSchemeChanged(darkStart, darkEnd)
         val animate = enabled && changed && hasSettledInitialChange
         if (changed) {
             hasSettledInitialChange = true

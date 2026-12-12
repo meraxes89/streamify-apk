@@ -18,6 +18,7 @@ import androidx.compose.material3.RippleConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -111,7 +112,7 @@ val LocalSovereignGraphicsBeta = staticCompositionLocalOf { false }
  * The dark scheme to use for immersive screens while the app itself is on the light theme.
  * Provided by [AppTheme], consumed by [ForceDarkContent]; null only outside of [AppTheme].
  */
-val LocalForcedDarkColorScheme = staticCompositionLocalOf<ColorScheme?> { null }
+val LocalForcedDarkColorScheme = compositionLocalOf<ColorScheme?> { null }
 
 /** Parses "RRGGBB" or "AARRGGBB" (optionally "#"-prefixed) into a [Color]; null if malformed. */
 fun parseThemeColorHex(hex: String): Color? {
@@ -286,8 +287,8 @@ fun AppTheme(
             reduceMotion = reduceMotion,
         )
     SystemBarAppearanceEffect(isDark)
-    val baseTypography = typo(colorScheme = colorScheme, forceDark = false)
-    val forcedDarkTypography = typo(colorScheme = colorScheme, forceDark = true)
+    val baseTypography = remember(colorScheme) { typo(colorScheme = colorScheme, forceDark = false) }
+    val forcedDarkTypography = remember(colorScheme) { typo(colorScheme = colorScheme, forceDark = true) }
     MaterialExpressiveTheme(
         colorScheme = animatedColorScheme,
         content = {
