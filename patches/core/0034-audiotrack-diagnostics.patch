@@ -1,0 +1,222 @@
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -305,17 +305,6 @@
+ ): Boolean = startPositionMs > 0L || (hasPrecachedEntry && outgoingWasPlaying)
+ 
+ /**
+- * Whether [CrossfadeExoPlayerAdapter] should trigger a one-shot flush-seek right after the new
+- * player enters `isPlaying = true` (#606). On Bluetooth A2DP, seeking before `player.play()` can
+- * be a no-op when `DefaultAudioSink` has not yet opened its `AudioTrack`, leaving the first
+- * active track silent until a user seek recreates it.
+- */
+-internal fun shouldFlushAfterTrackStart(
+-    outgoingWasPlaying: Boolean,
+-    shouldPlay: Boolean,
+-): Boolean = outgoingWasPlaying && shouldPlay
+-
+-/**
+  * ExoPlayer implementation of [MediaPlayerInterface] with crossfade support.
+  *
+  * Architecture mirrors [com.simpmusic.media_jvm.GstreamerPlayerAdapter]:
+@@ -874,11 +863,6 @@
+             ?.takeIf { it != AudioManager.ERROR && it > 0 }
+             ?: 0
+ 
+-    // One-shot post-start AudioSink flush (#606): ensures the newly opened AudioTrack is flushed
+-    // once playback actually starts after replacing an actively playing outgoing player.
+-    private var pendingPostStartFlushPlayer: ExoPlayer? = null
+-    private var suppressNextFlushDiscontinuityPlayer: ExoPlayer? = null
+-
+     // Create an initial idle ExoPlayer for MediaSession to hold
+     private val initialPlayerWithFilter = createExoPlayerInstance()
+ 
+@@ -1219,6 +1203,13 @@
+                     format: Format,
+                     decoderReuseEvaluation: DecoderReuseEvaluation?,
+                 ) {
++                    Logger.i(
++                        TAG,
++                        "Switch#606 audioInputFormat: id=$mediaId isCurrent=${player === currentPlayer} " +
++                            "mime=${format.sampleMimeType} container=${format.containerMimeType} " +
++                            "codecs=${format.codecs} sr=${format.sampleRate} ch=${format.channelCount} " +
++                            "bitrate=${format.bitrate} session=${player.audioSessionId}",
++                    )
+                     pipelineCollector.onInputFormat(
+                         token = player,
+                         mimeType = format.sampleMimeType,
+@@ -1236,6 +1227,11 @@
+                     initializedTimestampMs: Long,
+                     initializationDurationMs: Long,
+                 ) {
++                    Logger.i(
++                        TAG,
++                        "Switch#606 audioDecoderInit: id=$mediaId isCurrent=${player === currentPlayer} " +
++                            "decoder=$decoderName initMs=$initializationDurationMs session=${player.audioSessionId}",
++                    )
+                     pipelineCollector.onDecoderInitialized(player, decoderName)
+                 }
+ 
+@@ -1243,6 +1239,14 @@
+                     eventTime: AnalyticsListener.EventTime,
+                     audioTrackConfig: AudioSink.AudioTrackConfig,
+                 ) {
++                    Logger.i(
++                        TAG,
++                        "Switch#606 audioTrackInit: id=$mediaId isCurrent=${player === currentPlayer} " +
++                            "enc=${audioTrackConfig.encoding} sr=${audioTrackConfig.sampleRate} " +
++                            "chCfg=${audioTrackConfig.channelConfig} offload=${audioTrackConfig.offload} " +
++                            "tunnel=${audioTrackConfig.tunneling} buf=${audioTrackConfig.bufferSize} " +
++                            "session=${player.audioSessionId}",
++                    )
+                     pipelineCollector.onAudioTrackInitialized(
+                         token = player,
+                         encoding = audioTrackConfig.encoding,
+@@ -1250,6 +1254,44 @@
+                         bufferSizeBytes = audioTrackConfig.bufferSize.takeIf { it > 0 },
+                     )
+                 }
++
++                override fun onAudioTrackReleased(
++                    eventTime: AnalyticsListener.EventTime,
++                    audioTrackConfig: AudioSink.AudioTrackConfig,
++                ) {
++                    Logger.i(
++                        TAG,
++                        "Switch#606 audioTrackReleased: id=$mediaId isCurrent=${player === currentPlayer} " +
++                            "enc=${audioTrackConfig.encoding} sr=${audioTrackConfig.sampleRate} " +
++                            "chCfg=${audioTrackConfig.channelConfig} buf=${audioTrackConfig.bufferSize} " +
++                            "session=${player.audioSessionId}",
++                    )
++                }
++
++                override fun onAudioUnderrun(
++                    eventTime: AnalyticsListener.EventTime,
++                    bufferSize: Int,
++                    bufferSizeMs: Long,
++                    elapsedSinceLastFeedMs: Long,
++                ) {
++                    Logger.w(
++                        TAG,
++                        "Switch#606 audioUnderrun: id=$mediaId isCurrent=${player === currentPlayer} " +
++                            "buf=$bufferSize bufMs=$bufferSizeMs elapsedMs=$elapsedSinceLastFeedMs " +
++                            "session=${player.audioSessionId}",
++                    )
++                }
++
++                override fun onAudioSinkError(
++                    eventTime: AnalyticsListener.EventTime,
++                    audioSinkError: Exception,
++                ) {
++                    Logger.e(
++                        TAG,
++                        "Switch#606 audioSinkError: id=$mediaId isCurrent=${player === currentPlayer} " +
++                            "err=${audioSinkError.message} session=${player.audioSessionId}",
++                    )
++                }
+             },
+         )
+ 
+@@ -2489,18 +2531,13 @@
+                         }
+                     }
+ 
+-                    // 4b. Schedule one-shot post-start AudioSink flush if replacing an active player (#606).
+-                    val willPostStartFlush = shouldFlushAfterTrackStart(oldPlayerWasPlaying, shouldPlay)
+-                    pendingPostStartFlushPlayer = if (willPostStartFlush) player else null
+-                    suppressNextFlushDiscontinuityPlayer = null
+                     Logger.i(
+                         TAG,
+                         "Switch#606 load: id=$videoId cached=${cachedPlayerEntry != null} " +
+                             "oldWasPlaying=$oldPlayerWasPlaying oldSession=$oldSessionId " +
+                             "newSession=${player.audioSessionId} shared=$sharedAudioSessionId " +
+                             "startPos=$startPositionMs shouldPlay=$shouldPlay " +
+-                            "preSeek=${shouldSeekOnTrackLoad(startPositionMs, cachedPlayerEntry != null, oldPlayerWasPlaying)} " +
+-                            "postStartFlush=$willPostStartFlush",
++                            "preSeek=${shouldSeekOnTrackLoad(startPositionMs, cachedPlayerEntry != null, oldPlayerWasPlaying)}",
+                     )
+ 
+                     // 5. Seek/flush before attaching active listener so a promotion-time flush does
+@@ -2669,20 +2706,9 @@
+                     Logger.i(
+                         TAG,
+                         "Switch#606 isPlaying=$isPlaying state=${player.playbackState} " +
+-                            "pos=${player.currentPosition} session=${player.audioSessionId} " +
+-                            "pendingFlush=${pendingPostStartFlushPlayer === player}",
++                            "pos=${player.currentPosition} session=${player.audioSessionId}",
+                     )
+                     if (isPlaying) {
+-                        if (pendingPostStartFlushPlayer === player) {
+-                            pendingPostStartFlushPlayer = null
+-                            suppressNextFlushDiscontinuityPlayer = player
+-                            val flushPos = player.currentPosition.coerceAtLeast(0L)
+-                            Logger.i(
+-                                TAG,
+-                                "Switch#606 postStartFlush: seekTo(${flushPos}ms) session=${player.audioSessionId}",
+-                            )
+-                            player.seekTo(flushPos)
+-                        }
+                         if (internalState != InternalState.PLAYING) {
+                             transitionToState(InternalState.PLAYING)
+                             notifyEqualizerIntent(true)
+@@ -2856,15 +2882,6 @@
+                     // Fires for both in-app seeks and MediaSession/notification seeks — both land on the
+                     // raw ExoPlayer. seekTo() does no manual notification, so this is the single source.
+                     if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+-                        if (suppressNextFlushDiscontinuityPlayer === player) {
+-                            suppressNextFlushDiscontinuityPlayer = null
+-                            Logger.i(
+-                                TAG,
+-                                "Switch#606 postStartFlushDiscontinuitySuppressed: " +
+-                                    "pos=${newPosition.positionMs}ms session=${player.audioSessionId}",
+-                            )
+-                            return
+-                        }
+                         Logger.i(
+                             TAG,
+                             "Switch#606 seekDiscontinuity: reason=$reason " +
+@@ -2949,8 +2966,6 @@
+ 
+         currentPlayer?.let { cleanupPlayerInternal(it) }
+         currentPlayer = null
+-        pendingPostStartFlushPlayer = null
+-        suppressNextFlushDiscontinuityPlayer = null
+         if (resetStateToIdle) {
+             transitionToState(InternalState.IDLE)
+         }
+diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/ManualTrackSwitchFixTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/ManualTrackSwitchFixTest.kt
+--- a/media/media3/src/test/java/com/maxrave/media3/exoplayer/ManualTrackSwitchFixTest.kt
++++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/ManualTrackSwitchFixTest.kt
+@@ -55,32 +55,4 @@
+             ),
+         )
+     }
+-
+-    @Test
+-    fun postStartFlushRunsOnlyWhenReplacingPlayingTrackWithAutoPlay() {
+-        assertTrue(
+-            shouldFlushAfterTrackStart(
+-                outgoingWasPlaying = true,
+-                shouldPlay = true,
+-            ),
+-        )
+-        assertFalse(
+-            shouldFlushAfterTrackStart(
+-                outgoingWasPlaying = false,
+-                shouldPlay = true,
+-            ),
+-        )
+-        assertFalse(
+-            shouldFlushAfterTrackStart(
+-                outgoingWasPlaying = true,
+-                shouldPlay = false,
+-            ),
+-        )
+-        assertFalse(
+-            shouldFlushAfterTrackStart(
+-                outgoingWasPlaying = false,
+-                shouldPlay = false,
+-            ),
+-        )
+-    }
+ }
