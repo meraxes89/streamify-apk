@@ -14,7 +14,7 @@ table). Run `python3 scripts/<name>.py --help` where applicable.
 | jni_panic_boundary_check.py | Every `Java_*` export in Rust JNI TUs calls `catch_unwind` in-body; C++ TUs brace-match `JNI_SHIELD`. Exemptions only via `// panic-boundary-exempt: <reason>` |
 | check_feishin_resolver.py | Vendored resolver integrity (P5-A): file existence, provenance headers, self-contained imports, `getStreamUrl` contract |
 | generate_lufs_golden_vectors.py | BS.1770-4 golden vectors pinning Rust `lufs.rs` and C++ `LufsNormalizer.cc` to the same neutral f64 reference |
-| generate_jam_golden_vectors.py | 48-byte jam CRDT op wire fixtures pinning Kotlin and Rust encoders byte-for-byte |
+| generate_jam_golden_vectors.py | (HISTORICAL) 48-byte jam CRDT op wire fixtures pinning the retired Kotlin and Rust encoders byte-for-byte — kept for lineage only |
 | generate_playback_fixtures.py | Deterministic WAV fixtures (440 Hz f32 stereo, 48k/44.1k) for decode/selftest suites |
 | build-wasm-dist.sh | `:composeApp:wasmJsBrowserDistribution`, copies to `server-rs/public/`, gzip -9 precompression |
 | build_and_sign_apk.sh | Release APK build + zipalign + `apksigner verify --verbose`; `--vivo` builds the vivo variant; keystore via env |
@@ -55,4 +55,4 @@ error — and (b) reports documents whose pin is older than the tip of
 
 ---
 Verified against commit 7c60ae82. Staleness protocol: docs/adr/README.md.
-<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->
+<!-- doc-verified-against: 23c38b641674e9ec874253e5083f4e9fd8f768f6 -->

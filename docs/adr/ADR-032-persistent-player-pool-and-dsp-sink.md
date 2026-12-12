@@ -104,4 +104,4 @@ Adopt the three-phase architecture as append-only patches (`0035`, `0036`, `0037
 - `docs/systems/S06-playback-engine.md`, `patches/core/README.md`, and `CHANGELOG.md` stay
   updated alongside the patches.
 
-<!-- doc-verified-against: 7794a3133705c9b62281982ee26e671d33883988 -->
+<!-- doc-verified-against: 3f7d99b593bd1164e92fafad5c819d5711e037a9 -->

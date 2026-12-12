@@ -92,12 +92,17 @@ n-parameter transforms run in an embedded QuickJS; PO tokens come from an
 optional botguard companion binary; deobfuscation transforms persist in a
 SQLite cache; CDN format TTL is 60 s to 6 h.
 
-Jam: PTP estimation with `theta = ((t1-t0)+(t2-t3))/2` and
-`delta = ((t3-t0)-(t2-t1))/2`, adaptive EMA filtering, a 1D Kalman PLL
-(Q_POS 4.0, Q_VEL 0.05, R_MEAS 36.0; closure within ±2 % speed for errors
-<= 150 ms, hard seek above), voting CRDT with floor(n/2)+1 promotion quorum,
-Ed25519 governance with epoch fencing, BLAKE3 state hashing, 48-byte
-little-endian op wire.
+Jam (HISTORICAL): the Rust jam crates described in this paragraph were
+removed with the native core — PTP estimation with `theta =
+((t1-t0)+(t2-t3))/2` and `delta = ((t3-t0)-(t2-t1))/2`, adaptive EMA
+filtering, a 1D Kalman PLL (Q_POS 4.0, Q_VEL 0.05, R_MEAS 36.0; closure
+within ±2 % speed for errors <= 150 ms, hard seek above), voting CRDT with
+floor(n/2)+1 promotion quorum, Ed25519 governance with epoch fencing,
+BLAKE3 state hashing, and the 48-byte little-endian op wire are lineage
+records only ([S15 — removed](../systems/S15-jam-and-mesh.md)). Live
+listen-together is the Metrolist-compatible WebSocket room protocol in
+`core/service/listenTogether/` + `server-rs/src/room/`; the jam SQL
+(`supabase/sql/jam_lease.sql`, `jam_rpc.sql`) is likewise historical.
 
 ## 4. C++20 real-time layer
 
@@ -145,8 +150,9 @@ syncs liked songs, followed artists, and playlists against Supabase Postgres:
 local-first writes, echo suppression via `isSyncActive`, deterministic
 last-write-wins, batched transactions. The SQL side keeps aggregates
 monotonic with `GREATEST()` upserts; RLS policies and the realtime
-publications for `listening_sessions` and `jam_ops` are defined in
-[supabase/](../../supabase/README.md). Decision record:
+publication for `listening_sessions` are defined in
+[supabase/](../../supabase/README.md) (the `jam_ops` publication is
+historical — see S15, removed). Decision record:
 [ADR-003](../adr/ADR-003-hybrid-sqlite-supabase-sync.md).
 
 ## 7. Server
@@ -183,20 +189,23 @@ speedup. See [server-rs/README.md](../../server-rs/README.md).
 - LUFS parity between Rust `lufs.rs` and C++ `LufsNormalizer.cc` pinned by
   shared golden vectors (`scripts/generate_lufs_golden_vectors.py`).
 - Jam op encoding pinned byte-for-byte Kotlin to Rust
-  (`scripts/generate_jam_golden_vectors.py`).
+  (`scripts/generate_jam_golden_vectors.py`) — HISTORICAL: the jam engine is
+  retired; the vectors pin the retired wire format as a lineage record.
 - JNI parity: every Kotlin `external fun` has a `Java_*` export and vice
   versa (`scripts/jni_parity_check.py`, `--source` and `--nm` CI gates).
 
 ## Interpretation (not measured)
 
-The dual JNI + UniFFI bridge exists for migration reasons: the frozen JNI
-surface predates the UniFFI contract, and the sink bridge is kept because
-its 7-symbol ABI is cheaper to freeze than to move under UniFFI callbacks.
-The jam feature currently has two implementations — the Kotlin
-`StreamifyJamCoordinator` state machine used by the UI, and the full Rust
-jam engine exposed through UniFFI; consolidating them is an open
-architectural question recorded in ADR-004's consequences.
+The dual JNI + UniFFI bridge existed for migration reasons: the frozen JNI
+surface predates the UniFFI contract, and the sink bridge was kept because
+its 7-symbol ABI was cheaper to freeze than to move under UniFFI callbacks —
+both retired with the native core (commit `50b937f7`, ADR-009).
+The jam feature formerly had two implementations — the Kotlin
+`StreamifyJamCoordinator` state machine used by the UI and the full Rust
+jam engine exposed through UniFFI — both now removed; the historical
+consolidation question was recorded in ADR-004's consequences and closed by
+the `:streamify-jam` module removal (S15, status: removed).
 
 ---
 Verified against commit 8b858b1c. Staleness protocol: docs/adr/README.md.
-<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->
+<!-- doc-verified-against: 23c38b641674e9ec874253e5083f4e9fd8f768f6 -->
