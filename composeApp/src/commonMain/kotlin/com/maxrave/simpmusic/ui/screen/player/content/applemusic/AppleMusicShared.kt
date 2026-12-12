@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -446,6 +447,7 @@ internal fun AppleMusicCompactHeader(
             AppleMusicFloatingCircleButton(icon = SimpIcons.ArrowBackIosNew, onClick = onBack)
             Spacer(modifier = Modifier.width(12.dp))
         }
+        val artworkMorph = LocalAppleMusicArtworkMorph.current
         AsyncImage(
             model =
                 ImageRequest
@@ -458,7 +460,12 @@ internal fun AppleMusicCompactHeader(
             placeholder = rememberHolderPainter(),
             error = rememberHolderPainter(),
             contentDescription = null,
-            modifier = Modifier.size(55.dp).clip(ArtworkShape),
+            modifier =
+                Modifier
+                    .size(55.dp)
+                    .onGloballyPositioned { coords -> artworkMorph?.recordCompactArt(coords) }
+                    .graphicsLayer { alpha = if (artworkMorph?.hidesRestingArtwork() == true) 0f else 1f }
+                    .clip(ArtworkShape),
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(
