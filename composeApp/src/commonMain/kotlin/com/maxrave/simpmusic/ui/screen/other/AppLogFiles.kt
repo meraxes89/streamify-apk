@@ -311,8 +311,8 @@ internal suspend fun exportLog(chooserTitle: String): Boolean {
                             .map(::File)
                             .filter(File::exists)
                             .forEach { file ->
-                                file.bufferedReader().useLines { seq ->
-                                    seq.forEach { line -> appendLine(redactSecrets(line)) }
+                                file.readText().lineSequence().forEach { line ->
+                                    appendLine(redactSecrets(line))
                                 }
                             }
                     }

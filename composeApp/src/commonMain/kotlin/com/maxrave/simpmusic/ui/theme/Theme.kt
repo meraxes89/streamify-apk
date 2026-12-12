@@ -287,8 +287,8 @@ fun AppTheme(
             reduceMotion = reduceMotion,
         )
     SystemBarAppearanceEffect(isDark)
-    val baseTypography = remember(colorScheme) { typo(colorScheme = colorScheme, forceDark = false) }
-    val forcedDarkTypography = remember(colorScheme) { typo(colorScheme = colorScheme, forceDark = true) }
+    val baseTypography = typo(colorScheme = colorScheme, forceDark = false)
+    val forcedDarkTypography = typo(colorScheme = colorScheme, forceDark = true)
     MaterialExpressiveTheme(
         colorScheme = animatedColorScheme,
         content = {
