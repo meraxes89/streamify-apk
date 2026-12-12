@@ -244,7 +244,7 @@ compose.desktop {
                 appCategory = "AudioVideo"
                 menuGroup = "AudioVideo"
                 debMaintainer = "Streamify <zephyr4289@gmail.com>"
-                rpmLicenseType = "GPL-3.0"
+                rpmLicenseType = "AGPL-3.0-or-later"
                 packageVersion =
                     libs.versions.version.name
                         .get()

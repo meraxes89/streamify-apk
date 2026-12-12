@@ -27,6 +27,7 @@ const bytes = VideoPlaybackAbrRequest.encode({{
   }},
   initializationFormatIds: [{{ itag: 251, lastModified: '1700000000000' }}],
   bufferedRanges: [],
+  partialSegments: [],
   videoPlaybackUstreamerConfig: Buffer.from('CgIIAQ==', 'base64'),
   selectedAudioFormatIds: [{{ itag: 251, lastModified: '1700000000000' }}],
   selectedVideoFormatIds: [],
