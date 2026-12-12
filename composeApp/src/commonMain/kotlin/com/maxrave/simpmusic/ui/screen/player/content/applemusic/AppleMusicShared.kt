@@ -829,8 +829,7 @@ internal fun AppleMusicTransportRow(
                         tint = Color.White,
                         glyphSize = 46.dp,
                         diameter = 92.dp,
-                    ).appleMusicPressInflate()
-                    .size(56.dp)
+                    ).size(56.dp)
                     .clip(CircleShape),
         ) {
             PlayerSkipGlyph(
@@ -892,8 +891,7 @@ internal fun AppleMusicTransportRow(
                         tint = Color.White,
                         glyphSize = 46.dp,
                         diameter = 92.dp,
-                    ).appleMusicPressInflate()
-                    .size(56.dp)
+                    ).size(56.dp)
                     .clip(CircleShape),
         ) {
             PlayerSkipGlyph(
