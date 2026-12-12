@@ -1,0 +1,348 @@
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -73,6 +73,7 @@
+ import com.maxrave.media3.audio.EqualizerAudioProcessor
+ import com.maxrave.media3.audio.EqualizerCurve
+ import com.maxrave.media3.audio.SleepFadeAudioProcessor
++import com.maxrave.media3.audio.StreamifyDspAudioSink
+ import com.maxrave.media3.audio.VolumeBoostAudioProcessor
+ import com.maxrave.media3.di.isOnlineNow
+ import com.maxrave.media3.service.mediasourcefactory.isLiveStreamDetected
+@@ -1103,66 +1104,50 @@
+             )
+         val sonic = SonicAudioProcessor()
+ 
++        val dspProcessors: Array<AudioProcessor> =
++            arrayOf(
++                headBridge,
++                equalizer,
++                echo,
++                reverb,
++                crossfadeFilter,
++                sleepFade,
++                eightD,
++                volumeBoost,
++                peakLimiter,
++                tailBridge,
++            )
++
+         val perPlayerRenderers =
+             object : DefaultRenderersFactory(context) {
+                 override fun buildAudioSink(
+                     context: Context,
+                     enableFloatOutput: Boolean,
+                     enableAudioTrackPlaybackParams: Boolean,
+-                ): AudioSink =
+-                    DefaultAudioSink
+-                        .Builder(context)
+-                        .setEnableFloatOutput(enableFloatOutput)
+-                        .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
+-                        .setAudioProcessorChain(
+-                            object : DefaultAudioSink.DefaultAudioProcessorChain(
+-                                // Equalizer first, matching the desktop graph, where the ten
+-                                // `equalizer` entries sit ahead of everything else in mpv's `af`
+-                                // list — it decides which stage a boost can clip in, and the
+-                                // preamp that makes room for the boost belongs with it. Then the
+-                                // two effects, and only then the crossfade filter: an echo tail
+-                                // and a reverb tail belong to the track that caused them, so the
+-                                // crossfade has to be able to sweep them out along with it rather
+-                                // than the other way round. The sleep fade is the master
+-                                // attenuation; only the 8D pan, a gain matrix it commutes with,
+-                                // comes after it (see below).
+-                                arrayOf(headBridge, equalizer, echo, reverb, crossfadeFilter, sleepFade),
+-                                silenceSkipping,
+-                                sonic,
+-                            ) {
+-                                // Keep the existing chain/timing methods, but rotate the final
+-                                // PCM after Sonic. One turn then lasts the selected wall-clock
+-                                // duration even when playback speed or DJ tempo changes.
+-                                // DefaultAudioSink builds its pipeline from getAudioProcessors()
+-                                // (media3 1.11.1 DefaultAudioSink.java:759).
+-                                //
+-                                // Order (#549 review): silence skipping runs FIRST, on raw
+-                                // PCM16 — media3's SilenceSkippingAudioProcessor rejects
+-                                // Float32 (returns NOT_SET in 1.11.1), so behind the head
+-                                // bridge it was silently inactive and the skip-silence
+-                                // setting did nothing. Sonic accepts float (verified in
+-                                // 1.11.1 source) and stays after the sleep fade as before.
+-                                // The chain's own playback-parameter/skip-silence/duration
+-                                // methods still drive these same instances.
+-                                private val orderedProcessors =
+-                                    arrayOf(
+-                                        silenceSkipping,
+-                                        headBridge,
+-                                        equalizer,
+-                                        echo,
+-                                        reverb,
+-                                        crossfadeFilter,
+-                                        sleepFade,
+-                                        sonic,
+-                                        eightD,
+-                                        volumeBoost,
+-                                        peakLimiter,
+-                                        tailBridge,
+-                                    )
+-
+-                                override fun getAudioProcessors(): Array<AudioProcessor> = orderedProcessors
+-                            },
+-                        ).build().let { waveformReader.playbackSink(it, mediaId) }
++                ): AudioSink {
++                    // Stock DefaultAudioSink processor chain (ADR-032, mirrors BitChord's
++                    // PrecisionAudioSink): SilenceSkipping and Sonic stay inside Media3,
++                    // while Streamify's custom DSP runs upstream in StreamifyDspAudioSink.
++                    val defaultSink =
++                        DefaultAudioSink
++                            .Builder(context)
++                            .setEnableFloatOutput(enableFloatOutput)
++                            .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
++                            .setAudioProcessorChain(
++                                DefaultAudioSink.DefaultAudioProcessorChain(
++                                    emptyArray<AudioProcessor>(),
++                                    silenceSkipping,
++                                    sonic,
++                                ),
++                            ).build()
++                    val dspSink =
++                        StreamifyDspAudioSink(
++                            delegate = defaultSink,
++                            processors = dspProcessors,
++                            isAudible = { ownsSession },
++                        )
++                    return waveformReader.playbackSink(dspSink, mediaId)
++                }
+             }
+ 
+         val player =
+diff --git a/media/media3/src/main/java/com/maxrave/media3/audio/StreamifyDspAudioSink.kt b/media/media3/src/main/java/com/maxrave/media3/audio/StreamifyDspAudioSink.kt
+new file mode 100644
+--- /dev/null
++++ b/media/media3/src/main/java/com/maxrave/media3/audio/StreamifyDspAudioSink.kt
+@@ -0,0 +1,183 @@
++package com.maxrave.media3.audio
++
++import androidx.media3.common.C
++import androidx.media3.common.Format
++import androidx.media3.common.audio.AudioProcessor
++import androidx.media3.common.util.UnstableApi
++import androidx.media3.exoplayer.audio.AudioSink
++import androidx.media3.exoplayer.audio.ForwardingAudioSink
++import java.nio.ByteBuffer
++
++/**
++ * Pure helper gating sink telemetry writes to the currently audible player (ADR-032).
++ */
++internal fun shouldPublishSinkTelemetry(isAudible: Boolean): Boolean = isAudible
++
++/**
++ * Pure buffer-retention helper for [StreamifyDspAudioSink] (ADR-032, mirrors BitChord's
++ * `PrecisionAudioSink` partial-consumption contract): when [delegate] returns `false`, the
++ * same processed buffer must be kept and re-offered on the next `handleBuffer` call.
++ */
++internal class PendingSinkBuffer {
++    var buffer: ByteBuffer? = null
++        private set
++    var presentationTimeUs: Long = C.TIME_UNSET
++        private set
++    var encodedAccessUnitCount: Int = 0
++        private set
++
++    fun hasPending(): Boolean = buffer?.hasRemaining() == true
++
++    fun store(
++        output: ByteBuffer,
++        timeUs: Long,
++        accessUnitCount: Int,
++    ) {
++        buffer = output
++        presentationTimeUs = timeUs
++        encodedAccessUnitCount = accessUnitCount
++    }
++
++    fun clear() {
++        buffer = null
++        presentationTimeUs = C.TIME_UNSET
++        encodedAccessUnitCount = 0
++    }
++}
++
++/**
++ * Upstream DSP [ForwardingAudioSink] (ADR-032, mirroring BitChord's `PrecisionAudioSink`).
++ *
++ * Runs Streamify's custom Float32/PCM [AudioProcessor] chain **before** [DefaultAudioSink],
++ * leaving [DefaultAudioSink]'s own `DefaultAudioProcessorChain` completely stock (only
++ * `SilenceSkippingAudioProcessor` and `SonicAudioProcessor`).
++ *
++ * Partial consumption from [delegate] is handled by retaining the exact same output
++ * [ByteBuffer] inside [PendingSinkBuffer] until [delegate] accepts all remaining bytes.
++ * Compressed/non-PCM formats pass straight through untouched.
++ */
++@UnstableApi
++class StreamifyDspAudioSink(
++    delegate: AudioSink,
++    private val processors: Array<AudioProcessor>,
++    private val isAudible: () -> Boolean = { true },
++    private val onOutputFormatConfigured: ((Format) -> Unit)? = null,
++) : ForwardingAudioSink(delegate) {
++    private val activeProcessors = mutableListOf<AudioProcessor>()
++    private val pending = PendingSinkBuffer()
++    private var dspActive = false
++    private var outputPcmFormat: AudioProcessor.AudioFormat = AudioProcessor.AudioFormat.NOT_SET
++
++    override fun configure(
++        inputFormat: Format,
++        specifiedBufferSize: Int,
++        outputChannels: IntArray?,
++    ) {
++        pending.clear()
++        activeProcessors.clear()
++        dspActive = false
++
++        val pcmEncoding = inputFormat.pcmEncoding
++        val isLinearPcm =
++            pcmEncoding == C.ENCODING_PCM_16BIT || pcmEncoding == C.ENCODING_PCM_FLOAT
++        if (!isLinearPcm || inputFormat.sampleRate <= 0 || inputFormat.channelCount <= 0) {
++            super.configure(inputFormat, specifiedBufferSize, outputChannels)
++            return
++        }
++
++        var currentFormat =
++            AudioProcessor.AudioFormat(
++                inputFormat.sampleRate,
++                inputFormat.channelCount,
++                pcmEncoding,
++            )
++        for (processor in processors) {
++            val out = processor.configure(currentFormat)
++            if (processor.isActive && out != AudioProcessor.AudioFormat.NOT_SET) {
++                activeProcessors += processor
++                processor.flush()
++                currentFormat = out
++            }
++        }
++
++        dspActive = activeProcessors.isNotEmpty()
++        outputPcmFormat = currentFormat
++        val delegateFormat =
++            if (dspActive) {
++                inputFormat
++                    .buildUpon()
++                    .setPcmEncoding(currentFormat.encoding)
++                    .setSampleRate(currentFormat.sampleRate)
++                    .setChannelCount(currentFormat.channelCount)
++                    .build()
++            } else {
++                inputFormat
++            }
++        if (shouldPublishSinkTelemetry(isAudible())) {
++            onOutputFormatConfigured?.invoke(delegateFormat)
++        }
++        super.configure(delegateFormat, specifiedBufferSize, outputChannels)
++    }
++
++    override fun handleBuffer(
++        buffer: ByteBuffer,
++        presentationTimeUs: Long,
++        encodedAccessUnitCount: Int,
++    ): Boolean {
++        if (!dspActive) {
++            return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
++        }
++
++        // First drain any partially consumed buffer retained from the previous call.
++        if (pending.hasPending()) {
++            val retained = pending.buffer ?: return true
++            val consumed =
++                super.handleBuffer(
++                    retained,
++                    pending.presentationTimeUs,
++                    pending.encodedAccessUnitCount,
++                )
++            if (!consumed || retained.hasRemaining()) {
++                return false
++            }
++            pending.clear()
++        }
++
++        var stageBuffer = buffer
++        for (processor in activeProcessors) {
++            if (stageBuffer.hasRemaining()) {
++                processor.queueInput(stageBuffer)
++            }
++            stageBuffer = processor.output
++            if (!stageBuffer.hasRemaining()) {
++                return !buffer.hasRemaining()
++            }
++        }
++
++        val consumed = super.handleBuffer(stageBuffer, presentationTimeUs, encodedAccessUnitCount)
++        if (!consumed || stageBuffer.hasRemaining()) {
++            pending.store(stageBuffer, presentationTimeUs, encodedAccessUnitCount)
++            return false
++        }
++        return !buffer.hasRemaining()
++    }
++
++    override fun flush() {
++        pending.clear()
++        for (processor in activeProcessors) {
++            processor.flush()
++        }
++        super.flush()
++    }
++
++    override fun reset() {
++        pending.clear()
++        for (processor in processors) {
++            processor.reset()
++        }
++        activeProcessors.clear()
++        dspActive = false
++        outputPcmFormat = AudioProcessor.AudioFormat.NOT_SET
++        super.reset()
++    }
++}
+diff --git a/media/media3/src/test/java/com/maxrave/media3/audio/StreamifyDspAudioSinkTest.kt b/media/media3/src/test/java/com/maxrave/media3/audio/StreamifyDspAudioSinkTest.kt
+new file mode 100644
+--- /dev/null
++++ b/media/media3/src/test/java/com/maxrave/media3/audio/StreamifyDspAudioSinkTest.kt
+@@ -0,0 +1,39 @@
++package com.maxrave.media3.audio
++
++import androidx.media3.common.util.UnstableApi
++import java.nio.ByteBuffer
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertSame
++import kotlin.test.assertTrue
++
++@UnstableApi
++class StreamifyDspAudioSinkTest {
++    @Test
++    fun pendingSinkBufferRetainsExactInstanceUntilCleared() {
++        val pending = PendingSinkBuffer()
++        assertFalse(pending.hasPending())
++
++        val buf = ByteBuffer.wrap(byteArrayOf(1, 2, 3, 4))
++        pending.store(buf, timeUs = 42_000L, accessUnitCount = 1)
++        assertTrue(pending.hasPending())
++        assertSame(buf, pending.buffer)
++        assertEquals(42_000L, pending.presentationTimeUs)
++        assertEquals(1, pending.encodedAccessUnitCount)
++
++        // Advance to end -> no longer pending
++        buf.position(buf.limit())
++        assertFalse(pending.hasPending())
++
++        pending.clear()
++        assertFalse(pending.hasPending())
++        assertEquals(0, pending.encodedAccessUnitCount)
++    }
++
++    @Test
++    fun telemetryGateOnlyPublishesForAudibleSink() {
++        assertTrue(shouldPublishSinkTelemetry(isAudible = true))
++        assertFalse(shouldPublishSinkTelemetry(isAudible = false))
++    }
++}

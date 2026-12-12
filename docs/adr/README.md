@@ -39,6 +39,7 @@ decision requires a new ADR that links back.
 | [ADR-029](ADR-029-saavn-review-critical-fixes.md) | Review-driven critical fixes for the Saavn consolidation (0025–0027) | Accepted |
 | [ADR-030](ADR-030-saavn-review-batch2.md) | Review batch 2 — transient error channel, epoch funnel, pending hygiene | Accepted |
 | [ADR-031](ADR-031-saavn-issue-578-fixes.md) | Issue #578 fixes — paused/pre-READY swap races, badge settles, wiring tests | Accepted |
+| [ADR-032](ADR-032-persistent-player-pool-and-dsp-sink.md) | Persistent 2-player pool, upstream DSP AudioSink, and 48 kHz Bluetooth output | Accepted |
 
 ## Format
 
