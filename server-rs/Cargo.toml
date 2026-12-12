@@ -20,7 +20,7 @@ version = "3.0.0"
 edition = "2021"
 rust-version = "1.83"
 description = "1:1 Rust port of the Streamify relay server (server/) — axum/tokio/reqwest data plane"
-license = "MIT"
+license = "AGPL-3.0-or-later"
 publish = false
 default-run = "streamify-server-rs"
 
