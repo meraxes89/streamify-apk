@@ -1,0 +1,191 @@
+diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+--- a/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
++++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/CrossfadeExoPlayerAdapter.kt
+@@ -305,6 +305,17 @@
+ ): Boolean = startPositionMs > 0L || (hasPrecachedEntry && outgoingWasPlaying)
+ 
+ /**
++ * Whether [CrossfadeExoPlayerAdapter] should trigger a one-shot flush-seek right after the new
++ * player enters `isPlaying = true` (#606). On Bluetooth A2DP, seeking before `player.play()` can
++ * be a no-op when `DefaultAudioSink` has not yet opened its `AudioTrack`, leaving the first
++ * active track silent until a user seek recreates it.
++ */
++internal fun shouldFlushAfterTrackStart(
++    outgoingWasPlaying: Boolean,
++    shouldPlay: Boolean,
++): Boolean = outgoingWasPlaying && shouldPlay
++
++/**
+  * ExoPlayer implementation of [MediaPlayerInterface] with crossfade support.
+  *
+  * Architecture mirrors [com.simpmusic.media_jvm.GstreamerPlayerAdapter]:
+@@ -863,6 +874,11 @@
+             ?.takeIf { it != AudioManager.ERROR && it > 0 }
+             ?: 0
+ 
++    // One-shot post-start AudioSink flush (#606): ensures the newly opened AudioTrack is flushed
++    // once playback actually starts after replacing an actively playing outgoing player.
++    private var pendingPostStartFlushPlayer: ExoPlayer? = null
++    private var suppressNextFlushDiscontinuityPlayer: ExoPlayer? = null
++
+     // Create an initial idle ExoPlayer for MediaSession to hold
+     private val initialPlayerWithFilter = createExoPlayerInstance()
+ 
+@@ -1173,6 +1189,12 @@
+         if (sharedAudioSessionId > 0) {
+             player.audioSessionId = sharedAudioSessionId
+         }
++        Logger.i(
++            TAG,
++            "Switch#606 buildPlayer: id=$mediaId route=${activeOutput?.kind} " +
++                "floatTrack=$useFloatTrack btBitDepth=${bluetoothTracker.codec.value?.bitDepth} " +
++                "session=${player.audioSessionId} shared=$sharedAudioSessionId",
++        )
+ 
+         // Every way a player starts (play(), a precache promoted, a crossfade's incoming player)
+         // goes through playWhenReady, so 8D learns it here without being threaded through them all.
+@@ -2402,6 +2424,8 @@
+                     val oldPlayer = currentPlayer
+                     val oldPlayerWasPlaying =
+                         oldPlayer?.let { it.playWhenReady && it.playbackState != Player.STATE_ENDED } == true
++                    val oldSessionId = oldPlayer?.audioSessionId ?: -1
++                    val oldPlaybackState = oldPlayer?.playbackState ?: -1
+                     if (oldPlayer != null) {
+                         try {
+                             oldPlayer.pause()
+@@ -2455,11 +2479,30 @@
+                         pipelineCollector.detach(oldPlayer)
+                         try {
+                             oldPlayer.release()
++                            Logger.i(
++                                TAG,
++                                "Switch#606 oldReleased: oldState=$oldPlaybackState " +
++                                    "oldSession=$oldSessionId oldWasPlaying=$oldPlayerWasPlaying",
++                            )
+                         } catch (e: Exception) {
+                             Logger.w(TAG, "Error releasing old player: ${e.message}")
+                         }
+                     }
+ 
++                    // 4b. Schedule one-shot post-start AudioSink flush if replacing an active player (#606).
++                    val willPostStartFlush = shouldFlushAfterTrackStart(oldPlayerWasPlaying, shouldPlay)
++                    pendingPostStartFlushPlayer = if (willPostStartFlush) player else null
++                    suppressNextFlushDiscontinuityPlayer = null
++                    Logger.i(
++                        TAG,
++                        "Switch#606 load: id=$videoId cached=${cachedPlayerEntry != null} " +
++                            "oldWasPlaying=$oldPlayerWasPlaying oldSession=$oldSessionId " +
++                            "newSession=${player.audioSessionId} shared=$sharedAudioSessionId " +
++                            "startPos=$startPositionMs shouldPlay=$shouldPlay " +
++                            "preSeek=${shouldSeekOnTrackLoad(startPositionMs, cachedPlayerEntry != null, oldPlayerWasPlaying)} " +
++                            "postStartFlush=$willPostStartFlush",
++                    )
++
+                     // 5. Seek/flush before attaching active listener so a promotion-time flush does
+                     // not emit spurious onSeeked(0) or cancel the precached_promotion swap eval.
+                     if (shouldSeekOnTrackLoad(startPositionMs, cachedPlayerEntry != null, oldPlayerWasPlaying)) {
+@@ -2623,7 +2666,23 @@
+                         Logger.d(TAG, "Ignoring onPlaybackStateChanged from non-current player")
+                         return
+                     }
++                    Logger.i(
++                        TAG,
++                        "Switch#606 isPlaying=$isPlaying state=${player.playbackState} " +
++                            "pos=${player.currentPosition} session=${player.audioSessionId} " +
++                            "pendingFlush=${pendingPostStartFlushPlayer === player}",
++                    )
+                     if (isPlaying) {
++                        if (pendingPostStartFlushPlayer === player) {
++                            pendingPostStartFlushPlayer = null
++                            suppressNextFlushDiscontinuityPlayer = player
++                            val flushPos = player.currentPosition.coerceAtLeast(0L)
++                            Logger.i(
++                                TAG,
++                                "Switch#606 postStartFlush: seekTo(${flushPos}ms) session=${player.audioSessionId}",
++                            )
++                            player.seekTo(flushPos)
++                        }
+                         if (internalState != InternalState.PLAYING) {
+                             transitionToState(InternalState.PLAYING)
+                             notifyEqualizerIntent(true)
+@@ -2638,6 +2697,14 @@
+                     }
+                 }
+ 
++                override fun onAudioSessionIdChanged(audioSessionId: Int) {
++                    if (player != currentPlayer) return
++                    Logger.i(
++                        TAG,
++                        "Switch#606 onAudioSessionIdChanged: session=$audioSessionId shared=$sharedAudioSessionId",
++                    )
++                }
++
+                 override fun onPlayerError(error: PlaybackException) {
+                     if (player != currentPlayer) {
+                         if (isCrossfading && player === secondaryPlayer) {
+@@ -2789,6 +2856,20 @@
+                     // Fires for both in-app seeks and MediaSession/notification seeks — both land on the
+                     // raw ExoPlayer. seekTo() does no manual notification, so this is the single source.
+                     if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
++                        if (suppressNextFlushDiscontinuityPlayer === player) {
++                            suppressNextFlushDiscontinuityPlayer = null
++                            Logger.i(
++                                TAG,
++                                "Switch#606 postStartFlushDiscontinuitySuppressed: " +
++                                    "pos=${newPosition.positionMs}ms session=${player.audioSessionId}",
++                            )
++                            return
++                        }
++                        Logger.i(
++                            TAG,
++                            "Switch#606 seekDiscontinuity: reason=$reason " +
++                                "${oldPosition.positionMs}->${newPosition.positionMs}ms session=${player.audioSessionId}",
++                        )
+                         autoAdvance.resetStallWatchdog()
+                         val dur = player.duration
+                         if (dur > 0) scheduleCrossfadeMessage(player, dur)
+@@ -2868,6 +2949,8 @@
+ 
+         currentPlayer?.let { cleanupPlayerInternal(it) }
+         currentPlayer = null
++        pendingPostStartFlushPlayer = null
++        suppressNextFlushDiscontinuityPlayer = null
+         if (resetStateToIdle) {
+             transitionToState(InternalState.IDLE)
+         }
+diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/ManualTrackSwitchFixTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/ManualTrackSwitchFixTest.kt
+--- a/media/media3/src/test/java/com/maxrave/media3/exoplayer/ManualTrackSwitchFixTest.kt
++++ b/media/media3/src/test/java/com/maxrave/media3/exoplayer/ManualTrackSwitchFixTest.kt
+@@ -55,4 +55,32 @@
+             ),
+         )
+     }
++
++    @Test
++    fun postStartFlushRunsOnlyWhenReplacingPlayingTrackWithAutoPlay() {
++        assertTrue(
++            shouldFlushAfterTrackStart(
++                outgoingWasPlaying = true,
++                shouldPlay = true,
++            ),
++        )
++        assertFalse(
++            shouldFlushAfterTrackStart(
++                outgoingWasPlaying = false,
++                shouldPlay = true,
++            ),
++        )
++        assertFalse(
++            shouldFlushAfterTrackStart(
++                outgoingWasPlaying = true,
++                shouldPlay = false,
++            ),
++        )
++        assertFalse(
++            shouldFlushAfterTrackStart(
++                outgoingWasPlaying = false,
++                shouldPlay = false,
++            ),
++        )
++    }
+ }
