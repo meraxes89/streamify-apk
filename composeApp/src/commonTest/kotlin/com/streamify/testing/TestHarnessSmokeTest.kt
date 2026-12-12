@@ -166,11 +166,13 @@ class TestHarnessSmokeTest {
     fun fakeSettingsStoreRoundTripsEveryTypedShape() {
         val store = FakeSettingsStore()
 
-        store.put("theme", "dark", writerTag = "settings-vm")
+        // Untagged typed writers first, then the tagged put — lastWriterTag
+        // mirrors the most recent write, so it must be read right after it.
         store.putInt("crossfade", 12)
         store.putBoolean("normalize", true)
         store.putFloat("pitch", 1.25f)
         store.putLong("lastSync", 1_780_272_000_000L)
+        store.put("theme", "dark", writerTag = "settings-vm")
 
         assertEquals("dark", store.string("theme"))
         assertEquals(12, store.int("crossfade"))
