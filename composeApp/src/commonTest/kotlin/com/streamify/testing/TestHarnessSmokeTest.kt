@@ -88,7 +88,7 @@ class TestHarnessSmokeTest {
         try {
             // Share the rule's scheduler with runTest so Main-dispatched work
             // advances on the same virtual clock as the test body.
-            runTest(rule.mainDispatcher.scheduler) {
+            runTest(rule.scheduler) {
                 var executed = false
                 val job = launch(Dispatchers.Main) { executed = true }
                 assertFalse(executed, "StandardTestDispatcher must defer Main work")

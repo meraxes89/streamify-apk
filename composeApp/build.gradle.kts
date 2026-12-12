@@ -51,6 +51,11 @@ kotlin {
         compileSdk = 37
         minSdk = 26
         withJava()
+        // #615: opt in to host (JVM) unit tests for the android target — the
+        // KMP android-library plugin disables them by default, so the
+        // commonTest suites never compiled for android and CI had no
+        // :composeApp:testAndroidHostTest task to gate Android PRs.
+        withHostTest { }
         androidResources {
             enable = true
         }

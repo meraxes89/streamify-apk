@@ -8,7 +8,7 @@
 #   * release.yml (tag-driven release, release_mode: true)
 #
 # Jobs:
-#   jvm-unit       the :androidApp:testDebugUnitTest + :composeApp:testDebugUnitTest
+#   jvm-unit       the :androidApp:testDebugUnitTest + :composeApp:testAndroidHostTest
 #                  suites (#615: commonTest + androidUnitTest gate Android PRs too;
 #                  skipExternalNativeBuild: the UniFFI bindgen still runs on the
 #                  host, the NDK lanes do not — the monolith's proven hermetic split).
@@ -97,14 +97,16 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      - name: Run :androidApp:testDebugUnitTest + :composeApp:testDebugUnitTest
+      - name: Run :androidApp:testDebugUnitTest + :composeApp:testAndroidHostTest
         run: |
           chmod +x gradlew
           # #615: commonTest (570 cases) + androidUnitTest now gate Android PRs too —
           # previously only :androidApp:testDebugUnitTest ran (0 test files) and the
           # shared suites were executed solely by the desktop lane's :composeApp:jvmTest,
-          # letting androidMain-only PRs bypass them.
-          ./gradlew :androidApp:testDebugUnitTest :composeApp:testDebugUnitTest \
+          # letting androidMain-only PRs bypass them. The KMP android-library plugin
+          # calls its host unit-test task testAndroidHostTest (enabled via
+          # withHostTest in composeApp/build.gradle.kts).
+          ./gradlew :androidApp:testDebugUnitTest :composeApp:testAndroidHostTest \
             -PskipExternalNativeBuild=true \
             --parallel --build-cache --configuration-cache --stacktrace
 

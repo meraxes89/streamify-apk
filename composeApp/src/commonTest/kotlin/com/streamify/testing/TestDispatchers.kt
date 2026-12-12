@@ -3,27 +3,44 @@ package com.streamify.testing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 
 /**
- * Holder for the two dispatcher shapes #615 names — [StandardTestDispatcher]
- * for scheduler-driven suites (advanceUntilIdle/runCurrent steer execution)
- * and [UnconfinedTestDispatcher] for eager, in-order runs of ViewModels that
- * never suspend in their init block.
+ * Holder for the two dispatcher shapes #615 names — [standard] (a
+ * scheduler-driven [TestDispatcher]: advanceUntilIdle/runCurrent steer
+ * execution) and [unconfined] (an eager [TestDispatcher] for in-order runs
+ * of ViewModels that never suspend in their init block).
  *
- * Shared by both lifecycle helpers below; pass the holder to
- * `runTest(dispatchers.standard.scheduler)` so virtual time and the Main
- * dispatcher share one scheduler.
+ * Pass the holder's scheduler to `runTest(...)` so virtual time and the
+ * Main dispatcher share one clock:
+ *
+ * ```kotlin
+ * private val dispatchers = TestDispatchers()
+ * @BeforeTest fun setUp() = dispatchers.installAsMain()
+ * @AfterTest fun tearDown() = dispatchers.resetMain()
+ * ... = runTest(dispatchers.standard.scheduler) { ... }
+ * ```
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TestDispatchers(
-    val standard: StandardTestDispatcher = StandardTestDispatcher(),
-    val unconfined: UnconfinedTestDispatcher = UnconfinedTestDispatcher(),
+    val standard: TestDispatcher = StandardTestDispatcher(),
+    val unconfined: TestDispatcher = UnconfinedTestDispatcher(),
 ) {
-    /** The dispatcher to install as `Dispatchers.Main` for this test. */
-    val main: StandardTestDispatcher = standard
+    /** The scheduler backing [standard] — pass to `runTest` for one virtual clock. */
+    val scheduler = standard.scheduler
+
+    /** Installs [standard] as `Dispatchers.Main` for this test. */
+    fun installAsMain() {
+        Dispatchers.setMain(standard)
+    }
+
+    /** Restores the real Main dispatcher. */
+    fun resetMain() {
+        Dispatchers.resetMain()
+    }
 }
 
 /**
@@ -38,23 +55,26 @@ class TestDispatchers(
  * @AfterTest fun tearDown() = rule.tearDown()
  * ```
  *
- * [mainDispatcher] is the scheduler to pass to `runTest(...)`; [dispatchers]
- * exposes the unconfined variant for eager child coroutines.
+ * [scheduler] is what to pass to `runTest(...)`; [dispatchers] exposes the
+ * unconfined variant for eager child coroutines.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainDispatcherRule(
     val dispatchers: TestDispatchers = TestDispatchers(),
 ) {
-    /** The dispatcher installed as Main; also the `runTest` scheduler. */
-    val mainDispatcher: StandardTestDispatcher = dispatchers.main
+    /** The scheduler shared by Main and `runTest` — pass to `runTest(...)`. */
+    val scheduler = dispatchers.scheduler
 
-    /** Installs [mainDispatcher] as `Dispatchers.Main`; call from `@BeforeTest`. */
+    /** The Main dispatcher installed by [setUp]. */
+    val mainDispatcher: TestDispatcher = dispatchers.standard
+
+    /** Installs the standard test dispatcher as `Dispatchers.Main`; call from `@BeforeTest`. */
     fun setUp() {
-        Dispatchers.setMain(dispatchers.main)
+        dispatchers.installAsMain()
     }
 
     /** Restores the real Main dispatcher; call from `@AfterTest`. */
     fun tearDown() {
-        Dispatchers.resetMain()
+        dispatchers.resetMain()
     }
 }
