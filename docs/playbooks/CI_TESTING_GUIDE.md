@@ -41,7 +41,7 @@ the same matrix and satisfies the same required check).
 |---|---|---|
 | **Core Engine & C++ DSP** | `_ci-engine.yml` | Rust core `cargo nextest` matrix (2 split shards); C++ ASan+UBSan on `native-dsp`, `native-simd-physics`, `native-telemetry-storage`; build-once native fan-out: Android NDK staticlibs (arm64-v8a + x86_64), Linux + Windows desktop cdylibs |
 | **Rust clippy** | (inline in `ci.yml`) | whole 7-crate workspace, `-D warnings` |
-| **Android Matrix** | `_ci-android.yml` | `:androidApp:testDebugUnitTest` + `:composeApp:testDebugUnitTest` suites (the shared `commonTest` cases gate Android PRs too, #615) + `assembleDebug` universal 2-ABI APK consuming the NDK artifacts; both modules' test reports upload on failure |
+| **Android Matrix** | `_ci-android.yml` | `:androidApp:testDebugUnitTest` + `:composeApp:testAndroidHostTest` suites (the shared `commonTest` cases gate Android PRs too, #615; host tests enabled via `withHostTest` in `composeApp/build.gradle.kts`) + `assembleDebug` universal 2-ABI APK consuming the NDK artifacts; both modules' test reports upload on failure |
 | **Desktop Matrix (Linux, Windows)** | `_ci-desktop.yml` | Compose Multiplatform UI smoke suite (`:desktop:test` + `:shared:desktopTest`, engine-free FakeEnginePort) + JNA engine smoke suite on the real cdylib; `package_installers` mode adds jpackage + the <250 MiB `verifyDesktopSizeBudget` gate (.deb / .msi) |
 | **Apple Unified** | `_ci-ios.yml` | Builds `StreamifyCore.xcframework` (content-addressed cache), **stages it into `iosApp/Frameworks/` so the real engine lane links** (IOS-02), runs the full iOS simulator XCTest suite including the 28 real-lane UniFFI contract tests, the macOS SPM compile gate (`swift build --build-tests`), the macOS desktop cdylib + JNA smoke suite, and (packaging mode) the macOS DMG |
 | **Supabase RLS hardening** | (inline in `ci.yml`) | `supabase/sql/tests/rls_test.sql` — 11 RLS assertions against a real Postgres + pgvector container (SEC-10) — plus the migration-chain replay suites `02`–`06` (`06_sync_v5_catalog_and_contribute.sql` and `05_catalog_metadata_guards.sql` wired in #615), all with `ON_ERROR_STOP=1` |
@@ -96,7 +96,7 @@ Contract: zero `Thread.sleep`, zero real network calls, zero wall-clock
 dependencies — anything time- or dispatcher-dependent goes through the
 fakes above. The smoke suite (`TestHarnessSmokeTest.kt`) pins the harness
 contract and runs under both `:composeApp:jvmTest` (desktop lane) and
-`:composeApp:testDebugUnitTest` (Android lane).
+`:composeApp:testAndroidHostTest` (Android lane).
 
 ## Where are the Test Logs?
 
