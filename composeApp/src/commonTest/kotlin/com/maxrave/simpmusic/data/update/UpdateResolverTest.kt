@@ -106,13 +106,13 @@ class UpdateResolverTest {
                 .route(
                     method = HttpMethod.Get,
                     host = "github.com",
-                    pathPrefix = "/releases/latest/download/version.json",
+                    pathPrefix = "/meraxes89/streamify-apk/releases/latest/download/version.json",
                     body = "not-json{{{",
                 )
                 .route(
                     method = HttpMethod.Head,
                     host = "github.com",
-                    pathPrefix = "/releases/latest/download/SHA256SUMS",
+                    pathPrefix = "/meraxes89/streamify-apk/releases/latest/download/SHA256SUMS",
                     status = HttpStatusCode.OK,
                 )
                 .route(
@@ -149,7 +149,7 @@ class UpdateResolverTest {
                 .route(
                     method = HttpMethod.Head,
                     host = "github.com",
-                    pathPrefix = "/releases/latest/download/SHA256SUMS",
+                    pathPrefix = "/meraxes89/streamify-apk/releases/latest/download/SHA256SUMS",
                     status = HttpStatusCode.Found,
                     headers =
                         io.ktor.http.headersOf(
@@ -193,7 +193,7 @@ class UpdateResolverTest {
                 .route(
                     method = HttpMethod.Head,
                     host = "github.com",
-                    pathPrefix = "/releases/latest/download/SHA256SUMS",
+                    pathPrefix = "/meraxes89/streamify-apk/releases/latest/download/SHA256SUMS",
                     status = HttpStatusCode.Found,
                     headers =
                         io.ktor.http.headersOf(
@@ -255,7 +255,7 @@ class UpdateResolverTest {
                 .route(
                     method = HttpMethod.Head,
                     host = "github.com",
-                    pathPrefix = "/releases/latest/download/SHA256SUMS",
+                    pathPrefix = "/meraxes89/streamify-apk/releases/latest/download/SHA256SUMS",
                     status = HttpStatusCode.OK,
                 )
                 .route(
@@ -297,7 +297,7 @@ class UpdateResolverTest {
                 .route(
                     method = HttpMethod.Head,
                     host = "github.com",
-                    pathPrefix = "/releases/latest/download/SHA256SUMS",
+                    pathPrefix = "/meraxes89/streamify-apk/releases/latest/download/SHA256SUMS",
                     status = HttpStatusCode.OK,
                 )
                 .route(
