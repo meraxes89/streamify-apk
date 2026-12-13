@@ -31,15 +31,10 @@ internal val AppleMusicLyricFontSize = 28.sp
 internal val AppleMusicLyricLineHeight = 34.sp
 internal val AppleMusicLyricGap = 20.dp
 
-// Sizing from .lyricSubLine { font-size: max(0.5em, 10px); line-height: 1.5em }.
-//
-// Its `opacity: 0.3` is deliberately NOT copied. That rule dresses AMLL's romanisation/ruby row —
-// a pronunciation aid you glance at — whereas this row is the TRANSLATION, which the user turned
-// on specifically to read. At 0.3 it was unreadable even on the line being sung. It follows the
-// line's own colour instead: white-ish while sung, grey with the rest. (The swept panel now
-// renders sub-lines at these colours with its own falloff alpha on top.)
-internal val AppleMusicSubLineFontSize = 14.sp
-internal val AppleMusicSubLineHeight = 21.sp
+// BitChord parity sub-line sizing (PlayerLyrics.kt: SUB_LYRIC_FONT_SIZE / SUB_LYRIC_LINE_HEIGHT):
+// caption-sized pronunciation/translation tucked under the lead line so the pair reads as one unit.
+internal val AppleMusicSubLineFontSize = 20.sp
+internal val AppleMusicSubLineHeight = 25.sp
 
 // .lyricLineWrapper { border-radius: 0.25em } plus its :hover / :active background. There is no
 // hover on a phone, so the press state takes the more visible of the two (#fff1). Note it is a
