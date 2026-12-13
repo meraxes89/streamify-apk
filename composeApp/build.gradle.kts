@@ -228,6 +228,14 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.coroutines.android.get()}")
             implementation("io.ktor:ktor-client-mock:${libs.versions.ktor.get()}")
         }
+        jvmTest.dependencies {
+            // #618 DI graph verification: koin-test's Module.verify() is the
+            // official static graph traversal (constructor-closure check, no
+            // instantiation). Test-only, BOM-aligned with the app's Koin 4.2.2;
+            // no production dependency is added.
+            implementation(libs.koin.test)
+            implementation(project.dependencies.platform(libs.koin.bom))
+        }
         jvmMain.dependencies {
             // Desktop app entry (main.kt), jpackage/Conveyor
             // packaging, and tray icon live in :desktopApp per the
