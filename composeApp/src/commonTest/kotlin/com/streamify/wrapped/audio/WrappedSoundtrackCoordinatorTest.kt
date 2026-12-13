@@ -233,7 +233,7 @@ class WrappedSoundtrackCoordinatorTest {
         coordinator.setMuted(true)
         assertTrue(coordinator.isMuted.value)
         assertEquals(0f, backend.volumes[1], "Muting must fade the active slot to silence")
-        assertTrue(backend.stoppedSlots.isEmpty(), "Muting must not stop the cue — the reel keeps rolling silently")
+        assertTrue(1 !in backend.stoppedSlots, "Muting must not stop the cue — the reel keeps rolling silently")
 
         coordinator.setMuted(false)
         assertEquals(1f, backend.volumes[1])

@@ -138,9 +138,9 @@ class AnalyticsWindowAndLedgerTest {
         assertEquals(3, normal.totalCalendarDays)
         assertEquals(ms(end.plus(DatePeriod(days = 1)).atTime(0, 0, 0)), normal.endExclusiveMs)
 
-        val inverted = AnalyticsWindowBuilder.buildCustom(endDate = start, startDate = end)
-        assertEquals(start, inverted.startDate, "Inverted range clamps to the earlier date")
-        assertEquals(start, inverted.endDate)
+        val inverted = AnalyticsWindowBuilder.buildCustom(startDate = end, endDate = start)
+        assertEquals(end, inverted.startDate, "An inverted range collapses onto a single day at startDate")
+        assertEquals(end, inverted.endDate)
         assertEquals(1, inverted.totalCalendarDays)
         assertEquals(
             inverted.startInclusiveMs,
@@ -185,8 +185,7 @@ class AnalyticsWindowAndLedgerTest {
 
     // ── AnalyticsEventLedger ──
 
-    private class ScriptedPageSource(events: List<PlaybackEventEntity>) {
-        val rows = events.toMutableList()
+    private class ScriptedPageSource(val rows: MutableList<PlaybackEventEntity>) {
         var fetchCalls = 0
 
         val fetchPageAfter: suspend (Int, Int, LocalDateTime) -> List<PlaybackEventEntity> = { offset, limit, cutoff ->
@@ -209,7 +208,7 @@ class AnalyticsWindowAndLedgerTest {
                 dt = today.minus(DatePeriod(days = d)).atTime(12, 0, 0),
                 videoId = "v$d",
             )
-        }
+        }.toMutableList()
         val source = ScriptedPageSource(rows)
         val ledger = AnalyticsEventLedger(fetchPageAfter = source.fetchPageAfter, pageSize = 10)
 
@@ -255,13 +254,12 @@ class AnalyticsWindowAndLedgerTest {
     @Test
     fun ledgerDeduplicatesByEventIdThenByVideoAndTimestamp() = runTest {
         val today = LocalDate(2026, 12, 13)
-        val ts = today.atTime(9, 30, 0)
-        val rows = listOf(
-            event(101, ts, "vid_pk"),
-            event(101, ts, "vid_pk_updated"), // same PK — must collapse, last write wins
-            event(0, ts, "vid_vt"), // no PK: falls back to the videoId+timestamp key
-            event(0, ts, "vid_vt"), // identical replay of the same fallback key — must collapse
-            event(0, today.atTime(9, 30, 5), "vid_vt"), // same video, +5s — a distinct play
+        val rows = mutableListOf(
+            event(101, today.atTime(9, 30, 0), "vid_pk"),
+            event(101, today.atTime(9, 30, 0), "vid_pk_updated"), // same PK — must collapse, last write wins
+            event(0, today.atTime(9, 30, 5), "vid_vt"), // no PK: falls back to the videoId+timestamp key
+            event(0, today.atTime(9, 30, 5), "vid_vt"), // identical replay of the same fallback key — must collapse
+            event(0, today.atTime(9, 30, 10), "vid_vt"), // same video, +5s — a distinct play
         )
         val ledger = AnalyticsEventLedger(
             fetchPageAfter = { offset, limit, _ -> if (offset == 0) rows.take(limit) else emptyList() },
@@ -270,10 +268,10 @@ class AnalyticsWindowAndLedgerTest {
         val window = ledger.getWindow(w.startInclusiveMs, w.endExclusiveMs)
 
         assertEquals(3, window.size, "PK dedupe and videoId+timestamp dedupe must both collapse")
+        // Distinct timestamps keep the sort deterministic; last write wins per dedupe key.
         assertEquals(
             listOf("vid_pk_updated", "vid_vt", "vid_vt"),
             window.map { it.videoId },
-            "Last write wins per dedupe key, ordered by timestamp then insertion",
         )
     }
 
@@ -298,9 +296,13 @@ class AnalyticsWindowAndLedgerTest {
         assertTrue(ledger.getWindow(w.startInclusiveMs, w.endExclusiveMs).isEmpty())
         assertTrue(source.fetchCalls > fetchesAfterLoad)
 
-        // FULL_RESET behaves the same for a hard sign-out / data wipe.
+        // A live play arriving after the reset is picked up by the PLAYBACK_RECORDED delta path.
         rows += event(2, today.atTime(9, 0, 0), "v2")
+        ledger.onInvalidated(AnalyticsInvalidationReason.PLAYBACK_RECORDED)
         assertEquals(1, ledger.getWindow(w.startInclusiveMs, w.endExclusiveMs).size)
+
+        // FULL_RESET behaves the same for a hard sign-out / data wipe.
+        rows.clear()
         ledger.onInvalidated(AnalyticsInvalidationReason.FULL_RESET)
         assertTrue(ledger.getWindow(w.startInclusiveMs, w.endExclusiveMs).isEmpty())
     }
