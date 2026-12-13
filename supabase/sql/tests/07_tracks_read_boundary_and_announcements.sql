@@ -145,7 +145,10 @@ DECLARE
     v_res JSONB;
     v_missing TEXT[];
 BEGIN
-    v_res := public.get_tracks_batch(ARRAY['rbStub001', 'rbReal003']);
+    -- Batch ids go through _plane_d_normalize_track_id: raw ids without a
+    -- source prefix must be 11-char ids to normalize, so the suite passes
+    -- the canonical yt: form (the shape clients are told to send).
+    v_res := public.get_tracks_batch(ARRAY['yt:rbStub001', 'yt:rbReal003']);
     IF (v_res->>'status') IS DISTINCT FROM 'OK' THEN
         RAISE EXCEPTION 'READ BOUNDARY REGRESSION: expected OK, got %', v_res;
     END IF;
@@ -163,7 +166,7 @@ BEGIN
     -- known_versions short-circuit: a matching catalog_version skips the
     -- track payload and lands in unchanged_ids.
     v_res := public.get_tracks_batch(
-        ARRAY['rbReal003'],
+        ARRAY['yt:rbReal003'],
         p_known_versions := jsonb_build_object('yt:rbReal003',
             (SELECT catalog_version FROM public.track_index WHERE id = 'yt:rbReal003'))
     );

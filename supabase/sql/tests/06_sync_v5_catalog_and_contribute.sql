@@ -124,7 +124,7 @@ BEGIN
     END IF;
 
     -- A requested NULL-title stub must come back missing, never emitted with a null title.
-    v_res := public.get_tracks_batch(ARRAY['stubNull001', 'realSide001']);
+    v_res := public.get_tracks_batch(ARRAY['yt:stubNull001', 'yt:realSide001']);
     IF (v_res->>'status') <> 'OK' THEN
         RAISE EXCEPTION 'GET_TRACKS_BATCH REGRESSION: OK expected: %', v_res;
     END IF;
