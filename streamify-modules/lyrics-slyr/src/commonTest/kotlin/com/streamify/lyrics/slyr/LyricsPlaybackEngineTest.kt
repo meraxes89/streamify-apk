@@ -86,9 +86,10 @@ class LyricsPlaybackEngineTest {
         // needs to be within float noise of zero at the endpoints.
         assertTrue(abs(LyricsPlaybackEngine.evaluateVisualGlow(1.0f)) < 1e-6f)
         assertEquals(1.0f, LyricsPlaybackEngine.evaluateVisualGlow(0.5f), 1e-6f)
-        // Out-of-range inputs clamp instead of extrapolating.
+        // Out-of-range inputs clamp into the envelope instead of extrapolating
+        // (2.0 clamps to 1.0, i.e. the sin(π) endpoint residue again).
         assertEquals(0.0f, LyricsPlaybackEngine.evaluateVisualGlow(-1.0f))
-        assertEquals(0.0f, LyricsPlaybackEngine.evaluateVisualGlow(2.0f))
+        assertTrue(abs(LyricsPlaybackEngine.evaluateVisualGlow(2.0f)) < 1e-6f)
 
         val midpointScale = LyricsPlaybackEngine.evaluateVisualScale(0.5f)
         assertTrue(midpointScale in 1.0f..1.051f)
