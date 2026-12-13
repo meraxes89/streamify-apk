@@ -8,7 +8,7 @@
     "allowedExtraDomains": []
   },
   "issuedAtEpochMs": 1797152833531,
-  "signatureHex": "741024494f759a153fa2290493495a2a1179894a78b5f1bb67be061084dd942ea12ce87da2ad25923635897cff474617e659bb142f706673fa90a399115ac80c",
+  "signatureHex": "c8575fcad4b1802ecad1673386352a6c7975ebf7e39440380902926674d1a8c651f6ab646d2a5449c10a0e38ae6117a546354cfd3c85abb2e7829c3093e2f10b",
   "revokedIds": [],
   "announcements": [
     {
