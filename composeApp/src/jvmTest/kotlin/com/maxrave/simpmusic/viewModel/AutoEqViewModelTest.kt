@@ -90,7 +90,12 @@ class AutoEqViewModelTest {
 
         var cachedPaths: MutableSet<String> = mutableSetOf()
 
-        override suspend fun loadCurve(entry: AutoEqEntryEntity): AutoEqCurve? = curve
+        /** Loading a curve persists it, the way the real repository's `autoeq_curve` table does. */
+        override suspend fun loadCurve(entry: AutoEqEntryEntity): AutoEqCurve? {
+            curve ?: return null
+            cachedPaths += entry.path
+            return curve
+        }
     }
 
     private fun entry(
@@ -197,7 +202,9 @@ class AutoEqViewModelTest {
                 refreshReturns = false,
             )
         val vm = viewModel(repo, EqualizerWrites())
+        // The init block's collectLatest debounces the empty query once.
         advanceUntilIdle()
+        val initSearches = repo.searches.size
 
         vm.onOpen()
         runCurrent()
@@ -207,9 +214,9 @@ class AutoEqViewModelTest {
         assertEquals(1, vm.results.value.size)
         advanceUntilIdle()
         assertEquals(AutoEqStatus.READY, vm.status.value)
-        // cachedCount > 0 means the initial search ran exactly once and a
-        // not-changed index did not run another one.
-        assertEquals(1, repo.searches.size)
+        // onOpen ran exactly one more search off the cache, and a
+        // not-changed index did not run a third.
+        assertEquals(initSearches + 1, repo.searches.size)
     }
 
     @Test

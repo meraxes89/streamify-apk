@@ -7,6 +7,7 @@ import com.maxrave.domain.utils.Resource
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -43,6 +44,8 @@ data class TrackComments(
  */
 class SoundCloudPlayerViewModel(
     private val songRepository: SongRepository,
+    /** Where waveform decoding runs; overridable so tests can run it on the test scheduler. */
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : BaseViewModel() {
     private val _waveform = MutableStateFlow<TrackWaveform?>(null)
     val waveform: StateFlow<TrackWaveform?> = _waveform.asStateFlow()
@@ -80,7 +83,7 @@ class SoundCloudPlayerViewModel(
                     delay(wait)
                     val bars =
                         try {
-                            withContext(Dispatchers.IO) {
+                            withContext(ioDispatcher) {
                                 val loadingContext = currentCoroutineContext()
                                 mediaPlayerHandler.player.loadWaveform(videoId) { partial ->
                                     if (partial.isNotEmpty()) {

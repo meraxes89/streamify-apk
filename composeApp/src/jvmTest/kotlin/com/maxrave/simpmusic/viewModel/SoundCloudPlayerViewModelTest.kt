@@ -154,7 +154,13 @@ class SoundCloudPlayerViewModelTest {
         replyPlaceholder = null,
     )
 
-    private fun vm(): SoundCloudPlayerViewModel = SoundCloudPlayerViewModel(songRepository())
+    private fun vm(): SoundCloudPlayerViewModel =
+        SoundCloudPlayerViewModel(
+            songRepository = songRepository(),
+            // The waveform decode runs on the test scheduler, not the real IO
+            // pool, so virtual time governs it and advanceUntilIdle sees it.
+            ioDispatcher = testDispatcher,
+        )
 
     @Test
     fun loadFetchesWaveformAndCommentsAndMarksTheWaveformComplete(): Unit = runTest(testDispatcher) {
