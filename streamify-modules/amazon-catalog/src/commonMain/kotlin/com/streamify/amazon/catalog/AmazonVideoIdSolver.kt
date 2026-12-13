@@ -122,51 +122,60 @@ class HardenedAmazonVideoIdSolver(
         val asinKey = normalizedAsinKey(track)
         val cacheKey = "$region::$asinKey"
 
-        stateMutex.withLock {
-            hitCache[cacheKey]?.let { cached ->
-                return ResolveOutcome.Matched(cached.copy(fromCache = true))
-            }
-            negativeCache[cacheKey]?.let { (outcome, expiresAt) ->
-                if (nowMs() < expiresAt) return outcome
-                negativeCache.remove(cacheKey)
-            }
-            inFlight[cacheKey]?.let { existing ->
-                return existing.await()
-            }
-            val deferred = CompletableDeferred<ResolveOutcome>()
-            inFlight[cacheKey] = deferred
-            internalScope.launch {
-                val outcome =
-                    try {
-                        executeSingleResolution(track, asinKey)
-                    } catch (e: YtmSearchException) {
-                        ResolveOutcome.TransientError(e.httpStatus, e.retryAfterMs)
-                    } catch (_: Throwable) {
-                        ResolveOutcome.TransientError(null, null)
-                    }
-                stateMutex.withLock {
-                    inFlight.remove(cacheKey)
-                    when (outcome) {
-                        is ResolveOutcome.Matched -> {
-                            if (hitCache.size >= maxCacheEntries && !hitCache.containsKey(cacheKey)) {
-                                hitCache.keys.firstOrNull()?.let { hitCache.remove(it) }
-                            }
-                            hitCache[cacheKey] = outcome.match
-                            negativeCache.remove(cacheKey)
-                        }
-                        is ResolveOutcome.NotFound -> {
-                            if (negativeCache.size >= maxCacheEntries) {
-                                negativeCache.keys.firstOrNull()?.let { negativeCache.remove(it) }
-                            }
-                            negativeCache[cacheKey] = outcome to (nowMs() + negativeCacheTtlMs)
-                        }
-                        is ResolveOutcome.TransientError -> Unit // Never negative-cache transient failures
-                    }
+        // Pick or create the flight under the lock, but never suspend inside it:
+        // the resolution launcher completes the deferred under this same mutex,
+        // so awaiting within the critical section would deadlock every caller —
+        // first and joiners alike (surfaced by wiring this module into CI, #625).
+        val flight: CompletableDeferred<ResolveOutcome> =
+            stateMutex.withLock {
+                hitCache[cacheKey]?.let { cached ->
+                    return@withLock CompletableDeferred<ResolveOutcome>(ResolveOutcome.Matched(cached.copy(fromCache = true)))
                 }
-                deferred.complete(outcome)
+                negativeCache[cacheKey]?.let { (outcome, expiresAt) ->
+                    if (nowMs() < expiresAt) {
+                        return@withLock CompletableDeferred<ResolveOutcome>(outcome)
+                    }
+                    negativeCache.remove(cacheKey)
+                }
+                inFlight[cacheKey]?.let { existing ->
+                    return@withLock existing
+                }
+                val deferred = CompletableDeferred<ResolveOutcome>()
+                inFlight[cacheKey] = deferred
+                internalScope.launch {
+                    val outcome =
+                        try {
+                            executeSingleResolution(track, asinKey)
+                        } catch (e: YtmSearchException) {
+                            ResolveOutcome.TransientError(e.httpStatus, e.retryAfterMs)
+                        } catch (_: Throwable) {
+                            ResolveOutcome.TransientError(null, null)
+                        }
+                    stateMutex.withLock {
+                        inFlight.remove(cacheKey)
+                        when (outcome) {
+                            is ResolveOutcome.Matched -> {
+                                if (hitCache.size >= maxCacheEntries && !hitCache.containsKey(cacheKey)) {
+                                    hitCache.keys.firstOrNull()?.let { hitCache.remove(it) }
+                                }
+                                hitCache[cacheKey] = outcome.match
+                                negativeCache.remove(cacheKey)
+                            }
+                            is ResolveOutcome.NotFound -> {
+                                if (negativeCache.size >= maxCacheEntries) {
+                                    negativeCache.keys.firstOrNull()?.let { negativeCache.remove(it) }
+                                }
+                                negativeCache[cacheKey] = outcome to (nowMs() + negativeCacheTtlMs)
+                            }
+                            is ResolveOutcome.TransientError -> Unit // Never negative-cache transient failures
+                        }
+                    }
+                    deferred.complete(outcome)
+                }
+                deferred
             }
-            return deferred.await()
-        }
+
+        return flight.await()
     }
 
     override fun resolveBatch(

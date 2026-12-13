@@ -5,7 +5,7 @@ tier: feature
 status: active
 owner: catalog
 sources: [server-rs/src/catalog/, core/service/spotify/, streamify-modules/search-core/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/search/]
-tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search/SearchCoreTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/SearchCorpusHarvesterTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/UnfilteredSearchParserTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/screen/other/SearchScrollResetTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/utils/HomeItemExtTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/viewModel/HomeViewModelTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/ui/screen/other/SearchThumbnailRequestTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/ui/component/HeroImageRequestTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/ui/component/PlaylistThumbRequestTest.kt, composeApp/src/commonTest/kotlin/com/streamify/brain/adapter/HomeSingleFlightCacheTest.kt]
+tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search/SearchCoreTest.kt, streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search/SearchRankingEdgeCasesTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/SearchQueryCacheTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/ElasticSearchRepositoryTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/discography/ArtistDiscographyPipelineTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/SearchCorpusHarvesterTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/search/UnfilteredSearchParserTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/screen/other/SearchScrollResetTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/utils/HomeItemExtTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/viewModel/HomeViewModelTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/ui/screen/other/SearchThumbnailRequestTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/ui/component/HeroImageRequestTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/ui/component/PlaylistThumbRequestTest.kt, composeApp/src/commonTest/kotlin/com/streamify/brain/adapter/HomeSingleFlightCacheTest.kt]
 ---
 
 # S13 — Search & catalog
@@ -50,4 +50,4 @@ tests: [streamify-modules/search-core/src/commonTest/kotlin/com/streamify/search
 
 - Track the V4 catalog/user-graph decoupling from RFC-002.
 
-<!-- doc-verified-against: 565767e8a40eb56157d857a3b5e869724bab8408 -->
+<!-- doc-verified-against: ce77bd5bde2afdb8a9aa196149e20efeac868777 -->
