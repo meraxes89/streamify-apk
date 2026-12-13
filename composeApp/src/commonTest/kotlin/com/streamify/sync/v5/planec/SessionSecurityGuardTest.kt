@@ -68,8 +68,8 @@ class SessionSecurityGuardTest {
             guard.start(scope)
 
             // Two revoked RPCs -> two flow events, but only ONE teardown this session.
-            client.recordDeviceSession("d1", "n", "android", "5", 1)
-            client.recordDeviceSession("d1", "n", "android", "5", 1)
+            client.recordDeviceSession("d1", "n", "android", appVersion = "5", versionCode = 1)
+            client.recordDeviceSession("d1", "n", "android", appVersion = "5", versionCode = 1)
             delay(200)
             assertEquals(1, teardowns.size, "session-local once guard must dedupe repeat revokes")
 
@@ -77,7 +77,7 @@ class SessionSecurityGuardTest {
             guard.stop()
             delay(50)
             guard.start(scope)
-            client.recordDeviceSession("d1", "n", "android", "5", 1)
+            client.recordDeviceSession("d1", "n", "android", appVersion = "5", versionCode = 1)
             delay(200)
             assertEquals(2, teardowns.size, "restart must re-arm the guard")
         } finally {
