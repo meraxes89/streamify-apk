@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "popupModalEnabled": false,
+  "popupModalEnabled": true,
   "governance": {
     "globalCooldownMs": 86400000,
     "emergencyPriorityThreshold": 500,
     "defaultSnoozeCooldownMs": 604800000,
     "allowedExtraDomains": []
   },
-  "issuedAtEpochMs": 1732485600000,
-  "signatureHex": "128f5e8117cc28476e3865dd561abfaccd2458dd503b713ecc66b96ce23515b20aa72e3255787af963e79c1ab4c2a650cba919629fe2c8ceb166c46d3f010e08",
+  "issuedAtEpochMs": 1797152833531,
+  "signatureHex": "741024494f759a153fa2290493495a2a1179894a78b5f1bb67be061084dd942ea12ce87da2ad25923635897cff474617e659bb142f706673fa90a399115ac80c",
   "revokedIds": [],
   "announcements": [
     {
@@ -40,6 +40,34 @@
       },
       "dismissPolicy": "LATER_SNOOZE",
       "startAtEpochMs": 0,
+      "endAtEpochMs": 9223372036854775807
+    },
+    {
+      "id": "streamify_next_drop_teaser",
+      "schemaVersion": 1,
+      "priority": 500,
+      "presentation": "MODAL",
+      "content": {
+        "en": {
+          "title": "Something big is dropping soon",
+          "body": "Stay tuned — a brand-new **Streamify** is almost here:\n\n- **Up to double the sound quality** — clearer, richer songs, automatically.\n- **Premium Apple Music–style player** — artwork front and centre.\n- **Pro sound engine** — clean, powerful audio, even with effects turned up.\n- **Smarter lyrics** — lines that move with the music as you sing along.\n\nAnd much, much more. Stay tuned.\n\n**— Sireen (@meraxes89)**"
+        }
+      },
+      "action": {
+        "type": "com.streamify.announcements.AnnouncementAction.None"
+      },
+      "targeting": {
+        "minVersion": null,
+        "maxVersion": "1.0.7",
+        "platforms": [],
+        "locales": []
+      },
+      "frequency": {
+        "maxImpressions": 9999,
+        "cooldownMs": 7200000
+      },
+      "dismissPolicy": "LATER_SNOOZE",
+      "startAtEpochMs": 1797152833531,
       "endAtEpochMs": 9223372036854775807
     }
   ]
