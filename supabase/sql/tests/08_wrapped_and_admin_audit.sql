@@ -43,6 +43,31 @@ SET email = EXCLUDED.email, display_name = EXCLUDED.display_name, is_admin = EXC
 -- A. p3_wrapped_telemetry_plane_b
 -- ══════════════════════════════════════════════════════════════════════════
 
+-- A0. The telemetry table carries its own grants: created mid-chain,
+--     01_grants.sql's blanket grant never reached it, and the owner RLS
+--     policies would be dead code without them.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.role_table_grants
+        WHERE table_schema = 'public'
+          AND table_name = 'playback_telemetry_v5'
+          AND grantee = 'authenticated'
+          AND privilege_type = 'SELECT'
+    ) THEN
+        RAISE EXCEPTION 'TELEMETRY REGRESSION: playback_telemetry_v5 has no SELECT grant for authenticated';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM information_schema.role_table_grants
+        WHERE table_schema = 'public'
+          AND table_name = 'playback_telemetry_v5'
+          AND grantee = 'authenticated'
+          AND privilege_type = 'UPDATE'
+    ) THEN
+        RAISE EXCEPTION 'TELEMETRY REGRESSION: playback_telemetry_v5 must not grant UPDATE (append-only rows)';
+    END IF;
+END $$;
+
 -- A1. Anonymous RPC calls are refused loudly. EXECUTE is granted to
 --     authenticated only, so the anon call is refused either by the
 --     privilege fence or by the RPC's own UNAUTHENTICATED raise — both

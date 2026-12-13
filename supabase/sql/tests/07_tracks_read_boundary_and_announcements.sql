@@ -198,6 +198,23 @@ INSERT INTO public.user_announcements (
     ('rb-ann-expired', NULL, 70, 'INBOX',
      '{"title":"Expired"}'::jsonb, 1000, 2000, FALSE);
 
+-- B0. The announcement table must carry its own SELECT grant for the API
+--     roles: the table was created mid-chain, so 01_grants.sql's blanket
+--     grant never reached it, and the RLS policies below would be dead
+--     code without it.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.role_table_grants
+        WHERE table_schema = 'public'
+          AND table_name = 'user_announcements'
+          AND grantee = 'authenticated'
+          AND privilege_type = 'SELECT'
+    ) THEN
+        RAISE EXCEPTION 'S20 REGRESSION: user_announcements has no SELECT grant for authenticated';
+    END IF;
+END $$;
+
 -- B1. Non-owner SELECT is denied for targeted rows; broadcast rows
 --     (user_id NULL, not revoked) stay visible to any authenticated user.
 BEGIN;
