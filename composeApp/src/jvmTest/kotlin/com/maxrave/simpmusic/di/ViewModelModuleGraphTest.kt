@@ -48,8 +48,11 @@ import com.streamify.supabase.v5.PlaneBEventClient
 import com.streamify.supabase.v5.PlaneFCompanionClient
 import com.streamify.telemetry.FrozenCatalogStore
 import com.streamify.telemetry.MonthlyTelemetryLedger
+import com.streamify.wrapped.audio.MainPlaybackBridge
+import com.streamify.wrapped.audio.WrappedSoundtrackBackend
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
+import kotlin.coroutines.SuspendFunction1
 import kotlin.reflect.KClass
 import kotlinx.coroutines.CoroutineDispatcher
 import org.koin.core.annotation.KoinInternalApi
@@ -163,11 +166,21 @@ class ViewModelModuleGraphTest {
             HttpClientEngine::class,
             CoroutineDispatcher::class,
             // notificationModule closure extras: the SignedManifestClient
-            // constructor takes the app's KeyRing and koin-test's verify()
+            // constructor takes the app's KeyRing; koin-test's verify()
             // checks untyped List/Map params against their first type argument
             // (String), but the KeyRing data class and the Ktor engine type
-            // need explicit allowlist entries.
+            // need explicit allowlist entries. Map and the function shapes
+            // cover non-optional value params like SduiEnvelopeVerifier's
+            // trustedKeys and the wrapped-soundtrack coordinator's lambdas,
+            // which verify() has no special case for.
             KeyRing::class,
+            Map::class,
+            SuspendFunction1::class,
+            // WrappedSoundtrackCoordinator's primary constructor (bound via
+            // factory<WrappedSoundtrackEngine> in viewModelModule) takes the
+            // backend/bridge/lambda triple before createDefault adapts them.
+            WrappedSoundtrackBackend::class,
+            MainPlaybackBridge::class,
         )
     }
 }
