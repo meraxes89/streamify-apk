@@ -73,8 +73,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -132,6 +131,12 @@ private const val BACKING_REST_SCALE = 0.94f
 private const val BACKING_LEAD_MS = 250L
 private const val BACKING_OPEN_MS = 400
 private const val BACKING_CLOSE_MS = 450
+private val SUB_BACKING_FONT_SIZE = 16.sp
+private val SUB_BACKING_LINE_HEIGHT = 21.sp
+private const val SUB_LYRIC_ALPHA = 0.85f
+private val SUB_LYRIC_TUCK = 6.dp
+private const val SUB_LYRIC_OPEN_MS = 460
+private const val SUB_LYRIC_CLOSE_MS = 260
 private const val BROWSING_RESUME_ON_SCREEN_MS = 600L
 private const val BROWSING_RESUME_OFF_SCREEN_MS = 5_000L
 private const val BROWSING_ALPHA = 0.8f
@@ -154,9 +159,6 @@ private const val SKELETON_PERIOD_MS = 1_400
 // Repeated lyrics palette tokens hoisted to file scope: avoids re-allocating
 // the same Color() objects on every recomposition of every line item.
 private val DimOriginalColor = Color.LightGray.copy(alpha = 0.35f)
-private val DimTranslatedColor = Color(0xFF97971A).copy(alpha = 0.3f)
-private val DimRomanizedCurrentColor = Color.White.copy(alpha = 0.7f)
-private val DimRomanizedColor = Color.LightGray.copy(alpha = 0.3f)
 private const val FOOTER_ALPHA = 0.45f
 
 internal data class TimedLineIndex(
@@ -356,16 +358,39 @@ fun LyricsView(
     val focusLine = if (leadLine >= 0) leadLine else scrollLine
     val centered = centerFocus && isSynced && !appleStyle
 
-    // Translated lookup by nearest start time (gaps never receive one: they
-    // render as dots rows without sub-lines). Unsynced sheets align by index.
+    // Romanization & translation sub-lines: precomputed per track and revealed
+    // through a panel-wide SubLyricsReveal clock so rows open downward out of
+    // their lead line (BitChord PlayerLyrics parity).
+    val romanizedByIndex =
+        remember(lines, romanizationLanguages, japaneseDictionaryReady) {
+            if (romanizationLanguages.isEmpty()) {
+                null
+            } else {
+                lines
+                    .map { line ->
+                        if (line.isGap) null else romanizer.romanize(line.text, romanizationLanguages)
+                    }.takeIf { list -> list.any { it != null } }
+            }
+        }
     val translatedByIndex =
         remember(lines, lyricsData?.translatedLyrics?.first) {
             buildTranslatedByLineIndex(
                 lines = lines,
                 translated = lyricsData?.translatedLyrics?.first,
                 synced = isSynced,
-            )
+            ).takeIf { list -> list.any { it != null } }
         }
+    val translatedBackingByIndex =
+        remember(lines, lyricsData?.translatedLyrics?.first, isSynced) {
+            buildTranslatedBackingByLineIndex(
+                lines = lines,
+                translated = lyricsData?.translatedLyrics?.first,
+                synced = isSynced,
+            ).takeIf { list -> list.any { it != null } }
+        }
+    val romanizedReveal = rememberSubLyricsReveal(romanizedByIndex, lines, reduceMotion)
+    val translatedReveal = rememberSubLyricsReveal(translatedByIndex, lines, reduceMotion)
+    val translatedBackingReveal = rememberSubLyricsReveal(translatedBackingByIndex, lines, reduceMotion)
 
     val listState = rememberLazyListState()
     val exposedRowPx =
@@ -680,74 +705,98 @@ fun LyricsView(
                                 rise = true,
                                 pendingAlpha = pendingAlpha,
                             )
-                            val romanizedWords =
-                                if (romanizationLanguages.isEmpty()) {
-                                    null
+                            val subStyle =
+                                if (appleStyle) {
+                                    leadStyle.copy(
+                                        fontSize = AppleMusicSubLineFontSize,
+                                        lineHeight = AppleMusicSubLineHeight,
+                                        fontWeight = FontWeight.Bold,
+                                    )
                                 } else {
-                                    remember(line.text, romanizationLanguages, japaneseDictionaryReady) {
-                                        romanizer.romanize(line.text, romanizationLanguages)
-                                    }
+                                    typo().bodyMedium.copy(
+                                        fontSize = AppleMusicSubLineFontSize,
+                                        lineHeight = AppleMusicSubLineHeight,
+                                        fontWeight = FontWeight.Bold,
+                                    )
                                 }
+                            val subRoom = if (appleStyle) GLOW_ROOM else 0.dp
+                            val subTuck = if (appleStyle) SUB_LYRIC_TUCK else 0.dp
+                            val romanizedWords =
+                                romanizedReveal.lines?.getOrNull(index)?.takeIf { it.differsFrom(line.text) }
                             if (romanizedWords != null) {
-                                SubLineText(
-                                    text = romanizedWords,
-                                    alignmentText = line.text,
-                                    style =
-                                        if (appleStyle) {
-                                            typo().bodyMedium.copy(
-                                                fontSize = AppleMusicSubLineFontSize,
-                                                lineHeight = AppleMusicSubLineHeight,
-                                            )
-                                        } else {
-                                            typo().bodyMedium
-                                        },
-                                    color =
-                                        if (appleStyle) {
-                                            AppleMusicRomanizedColor
-                                        } else if (isActive) {
-                                            DimRomanizedCurrentColor
-                                        } else {
-                                            DimRomanizedColor
-                                        },
+                                PanelVoice(
+                                    line = line.asSubLyricLine(romanizedWords),
+                                    clock = clock,
+                                    style = subStyle,
+                                    isActive = isActive,
+                                    sung = offset < 0,
+                                    synced = isSynced,
+                                    browsing = browsing,
+                                    glowAlpha = 0f,
+                                    glowRoom = 0.dp,
                                     dofBlur = blurDp,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    alignEnd = alignEnd,
+                                    laneLocked = true,
+                                    rise = false,
+                                    pendingAlpha = pendingAlpha,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .revealBelow(romanizedReveal.progress)
+                                            .padding(start = subRoom, end = subRoom, bottom = subRoom)
+                                            .offset(y = -subTuck)
+                                            .graphicsLayer { alpha = SUB_LYRIC_ALPHA },
                                 )
                             }
-                            val translatedWords = translatedByIndex.getOrNull(index)
+                            val translatedWords =
+                                translatedReveal.lines?.getOrNull(index)?.takeIf { it.differsFrom(line.text) }
                             if (translatedWords != null) {
-                                SubLineText(
-                                    text = translatedWords,
-                                    alignmentText = line.text,
-                                    style =
-                                        if (appleStyle) {
-                                            typo().bodyMedium.copy(
-                                                fontSize = AppleMusicSubLineFontSize,
-                                                lineHeight = AppleMusicSubLineHeight,
-                                            )
-                                        } else {
-                                            typo().bodyMedium
-                                        },
-                                    color =
-                                        if (appleStyle) {
-                                            AppleMusicTranslatedColor
-                                        } else if (isActive) {
-                                            Color.Yellow
-                                        } else {
-                                            DimTranslatedColor
-                                        },
+                                PanelVoice(
+                                    line = line.asSubLyricLine(translatedWords),
+                                    clock = clock,
+                                    style = subStyle,
+                                    isActive = isActive,
+                                    sung = offset < 0,
+                                    synced = isSynced,
+                                    browsing = browsing,
+                                    glowAlpha = 0f,
+                                    glowRoom = 0.dp,
                                     dofBlur = blurDp,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    alignEnd = alignEnd,
+                                    laneLocked = true,
+                                    rise = false,
+                                    pendingAlpha = pendingAlpha,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .revealBelow(translatedReveal.progress)
+                                            .padding(start = subRoom, end = subRoom, bottom = subRoom)
+                                            .offset(y = -subTuck)
+                                            .graphicsLayer { alpha = SUB_LYRIC_ALPHA },
                                 )
                             }
                             line.background?.let { backing ->
+                                val cleanBacking = remember(backing) { backing.withoutBracketPunctuation() }
+                                val subBackingText =
+                                    translatedBackingReveal.lines
+                                        ?.getOrNull(index)
+                                        ?.takeIf { it.differsFrom(cleanBacking.text) }
                                 BackingVoice(
                                     backing = backing,
+                                    subBackingText = subBackingText,
+                                    subRevealProgress = translatedBackingReveal.progress,
+                                    subStyle = subStyle,
+                                    subRoom = subRoom,
+                                    subTuck = subTuck,
                                     clock = clock,
                                     baseStyle = leadStyle,
                                     alignEnd = alignEnd,
                                     laneLocked = duet,
                                     synced = isSynced,
                                     isActive = isActive,
+                                    browsing = browsing,
+                                    sung = offset < 0,
+                                    pendingAlpha = pendingAlpha,
                                     index = index,
                                     focusLine = focusLine,
                                     runDurationMs = currentRun.durationMs,
@@ -779,79 +828,60 @@ fun LyricsView(
 }
 
 /**
- * A romanization/translation sub-row with API 26–30 depth of field (#538 P4
- * review fix): on live-blur platforms and at zero blur it is plain
- * [LyricText]; below API 31 it crossfades to the cache's pre-blurred paint
- * of the same layout, matching the lead line's treatment. The style colour
- * stays constant so the cached paint is never transparent.
+ * Panel-wide reveal state for sub-lyrics (translation/romanization), ported from BitChord's
+ * `SubLyricsReveal`: one `Animatable` drives every visible row's `revealBelow` layout/draw
+ * without per-row animation overhead or recomposition.
  */
-@Composable
-private fun SubLineText(
-    text: String,
-    alignmentText: String,
-    style: TextStyle,
-    color: Color,
-    dofBlur: Dp,
-    modifier: Modifier = Modifier,
+private class SubLyricsReveal(
+    val progress: State<Float>,
+    lines: State<List<String?>?>,
 ) {
-    if (dofBlur <= 0.dp || isLiveRenderEffectBlurSupported()) {
-        LyricText(
-            text = text,
-            alignmentText = alignmentText,
-            style = style,
-            color = color,
-            modifier = modifier,
-        )
-        return
-    }
-    val density = LocalDensity.current
-    var layout by remember(text, style) { mutableStateOf<TextLayoutResult?>(null) }
-    var bitmap by remember(text, style) { mutableStateOf<ImageBitmap?>(null) }
-    var radiusPx by remember(text, style) { mutableIntStateOf(0) }
-    LaunchedEffect(layout, dofBlur) {
-        val measured = layout ?: return@LaunchedEffect
-        val radius = bitmapBlurRadiusPx(with(density) { dofBlur.toPx() })
-        radiusPx = radius
-        bitmap = LyricsLineBlurCache.getOrBlurText(measured, radius)
-    }
-    val cross by
-        animateFloatAsState(
-            targetValue = if (bitmap != null) 1f else 0f,
-            animationSpec = tween(300),
-            label = "subDofCross",
-        )
-    val readingDirection = rememberLyricLayoutDirection(text)
-    val alignmentDirection = rememberLyricLayoutDirection(alignmentText)
-    Box(modifier = modifier) {
-        CompositionLocalProvider(LocalLayoutDirection provides readingDirection) {
-            Text(
-                text = text,
-                style = style.copy(color = color, textDirection = TextDirection.ContentOrLtr),
-                textAlign = if (alignmentDirection == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left,
-                overflow = TextOverflow.Clip,
-                onTextLayout = { layout = it },
-                modifier = Modifier.graphicsLayer { alpha = 1f - cross },
-            )
-        }
-        val bmp = bitmap
-        val measured = layout
-        if (bmp != null && measured != null) {
-            val padDp = with(density) { (radiusPx / 0.25f).toDp() }
-            Image(
-                bitmap = bmp,
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                modifier =
-                    Modifier
-                        .offset(x = -padDp, y = -padDp)
-                        .size(
-                            with(density) { measured.size.width.toDp() } + padDp * 2,
-                            with(density) { measured.size.height.toDp() } + padDp * 2,
-                        ).graphicsLayer { alpha = cross },
-            )
-        }
-    }
+    val lines: List<String?>? by lines
 }
+
+@Composable
+private fun rememberSubLyricsReveal(
+    target: List<String?>?,
+    trackKey: Any?,
+    reduceMotion: Boolean,
+): SubLyricsReveal {
+    val shown = remember(trackKey) { mutableStateOf(target) }
+    val progress = remember(trackKey) { Animatable(if (target != null) 1f else 0f) }
+    LaunchedEffect(target, trackKey, reduceMotion) {
+        if (reduceMotion) {
+            shown.value = target
+            progress.snapTo(if (target != null) 1f else 0f)
+            return@LaunchedEffect
+        }
+        if (shown.value != null && shown.value !== target && progress.value > 0f) {
+            progress.animateTo(0f, tween(SUB_LYRIC_CLOSE_MS, easing = FastOutSlowInEasing))
+        }
+        if (target != null) {
+            shown.value = target
+            progress.animateTo(1f, tween(SUB_LYRIC_OPEN_MS, easing = LYRIC_EASING))
+        } else {
+            shown.value = null
+        }
+    }
+    return remember(trackKey) { SubLyricsReveal(progress.asState(), shown) }
+}
+
+/**
+ * Opens downward out of the lead line: height grows `0 -> placeable.height` while the words
+ * slide down from behind the original (`-0.6 * height`) and fade in (`open^2`).
+ */
+private fun Modifier.revealBelow(progress: State<Float>): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        val open = progress.value
+        val height = (placeable.height * open).roundToInt().coerceAtLeast(0)
+        layout(placeable.width, height) {
+            placeable.placeWithLayer(0, 0) {
+                translationY = -placeable.height * (1f - open) * 0.6f
+                alpha = open * open
+            }
+        }
+    }
 
 /**
  * One voice of a lyric row: the sweep for word-synced lines, whole-line
@@ -976,18 +1006,26 @@ internal fun TextStyle.scaledFontUnits(factor: Float): TextStyle =
 
 /**
  * The answering vocal under its lead: smaller, a shade behind, opening ahead
- * of its first word and folding away after — see BitChord's backing reveal.
- * Streamify deltas: no sub-backing voice, no romanization row (lead-only).
+ * of its first word and folding away after — see BitChord's backing reveal,
+ * including optional translated sub-backing voice underneath.
  */
 @Composable
 private fun BackingVoice(
     backing: LyricLine,
+    subBackingText: String?,
+    subRevealProgress: State<Float>,
+    subStyle: TextStyle,
+    subRoom: Dp,
+    subTuck: Dp,
     clock: State<Long>,
     baseStyle: TextStyle,
     alignEnd: Boolean,
     laneLocked: Boolean,
     synced: Boolean,
     isActive: Boolean,
+    browsing: Boolean,
+    sung: Boolean,
+    pendingAlpha: Float,
     index: Int,
     focusLine: Int,
     runDurationMs: Int,
@@ -1036,7 +1074,7 @@ private fun BackingVoice(
         )
     val density = LocalDensity.current
     val backingStyle = baseStyle.scaledFontUnits(0.676f)
-    Box(
+    Column(
         modifier =
             Modifier.revealBacking(
                 open = open,
@@ -1052,7 +1090,7 @@ private fun BackingVoice(
                 isActive = backingActive,
                 sung = backingSung,
                 synced = synced,
-                browsing = false,
+                browsing = browsing,
                 glowAlpha = 0f,
                 glowRoom = 0.dp,
                 dofBlur = dofBlur,
@@ -1060,6 +1098,35 @@ private fun BackingVoice(
                 laneLocked = laneLocked,
                 rise = false,
                 pendingAlpha = UNSUNG_ALPHA,
+            )
+        }
+        if (subBackingText != null) {
+            PanelVoice(
+                line = clean.asSubLyricLine(subBackingText),
+                clock = clock,
+                style =
+                    subStyle.copy(
+                        fontSize = SUB_BACKING_FONT_SIZE,
+                        lineHeight = SUB_BACKING_LINE_HEIGHT,
+                    ),
+                isActive = isActive,
+                sung = sung,
+                synced = synced,
+                browsing = browsing,
+                glowAlpha = 0f,
+                glowRoom = 0.dp,
+                dofBlur = dofBlur,
+                alignEnd = alignEnd,
+                laneLocked = laneLocked,
+                rise = false,
+                pendingAlpha = pendingAlpha,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .revealBelow(subRevealProgress)
+                        .padding(start = subRoom, end = subRoom, bottom = subRoom)
+                        .offset(y = -subTuck)
+                        .graphicsLayer { alpha = BACKING_ALPHA * SUB_LYRIC_ALPHA },
             )
         }
     }
@@ -1301,6 +1368,44 @@ private fun buildTranslatedByLineIndex(
             var bestDiff = Long.MAX_VALUE
             for ((ts, words) in sorted) {
                 val diff = abs(ts - line.timeMs)
+                if (diff < bestDiff) {
+                    bestDiff = diff
+                    bestText = words
+                }
+            }
+            if (bestDiff < 1000L) bestText else null
+        }
+    }
+}
+
+/**
+ * Aligned translation texts for backing vocals (`line.background`) whose timestamps differ
+ * from the lead line's timestamp, so separate translated backing lines render underneath.
+ */
+private fun buildTranslatedBackingByLineIndex(
+    lines: List<LyricLine>,
+    translated: Lyrics?,
+    synced: Boolean,
+): List<String?> {
+    if (!synced) return List(lines.size) { null }
+    val translatedLines = translated?.lines.orEmpty()
+    if (translatedLines.isEmpty()) return List(lines.size) { null }
+    val sorted =
+        translatedLines
+            .mapNotNull { line ->
+                val ts = line.startTimeMs.toLongOrNull() ?: return@mapNotNull null
+                ts to line.words.stripRichSyncTimestamps()
+            }.sortedBy { it.first }
+    if (sorted.isEmpty()) return List(lines.size) { null }
+    return lines.map { line ->
+        val backing = line.background
+        if (backing == null || backing.timeMs == line.timeMs) {
+            null
+        } else {
+            var bestText: String? = null
+            var bestDiff = Long.MAX_VALUE
+            for ((ts, words) in sorted) {
+                val diff = abs(ts - backing.timeMs)
                 if (diff < bestDiff) {
                     bestDiff = diff
                     bestText = words
