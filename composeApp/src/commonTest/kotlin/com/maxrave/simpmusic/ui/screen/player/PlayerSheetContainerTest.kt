@@ -5,11 +5,11 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.streamify.testing.FakeImageBitmap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -110,7 +110,7 @@ class PlayerSheetContainerTest {
     @Test
     fun playerArtworkHandoff_tracksActiveUrlAndResetsOnTrackChange() {
         val handoff = PlayerArtworkHandoff()
-        val bmp = ImageBitmap(4, 4)
+        val bmp = FakeImageBitmap(4, 4)
 
         handoff.expect("https://example.com/a.jpg")
         assertNull(handoff.bitmap)
@@ -134,11 +134,11 @@ class PlayerSheetContainerTest {
         assertFalse(isPublishableHandoffSize(100, 0))
 
         val handoff = PlayerArtworkHandoff()
-        val small = ImageBitmap(4, 4)
+        val small = FakeImageBitmap(4, 4)
         handoff.publish("https://example.com/small.jpg", small)
         assertSame(small, handoff.bitmap)
 
-        val oversized = ImageBitmap(2049, 2049)
+        val oversized = FakeImageBitmap(2049, 2049)
         handoff.publish("https://example.com/small.jpg", oversized)
         assertSame(small, handoff.bitmap)
         assertEquals("https://example.com/small.jpg", handoff.url)
@@ -153,8 +153,8 @@ class PlayerSheetContainerTest {
     @Test
     fun playerArtworkHandoff_doesNotOverwriteLargerBitmapWithSmallerForSameUrl() {
         val handoff = PlayerArtworkHandoff()
-        val large = ImageBitmap(128, 128)
-        val thumb = ImageBitmap(40, 40)
+        val large = FakeImageBitmap(128, 128)
+        val thumb = FakeImageBitmap(40, 40)
 
         handoff.expect("https://example.com/a.jpg")
         handoff.publish("https://example.com/a.jpg", large)

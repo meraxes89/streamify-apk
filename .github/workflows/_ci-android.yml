@@ -8,9 +8,10 @@
 #   * release.yml (tag-driven release, release_mode: true)
 #
 # Jobs:
-#   jvm-unit       the :app:testDebugUnitTest suite (skipExternalNativeBuild:
-#                  the UniFFI bindgen still runs on the host, the NDK lanes
-#                  do not — the monolith's proven hermetic split).
+#   jvm-unit       the :androidApp:testDebugUnitTest + :composeApp:testAndroidHostTest
+#                  suites (#615: commonTest + androidUnitTest gate Android PRs too;
+#                  skipExternalNativeBuild: the UniFFI bindgen still runs on the
+#                  host, the NDK lanes do not — the monolith's proven hermetic split).
 #   assemble-apk   consumes the jniLibs-<abi> artifacts cross-compiled ONCE by
 #                  _ci-engine.yml (build-once / fan-out, resp6 §3), stages
 #                  them into app/src/main/jniLibs, then assembles the APK
@@ -96,10 +97,16 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      - name: Run :androidApp:testDebugUnitTest
+      - name: Run :androidApp:testDebugUnitTest + :composeApp:testAndroidHostTest
         run: |
           chmod +x gradlew
-          ./gradlew :androidApp:testDebugUnitTest \
+          # #615: commonTest (570 cases) + androidUnitTest now gate Android PRs too —
+          # previously only :androidApp:testDebugUnitTest ran (0 test files) and the
+          # shared suites were executed solely by the desktop lane's :composeApp:jvmTest,
+          # letting androidMain-only PRs bypass them. The KMP android-library plugin
+          # calls its host unit-test task testAndroidHostTest (enabled via
+          # withHostTest in composeApp/build.gradle.kts).
+          ./gradlew :androidApp:testDebugUnitTest :composeApp:testAndroidHostTest \
             -PskipExternalNativeBuild=true \
             --parallel --build-cache --configuration-cache --stacktrace
 
@@ -108,7 +115,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: android-jvm-test-reports
-          path: androidApp/build/reports/tests/**
+          path: |
+            androidApp/build/reports/tests/**
+            composeApp/build/reports/tests/**
           if-no-files-found: ignore
 
   # ── APK assembly over the prebuilt engine artifacts ─────────────────────────

@@ -1,5 +1,6 @@
 package com.maxrave.simpmusic.ui.screen.player.content.applemusic
 
+import com.streamify.testing.FakeImageBitmap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -105,8 +106,8 @@ class AppleMusicMeshBackdropTest {
 
     @Test
     fun appleMusicMeshCacheStoresAndRetrievesByArtworkSeedAndOrientation() {
-        val imgA = androidx.compose.ui.graphics.ImageBitmap(4, 4)
-        val imgB = androidx.compose.ui.graphics.ImageBitmap(4, 4)
+        val imgA = FakeImageBitmap(4, 4)
+        val imgB = FakeImageBitmap(4, 4)
         val meshA = AppleMusicMesh(image = imgA, topLuminance = 0.5f, topEdge = imgA)
         val meshB = AppleMusicMesh(image = imgB, topLuminance = 0.8f, topEdge = imgB)
 

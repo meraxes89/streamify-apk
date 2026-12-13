@@ -51,6 +51,17 @@ kotlin {
         compileSdk = 37
         minSdk = 26
         withJava()
+        // #615: opt in to host (JVM) unit tests for the android target — the
+        // KMP android-library plugin disables them by default, so the
+        // commonTest suites never compiled for android and CI had no
+        // :composeApp:testAndroidHostTest task to gate Android PRs.
+        withHostTest { }
+        // #615: androidHostTest runs against the stub android.jar ("not mocked"), so
+        // commonTest must not allocate real platform graphics. Size/identity-only
+        // bitmap logic uses FakeImageBitmap (com.streamify.testing) and runs on both
+        // lanes; the Path/PathMeasure contour cases live in jvmTest
+        // (PlayerTransportMotionGraphicsTest, Skia) under the desktop lane, which is
+        // in the blocking CI gate. Nothing is excluded: keep it that way.
         androidResources {
             enable = true
         }

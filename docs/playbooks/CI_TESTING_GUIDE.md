@@ -44,12 +44,12 @@ the same matrix and satisfies the same required check).
 
 | Spoke | Workflow | What runs |
 |---|---|---|
-| **Android Matrix** | `_ci-android.yml` | `jvm-unit`: `:androidApp:testDebugUnitTest` (with `-PskipExternalNativeBuild=true`); `apk`: debug + release `assemble*` universal 2-ABI APK with keystore decode, integrity verification, artifact upload |
+| **Android Matrix** | `_ci-android.yml` | `jvm-unit`: `:androidApp:testDebugUnitTest` + `:composeApp:testAndroidHostTest` (shared `commonTest` cases gate Android PRs too, #615; host tests enabled via `withHostTest` in `composeApp/build.gradle.kts`; with `-PskipExternalNativeBuild=true`); both modules' test reports upload on failure; `apk`: debug + release `assemble*` universal 2-ABI APK with keystore decode, integrity verification, artifact upload |
 | **Desktop Matrix (Linux/Windows/macOS)** | `_ci-desktop.yml` | per-OS lanes: `:composeApp:jvmTest`, `:streamify-home-brain:jvmTest`, `:streamify-sdui-contract/core/compose:jvmTest`, `:tools-sdui-studio:test`; `package_installers` mode adds `:desktopApp:packageReleaseDistributionForCurrentOS` (deb/rpm/msi/dmg) and the size-budget verification; failed-test details are printed and reports uploaded on failure |
 | **Wasm Web** | `_ci-wasm.yml` | `:composeApp:compileKotlinWasmJs` + `wasmJsProcessResources`, `:composeApp:wasmJsBrowserDistribution`, demo catalog fetch, precompression, archive upload |
 | **Graphics Engine (S24)** | `_ci-graphics.yml` | `:streamify-modules:streamify-graphics:assemble` (all KMP targets) + TierGovernor unit tests + iOS klib compiles; `testSoftwareRasterFallback` dedicated-JVM gate (`LIBGL_ALWAYS_SOFTWARE=1`); Kyant parity bitmaps; `ios-native-graphics` macOS lane runs `iosSimulatorArm64Test` |
 | **iOS Distribution** | `_ci-ios.yml` | macOS runner: `:composeApp:linkReleaseFrameworkIosArm64` + `linkReleaseFrameworkIosSimulatorArm64`, artifact packaging (`build_xcframework` input drives the cargo/lipo framework build); release-mode distribution archive |
-| **Supabase RLS hardening** | (inline in `ci.yml`) | `00_test_shim.sql` + `schema.sql` + `01_grants.sql` + `rls_test.sql` against a pgvector/pg16 container (SEC-10), then full migration replay with `02_migration_chain_replay.sql`, `03_sync_v5_rpc_tests.sql`, `04_trust_boundaries.sql` on a clean DB |
+| **Supabase RLS hardening** | (inline in `ci.yml`) | `00_test_shim.sql` + `schema.sql` + `01_grants.sql` + `rls_test.sql` against a pgvector/pg16 container (SEC-10), then full migration replay with `02_migration_chain_replay.sql`, `03_sync_v5_rpc_tests.sql`, `04_trust_boundaries.sql`, `05_catalog_metadata_guards.sql`, `06_sync_v5_catalog_and_contribute.sql` (#615) on a clean DB, all with `ON_ERROR_STOP=1` |
 
 Additional quality lanes alongside the spokes:
 
@@ -97,6 +97,40 @@ changes.
 * Aux: `labeler.yml` (PR labeling), `gemini.yml` (Gemini Contributor),
   `build-public-prior.yml` (SPRA public prior asset).
 
+## The shared deterministic test harness (#615)
+
+`composeApp/src/commonTest/kotlin/com/streamify/testing/` is the shared
+harness for the repository-wide testing initiative (Phase 2 of 10): a
+minimal set of deterministic fakes that Phase 3–10 feature suites reuse
+instead of re-mocking ad hoc. It ships with the dependencies
+`commonTest` already provides (`kotlin.test`, `kotlinx-coroutines-test`,
+`ktor-client-mock`) — no new dependency.
+
+| Harness piece | File | Replaces |
+|---|---|---|
+| `TestClock` / `FakeTimeProvider` | `TestClock.kt` | `Clock.System.now()` / `System.currentTimeMillis()` reads and per-suite anonymous `BrainClock` objects; wall and monotonic counters advance only when the test drives them |
+| `TestDispatchers` / `MainDispatcherRule` | `TestDispatchers.kt` | per-suite `Dispatchers.setMain` boilerplate; one scheduler for `runTest` and Main |
+| `MockKtorClientFactory` | `MockKtorClientFactory.kt` | ad-hoc `MockEngine { respond(...) }` handlers; adds route matching, request capture and JSON fixture helpers, and fails loudly on unmatched routes |
+| `FakeSettingsStore` / `FakePreferences` | `FakeSettingsStore.kt` | disk-backed DataStore/SharedPreferences in state tests; in-memory typed map with a StateFlow view |
+| `FakePlaybackPort` / `FakeQueueController` | `FakePlaybackPort.kt` | live Media3/libmpv players at the composeApp ↔ playback boundary; implements `MainPlaybackBridge` + `SduiPlaybackStatePort` with call recording |
+| `FakeImageBitmap` | `FakeImageBitmap.kt` | `ImageBitmap(w, h)` allocation (throws "not mocked" on the stub `android.jar` under `testAndroidHostTest`); pixel-less double for size/identity logic (handoff gates, mesh-cache keys), transparent-black pixels |
+
+Contract: zero `Thread.sleep`, zero real network calls, zero wall-clock
+dependencies — anything time- or dispatcher-dependent goes through the
+fakes above. The smoke suite (`TestHarnessSmokeTest.kt`) pins the harness
+contract and runs under both `:composeApp:jvmTest` (desktop lane) and
+`:composeApp:testAndroidHostTest` (Android lane).
+
+Host-lane graphics rule (#615): `testAndroidHostTest` executes against the
+stub `android.jar`, so `commonTest` must not allocate real platform
+graphics — `Bitmap.createBitmap` and `Path`/`PathMeasure` throw
+"not mocked" there. Size/identity-only bitmap logic uses `FakeImageBitmap`
+above and runs on both lanes; cases that genuinely sample pixels or paths
+(`PlayerTransportMotionGraphicsTest`) live in `src/jvmTest`, where the Skia
+actuals run the same `commonMain` code. Both lanes feed the blocking CI
+gate, so moved cases still fail the build on regression — never exclude or
+skip a case to make a lane green.
+
 ## Where are the Test Logs?
 
 The nightly `aggregate-and-publish-logs` job consolidates the
@@ -140,7 +174,7 @@ The spokes map one-to-one onto Gradle/cargo targets so you can reproduce
 a failure without the emulator or full matrix:
 
 ```bash
-./gradlew :androidApp:testDebugUnitTest                 # _ci-android jvm-unit
+./gradlew :androidApp:testDebugUnitTest :composeApp:testAndroidHostTest  # _ci-android jvm-unit
 ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
   :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
   :streamify-sdui-compose:jvmTest :tools-sdui-studio:test  # _ci-desktop lanes
