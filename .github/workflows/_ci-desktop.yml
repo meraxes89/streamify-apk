@@ -81,10 +81,14 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
+          # #622: :streamify-supabase:jvmTest gates the sync-engine client suites
+          # (SupabaseLibrarySync/FriendSync/WrappedSync MockEngine round-trips)
+          # beside the composeApp shared suites, matching the issue's acceptance
+          # protocol (:composeApp:jvmTest :streamify-supabase:jvmTest).
           ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
-            :streamify-media-hal:jvmTest \
+            :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Package installers
@@ -188,10 +192,14 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
+          # #622: :streamify-supabase:jvmTest gates the sync-engine client suites
+          # (SupabaseLibrarySync/FriendSync/WrappedSync MockEngine round-trips)
+          # beside the composeApp shared suites, matching the issue's acceptance
+          # protocol (:composeApp:jvmTest :streamify-supabase:jvmTest).
           ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
-            :streamify-media-hal:jvmTest \
+            :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Install WiX Toolset 3.14
@@ -297,10 +305,14 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
+          # #622: :streamify-supabase:jvmTest gates the sync-engine client suites
+          # (SupabaseLibrarySync/FriendSync/WrappedSync MockEngine round-trips)
+          # beside the composeApp shared suites, matching the issue's acceptance
+          # protocol (:composeApp:jvmTest :streamify-supabase:jvmTest).
           ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
-            :streamify-media-hal:jvmTest \
+            :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Package installers

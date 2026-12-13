@@ -44,8 +44,8 @@ the same matrix and satisfies the same required check).
 
 | Spoke | Workflow | What runs |
 |---|---|---|
-| **Android Matrix** | `_ci-android.yml` | `jvm-unit`: `:androidApp:testDebugUnitTest` + `:composeApp:testAndroidHostTest` (shared `commonTest` cases gate Android PRs too, #615; host tests enabled via `withHostTest` in `composeApp/build.gradle.kts`; with `-PskipExternalNativeBuild=true`) + `:streamify-media-hal:testAndroidHostTest` (#619 Phase 4); both modules' test reports upload on failure; `apk`: debug + release `assemble*` universal 2-ABI APK with keystore decode, integrity verification, artifact upload |
-| **Desktop Matrix (Linux/Windows/macOS)** | `_ci-desktop.yml` | per-OS lanes: `:composeApp:jvmTest`, `:streamify-home-brain:jvmTest`, `:streamify-sdui-contract/core/compose:jvmTest`, `:streamify-sdui-compose:jvmTest`, `:tools-sdui-studio:test`, `:streamify-media-hal:jvmTest` (#619 Phase 4); `package_installers` mode adds `:desktopApp:packageReleaseDistributionForCurrentOS` (deb/rpm/msi/dmg) and the size-budget verification; failed-test details are printed and reports uploaded on failure |
+| **Android Matrix** | `_ci-android.yml` | `jvm-unit`: `:androidApp:testDebugUnitTest` + `:composeApp:testAndroidHostTest` (shared `commonTest` cases gate Android PRs too, #615; host tests enabled via `withHostTest` in `composeApp/build.gradle.kts`; with `-PskipExternalNativeBuild=true`) + `:streamify-media-hal:testAndroidHostTest` (#619 Phase 4) + `:streamify-supabase:testAndroidHostTest` (#622 Phase 5, `withHostTest` in `streamify-modules/supabase/build.gradle.kts`); all three modules' test reports upload on failure; `apk`: debug + release `assemble*` universal 2-ABI APK with keystore decode, integrity verification, artifact upload |
+| **Desktop Matrix (Linux/Windows/macOS)** | `_ci-desktop.yml` | per-OS lanes: `:composeApp:jvmTest`, `:streamify-home-brain:jvmTest`, `:streamify-sdui-contract/core/compose:jvmTest`, `:streamify-sdui-compose:jvmTest`, `:tools-sdui-studio:test`, `:streamify-media-hal:jvmTest` (#619 Phase 4), `:streamify-supabase:jvmTest` (#622 Phase 5 — the sync-engine client MockEngine round-trip suites); `package_installers` mode adds `:desktopApp:packageReleaseDistributionForCurrentOS` (deb/rpm/msi/dmg) and the size-budget verification; failed-test details are printed and reports uploaded on failure |
 | **Wasm Web** | `_ci-wasm.yml` | `:composeApp:compileKotlinWasmJs` + `wasmJsProcessResources`, `:composeApp:wasmJsBrowserDistribution`, demo catalog fetch, precompression, archive upload |
 | **Graphics Engine (S24)** | `_ci-graphics.yml` | `:streamify-modules:streamify-graphics:assemble` (all KMP targets) + TierGovernor unit tests + iOS klib compiles; `testSoftwareRasterFallback` dedicated-JVM gate (`LIBGL_ALWAYS_SOFTWARE=1`); Kyant parity bitmaps; `ios-native-graphics` macOS lane runs `iosSimulatorArm64Test` |
 | **iOS Distribution** | `_ci-ios.yml` | macOS runner: `:composeApp:linkReleaseFrameworkIosArm64` + `linkReleaseFrameworkIosSimulatorArm64`, artifact packaging (`build_xcframework` input drives the cargo/lipo framework build); release-mode distribution archive |
@@ -147,6 +147,19 @@ The DI graph test adds one test-only dependency: `io.insert-koin:koin-test-jvm`
 static constructor-closure check; the rationale lives in
 `composeApp/build.gradle.kts`'s `jvmTest` block.
 
+Phase 5 of the initiative (#622) locks down the Sync v5 engine and the
+Supabase client adapters — all deterministic (`FakeRpcExecutor`,
+`InMemorySyncV5Store`, the `SupabaseClient.setTestingEnvironment` MockEngine
+seam, injected `nowMs` clocks; zero real network, zero wall clock):
+
+| Suite | Lane | What it locks down |
+|---|---|---|
+| `FractionalIndexTest` + `SyncWriteGuardAndLifecycleTest` (`composeApp` `commonTest/.../sync/v5/`) | both | Base-62 ordering invariants (strict between-bounds bytewise, head/tail/adjacent insertion monotonicity, jitter determinism, rebalance + threshold, `isValid` shape rules); `StreamifyRemoteApplyContext` propagation; session-epoch monotonicity across auth/sign-out/account-switch/backup-restore fences; the `CoreSyncBridge` normalization + ack-keyed deletion boundary |
+| `DeviceSessionRegistrarAndLeaseTest` + `SessionSecurityGuardTest` (`.../sync/v5/planec/`) | both | registration retry after failed/non-OK RPCs (throttle never burns), `force`/`reset`, hidden-web-tab TTL cadence, failed-heartbeat freeze, stop-on-failure reset, `setViewingConnect` precedence; `DEVICE_REVOKED` event broadcast + once-per-session teardown + re-arm |
+| `LocalRepairBackoffStoreTest` + `PeerSyncBridgeTest` (`.../sync/v5/planed/`, `planef/`) | both | 1h/24h/7d backoff tiers, circuit-breaker decay + non-shrinking trips, bounded-LRU eviction; the three peer-transfer modes, duplicate skipping, clone-only outbox enqueueing, playlist UUID remapping, strictly ascending sort keys, forbidden-identity-key filtering |
+| `SearchHistoryAndWrappedCoordinatorTest` (`.../sync/v5/planeb/`) | both | search queue coalescing, mid-drain failure retention, tombstone timestamp comparison, full-reset replacement; Wrapped checksum dedup / force bypass / `applied=false` retryability |
+| `SupabaseLibrarySyncClientTest`, `SupabaseFriendSyncClientTest`, `SupabaseWrappedSyncClientTest` (`streamify-modules/supabase` `commonTest/`) | both | legacy HTTP clients through the MockEngine seam: paginated `user_likes` fetch with bearer headers, 5xx → `Result.failure`, signed-out no-ops, presence+profiles join filtering, deterministic Wrapped event UUIDs + duration clamps, `applied=false`/foreign-user upload gates |
+
 ## Where are the Test Logs?
 
 The nightly `aggregate-and-publish-logs` job consolidates the
@@ -191,11 +204,12 @@ a failure without the emulator or full matrix:
 
 ```bash
 ./gradlew :androidApp:testDebugUnitTest :composeApp:testAndroidHostTest \
-  :streamify-media-hal:testAndroidHostTest                   # _ci-android jvm-unit
+  :streamify-media-hal:testAndroidHostTest \
+  :streamify-supabase:testAndroidHostTest                # _ci-android jvm-unit
 ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
   :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
   :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
-  :streamify-media-hal:jvmTest                              # _ci-desktop lanes
+  :streamify-media-hal:jvmTest :streamify-supabase:jvmTest  # _ci-desktop lanes
 ./gradlew :composeApp:compileKotlinWasmJs              # _ci-wasm fast check
 ./gradlew :streamify-modules:streamify-graphics:assemble  # _ci-graphics assemble
 (cd server-rs && cargo test --workspace --all-targets)  # ci-server-rs quality

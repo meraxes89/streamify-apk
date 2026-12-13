@@ -13,6 +13,12 @@ kotlin {
         namespace = "com.streamify.supabase"
         compileSdk = 37
         minSdk = 26
+        // #622: opt in to host (JVM) unit tests for the android target, mirroring the
+        // composeApp wiring from #615 and the media-hal wiring from #619, so the
+        // commonTest suite below gates the Android lane
+        // (:streamify-supabase:testAndroidHostTest) as well as the desktop lane's
+        // :streamify-supabase:jvmTest.
+        withHostTest { }
     }
     jvm()
     wasmJs {
