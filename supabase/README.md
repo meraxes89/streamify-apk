@@ -57,18 +57,20 @@ follow-up.
 
 ## Realtime and conflict resolution
 
-- Realtime publication: `listening_sessions` and `jam_ops` (WAL-backed
-  fan-out via `pg_notify`); managed by `sql/jam_lease.sql` and
-  `sql/jam_rpc.sql`.
+- Realtime publication: `listening_sessions` (WAL-backed fan-out via
+  `pg_notify`). (HISTORICAL: the `jam_ops` publication and the
+  `sql/jam_lease.sql` / `sql/jam_rpc.sql` hand-applied migrations belonged
+  to the retired Jam engine — see S15, status removed — and are retained
+  only as lineage records.)
 - Conflict resolution is deterministic last-write-wins: timestamps on every
   synced entity (`updated_at`, `created_at`); a newer local un-like deletes
   the cloud record rather than restoring it locally. Counters use
   `GREATEST()`-based upserts (`upsert_user_telemetry()`) so aggregates are
-  monotonic regardless of arrival order. Jam host succession is lease-based
-  with a fencing token (`host_epoch`, `jam_takeover` serialized with
-  `FOR UPDATE`), not timestamp LWW.
-- Jam RPCs are `SECURITY DEFINER` with membership guards; admin RPCs are
-  gated behind `is_admin()`.
+  monotonic regardless of arrival order. (HISTORICAL: Jam host succession
+  was lease-based with a fencing token (`host_epoch`, `jam_takeover`
+  serialized with `FOR UPDATE`) — retired with the engine.)
+- (HISTORICAL) Jam RPCs were `SECURITY DEFINER` with membership guards;
+  admin RPCs remain gated behind `is_admin()`.
 
 ## Tests
 
@@ -86,4 +88,4 @@ with echo suppression). The legacy pre-CMP client lives under `legacy/app/`.
 
 ---
 Verified against commit 8b858b1c. Staleness protocol: docs/adr/README.md.
-<!-- doc-verified-against: dd58e0b3b60e16bed71200d58c9b204431562349 -->
+<!-- doc-verified-against: b706f3a28a54a622da532c1c5e08730978591f55 -->

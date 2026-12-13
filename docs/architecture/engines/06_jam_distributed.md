@@ -1,5 +1,18 @@
 # 📻 JAM DISTRIBUTED REALTIME SYNC ENGINE — Engineering Documentation
 
+> ⚠️ **HISTORICAL — RETIRED ENGINE.** The Rust jam crates (`jam_clock.rs`,
+> `jam_crdt.rs`, `jam_governor.rs`, `jam_outbox.rs`), the Kotlin JamEngine
+> orchestrator, and their 48-byte JamOp wire format described below were
+> removed with the native core (commit `50b937f7`,
+> [ADR-009](../../adr/ADR-009-kotlin-only-audio-pipeline.md)); the last
+> Kotlin remnant (`streamify-modules/jam/`) was removed as unused dead code.
+> **None of the paths or modules in this document exist in the current
+> tree.** It is retained as a lineage record. Live listen-together is
+> Metrolist-compatible WebSocket room sync — see
+> [S15](../../systems/S15-jam-and-mesh.md) (status: removed),
+> [S06](../../systems/S06-playback-engine.md), and
+> [S21](../../systems/S21-server.md).
+
 > **Streamify's lockstep multi-device collaborative listening, monotonic clock synchronization, and local-first CRDT queue engine.**
 > A distributed systems architecture implemented in Rust, C++, and Kotlin — featuring skew-free Cristian monotonic clock estimation,
 > 48-byte wire-compact CmRDT operations with composite total ordering, SQLite WAL-backed local-first outbox queues,

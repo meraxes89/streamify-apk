@@ -1,5 +1,13 @@
 # 🌐 DECENTRALIZED MESH, P2P AIRDROP & LAN CLOCK SYNC ENGINE — Engineering Documentation
 
+> ⚠️ **HISTORICAL — RETIRED ENGINE.** The C++/Rust mesh, P2P AirDrop, and
+> LAN clock-sync stack described below was removed with the native core
+> (commit `50b937f7`,
+> [ADR-009](../../adr/ADR-009-kotlin-only-audio-pipeline.md)). **None of the
+> paths or modules in this document exist in the current tree.** It is kept
+> as a lineage record — see
+> [S15](../../systems/S15-jam-and-mesh.md) (status: removed).
+
 > **Streamify's sub-millisecond multi-room audio synchronization, fluid projectile AirDrop physics, and Byzantine edge consensus mesh.**
 > A decentralized protocol stack implemented across C++, Rust, and Android Kotlin — uniting IEEE 1588 Precision Time Protocol (PTP)
 > clock alignment, Runge-Kutta 4th-Order (RK4) projectile flight kinematics, 2-peer Byzantine Proof-of-Acoustic-Compute verification,

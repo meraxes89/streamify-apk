@@ -1,10 +1,10 @@
 # CI/CD Testing & Chaos Suite Workflow
 
-This document outlines how the **Unified CI Pipeline** (the 3-tier
-hub-and-spoke DAG in `.github/workflows/ci.yml`) and its companion lanes
-execute automated tests across Rust, native C++, Kotlin, Swift, and the
-Supabase backend — and where to locate the aggregated test logs.
-**Read this before attempting to reproduce a test failure locally.**
+This document outlines how the **Unified CI Pipeline** (the hub-and-spoke DAG
+in `.github/workflows/ci.yml`) and its companion lanes execute automated
+tests across Kotlin Multiplatform (Android/JVM/wasmJs), the Rust relay
+server, and the Supabase backend — and where to locate the aggregated test
+logs. **Read this before attempting to reproduce a test failure locally.**
 
 > TRUTH-02 (2026-11): this guide previously described the retired
 > monolithic workflow (deleted 2026-10-27, `git log` has the history).
@@ -19,39 +19,57 @@ the same matrix and satisfies the same required check).
 
 ### Tier 1 — Fast-Fail Preflight (ubuntu, ~2 min)
 
-`preflight` (job name: "Tier 1: Fast-Fail & Path Filter"):
+`preflight` (job name: "Preflight"):
 
 1. **gitleaks secret scan** — blocking, at t=0, full commit range
    (SEC-05).
-2. **JNI panic-boundary convention gate** — every `Java_*` export in
-   `rust/crates/streamify-ffi/src/jni_bridge*.rs` must wrap its body in
-   `catch_unwind` (`scripts/jni_panic_boundary_check.py`).
-3. **Docs-vs-reality lint** — workflow badges, release-tag links,
-   relative doc links, stale-workflow claims, and checked-ledger
-   file claims are grepped against the tree
+2. **Docs-vs-reality lint** — workflow badges, release-tag links,
+   relative doc links, stale-workflow claims, and checked-ledger file
+   claims are grepped against the tree
    (`scripts/docs_ledger_check.py`, TRUTH-02).
-4. **dorny/paths-filter impact analysis** — decides which Tier-2 spokes
-   run (core / android / desktop / ios / supabase / packaging); on
-   non-PR events the full matrix always runs (fail-safe: a queue entry
-   must never under-test).
+3. **Documentation integrity gate** — markdown link targets, the
+   S01–S27 system-page contract (frontmatter, index coverage, source
+   paths), and `doc-verified-against` pin ancestry
+   (`scripts/verify_docs.py`).
+4. **Canonical resolver integrity check (P5-A)** — the feishin resolver
+   tree's existence, provenance headers, imports, and the
+   `getStreamUrl`/`recentResolveLog` contract
+   (`scripts/check_feishin_resolver.py`).
+5. **dorny/paths-filter impact analysis** — decides which Tier-2 spokes
+   run (core / android / desktop / wasm / graphics / supabase /
+   packaging); on non-PR events the full matrix always runs (fail-safe:
+   a queue entry must never under-test).
 
 ### Tier 2 — Domain Spokes (parallel, reusable workflows)
 
 | Spoke | Workflow | What runs |
 |---|---|---|
-| **Core Engine & C++ DSP** | `_ci-engine.yml` | Rust core `cargo nextest` matrix (2 split shards); C++ ASan+UBSan on `native-dsp`, `native-simd-physics`, `native-telemetry-storage`; build-once native fan-out: Android NDK staticlibs (arm64-v8a + x86_64), Linux + Windows desktop cdylibs |
-| **Rust clippy** | (inline in `ci.yml`) | whole 7-crate workspace, `-D warnings` |
-| **Android Matrix** | `_ci-android.yml` | JVM unit suite (54 classes) + `assembleDebug` universal 2-ABI APK consuming the NDK artifacts |
-| **Desktop Matrix (Linux, Windows)** | `_ci-desktop.yml` | Compose Multiplatform UI smoke suite (`:desktop:test` + `:shared:desktopTest`, engine-free FakeEnginePort) + JNA engine smoke suite on the real cdylib; `package_installers` mode adds jpackage + the <250 MiB `verifyDesktopSizeBudget` gate (.deb / .msi) |
-| **Apple Unified** | `_ci-ios.yml` | Builds `StreamifyCore.xcframework` (content-addressed cache), **stages it into `iosApp/Frameworks/` so the real engine lane links** (IOS-02), runs the full iOS simulator XCTest suite including the 28 real-lane UniFFI contract tests, the macOS SPM compile gate (`swift build --build-tests`), the macOS desktop cdylib + JNA smoke suite, and (packaging mode) the macOS DMG |
-| **Supabase RLS hardening** | (inline in `ci.yml`) | `supabase/sql/tests/rls_test.sql` — 11 RLS assertions against a real Postgres + pgvector container (SEC-10) |
+| **Android Matrix** | `_ci-android.yml` | `jvm-unit`: `:androidApp:testDebugUnitTest` (with `-PskipExternalNativeBuild=true`); `apk`: debug + release `assemble*` universal 2-ABI APK with keystore decode, integrity verification, artifact upload |
+| **Desktop Matrix (Linux/Windows/macOS)** | `_ci-desktop.yml` | per-OS lanes: `:composeApp:jvmTest`, `:streamify-home-brain:jvmTest`, `:streamify-sdui-contract/core/compose:jvmTest`, `:tools-sdui-studio:test`; `package_installers` mode adds `:desktopApp:packageReleaseDistributionForCurrentOS` (deb/rpm/msi/dmg) and the size-budget verification; failed-test details are printed and reports uploaded on failure |
+| **Wasm Web** | `_ci-wasm.yml` | `:composeApp:compileKotlinWasmJs` + `wasmJsProcessResources`, `:composeApp:wasmJsBrowserDistribution`, demo catalog fetch, precompression, archive upload |
+| **Graphics Engine (S24)** | `_ci-graphics.yml` | `:streamify-modules:streamify-graphics:assemble` (all KMP targets) + TierGovernor unit tests + iOS klib compiles; `testSoftwareRasterFallback` dedicated-JVM gate (`LIBGL_ALWAYS_SOFTWARE=1`); Kyant parity bitmaps; `ios-native-graphics` macOS lane runs `iosSimulatorArm64Test` |
+| **iOS Distribution** | `_ci-ios.yml` | macOS runner: `:composeApp:linkReleaseFrameworkIosArm64` + `linkReleaseFrameworkIosSimulatorArm64`, artifact packaging (`build_xcframework` input drives the cargo/lipo framework build); release-mode distribution archive |
+| **Supabase RLS hardening** | (inline in `ci.yml`) | `00_test_shim.sql` + `schema.sql` + `01_grants.sql` + `rls_test.sql` against a pgvector/pg16 container (SEC-10), then full migration replay with `02_migration_chain_replay.sql`, `03_sync_v5_rpc_tests.sql`, `04_trust_boundaries.sql` on a clean DB |
+
+Additional quality lanes alongside the spokes:
+
+* **Rust relay (server-rs)** — `ci-server-rs.yml`: `cargo clippy
+  --workspace --all-targets -- -D warnings`, `cargo test --workspace
+  --all-targets`, release builds for `x86_64-unknown-linux-gnu` and
+  `aarch64-linux-android` (Termux), SABR wirecap parity vs
+  `googlevideo` protos, and the black-box
+  `server-rs/tests/contract/api-contract.test.js` suite.
+* **Sync Governance (S23)** — `sync-governance-s23.yml`: sync-contract
+  manifest validation, migration naming, core-boundary guardrails,
+  KMP RPC parity with `sync-contract-v5.json`, and v5 migration replay
+  + SQL RPC tests on a pgvector container.
 
 Spokes are skipped (never missing) when their subtree is untouched — a
 skipped spoke reports `skipped`, which the gate folds as pass.
 
 ### Tier 3 — The One Required Check
 
-`ci-gate` (**"CI Gate (Blocking)"**) is the ONLY required status check
+`ci-gate` (**"CI gate (blocking)"**) is the ONLY required status check
 in branch protection: it passes on success or skipped, fails loudly on
 failure/cancelled. One required check means zero
 "Expected — Waiting for status" deadlocks, no matter how the spoke set
@@ -59,26 +77,30 @@ changes.
 
 ### Companion lanes
 
-* **CodeQL** (`codeql.yml`) — advisory only (c-cpp, java-kotlin): source
-  extraction, no build, can never deadlock the merge queue.
+* **CodeQL** (`codeql.yml`) — advisory only: source-level extraction,
+  no build, can never deadlock the merge queue.
 * **Nightly Deep Matrix** (`nightly-deep-matrix.yml`, schedule +
-  dispatch only): deep Rust nextest profile (includes the 32-peer mesh
-  chaos suite), C++20 LibFuzzer crash hunt (900 s, cached corpus), and
-  the TEST-01 connected-Android lane — one API-34 x86_64 emulator on a
-  KVM-enabled ubuntu runner (this replaced the three never-bootable
-  macOS emulator legs, TRUTH-01c). A fuzz crash IS a memory-safety bug:
-  the fuzz job fails the run.
-* **Resolver Client Canary** (`resolver-canary.yml`, daily 06:30 UTC):
-  probes the live client ladder. Rotations land as **reviewed pull
-  requests** from the evergreen `bot/fleet-rotation` branch (GOV-05) —
-  the canary never pushes to `main` directly.
-* **release.yml** — `v*`-tag releases from the protected
-  `release` environment (GOV-05).
+  dispatch only): `android-connected` — the TEST-01 connected lane, one
+  API-34 x86_64 emulator on a KVM-enabled ubuntu runner running
+  `connectedDebugAndroidTest` (this replaced the three never-bootable
+  macOS emulator legs, TRUTH-01c); the `aggregate` job consolidates the
+  logs and pushes them to the `testing-log` branch.
+* **Manual Test Builds** (`manual-builds.yml`) — dispatch-driven
+  on-demand builds.
+* **Notifications GitOps (RFC-007)** (`notifications-gitops.yml`) —
+  signed notification manifest verification and push.
+* **Sync Governance (S23)** (`sync-governance-s23.yml`) — pull_request
+  gate for the sync contract, core boundary, and SQL RPC suites (see above).
+* **release.yml** — `v*`-tag releases from the protected `release`
+  environment (GOV-05): dispatches the Android/wasm/desktop spokes in
+  release mode and emits SHA256SUMS.
+* Aux: `labeler.yml` (PR labeling), `gemini.yml` (Gemini Contributor),
+  `build-public-prior.yml` (SPRA public prior asset).
 
 ## Where are the Test Logs?
 
-The nightly `aggregate-and-publish-logs` job consolidates the deep-matrix
-shard logs and emulator results into a dedicated orphan branch:
+The nightly `aggregate-and-publish-logs` job consolidates the
+connected-Android emulator results into a dedicated orphan branch:
 
 * **Branch:** `testing-log`
 * **Historical Run Log:** `runs/test-run-{RUN_NUMBER}.log`
@@ -90,7 +112,7 @@ job's log on the Actions run page — no aggregation branch involved.
 ## Instructions for AI Agents / Developers
 
 If a test run fails in CI, **do not attempt to run slow full-suite
-emulators or extensive fuzzers locally first**. Follow these steps:
+emulators or extensive builds locally first**. Follow these steps:
 
 1. **Read the failing job's log on GitHub** (the Actions run page).
    Assertion-level failure messages are the primary debugging surface —
@@ -101,18 +123,36 @@ emulators or extensive fuzzers locally first**. Follow these steps:
    git checkout origin/testing-log
    cat latest.log
    ```
-3. **Inspect a specific shard** (nightly lanes, e.g. the mesh chaos
-   suite or the emulator run):
+3. **Inspect a specific lane** (e.g. the connected-Android run):
    ```bash
-   grep -A 30 "SHARD: <shard-name>" latest.log
+   grep -A 30 "test-run" latest.log
    ```
 4. **Switch back, fix, and push:**
    ```bash
    git checkout main   # or your feature branch
    ```
-   Apply the targeted fix in the relevant Kotlin, Rust, C++, or Swift
-   module, commit, and push. CI re-evaluates.
+   Apply the targeted fix in the relevant Kotlin, Rust, or SQL module,
+   commit, and push. CI re-evaluates.
+
+### Reproducing a spoke locally (cheap subset)
+
+The spokes map one-to-one onto Gradle/cargo targets so you can reproduce
+a failure without the emulator or full matrix:
+
+```bash
+./gradlew :androidApp:testDebugUnitTest                 # _ci-android jvm-unit
+./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
+  :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
+  :streamify-sdui-compose:jvmTest :tools-sdui-studio:test  # _ci-desktop lanes
+./gradlew :composeApp:compileKotlinWasmJs              # _ci-wasm fast check
+./gradlew :streamify-modules:streamify-graphics:assemble  # _ci-graphics assemble
+(cd server-rs && cargo test --workspace --all-targets)  # ci-server-rs quality
+```
+
+The Supabase SQL suite needs a throwaway `pgvector/pgvector:pg16`
+container — the exact sequence is in
+[supabase/sql/tests/README.md](../../supabase/sql/tests/README.md).
 
 By following this workflow, you save compute cycles, protect device
-battery/thermals, and diagnose failures with exact ASan/UBSan traces
-directly from CI.
+battery/thermals, and diagnose failures with exact traces directly
+from CI.

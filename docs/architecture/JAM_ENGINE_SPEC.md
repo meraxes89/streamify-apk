@@ -1,5 +1,16 @@
 # 🛰️ JAM ENGINE — Engineering Documentation
 
+> ⚠️ **HISTORICAL — RETIRED ENGINE.** This spec describes the Rust/C++ Jam
+> engine (jam_clock, tick_matrix, kalman_pll, jam_crdt, jam_outbox,
+> jam_governor crates) that was removed with the native core
+> (commit `50b937f7`, [ADR-009](../adr/ADR-009-kotlin-only-audio-pipeline.md));
+> the last Kotlin remnant (`streamify-modules/jam/`) was removed as unused
+> dead code. **None of the paths, modules, wire formats, or SQL surfaces in
+> this document exist in the current tree.** It is retained as a lineage
+> record. Live listen-together is Metrolist-compatible WebSocket room sync —
+> see [S15](../systems/S15-jam-and-mesh.md) (status: removed),
+> [S06](../systems/S06-playback-engine.md), and [S21](../systems/S21-server.md).
+
 > **Streamify's decentralized listen-together engine.** A telecom-grade distributed
 > state machine living natively on Android — skew-free clock synchronization,
 > lossless tick telemetry, a Kalman-locked playback loop, a conflict-free shared

@@ -18,36 +18,68 @@ Reading time: 5 minutes. First PR checklist at the bottom.
 ## Project layout (orientation)
 
 ```
-app/src/main/java/com/streamify/app/   Kotlin + Compose client (data · media · jam · radio · di · ui · viewmodel · util)
-native/                               C++20 SIMD DSP + JNI trampolines (ARM NEON)
-rust/                                 Rust core engines (CRDT, mesh, tagging, clocks)
-supabase/                             Optional backend: schemas, RPCs, RLS
-docs/                                 Engine manuals + onboarding guides (source of truth)
-.github/workflows/                    CI: ci.yml (hub, Tier 1–3 gate), _ci-engine/_ci-android/_ci-desktop (Tier-2 spokes), nightly-deep-matrix, resolver-canary, release, codeql (advisory)
+composeApp/                          Compose Multiplatform UI (Android/JVM/wasmJs/iOS), namespace com.maxrave.simpmusic
+androidApp/                          Thin Android shell (MainActivity, manifest, signing)
+vivoAndroidApp/                       Vivo store variant (package identity, OAuth)
+desktopApp/                          Compose Desktop entry (main(), Conveyor installers)
+streamify-modules/                   KMP extension suite: media-hal, lyrics-slyr, supabase,
+                                     home-brain, navigation, motion, notifications, sdui-*,
+                                     search-core, amazon-catalog, streamify-graphics
+core/                                Git submodule (maxrave-dev/core): data/domain/media +
+                                     service modules incl. listenTogether, kotlinYtmusicScraper
+tools/sdui-studio/                   SDUI Studio CLI
+server-rs/                           Rust (tokio + axum) relay server — replaced Node `server/`
+supabase/                            Schema, migrations, RLS, SQL test suite
+docs/                                System pages S01–S27, ADRs, RFCs, playbooks (source of truth)
+.github/workflows/                    ci.yml (Tier-1 preflight + spoke dispatch), _ci-android/
+                                     _ci-desktop/_ci-graphics/_ci-ios/_ci-wasm, ci-server-rs,
+                                     nightly-deep-matrix, release, codeql (advisory)
 ```
 
-Three languages, one product. The **boundaries matter more than the interiors**: JNI exports must match `external fun` declarations 1:1; Jam wire bytes must be bit-identical between the Kotlin (`app/src/main/java/com/streamify/app/jam/JamOpWire.kt`) and Rust (`rust/crates/streamify-jam/src/jam_crdt.rs`) stacks. If you change an interface, change both sides and their tests in the same PR.
+One product, mostly Kotlin. The audio pipeline is Kotlin-only
+([ADR-009](docs/adr/ADR-009-kotlin-only-audio-pipeline.md)); the Rust/C++ native
+core was retired (commit `50b937f7`) — only `server-rs/` and the `core/`
+submodule remain cross-boundary surfaces. **The boundaries that remain matter
+more than the interiors**: `composeApp` never calls `core/` internals except
+through its published modules; `streamify-modules/*` never redefine upstream
+Koin beans (ADR-004); `core/` is upstream and is patched via append-only
+`patches/core/`, never edited in place. If you change an interface, change both
+sides and their tests in the same PR.
 
 ## Development environment
 
-Requirements: JDK 17, Android SDK (minSdk 26 / targetSdk 34), NDK r26+, Rust 1.93+ (`aarch64-linux-android`, `armv7-linux-androideabi` targets), Gradle wrapper.
+Requirements: JDK 21 (what CI uses), Android SDK, Gradle wrapper
+(`./gradlew`). The `core/` submodule is checked out with
+`git clone --recurse-submodules` (or `git submodule update --init`) — the
+build does not work without it. Rust is only needed for `server-rs/` work.
 
 ```bash
-git clone https://github.com/meraxes89/streamify-apk.git && cd streamify-apk
+git clone --recurse-submodules https://github.com/meraxes89/streamify-apk.git && cd streamify-apk
 
-# Secrets are never hardcoded. Create local.properties:
-#   SUPABASE_URL=https://<project>.supabase.co
-#   SUPABASE_ANON_KEY=<anon key>
-# (values come from your own Supabase project; see
-#  docs/architecture/engines/07_database_storage.md and
-#  docs/playbooks/BACKEND_DB_SYNC.md for the live-DB sync runbook)
+# Default Supabase credentials ship in SupabaseConfig.kt (anon key, RLS-scoped).
+# For your own backend, see docs/playbooks/BACKEND_DB_SYNC.md — never commit secrets.
 
-./gradlew assembleDebug          # builds APK with native + rust toolchain hooks
-cargo test -p streamify-core     # Rust unit + integration suites
-./gradlew testDebugUnitTest      # Kotlin unit tests (483+)
+./gradlew :androidApp:testDebugUnitTest   # Android JVM unit suite (what _ci-android runs)
+./gradlew :composeApp:jvmTest \
+  :streamify-home-brain:jvmTest \
+  :streamify-sdui-contract:jvmTest \
+  :streamify-sdui-core:jvmTest \
+  :streamify-sdui-compose:jvmTest \
+  :tools-sdui-studio:test                 # desktop/shared KMP suites (what _ci-desktop runs)
+./gradlew :composeApp:compileKotlinWasmJs # wasmJs compile check (what _ci-wasm runs)
+cd server-rs && cargo test --workspace --all-targets   # Rust relay tests (what ci-server-rs runs)
 ```
 
-Run the emulator or a physical device (API 26+). For DSP latency work, a physical ARM device is required — NEON paths don't exist under x86 emulation.
+The SQL regression suite runs against a throwaway Postgres container — see
+[supabase/sql/tests/README.md](supabase/sql/tests/README.md) for the exact
+`docker run` + `psql` sequence CI replays. Doc integrity gates:
+`python3 scripts/verify_docs.py`, `scripts/docs_ledger_check.py`,
+`scripts/check_agent_skills.py` — all run on every PR event in
+Tier-1 preflight; run them locally before pushing doc changes.
+
+Run the emulator or a physical device for UI verification; the nightly lane
+(`nightly-deep-matrix.yml`) runs the connected instrumented suite on an API-34
+x86_64 emulator so you don't have to reproduce it locally.
 
 ## Workflow
 
@@ -92,9 +124,9 @@ precedence, commands, and the `shortcut:` marker convention.
 We use conventional commits with scope:
 
 ```
-fix(jam): reconcile Merkle root mismatch on late-join peers (#47)
+fix(sync): reconcile Merkle root mismatch on late-join peers (#47)
 perf(dsp): reduce limiter branch misses on snapdragon 8-series (#48)
-docs(native): document jni_bridge_dsp.cc compile-target inclusion
+docs(S08): document limiter refinement note
 ```
 
 Subject ≤ 72 chars, imperative mood, issue reference in parentheses.
@@ -105,10 +137,10 @@ GitHub auto-fills `.github/PULL_REQUEST_TEMPLATE.md`. Fill every section; "N/A" 
 
 ## What we review hard
 
-- **Subsystem boundaries** (see [S01–S23](docs/SYSTEMS.md)): contract parity on both sides and error handling across FFI. The former Rust/C++ JNI layer was retired (commit `50b937f7`, [ADR-009](docs/adr/ADR-009-kotlin-only-audio-pipeline.md)); re-introducing a native core requires a new RFC and ADR.
-- **Consensus & wire formats:** byte-exactness, golden-vector fixtures, election-safety reasoning.
+- **Subsystem boundaries** (see [S01–S27](docs/SYSTEMS.md)): contract parity and error handling across the KMP module boundaries (`composeApp` ↔ `core/` ↔ `streamify-modules/*`) and the `server-rs` relay contract. The former Rust/C++ JNI layer was retired (commit `50b937f7`, [ADR-009](docs/adr/ADR-009-kotlin-only-audio-pipeline.md)); re-introducing a native core requires a new RFC and ADR.
+- **Consensus & wire formats:** byte-exactness, golden-vector fixtures, election-safety reasoning (now concentrated in the listen-together WebSocket protocol and sync-v5 contract).
 - **Supabase migrations:** RLS policies reviewed like code; anon-key scoping verified.
-- **Hot-path allocations:** RAII only in C++; zero GC-triggering allocations in Rust audio paths.
+- **Hot-path allocations:** no per-frame allocations in the Media3 `AudioProcessor` chain or the `server-rs` stream data plane.
 
 ## What we won't merge
 

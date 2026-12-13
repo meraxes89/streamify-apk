@@ -1,7 +1,7 @@
 # Engineering documentation
 
 This directory is the authority for how Streamify is built and why. Start at
-the [subsystem index](SYSTEMS.md) — it lists all 23 subsystems (S01–S23) with
+the [subsystem index](SYSTEMS.md) — it lists all 27 subsystems (S01–S27) with
 their owner, boundaries, sources, specs, and decisions.
 
 ## The contract
@@ -61,10 +61,10 @@ the report is explicit, not silent. If commit order cannot be determined
 
 | Document | Scope |
 |---|---|
-| [SYSTEMS.md](SYSTEMS.md) | Canonical index of all 23 subsystems |
+| [SYSTEMS.md](SYSTEMS.md) | Canonical index of all 27 subsystems (S15 Jam is `removed`) |
 | [ARCHITECTURE.md](architecture/ARCHITECTURE.md) | Master layer map; includes historical notes on the retired native core |
 | [gpu/](gpu/README.md) | GPU engine capability tiers, phased plan, CI spec |
-| [JAM_ENGINE_SPEC.md](architecture/JAM_ENGINE_SPEC.md) | CRDT jam engine, Merkle sync, wire protocols |
+| [JAM_ENGINE_SPEC.md](architecture/JAM_ENGINE_SPEC.md) | *(HISTORICAL)* CRDT jam engine, Merkle sync, wire protocols — engine removed |
 | [SDUI_PLATFORM_GUIDE.md](architecture/SDUI_PLATFORM_GUIDE.md) | SDUI capabilities, 20-node schema, screen hosting, security, and Studio CLI |
 | [CRYPTO_SPEC.md](architecture/CRYPTO_SPEC.md) | ChaCha20-Poly1305 vault and cache cipher |
 | [acoustic_embedding_contract_v1.md](architecture/acoustic_embedding_contract_v1.md) | Acoustic embedding contract |
@@ -75,6 +75,12 @@ the report is explicit, not silent. If commit order cannot be determined
 > `ARCHITECTURE.md`, ADR-001/002, and engine spec 02 are lineage records, not
 > current state. Current audio truth is in [S08](systems/S08-dsp-and-acoustics.md)
 > and [ADR-009](adr/ADR-009-kotlin-only-audio-pipeline.md).
+>
+> **HISTORICAL:** the Jam engine (Rust jam crates + Kotlin
+> `StreamifyJamCoordinator`) is likewise removed; `JAM_ENGINE_SPEC.md`,
+> engine specs 05/06, and the jam SQL/fixtures are lineage records. Live
+> listen-together is WebSocket room sync — [S15](systems/S15-jam-and-mesh.md)
+> (status: removed) points at the real surfaces.
 
 ## Decision records and proposals
 
@@ -99,4 +105,4 @@ authoritative. Retired roadmaps, status ledgers, external reviews, the
 pre-multiplatform Rust analysis, the `universal_migration/` plan/ledger, and
 the KMP data-layer audit live there.
 
-<!-- doc-verified-against: 27c45a70e071c90abd4ebcfdbfc97cd38cfb28e1 -->
+<!-- doc-verified-against: 706bddc8929a22164f1014175e162eaeb1728713 -->
