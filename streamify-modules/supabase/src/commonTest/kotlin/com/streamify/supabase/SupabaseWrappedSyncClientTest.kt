@@ -50,6 +50,13 @@ class SupabaseWrappedSyncClientTest {
             )
         }
         SupabaseClient.setTestingEnvironment(HttpClient(engine))
+        // The object's RPC client is lazy and captures SupabaseClient.httpClient at
+        // first use — warm it up NOW, with this class's engine installed and before
+        // any other test could touch it, so every later assertion in this class
+        // (whose handler field the engine closure reads by reference) stays
+        // deterministic. fetchSnapshots() with the default 404 route is the
+        // cheapest warm-up call.
+        SupabaseWrappedSync.fetchSnapshots()
     }
 
     @AfterTest

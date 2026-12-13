@@ -88,8 +88,8 @@ class SupabaseFriendSyncClientTest {
         installMock { url, _ ->
             urls.add(url)
             when {
-                url.endsWith("/rest/v1/v_live_presence") -> HttpStatusCode.OK to presenceRow
-                url.endsWith("/rest/v1/profiles") -> HttpStatusCode.OK to
+                url.contains("/rest/v1/v_live_presence") -> HttpStatusCode.OK to presenceRow
+                url.contains("/rest/v1/profiles") -> HttpStatusCode.OK to
                     """
                     [{"id":"friend-1","email":"f@streamify.app","display_name":"Frida Friend","listening_seconds":7200,"total_plays":90}]
                     """.trimIndent()
@@ -119,7 +119,7 @@ class SupabaseFriendSyncClientTest {
         signIn()
         installMock { url, _ ->
             when {
-                url.endsWith("/rest/v1/v_live_presence") -> HttpStatusCode.OK to presenceRow
+                url.contains("/rest/v1/v_live_presence") -> HttpStatusCode.OK to presenceRow
                 else -> HttpStatusCode.InternalServerError to "{}"
             }
         }
@@ -136,7 +136,7 @@ class SupabaseFriendSyncClientTest {
     fun fetchLiveFriendActivityReturnsEmptyOnPresenceHttpError(): Unit = kotlinx.coroutines.runBlocking {
         signIn()
         installMock { url, _ ->
-            if (url.endsWith("/rest/v1/v_live_presence")) HttpStatusCode.Unauthorized to "{}"
+            if (url.contains("/rest/v1/v_live_presence")) HttpStatusCode.Unauthorized to "{}"
             else HttpStatusCode.OK to "[]"
         }
 
