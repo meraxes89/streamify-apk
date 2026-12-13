@@ -225,3 +225,12 @@ Whenever you edit, add, or remove announcements in `docs/announcements/manifest.
 4. **Commit & Push**:
    Stage both the modified `manifest.json` and documentation changes, then commit to your release branch.
 
+### Known pitfall: v1.0.7 signature-verification mismatch (read before publishing)
+
+> [!WARNING]
+> **v1.0.7 clients cannot verify manifests signed by `scripts/sign_manifest.js`.** The script signs the pretty-printed file with `"signatureHex": ""` blanked. The shipped client instead verifies (a) a compact `json.encodeToString(manifest.copy(signatureHex = ""))` re-encode (field order = data-class declaration order, values equal to defaults omitted) and (b) the raw body *including* the real signature. Neither equals the signed payload, so verification always fails and the client silently falls back to cached state (`popupModalEnabled=false`, no announcements) — see `RemoteAnnouncementSource.fetchManifest()`.
+>
+> **Workaround used for the live teaser (Dec 2026):** the live signature is computed over the client's compact re-encode, not the script's canonical form. Do not re-run `sign_manifest.js` for edits aimed at v1.0.7 users until the client is fixed — that produces a signature 1.0.7 rejects.
+>
+> **Proper fix (next release):** verify the blanked-raw body, mirroring `UpdateResolver`'s `SIGNATURE_HEX_REGEX`, keep the compact attempt as a fallback so the currently-live signature keeps verifying, and add a regression test with a real script-signed fixture. Tests that only verify Ed25519 over an arbitrary string do not catch this.
+
