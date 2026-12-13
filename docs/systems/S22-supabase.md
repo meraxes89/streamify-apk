@@ -53,4 +53,4 @@ tests: [supabase/sql/tests/]
 
 - Keep migration numbering and RLS tests in the same PR as RPC changes.
 
-<!-- doc-verified-against: fc92384509ff5bd61644bd86a4ab17e778154938 -->
+<!-- doc-verified-against: 42d53e0b674d9c9652e2dd55f5d32c1d957d9124 -->

@@ -56,7 +56,7 @@ class SupabaseWrappedSyncClientTest {
         // (whose handler field the engine closure reads by reference) stays
         // deterministic. fetchSnapshots() with the default 404 route is the
         // cheapest warm-up call.
-        SupabaseWrappedSync.fetchSnapshots()
+        kotlinx.coroutines.runBlocking { SupabaseWrappedSync.fetchSnapshots() }
     }
 
     @AfterTest
