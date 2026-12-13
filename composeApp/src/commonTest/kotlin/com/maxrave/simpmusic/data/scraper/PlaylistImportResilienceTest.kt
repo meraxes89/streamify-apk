@@ -30,7 +30,7 @@ import com.maxrave.domain.utils.LocalResource
 import com.maxrave.domain.utils.Resource
 import com.maxrave.domain.data.entities.SearchHistory
 import com.maxrave.domain.data.type.ChartItem
-import com.maxrave.domain.data.type.YouTubeLikeStatus
+import com.maxrave.domain.utils.YouTubeLikeStatus
 import com.maxrave.domain.data.model.browse.playlist.PlaylistState
 import com.maxrave.domain.utils.FilterState
 import com.maxrave.domain.data.entities.YourYouTubePlaylistList
