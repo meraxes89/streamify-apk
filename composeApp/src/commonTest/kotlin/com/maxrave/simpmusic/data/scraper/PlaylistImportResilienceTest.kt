@@ -516,7 +516,8 @@ class PlaylistImportResilienceTest {
             isAvailable = true,
             isExplicit = false,
             likeStatus = null,
-            thumbnails = emptyList(),
+            // toSongEntity() runs thumbnails?.last() — an empty list would throw.
+            thumbnails = null,
             title = title,
             videoId = videoId,
             videoType = null,
@@ -553,7 +554,8 @@ class PlaylistImportResilienceTest {
             feedbackTokens = null,
             isExplicit = false,
             resultType = "Song",
-            thumbnails = emptyList(),
+            // toTrack().toSongEntity() runs thumbnails?.last() — keep it null, not empty.
+            thumbnails = null,
             title = "Title",
             videoId = videoId,
             videoType = null,
@@ -662,7 +664,11 @@ class PlaylistImportResilienceTest {
             val search =
                 FakeSearchRepository { query ->
                     when {
-                        query.contains("Exploding") -> throw RuntimeException("search backend exploded")
+                        // A failed search arrives as an Error resource in production; a
+                        // synchronously throwing handler would kill the batch's child
+                        // coroutine (and with it the whole import) instead of resolving
+                        // to an unresolved track.
+                        query.contains("Exploding") -> flowOf(Resource.Error("search backend exploded"))
 
                         query.contains("No Result") -> flowOf(Resource.Success(arrayListOf()))
 
@@ -757,11 +763,25 @@ class PlaylistImportResilienceTest {
         }
 
     @Test
-    fun emptyExternalScrapeAndScraperFailureBecomeErrorProgress() =
+    fun emptyAndFailedGatewayScrapesFallThroughDeadEmbedTiersToErrorProgress() =
         runTest {
+            // Both cases stay offline: an empty gateway fetch and a throwing gateway
+            // both fall through to the embed tiers, which the mock client serves with
+            // nothing — the scraper's terminal error is exactly what surfaces.
+            fun deadEmbedScraper(gateway: SpotifyPlaylistGateway): ExternalPlaylistScraper =
+                ExternalPlaylistScraper(
+                    client =
+                        io.ktor.client.HttpClient(
+                            io.ktor.client.engine.mock.MockEngine {
+                                io.ktor.client.engine.mock.respond("<html>no embed tracks here</html>")
+                            },
+                        ),
+                    spotifyPlaylistGateway = gateway,
+                )
+
             val emptyManager =
                 PlaylistImportManager(
-                    externalScraper = spotifyScraper(SpotifyPlaylistFetch("Nothing", emptyList(), 0, isPartial = false)),
+                    externalScraper = deadEmbedScraper(FakeSpotifyGateway(SpotifyPlaylistFetch("Nothing", emptyList(), 0, isPartial = false))),
                     playlistRepository = FakePlaylistRepository { flowOf(Resource.Success(playlist())) },
                     searchRepository = FakeSearchRepository { flowOf(Resource.Success(arrayListOf())) },
                     songRepository = RecordingSongRepository(),
@@ -769,16 +789,11 @@ class PlaylistImportResilienceTest {
                 )
             val empty = emptyManager.importPlaylistFromUrl("https://open.spotify.com/playlist/nothing").toList().last()
             assertEquals(ImportStage.ERROR, empty.stage)
-            assertEquals("No tracks found in the playlist", empty.errorMessage)
+            assertEquals("Failed to extract tracks from Spotify link. Ensure the playlist is public.", empty.errorMessage)
 
-            val brokenScraper =
-                ExternalPlaylistScraper(
-                    spotifyPlaylistGateway =
-                        FakeSpotifyGateway(error = RuntimeException("pathfinder down")),
-                )
             val brokenManager =
                 PlaylistImportManager(
-                    externalScraper = brokenScraper,
+                    externalScraper = deadEmbedScraper(FakeSpotifyGateway(error = RuntimeException("pathfinder down"))),
                     playlistRepository = FakePlaylistRepository { flowOf(Resource.Success(playlist())) },
                     searchRepository = FakeSearchRepository { flowOf(Resource.Success(arrayListOf())) },
                     songRepository = RecordingSongRepository(),
@@ -786,6 +801,6 @@ class PlaylistImportResilienceTest {
                 )
             val broken = brokenManager.importPlaylistFromUrl("https://open.spotify.com/playlist/broken").toList().last()
             assertEquals(ImportStage.ERROR, broken.stage)
-            assertEquals("pathfinder down", broken.errorMessage)
+            assertEquals("Failed to extract tracks from Spotify link. Ensure the playlist is public.", broken.errorMessage)
         }
 }

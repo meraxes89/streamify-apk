@@ -82,7 +82,13 @@ class SearchQueryCacheTest {
     fun suggestionsNormalizeKeysExpireAndEvictIndependently() =
         runTest {
             val clock = FakeTimeSource()
-            val cache = SearchQueryCache(maxSuggestEntries = 2, timeSource = clock)
+            // Deliberately small suggestion TTL and LRU so both are observable.
+            val cache =
+                SearchQueryCache(
+                    maxSuggestEntries = 2,
+                    suggestTtlMs = 15_000L,
+                    timeSource = clock,
+                )
 
             cache.putSuggestions("  Daft  PUNK ", suggestions("daft punk"))
             assertIs<CacheLookup.Miss>(cache.getSuggestions(""))
@@ -134,7 +140,11 @@ class SearchQueryCacheTest {
             assertEquals(1, executions)
 
             // The in-flight entry was cleaned up: a retry runs the block again.
-            val retried = cache.coalesce("ALL:boom") { "recovered" }
+            val retried =
+                cache.coalesce("ALL:boom") {
+                    executions++
+                    "recovered"
+                }
             assertEquals("recovered", retried)
             assertEquals(2, executions)
         }
