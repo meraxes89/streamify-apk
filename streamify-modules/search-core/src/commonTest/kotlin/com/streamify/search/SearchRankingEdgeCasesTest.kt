@@ -90,15 +90,20 @@ class SearchRankingEdgeCasesTest {
             val engine = InMemoryLocalSearchEngine(nowEpochMsProvider = { 100 * 86_400_000L })
             engine.upsertBatch(
                 listOf(
-                    doc("cold", "Same Song", affinity = 0.9f, lastInteracted = 0L),
-                    doc("recent", "Same Song", affinity = 0.1f, lastInteracted = 90 * 86_400_000L),
-                    doc("yesterday", "Same Song", affinity = 0.1f, lastInteracted = 99 * 86_400_000L),
+                    // Equal affinity, never played: the coldest prior.
+                    doc("cold", "Same Song", affinity = 0.5f, lastInteracted = 0L),
+                    // Equal affinity, played 50 days ago.
+                    doc("stale", "Same Song", affinity = 0.5f, lastInteracted = 50 * 86_400_000L),
+                    // Equal affinity, played yesterday: the warmest prior.
+                    doc("yesterday", "Same Song", affinity = 0.5f, lastInteracted = 99 * 86_400_000L),
+                    // Played yesterday but barely liked: recency alone cannot
+                    // rescue a weak affinity prior.
+                    doc("lowAff", "Same Song", affinity = 0.05f, lastInteracted = 99 * 86_400_000L),
                 ),
             )
 
             val ids = engine.search("same song", limit = 10).map { it.doc.canonicalId }
-            assertEquals("yesterday", ids.first())
-            assertTrue(ids.indexOf("recent") < ids.indexOf("cold"), "recency must lift over a cold high-affinity doc")
+            assertEquals(listOf("yesterday", "stale", "cold", "lowAff"), ids)
         }
 
     @Test

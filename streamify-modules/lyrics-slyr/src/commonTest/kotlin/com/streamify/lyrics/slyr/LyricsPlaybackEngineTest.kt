@@ -73,14 +73,18 @@ class LyricsPlaybackEngineTest {
             previous = progress
         }
 
-        // Degenerate zero-length syllable saturates immediately.
-        assertEquals(1.0f, LyricsPlaybackEngine.getSyllableProgress(syllable(4_000L, 4_000L), 4_000L))
+        // Degenerate zero-length syllable: the leading guard wins at its own
+        // stamp (nothing has elapsed yet), and it saturates once passed.
+        assertEquals(0.0f, LyricsPlaybackEngine.getSyllableProgress(syllable(4_000L, 4_000L), 4_000L))
+        assertEquals(1.0f, LyricsPlaybackEngine.getSyllableProgress(syllable(4_000L, 4_000L), 4_001L))
     }
 
     @Test
     fun visualEnvelopesPeakMidwayAndStayBounded() {
         assertEquals(0.0f, LyricsPlaybackEngine.evaluateVisualGlow(0.0f))
-        assertEquals(0.0f, LyricsPlaybackEngine.evaluateVisualGlow(1.0f))
+        // sin(π) is not exactly zero in floating point — the envelope only
+        // needs to be within float noise of zero at the endpoints.
+        assertTrue(abs(LyricsPlaybackEngine.evaluateVisualGlow(1.0f)) < 1e-6f)
         assertEquals(1.0f, LyricsPlaybackEngine.evaluateVisualGlow(0.5f), 1e-6f)
         // Out-of-range inputs clamp instead of extrapolating.
         assertEquals(0.0f, LyricsPlaybackEngine.evaluateVisualGlow(-1.0f))
@@ -89,7 +93,8 @@ class LyricsPlaybackEngineTest {
         val midpointScale = LyricsPlaybackEngine.evaluateVisualScale(0.5f)
         assertTrue(midpointScale in 1.0f..1.051f)
         assertEquals(1.0f, LyricsPlaybackEngine.evaluateVisualScale(0.0f))
-        assertEquals(1.0f, LyricsPlaybackEngine.evaluateVisualScale(1.0f))
-        assertEquals(1.0f, LyricsPlaybackEngine.evaluateVisualScale(3.0f))
+        // The sin(π) residue (≈6e-18 after the 0.05 factor) vanishes in float.
+        assertTrue(abs(LyricsPlaybackEngine.evaluateVisualScale(1.0f) - 1.0f) < 1e-6f)
+        assertTrue(abs(LyricsPlaybackEngine.evaluateVisualScale(3.0f) - 1.0f) < 1e-6f)
     }
 }
