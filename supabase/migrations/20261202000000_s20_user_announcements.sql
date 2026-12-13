@@ -107,3 +107,9 @@ $$;
 
 REVOKE ALL ON FUNCTION public.get_targeted_announcements() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_targeted_announcements() TO authenticated;
+
+-- The table itself is read by authenticated users through the RLS policies
+-- above (owner rows + broadcast rows); the admin FOR ALL policy covers
+-- moderation. Without this grant the policies are unreachable dead code and
+-- every direct REST read is permission-denied.
+GRANT SELECT ON public.user_announcements TO authenticated;

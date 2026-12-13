@@ -146,6 +146,13 @@ $$;
 REVOKE ALL ON FUNCTION public.sync_push_telemetry_v5(JSONB) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.sync_push_telemetry_v5(JSONB) TO authenticated;
 
+-- The owner RLS policies above (select/insert/delete where auth.uid() =
+-- user_id) are the intended perimeter for direct table access; without these
+-- grants they are unreachable dead code. The RPCs remain the client path;
+-- UPDATE is deliberately not granted (rows are append-only, corrections
+-- come through sync_push_telemetry_v5's idempotent upsert).
+GRANT SELECT, INSERT, DELETE ON public.playback_telemetry_v5 TO authenticated;
+
 REVOKE ALL ON FUNCTION public.sync_pull_telemetry_v5(BIGINT, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.sync_pull_telemetry_v5(BIGINT, INT) TO authenticated;
 

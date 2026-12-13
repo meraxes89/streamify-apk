@@ -17,6 +17,11 @@ FROM public.track_index
 WHERE source = 'yt'::text
   AND public.clean_meta_text(title) IS NOT NULL;
 
+-- The physical table's Supabase-default privileges do not carry over to the
+-- view that replaces it (matching the v_user_listening_daily grant in Plane B):
+-- without this, every authenticated /rest/v1/tracks read is permission-denied.
+GRANT SELECT ON public.tracks TO anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.get_tracks_batch(
     p_track_ids text[],
     p_known_versions jsonb DEFAULT '{}'::jsonb,
