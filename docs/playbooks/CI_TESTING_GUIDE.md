@@ -113,12 +113,23 @@ instead of re-mocking ad hoc. It ships with the dependencies
 | `MockKtorClientFactory` | `MockKtorClientFactory.kt` | ad-hoc `MockEngine { respond(...) }` handlers; adds route matching, request capture and JSON fixture helpers, and fails loudly on unmatched routes |
 | `FakeSettingsStore` / `FakePreferences` | `FakeSettingsStore.kt` | disk-backed DataStore/SharedPreferences in state tests; in-memory typed map with a StateFlow view |
 | `FakePlaybackPort` / `FakeQueueController` | `FakePlaybackPort.kt` | live Media3/libmpv players at the composeApp ↔ playback boundary; implements `MainPlaybackBridge` + `SduiPlaybackStatePort` with call recording |
+| `FakeImageBitmap` | `FakeImageBitmap.kt` | `ImageBitmap(w, h)` allocation (throws "not mocked" on the stub `android.jar` under `testAndroidHostTest`); pixel-less double for size/identity logic (handoff gates, mesh-cache keys), transparent-black pixels |
 
 Contract: zero `Thread.sleep`, zero real network calls, zero wall-clock
 dependencies — anything time- or dispatcher-dependent goes through the
 fakes above. The smoke suite (`TestHarnessSmokeTest.kt`) pins the harness
 contract and runs under both `:composeApp:jvmTest` (desktop lane) and
 `:composeApp:testAndroidHostTest` (Android lane).
+
+Host-lane graphics rule (#615): `testAndroidHostTest` executes against the
+stub `android.jar`, so `commonTest` must not allocate real platform
+graphics — `Bitmap.createBitmap` and `Path`/`PathMeasure` throw
+"not mocked" there. Size/identity-only bitmap logic uses `FakeImageBitmap`
+above and runs on both lanes; cases that genuinely sample pixels or paths
+(`PlayerTransportMotionGraphicsTest`) live in `src/jvmTest`, where the Skia
+actuals run the same `commonMain` code. Both lanes feed the blocking CI
+gate, so moved cases still fail the build on regression — never exclude or
+skip a case to make a lane green.
 
 ## Where are the Test Logs?
 

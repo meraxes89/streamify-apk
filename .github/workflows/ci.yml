@@ -105,6 +105,7 @@ jobs:
             desktop:
               - 'desktopApp/**'
               - 'composeApp/src/desktop*/**'
+              - 'composeApp/src/jvmTest/**'
               - 'composeApp/src/common*/**'
               - 'core/**'
               - 'streamify-modules/**'

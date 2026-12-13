@@ -3,9 +3,6 @@ package com.maxrave.simpmusic.ui.component
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.VectorPath
 import com.maxrave.simpmusic.ui.icon.FastForward
-import com.maxrave.simpmusic.ui.icon.FastRewind
-import com.maxrave.simpmusic.ui.icon.Pause
-import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -122,59 +119,10 @@ class PlayerTransportMotionTest {
         }
     }
 
-    @Test
-    fun morphContoursCoverBothHalvesAtFullChainResolution() {
-        // Streamify's Pause opens its right bar first; buildMorphContours must
-        // still return left/right chains (256 samples x2 coords per side)
-        // with finite coordinates inside the 24x24 viewport.
-        val contours = buildMorphContours(SimpIcons.PlayArrow, SimpIcons.Pause)
-        assertEquals(2, contours.size)
-        for ((from, to) in contours) {
-            assertEquals(512, from.size)
-            assertEquals(512, to.size)
-            for (value in from + to) {
-                assertTrue(value.isFinite(), "non-finite morph coordinate")
-                assertTrue(value in -1f..25f, "morph coordinate outside viewport: $value")
-            }
-        }
-    }
-
-    @Test
-    fun morphContoursAreDeterministicForTheSingletonIcons() {
-        val first = buildMorphContours(SimpIcons.PlayArrow, SimpIcons.Pause)
-        val second = buildMorphContours(SimpIcons.PlayArrow, SimpIcons.Pause)
-        assertEquals(first.size, second.size)
-        for (i in first.indices) {
-            assertTrue(first[i].first.contentEquals(second[i].first))
-            assertTrue(first[i].second.contentEquals(second[i].second))
-        }
-    }
-
-    @Test
-    fun skipArrowsSplitFastForwardIntoLeadingRightContour() {
-        // Next: leading (front) contour is the RIGHT triangle; survivor travel
-        // is +x by exactly one contour shift (~10 units in the 24 viewport).
-        val nodes = (SimpIcons.FastForward.root[0] as VectorPath).pathData
-        val arrows = SkipArrows(nodes, previous = false)
-        assertTrue(arrows.frontCenter.x > arrows.backCenter.x, "next front must lead right")
-        assertEquals(10f, arrows.shiftX, 0.01f)
-        assertEquals(0f, arrows.shiftY, 0.01f)
-        // Re-anchored contours stay inside the viewport (relative move fixed).
-        val frontBounds = arrows.front.getBounds()
-        assertTrue(frontBounds.left >= 0f && frontBounds.right <= 24f, "front $frontBounds outside viewport")
-        val backBounds = arrows.back.getBounds()
-        assertTrue(backBounds.left >= 0f && backBounds.right <= 24f, "back $backBounds outside viewport")
-    }
-
-    @Test
-    fun skipArrowsSplitFastRewindIntoLeadingLeftContour() {
-        val nodes = (SimpIcons.FastRewind.root[0] as VectorPath).pathData
-        val arrows = SkipArrows(nodes, previous = true)
-        assertTrue(arrows.frontCenter.x < arrows.backCenter.x, "previous front must lead left")
-        assertEquals(-10f, arrows.shiftX, 0.01f)
-        val frontBounds = arrows.front.getBounds()
-        assertTrue(frontBounds.left >= 0f && frontBounds.right <= 24f, "front $frontBounds outside viewport")
-    }
+    // The Path/PathMeasure cases (morph contours, SkipArrows split) live in
+    // PlayerTransportMotionGraphicsTest under jvmTest: Android host tests run
+    // against the stub android.jar, where Path/PathMeasure throw "not mocked"
+    // (#615). They still gate every commonMain change via the desktop lane.
 
     @Test
     fun skipArrowsNodesCoverBothContours() {
