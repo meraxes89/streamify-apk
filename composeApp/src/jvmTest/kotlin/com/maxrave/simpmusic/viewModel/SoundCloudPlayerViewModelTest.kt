@@ -53,7 +53,8 @@ class SoundCloudPlayerViewModelTest {
 
     private class CommentScript {
         var calls = 0
-        var next: (videoId: String) -> Flow<Resource<YouTubeCommentsPage?>> = { _ -> flowOf(null) }
+        var next: (videoId: String) -> Flow<Resource<YouTubeCommentsPage?>> =
+            { _ -> flowOf(Resource.Success(null)) }
     }
 
     private val waveformScript = WaveformScript()

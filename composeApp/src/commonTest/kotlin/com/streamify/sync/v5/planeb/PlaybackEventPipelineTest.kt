@@ -100,9 +100,9 @@ class PlaybackEventPipelineTest {
 
         // Insertion order — the linked map keeps arrival order, so the
         // batch replays in the order the events were played.
-        assertTrue(sentBatches.single().contains("\"client_event_id\": \"evt-1\""))
+        assertTrue(sentBatches.single().contains(\"\"client_event_id\":\"evt-1\"\"))
         assertTrue(sentBatches.single().contains("evt-2"))
-        assertTrue(sentBatches.single().contains("\"played_at\": \"2026-12-01T00:00:10Z\""))
+        assertTrue(sentBatches.single().contains(\"\"played_at\":\"2026-12-01T00:00:10Z\"\"))
         // All three acked, none pending left.
         assertEquals(0, storage.pendingCount())
         for (id in listOf("evt-1", "evt-2", "evt-3")) {
@@ -187,10 +187,13 @@ class PlaybackEventPipelineTest {
         assertEquals(1_000L + 15_000L, parked.nextRetryAtMs)
 
         // Before the gate: nothing is eligible — the crash-recovery replay
-        // cannot fire early under the same clock.
-        nowMs = 16_000L
+        // cannot fire early under the same clock (one tick before the
+        // parked gate of now + retryAfter).
+        nowMs = 15_999L
         assertTrue(storage.getPendingBatch(10, nowMs).isEmpty())
-        // After the gate: the event is eligible again.
+        // At and after the gate: the event is eligible again.
+        nowMs = 16_000L
+        assertEquals(listOf("evt-1"), storage.getPendingBatch(10, nowMs).map { it.clientEventId })
         nowMs = 16_001L
         assertEquals(listOf("evt-1"), storage.getPendingBatch(10, nowMs).map { it.clientEventId })
     }
