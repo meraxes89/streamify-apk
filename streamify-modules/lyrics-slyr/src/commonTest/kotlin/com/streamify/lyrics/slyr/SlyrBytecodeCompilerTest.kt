@@ -111,7 +111,9 @@ class SlyrBytecodeCompilerTest {
 
         // No duration at all: same +4s stub, and a tight window still clamps to the 500ms floor.
         val floor = SlyrBytecodeCompiler.compile("[00:20.00]A\n[00:20.20]B")
-        assertEquals(200L, floor.lines[0].endTimeMs - floor.lines[0].timeMs)
+        // The first line's end is the next strictly greater stamp (20.2s)…
+        assertEquals(20_200L, floor.lines[0].endTimeMs)
+        // …but its duration never drops below the 500ms floor.
         assertEquals(500L, floor.lines[0].durationMs)
     }
 }
