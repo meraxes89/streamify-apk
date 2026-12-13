@@ -41,6 +41,7 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 
 ## Decisions and specs
 
+- The server-side contracts the Command Center depends on are regression-pinned (#623 Phase 6): `supabase/sql/tests/08_wrapped_and_admin_audit.sql` proves non-admins/anon get 42501 on `log_admin_action`, `set_user_admin_role`, `get_admin_dashboard_stats`, and `get_admin_top_tracks`; self-demotion is rejected; promotion/demotion writes its `admin_audit_log` row atomically (no row for no-ops); and the dashboard/top-tracks envelopes keep the exact key sets `AdminDashboardStatsDto`/`AdminTopTracksResponseDto` parse (cross-checked Kotlin-side by `Phase6RpcContractJsonTest` in `streamify-modules/supabase`).
 - Redesign spec: issue #527 (phased: 1 accuracy/honesty, 2 Listeners safety + audit log, 3 Diagnostics polish, 4 trend chart).
 
 ## Known limits / debt
@@ -48,4 +49,4 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 - Rendered contrast pairs, TalkBack traversal, and 320dp/200%-font rendering are implementation-time checks (Phase 4), not yet verified on device.
 - `getUsersPage` relies on server RLS plus the screen gate (its client-side admin check returns the same "Admin privileges required" failure the ViewModel maps to the forbidden state); role changes are enforced and audited server-side in `set_user_admin_role`. The audit-log viewer UI is backlog (#527 §6), not part of the client yet.
 
-<!-- doc-verified-against: eac8ea63ed4e4301ff24d005b6f4b7ab4376dd98 -->
+<!-- doc-verified-against: a5e50c95ed0e878088aeb2ce41e0ee83c1adf7c8 -->
