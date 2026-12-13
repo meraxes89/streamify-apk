@@ -5,7 +5,7 @@ tier: client
 status: active
 owner: sync
 sources: [streamify-modules/supabase/]
-tests: [streamify-modules/supabase/src/commonTest/]
+tests: [streamify-modules/supabase/src/commonTest/, composeApp/src/commonTest/kotlin/com/streamify/sync/v5/planeb/PlaybackEventPipelineTest.kt]
 ---
 
 # S11 — Sync engine
@@ -72,4 +72,4 @@ tests: [streamify-modules/supabase/src/commonTest/]
 
 - Keep the S11 page in lockstep with any RPC contract change.
 
-<!-- doc-verified-against: 2f3fe4881fb269f0bd793d703d71fe126777b78b -->
+<!-- doc-verified-against: d95e140cdb491e332dc13e7c8d36f5c671a60aa6 -->

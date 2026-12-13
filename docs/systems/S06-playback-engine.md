@@ -5,7 +5,7 @@ tier: client
 status: active
 owner: playback
 sources: [core/media/media3/, core/data/src/androidMain/kotlin/com/maxrave/data/mediaservice/, core/domain/src/commonMain/kotlin/com/maxrave/domain/mediaservice/]
-tests: [core/media/media3/src/test/]
+tests: [core/media/media3/src/test/, composeApp/src/commonTest/kotlin/com/streamify/sync/v5/planeb/PlaybackEventPipelineTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/viewModel/SoundCloudPlayerViewModelTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/screen/player/content/applemusic/AudioPipelineModelTest.kt]
 ---
 
 # S06 — Playback engine
@@ -63,4 +63,4 @@ tests: [core/media/media3/src/test/]
 
 - Add an attention-matrix test and an explicit limiter stage to the processor chain.
 
-<!-- doc-verified-against: bb9847f1e83261ceb67933826159caaefd71c005 -->
+<!-- doc-verified-against: ce44fdae814ea201ed7d832f28bda1d91576c233 -->

@@ -531,4 +531,178 @@ class AudioPipelineModelTest {
             none.stages.first { it.title == "Track" }.rows.none { it.label == "Playing now" },
         )
     }
+
+    // ── #619 additions: sample-rate/bit-depth/spatial combinations & fallbacks ──
+
+    @Test
+    fun ioRateTextCoversBothHalvesAndEachHalfMissing() {
+        // Both halves known: "44.1 kHz → 48 kHz".
+        val both = buildPipelineModel(inputs(), labels)
+        assertEquals("44.1 kHz → 48 kHz", both.row("Resampler", "I/O Rate"))
+
+        // Input rate unknown (the pipeline reported none AND the catalog
+        // format row has no rate): the input side is the dash.
+        val noInput =
+            buildPipelineModel(
+                inputs(
+                    pipeline = pipeline(inputRateHz = null),
+                    format = format().copy(sampleRate = null),
+                ),
+                labels,
+            )
+        assertEquals("— → 48 kHz", noInput.row("Resampler", "I/O Rate"))
+        // Type/quality fall back to the dash too (nothing to compare).
+        assertEquals("—", noInput.row("Resampler", "Type"))
+        assertEquals("—", noInput.row("Resampler", "Quality"))
+
+        // Track rate unknown: the output side is the dash.
+        val noOutput =
+            buildPipelineModel(inputs(pipeline = pipeline(trackRateHz = null)), labels)
+        assertEquals("44.1 kHz → —", noOutput.row("Resampler", "I/O Rate"))
+        assertEquals("—", noOutput.row("Resampler", "Quality"))
+
+        // Both unknown: a single dash, never "null → null".
+        val neither =
+            buildPipelineModel(
+                inputs(
+                    pipeline = pipeline(inputRateHz = null, trackRateHz = null),
+                    format = format().copy(sampleRate = null),
+                ),
+                labels,
+            )
+        assertEquals("—", neither.row("Resampler", "I/O Rate"))
+    }
+
+    @Test
+    fun resampleVerdictNamesTheRatesWhenResampled() {
+        // Non-passthrough 44.1→48 with no DSP switches: verdict names the
+        // resample and carries the I/O rates as detail.
+        val model = buildPipelineModel(inputs(), labels)
+        assertEquals(PipelineVerdictUi.Kind.RESAMPLED, model.verdict.kind)
+        assertEquals("44.1 kHz → 48 kHz", model.verdict.detail)
+        // The Resampler quality row says Resampled (not Passthrough).
+        assertEquals("Resampled", model.row("Resampler", "Quality"))
+
+        // Passthrough (rates equal): the resample verdict disappears, the
+        // row says Passthrough, and the aptX-style lossless Bluetooth route
+        // leaves the verdict CLEAN — no stage altered the samples in-app.
+        val passthrough =
+            buildPipelineModel(
+                inputs(
+                    pipeline =
+                        pipeline(
+                            inputRateHz = 48_000,
+                            trackRateHz = 48_000,
+                            bluetoothCodecName = "aptX Lossless",
+                        ),
+                ),
+                labels,
+            )
+        assertEquals(PipelineVerdictUi.Kind.CLEAN, passthrough.verdict.kind)
+        assertEquals("Passthrough", passthrough.row("Resampler", "Quality"))
+        assertEquals("None", passthrough.row("Resampler", "Type"))
+    }
+
+    @Test
+    fun dspPcmEncodingFallsBackToTrackEncodingThenDash() {
+        // DSP encoding absent: the AudioTrack encoding answers the row.
+        val trackOnly =
+            buildPipelineModel(
+                inputs(
+                    pipeline =
+                        pipeline().copy(
+                            dspPcmEncoding = null,
+                            audioTrackEncoding = AUDIO_ENCODING_PCM_16BIT,
+                        ),
+                ),
+                labels,
+            )
+        assertEquals("PCM16", trackOnly.row("DSP", "PCM Format"))
+
+        // Both absent: the dash, never a fabricated format.
+        val neitherKnown =
+            buildPipelineModel(
+                inputs(
+                    pipeline =
+                        pipeline().copy(
+                            dspPcmEncoding = null,
+                            audioTrackEncoding = null,
+                        ),
+                ),
+                labels,
+            )
+        assertEquals("—", neitherKnown.row("DSP", "PCM Format"))
+    }
+
+    @Test
+    fun oddSampleRateValuesFormatWithoutInventedUnits() {
+        // 22_050 Hz rounds up through the +50 tenths path to "22.1 kHz"
+        // (the reference dialog's own convention), and the equal-rate case
+        // exercises the integer-kHz branch.
+        val odd =
+            buildPipelineModel(
+                inputs(pipeline = pipeline(inputRateHz = 22_050, trackRateHz = 48_000)),
+                labels,
+            )
+        assertEquals("22.1 kHz → 48 kHz", odd.row("Resampler", "I/O Rate"))
+        // Non-positive rates render the dash, not a fabricated value.
+        val bogus = buildPipelineModel(inputs(pipeline = pipeline(inputRateHz = 0, trackRateHz = 48_000)), labels)
+        assertEquals("— → 48 kHz", bogus.row("Resampler", "I/O Rate"))
+    }
+
+    @Test
+    fun spatialModesReportAvailableAndOffWhenUnavailableOrDisabled() {
+        // Enabled and available: Active.
+        val on = buildPipelineModel(inputs(eightDEnabled = true, eightDAvailable = true), labels)
+        assertEquals("Active", on.row("DSP", "8D"))
+
+        // Enabled but the output cannot do it: Off — the row never claims
+        // an effect the route cannot deliver.
+        val incapable = buildPipelineModel(inputs(eightDEnabled = true, eightDAvailable = false), labels)
+        assertEquals("Off", incapable.row("DSP", "8D"))
+
+        // Available but disabled: Off — capability alone is not a state.
+        val idle = buildPipelineModel(inputs(eightDEnabled = false, eightDAvailable = true), labels)
+        assertEquals("Off", idle.row("DSP", "8D"))
+    }
+
+    @Test
+    fun bitDepthRowFormatsAndBitrateOnlyWhenPresent() {
+        val full = buildPipelineModel(inputs(), labels)
+        assertEquals("24-bit", full.row("Output", "Codec Bit Depth"))
+        // The default helper carries no measured codec bitrate, so the row
+        // must be absent rather than "0 kbps" — the same rule the track
+        // bitrate row follows (#551).
+        val output = full.stages.first { it.title == "Output" }
+        assertTrue(
+            output.rows.none { it.label == "Codec Bitrate" },
+            "the codec bitrate row must not exist when unmeasured",
+        )
+        // With a measured rate the row appears next to the depth.
+        val measured =
+            buildPipelineModel(
+                inputs(pipeline = pipeline().copy(bluetoothBitrateKbps = 990)),
+                labels,
+            )
+        assertEquals("990 kbps", measured.row("Output", "Codec Bitrate"))
+    }
+
+    @Test
+    fun missingPipelineFallsBackToFormatFactsOnTheTrackStageOnly() {
+        // No pipeline at all: the track stage still renders the catalog
+        // facts (format, bitrate, sample rate) from the format row, and
+        // every local stage after it degrades to dashes. Channels fall
+        // back to the dash too — the channel count is a pipeline fact.
+        val model = buildPipelineModel(inputs(pipeline = null), labels)
+        assertEquals("AAC (M4A)", model.row("Track", "Format"))
+        assertEquals("128 kbps", model.row("Track", "Bitrate"))
+        assertEquals("44.1 kHz", model.row("Track", "Sample Rate"))
+        assertEquals("—", model.row("Track", "Channels"))
+        assertEquals("—", model.row("Decoder", "Decoder Name"))
+        assertEquals("—", model.row("DSP", "PCM Format"))
+        assertEquals("—", model.row("Output", "AudioTrack"))
+        // No chain, no verdict claims: the samples' fate is unknown, which
+        // the builder words as CLEAN — the strictest honest claim.
+        assertEquals(PipelineVerdictUi.Kind.CLEAN, model.verdict.kind)
+    }
 }

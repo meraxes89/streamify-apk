@@ -5,7 +5,7 @@ tier: client
 status: active
 owner: audio
 sources: [core/media/media3/src/main/java/com/maxrave/media3/audio/, core/domain/src/commonMain/kotlin/com/maxrave/domain/data/player/, core/service/autoEqService/]
-tests: [core/media/media3/src/test/java/com/maxrave/media3/audio/, core/domain/src/commonTest/kotlin/com/maxrave/domain/data/player/]
+tests: [core/media/media3/src/test/java/com/maxrave/media3/audio/, core/domain/src/commonTest/kotlin/com/maxrave/domain/data/player/, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/screen/home/EqualizerPresetsTest.kt, composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/viewModel/AutoEqViewModelTest.kt]
 ---
 
 # S08 — DSP & acoustics
@@ -43,4 +43,4 @@ tests: [core/media/media3/src/test/java/com/maxrave/media3/audio/, core/domain/s
 
 - Add a lookahead limiter, an EQ frequency-response test, and an oversampled quality path if a native core is reconsidered.
 
-<!-- doc-verified-against: e189b9bdd4750fa4daab5dad601d06a62e4b668a -->
+<!-- doc-verified-against: 68f4e5842646c6e1bbc8a883f4e216945f1fedc7 -->

@@ -5,7 +5,7 @@ tier: feature
 status: active
 owner: telemetry
 sources: [streamify-modules/supabase/src/commonMain/kotlin/com/streamify/supabase/SupabaseWrappedSync.kt, composeApp/src/commonMain/kotlin/com/streamify/wrapped/, composeApp/src/commonMain/kotlin/com/streamify/wrapped/audio/, composeApp/src/commonMain/kotlin/com/streamify/wrapped/external/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/wrapped/]
-tests: [composeApp/src/commonTest/kotlin/com/streamify/supabase/DeviceFleetTelemetryTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/WrappedCompilerTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/audio/WrappedSoundtrackEngineTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/WrappedSeasonGateTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/external/WrappedExternalHistoryPortTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/screen/home/wrapped/WrappedVisualsTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/screen/home/wrapped/WrappedScreenLayoutTest.kt]
+tests: [composeApp/src/commonTest/kotlin/com/streamify/supabase/DeviceFleetTelemetryTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/WrappedCompilerTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/audio/WrappedSoundtrackEngineTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/WrappedSeasonGateTest.kt, composeApp/src/commonTest/kotlin/com/streamify/wrapped/external/WrappedExternalHistoryPortTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/screen/home/wrapped/WrappedVisualsTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/screen/home/wrapped/WrappedScreenLayoutTest.kt, composeApp/src/commonTest/kotlin/com/streamify/analytics/PendingPlaybackWalStoreTest.kt]
 ---
 
 # S19 — Telemetry & Wrapped
@@ -47,4 +47,4 @@ tests: [composeApp/src/commonTest/kotlin/com/streamify/supabase/DeviceFleetTelem
 
 - All 4 Wrapped 2026 overhaul phases shipped on `feat/wrapped-2026-overhaul`.
 
-<!-- doc-verified-against: 0804ba417b0880a70525ccb4307f7e844a538160 -->
+<!-- doc-verified-against: 47d6b0a883ac0d8418dbfc72c5ff24b7b9a3e0ae -->

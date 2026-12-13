@@ -5,7 +5,7 @@ tier: backend
 status: active
 owner: backend
 sources: [server-rs/src/, server-rs/crates/]
-tests: [server/test/, server-rs/tests/, server-rs/src/stream/]
+tests: [server-rs/tests/, server-rs/src/stream/]
 ---
 
 # S21 — Server
@@ -45,4 +45,4 @@ tests: [server/test/, server-rs/tests/, server-rs/src/stream/]
 
 - Keep the no-microservices rule in the ADR before proposing any split.
 
-<!-- doc-verified-against: f697ece9dcd9aeb30e8c4f7e840046f82e4b04ee -->
+<!-- doc-verified-against: b6e76c857431f5cbf62678414944fe63e4f7790b -->
