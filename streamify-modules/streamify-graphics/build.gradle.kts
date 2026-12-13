@@ -30,6 +30,11 @@ kotlin {
         // Tier floor per docs/gpu/: acrylic-scrim fallback must cover API 26+
         // (Vivo 1712 ships Android 8.1 / API 27 and pins Tier 3).
         minSdk = 26
+        // #631 (CI_TESTING_SPEC.md Job 2): opt in to host (JVM) unit tests so the
+        // API 27 Robolectric gate runs as :testAndroidHostTest, mirroring
+        // :composeApp:testAndroidHostTest. The KMP android-library plugin
+        // disables host tests by default.
+        withHostTest { }
     }
 
     // Desktop is the JVM target named `desktop` so its source set is literally
@@ -135,6 +140,21 @@ kotlin {
                 implementation(libs.kotlin.test)
             }
             kotlin.srcDir("src/iosTest/kotlin")
+        }
+
+        // #631 Job 2 — API 27 Robolectric gate (src/androidHostTest). Robolectric
+        // is test-runtime-only here: it shadows android.os.Build at SDK 27 so
+        // ShaderProvider.android class-loading is exercised exactly as on a
+        // Vivo 1712, which no desktop-lane suite can prove. The androidHostTest
+        // source set is synthesized by the android-library plugin, so wire it
+        // lazily via matching/configureEach instead of an eager `by getting`
+        // (the iosMain race documented above).
+        matching { it.name == "androidHostTest" }.configureEach {
+            dependencies {
+                implementation(libs.kotlin.test)
+                implementation(libs.junit)
+                implementation(libs.robolectric)
+            }
         }
     }
 }

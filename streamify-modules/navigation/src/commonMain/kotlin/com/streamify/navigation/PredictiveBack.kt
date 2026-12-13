@@ -26,6 +26,16 @@ expect fun PlatformPredictiveBackHandler(
 )
 
 /**
+ * Resting scale a predictive-back settle animates toward: the committed rest
+ * ([committedScale]) on commit, the cancelled rest (`1f`) on cancel. Extracted as a
+ * pure function so the commit/cancel contract is unit-testable without a frame clock.
+ */
+internal fun predictiveSettleTarget(
+    commit: Boolean,
+    committedScale: Float = 0.92f,
+): Float = if (commit) committedScale else 1f
+
+/**
  * Settles a predictive-back [Animatable] from its current scrubbed value to either
  * the committed rest (`0.92f`) or cancelled rest (`1f`) using a critically damped spring
  * that preserves release velocity.
@@ -35,7 +45,7 @@ suspend fun Animatable<Float, *>.settlePredictiveRelease(
     committedScale: Float = 0.92f,
     initialVelocity: Float = 0f,
 ) {
-    val target = if (commit) committedScale else 1f
+    val target = predictiveSettleTarget(commit, committedScale)
     animateTo(
         targetValue = target,
         animationSpec = spring(
