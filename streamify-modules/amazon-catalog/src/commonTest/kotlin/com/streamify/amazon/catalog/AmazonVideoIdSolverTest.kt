@@ -3,12 +3,15 @@ package com.streamify.amazon.catalog
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AmazonVideoIdSolverTest {
 
     @Test
@@ -24,7 +27,12 @@ class AmazonVideoIdSolverTest {
                 )
             )
         )
-        val solver = HardenedAmazonVideoIdSolver(port)
+        // #625: the token-bucket limiter/refill and the error breaker read nowMs(); the
+        // default is a real wall clock, which never advances under runTest's virtual
+        // delays, so a spent bucket spins in delay() forever (the suite was never
+        // CI-gated before Phase 7 wired :streamify-amazon-catalog:jvmTest). Tie the
+        // solver's clock to the test scheduler's virtual currentTime instead.
+        val solver = HardenedAmazonVideoIdSolver(port, nowMs = { currentTime })
         val track = AmazonTrack(
             id = "amzn:track:STAY1",
             videoId = "",
@@ -51,7 +59,12 @@ class AmazonVideoIdSolverTest {
                 )
             )
         )
-        val solver = HardenedAmazonVideoIdSolver(port)
+        // #625: the token-bucket limiter/refill and the error breaker read nowMs(); the
+        // default is a real wall clock, which never advances under runTest's virtual
+        // delays, so a spent bucket spins in delay() forever (the suite was never
+        // CI-gated before Phase 7 wired :streamify-amazon-catalog:jvmTest). Tie the
+        // solver's clock to the test scheduler's virtual currentTime instead.
+        val solver = HardenedAmazonVideoIdSolver(port, nowMs = { currentTime })
         val track = AmazonTrack(
             id = "amzn:track:1D1",
             videoId = "",
@@ -88,7 +101,12 @@ class AmazonVideoIdSolverTest {
                 )
             )
         )
-        val solver = HardenedAmazonVideoIdSolver(port)
+        // #625: the token-bucket limiter/refill and the error breaker read nowMs(); the
+        // default is a real wall clock, which never advances under runTest's virtual
+        // delays, so a spent bucket spins in delay() forever (the suite was never
+        // CI-gated before Phase 7 wired :streamify-amazon-catalog:jvmTest). Tie the
+        // solver's clock to the test scheduler's virtual currentTime instead.
+        val solver = HardenedAmazonVideoIdSolver(port, nowMs = { currentTime })
         val track = AmazonTrack(
             id = "amzn:track:STAR1",
             videoId = "",
@@ -124,7 +142,12 @@ class AmazonVideoIdSolverTest {
                 )
             )
         )
-        val solver = HardenedAmazonVideoIdSolver(port)
+        // #625: the token-bucket limiter/refill and the error breaker read nowMs(); the
+        // default is a real wall clock, which never advances under runTest's virtual
+        // delays, so a spent bucket spins in delay() forever (the suite was never
+        // CI-gated before Phase 7 wired :streamify-amazon-catalog:jvmTest). Tie the
+        // solver's clock to the test scheduler's virtual currentTime instead.
+        val solver = HardenedAmazonVideoIdSolver(port, nowMs = { currentTime })
 
         val shortOutcome = solver.resolve(
             AmazonTrack("1", "", "Intro", listOf(AmazonArtistRef("Artist X")), durationSeconds = 45, rawAsin = "SHORT1")
@@ -152,7 +175,12 @@ class AmazonVideoIdSolverTest {
                 )
             )
         )
-        val solver = HardenedAmazonVideoIdSolver(port)
+        // #625: the token-bucket limiter/refill and the error breaker read nowMs(); the
+        // default is a real wall clock, which never advances under runTest's virtual
+        // delays, so a spent bucket spins in delay() forever (the suite was never
+        // CI-gated before Phase 7 wired :streamify-amazon-catalog:jvmTest). Tie the
+        // solver's clock to the test scheduler's virtual currentTime instead.
+        val solver = HardenedAmazonVideoIdSolver(port, nowMs = { currentTime })
         val track = AmazonTrack(
             id = "amzn:track:YOASOBI1",
             videoId = "",
@@ -175,7 +203,12 @@ class AmazonVideoIdSolverTest {
             delayMs = 50L,
             throwOnCall = YtmSearchException(httpStatus = 429, retryAfterMs = 1000L)
         )
-        val solver = HardenedAmazonVideoIdSolver(port)
+        // #625: the token-bucket limiter/refill and the error breaker read nowMs(); the
+        // default is a real wall clock, which never advances under runTest's virtual
+        // delays, so a spent bucket spins in delay() forever (the suite was never
+        // CI-gated before Phase 7 wired :streamify-amazon-catalog:jvmTest). Tie the
+        // solver's clock to the test scheduler's virtual currentTime instead.
+        val solver = HardenedAmazonVideoIdSolver(port, nowMs = { currentTime })
         val track = AmazonTrack("1", "", "Blinding Lights", listOf(AmazonArtistRef("The Weeknd")), durationSeconds = 200, rawAsin = "BL1")
 
         val job1 = async { solver.resolve(track) }
@@ -215,7 +248,12 @@ class AmazonVideoIdSolverTest {
                 YtmCandidate("VID_ALBUM_$idx", "Track $idx", "Album Artist", (180 + idx) * 1000L, YtmVideoType.ATV)
             }
         )
-        val solver = HardenedAmazonVideoIdSolver(port)
+        // #625: the token-bucket limiter/refill and the error breaker read nowMs(); the
+        // default is a real wall clock, which never advances under runTest's virtual
+        // delays, so a spent bucket spins in delay() forever (the suite was never
+        // CI-gated before Phase 7 wired :streamify-amazon-catalog:jvmTest). Tie the
+        // solver's clock to the test scheduler's virtual currentTime instead.
+        val solver = HardenedAmazonVideoIdSolver(port, nowMs = { currentTime })
 
         val emitted = solver.resolveBatch(tracks).toList()
 

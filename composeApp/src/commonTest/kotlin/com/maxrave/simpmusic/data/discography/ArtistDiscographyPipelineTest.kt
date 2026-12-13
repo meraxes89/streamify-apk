@@ -169,9 +169,9 @@ class ArtistDiscographyPipelineTest {
 
         override suspend fun deleteFollowedArtistSingleAndAlbum(channelId: String) = Unit
 
-        override fun getAllFollowedArtistSingleAndAlbums(): Flow<List<com.maxrave.domain.data.entities.FollowedArtistSingleAndAlbum>?> = flowOf(emptyList())
+        override suspend fun getAllFollowedArtistSingleAndAlbums(): Flow<List<com.maxrave.domain.data.entities.FollowedArtistSingleAndAlbum>?> = flowOf(emptyList())
 
-        override fun getFollowedArtistSingleAndAlbum(channelId: String): Flow<com.maxrave.domain.data.entities.FollowedArtistSingleAndAlbum?> = flowOf(null)
+        override suspend fun getFollowedArtistSingleAndAlbum(channelId: String): Flow<com.maxrave.domain.data.entities.FollowedArtistSingleAndAlbum?> = flowOf(null)
 
         override fun getAlbumData(browseId: String): Flow<Resource<AlbumBrowse>> =
             flow {

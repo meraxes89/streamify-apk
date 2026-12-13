@@ -45,20 +45,20 @@ class SearchQueryCacheTest {
             cache.putQuery("SONG:daft punk", listOf("one"))
 
             clock.nowMs = 10_000L
-            assertIs<CacheLookup.Fresh<List<String>>>(cache.getQuery("SONG:daft punk"))
+            assertIs<CacheLookup.Fresh<List<String>>>(cache.getQuery<List<String>>("SONG:daft punk"))
 
             clock.nowMs = 10_001L
-            val stale = assertIs<CacheLookup.Stale<List<String>>>(cache.getQuery("SONG:daft punk"))
+            val stale = assertIs<CacheLookup.Stale<List<String>>>(cache.getQuery<List<String>>("SONG:daft punk"))
             assertEquals(listOf("one"), stale.value)
 
             // Stale entries survive up to the SWR horizon, then drop to Miss.
             clock.nowMs = 60_000L
-            assertIs<CacheLookup.Stale<List<String>>>(cache.getQuery("SONG:daft punk"))
+            assertIs<CacheLookup.Stale<List<String>>>(cache.getQuery<List<String>>("SONG:daft punk"))
             clock.nowMs = 60_001L
-            assertIs<CacheLookup.Miss>(cache.getQuery("SONG:daft punk"))
+            assertIs<CacheLookup.Miss>(cache.getQuery<List<String>>("SONG:daft punk"))
 
             // A Miss never refreshes LRU state.
-            assertIs<CacheLookup.Miss>(cache.getQuery("SONG:never seen"))
+            assertIs<CacheLookup.Miss>(cache.getQuery<List<String>>("SONG:never seen"))
         }
 
     @Test
@@ -70,12 +70,12 @@ class SearchQueryCacheTest {
             cache.putQuery("A", 1)
             cache.putQuery("B", 2)
             // Touch A so B becomes the eldest insertion.
-            assertIs<CacheLookup.Fresh<Int>>(cache.getQuery("A"))
+            assertIs<CacheLookup.Fresh<Int>>(cache.getQuery<Int>("A"))
             cache.putQuery("C", 3)
 
-            assertIs<CacheLookup.Fresh<Int>>(cache.getQuery("A"))
-            assertIs<CacheLookup.Fresh<Int>>(cache.getQuery("C"))
-            assertIs<CacheLookup.Miss>(cache.getQuery("B"))
+            assertIs<CacheLookup.Fresh<Int>>(cache.getQuery<Int>("A"))
+            assertIs<CacheLookup.Fresh<Int>>(cache.getQuery<Int>("C"))
+            assertIs<CacheLookup.Miss>(cache.getQuery<Int>("B"))
         }
 
     @Test

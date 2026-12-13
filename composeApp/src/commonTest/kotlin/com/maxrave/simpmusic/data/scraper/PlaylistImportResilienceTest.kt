@@ -656,6 +656,7 @@ class PlaylistImportResilienceTest {
                                 ScrapedTrack(title = "Exploding Song", artist = "Broken Artist", durationSec = 220),
                             ),
                         totalCount = 3,
+                        isPartial = false,
                     ),
                 )
             val search =
@@ -719,6 +720,8 @@ class PlaylistImportResilienceTest {
                                 ScrapedTrack(title = "Same Song", artist = "Same Artist", durationSec = 180),
                                 ScrapedTrack(title = "Other Song", artist = "Other Artist", durationSec = 200),
                             ),
+                        totalCount = 3,
+                        isPartial = false,
                     ),
                 )
             val search =
@@ -758,7 +761,7 @@ class PlaylistImportResilienceTest {
         runTest {
             val emptyManager =
                 PlaylistImportManager(
-                    externalScraper = spotifyScraper(SpotifyPlaylistFetch("Nothing", emptyList(), 0)),
+                    externalScraper = spotifyScraper(SpotifyPlaylistFetch("Nothing", emptyList(), 0, isPartial = false)),
                     playlistRepository = FakePlaylistRepository { flowOf(Resource.Success(playlist())) },
                     searchRepository = FakeSearchRepository { flowOf(Resource.Success(arrayListOf())) },
                     songRepository = RecordingSongRepository(),
