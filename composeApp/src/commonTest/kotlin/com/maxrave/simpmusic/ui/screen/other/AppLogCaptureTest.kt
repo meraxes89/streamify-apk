@@ -14,13 +14,13 @@ class AppLogCaptureTest {
 
     @BeforeTest
     fun setup() {
-        AppLogCapture.disable()
+        AppLogCapture.resetForTests()
         AppLogCapture.nowMs = { fakeNowMs }
     }
 
     @AfterTest
     fun tearDown() {
-        AppLogCapture.disable()
+        AppLogCapture.resetForTests()
         AppLogCapture.nowMs = { kotlin.time.Clock.System.now().toEpochMilliseconds() }
     }
 
@@ -105,5 +105,20 @@ class AppLogCaptureTest {
         assertEquals(0L, AppLogCapture.resolveDeadline(100L, 100L))
         assertEquals(101L, AppLogCapture.resolveDeadline(101L, 100L))
         assertEquals(0L, AppLogCapture.resolveDeadline(0L, 100L))
+    }
+
+    @Test
+    fun restoreDoesNotOverwriteLiveUserToggle() {
+        // User enables capture before startup restore completes.
+        val enabledDeadline = AppLogCapture.enableForOneHour()
+        AppLogCapture.restore(0L)
+        assertEquals(enabledDeadline, AppLogCapture.enabledUntilMs.value)
+        assertTrue(AppLogCapture.isCapturing())
+
+        // User disables capture before a stale future deadline finishes loading.
+        AppLogCapture.disable()
+        AppLogCapture.restore(fakeNowMs + 60_000L)
+        assertEquals(0L, AppLogCapture.enabledUntilMs.value)
+        assertFalse(AppLogCapture.isCapturing())
     }
 }

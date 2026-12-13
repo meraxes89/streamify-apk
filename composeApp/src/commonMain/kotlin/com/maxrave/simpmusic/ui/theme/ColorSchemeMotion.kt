@@ -18,6 +18,61 @@ import kotlin.math.roundToInt
 internal fun quantizeColorSchemeFraction(fraction: Float): Float =
     (fraction.coerceIn(0f, 1f) * 255f).roundToInt() / 255f
 
+internal fun hasColorSchemeChanged(
+    start: ColorScheme,
+    end: ColorScheme,
+): Boolean {
+    if (start === end) return false
+    return start.primary != end.primary ||
+        start.onPrimary != end.onPrimary ||
+        start.primaryContainer != end.primaryContainer ||
+        start.onPrimaryContainer != end.onPrimaryContainer ||
+        start.inversePrimary != end.inversePrimary ||
+        start.secondary != end.secondary ||
+        start.onSecondary != end.onSecondary ||
+        start.secondaryContainer != end.secondaryContainer ||
+        start.onSecondaryContainer != end.onSecondaryContainer ||
+        start.tertiary != end.tertiary ||
+        start.onTertiary != end.onTertiary ||
+        start.tertiaryContainer != end.tertiaryContainer ||
+        start.onTertiaryContainer != end.onTertiaryContainer ||
+        start.background != end.background ||
+        start.onBackground != end.onBackground ||
+        start.surface != end.surface ||
+        start.onSurface != end.onSurface ||
+        start.surfaceVariant != end.surfaceVariant ||
+        start.onSurfaceVariant != end.onSurfaceVariant ||
+        start.surfaceTint != end.surfaceTint ||
+        start.inverseSurface != end.inverseSurface ||
+        start.inverseOnSurface != end.inverseOnSurface ||
+        start.error != end.error ||
+        start.onError != end.onError ||
+        start.errorContainer != end.errorContainer ||
+        start.onErrorContainer != end.onErrorContainer ||
+        start.outline != end.outline ||
+        start.outlineVariant != end.outlineVariant ||
+        start.scrim != end.scrim ||
+        start.surfaceBright != end.surfaceBright ||
+        start.surfaceDim != end.surfaceDim ||
+        start.surfaceContainer != end.surfaceContainer ||
+        start.surfaceContainerHigh != end.surfaceContainerHigh ||
+        start.surfaceContainerHighest != end.surfaceContainerHighest ||
+        start.surfaceContainerLow != end.surfaceContainerLow ||
+        start.surfaceContainerLowest != end.surfaceContainerLowest ||
+        start.primaryFixed != end.primaryFixed ||
+        start.primaryFixedDim != end.primaryFixedDim ||
+        start.onPrimaryFixed != end.onPrimaryFixed ||
+        start.onPrimaryFixedVariant != end.onPrimaryFixedVariant ||
+        start.secondaryFixed != end.secondaryFixed ||
+        start.secondaryFixedDim != end.secondaryFixedDim ||
+        start.onSecondaryFixed != end.onSecondaryFixed ||
+        start.onSecondaryFixedVariant != end.onSecondaryFixedVariant ||
+        start.tertiaryFixed != end.tertiaryFixed ||
+        start.tertiaryFixedDim != end.tertiaryFixedDim ||
+        start.onTertiaryFixed != end.onTertiaryFixed ||
+        start.onTertiaryFixedVariant != end.onTertiaryFixedVariant
+}
+
 private class ColorSchemeInterpolationCache {
     var start: ColorScheme? = null
     var end: ColorScheme? = null
@@ -30,7 +85,7 @@ private class ColorSchemeInterpolationCache {
         fraction: Float,
         enabled: Boolean,
     ): ColorScheme {
-        if (!enabled || start === end) return end
+        if (!enabled || start === end || !hasColorSchemeChanged(start, end)) return end
         val q = quantizeColorSchemeFraction(fraction)
         if (q <= 0f) return start
         if (q >= 1f) return end
@@ -76,7 +131,7 @@ fun animateColorScheme(
     LaunchedEffect(colorScheme, enabled, animationSpec) {
         start = current
         end = colorScheme
-        val changed = start !== end
+        val changed = hasColorSchemeChanged(start, end)
         val animate = enabled && changed && hasSettledInitialChange
         if (changed) {
             hasSettledInitialChange = true
@@ -137,7 +192,7 @@ internal fun animateColorSchemePair(
         primaryEnd = primaryScheme
         darkStart = currentDark
         darkEnd = forcedDarkScheme
-        val changed = primaryStart !== primaryEnd || darkStart !== darkEnd
+        val changed = hasColorSchemeChanged(primaryStart, primaryEnd) || hasColorSchemeChanged(darkStart, darkEnd)
         val animate = enabled && changed && hasSettledInitialChange
         if (changed) {
             hasSettledInitialChange = true

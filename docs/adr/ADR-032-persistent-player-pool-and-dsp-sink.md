@@ -3,7 +3,7 @@ id: ADR-032
 title: Persistent 2-player pool, upstream DSP AudioSink, and 48 kHz Bluetooth output
 status: Accepted
 date: 2026-12-12
-verified: 7794a3133705c9b62281982ee26e671d33883988
+verified: bb9847f1e83261ceb67933826159caaefd71c005
 ---
 
 # ADR-032: Persistent 2-player pool, upstream DSP AudioSink, and 48 kHz Bluetooth output
@@ -104,4 +104,4 @@ Adopt the three-phase architecture as append-only patches (`0035`, `0036`, `0037
 - `docs/systems/S06-playback-engine.md`, `patches/core/README.md`, and `CHANGELOG.md` stay
   updated alongside the patches.
 
-<!-- doc-verified-against: 3f7d99b593bd1164e92fafad5c819d5711e037a9 -->
+<!-- doc-verified-against: bb9847f1e83261ceb67933826159caaefd71c005 -->

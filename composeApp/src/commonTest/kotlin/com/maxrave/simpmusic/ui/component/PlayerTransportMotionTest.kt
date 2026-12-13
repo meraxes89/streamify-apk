@@ -9,6 +9,7 @@ import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -182,5 +183,13 @@ class PlayerTransportMotionTest {
         val nodes = (SimpIcons.FastForward.root[0] as VectorPath).pathData
         val moves = nodes.count { it is PathNode.MoveTo || it is PathNode.RelativeMoveTo }
         assertEquals(2, moves)
+    }
+
+    @Test
+    fun pendingSkipMotionTracksLiveTarget() {
+        assertFalse(hasPendingSkipMotion(cycles = 0f, targetCycles = 0f))
+        assertTrue(hasPendingSkipMotion(cycles = 0.25f, targetCycles = 1f))
+        assertFalse(hasPendingSkipMotion(cycles = 1f, targetCycles = 1f))
+        assertTrue(hasPendingSkipMotion(cycles = 1f, targetCycles = 2f))
     }
 }

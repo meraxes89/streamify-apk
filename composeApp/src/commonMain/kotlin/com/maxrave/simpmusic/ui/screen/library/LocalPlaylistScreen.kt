@@ -1423,13 +1423,11 @@ fun LocalPlaylistScreen(
         }
         items(count = trackPagingItems.itemCount, key = { index ->
             val pair = trackPagingItems[index]
-            val mapId = pair?.second?.id
-            if (mapId != null && mapId != 0) {
-                "track_item_$mapId"
-            } else {
-                val videoId = pair?.first?.videoId
-                if (!videoId.isNullOrEmpty()) "video_$videoId" else "index_$index"
-            }
+            localPlaylistTrackItemKey(
+                index = index,
+                mapId = pair?.second?.id,
+                videoId = pair?.first?.videoId,
+            )
         }) { index ->
             val item = trackPagingItems[index]?.first
             if (item != null) {
@@ -1968,3 +1966,15 @@ private fun LocalPlaylistAddToPlaylistHost(
         onYTPlaylistClick = {},
     )
 }
+
+/** Always includes [index] so transient Paging 3 duplicate mapping rows never crash LazyColumn. */
+internal fun localPlaylistTrackItemKey(
+    index: Int,
+    mapId: Int?,
+    videoId: String?,
+): String =
+    when {
+        mapId != null && mapId != 0 -> "track_item_${mapId}_$index"
+        !videoId.isNullOrEmpty() -> "video_${videoId}_$index"
+        else -> "index_$index"
+    }

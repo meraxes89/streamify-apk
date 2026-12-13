@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.VectorPath
@@ -88,6 +89,11 @@ class PlayerSkipMotion internal constructor(
         requestedCycles++
     }
 }
+
+internal fun hasPendingSkipMotion(
+    cycles: Float,
+    targetCycles: Float,
+): Boolean = cycles < targetCycles
 
 /** Keep the interrupted cycle and at most one pending cycle, never a tap backlog. */
 internal fun playerSkipTarget(
@@ -222,7 +228,11 @@ fun PlayerSkipGlyph(
         contentDescription = contentDescription,
         tint = tint,
         modifier =
-            modifier.drawWithContent {
+            modifier
+                // Isolate per-frame path redraws strictly to the glyph layer so parent press
+                // disc / IconButton / Row layers never re-record during the 600ms conveyor.
+                .graphicsLayer()
+                .drawWithContent {
                 val p = motion.cycles.value % 1f
                 if (!motion.active.value || motion.reduceMotion.value || p == 0f || p >= SkipMotion.SETTLED) {
                     drawContent()
@@ -314,9 +324,8 @@ internal fun Modifier.playerSkipPressCircle(
     tint: Color,
     glyphSize: Dp,
     diameter: Dp,
-): Modifier {
-    val target = motion.targetCycles
-    return playerPressCircle(
+): Modifier =
+    playerPressCircle(
         interactionSource = interactionSource,
         trigger = motion.requestedCycles,
         enabled = enabled && motion.active.value,
@@ -326,10 +335,10 @@ internal fun Modifier.playerSkipPressCircle(
         diameter = diameter,
         // Keep the short press response (~270ms), not a 600ms pressed disc.
         minimumHoldMs = SkipMotion.CIRCLE_HOLD_MS,
-        hasMotion = { motion.cycles.value < target },
+        // Read targetCycles inside the lambda so tapping never forces a composition read here.
+        hasMotion = { hasPendingSkipMotion(motion.cycles.value, motion.targetCycles) },
         settled = { true },
     )
-}
 
 /** Draw-only feedback shared by expanded transport controls, never mini buttons. */
 @Composable
