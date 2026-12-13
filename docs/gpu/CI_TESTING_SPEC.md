@@ -44,7 +44,7 @@ Tier 3 Gate: CI Gate (Blocking)
 * **Related suites**: `AppleThermalStateMappingTest.kt` (the `nominal`/`fair`/`serious`/`critical` mapping table), `BackdropResolutionPolicyTest.kt` (the (tier × density) DRS decision table), `LayerEffectGoldenTest.kt` (the layer-effect filter seam: input binding, blur chaining, builder snapshot).
 
 ### 2. Android 8.1 / API 27 (Vivo 1712 Profile) Test
-* **Target**: Robolectric test configured with `@Config(sdk = 27)`
+* **Target**: `ShaderProviderApi27Test.kt` (`src/androidHostTest`), Robolectric test configured with `@Config(sdk = [27])`, run by `:streamify-modules:streamify-graphics:testAndroidHostTest`
 * **Invariants**:
   - `ShaderProvider.android.kt` must return `Tier 3 (Legacy)` without throwing `NoClassDefFoundError` or `ClassNotFoundException` for `RuntimeShader` (API 33+) or `RenderEffect` (API 31+).
   - Asserts that an acrylic scrim with optical 1px highlight stroke is rendered.
@@ -115,7 +115,7 @@ jobs:
                     :streamify-modules:streamify-graphics:compileKotlinIosSimulatorArm64
 
       - name: "Run Android Low-End (API 27) Emulation Tests"
-        run: ./gradlew :streamify-modules:streamify-graphics:testDebugUnitTest
+        run: ./gradlew :streamify-modules:streamify-graphics:testAndroidHostTest
 
       - name: "Run Software-Raster Fallback Gate"
         env:
