@@ -36,6 +36,7 @@ class FileInputStream(val file: Any?) : InputStream()
 
 class RandomAccessFile(val file: Any?, val mode: String) : AutoCloseable {
     fun length(): Long = 0L
+    fun setLength(newLength: Long) {}
     fun seek(pos: Long) {}
     fun readFully(b: ByteArray) {}
     fun readLine(): String? = null

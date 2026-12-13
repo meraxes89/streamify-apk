@@ -159,4 +159,25 @@ class DynamicSongThemeTest {
         assertEquals(f1, f2)
         assertEquals(128f / 255f, f1, 0.0001f)
     }
+
+    @Test
+    fun hasColorSchemeChangedUsesValueEquality() {
+        val a = darkColorScheme(primary = Color(0xFF112233))
+        val b = darkColorScheme(primary = Color(0xFF112233))
+        val c = darkColorScheme(primary = Color(0xFF445566))
+        assertFalse(hasColorSchemeChanged(a, b))
+        assertTrue(hasColorSchemeChanged(a, c))
+    }
+
+    @Test
+    fun artworkThemeSeedCacheEvictsEldestPastCapacity() {
+        val baseUrl = "https://example.com/lru-"
+        for (i in 0 until 130) {
+            ArtworkThemeSeedCache.put("$baseUrl$i.jpg", Color(0xFF000000 + i))
+        }
+        // Eldest entries evicted, newest retained.
+        assertEquals(null, ArtworkThemeSeedCache.peek("${baseUrl}0.jpg"))
+        assertEquals(null, ArtworkThemeSeedCache.peek("${baseUrl}1.jpg"))
+        assertEquals(Color(0xFF000000 + 129), ArtworkThemeSeedCache.peek("${baseUrl}129.jpg"))
+    }
 }

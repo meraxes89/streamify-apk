@@ -28,6 +28,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -184,6 +185,8 @@ internal fun clampMiniPlayerDragOffset(
         }
     return damped.coerceIn(maxLeft, maxRight)
 }
+
+internal fun miniPlayerSlotKey(slot: MiniPlayerTrackSlot): String = "${slot.videoId}|${slot.artworkUrl.orEmpty()}"
 
 internal fun resolveMiniPlayerSwipeOutcome(
     offsetX: Float,
@@ -480,72 +483,78 @@ fun MiniPlayerSwipeTrackViewport(
         val composeNext by remember { derivedStateOf { offsetX.value < 0f } }
         if (composePrev) {
             model.prev?.let { prevSlot ->
+                key(miniPlayerSlotKey(prevSlot)) {
+                    MiniPlayerTrackSlotRow(
+                        slot = prevSlot,
+                        isFlat = isFlat,
+                        textColor = textColor,
+                        artworkSizePx = artworkSizePx,
+                        enableMarquee = false,
+                        timelineFlow = null,
+                        isPlaying = false,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    translationX = offsetX.value - viewportWidthPx
+                                    alpha = if (offsetX.value > 1f) 1f else 0f
+                                },
+                    )
+                }
+            }
+        }
+
+        model.current?.let { currentSlot ->
+            key(miniPlayerSlotKey(currentSlot)) {
                 MiniPlayerTrackSlotRow(
-                    slot = prevSlot,
+                    slot = currentSlot,
                     isFlat = isFlat,
                     textColor = textColor,
                     artworkSizePx = artworkSizePx,
-                    enableMarquee = false,
-                    timelineFlow = null,
-                    isPlaying = false,
+                    isCurrent = true,
+                    enableMarquee = !isGesturingOrSettling,
+                    timelineFlow = timelineFlow,
+                    isPlaying = isPlaying,
                     modifier =
                         Modifier
                             .fillMaxWidth()
                             .graphicsLayer {
-                                translationX = offsetX.value - viewportWidthPx
-                                alpha = if (offsetX.value > 1f) 1f else 0f
+                                translationX = offsetX.value
+                                // Fade-throw fallback when neighbor metadata is absent so it never flashes blank.
+                                val missingNext = offsetX.value < 0f && model.next == null && model.canSkipNext
+                                val missingPrev = offsetX.value > 0f && model.prev == null && model.canSkipPrev
+                                alpha =
+                                    if (missingNext || missingPrev) {
+                                        val denom = (viewportWidthPx * UNKNOWN_NEIGHBOR_THROW_FRACTION).coerceAtLeast(1f)
+                                        (1f - (abs(offsetX.value) / denom)).coerceIn(0f, 1f)
+                                    } else {
+                                        1f
+                                    }
                             },
                 )
             }
         }
 
-        model.current?.let { currentSlot ->
-            MiniPlayerTrackSlotRow(
-                slot = currentSlot,
-                isFlat = isFlat,
-                textColor = textColor,
-                artworkSizePx = artworkSizePx,
-                isCurrent = true,
-                enableMarquee = !isGesturingOrSettling,
-                timelineFlow = timelineFlow,
-                isPlaying = isPlaying,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            translationX = offsetX.value
-                            // Fade-throw fallback when neighbor metadata is absent so it never flashes blank.
-                            val missingNext = offsetX.value < 0f && model.next == null && model.canSkipNext
-                            val missingPrev = offsetX.value > 0f && model.prev == null && model.canSkipPrev
-                            alpha =
-                                if (missingNext || missingPrev) {
-                                    val denom = (viewportWidthPx * UNKNOWN_NEIGHBOR_THROW_FRACTION).coerceAtLeast(1f)
-                                    (1f - (abs(offsetX.value) / denom)).coerceIn(0f, 1f)
-                                } else {
-                                    1f
-                                }
-                        },
-            )
-        }
-
         if (composeNext) {
             model.next?.let { nextSlot ->
-                MiniPlayerTrackSlotRow(
-                    slot = nextSlot,
-                    isFlat = isFlat,
-                    textColor = textColor,
-                    artworkSizePx = artworkSizePx,
-                    enableMarquee = false,
-                    timelineFlow = null,
-                    isPlaying = false,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                translationX = offsetX.value + viewportWidthPx
-                                alpha = if (offsetX.value < -1f) 1f else 0f
-                            },
-                )
+                key(miniPlayerSlotKey(nextSlot)) {
+                    MiniPlayerTrackSlotRow(
+                        slot = nextSlot,
+                        isFlat = isFlat,
+                        textColor = textColor,
+                        artworkSizePx = artworkSizePx,
+                        enableMarquee = false,
+                        timelineFlow = null,
+                        isPlaying = false,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    translationX = offsetX.value + viewportWidthPx
+                                    alpha = if (offsetX.value < -1f) 1f else 0f
+                                },
+                    )
+                }
             }
         }
     }

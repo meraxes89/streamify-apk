@@ -126,6 +126,7 @@ private val POLL_INTERVAL = 1.seconds
 
 // The live view never holds more than this; the export always takes the whole files.
 private const val MAX_SHOWN_LINES = 5_000
+internal const val MAX_SHOWN_ERRORS = 500
 
 // Warn has no Material role. Amber by convention, the way the traffic lights in Color.kt are.
 private val WarnDark = Color(0xFFFFCF6B)
@@ -151,6 +152,13 @@ fun AppLogScreen(
 
     val captureDeadline by AppLogCapture.enabledUntilMs.collectAsStateWithLifecycle()
     val isCapturing = captureDeadline > AppLogCapture.nowMs()
+    LaunchedEffect(captureDeadline) {
+        val remaining = captureDeadline - AppLogCapture.nowMs()
+        if (captureDeadline > 0L && remaining > 0L) {
+            delay(remaining)
+            AppLogCapture.expireIfDue()
+        }
+    }
     val onCaptureToggle: (Boolean) -> Unit = { enabled ->
         scope.launch {
             if (enabled) {
@@ -176,7 +184,7 @@ fun AppLogScreen(
     var restarts by remember { mutableIntStateOf(0) }
 
     val appTail = remember { LogTail(Logger.APP_LOG, keep = MAX_SHOWN_LINES) }
-    val errorTail = remember { LogTail(Logger.ERROR_LOG, keep = Int.MAX_VALUE) }
+    val errorTail = remember { LogTail(Logger.ERROR_LOG, keep = MAX_SHOWN_ERRORS) }
     // The tails are not thread-safe, and a restart cancels a loop that may still be reading on IO.
     val tailLock = remember { Mutex() }
     var appLines by remember { mutableStateOf(emptyList<LogLine>()) }
@@ -274,7 +282,16 @@ fun AppLogScreen(
                 actions = {
                     // Android Studio's Logcat toolbar, in its order: clear, pause, restart, stick.
                     RippleIconButton(SimpIcons.Delete, tint = onSurface) {
-                        clearedAt = nowEpochMillis()
+                        scope.launch {
+                            tailLock.withLock {
+                                clearAllLogs()
+                                appTail.reset()
+                                errorTail.reset()
+                            }
+                            appLines = emptyList()
+                            errorLines = emptyList()
+                            clearedAt = 0L
+                        }
                     }
                     RippleIconButton(if (paused) SimpIcons.PlayArrow else SimpIcons.Pause, tint = onSurface) {
                         paused = !paused
