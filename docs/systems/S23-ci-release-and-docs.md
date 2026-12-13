@@ -49,4 +49,4 @@ tests: []
 
 - Move pins forward as each doc's area is re-verified; do not bulk-bump without review.
 
-<!-- doc-verified-against: 5c4eca7a26956f96053c33bd9ab304694ba4a2ea -->
+<!-- doc-verified-against: 288f6b19bce557c2e58977177f9897fd4f551cdd -->
