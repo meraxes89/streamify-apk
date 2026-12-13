@@ -1,5 +1,6 @@
 package com.streamify.supabase
 
+import com.streamify.supabase.v5.SupabaseRpcExecutor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -49,18 +50,14 @@ class SupabaseWrappedSyncClientTest {
                 headers = headersOf(HttpHeaders.ContentType to listOf(ContentType.Application.Json.toString())),
             )
         }
-        SupabaseClient.setTestingEnvironment(HttpClient(engine))
-        // The object's RPC client is lazy and captures SupabaseClient.httpClient at
-        // first use — warm it up NOW, with this class's engine installed and before
-        // any other test could touch it, so every later assertion in this class
-        // (whose handler field the engine closure reads by reference) stays
-        // deterministic. fetchSnapshots() with the default 404 route is the
-        // cheapest warm-up call.
-        kotlinx.coroutines.runBlocking { SupabaseWrappedSync.fetchSnapshots() }
+        val mockClient = HttpClient(engine)
+        SupabaseClient.setTestingEnvironment(mockClient)
+        SupabaseWrappedSync.setTestingExecutor(SupabaseRpcExecutor(httpClient = mockClient))
     }
 
     @AfterTest
     fun tearDown() {
+        SupabaseWrappedSync.setTestingExecutor(null)
         SupabaseClient.clearSession()
         SupabaseClient.refreshCoordinator.resetClockSkew()
         SupabaseClient.setTestingEnvironment(null)
