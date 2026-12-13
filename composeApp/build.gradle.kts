@@ -56,6 +56,12 @@ kotlin {
         // commonTest suites never compiled for android and CI had no
         // :composeApp:testAndroidHostTest task to gate Android PRs.
         withHostTest { }
+        // TODO(#615): 8 pre-existing commonTest cases fail only on testAndroidHostTest
+        // (stub android.jar throws "not mocked"): PlayerTransportMotionTest (Path via
+        // PathParser.toPath) and PlayerSheetContainerTest / AppleMusicMeshBackdropTest
+        // (Bitmap.createBitmap via ImageBitmap). They pass on :composeApp:jvmTest (Skia).
+        // Future fix: Robolectric native-graphics shadows for androidHostTest, or move
+        // those suites to jvmTest. Keep them visible here — do not exclude silently.
         androidResources {
             enable = true
         }
