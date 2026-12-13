@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
  * `android.graphics.Path`/`PathMeasure` call throws "not mocked"; the Skia
  * actuals on this JVM lane execute the same `commonMain` code for real.
  * The desktop lane is part of the blocking CI gate and triggers on every
- * `composeApp/src/common*/**` change, so a contour regression still fails
+ * `commonMain`/`commonTest` change, so a contour regression still fails
  * the build — nothing is excluded or skipped.
  */
 class PlayerTransportMotionGraphicsTest {
