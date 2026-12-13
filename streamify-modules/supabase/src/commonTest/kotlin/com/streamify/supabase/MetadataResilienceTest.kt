@@ -74,6 +74,7 @@ class MetadataResilienceTest {
             override suspend fun <T> invoke(
                 rpcName: String,
                 bodyJson: String,
+                deviceId: String?,
                 decode: (kotlinx.serialization.json.JsonObject) -> T,
             ): RpcResult<T> = RpcResult.Ok(decode(payload))
         }
