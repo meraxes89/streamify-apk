@@ -21,13 +21,22 @@ import kotlin.test.assertTrue
 class ExpectActualDesktopContractTest {
 
     @Test
-    fun downloadFolderPathIsNonBlankAndAbsoluteOnDesktop() {
+    fun downloadFolderPathIsNonBlankAbsoluteAndEndsWithDownloads() {
         val path = getDownloadFolderPath()
+        val separator = java.io.File.separatorChar
+        val isAbsolute =
+            when {
+                separator == '/' -> path.startsWith("/")
+                else -> path.length > 2 && path[1] == ':' && (path[0] in 'A'..'Z' || path[0] in 'a'..'z')
+            }
 
         assertNotNull(path)
         assertTrue(path.isNotBlank(), "desktop download folder path must never be blank")
-        assertTrue(path.startsWith("/"), "desktop download folder path must be absolute (unix-style user.home)")
-        assertTrue(path.endsWith("Downloads"), "the JVM actual appends /Downloads to user.home")
+        assertTrue(isAbsolute, "desktop download folder path must be absolute (unix root or windows drive); got '$path'")
+        assertTrue(
+            path.endsWith("Downloads"),
+            "the JVM actual appends /Downloads to user.home; got '$path'",
+        )
     }
 
     @Test
