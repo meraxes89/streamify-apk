@@ -31,6 +31,8 @@ import com.maxrave.domain.utils.Resource
 import com.maxrave.domain.data.entities.SearchHistory
 import com.maxrave.domain.data.type.ChartItem
 import com.maxrave.domain.utils.YouTubeLikeStatus
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
 import com.maxrave.domain.data.model.browse.playlist.PlaylistState
 import com.maxrave.domain.utils.FilterState
 import com.maxrave.domain.data.entities.YourYouTubePlaylistList
@@ -772,9 +774,7 @@ class PlaylistImportResilienceTest {
                 ExternalPlaylistScraper(
                     client =
                         io.ktor.client.HttpClient(
-                            io.ktor.client.engine.mock.MockEngine {
-                                io.ktor.client.engine.mock.respond("<html>no embed tracks here</html>")
-                            },
+                            MockEngine { respond("<html>no embed tracks here</html>") },
                         ),
                     spotifyPlaylistGateway = gateway,
                 )
