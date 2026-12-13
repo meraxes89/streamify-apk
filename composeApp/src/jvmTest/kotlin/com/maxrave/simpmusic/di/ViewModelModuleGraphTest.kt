@@ -36,6 +36,7 @@ import com.streamify.amazon.catalog.AmazonCatalogApi
 import com.streamify.analytics.AnalyticsEventLedger
 import com.streamify.analytics.StreamifyAnalyticsEngine
 import com.streamify.brain.adapter.BrainSegmentWriter
+import com.streamify.brain.adapter.DataStoreBrainConfigSource
 import com.streamify.brain.adapter.HomeSingleFlightCache
 import com.streamify.brain.api.HomeBrain
 import com.streamify.brain.spi.CatalogPort
@@ -148,6 +149,7 @@ class ViewModelModuleGraphTest {
             HomeBrain::class,
             ExposureStorePort::class,
             BrainSegmentWriter::class,
+            DataStoreBrainConfigSource::class,
             CatalogPort::class,
             LibraryPort::class,
             HomeSingleFlightCache::class,
