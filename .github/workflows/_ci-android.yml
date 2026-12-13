@@ -108,6 +108,8 @@ jobs:
           # withHostTest in composeApp/build.gradle.kts).
           ./gradlew :androidApp:testDebugUnitTest :composeApp:testAndroidHostTest \
             :streamify-media-hal:testAndroidHostTest \
+            :streamify-lyrics-slyr:testAndroidHostTest :streamify-search-core:testAndroidHostTest \
+            :streamify-amazon-catalog:testAndroidHostTest \
             -PskipExternalNativeBuild=true \
             --parallel --build-cache --configuration-cache --stacktrace
 
