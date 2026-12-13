@@ -2,6 +2,7 @@ package com.maxrave.simpmusic.ui.screen.player.content
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -114,11 +115,13 @@ import com.maxrave.simpmusic.ui.icon.Replay5
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.Subtitles
 import com.maxrave.simpmusic.ui.icon.SubtitlesOff
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicArtworkMorphState
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicBottomCluster
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicHeaderActions
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricStrip
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicLyricsView
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.AppleMusicMeshBackdrop
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalAppleMusicArtworkMorph
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalChromeSoftened
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.LocalPlayerChrome
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.additiveChrome
@@ -131,6 +134,8 @@ import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicFadeB
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicGradientColorAt
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicGradientStops
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.appleMusicVerticalFadeEdges
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.computeArtworkMorphPose
+import com.maxrave.simpmusic.ui.screen.player.content.applemusic.morphDurationMs
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.rememberAppleMusicMeshBackdropState
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.songInfoSlide
 import com.maxrave.simpmusic.ui.screen.player.content.applemusic.displayName
@@ -253,8 +258,36 @@ fun NowPlayingContentAppleMusic(
     // the button, never its parent: nesting the button inside the source is the render-feedback
     // loop that crashes the RuntimeShader.
     val panelBackdrop = rememberBackdrop(Color.Black)
+    val reduceMotion = LocalReduceMotion.current
+    val artworkMorph = remember { AppleMusicArtworkMorphState() }
+    artworkMorph.enabled = !reduceMotion && !fullscreenCanvas && !isVideoBackdrop
+    var lastPanelView by remember { mutableStateOf(if (viewState == AppleMusicView.MAIN) AppleMusicView.LYRICS else viewState) }
+    LaunchedEffect(viewState, reduceMotion) {
+        if (viewState != AppleMusicView.MAIN) lastPanelView = viewState
+        val target = if (viewState == AppleMusicView.MAIN) 0f else 1f
+        val from = artworkMorph.progress.value
+        if (from == target) return@LaunchedEffect
+        if (reduceMotion) {
+            artworkMorph.progress.snapTo(target)
+        } else {
+            artworkMorph.progress.animateTo(
+                targetValue = target,
+                animationSpec =
+                    tween(
+                        durationMillis = morphDurationMs(from, target),
+                        easing = FastOutSlowInEasing,
+                    ),
+            )
+        }
+    }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .onGloballyPositioned { coords -> artworkMorph.recordRoot(coords) },
+    ) {
         Box(
             modifier =
                 Modifier
@@ -281,51 +314,121 @@ fun NowPlayingContentAppleMusic(
         CompositionLocalProvider(
             LocalPlayerChrome provides !isVideoBackdrop,
             LocalChromeSoftened provides (!fullscreenCanvas && !isVideoBackdrop),
+            LocalAppleMusicArtworkMorph provides artworkMorph,
         ) {
-            Crossfade(targetState = viewState, animationSpec = tween(300), label = "appleMusicView") { view ->
-                when (view) {
-                    AppleMusicView.MAIN ->
-                        AppleMusicMainView(
-                            state = state,
-                            actions = actions,
-                            typography = typography,
-                            viewState = view,
-                            onSelectView = { viewState = it },
-                            seedColorProvider = seedColorProvider,
-                            activePillContainer = activePillContainer,
-                            activePillContent = activePillContent,
-                            deviceVolumeController = deviceVolumeController,
-                            outputName = outputName,
-                            onOpenOutput = openOutput,
-                        )
+            val showMainLayer = viewState == AppleMusicView.MAIN || artworkMorph.progress.value < 1f
+            val showPanelLayer = viewState != AppleMusicView.MAIN || artworkMorph.progress.value > 0f
+            val panelView = if (viewState != AppleMusicView.MAIN) viewState else lastPanelView
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (showMainLayer) {
+                    AppleMusicMainView(
+                        state = state,
+                        actions = actions,
+                        typography = typography,
+                        viewState = viewState,
+                        onSelectView = { viewState = it },
+                        seedColorProvider = seedColorProvider,
+                        activePillContainer = activePillContainer,
+                        activePillContent = activePillContent,
+                        deviceVolumeController = deviceVolumeController,
+                        outputName = outputName,
+                        onOpenOutput = openOutput,
+                        modifier = Modifier.graphicsLayer { alpha = 1f - artworkMorph.progress.value },
+                    )
+                }
+                if (showPanelLayer) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = artworkMorph.progress.value },
+                    ) {
+                        Crossfade(targetState = panelView, animationSpec = tween(220), label = "appleMusicPanelView") { view ->
+                            when (view) {
+                                AppleMusicView.LYRICS ->
+                                    AppleMusicLyricsView(
+                                        state = state,
+                                        actions = actions,
+                                        typography = typography,
+                                        viewState = viewState,
+                                        onSelectView = { viewState = it },
+                                        activePillContainer = activePillContainer,
+                                        activePillContent = activePillContent,
+                                        deviceVolumeController = deviceVolumeController,
+                                        outputName = outputName,
+                                        onOpenOutput = openOutput,
+                                    )
 
-                    AppleMusicView.LYRICS ->
-                        AppleMusicLyricsView(
-                            state = state,
-                            actions = actions,
-                            typography = typography,
-                            viewState = view,
-                            onSelectView = { viewState = it },
-                            activePillContainer = activePillContainer,
-                            activePillContent = activePillContent,
-                            deviceVolumeController = deviceVolumeController,
-                            outputName = outputName,
-                            onOpenOutput = openOutput,
-                        )
+                                AppleMusicView.QUEUE ->
+                                    AppleMusicQueueView(
+                                        state = state,
+                                        actions = actions,
+                                        typography = typography,
+                                        viewState = viewState,
+                                        onSelectView = { viewState = it },
+                                        activePillContainer = activePillContainer,
+                                        activePillContent = activePillContent,
+                                        deviceVolumeController = deviceVolumeController,
+                                        outputName = outputName,
+                                        onOpenOutput = openOutput,
+                                    )
 
-                    AppleMusicView.QUEUE ->
-                        AppleMusicQueueView(
-                            state = state,
-                            actions = actions,
-                            typography = typography,
-                            viewState = view,
-                            onSelectView = { viewState = it },
-                            activePillContainer = activePillContainer,
-                            activePillContent = activePillContent,
-                            deviceVolumeController = deviceVolumeController,
-                            outputName = outputName,
-                            onOpenOutput = openOutput,
-                        )
+                                AppleMusicView.MAIN -> Unit
+                            }
+                        }
+                    }
+                }
+                // Single GPU-transformed flying artwork overlay strictly during Main <-> Lyrics/Queue flight.
+                if (artworkMorph.hidesRestingArtwork()) {
+                    val fromRect = artworkMorph.localMainRect()
+                    val toRect = artworkMorph.localCompactRect()
+                    if (fromRect != null && toRect != null) {
+                        val density = LocalDensity.current
+                        val context = LocalPlatformContext.current
+                        val url = state.screenData.thumbnailURL
+                        val flyingRequest =
+                            remember(url, context) {
+                                ImageRequest
+                                    .Builder(context)
+                                    .data(url)
+                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                    .diskCacheKey(url?.let { it + "BIGGER" })
+                                    .precision(Precision.INEXACT)
+                                    .crossfade(false)
+                                    .build()
+                            }
+                        val widthDp = with(density) { fromRect.width.toDp() }
+                        val heightDp = with(density) { fromRect.height.toDp() }
+                        val leftDp = with(density) { fromRect.left.toDp() }
+                        val topDp = with(density) { fromRect.top.toDp() }
+                        Box(
+                            modifier =
+                                Modifier
+                                    .padding(start = leftDp, top = topDp)
+                                    .size(width = widthDp, height = heightDp)
+                                    .graphicsLayer {
+                                        val pose = computeArtworkMorphPose(fromRect, toRect, artworkMorph.progress.value)
+                                        if (pose != null) {
+                                            transformOrigin = TransformOrigin(0f, 0f)
+                                            translationX = pose.translationX
+                                            translationY = pose.translationY
+                                            scaleX = pose.scaleX
+                                            scaleY = pose.scaleY
+                                            shape = RoundedCornerShape(pose.cornerRadiusDp.dp)
+                                            clip = true
+                                        }
+                                    },
+                        ) {
+                            AsyncImage(
+                                model = flyingRequest,
+                                placeholder = rememberPlayerArtworkHandoffPainter(url) ?: rememberHolderPainter(),
+                                error = rememberHolderPainter(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -434,6 +537,7 @@ private fun AppleMusicMainView(
     deviceVolumeController: DeviceVolumeController?,
     outputName: String?,
     onOpenOutput: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val localDensity = LocalDensity.current
     val isRepeatOne = state.controllerState.repeatState is RepeatState.One
@@ -473,7 +577,7 @@ private fun AppleMusicMainView(
     var clipStill by remember(animatedArtwork?.url) { mutableStateOf<ImageBitmap?>(null) }
     var clipFrameHeight by remember(animatedArtwork?.url) { mutableStateOf(0.dp) }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // A full-width square: the cover at its own proportions, nothing cut off either side. Capped
         // for a landscape window, where a full-width square would be taller than the page.
         val artworkHeight = minOf(maxWidth, maxHeight * ARTWORK_MAX_HEIGHT_FRACTION)
@@ -1172,6 +1276,7 @@ private fun AppleMusicArtworkPage(
                         .crossfade(550)
                         .build()
                 }
+            val artworkMorph = LocalAppleMusicArtworkMorph.current
             val coverAlpha = if (pageShowsFullscreen) 0f else 1f - clipAlpha
             Box(
                 modifier =
@@ -1180,9 +1285,11 @@ private fun AppleMusicArtworkPage(
                         .padding(top = topInset)
                         .fillMaxWidth()
                         .height(artworkHeight)
+                        .onGloballyPositioned { coords -> artworkMorph?.recordMainArt(coords) }
                         .graphicsLayer {
                             scaleX = artScale
                             scaleY = artScale
+                            alpha = if (!pageShowsFullscreen && !pageShowsClip && artworkMorph?.hidesRestingArtwork() == true) 0f else 1f
                         },
             ) {
                 AsyncImage(

@@ -1,0 +1,99 @@
+diff --git a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+index a3aeed5..355daab 100644
+--- a/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
++++ b/data/src/commonMain/kotlin/com/maxrave/data/repository/StreamRepositoryImpl.kt
+@@ -615,7 +615,11 @@ internal class StreamRepositoryImpl(
+                             artist = song.artistName.orEmpty().joinToString(", "),
+                             durationSec = song.durationSeconds.takeIf { it > 0 },
+                             album = song.albumName,
+-                            isExplicit = song.isExplicit,
++                            // SongEntity.isExplicit is non-null in Room (default false when unflagged),
++                            // so only `true` is proven explicit; `false` must be treated as unknown
++                            // (`null`) matching BitChord so explicit tracks are not hard-rejected into
++                            // CREDITS_DISAGREE decoy matches.
++                            isExplicit = song.isExplicit.takeIf { it },
+                         )
+                     }
+                 } catch (e: TimeoutCancellationException) {
+@@ -1056,7 +1060,7 @@ internal class StreamRepositoryImpl(
+                         val artist = song.artistName.orEmpty().joinToString(", ")
+                         val durationSec = song.durationSeconds.takeIf { it > 0 }
+                         val album = song.albumName
+-                        val explicit = song.isExplicit
++                        val explicit = song.isExplicit.takeIf { it }
+                         // Born on the detached scope (#575): inside the flow's
+                         // coroutineScope a child would either hold .lastOrNull()
+                         // collectors until settlement or be cancelled with them.
+@@ -1233,7 +1237,7 @@ internal class StreamRepositoryImpl(
+                                                         artist = details?.author.orEmpty(),
+                                                         durationSec = details?.lengthSeconds?.toIntOrNull(),
+                                                         album = null,
+-                                                        isExplicit = saavnSong?.isExplicit,
++                                                        isExplicit = saavnSong?.isExplicit?.takeIf { it },
+                                                     )
+                                                 } catch (e: CancellationException) {
+                                                     throw e
+@@ -1287,7 +1291,7 @@ internal class StreamRepositoryImpl(
+                                                         artist = details?.author.orEmpty(),
+                                                         durationSec = details?.lengthSeconds?.toIntOrNull(),
+                                                         album = null,
+-                                                        isExplicit = saavnSong?.isExplicit,
++                                                        isExplicit = saavnSong?.isExplicit?.takeIf { it },
+                                                     )
+                                                 } catch (e: CancellationException) {
+                                                     throw e
+diff --git a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
+index c16f0ea..d5e23e6 100644
+--- a/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
++++ b/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnService.kt
+@@ -281,7 +281,14 @@ internal object JioSaavnService {
+                     }
+                 val stream = bestStream(source.moreInfo.encryptedMediaUrl, source.moreInfo.supports320)
+                 val resolved = firstUsableSaavnStream(listOf(candidate), mapOf(candidate.id to stream))
+-                if (resolved != null) return resolved
++                if (resolved != null) {
++                    Logger.i(
++                        TAG,
++                        "JioSaavn matched id=${resolved.id} artist='${candidate.artist}' " +
++                            "kbps=${resolved.kbps} explicit=${candidate.isExplicit} for '${target.title}'",
++                    )
++                    return resolved
++                }
+             }
+         }
+         sawTransient?.let { throw it }
+diff --git a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt
+index 98999d4..6de5df9 100644
+--- a/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt
++++ b/service/kotlinYtmusicScraper/src/commonTest/kotlin/com/maxrave/kotlinytmusicscraper/jiosaavn/JioSaavnMatcherTest.kt
+@@ -150,6 +150,30 @@ class JioSaavnMatcherTest {
+         )
+     }
+ 
++    @Test
++    fun unknownExplicitnessPrefersCreditedExplicitMasterOverSameRuntimeDecoy() {
++        val wanted = target("Ek Din Pyaar", "MC Stan", durationSec = 186, isExplicit = null)
++        val decoy =
++            candidate(
++                id = "c6oWaz8M",
++                title = "EK DIN PYAAR",
++                artist = "Chhotu Raja",
++                album = "EK DIN PYAAR",
++                durationSec = 186,
++                isExplicit = false,
++            )
++        val real =
++            candidate(
++                id = "id2gRF_H",
++                title = "Ek Din Pyaar (Tadipaar)",
++                artist = "MC STAN",
++                album = "Ek Din Pyaar (Tadipaar)",
++                durationSec = 186,
++                isExplicit = true,
++            )
++        assertEquals("id2gRF_H", JioSaavnMatcher.pickBest(listOf(decoy, real), wanted)?.id)
++    }
++
+     @Test
+     fun runtimeDriftIsScoredNotVetoedToThreeSeconds() {
+         val wanted = target("Song", "Singer", durationSec = 200)

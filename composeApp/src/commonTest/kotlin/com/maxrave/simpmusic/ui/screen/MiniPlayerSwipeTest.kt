@@ -174,4 +174,18 @@ class MiniPlayerSwipeTest {
         // Degenerate windows clamp to a positive size instead of a non-positive Coil size.
         assertEquals(1, nowPlayingArtworkPrewarmSizePx(100, 100, artworkHorizontalPaddingPx = 60))
     }
+
+    @Test
+    fun slotKeyChangesWhenVideoIdOrArtworkChanges() {
+        val base = MiniPlayerTrackSlot("v1", "Song 1", "Artist", "https://img/1.jpg", isExplicit = false)
+        val sameKey = MiniPlayerTrackSlot("v1", "Song 1 (edit)", "Artist", "https://img/1.jpg", isExplicit = true)
+        val differentTrack = MiniPlayerTrackSlot("v2", "Song 2", "Artist", "https://img/2.jpg", isExplicit = false)
+        val updatedArtwork = MiniPlayerTrackSlot("v1", "Song 1", "Artist", "https://img/1_hd.jpg", isExplicit = false)
+        val nullArtwork = MiniPlayerTrackSlot("v1", "Song 1", "Artist", null, isExplicit = false)
+
+        assertEquals(miniPlayerSlotKey(base), miniPlayerSlotKey(sameKey))
+        assertTrue(miniPlayerSlotKey(base) != miniPlayerSlotKey(differentTrack))
+        assertTrue(miniPlayerSlotKey(base) != miniPlayerSlotKey(updatedArtwork))
+        assertEquals("v1|", miniPlayerSlotKey(nullArtwork))
+    }
 }

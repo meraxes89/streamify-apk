@@ -3,7 +3,7 @@ id: ADR-032
 title: Persistent 2-player pool, upstream DSP AudioSink, and 48 kHz Bluetooth output
 status: Accepted
 date: 2026-12-12
-verified: 7794a3133705c9b62281982ee26e671d33883988
+verified: bb9847f1e83261ceb67933826159caaefd71c005
 ---
 
 # ADR-032: Persistent 2-player pool, upstream DSP AudioSink, and 48 kHz Bluetooth output

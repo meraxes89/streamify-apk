@@ -24,6 +24,8 @@ import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.simpmusic.expect.ui.toImageBitmap
 import com.maxrave.simpmusic.expect.ui.toReadableBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
@@ -64,12 +66,13 @@ private const val SEED_CACHE_CAPACITY = 128
 private const val SEED_SAMPLE_PX = 64
 
 internal object ArtworkThemeSeedCache {
-    private val entries = LinkedHashMap<String, Color>()
-    private val order = ArrayDeque<String>()
+    // Immutable LRU map swapped atomically via MutableStateFlow so Main-thread peek()
+    // and Dispatchers.Default put() never risk ConcurrentModificationException.
+    private val entries = MutableStateFlow<Map<String, Color>>(emptyMap())
 
     fun peek(url: String?): Color? {
         val key = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        return entries[key]
+        return entries.value[key]
     }
 
     fun put(
@@ -78,17 +81,17 @@ internal object ArtworkThemeSeedCache {
     ) {
         val key = url.trim()
         if (key.isEmpty()) return
-        if (entries.containsKey(key)) {
-            entries[key] = color
-            order.remove(key)
-            order.addLast(key)
-            return
+        entries.update { current ->
+            val next = LinkedHashMap<String, Color>(current.size + 1)
+            next.putAll(current)
+            next.remove(key)
+            next[key] = color
+            while (next.size > SEED_CACHE_CAPACITY) {
+                val eldest = next.entries.firstOrNull()?.key ?: break
+                next.remove(eldest)
+            }
+            next
         }
-        if (order.size >= SEED_CACHE_CAPACITY) {
-            order.removeFirstOrNull()?.let { entries.remove(it) }
-        }
-        order.addLast(key)
-        entries[key] = color
     }
 }
 

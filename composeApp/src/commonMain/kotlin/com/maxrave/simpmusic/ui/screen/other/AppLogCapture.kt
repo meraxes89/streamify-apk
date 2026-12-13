@@ -8,15 +8,19 @@ import co.touchlab.kermit.io.RollingFileLogWriter
 import co.touchlab.kermit.io.RollingFileLogWriterConfig
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.logger.Logger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
+import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 
 /**
@@ -53,17 +57,18 @@ object AppLogCapture {
     /** Test seam: replaceable clock so expiry logic can be exercised deterministically. */
     var nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 
-    private var installed = false
+    private val installedState = MutableStateFlow(false)
+    private val userToggledState = MutableStateFlow(false)
 
     /** Folder [install] writes to; null before install. Readback goes through here, not
      *  core `Logger.logFiles()` — that one only knows the directory when
      *  `Logger.enableFileLogging()` ran, which this gate replaced (#527 follow-up). */
+    @Volatile
     var logDirectory: String? = null
         private set
 
     fun install(directory: String) {
-        if (installed) return
-        installed = true
+        if (!installedState.compareAndSet(expect = false, update = true)) return
         logDirectory = directory
         val path = Path(directory)
         // The writer opens its file but never creates the folder.
@@ -105,18 +110,27 @@ object AppLogCapture {
     fun isCapturing(): Boolean = _enabledUntilMs.value > nowMs()
 
     fun enableForOneHour(): Long {
+        userToggledState.value = true
         val deadline = nowMs() + CAPTURE_DURATION_MS
         _enabledUntilMs.value = deadline
         return deadline
     }
 
     fun disable() {
+        userToggledState.value = true
         _enabledUntilMs.value = 0L
     }
 
-    /** Restores a persisted deadline; an already-past deadline resolves to off. */
+    /** Restores a persisted deadline; an already-past deadline resolves to off.
+     *  Never overrides a live toggle made by the user before startup restore completed. */
     fun restore(persistedDeadlineMs: Long) {
+        if (userToggledState.value) return
         _enabledUntilMs.value = resolveDeadline(persistedDeadlineMs, nowMs())
+    }
+
+    internal fun resetForTests() {
+        userToggledState.value = false
+        _enabledUntilMs.value = 0L
     }
 
     internal fun resolveDeadline(persistedDeadlineMs: Long, nowMsValue: Long): Long =
@@ -136,7 +150,10 @@ object AppLogCapture {
     }
 
     suspend fun persistDeadline(dataStore: DataStoreManager, deadlineMs: Long) {
-        dataStore.putString(PREF_DEADLINE_KEY, deadlineMs.toString())
+        // NonCancellable prevents a quick back-navigation after toggling from dropping the write.
+        withContext(NonCancellable + Dispatchers.IO) {
+            dataStore.putString(PREF_DEADLINE_KEY, deadlineMs.toString())
+        }
     }
 
     /** "HH:mm" in the device time zone, for user-facing capture state copy. */
@@ -173,5 +190,5 @@ private object AppLogCaptureFormatter : MessageStringFormatter {
         severity: Severity?,
         tag: Tag?,
         message: Message,
-    ): String = "${severity?.name?.first() ?: '-'}/${tag?.tag.orEmpty()}: ${message.message}"
+    ): String = "${severity?.name?.first() ?: '-'}/${tag?.tag.orEmpty()}: ${redactSecrets(message.message)}"
 }
