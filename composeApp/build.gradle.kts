@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.net.URI
 import java.security.MessageDigest
+import java.time.Duration
 import java.util.Properties
 import java.util.zip.ZipInputStream
 
@@ -1063,7 +1064,7 @@ configurations.matching { it.name.contains("wasmJs", ignoreCase = true) }.config
 }
 
 tasks.withType<Test>().configureEach {
-    timeout.set(java.time.Duration.ofMinutes(15))
+    timeout.set(Duration.ofMinutes(15))
     testLogging {
         events("started", "passed", "failed", "skipped")
     }
