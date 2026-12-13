@@ -196,7 +196,7 @@ INSERT INTO public.user_announcements (
     ('rb-ann-revoked', NULL, 60, 'INBOX',
      '{"title":"Revoked"}'::jsonb, 0, 9999999999999, TRUE),
     ('rb-ann-expired', NULL, 70, 'INBOX',
-     '{"title":"Expired"}'::jsonb, 0, 1000, 2000, FALSE);
+     '{"title":"Expired"}'::jsonb, 1000, 2000, FALSE);
 
 -- B1. Non-owner SELECT is denied for targeted rows; broadcast rows
 --     (user_id NULL, not revoked) stay visible to any authenticated user.
