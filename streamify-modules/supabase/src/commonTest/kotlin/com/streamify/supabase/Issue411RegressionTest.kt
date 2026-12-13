@@ -592,7 +592,7 @@ class Issue411RegressionTest {
 
         installMockClient { _, body ->
             capturedPayload = body
-            statusToReturn to (if (statusToReturn == HttpStatusCode.Created) "" else "rls denied") to emptyMap()
+            statusToReturn to ((if (statusToReturn == HttpStatusCode.Created) "" else "rls denied") to emptyMap())
         }
 
         val specialProfile = UserProfile(
