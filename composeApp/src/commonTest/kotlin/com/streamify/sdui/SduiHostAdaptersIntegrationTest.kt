@@ -57,9 +57,12 @@ class SduiHostAdaptersIntegrationTest {
         init {
             val headers =
                 if (etag != null) {
-                    headersOf(HttpHeaders.ContentType, "application/json", HttpHeaders.ETag, etag)
+                    headersOf(
+                        HttpHeaders.ContentType to listOf("application/json"),
+                        HttpHeaders.ETag to listOf(etag),
+                    )
                 } else {
-                    headersOf(HttpHeaders.ContentType, "application/json")
+                    headersOf(HttpHeaders.ContentType to listOf("application/json"))
                 }
             factory.route(host = HOST, pathPrefix = PATH_PREFIX, status = status, body = body, headers = headers)
             val verifier =
