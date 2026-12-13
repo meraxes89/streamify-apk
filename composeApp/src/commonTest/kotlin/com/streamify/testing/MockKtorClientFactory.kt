@@ -1,6 +1,8 @@
 package com.streamify.testing
 
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
+import io.ktor.client.engine.HttpClientEngineConfig
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -102,7 +104,16 @@ class MockKtorClientFactory(
     }
 
     /** Builds the [HttpClient] over the accumulated routes; capture list is shared. */
-    fun buildClient(): HttpClient =
+    fun buildClient(): HttpClient = buildClient { }
+
+    /**
+     * Builds the [HttpClient] over the accumulated routes with extra engine-level
+     * configuration — e.g. `followRedirects = false` for clients that probe
+     * redirects themselves instead of auto-following them (#618: the update
+     * resolver's tag probe). Capture list is shared across all clients of
+     * this factory.
+     */
+    fun buildClient(configure: HttpClientConfig<out HttpClientEngineConfig>.() -> Unit): HttpClient =
         HttpClient(
             MockEngine { request ->
                 val capturedRequest = request.capture()
@@ -119,6 +130,7 @@ class MockKtorClientFactory(
             // Match the production client defaults the Ktor services rely on
             // (LyricsHttp et al.); no content- or default-transform change is
             // needed for plain JSON GET/POST routes.
+            configure()
         }
 
     /** Convenience: single fixed-JSON route + client in one call. */

@@ -131,6 +131,22 @@ actuals run the same `commonMain` code. Both lanes feed the blocking CI
 gate, so moved cases still fail the build on regression — never exclude or
 skip a case to make a lane green.
 
+### Phase 3 suites (#618)
+
+Phase 3 of the initiative layers four suites on top of the harness:
+
+| Suite | Lane | What it locks down |
+|---|---|---|
+| `UpdateResolverTest` (`commonTest/.../data/update/`) | both | the 3-tier update ladder end to end through `MockKtorClientFactory` routes: T1 CDN manifest (with cache-bust bucket check), T2 redirect tag-probe repair + `TagOnly` fallback, T3 REST fallback asset mapping / `304` short-circuit / circuit breaker on 403, nightly-vs-official precedence, `requireSignature` rejection |
+| `Ed25519ManifestSignatureVerifierJvmTest` (`jvmTest`) | desktop | Ed25519 parity with a JDK-generated keypair: valid verifies; tampered payload, wrong key, truncated, and non-hex signatures fail closed; the pinned wrapper gates blank inputs |
+| `ViewModelModuleGraphTest` + `NetworkCoreModuleGraphTest` (`jvmTest/.../di/`) | desktop | static DI graph traversal via koin-test `Module.verify()` with the core/streamify-modules external surface as the allowlist (no instantiation); `networkCoreModule`'s named root client and pool/dispatcher sharing |
+| `ColdStartGateTest` (extended, `commonTest`) + `ExpectActualDesktopContractTest` + `UrlDispatchPolicyTest` edge cases | both | concurrent `advanceTo` races never regress the boot stage; desktop `expect/actual` contracts (folder-path shape, `isOnUnmeteredNetwork` constant, wallpaper-dynamic-color off); URL dispatch case-insensitivity, trim, and lookalike-scheme anchoring |
+
+The DI graph test adds one test-only dependency: `io.insert-koin:koin-test-jvm`
+(BOM-aligned with the app's Koin), whose `Module.verify()` is the official
+static constructor-closure check; the rationale lives in
+`composeApp/build.gradle.kts`'s `jvmTest` block.
+
 ## Where are the Test Logs?
 
 The nightly `aggregate-and-publish-logs` job consolidates the
