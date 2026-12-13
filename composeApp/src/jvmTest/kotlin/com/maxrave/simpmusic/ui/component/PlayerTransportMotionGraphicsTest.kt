@@ -1,6 +1,10 @@
 package com.maxrave.simpmusic.ui.component
 
 import androidx.compose.ui.graphics.vector.VectorPath
+import com.maxrave.simpmusic.ui.icon.FastForward
+import com.maxrave.simpmusic.ui.icon.FastRewind
+import com.maxrave.simpmusic.ui.icon.Pause
+import com.maxrave.simpmusic.ui.icon.PlayArrow
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import kotlin.test.Test
 import kotlin.test.assertEquals
