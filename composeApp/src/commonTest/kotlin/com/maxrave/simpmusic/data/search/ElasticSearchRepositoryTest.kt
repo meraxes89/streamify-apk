@@ -23,6 +23,26 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
+private fun song(
+    videoId: String,
+    title: String,
+): SongsResult =
+    SongsResult(
+        album = null,
+        artists = listOf(Artist(id = "a1", name = "Daft Punk")),
+        category = "Song",
+        duration = "04:00",
+        durationSeconds = 240,
+        feedbackTokens = null,
+        isExplicit = false,
+        resultType = "Song",
+        thumbnails = emptyList(),
+        title = title,
+        videoId = videoId,
+        videoType = null,
+        year = "",
+    )
+
 /**
  * MockEngine fixture-driven contracts for the `composeApp` search decorator
  * (#625, S13) through the #615 `MockKtorClientFactory` harness: the single
@@ -163,26 +183,6 @@ class ElasticSearchRepositoryTest {
 
         fun countOf(key: String): Int = calls[key] ?: 0
     }
-
-    private fun song(
-        videoId: String,
-        title: String,
-    ): SongsResult =
-        SongsResult(
-            album = null,
-            artists = listOf(Artist(id = "a1", name = "Daft Punk")),
-            category = "Song",
-            duration = "04:00",
-            durationSeconds = 240,
-            feedbackTokens = null,
-            isExplicit = false,
-            resultType = "Song",
-            thumbnails = emptyList(),
-            title = title,
-            videoId = videoId,
-            videoType = null,
-            year = "",
-        )
 
     private fun repo(
         delegate: RecordingDelegate,

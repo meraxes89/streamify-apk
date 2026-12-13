@@ -19,6 +19,12 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+private fun bootstrapJson(
+    sessionId: String = "s-1",
+    deviceId: String = "dev-1",
+): String =
+    """{"sessionId":"$sessionId","deviceId":"$deviceId","musicTerritory":"US","csrf":{"token":"t","rnd":"r","ts":"1"}}"""
+
 /**
  * Error-resilience contracts for the amazon-catalog module (#625, S17):
  * session bootstrap failures never poison the in-flight cache (the next
@@ -28,11 +34,6 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AmazonCatalogResilienceTest {
-    private fun bootstrapJson(
-        sessionId: String = "s-1",
-        deviceId: String = "dev-1",
-    ): String = """{"sessionId":"$sessionId","deviceId":"$deviceId","musicTerritory":"US","csrf":{"token":"t","rnd":"r","ts":"1"}}"""
-
     /** Counts POSTs that reached the bootstrap endpoint, failing the first [failFirst] with [status]. */
     private class FlakyBootstrap(
         private val failFirst: Int,
