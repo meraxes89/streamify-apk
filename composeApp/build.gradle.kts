@@ -1061,3 +1061,10 @@ configurations.matching { it.name.contains("wasmJs", ignoreCase = true) }.config
         substitute(module("io.ktor:ktor-client-cio")).using(project(":room-wasm-stub"))
     }
 }
+
+tasks.withType<Test>().configureEach {
+    timeout.set(java.time.Duration.ofMinutes(15))
+    testLogging {
+        events("started", "passed", "failed", "skipped")
+    }
+}

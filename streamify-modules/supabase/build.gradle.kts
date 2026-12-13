@@ -70,3 +70,10 @@ kotlin {
         }
     }
 }
+
+tasks.withType<Test>().configureEach {
+    timeout.set(java.time.Duration.ofMinutes(15))
+    testLogging {
+        events("started", "passed", "failed", "skipped")
+    }
+}
