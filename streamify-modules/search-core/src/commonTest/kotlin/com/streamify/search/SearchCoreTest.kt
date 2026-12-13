@@ -117,7 +117,12 @@ class SearchCoreTest {
     @Test
     fun benchmarkTwentyThousandDocsStaysFast() =
         runTest {
-            val engine = InMemoryLocalSearchEngine()
+            // #625: the corpus below is 18k harvested + 2k library docs, over the
+            // DEFAULT_MAX_HARVESTED_DOCS cap of 12k — the default engine would evict
+            // 6k of it (this suite only started gating CI with Phase 7, which is how
+            // the stale count assertion slipped through). Lift the caps so the
+            // benchmark indexes the full corpus it times against.
+            val engine = InMemoryLocalSearchEngine(maxTotalDocs = 25_000, maxHarvestedDocs = 20_000)
             val docs =
                 (0 until 20_000).map { i ->
                     SearchDocument(

@@ -16,7 +16,9 @@ client-writable `profiles.is_admin`.
 | `03_sync_v5_rpc_tests.sql` | Sync v5 RPC contract & v4 shim behavioral assertions (`sync_push_v5`, `sync_pull_v5`, `sync_bootstrap_v5`, `own_cursor`, `CURSOR_EXPIRED`, `heartbeat_presence_v2`, `ingest_playback_events`) |
 | `04_trust_boundaries.sql` | Trust boundary, privacy & security regression tests (revoked device rejection, non-owner announcement isolation, authority-100 track protection, `k >= 3` shelf anonymity, `md5:` checksum, `user_daily_activity`) |
 | `05_catalog_metadata_guards.sql` | Catalog metadata quality guards (`clean_meta_text` sentinel scrubbing, the `track_index` trigger guard that strips sentinel strings on INSERT and blocks tier downgrades on UPDATE, monotonic `upsert_track_index_v5` behavior) |
-| `06_sync_v5_catalog_and_contribute.sql` | Sync v5 catalog & contribute regression tests (`_plane_d_build_catalog_sidecar` NULL-title stub omission, `_v5_piggyback_track_meta` tier-1 hydration and tier-2 enrichment queueing, `sync_contribute_catalog_v5`) |
+| `06_sync_v5_catalog_and_contribute.sql` | Sync v5 catalog & contribute regression tests (`_plane_d_build_catalog_sidecar` NULL-title stub omission, `_v5_piggyback_track_meta` tier-1 hydration and tier-2 enrichment queueing, `sync_contribute_catalog_v5`, `get_tracks_batch` envelope contract) |
+| `07_tracks_read_boundary_and_announcements.sql` | Sealed client-facing read boundary + user announcements (#623 Phase 6): `public.tracks` view never leaks NULL/sentinel-title stubs, carries its own API-role grants and rejects client writes; `get_tracks_batch` auth gate/batch cap/missing-stub/unchanged short-circuit; `user_announcements` RLS isolation and `get_targeted_announcements` filtering, ordering, and Kotlin key shape |
+| `08_wrapped_and_admin_audit.sql` | Wrapped telemetry Plane B + admin audit (#623 Phase 6): `playback_telemetry_v5` RLS owner isolation, `sync_push_telemetry_v5`/`sync_pull_telemetry_v5` UNAUTHENTICATED/idempotency/normalization/since-filter; `log_admin_action` guards, `admin_audit_log` admin-only reads, `set_user_admin_role` self-demotion rejection + atomic audit writes, S27 dashboard/top-tracks envelopes |
 | `rls_test.sql` | SEC-10 RLS hardening assertions — applied last |
 
 ## Run locally (throwaway DB only!)
@@ -34,13 +36,15 @@ $PG -f supabase/sql/tests/03_sync_v5_rpc_tests.sql
 $PG -f supabase/sql/tests/04_trust_boundaries.sql
 $PG -f supabase/sql/tests/05_catalog_metadata_guards.sql
 $PG -f supabase/sql/tests/06_sync_v5_catalog_and_contribute.sql
+$PG -f supabase/sql/tests/07_tracks_read_boundary_and_announcements.sql
+$PG -f supabase/sql/tests/08_wrapped_and_admin_audit.sql
 $PG -f supabase/sql/tests/rls_test.sql
 # teardown: docker rm -f sec10-test
 ```
 
 ## CI
 
-Both `.github/workflows/ci.yml` (`supabase-rls` job) and `.github/workflows/sync-governance-s23.yml` replay `supabase/migrations/*.sql` against a `pgvector/pgvector:pg16` service container and execute `02_migration_chain_replay.sql`, `03_sync_v5_rpc_tests.sql`, and `04_trust_boundaries.sql` (while `ci.yml` also runs `rls_test.sql` against the base `schema.sql` before migration replay). The `05_catalog_metadata_guards.sql` and `06_sync_v5_catalog_and_contribute.sql` suites are currently run locally on the same throwaway-container sequence above (they back the `2026120*` Phase 1/2 migrations); wiring them into the CI replay jobs is tracked for the Phase 2 test rollout.
+Both `.github/workflows/ci.yml` (`supabase-rls` job) and `.github/workflows/sync-governance-s23.yml` replay `supabase/migrations/*.sql` against a `pgvector/pgvector:pg16` service container and execute `02_migration_chain_replay.sql`, `03_sync_v5_rpc_tests.sql`, and `04_trust_boundaries.sql` (while `ci.yml` also runs `rls_test.sql` against the base `schema.sql` before migration replay). Since #615 the `supabase-rls` job also executes `05_catalog_metadata_guards.sql` and `06_sync_v5_catalog_and_contribute.sql`; since #623 (Phase 6) it additionally executes `07_tracks_read_boundary_and_announcements.sql` and `08_wrapped_and_admin_audit.sql` with `ON_ERROR_STOP=1` — every suite in this folder is in the blocking CI gate.
 
 ## What the suite pins
 

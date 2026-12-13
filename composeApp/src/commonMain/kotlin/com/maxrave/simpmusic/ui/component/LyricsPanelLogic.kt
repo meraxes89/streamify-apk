@@ -75,3 +75,21 @@ internal fun activeLyricRows(
             )
     }
 }
+
+/**
+ * Suppresses a romanization or translation sub-line when it is identical to the lead line
+ * (e.g. an English phrase left unchanged in a translated sheet).
+ */
+internal fun String.differsFrom(original: String): Boolean = trim().lowercase() != original.trim().lowercase()
+
+/**
+ * Wraps a sub-lyric string (romanization or translation) in a [LyricLine] sharing the lead's
+ * timing window so [PanelVoice] lights and settles it in lockstep with the lead vocal.
+ */
+internal fun LyricLine.asSubLyricLine(subText: String): LyricLine =
+    LyricLine(
+        timeMs = timeMs,
+        text = subText,
+        sungUntilMs = sungUntilMs,
+        alignment = alignment,
+    )

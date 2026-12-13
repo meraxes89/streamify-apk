@@ -13,6 +13,11 @@ kotlin {
         namespace = "com.streamify.amazon.catalog"
         compileSdk = 37
         minSdk = 26
+        // #625: opt in to host (JVM) unit tests for the android target, mirroring
+        // the composeApp (#615) and media-hal (#619) wiring, so the commonTest
+        // suite gates the Android lane (:streamify-amazon-catalog:testAndroidHostTest)
+        // as well as the desktop lane's :streamify-amazon-catalog:jvmTest.
+        withHostTest { }
     }
     jvm()
     wasmJs {

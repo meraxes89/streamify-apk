@@ -17,7 +17,7 @@ tests: [streamify-modules/streamify-graphics/src/desktopTest/]
 * Specification: [docs/gpu/ARCHITECTURE.md](../gpu/ARCHITECTURE.md) · [docs/gpu/CI_TESTING_SPEC.md](../gpu/CI_TESTING_SPEC.md)
 * Module root: `streamify-modules/streamify-graphics/`
 
-<!-- doc-verified-against: 565767e8a40eb56157d857a3b5e869724bab8408 -->
+<!-- doc-verified-against: ce77bd5bde2afdb8a9aa196149e20efeac868777 -->
 
 ---
 
@@ -185,6 +185,7 @@ was deleted in Phase 8 — zero production callers.)
 | Layer-effect seam | `desktopTest/.../engine/LayerEffectGoldenTest.kt` | filter-input binding, blur chaining, builder snapshot semantics vs the child-shader reference |
 | Bridge smoke | `iosTest/.../di/GraphicsEnvironmentBridgeTest.kt` | attach/detach/idempotency on the simulator, live thermal read |
 | Kotlin/Native compile | `.github/workflows/_ci-graphics.yml` | `compileKotlinIosArm64` + `compileKotlinIosSimulatorArm64` (ubuntu, klib) and `iosSimulatorArm64Test` (macOS runner) — zero warnings, zero linker failures |
+| API 27 class-loading (Job 2, #631) | `androidHostTest/.../engine/ShaderProviderApi27Test.kt` via `:testAndroidHostTest` | Robolectric `@Config(sdk = [27])`: `ShaderProvider.probe()` classifies `FIXED_FUNCTION`/`Tier3_Legacy` and every tier resolves the zero-shader scrim engine with no `NoClassDefFoundError` for `RuntimeShader`/`RenderEffect` |
 
 Pre-push local gates (mirrored in CI):
 
