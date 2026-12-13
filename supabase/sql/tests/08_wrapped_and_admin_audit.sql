@@ -25,11 +25,14 @@
 -- admin  33333333-3333-4333-8333-333333333333  is_admin = TRUE
 -- target 55555555-5555-4555-8555-555555555555  promotion target
 
+-- Idempotent: suite 07 seeds the same fixed identities, and the suites run
+-- back to back in one CI job against one database.
 INSERT INTO auth.users (id, email) VALUES
     ('11111111-1111-4111-8111-111111111111', 'alice@example.com'),
     ('22222222-2222-4222-8222-222222222222', 'bob@example.com'),
     ('33333333-3333-4333-8333-333333333333', 'admin@example.com'),
-    ('55555555-5555-4555-8555-555555555555', 'target@example.com');
+    ('55555555-5555-4555-8555-555555555555', 'target@example.com')
+ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.profiles (id, email, display_name, is_admin) VALUES
     ('11111111-1111-4111-8111-111111111111', 'alice@example.com', 'Alice', FALSE),
