@@ -12,6 +12,11 @@ kotlin {
         namespace = "com.streamify.media.hal"
         compileSdk = 37
         minSdk = 26
+        // #619: opt in to host (JVM) unit tests for the android target, mirroring
+        // the composeApp wiring from #615, so the commonTest suite below gates
+        // the Android lane (:streamify-media-hal:testAndroidHostTest) as well as
+        // the desktop lane's :streamify-media-hal:jvmTest.
+        withHostTest { }
     }
     jvm()
     wasmJs {
@@ -28,6 +33,12 @@ kotlin {
                 implementation(libs.kotlin.stdlib)
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.koin.core)
+            }
+        }
+        commonTest {
+            dependencies {
+                implementation(libs.kotlin.test)
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.coroutines.android.get()}")
             }
         }
         androidMain {

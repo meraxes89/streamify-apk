@@ -84,6 +84,7 @@ jobs:
           ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
+            :streamify-media-hal:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Package installers
@@ -190,6 +191,7 @@ jobs:
           ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
+            :streamify-media-hal:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Install WiX Toolset 3.14
@@ -298,6 +300,7 @@ jobs:
           ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
+            :streamify-media-hal:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Package installers

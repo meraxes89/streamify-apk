@@ -44,8 +44,8 @@ the same matrix and satisfies the same required check).
 
 | Spoke | Workflow | What runs |
 |---|---|---|
-| **Android Matrix** | `_ci-android.yml` | `jvm-unit`: `:androidApp:testDebugUnitTest` + `:composeApp:testAndroidHostTest` (shared `commonTest` cases gate Android PRs too, #615; host tests enabled via `withHostTest` in `composeApp/build.gradle.kts`; with `-PskipExternalNativeBuild=true`); both modules' test reports upload on failure; `apk`: debug + release `assemble*` universal 2-ABI APK with keystore decode, integrity verification, artifact upload |
-| **Desktop Matrix (Linux/Windows/macOS)** | `_ci-desktop.yml` | per-OS lanes: `:composeApp:jvmTest`, `:streamify-home-brain:jvmTest`, `:streamify-sdui-contract/core/compose:jvmTest`, `:tools-sdui-studio:test`; `package_installers` mode adds `:desktopApp:packageReleaseDistributionForCurrentOS` (deb/rpm/msi/dmg) and the size-budget verification; failed-test details are printed and reports uploaded on failure |
+| **Android Matrix** | `_ci-android.yml` | `jvm-unit`: `:androidApp:testDebugUnitTest` + `:composeApp:testAndroidHostTest` (shared `commonTest` cases gate Android PRs too, #615; host tests enabled via `withHostTest` in `composeApp/build.gradle.kts`; with `-PskipExternalNativeBuild=true`) + `:streamify-media-hal:testAndroidHostTest` (#619 Phase 4); both modules' test reports upload on failure; `apk`: debug + release `assemble*` universal 2-ABI APK with keystore decode, integrity verification, artifact upload |
+| **Desktop Matrix (Linux/Windows/macOS)** | `_ci-desktop.yml` | per-OS lanes: `:composeApp:jvmTest`, `:streamify-home-brain:jvmTest`, `:streamify-sdui-contract/core/compose:jvmTest`, `:streamify-sdui-compose:jvmTest`, `:tools-sdui-studio:test`, `:streamify-media-hal:jvmTest` (#619 Phase 4); `package_installers` mode adds `:desktopApp:packageReleaseDistributionForCurrentOS` (deb/rpm/msi/dmg) and the size-budget verification; failed-test details are printed and reports uploaded on failure |
 | **Wasm Web** | `_ci-wasm.yml` | `:composeApp:compileKotlinWasmJs` + `wasmJsProcessResources`, `:composeApp:wasmJsBrowserDistribution`, demo catalog fetch, precompression, archive upload |
 | **Graphics Engine (S24)** | `_ci-graphics.yml` | `:streamify-modules:streamify-graphics:assemble` (all KMP targets) + TierGovernor unit tests + iOS klib compiles; `testSoftwareRasterFallback` dedicated-JVM gate (`LIBGL_ALWAYS_SOFTWARE=1`); Kyant parity bitmaps; `ios-native-graphics` macOS lane runs `iosSimulatorArm64Test` |
 | **iOS Distribution** | `_ci-ios.yml` | macOS runner: `:composeApp:linkReleaseFrameworkIosArm64` + `linkReleaseFrameworkIosSimulatorArm64`, artifact packaging (`build_xcframework` input drives the cargo/lipo framework build); release-mode distribution archive |
@@ -174,10 +174,12 @@ The spokes map one-to-one onto Gradle/cargo targets so you can reproduce
 a failure without the emulator or full matrix:
 
 ```bash
-./gradlew :androidApp:testDebugUnitTest :composeApp:testAndroidHostTest  # _ci-android jvm-unit
+./gradlew :androidApp:testDebugUnitTest :composeApp:testAndroidHostTest \
+  :streamify-media-hal:testAndroidHostTest                   # _ci-android jvm-unit
 ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
   :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
-  :streamify-sdui-compose:jvmTest :tools-sdui-studio:test  # _ci-desktop lanes
+  :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
+  :streamify-media-hal:jvmTest                              # _ci-desktop lanes
 ./gradlew :composeApp:compileKotlinWasmJs              # _ci-wasm fast check
 ./gradlew :streamify-modules:streamify-graphics:assemble  # _ci-graphics assemble
 (cd server-rs && cargo test --workspace --all-targets)  # ci-server-rs quality
