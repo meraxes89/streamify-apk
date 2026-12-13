@@ -4,6 +4,7 @@ import com.streamify.announcements.ManifestSignatureVerifier
 import com.streamify.testing.MockKtorClientFactory
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -55,7 +56,7 @@ class UpdateResolverTest {
     // ── Tier 1: CDN manifest happy path ───────────────────────────────────────
 
     @Test
-    fun tier1CdnManifestResolvesNewerBuildAndSendsCacheBustBucket() {
+    fun tier1CdnManifestResolvesNewerBuildAndSendsCacheBustBucket() = runTest {
         val factory =
             MockKtorClientFactory()
                 .route(
@@ -79,7 +80,7 @@ class UpdateResolverTest {
     }
 
     @Test
-    fun tier1CdnManifestSameVersionCodeIsUpToDate() {
+    fun tier1CdnManifestSameVersionCodeIsUpToDate() = runTest {
         val factory =
             MockKtorClientFactory()
                 .route(
@@ -96,7 +97,7 @@ class UpdateResolverTest {
     }
 
     @Test
-    fun tier1MalformedManifestFallsThroughWithoutCrashing() {
+    fun tier1MalformedManifestFallsThroughWithoutCrashing() = runTest {
         // T1 returns garbage; T2's HEAD has no redirect Location; T3 returns a
         // rate-limited status so the resolver ends deterministically on Error
         // without ever throwing out of resolve().
@@ -136,7 +137,7 @@ class UpdateResolverTest {
     // ── Tier 2: self-healing tag probe ─────────────────────────────────────────
 
     @Test
-    fun tier2RedirectProbeRepairsToPinnedManifest() {
+    fun tier2RedirectProbeRepairsToPinnedManifest() = runTest {
         val factory =
             MockKtorClientFactory()
                 .route(
@@ -177,7 +178,7 @@ class UpdateResolverTest {
     }
 
     @Test
-    fun tier2TagOnlyWhenPinnedManifestMissingAndTagIsNewer() {
+    fun tier2TagOnlyWhenPinnedManifestMissingAndTagIsNewer() = runTest {
         // VersionManager.isBehind() compares against this build's versionName
         // (BuildKonfig), so pick a far-future tag that is behind-proof.
         val futureTag = "v99.0.0"
@@ -225,7 +226,7 @@ class UpdateResolverTest {
     // ── Tier 3: circuit-broken REST fallback ───────────────────────────────────
 
     @Test
-    fun tier3RestApiBuildsArtifactsMapFromReleaseAssets() {
+    fun tier3RestApiBuildsArtifactsMapFromReleaseAssets() = runTest {
         val apiJson =
             """
             [
@@ -284,7 +285,7 @@ class UpdateResolverTest {
     }
 
     @Test
-    fun tier3NotModifiedShortCircuitsToUpToDate() {
+    fun tier3NotModifiedShortCircuitsToUpToDate() = runTest {
         val factory =
             MockKtorClientFactory()
                 .route(
@@ -314,7 +315,7 @@ class UpdateResolverTest {
     // ── Signature gate integration ─────────────────────────────────────────────
 
     @Test
-    fun missingSignatureIsRejectedWhenRequired() {
+    fun missingSignatureIsRejectedWhenRequired() = runTest {
         val factory =
             MockKtorClientFactory()
                 .route(
@@ -332,7 +333,7 @@ class UpdateResolverTest {
     }
 
     @Test
-    fun nightlyResolutionPrefersOfficialWhenBothAvailable() {
+    fun nightlyResolutionPrefersOfficialWhenBothAvailable() = runTest {
         // Official manifest has a higher versionCode than nightly; resolve(includeNightly=true)
         // must pick the official one.
         val officialJson = manifestJson.replace("\"versionCode\": 999", "\"versionCode\": 800")
