@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -206,11 +207,12 @@ class ElasticSearchRepositoryTest {
 
             val first = repository.searchAllUnfiltered("daft punk").first()
             val bundle = assertIs<Resource.Success<UnfilteredSearchBundle>>(first)
-            assertEquals(1, bundle.data.artists.size)
-            assertEquals("UC_daft_top", bundle.data.artists.first().browseId)
-            assertEquals(1, bundle.data.songs.size)
-            assertEquals("vid_instant_crush", bundle.data.songs.first().videoId)
-            assertEquals("PARAMS_SONGS", bundle.data.tabParams["SONG"])
+            val data = assertNotNull(bundle.data)
+            assertEquals(1, data.artists.size)
+            assertEquals("UC_daft_top", data.artists.first().browseId)
+            assertEquals(1, data.songs.size)
+            assertEquals("vid_instant_crush", data.songs.first().videoId)
+            assertEquals("PARAMS_SONGS", data.tabParams["SONG"])
 
             // One POST, exact InnerTube request shape.
             val request = factory.requests.single()
@@ -242,10 +244,11 @@ class ElasticSearchRepositoryTest {
 
             val first = repository.searchAllUnfiltered("daft punk").first()
             val bundle = assertIs<Resource.Success<UnfilteredSearchBundle>>(first)
+            val data = assertNotNull(bundle.data)
             // Fallback bundle: artists first (capped at 3), then songs.
-            assertEquals(1, bundle.data.artists.size)
-            assertEquals(1, bundle.data.songs.size)
-            assertEquals(2, bundle.data.allItems.size)
+            assertEquals(1, data.artists.size)
+            assertEquals(1, data.songs.size)
+            assertEquals(2, data.allItems.size)
             assertEquals(1, delegate.countOf("song:daft punk"))
             assertEquals(1, delegate.countOf("artist:daft punk"))
 
@@ -271,7 +274,7 @@ class ElasticSearchRepositoryTest {
 
             val first = repository.searchAllUnfiltered("daft punk").first()
             val bundle = assertIs<Resource.Success<UnfilteredSearchBundle>>(first)
-            assertEquals("vid_lucky", bundle.data.songs.first().videoId)
+            assertEquals("vid_lucky", assertNotNull(bundle.data).songs.first().videoId)
             assertEquals(1, factory.requests.size)
             assertEquals(1, delegate.countOf("song:daft punk"))
         }
@@ -286,11 +289,11 @@ class ElasticSearchRepositoryTest {
 
             val all = repository.searchAllUnfiltered("   ").first()
             val bundle = assertIs<Resource.Success<UnfilteredSearchBundle>>(all)
-            assertTrue(bundle.data.isEmpty)
+            assertTrue(assertNotNull(bundle.data).isEmpty)
 
             val suggestions = repository.getSuggestQuery("  ").first()
             val suggest = assertIs<Resource.Success<SearchSuggestions>>(suggestions)
-            assertTrue(suggest.data.queries.isEmpty())
+            assertTrue(assertNotNull(suggest.data).queries.isEmpty())
 
             assertEquals(0, factory.requests.size)
             assertTrue(delegate.calls.isEmpty())
@@ -328,7 +331,7 @@ class ElasticSearchRepositoryTest {
 
             val first = repository.getSuggestQuery("daft punk").first()
             val suggestions = assertIs<Resource.Success<SearchSuggestions>>(first)
-            assertEquals(listOf("daft punk!"), suggestions.data.queries)
+            assertEquals(listOf("daft punk!"), assertNotNull(suggestions.data).queries)
             assertEquals(1, delegate.countOf("suggest:daft punk"))
 
             repository.getSuggestQuery("  Daft  Punk ").first()
