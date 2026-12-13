@@ -162,7 +162,7 @@ BEGIN
     INSERT INTO public.profiles (id, email) VALUES ('00000000-0000-4000-8000-00000000c602'::UUID, 'contribute-catalog@streamify.local')
     ON CONFLICT (id) DO NOTHING;
     v_res := public.sync_contribute_catalog_v5(
-        (SELECT jsonb_agg('{"track_id":"yt:cb'||i||'"}'::jsonb) FROM generate_series(1, 51) AS i)
+        (SELECT jsonb_agg(jsonb_build_object('track_id', 'yt:cb' || i)) FROM generate_series(1, 51) AS i)
     );
     IF (v_res->>'status') IS DISTINCT FROM 'INVALID_BATCH'
        OR (v_res->>'max_batch_size') IS DISTINCT FROM '50' THEN
