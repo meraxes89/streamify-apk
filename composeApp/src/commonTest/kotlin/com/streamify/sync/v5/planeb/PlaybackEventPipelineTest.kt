@@ -100,9 +100,9 @@ class PlaybackEventPipelineTest {
 
         // Insertion order — the linked map keeps arrival order, so the
         // batch replays in the order the events were played.
-        assertTrue(sentBatches.single().contains(\"\"client_event_id\":\"evt-1\"\"))
+        assertTrue(sentBatches.single().contains("\"client_event_id\":\"evt-1\""))
         assertTrue(sentBatches.single().contains("evt-2"))
-        assertTrue(sentBatches.single().contains(\"\"played_at\":\"2026-12-01T00:00:10Z\"\"))
+        assertTrue(sentBatches.single().contains("\"played_at\":\"2026-12-01T00:00:10Z\""))
         // All three acked, none pending left.
         assertEquals(0, storage.pendingCount())
         for (id in listOf("evt-1", "evt-2", "evt-3")) {
