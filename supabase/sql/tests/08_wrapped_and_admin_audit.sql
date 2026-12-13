@@ -260,8 +260,11 @@ BEGIN
     BEGIN
         PERFORM public.log_admin_action('   ');
         RAISE EXCEPTION 'AUDIT REGRESSION: blank action accepted for the admin';
-    EXCEPTION WHEN raise_exception OR insufficient_privilege THEN
-        NULL; -- blank-action guard fired — expected
+    EXCEPTION
+        -- The RPC raises ERRCODE 22023 (invalid_parameter_value), which does
+        -- not map to the raise_exception condition — catch the error itself.
+        WHEN invalid_parameter_value OR raise_exception OR insufficient_privilege THEN
+            NULL; -- blank-action guard fired — expected
     END;
 END $$;
 ROLLBACK;
