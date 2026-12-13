@@ -310,7 +310,10 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- B4. Anonymous sees nothing at all (the RPC requires auth.uid()).
+-- B4. Anonymous sees nothing at all. EXECUTE is granted to authenticated
+--     only, so the anon call is refused either by the privilege check or
+--     by the RPC's own auth.uid() gate (empty array) — both are the fence;
+--     what must never happen is a non-empty payload.
 BEGIN;
 SET LOCAL ROLE anon;
 SET LOCAL request.jwt.claims = '{"sub":null,"role":"anon"}';
@@ -318,10 +321,14 @@ DO $$
 DECLARE
     v_res JSONB;
 BEGIN
-    v_res := public.get_targeted_announcements();
-    IF v_res IS DISTINCT FROM '[]'::jsonb THEN
-        RAISE EXCEPTION 'S20 REGRESSION: anonymous get_targeted_announcements returned %', v_res;
-    END IF;
+    BEGIN
+        v_res := public.get_targeted_announcements();
+        IF v_res IS DISTINCT FROM '[]'::jsonb THEN
+            RAISE EXCEPTION 'S20 REGRESSION: anonymous get_targeted_announcements returned %', v_res;
+        END IF;
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL; -- EXECUTE not granted to anon — the outer fence, equally fine
+    END;
 END $$;
 ROLLBACK;
 
