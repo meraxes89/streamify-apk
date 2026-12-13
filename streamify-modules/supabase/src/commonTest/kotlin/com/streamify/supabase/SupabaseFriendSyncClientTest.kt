@@ -82,7 +82,7 @@ class SupabaseFriendSyncClientTest {
     }
 
     @Test
-    fun fetchLiveFriendActivityJoinsPresenceAndProfilesAndFilters() {
+    fun fetchLiveFriendActivityJoinsPresenceAndProfilesAndFilters(): Unit = kotlinx.coroutines.runBlocking {
         signIn()
         val urls = mutableListOf<String>()
         installMock { url, _ ->
@@ -115,7 +115,7 @@ class SupabaseFriendSyncClientTest {
     }
 
     @Test
-    fun fetchLiveFriendActivitySurvivesProfileFailureWithDefaults() {
+    fun fetchLiveFriendActivitySurvivesProfileFailureWithDefaults(): Unit = kotlinx.coroutines.runBlocking {
         signIn()
         installMock { url, _ ->
             when {
@@ -133,7 +133,7 @@ class SupabaseFriendSyncClientTest {
     }
 
     @Test
-    fun fetchLiveFriendActivityReturnsEmptyOnPresenceHttpError() {
+    fun fetchLiveFriendActivityReturnsEmptyOnPresenceHttpError(): Unit = kotlinx.coroutines.runBlocking {
         signIn()
         installMock { url, _ ->
             if (url.endsWith("/rest/v1/v_live_presence")) HttpStatusCode.Unauthorized to "{}"
@@ -144,7 +144,7 @@ class SupabaseFriendSyncClientTest {
     }
 
     @Test
-    fun fetchLiveFriendActivityIsASilentNoOpWhenSignedOut() {
+    fun fetchLiveFriendActivityIsASilentNoOpWhenSignedOut(): Unit = kotlinx.coroutines.runBlocking {
         var calls = 0
         installMock { _, _ ->
             calls++

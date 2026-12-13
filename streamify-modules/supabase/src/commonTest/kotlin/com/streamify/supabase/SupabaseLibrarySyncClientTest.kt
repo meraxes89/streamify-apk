@@ -53,7 +53,7 @@ class SupabaseLibrarySyncClientTest {
         }
 
     @Test
-    fun fetchCloudLikesPaginatesUntilShortPageAndSendsAuthHeaders() {
+    fun fetchCloudLikesPaginatesUntilShortPageAndSendsAuthHeaders(): Unit = kotlinx.coroutines.runBlocking {
         signIn()
         val requests = mutableListOf<Pair<String, String>>() // url to Authorization header
         val engine = MockEngine { req ->
@@ -89,7 +89,7 @@ class SupabaseLibrarySyncClientTest {
     }
 
     @Test
-    fun fetchCloudLikesMapsHttpErrorsToResultFailure() {
+    fun fetchCloudLikesMapsHttpErrorsToResultFailure(): Unit = kotlinx.coroutines.runBlocking {
         signIn()
         val engine = MockEngine { _ ->
             respond(
@@ -111,7 +111,7 @@ class SupabaseLibrarySyncClientTest {
     }
 
     @Test
-    fun fetchCloudLikesIsANoOpWhenSignedOut() {
+    fun fetchCloudLikesIsANoOpWhenSignedOut(): Unit = kotlinx.coroutines.runBlocking {
         var calls = 0
         val engine = MockEngine { _ ->
             calls++

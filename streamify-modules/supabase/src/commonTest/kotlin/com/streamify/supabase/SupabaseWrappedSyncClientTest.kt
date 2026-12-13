@@ -41,7 +41,7 @@ class SupabaseWrappedSyncClientTest {
         SupabaseClient.clearSession()
         SupabaseClient.refreshCoordinator.resetClockSkew()
         val engine = MockEngine { req ->
-            val body = toByteArray(req.body).decodeToString()
+            val body = req.body.toByteArray().decodeToString()
             val (status, payload) = handler(req.url.toString(), body)
             respond(
                 content = payload,
@@ -87,7 +87,7 @@ class SupabaseWrappedSyncClientTest {
         """{"status":"OK","server_time_ms":"123","results":[{"client_event_id":"x","status":"inserted"}]}"""
 
     @Test
-    fun recordPlaybackEventSendsDeterministicIdAndClampsDurations() {
+    fun recordPlaybackEventSendsDeterministicIdAndClampsDurations(): Unit = kotlinx.coroutines.runBlocking {
         signIn()
         val bodies = mutableListOf<String>()
         handler = { _, body ->
@@ -113,7 +113,7 @@ class SupabaseWrappedSyncClientTest {
     }
 
     @Test
-    fun recordPlaybackEventFailsSilentlyWhenUserMismatchedOrSignedOut() {
+    fun recordPlaybackEventFailsSilentlyWhenUserMismatchedOrSignedOut(): Unit = kotlinx.coroutines.runBlocking {
         // Signed out: no RPC at all.
         var calls = 0
         handler = { _, _ ->
@@ -130,14 +130,14 @@ class SupabaseWrappedSyncClientTest {
     }
 
     @Test
-    fun recordPlaybackEventReturnsFalseOnRpcError() {
+    fun recordPlaybackEventReturnsFalseOnRpcError(): Unit = kotlinx.coroutines.runBlocking {
         signIn()
         handler = { _, _ -> HttpStatusCode.InternalServerError to """{"status":"ERROR"}""" }
         assertEquals(false, SupabaseWrappedSync.recordPlaybackEvent(event()))
     }
 
     @Test
-    fun uploadWrappedSnapshotRoundTripsThroughUpsert() {
+    fun uploadWrappedSnapshotRoundTripsThroughUpsert(): Unit = kotlinx.coroutines.runBlocking {
         signIn()
         val bodies = mutableListOf<String>()
         handler = { url, body ->
@@ -162,7 +162,7 @@ class SupabaseWrappedSyncClientTest {
     }
 
     @Test
-    fun uploadWrappedSnapshotRejectsForeignUserAndNonAppliedResponses() {
+    fun uploadWrappedSnapshotRejectsForeignUserAndNonAppliedResponses(): Unit = kotlinx.coroutines.runBlocking {
         signIn()
         // Snapshot belongs to another user -> local gate, zero RPCs.
         var calls = 0
@@ -181,7 +181,7 @@ class SupabaseWrappedSyncClientTest {
     }
 
     @Test
-    fun fetchCloudWrappedSnapshotPrefersStoredThenComputes() {
+    fun fetchCloudWrappedSnapshotPrefersStoredThenComputes(): Unit = kotlinx.coroutines.runBlocking {
         signIn()
         var storedServed = false
         handler = { url, _ ->
@@ -210,7 +210,7 @@ class SupabaseWrappedSyncClientTest {
     }
 
     @Test
-    fun fetchCloudWrappedSnapshotReturnsNullSignedOut() {
+    fun fetchCloudWrappedSnapshotReturnsNullSignedOut(): Unit = kotlinx.coroutines.runBlocking {
         var calls = 0
         handler = { _, _ ->
             calls++
