@@ -137,4 +137,32 @@ class LyricsPanelLogicTest {
         assertTrue(alignsRight("مرحبا", alignEnd = false, laneLocked = false))
         assertTrue(!alignsRight("مرحبا", alignEnd = false, laneLocked = true))
     }
+
+    @Test
+    fun subLineDiffersFromIgnoresCaseAndWhitespace() {
+        assertFalse("  Falling Down ".differsFrom("falling down"))
+        assertFalse("hello".differsFrom("HELLO"))
+        assertTrue("hola".differsFrom("hello"))
+    }
+
+    @Test
+    fun asSubLyricLineInheritsTimingAndAlignmentWithoutWordsOrBackground() {
+        val lead =
+            LyricLine(
+                timeMs = 1_500L,
+                text = "さくら",
+                sungUntilMs = 3_200L,
+                words = listOf(LyricWord(1_500L, 3_200L, "さくら")),
+                alignment = com.maxrave.simpmusic.data.lyrics.LyricAlignment.End,
+                background = LyricLine(timeMs = 2_000L, text = "(ooh)"),
+            )
+
+        val sub = lead.asSubLyricLine("sakura")
+        assertEquals(1_500L, sub.timeMs)
+        assertEquals(3_200L, sub.sungUntilMs)
+        assertEquals("sakura", sub.text)
+        assertEquals(com.maxrave.simpmusic.data.lyrics.LyricAlignment.End, sub.alignment)
+        assertTrue(sub.words.isEmpty())
+        assertEquals(null, sub.background)
+    }
 }

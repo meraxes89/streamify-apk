@@ -295,6 +295,11 @@ jobs:
           # ASSERT failure, exactly like the suites above.
           $PG -f supabase/sql/tests/05_catalog_metadata_guards.sql
           $PG -f supabase/sql/tests/06_sync_v5_catalog_and_contribute.sql
+          # #623 Phase 6: dedicated suites for the December migrations — the
+          # sealed tracks read boundary, user announcements, wrapped telemetry
+          # Plane B, and admin audit/S27 RPC hardening.
+          $PG -f supabase/sql/tests/07_tracks_read_boundary_and_announcements.sql
+          $PG -f supabase/sql/tests/08_wrapped_and_admin_audit.sql
 
   # =========================================================================
   # TIER 3: The Single Blocking Merge Gate

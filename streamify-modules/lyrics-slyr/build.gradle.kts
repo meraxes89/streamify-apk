@@ -13,6 +13,11 @@ kotlin {
         namespace = "com.streamify.lyrics.slyr"
         compileSdk = 37
         minSdk = 26
+        // #625: opt in to host (JVM) unit tests for the android target, mirroring
+        // the composeApp (#615) and media-hal (#619) wiring, so the commonTest
+        // suite gates the Android lane (:streamify-lyrics-slyr:testAndroidHostTest)
+        // as well as the desktop lane's :streamify-lyrics-slyr:jvmTest.
+        withHostTest { }
     }
     jvm()
     wasmJs {
@@ -35,6 +40,10 @@ kotlin {
         commonTest {
             dependencies {
                 implementation(libs.kotlin.test)
+                // #625: SlyrClock/LatencyModel slew loops advance under virtual
+                // time (runTest + backgroundScope) like the #615/#619 suites;
+                // test-only, BOM-aligned with the module's coroutines-core.
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.coroutines.android.get()}")
             }
         }
     }

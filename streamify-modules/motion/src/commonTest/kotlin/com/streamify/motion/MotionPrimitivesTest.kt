@@ -99,6 +99,23 @@ class MotionPrimitivesTest {
     }
 
     @Test
+    fun playerMorphMathClampsOutOfRangeProgress() {
+        // Overscrubbed progress (drag fling past either anchor) must clamp, not extrapolate.
+        assertEquals(1f, PlayerMorphMath.miniChromeAlpha(-0.5f), absoluteTolerance = 1e-4f)
+        assertEquals(0f, PlayerMorphMath.miniChromeAlpha(2f), absoluteTolerance = 1e-4f)
+        assertEquals(0f, PlayerMorphMath.expandedChromeAlpha(-1f), absoluteTolerance = 1e-4f)
+        assertEquals(1f, PlayerMorphMath.expandedChromeAlpha(2f), absoluteTolerance = 1e-4f)
+        assertEquals(8.dp, PlayerMorphMath.artCornerDp(-1f))
+        assertEquals(16.dp, PlayerMorphMath.artCornerDp(2f))
+    }
+
+    @Test
+    fun staggerAndOverscrollClampDegenerateInputs() {
+        assertEquals(0, computeStaggerDelayMs(index = 3, staggerMs = -24, maxStaggerIndex = 6))
+        assertEquals(0f, dampedOverscrollDelta(currentOffset = 0f, delta = 100f, maxOffsetPx = 0f), absoluteTolerance = 1e-4f)
+    }
+
+    @Test
     fun dampedOverscrollDeltaSaturatesWithinMaxOffset() {
         assertEquals(45f, dampedOverscrollDelta(currentOffset = 0f, delta = 100f, maxOffsetPx = 96f), absoluteTolerance = 1e-4f)
         assertEquals(96f, dampedOverscrollDelta(currentOffset = 80f, delta = 100f, maxOffsetPx = 96f), absoluteTolerance = 1e-4f)

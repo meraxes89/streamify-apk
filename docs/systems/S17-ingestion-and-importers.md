@@ -5,7 +5,7 @@ tier: feature
 status: active
 owner: ingestion
 sources: [core/service/spotify/, core/data/src/commonMain/kotlin/com/maxrave/data/lastfm/, core/service/discord/, core/service/kizzy/, core/service/listenTogether/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/scraper/]
-tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/scraper/spotify/SpotifyPlaylistClientTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/scraper/PlaylistImportManagerTest.kt]
+tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/scraper/spotify/SpotifyPlaylistClientTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/scraper/PlaylistImportManagerTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/scraper/PlaylistImportResilienceTest.kt, streamify-modules/amazon-catalog/src/commonTest/kotlin/com/streamify/amazon/catalog/AmazonCatalogResilienceTest.kt, streamify-modules/amazon-catalog/src/commonTest/]
 ---
 
 # S17 — Ingestion & importers
@@ -45,4 +45,4 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/scraper/spot
 - Document each importer's credential requirements in one table.
 - Discover the Spotify persisted-query hash from the web-player bundle instead of pinning constants.
 
-<!-- doc-verified-against: 449e6d11b87c56c0348bc4946eea46a854d5633b -->
+<!-- doc-verified-against: ce77bd5bde2afdb8a9aa196149e20efeac868777 -->

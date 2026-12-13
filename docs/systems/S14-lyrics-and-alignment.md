@@ -5,7 +5,7 @@ tier: feature
 status: active
 owner: lyrics
 sources: [core/service/lyricsService/, streamify-modules/lyrics-slyr/, server-rs/src/lyrics/, composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/data/lyrics/]
-tests: [streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics/slyr/, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/lyrics/, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/component/]
+tests: [streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics/slyr/SlyrWordSynthesisTest.kt, streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics/slyr/LrcParserTest.kt, streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics/slyr/SlyrBytecodeCompilerTest.kt, streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics/slyr/LyricsPlaybackEngineTest.kt, streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics/slyr/SlyrClockAndLatencyModelTest.kt, streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics/slyr/GraphemeTokenizerTest.kt, streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics/slyr/TrackCadenceEstimatorTest.kt, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/data/lyrics/, composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/ui/component/]
 ---
 
 # S14 — Lyrics & alignment
@@ -46,4 +46,4 @@ tests: [streamify-modules/lyrics-slyr/src/commonTest/kotlin/com/streamify/lyrics
 
 - Use the API 33+ active-route API and codec-aware constants.
 
-<!-- doc-verified-against: 0645b0a7a216b6e67cd823cd5214d3a6de373000 -->
+<!-- doc-verified-against: ce77bd5bde2afdb8a9aa196149e20efeac868777 -->

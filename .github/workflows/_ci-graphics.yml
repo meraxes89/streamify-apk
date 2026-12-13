@@ -18,6 +18,11 @@
 #   demotion / 300-frame hysteresis) plus the Phase 1-A dialect
 #   transpilation gate on the desktop JVM lane.
 #
+# #631 SCOPE: Job 2 API 27 Robolectric gate is live — `testAndroidHostTest`
+#   runs ShaderProviderApi27Test under Robolectric @Config(sdk = [27]),
+#   proving the Vivo 1712 class-loading invariant (Tier 3 scrim, zero GPU
+#   shader allocations, no NoClassDefFoundError for RuntimeShader/RenderEffect).
+#
 # S24 SCOPE: desktop GPU spectrum matrix + Apple native matrix
 #   * Job 4: `testSoftwareRasterFallback` forks a dedicated test JVM with
 #     LIBGL_ALWAYS_SOFTWARE=1 so the live renderer-description seam resolves
@@ -129,6 +134,18 @@ jobs:
             -PskipExternalNativeBuild=true \
             --stacktrace 2>&1 | tee software-raster-gate.log
 
+      # CI_TESTING_SPEC.md section 2, Job 2 — Android API 27 (Vivo 1712)
+      # Robolectric gate (#631): host test with @Config(sdk = [27]) proving
+      # ShaderProvider resolves the Tier 3 legacy scrim lane with zero GPU
+      # shader allocations and no NoClassDefFoundError on API 27.
+      - name: "Android API 27 Robolectric gate (Job 2, SDK 27)"
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew :streamify-modules:streamify-graphics:testAndroidHostTest \
+            -PskipExternalNativeBuild=true \
+            --stacktrace 2>&1 | tee api27-robolectric-gate.log
+
       - name: Upload build log (debug aid)
         if: always()
         uses: actions/upload-artifact@v7
@@ -137,6 +154,7 @@ jobs:
           path: |
             build.log
             software-raster-gate.log
+            api27-robolectric-gate.log
           if-no-files-found: ignore
 
       - name: Upload test reports (debug aid)

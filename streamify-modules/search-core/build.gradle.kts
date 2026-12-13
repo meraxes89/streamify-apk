@@ -13,6 +13,11 @@ kotlin {
         namespace = "com.streamify.search"
         compileSdk = 37
         minSdk = 26
+        // #625: opt in to host (JVM) unit tests for the android target, mirroring
+        // the composeApp (#615) and media-hal (#619) wiring, so the commonTest
+        // suite gates the Android lane (:streamify-search-core:testAndroidHostTest)
+        // as well as the desktop lane's :streamify-search-core:jvmTest.
+        withHostTest { }
     }
     jvm()
     wasmJs {
