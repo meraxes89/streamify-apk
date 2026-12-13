@@ -250,7 +250,7 @@ class WrappedSoundtrackCoordinatorTest {
             resolveStreamUrl = { "https://cdn.example/$it.m4a" },
         )
         coordinator.enterWrappedSession()
-        assertEquals(1, backend.focusRequested)
+        assertTrue(backend.focusRequested)
 
         coordinator.playChapterCue(WrappedAudioCue("OPENING", "vid-1"), crossfadeMs = 0L)
         coordinator.onAppBackground()

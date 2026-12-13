@@ -14,7 +14,6 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlin.test.AfterTest
@@ -241,7 +240,7 @@ class StreamifyAuthManagerTest {
             expiresAtEpochMs = nowMs - 3_600_000L,
         )
 
-        val refresh = launch { SupabaseClient.refreshSession() }
+        val refresh = async { SupabaseClient.refreshSession() }
         refreshEntered.await()
 
         // Sign out WHILE the rotation is still in flight: the visible state machine must land
