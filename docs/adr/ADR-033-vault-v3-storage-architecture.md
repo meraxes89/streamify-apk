@@ -2,7 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-14
-* Verified against: d32098195ebc84ad54e94b5b0dbbd06e12ec69af
+* Verified against: 0ffdd4e013cc43f65f5e6a2228dd0ee93eb639af
 
 ## Context
 
@@ -82,4 +82,4 @@ flowchart TB
 * Worker invariants verified by `workers/vault-gateway/test/gateway.test.ts` and `workers/vault-gateway/scripts/smoke-test.mjs`.
 * Client module boundaries (`api/` vs `spi/` vs `data/`) and DI closure verified via Koin `Module.verify()` in Phase 5.
 
-<!-- doc-verified-against: d32098195ebc84ad54e94b5b0dbbd06e12ec69af -->
+<!-- doc-verified-against: 0ffdd4e013cc43f65f5e6a2228dd0ee93eb639af -->

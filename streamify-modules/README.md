@@ -72,5 +72,5 @@ client in the jam module, and no Realtime channel code in the supabase
 module (plain Ktor REST; Realtime is configured server-side).
 
 ---
-Verified against commit 8b858b1c. Staleness protocol: docs/adr/README.md.
-<!-- doc-verified-against: 95e5be1437e0ce778e2078e8ae0a262a24423833 -->
+Verified against commit 0ffdd4e013. Staleness protocol: docs/adr/README.md.
+<!-- doc-verified-against: 0ffdd4e013cc43f65f5e6a2228dd0ee93eb639af -->
