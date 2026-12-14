@@ -488,14 +488,15 @@ class DefaultVaultApi(
         val trashedPaths = catalog.getTrashedLocalPathsSnapshot()
         return metadata.emptyTrash().also { res ->
             if (res.isSuccess) {
-                if (fileStore?.isSupported == true) {
+                val store = fileStore
+                if (store != null && store.isSupported) {
                     for ((offlinePath, thumbPath) in trashedPaths) {
                         if (!offlinePath.isNullOrBlank()) {
-                            runCatching { fileStore.deleteIfExists(offlinePath) }
-                            runCatching { fileStore.deleteIfExists("$offlinePath.part") }
+                            runCatching { store.deleteIfExists(offlinePath) }
+                            runCatching { store.deleteIfExists("$offlinePath.part") }
                         }
                         if (!thumbPath.isNullOrBlank()) {
-                            runCatching { fileStore.deleteIfExists(thumbPath) }
+                            runCatching { store.deleteIfExists(thumbPath) }
                         }
                     }
                 }
