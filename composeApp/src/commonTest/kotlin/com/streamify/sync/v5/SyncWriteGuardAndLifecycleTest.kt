@@ -2,6 +2,7 @@ package com.streamify.sync.v5
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -90,8 +91,10 @@ class SyncWriteGuardAndLifecycleTest {
 
         guard.withRemoteApply {
             // child coroutine inherits the context element
-            val child = launch { assertTrue(hasRemoteApplyContext()) }
-            child.join()
+            coroutineScope {
+                val child = launch { assertTrue(hasRemoteApplyContext()) }
+                child.join()
+            }
             // withContext keeps coroutine context elements: the guard survives a dispatcher hop
             val across = withContext(Dispatchers.Default) { hasRemoteApplyContext() }
             assertTrue(across, "withRemoteApply must survive a dispatcher switch")

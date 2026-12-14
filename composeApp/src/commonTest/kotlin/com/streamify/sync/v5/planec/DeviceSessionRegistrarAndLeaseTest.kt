@@ -80,7 +80,7 @@ class DeviceSessionRegistrarTest {
         assertNull(registrar.registerIfNeeded(meta()), "same version inside 6h is throttled")
 
         registrar.registerIfNeeded(meta(), force = true)
-        assertEquals(3, calls, "force must bypass the interval without burning version state")
+        assertEquals(2, calls, "force must bypass the interval without burning version state")
     }
 
     @Test

@@ -6,6 +6,7 @@ import com.streamify.supabase.v5.RpcResult
 import com.streamify.sync.v5.FakeRpcExecutor
 import com.streamify.sync.v5.FakeRpcResponse
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -37,7 +38,9 @@ class SessionSecurityGuardTest {
         val client = PlaneCPresenceClient(executor)
 
         val events = mutableListOf<DeviceRevokedEvent>()
-        val collector = launch { executor.deviceRevokedEvents.collect { events.add(it) } }
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            executor.deviceRevokedEvents.collect { events.add(it) }
+        }
 
         val res = client.recordDeviceSession(
             deviceId = "dev-1",
@@ -66,6 +69,7 @@ class SessionSecurityGuardTest {
             val client = PlaneCPresenceClient(revokedExecutor)
             val guard = SessionSecurityGuard(revokedExecutor) { event -> teardowns.add(event) }
             guard.start(scope)
+            delay(50) // allow collector on Dispatchers.Default to subscribe
 
             // Two revoked RPCs -> two flow events, but only ONE teardown this session.
             client.recordDeviceSession("d1", "n", "android", appVersion = "5", versionCode = 1)
@@ -77,6 +81,7 @@ class SessionSecurityGuardTest {
             guard.stop()
             delay(50)
             guard.start(scope)
+            delay(50) // allow re-subscribed collector on Dispatchers.Default to subscribe
             client.recordDeviceSession("d1", "n", "android", appVersion = "5", versionCode = 1)
             delay(200)
             assertEquals(2, teardowns.size, "restart must re-arm the guard")

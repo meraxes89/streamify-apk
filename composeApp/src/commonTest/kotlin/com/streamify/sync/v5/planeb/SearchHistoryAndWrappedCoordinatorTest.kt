@@ -105,8 +105,10 @@ class SearchHistoryCoordinatorTest {
         var pushAttempt = 0
         val coordinator = SearchHistoryCoordinator(
             storage,
-            client { _, _ ->
-                if (pushAttempt == 0) {
+            client { rpcName, _ ->
+                if (rpcName == "fetch_search_history") {
+                    FakeRpcResponse(200, okFetchBody)
+                } else if (pushAttempt == 0) {
                     pushAttempt++
                     FakeRpcResponse(500, "{}") // the first push RPC fails: alpha stays queued
                 } else {
