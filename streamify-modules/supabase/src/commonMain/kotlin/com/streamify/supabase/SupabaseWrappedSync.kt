@@ -19,7 +19,14 @@ import kotlin.uuid.Uuid
  */
 object SupabaseWrappedSync {
 
-    private val client by lazy { PlaneBEventClient(SupabaseRpcExecutor.default()) }
+    private val defaultClient by lazy { PlaneBEventClient(SupabaseRpcExecutor.default()) }
+    private var testingClientOverride: PlaneBEventClient? = null
+    private val client: PlaneBEventClient
+        get() = testingClientOverride ?: defaultClient
+
+    internal fun setTestingExecutor(executor: SupabaseRpcExecutor?) {
+        testingClientOverride = executor?.let { PlaneBEventClient(it) }
+    }
 
     /**
      * Emits one playback event to Supabase via `ingest_playback_events`.

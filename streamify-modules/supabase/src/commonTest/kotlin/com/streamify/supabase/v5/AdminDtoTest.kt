@@ -25,10 +25,10 @@ class AdminDtoTest {
     private val json = SupabaseRpcExecutor.DefaultJson
 
     private fun decodeDashboard(body: String): AdminDashboardStatsDto =
-        json.decodeFromJsonElement<AdminDashboardStatsDto>(json.parseToJsonElement(body).jsonObject)
+        json.decodeFromString<AdminDashboardStatsDto>(body)
 
     private fun decodeTopTracks(body: String): AdminTopTracksResponseDto =
-        json.decodeFromJsonElement<AdminTopTracksResponseDto>(json.parseToJsonElement(body).jsonObject)
+        json.decodeFromString<AdminTopTracksResponseDto>(body)
 
     @Test
     fun dashboardStatsDecodeFullShape() {
