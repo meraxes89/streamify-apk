@@ -50,5 +50,24 @@ class VaultSessionKeyHolder(
         }
     }
 
+    /**
+     * Synchronously flips unlock state to [VaultUnlockState.LOCKED] and wipes UMK bytes
+     * immediately when uncontended so synchronous foreground/background lifecycle callbacks
+     * never expose a stale [VaultUnlockState.UNLOCKED] frame.
+     */
+    fun lockImmediatelyBestEffort() {
+        if (vaultCapabilities.supported && unlockStateFlow.value == VaultUnlockState.UNLOCKED) {
+            unlockStateFlow.value = VaultUnlockState.LOCKED
+        }
+        if (mutex.tryLock()) {
+            try {
+                umkInMemory?.fill(0)
+                umkInMemory = null
+            } finally {
+                mutex.unlock()
+            }
+        }
+    }
+
     fun umkSnapshot(): ByteArray? = umkInMemory?.copyOf()
 }

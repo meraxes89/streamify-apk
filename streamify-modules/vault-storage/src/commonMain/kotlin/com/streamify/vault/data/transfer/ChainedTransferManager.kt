@@ -6,6 +6,8 @@ import com.streamify.vault.api.TransferDirection
 import com.streamify.vault.api.TransferState
 import com.streamify.vault.api.TransferStatus
 import com.streamify.vault.api.VaultError
+import com.streamify.vault.api.VaultInputSource
+import com.streamify.vault.data.VaultLeaseRegistry
 import com.streamify.vault.data.VaultSessionKeyHolder
 import com.streamify.vault.data.crypto.Blake3
 import com.streamify.vault.data.crypto.FramedSubchunkCipher
@@ -17,6 +19,8 @@ import com.streamify.vault.data.sync.VaultDeltaSyncEngine
 import com.streamify.vault.db.Local_transfers
 import com.streamify.vault.db.VaultDatabase
 import com.streamify.vault.spi.CryptoEnginePort
+import com.streamify.vault.spi.LocalFileStoreRandomAccessSource
+import com.streamify.vault.spi.PlatformRandomAccessSource
 import com.streamify.vault.spi.PlatformThumbnailGenerator
 import com.streamify.vault.spi.StorageGatewayPort
 import com.streamify.vault.spi.VaultAuthTokenPort
@@ -66,6 +70,8 @@ class ChainedTransferManager(
     private val scheduler: VaultTransferScheduler? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val sourceResolver: PlatformRandomAccessSource = LocalFileStoreRandomAccessSource(fileStore),
+    private val leaseRegistry: VaultLeaseRegistry = VaultLeaseRegistry(),
 ) {
     private val controlMutex = Mutex()
     private val pausedOrCancelled = mutableMapOf<String, TransferStatus>()
@@ -86,38 +92,56 @@ class ChainedTransferManager(
         localPaths: List<String>,
         targetFolderId: String?,
         umk: ByteArray,
+    ): Result<List<String>> =
+        enqueueSourceUploads(
+            sources = localPaths.map { path -> VaultInputSource(platformHandle = path) },
+            targetFolderId = targetFolderId,
+            umk = umk,
+        )
+
+    suspend fun enqueueSourceUploads(
+        sources: List<VaultInputSource>,
+        targetFolderId: String?,
+        umk: ByteArray,
     ): Result<List<String>> {
         val db = database ?: return Result.failure(VaultError.UnsupportedPlatform())
-        if (!fileStore.isSupported || !crypto.isSupported) return Result.failure(VaultError.UnsupportedPlatform())
+        if (!fileStore.isSupported || !crypto.isSupported || !sourceResolver.isSupported) {
+            return Result.failure(VaultError.UnsupportedPlatform())
+        }
         val userId = authTokenPort.currentUserId() ?: return Result.failure(VaultError.Unauthenticated())
         val token = authTokenPort.currentAccessToken() ?: return Result.failure(VaultError.Unauthenticated())
-        if (localPaths.isEmpty()) return Result.success(emptyList())
+        if (sources.isEmpty()) return Result.success(emptyList())
 
         val queries = db.vaultDatabaseQueries
         val dirs = fileStore.directories()
         val smallInputs = mutableListOf<Pair<String, PendingSmallFileInput>>()
-        val largeTasks = mutableListOf<Triple<String, String, Long>>() // (transferId, localPath, fileSize)
+        val largeTasks = mutableListOf<Triple<String, String, Long>>() // (transferId, resolvedHandle, fileSize)
         val allTransferIds = mutableListOf<String>()
         val now = nowMs()
 
-        for (path in localPaths) {
-            if (!fileStore.exists(path)) {
-                return Result.failure(VaultError.Network("Source file not found: $path"))
-            }
-            val size = fileStore.fileSize(path)
-            val name = fileStore.fileName(path)
-            val classified = VaultMediaClassifier.classifyFileName(name)
+        for (source in sources) {
+            val resolved =
+                sourceResolver.resolveAndPrepare(source).getOrElse { err ->
+                    smallInputs.forEach { (_, input) -> sourceResolver.cleanupIfSpooled(input.localPath) }
+                    largeTasks.forEach { (_, path, _) -> sourceResolver.cleanupIfSpooled(path) }
+                    return Result.failure(err)
+                }
+            val handle = resolved.platformHandle
+            val size = resolved.sizeBytes
+            val name = resolved.displayName
+            val classified = VaultMediaClassifier.classify(name, resolved.mimeType)
             val transferId = VaultUuid.randomUuidV4(crypto)
             val fileId = VaultUuid.randomUuidV4(crypto)
 
             if (size < VaultCryptoConstants.SMALL_FILE_PACK_THRESHOLD_BYTES) {
-                val thumb = thumbnailGenerator.generateThumbnailBytes(path, classified.mimeType)
+                val thumb = thumbnailGenerator.generateThumbnailBytes(handle, classified.mimeType)
                 queries.upsertTransfer(
                     transfer_id = transferId,
                     user_id = userId,
                     file_id = fileId,
                     file_name = name,
-                    local_path = path,
+                    local_path = handle,
+                    mime_type = classified.mimeType,
                     target_folder_id = targetFolderId,
                     direction = TransferDirection.UPLOAD.name,
                     status = TransferStatus.QUEUED.name,
@@ -138,7 +162,7 @@ class ChainedTransferManager(
                         sizeBytes = size,
                         mimeType = classified.mimeType,
                         mediaCategory = classified.category,
-                        localPath = path,
+                        localPath = handle,
                         thumbnailWebpBytes = thumb,
                     )
             } else {
@@ -148,7 +172,8 @@ class ChainedTransferManager(
                     user_id = userId,
                     file_id = fileId,
                     file_name = name,
-                    local_path = path,
+                    local_path = handle,
+                    mime_type = classified.mimeType,
                     target_folder_id = targetFolderId,
                     direction = TransferDirection.UPLOAD.name,
                     status = TransferStatus.QUEUED.name,
@@ -160,7 +185,7 @@ class ChainedTransferManager(
                     created_at_ms = now,
                     updated_at_ms = now,
                 )
-                largeTasks += Triple(transferId, path, size)
+                largeTasks += Triple(transferId, handle, size)
             }
             allTransferIds += transferId
         }
@@ -168,38 +193,42 @@ class ChainedTransferManager(
         // Execute small files immediately as Packfile Arena batches
         if (smallInputs.isNotEmpty()) {
             val transferMap = smallInputs.associate { (tid, input) -> input.fileId to (tid to input) }
-            val batches = packfileArenaBuilder.buildBatches(umk, smallInputs.map { it.second })
-            for (batch in batches) {
-                val attempt = VaultUuid.randomUuidV4(crypto).take(8)
-                val packResult = gateway.uploadPack(token, attempt, batch.manifest, batch.packCipherBytes)
-                if (packResult.isFailure) {
-                    val errMsg = packResult.exceptionOrNull()?.message ?: "Packfile upload failed"
-                    for (item in batch.manifest) {
-                        val tid = item.fileId?.let { transferMap[it]?.first } ?: continue
-                        queries.updateTransferProgress(TransferStatus.FAILED.name, 0L, 0L, errMsg, nowMs(), tid)
-                    }
-                    return Result.failure(packResult.exceptionOrNull() ?: VaultError.GatewayUnavailable(errMsg))
-                }
-                for (item in batch.manifest) {
-                    val fid = item.fileId ?: continue
-                    val (tid, input) = transferMap[fid] ?: continue
-                    input.thumbnailWebpBytes?.let { rawThumb ->
-                        runCatching {
-                            val localThumb = fileStore.joinPath(dirs.thumbsDir, "$fid.thumb")
-                            fileStore.writeBytes(localThumb, rawThumb)
+            try {
+                val batches = packfileArenaBuilder.buildBatches(umk, smallInputs.map { it.second })
+                for (batch in batches) {
+                    val attempt = VaultUuid.randomUuidV4(crypto).take(8)
+                    val packResult = gateway.uploadPack(token, attempt, batch.manifest, batch.packCipherBytes)
+                    if (packResult.isFailure) {
+                        val errMsg = packResult.exceptionOrNull()?.message ?: "Packfile upload failed"
+                        for (item in batch.manifest) {
+                            val tid = item.fileId?.let { transferMap[it]?.first } ?: continue
+                            queries.updateTransferProgress(TransferStatus.FAILED.name, 0L, 0L, errMsg, nowMs(), tid)
                         }
+                        return Result.failure(packResult.exceptionOrNull() ?: VaultError.GatewayUnavailable(errMsg))
                     }
-                    queries.updateTransferProgress(
-                        TransferStatus.COMPLETED.name,
-                        input.sizeBytes,
-                        1L,
-                        null,
-                        nowMs(),
-                        tid,
-                    )
+                    for (item in batch.manifest) {
+                        val fid = item.fileId ?: continue
+                        val (tid, input) = transferMap[fid] ?: continue
+                        input.thumbnailWebpBytes?.let { rawThumb ->
+                            runCatching {
+                                val localThumb = fileStore.joinPath(dirs.thumbsDir, "$fid.thumb")
+                                fileStore.writeBytes(localThumb, rawThumb)
+                            }
+                        }
+                        queries.updateTransferProgress(
+                            TransferStatus.COMPLETED.name,
+                            input.sizeBytes,
+                            1L,
+                            null,
+                            nowMs(),
+                            tid,
+                        )
+                    }
                 }
+                runCatching { syncEngine.syncNow() }
+            } finally {
+                smallInputs.forEach { (_, input) -> sourceResolver.cleanupIfSpooled(input.localPath) }
             }
-            runCatching { syncEngine.syncNow() }
         }
 
         // Dispatch large files individually via scheduler (WorkManager on Android) or coroutine
@@ -238,6 +267,7 @@ class ChainedTransferManager(
                 file_id = fileId,
                 file_name = row.name,
                 local_path = row.local_offline_path,
+                mime_type = row.mime_type,
                 target_folder_id = row.folder_id,
                 direction = TransferDirection.DOWNLOAD.name,
                 status = initialStatus.name,
@@ -255,6 +285,43 @@ class ChainedTransferManager(
             }
         }
         return Result.success(transferIds)
+    }
+
+    /**
+     * Deletes [local_offline_path] on the current device ONLY, leaving cloud metadata,
+     * ciphertext, Trash state, and other devices completely untouched.
+     * Refuses atomically if any requested file is held by an active preview or player lease.
+     */
+    suspend fun evictOfflineCopy(fileIds: List<String>): Result<Int> {
+        val db = database ?: return Result.failure(VaultError.UnsupportedPlatform())
+        if (!fileStore.isSupported) return Result.failure(VaultError.UnsupportedPlatform())
+        authTokenPort.currentUserId() ?: return Result.failure(VaultError.Unauthenticated())
+        val distinctIds = fileIds.distinct()
+        if (distinctIds.isEmpty()) return Result.success(0)
+
+        for (fileId in distinctIds) {
+            if (leaseRegistry.isInUse(fileId)) {
+                return Result.failure(
+                    VaultError.ResourceInUse("Cannot evict offline copy while file $fileId is open"),
+                )
+            }
+        }
+
+        val queries = db.vaultDatabaseQueries
+        var evictedCount = 0
+        for (fileId in distinctIds) {
+            val row = queries.getFileById(fileId).executeAsOneOrNull() ?: continue
+            val localPath = row.local_offline_path
+            if (!localPath.isNullOrBlank()) {
+                fileStore.deleteIfExists(localPath)
+                fileStore.deleteIfExists("$localPath.part")
+            }
+            if (row.is_offline_cached != 0L || !localPath.isNullOrBlank()) {
+                queries.clearLocalOfflineCopy(fileId)
+                evictedCount++
+            }
+        }
+        return Result.success(evictedCount)
     }
 
     suspend fun pauseTransfer(transferId: String) {
@@ -309,6 +376,9 @@ class ChainedTransferManager(
             nowMs(),
             transferId,
         )
+        if (existing.direction == TransferDirection.UPLOAD.name && !existing.local_path.isNullOrBlank()) {
+            sourceResolver.cleanupIfSpooled(existing.local_path)
+        }
     }
 
     /**
@@ -394,9 +464,9 @@ class ChainedTransferManager(
             row.transfer_id,
         )
 
-        val classified = VaultMediaClassifier.classifyFileName(row.file_name)
+        val classified = VaultMediaClassifier.classify(row.file_name, row.mime_type)
         val totalChunks = chunkSlicer.computeChunkCount(row.total_bytes)
-        val blake3Hex = chunkSlicer.computeFileBlake3Hex(localPath)
+        val blake3Hex = chunkSlicer.computeFileBlake3Hex(localPath, row.total_bytes)
         val (dek, wrappedDek) = keyringEngine.generateAndWrapDek(umk, row.file_id)
 
         try {
@@ -444,6 +514,7 @@ class ChainedTransferManager(
                             nowMs(),
                             row.transfer_id,
                         )
+                        sourceResolver.cleanupIfSpooled(localPath)
                         return Result.success(Unit)
                     }
 
@@ -537,6 +608,7 @@ class ChainedTransferManager(
                 nowMs(),
                 row.transfer_id,
             )
+            sourceResolver.cleanupIfSpooled(localPath)
             runCatching { syncEngine.syncNow() }
             return Result.success(Unit)
         } catch (err: Throwable) {

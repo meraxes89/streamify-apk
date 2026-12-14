@@ -4,6 +4,8 @@ import com.streamify.vault.data.crypto.Blake3
 import com.streamify.vault.data.crypto.ChunkCryptoSummary
 import com.streamify.vault.data.crypto.FramedSubchunkCipher
 import com.streamify.vault.data.crypto.VaultCryptoConstants
+import com.streamify.vault.spi.LocalFileStoreRandomAccessSource
+import com.streamify.vault.spi.PlatformRandomAccessSource
 import com.streamify.vault.spi.VaultLocalFileStore
 import com.streamify.vault.spi.useStream
 import okio.Buffer
@@ -15,6 +17,7 @@ import okio.Buffer
 class ChunkSlicer(
     private val cipher: FramedSubchunkCipher,
     private val fileStore: VaultLocalFileStore,
+    private val sourceResolver: PlatformRandomAccessSource = LocalFileStoreRandomAccessSource(fileStore),
 ) {
     fun computeChunkCount(sizeBytes: Long): Int {
         if (sizeBytes <= 0L) return 1
@@ -25,13 +28,16 @@ class ChunkSlicer(
      * Streams a local file in 256 KiB slices through a single BLAKE3 hasher
      * without loading the full file into memory.
      */
-    fun computeFileBlake3Hex(localPath: String): String {
-        val totalSize = fileStore.fileSize(localPath)
+    fun computeFileBlake3Hex(
+        localPath: String,
+        knownSize: Long? = null,
+    ): String {
+        val totalSize = knownSize?.takeIf { it >= 0L } ?: sourceResolver.fileSize(localPath)
         val hasher = Blake3.newHasher()
         if (totalSize == 0L) return hasher.digestHex()
 
         val buf = ByteArray(HASH_BUFFER_BYTES)
-        fileStore.openRangeSource(localPath, 0L, totalSize).useStream { source ->
+        sourceResolver.openRangeSource(localPath, 0L, totalSize).useStream { source ->
             while (true) {
                 val n = source.read(buf, 0, buf.size)
                 if (n < 0) break
@@ -63,7 +69,7 @@ class ChunkSlicer(
                 minOf(VaultCryptoConstants.CHUNK_SIZE_BYTES.toLong(), (totalFileSize - chunkOffset).coerceAtLeast(0L))
             }
 
-        fileStore.openRangeSource(localPath, chunkOffset, plainSize).useStream { plainSrc ->
+        sourceResolver.openRangeSource(localPath, chunkOffset, plainSize).useStream { plainSrc ->
             fileStore.openSink(stagingCipherPath).useStream { cipherSink ->
                 return cipher.encryptChunkStream(
                     fileId = fileId,
@@ -99,7 +105,7 @@ class ChunkSlicer(
             }
         val outBuffer = Buffer()
         val summary =
-            fileStore.openRangeSource(localPath, chunkOffset, plainSize).useStream { plainSrc ->
+            sourceResolver.openRangeSource(localPath, chunkOffset, plainSize).useStream { plainSrc ->
                 cipher.encryptChunkStream(
                     fileId = fileId,
                     version = version,

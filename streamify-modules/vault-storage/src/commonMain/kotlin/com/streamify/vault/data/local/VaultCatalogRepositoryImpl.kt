@@ -4,10 +4,12 @@ import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOneOrNull
 import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.api.VaultAutoLockPolicy
 import com.streamify.vault.api.VaultFile
 import com.streamify.vault.api.VaultFolder
 import com.streamify.vault.api.VaultItem
 import com.streamify.vault.api.VaultQuotaBreakdown
+import com.streamify.vault.api.VaultQuotaSnapshot
 import com.streamify.vault.api.VaultSort
 import com.streamify.vault.data.remote.parseMediaCategory
 import com.streamify.vault.data.remote.parseVaultState
@@ -176,6 +178,130 @@ class VaultCatalogRepositoryImpl(
                 )
             }
         }
+    }
+
+    fun observeFolderQuotaBreakdown(folderId: String? = null): Flow<VaultQuotaSnapshot> {
+        val db = database ?: return flowOf(VaultQuotaSnapshot(folderId = folderId))
+        val userId = authTokenPort.currentUserId() ?: return flowOf(VaultQuotaSnapshot(folderId = folderId))
+        val queries = db.vaultDatabaseQueries
+
+        val quotaFlow = queries.observeQuota(userId).asFlow().mapToOneOrNull(queryDispatcher)
+        val offlineFlow = queries.observeOfflineCachedBytes(userId).asFlow().mapToOneOrNull(queryDispatcher)
+        val foldersFlow = queries.observeAllUserActiveFolders(userId).asFlow().mapToList(queryDispatcher)
+        val filesFlow = queries.observeAllUserActiveFiles(userId).asFlow().mapToList(queryDispatcher)
+
+        return combine(quotaFlow, offlineFlow, foldersFlow, filesFlow) { quota, offlineBytes, folders, files ->
+            val scopedFiles =
+                if (folderId == null) {
+                    files
+                } else {
+                    val subtreeFolderIds = collectDescendantFolderIds(folderId, folders)
+                    files.filter { it.folder_id in subtreeFolderIds }
+                }
+
+            val byCategory = mutableMapOf<MediaCategory, Long>()
+            var folderActiveBytes = 0L
+            for (file in scopedFiles) {
+                val category = parseMediaCategory(file.media_category)
+                byCategory[category] = (byCategory[category] ?: 0L) + file.size_bytes
+                folderActiveBytes += file.size_bytes
+            }
+
+            val q = quota
+            val usedBytes = q?.used_bytes ?: 0L
+            val inFlightBytes = q?.in_flight_bytes ?: 0L
+            val trashBytes = q?.trash_bytes ?: 0L
+            val quotaBytes = q?.quota_bytes ?: EMPTY_QUOTA.quotaBytes
+            val freeBytes = (quotaBytes - usedBytes - inFlightBytes).coerceAtLeast(0L)
+
+            VaultQuotaSnapshot(
+                folderId = folderId,
+                folderActiveBytes = folderActiveBytes,
+                activeByCategoryBytes = byCategory,
+                usedBytes = usedBytes,
+                inFlightBytes = inFlightBytes,
+                trashedBytes = trashBytes,
+                freeBytes = freeBytes,
+                quotaBytes = quotaBytes,
+                fileCount = if (folderId == null) (q?.file_count?.toInt() ?: files.size) else scopedFiles.size,
+                offlineCachedBytes = offlineBytes ?: 0L,
+            )
+        }
+    }
+
+    internal fun getFolderSnapshot(folderId: String): VaultFolder? =
+        database
+            ?.vaultDatabaseQueries
+            ?.getFolderById(folderId)
+            ?.executeAsOneOrNull()
+            ?.toDomain()
+
+    internal fun getFileSnapshot(fileId: String): VaultFile? =
+        database
+            ?.vaultDatabaseQueries
+            ?.getFileById(fileId)
+            ?.executeAsOneOrNull()
+            ?.toDomain()
+
+    internal fun resolveBreadcrumbPath(
+        parentFolderId: String?,
+        leafName: String,
+    ): String {
+        val db = database ?: return leafName
+        val segments = ArrayDeque<String>()
+        var cursorId = parentFolderId
+        val visited = mutableSetOf<String>()
+        while (!cursorId.isNullOrBlank() && visited.add(cursorId)) {
+            val folder = db.vaultDatabaseQueries.getFolderById(cursorId).executeAsOneOrNull() ?: break
+            segments.addFirst(folder.name)
+            cursorId = folder.parent_id
+        }
+        segments.addLast(leafName)
+        return segments.joinToString("/")
+    }
+
+    internal fun getTrashedLocalPathsSnapshot(): List<Pair<String?, String?>> {
+        val db = database ?: return emptyList()
+        val userId = authTokenPort.currentUserId() ?: return emptyList()
+        return db.vaultDatabaseQueries
+            .getTrashedFilesForUserSnapshot(userId)
+            .executeAsList()
+            .map { row -> row.local_offline_path to row.local_thumb_path }
+    }
+
+    internal fun loadAutoLockPolicy(userId: String?): VaultAutoLockPolicy {
+        val db = database ?: return VaultAutoLockPolicy.FIVE_MINUTES
+        val key = autoLockPrefKey(userId)
+        val stored = db.vaultDatabaseQueries.getPreference(key).executeAsOneOrNull() ?: return VaultAutoLockPolicy.FIVE_MINUTES
+        return VaultAutoLockPolicy.entries.firstOrNull { it.name == stored } ?: VaultAutoLockPolicy.FIVE_MINUTES
+    }
+
+    internal fun saveAutoLockPolicy(
+        userId: String?,
+        policy: VaultAutoLockPolicy,
+    ) {
+        val db = database ?: return
+        db.vaultDatabaseQueries.upsertPreference(autoLockPrefKey(userId), policy.name)
+    }
+
+    private fun autoLockPrefKey(userId: String?): String = if (userId.isNullOrBlank()) "auto_lock_policy_default" else "auto_lock_policy_$userId"
+
+    private fun collectDescendantFolderIds(
+        rootFolderId: String,
+        folders: List<Local_folders>,
+    ): Set<String> {
+        val childrenByParent = folders.groupBy { it.parent_id }
+        val result = linkedSetOf(rootFolderId)
+        val queue = ArrayDeque<String>().apply { add(rootFolderId) }
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            childrenByParent[current].orEmpty().forEach { child ->
+                if (result.add(child.folder_id)) {
+                    queue.addLast(child.folder_id)
+                }
+            }
+        }
+        return result
     }
 
     private fun <T : VaultItem> sortItems(

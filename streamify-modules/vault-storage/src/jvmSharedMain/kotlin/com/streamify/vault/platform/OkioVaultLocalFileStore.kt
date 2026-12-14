@@ -27,6 +27,7 @@ class OkioVaultLocalFileStore(
             offlineDir = joinPath(baseRootDir, "offline"),
             previewsDir = joinPath(baseRootDir, "previews"),
             stagingDir = joinPath(baseRootDir, "staging"),
+            uploadSpoolDir = joinPath(baseRootDir, "vault_upload_spool"),
         )
 
     override fun directories(): VaultStorageDirectories {
@@ -34,6 +35,7 @@ class OkioVaultLocalFileStore(
         ensureDir(dirs.offlineDir)
         ensureDir(dirs.previewsDir)
         ensureDir(dirs.stagingDir)
+        ensureDir(dirs.uploadSpoolDir)
         return dirs
     }
 
@@ -42,6 +44,13 @@ class OkioVaultLocalFileStore(
     override fun fileSize(path: String): Long = fileSystem.metadata(path.toPath()).size ?: 0L
 
     override fun fileName(path: String): String = path.toPath().name
+
+    override fun usableSpaceBytes(dirPath: String): Long =
+        runCatching {
+            val file = java.io.File(dirPath)
+            file.mkdirs()
+            file.usableSpace.takeIf { it > 0L } ?: Long.MAX_VALUE
+        }.getOrDefault(Long.MAX_VALUE)
 
     override fun readAllBytes(path: String): ByteArray = fileSystem.source(path.toPath()).buffer().use { it.readByteArray() }
 
@@ -81,6 +90,14 @@ class OkioVaultLocalFileStore(
 
     override fun deleteIfExists(path: String) {
         fileSystem.delete(path.toPath(), mustExist = false)
+    }
+
+    override fun purgeDirectory(dirPath: String) {
+        val dir = dirPath.toPath()
+        if (!fileSystem.exists(dir)) return
+        fileSystem.list(dir).forEach { child ->
+            runCatching { fileSystem.deleteRecursively(child, mustExist = false) }
+        }
     }
 
     override fun ensureDir(dirPath: String) {

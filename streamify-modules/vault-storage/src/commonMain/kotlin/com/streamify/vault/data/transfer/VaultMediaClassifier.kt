@@ -8,6 +8,38 @@ internal object VaultMediaClassifier {
         val category: MediaCategory,
     )
 
+    fun classify(
+        name: String,
+        explicitMimeType: String? = null,
+    ): Classification {
+        val fromName = classifyFileName(name)
+        val normalizedExplicit = explicitMimeType?.trim()?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+        if (normalizedExplicit == null) return fromName
+
+        val resolvedCategory =
+            when {
+                normalizedExplicit.startsWith("video/", ignoreCase = true) -> MediaCategory.VIDEO
+                normalizedExplicit.startsWith("audio/", ignoreCase = true) -> MediaCategory.AUDIO
+                normalizedExplicit.startsWith("image/", ignoreCase = true) -> MediaCategory.IMAGE
+                normalizedExplicit.startsWith("text/", ignoreCase = true) ||
+                    normalizedExplicit == "application/pdf" ||
+                    normalizedExplicit == "application/json" ||
+                    normalizedExplicit.contains("document", ignoreCase = true) ||
+                    normalizedExplicit.contains("epub", ignoreCase = true) -> MediaCategory.DOCUMENT
+                normalizedExplicit == "application/zip" ||
+                    normalizedExplicit.contains("tar", ignoreCase = true) ||
+                    normalizedExplicit.contains("gzip", ignoreCase = true) ||
+                    normalizedExplicit.contains("7z", ignoreCase = true) ||
+                    normalizedExplicit.contains("rar", ignoreCase = true) ||
+                    normalizedExplicit.contains("android.package-archive", ignoreCase = true) -> MediaCategory.ARCHIVE
+                else -> fromName.category
+            }
+        return Classification(
+            mimeType = normalizedExplicit,
+            category = resolvedCategory,
+        )
+    }
+
     fun classifyFileName(name: String): Classification {
         val ext = name.substringAfterLast('.', "").lowercase()
         return when (ext) {

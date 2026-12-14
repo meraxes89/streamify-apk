@@ -184,6 +184,15 @@ class SharedViewModel(
     private val telemetrySpine: com.streamify.telemetry.ListeningTelemetrySpine? by lazy {
         getKoin().getOrNull()
     }
+    private val originGate: com.streamify.playback.PlaybackOriginGate by lazy {
+        getKoin().getOrNull() ?: com.streamify.playback.PlaybackOriginGate.shared
+    }
+    private val vaultApi: com.streamify.vault.api.VaultApi? by lazy {
+        getKoin().getOrNull()
+    }
+    private val vaultQuarantineCoordinator: com.streamify.vault.bridge.VaultPlaybackQuarantineCoordinator? by lazy {
+        getKoin().getOrNull()
+    }
     private val artUpgradeResolver by lazy { AmazonArtUpgradeResolver(amazonCatalog) }
     private val lyricsLadderStore by lazy {
         LyricsLadderSettingsStore(runCatching { createPlatformBrainSegmentWriter() }.getOrNull())
@@ -550,6 +559,20 @@ class SharedViewModel(
         }
 
         viewModelScope.launch {
+            vaultQuarantineCoordinator?.performColdStartHygiene()
+            val api = vaultApi ?: return@launch
+            api.lockEvents.collect {
+                vaultQuarantineCoordinator?.stopAndClearVaultPlayback(
+                    mediaPlayerHandler = mediaPlayerHandler,
+                    onUiStateCleared = {
+                        _nowPlayingScreenData.value = NowPlayingScreenData.initial()
+                        _nowPlayingState.value = null
+                    },
+                )
+            }
+        }
+
+        viewModelScope.launch {
             dataStoreManager.getString("miniplayer_guide").first().let {
                 isFirstMiniplayer = it != STATUS_DONE
             }
@@ -592,33 +615,36 @@ class SharedViewModel(
                             ?: -1L
                     _timeline.update { it.copy(total = seededTotal) }
                     state.songEntity?.let { track ->
-                        com.streamify.sync.StreamifySyncEngine.onPlaybackTrackChanged(
-                            trackId = track.videoId,
-                            title = track.title,
-                            artistName = track.artistName?.joinToString(", ") ?: "",
-                            albumId = track.albumId ?: "",
-                            albumName = track.albumName ?: "",
-                            durationSec = track.durationSeconds,
-                        )
-                        playbackBrainObserver?.onTrackChanged(
-                            videoId = track.videoId,
-                            artistIds = track.artistId.orEmpty(),
-                            albumId = track.albumId,
-                            durationSeconds = track.durationSeconds,
-                        )
-                        launch {
-                            runCatching {
-                                com.streamify.supabase.SupabaseFriendSync.reportPlayback(
-                                    trackId = track.videoId,
-                                    title = track.title,
-                                    artist = track.artistName?.joinToString(", ") ?: "",
-                                    coverUrl = track.thumbnails ?: "",
-                                    durationSec = track.durationSeconds,
-                                    positionMs = 0L,
-                                    isPlaying = true,
-                                )
-                            }.onFailure { e ->
-                                Logger.w(tag, "Supabase friend sync reportPlayback failed: ${e.message}")
+                        val isVaultPrivate = originGate.isVaultPrivateMedia(track.videoId)
+                        if (!isVaultPrivate) {
+                            com.streamify.sync.StreamifySyncEngine.onPlaybackTrackChanged(
+                                trackId = track.videoId,
+                                title = track.title,
+                                artistName = track.artistName?.joinToString(", ") ?: "",
+                                albumId = track.albumId ?: "",
+                                albumName = track.albumName ?: "",
+                                durationSec = track.durationSeconds,
+                            )
+                            playbackBrainObserver?.onTrackChanged(
+                                videoId = track.videoId,
+                                artistIds = track.artistId.orEmpty(),
+                                albumId = track.albumId,
+                                durationSeconds = track.durationSeconds,
+                            )
+                            launch {
+                                runCatching {
+                                    com.streamify.supabase.SupabaseFriendSync.reportPlayback(
+                                        trackId = track.videoId,
+                                        title = track.title,
+                                        artist = track.artistName?.joinToString(", ") ?: "",
+                                        coverUrl = track.thumbnails ?: "",
+                                        durationSec = track.durationSeconds,
+                                        positionMs = 0L,
+                                        isPlaying = true,
+                                    )
+                                }.onFailure { e ->
+                                    Logger.w(tag, "Supabase friend sync reportPlayback failed: ${e.message}")
+                                }
                             }
                         }
                         _nowPlayingScreenData.value =
@@ -729,8 +755,11 @@ class SharedViewModel(
                             }
 
                             SimpleMediaState.Ended -> {
-                                com.streamify.sync.StreamifySyncEngine.flushActivePlaybackSession()
-                                playbackBrainObserver?.onPlaybackEnded()
+                                val activeId = nowPlayingState.value?.let { it.mediaItem?.mediaId ?: it.songEntity?.videoId }
+                                if (!originGate.isVaultPrivateMedia(activeId)) {
+                                    com.streamify.sync.StreamifySyncEngine.flushActivePlaybackSession()
+                                    playbackBrainObserver?.onPlaybackEnded()
+                                }
                                 val endPos = _timeline.value.total.coerceAtLeast(0L)
                                 _timeline.update {
                                     it.copy(
@@ -758,7 +787,7 @@ class SharedViewModel(
                                 )
                                 if (mediaState.progress >= 0L && mediaState.progress != _timeline.value.current) {
                                     nowPlayingState.value?.songEntity?.let { activeTrack ->
-                                        if (controllerState.value.isPlaying) {
+                                        if (controllerState.value.isPlaying && !originGate.isVaultPrivateMedia(activeTrack.videoId)) {
                                             com.streamify.sync.StreamifySyncEngine.onPlaybackProgressTick(
                                                 trackId = activeTrack.videoId,
                                                 title = activeTrack.title,
@@ -1247,12 +1276,35 @@ class SharedViewModel(
         }
     }
 
+    fun playVaultPrivateFile(file: com.streamify.vault.api.VaultFile) {
+        viewModelScope.launch {
+            vaultQuarantineCoordinator?.launchVaultPrivateMedia(file, mediaPlayerHandler)
+        }
+    }
+
+    fun stopVaultPrivatePlayback() {
+        viewModelScope.launch {
+            vaultQuarantineCoordinator?.stopAndClearVaultPlayback(
+                mediaPlayerHandler = mediaPlayerHandler,
+                onUiStateCleared = {
+                    _nowPlayingScreenData.value = NowPlayingScreenData.initial()
+                    _nowPlayingState.value = null
+                },
+            )
+        }
+    }
+
     fun loadMediaItemFromTrack(
         track: Track,
         type: String,
         index: Int? = null,
     ) {
         viewModelScope.launch {
+            val previousVaultId = originGate.currentVaultFileId()
+            if (previousVaultId != null) {
+                runCatching { vaultApi?.releasePlaybackLease(previousVaultId) }
+            }
+            originGate.enterCatalog()
             if (type != RECOVER_TRACK_QUEUE) {
                 val surface = when {
                     type.contains("ALBUM", ignoreCase = true) -> com.streamify.telemetry.SourceSurface.ALBUM
@@ -1375,7 +1427,8 @@ class SharedViewModel(
                 }
 
                 UIEvent.PlayPause -> {
-                    if (controllerState.value.isPlaying) {
+                    val activeId = nowPlayingState.value?.let { it.mediaItem?.mediaId ?: it.songEntity?.videoId }
+                    if (controllerState.value.isPlaying && !originGate.isVaultPrivateMedia(activeId)) {
                         playbackBrainObserver?.onPlaybackPaused()
                     }
                     mediaPlayerHandler.onPlayerEvent(

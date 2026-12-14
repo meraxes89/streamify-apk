@@ -2,6 +2,7 @@ package com.streamify.vault.data.transfer
 
 import com.streamify.vault.api.InlinePreviewHandle
 import com.streamify.vault.api.VaultError
+import com.streamify.vault.data.VaultLeaseRegistry
 import com.streamify.vault.data.crypto.FramedSubchunkCipher
 import com.streamify.vault.data.crypto.VaultCryptoConstants
 import com.streamify.vault.data.crypto.VaultKeyringEngine
@@ -34,6 +35,7 @@ class ThumbnailAndPreviewManager(
     private val cipher: FramedSubchunkCipher,
     private val packfileArenaBuilder: PackfileArenaBuilder,
     private val fileStore: VaultLocalFileStore,
+    private val leaseRegistry: VaultLeaseRegistry = VaultLeaseRegistry(),
 ) {
     suspend fun hydrateThumbnails(
         fileIds: List<String>,
@@ -122,6 +124,7 @@ class ThumbnailAndPreviewManager(
         // 0-network offline cache hit if file is already downloaded locally
         val cachedOffline = row.local_offline_path
         if (row.is_offline_cached != 0L && !cachedOffline.isNullOrBlank() && fileStore.exists(cachedOffline)) {
+            leaseRegistry.acquirePreview(fileId)
             runCatching { metadata.touchFileOpened(fileId) }
             return Result.success(
                 InlinePreviewHandle(
@@ -172,6 +175,7 @@ class ThumbnailAndPreviewManager(
             }
 
             fileStore.atomicMove(tempPath, previewPath)
+            leaseRegistry.acquirePreview(fileId)
             runCatching { metadata.touchFileOpened(fileId) }
             Result.success(
                 InlinePreviewHandle(
@@ -181,21 +185,36 @@ class ThumbnailAndPreviewManager(
                 ),
             )
         } catch (err: VaultError) {
+            leaseRegistry.releasePreview(fileId)
             fileStore.deleteIfExists(tempPath)
             fileStore.deleteIfExists(previewPath)
             Result.failure(err)
         } catch (t: Throwable) {
+            leaseRegistry.releasePreview(fileId)
             fileStore.deleteIfExists(tempPath)
             fileStore.deleteIfExists(previewPath)
             Result.failure(VaultError.Network(t.message ?: "Inline preview failed", t))
         }
     }
 
-    fun closePreview(fileId: String) {
+    suspend fun closePreview(fileId: String) {
+        leaseRegistry.releasePreview(fileId)
         if (!fileStore.isSupported) return
         val dirs = fileStore.directories()
         fileStore.deleteIfExists(fileStore.joinPath(dirs.previewsDir, "$fileId.preview"))
         fileStore.deleteIfExists(fileStore.joinPath(dirs.previewsDir, "$fileId.preview.part"))
+    }
+
+    /**
+     * Deterministically purges all decrypted preview files in `previews/` on cold startup
+     * or Vault lock so plaintext previews never survive process death or lock transitions.
+     */
+    suspend fun purgeAllPreviews() {
+        leaseRegistry.clearAllPreviews()
+        if (!fileStore.isSupported) return
+        runCatching {
+            fileStore.purgeDirectory(fileStore.directories().previewsDir)
+        }
     }
 
     companion object {

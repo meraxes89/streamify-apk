@@ -2,6 +2,7 @@ package com.streamify.vault.di
 
 import com.streamify.vault.api.VaultApi
 import com.streamify.vault.data.DefaultVaultApi
+import com.streamify.vault.data.VaultLeaseRegistry
 import com.streamify.vault.data.VaultSessionKeyHolder
 import com.streamify.vault.data.crypto.FramedSubchunkCipher
 import com.streamify.vault.data.crypto.VaultKeyringEngine
@@ -49,8 +50,9 @@ val vaultStorageModule: Module =
         single { FramedSubchunkCipher(get()) }
         single { VaultKeyringEngine(get()) }
         single { VaultSessionKeyHolder(get()) }
-        single { ChunkSlicer(get(), get()) }
-        single { PackfileArenaBuilder(get(), get(), get()) }
+        single { VaultLeaseRegistry() }
+        single { ChunkSlicer(get(), get(), get()) }
+        single { PackfileArenaBuilder(get(), get(), get(), get()) }
 
         single<VaultMetadataPort> {
             val cfg = get<VaultEndpointConfig>()
@@ -100,6 +102,8 @@ val vaultStorageModule: Module =
                 syncEngine = get(),
                 sessionKeyHolder = get(),
                 scheduler = getOrNull<VaultTransferScheduler>(),
+                sourceResolver = get(),
+                leaseRegistry = get(),
             )
         }
 
@@ -114,6 +118,7 @@ val vaultStorageModule: Module =
                 cipher = get(),
                 packfileArenaBuilder = get(),
                 fileStore = get(),
+                leaseRegistry = get(),
             )
         }
 
@@ -129,6 +134,8 @@ val vaultStorageModule: Module =
                 syncEngine = get(),
                 transferManager = get(),
                 previewManager = get(),
+                leaseRegistry = get(),
+                fileStore = get(),
             )
         }
     }

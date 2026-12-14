@@ -1,8 +1,10 @@
 package com.streamify.vault.platform
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Build
 import com.streamify.vault.spi.PlatformThumbnailGenerator
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +15,9 @@ import kotlin.math.max
 /**
  * Generates compact `~20 KB` WebP thumbnails on Android for images and videos.
  */
-class AndroidThumbnailGenerator : PlatformThumbnailGenerator {
+class AndroidThumbnailGenerator(
+    private val context: Context? = null,
+) : PlatformThumbnailGenerator {
     override val isSupported: Boolean = true
 
     override suspend fun generateThumbnailBytes(
@@ -38,6 +42,26 @@ class AndroidThumbnailGenerator : PlatformThumbnailGenerator {
         }
 
     private fun decodeScaledImage(path: String): Bitmap? {
+        if (path.startsWith("content://")) {
+            val ctx = context ?: return null
+            val uri = Uri.parse(path)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, bounds)
+            } ?: return null
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            var sample = 1
+            while (bounds.outWidth / sample > MAX_DIM_PX * 2 || bounds.outHeight / sample > MAX_DIM_PX * 2) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val decoded =
+                ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, opts)
+                } ?: return null
+            return scaleDownIfNeeded(decoded)
+        }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -54,7 +78,12 @@ class AndroidThumbnailGenerator : PlatformThumbnailGenerator {
     private fun decodeVideoFrame(path: String): Bitmap? {
         val retriever = MediaMetadataRetriever()
         return try {
-            retriever.setDataSource(path)
+            if (path.startsWith("content://")) {
+                val ctx = context ?: return null
+                retriever.setDataSource(ctx, Uri.parse(path))
+            } else {
+                retriever.setDataSource(path)
+            }
             val raw =
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                     retriever.getScaledFrameAtTime(-1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, MAX_DIM_PX, MAX_DIM_PX)

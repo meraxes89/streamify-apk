@@ -104,6 +104,7 @@ CREATE TABLE local_transfers (
     file_id TEXT NOT NULL,
     file_name TEXT NOT NULL,
     local_path TEXT,
+    mime_type TEXT,
     target_folder_id TEXT,
     direction TEXT NOT NULL,
     status TEXT NOT NULL,
@@ -114,6 +115,11 @@ CREATE TABLE local_transfers (
     error_message TEXT,
     created_at_ms INTEGER NOT NULL,
     updated_at_ms INTEGER NOT NULL
+);
+
+CREATE TABLE local_preferences (
+    pref_key TEXT NOT NULL PRIMARY KEY,
+    pref_value TEXT NOT NULL
 );
 
 CREATE INDEX idx_local_transfers_user_status
@@ -147,6 +153,30 @@ SELECT media_category, COALESCE(SUM(size_bytes), 0) AS total_bytes
 FROM local_files
 WHERE user_id = ? AND state = 'ACTIVE'
 GROUP BY media_category;
+
+observeOfflineCachedBytes:
+SELECT COALESCE(SUM(size_bytes), 0) AS total_bytes
+FROM local_files
+WHERE user_id = ? AND state = 'ACTIVE' AND is_offline_cached = 1;
+
+observeAllUserActiveFolders:
+SELECT * FROM local_folders
+WHERE user_id = ? AND state = 'ACTIVE';
+
+observeAllUserActiveFiles:
+SELECT * FROM local_files
+WHERE user_id = ? AND state = 'ACTIVE';
+
+-- ----------------------------------------------------------------------------
+-- Preferences Queries
+-- ----------------------------------------------------------------------------
+
+getPreference:
+SELECT pref_value FROM local_preferences WHERE pref_key = ?;
+
+upsertPreference:
+INSERT OR REPLACE INTO local_preferences(pref_key, pref_value)
+VALUES (?, ?);
 
 -- ----------------------------------------------------------------------------
 -- Folder Queries & Mutations
@@ -234,6 +264,19 @@ updateLocalOfflinePath:
 UPDATE local_files
 SET local_offline_path = ?, is_offline_cached = ?
 WHERE file_id = ?;
+
+clearLocalOfflineCopy:
+UPDATE local_files
+SET local_offline_path = NULL, is_offline_cached = 0
+WHERE file_id = ?;
+
+getTrashedFilesForUserSnapshot:
+SELECT * FROM local_files
+WHERE user_id = ? AND state = 'TRASHED';
+
+getTrashedFoldersForUserSnapshot:
+SELECT * FROM local_folders
+WHERE user_id = ? AND state = 'TRASHED';
 
 deleteFileById:
 DELETE FROM local_files WHERE file_id = ?;
@@ -325,10 +368,10 @@ SELECT * FROM local_transfers WHERE transfer_id = ?;
 
 upsertTransfer:
 INSERT OR REPLACE INTO local_transfers(
-    transfer_id, user_id, file_id, file_name, local_path, target_folder_id,
+    transfer_id, user_id, file_id, file_name, local_path, mime_type, target_folder_id,
     direction, status, bytes_transferred, total_bytes, completed_chunks,
     total_chunks, error_message, created_at_ms, updated_at_ms
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateTransferProgress:
 UPDATE local_transfers

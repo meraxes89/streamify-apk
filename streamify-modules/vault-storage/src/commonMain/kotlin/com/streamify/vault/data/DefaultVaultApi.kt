@@ -2,14 +2,20 @@ package com.streamify.vault.data
 
 import com.streamify.vault.api.InlinePreviewHandle
 import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.api.RestoreOutcome
 import com.streamify.vault.api.TransferState
 import com.streamify.vault.api.VaultApi
+import com.streamify.vault.api.VaultAutoLockPolicy
 import com.streamify.vault.api.VaultCapabilities
 import com.streamify.vault.api.VaultError
 import com.streamify.vault.api.VaultFile
 import com.streamify.vault.api.VaultFolder
+import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.api.VaultItem
+import com.streamify.vault.api.VaultLockEvent
+import com.streamify.vault.api.VaultLockReason
 import com.streamify.vault.api.VaultQuotaBreakdown
+import com.streamify.vault.api.VaultQuotaSnapshot
 import com.streamify.vault.api.VaultSort
 import com.streamify.vault.api.VaultSyncStatus
 import com.streamify.vault.api.VaultUnlockState
@@ -21,12 +27,30 @@ import com.streamify.vault.data.transfer.ChainedTransferManager
 import com.streamify.vault.data.transfer.ThumbnailAndPreviewManager
 import com.streamify.vault.spi.PlatformVaultKeystore
 import com.streamify.vault.spi.VaultAuthTokenPort
+import com.streamify.vault.spi.VaultLocalFileStore
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
+import kotlin.time.TimeSource
 
 /**
  * UI-agnostic production implementation of [VaultApi].
- * Coordinates keyring unlock state, SQLDelight reactive reads, Supabase RPC mutations,
- * delta sync, and resumable chunk/pack transfers without UI or player coupling.
+ * Coordinates keyring unlock state, monotonic background auto-lock timers, SQLDelight reactive reads,
+ * Supabase RPC mutations, delta sync, zero-copy uploads, offline eviction, and ephemeral previews
+ * without UI or player coupling.
  */
 class DefaultVaultApi(
     private val vaultCapabilities: VaultCapabilities,
@@ -39,22 +63,51 @@ class DefaultVaultApi(
     private val syncEngine: VaultDeltaSyncEngine,
     private val transferManager: ChainedTransferManager,
     private val previewManager: ThumbnailAndPreviewManager,
+    private val leaseRegistry: VaultLeaseRegistry = VaultLeaseRegistry(),
+    private val fileStore: VaultLocalFileStore? = null,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val monotonicNowMs: () -> Long = defaultMonotonicClock(),
+    private val nowEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : VaultApi {
+    private val autoLockScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val _autoLockTimeout = MutableStateFlow(VaultAutoLockPolicy.FIVE_MINUTES)
+    override val autoLockTimeout: StateFlow<VaultAutoLockPolicy> = _autoLockTimeout.asStateFlow()
+
+    private val _lockEvents = MutableSharedFlow<VaultLockEvent>(extraBufferCapacity = 16)
+    override val lockEvents: SharedFlow<VaultLockEvent> = _lockEvents.asSharedFlow()
+
+    @Volatile
+    private var backgroundedAtMonotonicMs: Long? = null
+
+    @Volatile
+    private var backgroundLockJob: Job? = null
+
     override fun capabilities(): VaultCapabilities = vaultCapabilities
 
     override fun observeUnlockState(): Flow<VaultUnlockState> = sessionKeyHolder.observeState()
 
     /**
+     * Purges any orphaned plaintext previews left in `previews/` from a prior process kill
+     * before the Vault unlocks.
+     */
+    suspend fun purgeOrphanedPreviewsOnColdStart() {
+        previewManager.purgeAllPreviews()
+    }
+
+    /**
      * Checks local keystore cache or remote keyring initialization state and updates
-     * [observeUnlockState] (e.g. after sign-in or app launch).
+     * [observeUnlockState] (e.g. after sign-in or app launch). Always purges orphaned temp
+     * previews before exposing [VaultUnlockState.UNLOCKED].
      */
     suspend fun refreshUnlockState(): VaultUnlockState {
+        previewManager.purgeAllPreviews()
         if (!vaultCapabilities.supported) {
             return VaultUnlockState.UNSUPPORTED
         }
         val userId = authTokenPort.currentUserId()
+        _autoLockTimeout.value = catalog.loadAutoLockPolicy(userId)
         if (userId.isNullOrBlank()) {
-            lockVault()
+            lockWithReason(VaultLockReason.SIGNED_OUT)
             return VaultUnlockState.LOCKED
         }
 
@@ -76,6 +129,92 @@ class DefaultVaultApi(
         return state
     }
 
+    override suspend fun setAutoLockPolicy(policy: VaultAutoLockPolicy) {
+        _autoLockTimeout.value = policy
+        val userId = authTokenPort.currentUserId()
+        catalog.saveAutoLockPolicy(userId, policy)
+    }
+
+    override fun notifyAppBackgrounded() {
+        if (!vaultCapabilities.supported) return
+        val policy = _autoLockTimeout.value
+        val nowMono = monotonicNowMs()
+        backgroundedAtMonotonicMs = nowMono
+        backgroundLockJob?.cancel()
+        backgroundLockJob = null
+
+        val timeoutMs = policy.backgroundTimeoutMs ?: return
+        if (sessionKeyHolder.observeState().value != VaultUnlockState.UNLOCKED) return
+
+        if (timeoutMs <= 0L) {
+            sessionKeyHolder.lockImmediatelyBestEffort()
+            autoLockScope.launch {
+                lockWithReason(VaultLockReason.BACKGROUND_TIMEOUT)
+            }
+            return
+        }
+
+        backgroundLockJob =
+            autoLockScope.launch {
+                delay(timeoutMs)
+                val bgStart = backgroundedAtMonotonicMs ?: return@launch
+                if (monotonicNowMs() - bgStart >= timeoutMs &&
+                    sessionKeyHolder.observeState().value == VaultUnlockState.UNLOCKED
+                ) {
+                    lockWithReason(VaultLockReason.BACKGROUND_TIMEOUT)
+                }
+            }
+    }
+
+    override fun notifyAppForegrounded() {
+        backgroundLockJob?.cancel()
+        backgroundLockJob = null
+        val bgStart = backgroundedAtMonotonicMs
+        backgroundedAtMonotonicMs = null
+
+        if (!vaultCapabilities.supported || bgStart == null) return
+        val timeoutMs = _autoLockTimeout.value.backgroundTimeoutMs ?: return
+        val elapsedMs = (monotonicNowMs() - bgStart).coerceAtLeast(0L)
+        if (elapsedMs >= timeoutMs && sessionKeyHolder.observeState().value == VaultUnlockState.UNLOCKED) {
+            sessionKeyHolder.lockImmediatelyBestEffort()
+            autoLockScope.launch {
+                lockWithReason(VaultLockReason.BACKGROUND_TIMEOUT)
+            }
+        }
+    }
+
+    override suspend fun hasCachedDeviceCredential(): Boolean {
+        if (!vaultCapabilities.supported) return false
+        val userId = authTokenPort.currentUserId() ?: return false
+        val cached = keystore.loadCachedUmk(userId) ?: return false
+        val valid = cached.size == 32
+        cached.fill(0)
+        return valid
+    }
+
+    override suspend fun unlockWithDeviceCredential(): Result<Unit> {
+        if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
+        val userId =
+            authTokenPort.currentUserId()
+                ?: return Result.failure(VaultError.Unauthenticated())
+        previewManager.purgeAllPreviews()
+        val cached =
+            keystore.loadCachedUmk(userId)
+                ?: return Result.failure(VaultError.VaultLocked("No cached device credential; passphrase required"))
+        return try {
+            if (cached.size != 32) {
+                Result.failure(VaultError.VaultLocked("Cached credential corrupted; passphrase required"))
+            } else {
+                sessionKeyHolder.setUmk(cached)
+                backgroundedAtMonotonicMs = null
+                runCatching { syncEngine.syncNow() }
+                Result.success(Unit)
+            }
+        } finally {
+            cached.fill(0)
+        }
+    }
+
     override suspend fun setupVaultPassphrase(passphrase: String): Result<String> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
         val userId =
@@ -83,11 +222,13 @@ class DefaultVaultApi(
                 ?: return Result.failure(VaultError.Unauthenticated())
 
         return try {
+            previewManager.purgeAllPreviews()
             val bundle = keyringEngine.createKeyring(userId, passphrase)
             metadata.upsertUserVaultKeys(bundle.record).getOrThrow()
             keystore.cacheUmk(userId, bundle.umk)
             sessionKeyHolder.setUmk(bundle.umk)
             bundle.umk.fill(0)
+            backgroundedAtMonotonicMs = null
             runCatching { syncEngine.syncNow() }
             Result.success(bundle.recoveryPhrase)
         } catch (err: VaultError) {
@@ -104,6 +245,7 @@ class DefaultVaultApi(
                 ?: return Result.failure(VaultError.Unauthenticated())
 
         return try {
+            previewManager.purgeAllPreviews()
             val remoteRecord = metadata.fetchUserVaultKeys().getOrThrow()
             if (remoteRecord == null) {
                 sessionKeyHolder.setState(VaultUnlockState.NOT_INITIALIZED)
@@ -113,6 +255,7 @@ class DefaultVaultApi(
             keystore.cacheUmk(userId, umk)
             sessionKeyHolder.setUmk(umk)
             umk.fill(0)
+            backgroundedAtMonotonicMs = null
             runCatching { syncEngine.syncNow() }
             Result.success(Unit)
         } catch (err: VaultError) {
@@ -129,6 +272,7 @@ class DefaultVaultApi(
                 ?: return Result.failure(VaultError.Unauthenticated())
 
         return try {
+            previewManager.purgeAllPreviews()
             val remoteRecord = metadata.fetchUserVaultKeys().getOrThrow()
             if (remoteRecord == null) {
                 sessionKeyHolder.setState(VaultUnlockState.NOT_INITIALIZED)
@@ -138,6 +282,7 @@ class DefaultVaultApi(
             keystore.cacheUmk(userId, umk)
             sessionKeyHolder.setUmk(umk)
             umk.fill(0)
+            backgroundedAtMonotonicMs = null
             runCatching { syncEngine.syncNow() }
             Result.success(Unit)
         } catch (err: VaultError) {
@@ -148,7 +293,16 @@ class DefaultVaultApi(
     }
 
     override suspend fun lockVault() {
+        lockWithReason(VaultLockReason.USER_INITIATED)
+    }
+
+    private suspend fun lockWithReason(reason: VaultLockReason) {
+        backgroundLockJob?.cancel()
+        backgroundLockJob = null
+        backgroundedAtMonotonicMs = null
         sessionKeyHolder.clearUmk()
+        previewManager.purgeAllPreviews()
+        _lockEvents.tryEmit(VaultLockEvent(reason = reason, occurredAtEpochMs = nowEpochMs()))
     }
 
     override fun observeFolder(
@@ -168,6 +322,8 @@ class DefaultVaultApi(
     ): Flow<List<VaultFile>> = catalog.search(query, category)
 
     override fun observeQuota(): Flow<VaultQuotaBreakdown> = catalog.observeQuota()
+
+    override fun observeFolderQuotaBreakdown(folderId: String?): Flow<VaultQuotaSnapshot> = catalog.observeFolderQuotaBreakdown(folderId)
 
     override suspend fun createFolder(
         parentId: String?,
@@ -234,22 +390,122 @@ class DefaultVaultApi(
     override suspend fun restoreFromTrash(
         folderIds: List<String>,
         fileIds: List<String>,
-    ): Result<Unit> {
+    ): Result<List<RestoreOutcome>> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
-        return metadata.restoreItems(folderIds, fileIds).also {
-            if (it.isSuccess) runCatching { syncEngine.syncNow() }
+
+        val preFolders =
+            folderIds.distinct().map { id ->
+                val snap = catalog.getFolderSnapshot(id)
+                val name = snap?.name ?: id
+                PreRestoreTarget(
+                    id = id,
+                    isFolder = true,
+                    originalParentId = snap?.parentId,
+                    originalName = name,
+                    originalPath = catalog.resolveBreadcrumbPath(snap?.parentId, name),
+                )
+            }
+        val preFiles =
+            fileIds.distinct().map { id ->
+                val snap = catalog.getFileSnapshot(id)
+                val name = snap?.name ?: id
+                PreRestoreTarget(
+                    id = id,
+                    isFolder = false,
+                    originalParentId = snap?.folderId,
+                    originalName = name,
+                    originalPath = catalog.resolveBreadcrumbPath(snap?.folderId, name),
+                )
+            }
+
+        val remoteResult = metadata.restoreItems(folderIds, fileIds)
+        if (remoteResult.isFailure) {
+            return Result.failure(remoteResult.exceptionOrNull() ?: VaultError.GatewayUnavailable("Restore failed"))
         }
+
+        runCatching { syncEngine.syncNow() }
+
+        val outcomes = mutableListOf<RestoreOutcome>()
+        for (target in preFolders) {
+            val post = catalog.getFolderSnapshot(target.id)
+            val postParent = post?.parentId
+            val postName = post?.name ?: target.originalName
+            val finalPath = catalog.resolveBreadcrumbPath(postParent, postName)
+            val renamed = post != null && postName != target.originalName
+            outcomes +=
+                if (target.originalParentId != null && postParent == null) {
+                    RestoreOutcome.RehomedToRoot(
+                        itemId = target.id,
+                        isFolder = true,
+                        originalPath = target.originalPath,
+                        finalPath = finalPath,
+                        finalName = postName,
+                        renamedOnConflict = renamed,
+                    )
+                } else {
+                    RestoreOutcome.RestoredToOriginal(
+                        itemId = target.id,
+                        isFolder = true,
+                        originalPath = target.originalPath,
+                        finalPath = finalPath,
+                        finalName = postName,
+                        renamedOnConflict = renamed,
+                    )
+                }
+        }
+        for (target in preFiles) {
+            val post = catalog.getFileSnapshot(target.id)
+            val postParent = post?.folderId
+            val postName = post?.name ?: target.originalName
+            val finalPath = catalog.resolveBreadcrumbPath(postParent, postName)
+            val renamed = post != null && postName != target.originalName
+            outcomes +=
+                if (target.originalParentId != null && postParent == null) {
+                    RestoreOutcome.RehomedToRoot(
+                        itemId = target.id,
+                        isFolder = false,
+                        originalPath = target.originalPath,
+                        finalPath = finalPath,
+                        finalName = postName,
+                        renamedOnConflict = renamed,
+                    )
+                } else {
+                    RestoreOutcome.RestoredToOriginal(
+                        itemId = target.id,
+                        isFolder = false,
+                        originalPath = target.originalPath,
+                        finalPath = finalPath,
+                        finalName = postName,
+                        renamedOnConflict = renamed,
+                    )
+                }
+        }
+        return Result.success(outcomes)
     }
 
     override suspend fun emptyTrash(): Result<Long> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
-        return metadata.emptyTrash().also {
-            if (it.isSuccess) runCatching { syncEngine.syncNow() }
+        val trashedPaths = catalog.getTrashedLocalPathsSnapshot()
+        return metadata.emptyTrash().also { res ->
+            if (res.isSuccess) {
+                if (fileStore?.isSupported == true) {
+                    for ((offlinePath, thumbPath) in trashedPaths) {
+                        if (!offlinePath.isNullOrBlank()) {
+                            runCatching { fileStore.deleteIfExists(offlinePath) }
+                            runCatching { fileStore.deleteIfExists("$offlinePath.part") }
+                        }
+                        if (!thumbPath.isNullOrBlank()) {
+                            runCatching { fileStore.deleteIfExists(thumbPath) }
+                        }
+                    }
+                }
+                runCatching { syncEngine.syncNow() }
+            }
         }
     }
 
-    override suspend fun enqueueUploads(
-        localPaths: List<String>,
+    override suspend fun enqueueSourceUploads(
+        sources: List<VaultInputSource>,
         targetFolderId: String?,
     ): Result<List<String>> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
@@ -257,7 +513,7 @@ class DefaultVaultApi(
             sessionKeyHolder.umkSnapshot()
                 ?: return Result.failure(VaultError.VaultLocked())
         return try {
-            transferManager.enqueueUploads(localPaths, targetFolderId, umk)
+            transferManager.enqueueSourceUploads(sources, targetFolderId, umk)
         } finally {
             umk.fill(0)
         }
@@ -270,6 +526,11 @@ class DefaultVaultApi(
                 ?: return Result.failure(VaultError.VaultLocked())
         umk.fill(0)
         return transferManager.enqueueDownloads(fileIds)
+    }
+
+    override suspend fun evictOfflineCopy(fileIds: List<String>): Result<Int> {
+        if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
+        return transferManager.evictOfflineCopy(fileIds)
     }
 
     override suspend fun pauseTransfer(transferId: String) = transferManager.pauseTransfer(transferId)
@@ -306,10 +567,33 @@ class DefaultVaultApi(
 
     override suspend fun closePreview(fileId: String) = previewManager.closePreview(fileId)
 
+    override suspend fun acquirePlaybackLease(fileId: String) {
+        leaseRegistry.acquirePlayback(fileId)
+    }
+
+    override suspend fun releasePlaybackLease(fileId: String) {
+        leaseRegistry.releasePlayback(fileId)
+    }
+
     override fun observeSyncStatus(): Flow<VaultSyncStatus> = syncEngine.syncStatus
 
     override suspend fun triggerSync(): Result<Unit> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
         return syncEngine.syncNow()
+    }
+
+    private data class PreRestoreTarget(
+        val id: String,
+        val isFolder: Boolean,
+        val originalParentId: String?,
+        val originalName: String,
+        val originalPath: String,
+    )
+
+    companion object {
+        private fun defaultMonotonicClock(): () -> Long {
+            val origin = TimeSource.Monotonic.markNow()
+            return { origin.elapsedNow().inWholeMilliseconds }
+        }
     }
 }

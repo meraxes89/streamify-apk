@@ -142,3 +142,62 @@ data class InlinePreviewHandle(
     val mimeType: String,
     val localPreviewPath: String,
 )
+
+@Serializable
+data class VaultInputSource(
+    val platformHandle: String,
+    val displayName: String? = null,
+    val mimeType: String? = null,
+    val sizeBytes: Long? = null,
+    val lastModifiedMs: Long? = null,
+)
+
+@Serializable
+enum class VaultAutoLockPolicy(
+    val backgroundTimeoutMs: Long?,
+) {
+    IMMEDIATE(0L),
+    FIVE_MINUTES(5 * 60_000L),
+    FIFTEEN_MINUTES(15 * 60_000L),
+    UNTIL_APP_EXIT(null),
+}
+
+data class VaultQuotaSnapshot(
+    val folderId: String? = null,
+    val folderActiveBytes: Long = 0L,
+    val activeByCategoryBytes: Map<MediaCategory, Long> = emptyMap(),
+    val usedBytes: Long = 0L,
+    val inFlightBytes: Long = 0L,
+    val trashedBytes: Long = 0L,
+    val freeBytes: Long = 0L,
+    val quotaBytes: Long = 0L,
+    val fileCount: Int = 0,
+    val offlineCachedBytes: Long = 0L,
+)
+
+sealed interface RestoreOutcome {
+    val itemId: String
+    val isFolder: Boolean
+    val originalPath: String
+    val finalPath: String
+    val finalName: String
+    val renamedOnConflict: Boolean
+
+    data class RestoredToOriginal(
+        override val itemId: String,
+        override val isFolder: Boolean,
+        override val originalPath: String,
+        override val finalPath: String,
+        override val finalName: String,
+        override val renamedOnConflict: Boolean = false,
+    ) : RestoreOutcome
+
+    data class RehomedToRoot(
+        override val itemId: String,
+        override val isFolder: Boolean,
+        override val originalPath: String,
+        override val finalPath: String,
+        override val finalName: String,
+        override val renamedOnConflict: Boolean = false,
+    ) : RestoreOutcome
+}

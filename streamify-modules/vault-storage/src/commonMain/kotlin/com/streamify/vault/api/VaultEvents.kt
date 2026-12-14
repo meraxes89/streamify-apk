@@ -53,4 +53,23 @@ sealed class VaultError(
     class UnsupportedPlatform(
         message: String = "Vault V3 is not supported on this platform yet",
     ) : VaultError(message)
+
+    class InsufficientLocalSpace(
+        message: String = "Insufficient local storage space for upload staging",
+    ) : VaultError(message)
+
+    class ResourceInUse(
+        message: String = "File is currently open in an active preview or player session",
+    ) : VaultError(message)
 }
+
+enum class VaultLockReason {
+    USER_INITIATED,
+    BACKGROUND_TIMEOUT,
+    SIGNED_OUT,
+}
+
+data class VaultLockEvent(
+    val reason: VaultLockReason,
+    val occurredAtEpochMs: Long,
+)

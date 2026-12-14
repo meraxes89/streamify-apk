@@ -1,7 +1,9 @@
 package com.maxrave.simpmusic.di
 
+import com.streamify.playback.PlaybackOriginGate
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.SupabaseConfig
+import com.streamify.vault.bridge.VaultPlaybackQuarantineCoordinator
 import com.streamify.vault.di.VaultEndpointConfig
 import com.streamify.vault.di.vaultStorageModule
 import com.streamify.vault.spi.VaultAuthTokenPort
@@ -37,4 +39,15 @@ val vaultIntegrationModule: Module =
             )
         }
         single<VaultAuthTokenPort> { SupabaseVaultAuthBridge(get()) }
+        single { PlaybackOriginGate.shared }
+        single {
+            VaultPlaybackQuarantineCoordinator(
+                vaultApi = get(),
+                originGate = get(),
+                analyticsRecorder = getOrNull(),
+                listenTogetherRepository = getOrNull(),
+                dataStoreManager = getOrNull(),
+                songRepository = getOrNull(),
+            )
+        }
     }

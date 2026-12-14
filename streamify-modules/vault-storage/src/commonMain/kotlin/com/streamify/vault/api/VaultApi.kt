@@ -1,6 +1,8 @@
 package com.streamify.vault.api
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * UI-agnostic public facade for Streamify Vault V3.
@@ -10,8 +12,22 @@ import kotlinx.coroutines.flow.Flow
 interface VaultApi {
     fun capabilities(): VaultCapabilities
 
-    // 1. Keyring Lifecycle
+    // 1. Keyring & Auto-Lock Lifecycle
+    val autoLockTimeout: StateFlow<VaultAutoLockPolicy>
+
+    val lockEvents: SharedFlow<VaultLockEvent>
+
     fun observeUnlockState(): Flow<VaultUnlockState>
+
+    suspend fun setAutoLockPolicy(policy: VaultAutoLockPolicy)
+
+    fun notifyAppBackgrounded()
+
+    fun notifyAppForegrounded()
+
+    suspend fun hasCachedDeviceCredential(): Boolean
+
+    suspend fun unlockWithDeviceCredential(): Result<Unit>
 
     suspend fun setupVaultPassphrase(passphrase: String): Result<String> // Returns 24-word recovery phrase
 
@@ -39,6 +55,8 @@ interface VaultApi {
     ): Flow<List<VaultFile>>
 
     fun observeQuota(): Flow<VaultQuotaBreakdown>
+
+    fun observeFolderQuotaBreakdown(folderId: String? = null): Flow<VaultQuotaSnapshot>
 
     // 3. Folder & File Mutations
     suspend fun createFolder(
@@ -73,17 +91,28 @@ interface VaultApi {
     suspend fun restoreFromTrash(
         folderIds: List<String>,
         fileIds: List<String>,
-    ): Result<Unit>
+    ): Result<List<RestoreOutcome>>
 
     suspend fun emptyTrash(): Result<Long>
 
-    // 4. Resumable Transfers (64 MiB Chunks + <4 MiB Packfile Arena) & Previews
-    suspend fun enqueueUploads(
-        localPaths: List<String>,
+    // 4. Resumable Transfers (64 MiB Chunks + <4 MiB Packfile Arena), Eviction & Previews
+    suspend fun enqueueSourceUploads(
+        sources: List<VaultInputSource>,
         targetFolderId: String?,
     ): Result<List<String>>
 
+    suspend fun enqueueUploads(
+        localPaths: List<String>,
+        targetFolderId: String?,
+    ): Result<List<String>> =
+        enqueueSourceUploads(
+            sources = localPaths.map { path -> VaultInputSource(platformHandle = path) },
+            targetFolderId = targetFolderId,
+        )
+
     suspend fun enqueueDownloads(fileIds: List<String>): Result<List<String>>
+
+    suspend fun evictOfflineCopy(fileIds: List<String>): Result<Int>
 
     suspend fun pauseTransfer(transferId: String)
 
@@ -98,6 +127,10 @@ interface VaultApi {
     suspend fun prepareInlinePreview(fileId: String): Result<InlinePreviewHandle>
 
     suspend fun closePreview(fileId: String)
+
+    suspend fun acquirePlaybackLease(fileId: String)
+
+    suspend fun releasePlaybackLease(fileId: String)
 
     // 5. Delta Sync
     fun observeSyncStatus(): Flow<VaultSyncStatus>

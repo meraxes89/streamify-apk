@@ -253,6 +253,10 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
 
     // Offload defaults initialization to background IO dispatcher
     startupScope.launch {
+        runCatching {
+            getKoin().getOrNull<com.streamify.vault.bridge.VaultPlaybackQuarantineCoordinator>()
+                ?.performColdStartHygiene()
+        }
         com.maxrave.simpmusic.utils.StreamifyDefaultsInitializer.initialize(dataStoreManager)
         analyticsRecorder.recoverPendingWal()
         runCatching {

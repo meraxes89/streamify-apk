@@ -9,6 +9,7 @@ data class VaultStorageDirectories(
     val offlineDir: String,
     val previewsDir: String,
     val stagingDir: String,
+    val uploadSpoolDir: String,
 )
 
 /**
@@ -25,6 +26,8 @@ interface VaultLocalFileStore {
     fun fileSize(path: String): Long
 
     fun fileName(path: String): String
+
+    fun usableSpaceBytes(dirPath: String): Long = Long.MAX_VALUE
 
     fun readAllBytes(path: String): ByteArray
 
@@ -47,6 +50,8 @@ interface VaultLocalFileStore {
     )
 
     fun deleteIfExists(path: String)
+
+    fun purgeDirectory(dirPath: String) = Unit
 
     fun ensureDir(dirPath: String)
 

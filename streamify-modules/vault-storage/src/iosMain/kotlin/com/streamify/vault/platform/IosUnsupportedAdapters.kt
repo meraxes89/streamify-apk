@@ -3,10 +3,13 @@ package com.streamify.vault.platform
 import app.cash.sqldelight.db.SqlDriver
 import com.streamify.vault.api.VaultCapabilities
 import com.streamify.vault.api.VaultError
+import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.data.crypto.Blake3
 import com.streamify.vault.spi.CryptoEnginePort
+import com.streamify.vault.spi.PlatformRandomAccessSource
 import com.streamify.vault.spi.PlatformThumbnailGenerator
 import com.streamify.vault.spi.PlatformVaultKeystore
+import com.streamify.vault.spi.ResolvedVaultInput
 import com.streamify.vault.spi.VaultLocalFileStore
 import com.streamify.vault.spi.VaultSqlDriverFactory
 import com.streamify.vault.spi.VaultStorageDirectories
@@ -112,6 +115,24 @@ internal class UnsupportedIosThumbnailGenerator : PlatformThumbnailGenerator {
         localPath: String,
         mimeType: String,
     ): ByteArray? = null
+}
+
+internal class UnsupportedIosRandomAccessSource : PlatformRandomAccessSource {
+    override val isSupported: Boolean = false
+
+    override suspend fun resolveAndPrepare(source: VaultInputSource): Result<ResolvedVaultInput> = Result.failure(VaultError.UnsupportedPlatform())
+
+    override fun exists(platformHandle: String): Boolean = false
+
+    override fun fileSize(platformHandle: String): Long = 0L
+
+    override fun openRangeSource(
+        platformHandle: String,
+        offset: Long,
+        byteCount: Long,
+    ): BufferedSource = throw VaultError.UnsupportedPlatform()
+
+    override fun cleanupIfSpooled(platformHandle: String) = Unit
 }
 
 internal val iosVaultCapabilities: VaultCapabilities = VaultCapabilities.UNSUPPORTED

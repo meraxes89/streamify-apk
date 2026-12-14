@@ -4,7 +4,9 @@ import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.data.crypto.FramedSubchunkCipher
 import com.streamify.vault.data.crypto.VaultCryptoConstants
 import com.streamify.vault.data.crypto.VaultKeyringEngine
+import com.streamify.vault.spi.LocalFileStoreRandomAccessSource
 import com.streamify.vault.spi.PackItemDescriptor
+import com.streamify.vault.spi.PlatformRandomAccessSource
 import com.streamify.vault.spi.VaultLocalFileStore
 import com.streamify.vault.spi.useStream
 import okio.Buffer
@@ -43,6 +45,7 @@ class PackfileArenaBuilder(
     private val cipher: FramedSubchunkCipher,
     private val keyringEngine: VaultKeyringEngine,
     private val fileStore: VaultLocalFileStore,
+    private val sourceResolver: PlatformRandomAccessSource = LocalFileStoreRandomAccessSource(fileStore),
 ) {
     suspend fun buildBatches(
         umk: ByteArray,
@@ -99,7 +102,7 @@ class PackfileArenaBuilder(
 
                 val fileCipherBuf = Buffer()
                 val summary =
-                    fileStore.openRangeSource(item.localPath, 0L, item.sizeBytes).useStream { src ->
+                    sourceResolver.openRangeSource(item.localPath, 0L, item.sizeBytes).useStream { src ->
                         cipher.encryptChunkStream(
                             fileId = item.fileId,
                             version = 1,

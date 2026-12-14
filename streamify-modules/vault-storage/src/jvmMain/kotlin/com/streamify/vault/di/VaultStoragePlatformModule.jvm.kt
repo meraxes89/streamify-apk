@@ -8,6 +8,8 @@ import com.streamify.vault.platform.DesktopVaultKeystore
 import com.streamify.vault.platform.DesktopVaultSqlDriverFactory
 import com.streamify.vault.platform.OkioVaultLocalFileStore
 import com.streamify.vault.spi.CryptoEnginePort
+import com.streamify.vault.spi.LocalFileStoreRandomAccessSource
+import com.streamify.vault.spi.PlatformRandomAccessSource
 import com.streamify.vault.spi.PlatformThumbnailGenerator
 import com.streamify.vault.spi.PlatformVaultKeystore
 import com.streamify.vault.spi.VaultLocalFileStore
@@ -31,5 +33,6 @@ actual val platformVaultStorageModule: Module =
             val filesDir = File(System.getProperty("user.home", "."), ".streamify/vault/files")
             OkioVaultLocalFileStore(filesDir.absolutePath)
         }
+        single<PlatformRandomAccessSource> { LocalFileStoreRandomAccessSource(get()) }
         single<PlatformThumbnailGenerator> { DesktopThumbnailGenerator() }
     }

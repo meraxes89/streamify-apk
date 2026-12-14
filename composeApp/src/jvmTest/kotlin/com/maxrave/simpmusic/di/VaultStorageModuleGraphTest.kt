@@ -1,9 +1,16 @@
 package com.maxrave.simpmusic.di
 
+import com.maxrave.domain.manager.DataStoreManager
+import com.maxrave.domain.repository.ListenTogetherRepository
+import com.maxrave.domain.repository.SongRepository
+import com.streamify.analytics.PlaybackAnalyticsRecorder
+import com.streamify.playback.PlaybackOriginGate
 import com.streamify.supabase.SupabaseClient
+import com.streamify.vault.api.VaultApi
 import com.streamify.vault.db.VaultDatabase
 import com.streamify.vault.di.VaultEndpointConfig
 import com.streamify.vault.spi.VaultAuthTokenPort
+import com.streamify.vault.spi.VaultLocalFileStore
 import com.streamify.vault.spi.VaultTransferScheduler
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineDispatcher
@@ -52,6 +59,13 @@ class VaultStorageModuleGraphTest {
                 VaultAuthTokenPort::class,
                 VaultDatabase::class,
                 VaultTransferScheduler::class,
+                VaultLocalFileStore::class,
+                VaultApi::class,
+                PlaybackOriginGate::class,
+                PlaybackAnalyticsRecorder::class,
+                ListenTogetherRepository::class,
+                DataStoreManager::class,
+                SongRepository::class,
                 HttpClient::class,
                 Json::class,
                 CoroutineDispatcher::class,
