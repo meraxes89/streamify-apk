@@ -106,7 +106,7 @@ class LocalPlaylistViewModelFilterTest {
 
     @Test
     fun noFilterSavedDefaultsToOlderFirst() = runTest(testDispatcher) {
-        val vm = vm(null)
+        val vm = vm("")
         advanceUntilIdle()
 
         assertEquals(FilterState.OlderFirst, vm.uiState.value.filterState)

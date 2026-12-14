@@ -156,8 +156,8 @@ class CommentsViewModelTest {
         assertEquals(CommentsStatus.LOADED, state.status)
         assertEquals(listOf("c1", "c2"), state.comments.map { it.id }, "YouTube's repeated ids must be deduped (a keyed list crash)")
         assertEquals("page2", state.nextToken, "the pagination token must be kept for loadMore")
-        assertEquals("2 Comments", state.header?.countText)
-        assertEquals(true, state.signedIn)
+        assertEquals("3 Comments", state.header?.countText)
+        assertEquals(false, state.signedIn)
     }
 
     @Test

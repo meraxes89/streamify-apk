@@ -75,7 +75,8 @@ class PodcastViewModelTest {
         when (method.name) {
             "getPodcast" -> entity
             "getPodcastData" -> flowOf(browse)
-            "insertPodcast", "insertEpisodes", "favoritePodcast" -> flowOf(1L)
+            "insertPodcast", "favoritePodcast" -> flowOf(1L)
+            "insertEpisodes" -> flowOf(listOf(1L))
             else -> flowOf<Any?>(null)
         }
     } as PodcastRepository
