@@ -10,6 +10,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -125,6 +126,8 @@ import com.maxrave.simpmusic.expect.ui.syncedAgo
 import com.maxrave.simpmusic.expect.ui.filePickerResult
 import com.maxrave.simpmusic.expect.ui.fileSaverResult
 import com.maxrave.simpmusic.expect.ui.isLyricsBlurSupported
+import com.maxrave.simpmusic.expect.ui.AppIconController
+import com.maxrave.simpmusic.expect.ui.AppIconVariant
 import com.maxrave.simpmusic.expect.ui.isWallpaperDynamicColorSupported
 import com.maxrave.simpmusic.expect.ui.openEqResult
 import com.maxrave.simpmusic.expect.ui.rememberLocalNetworkPermission
@@ -193,6 +196,7 @@ import kotlinx.datetime.format
 import kotlinx.datetime.format.FormatStringsInDatetimeFormats
 import kotlinx.datetime.format.byUnicodePattern
 import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -478,14 +482,32 @@ import simpmusic.composeapp.generated.resources.storage
 import simpmusic.composeapp.generated.resources.such_as_music_video_lyrics_video_podcasts_and_more
 import simpmusic.composeapp.generated.resources.sync_follow_to_youtube
 import simpmusic.composeapp.generated.resources.sync_follow_to_youtube_description
+import simpmusic.composeapp.generated.resources.app_icon
+import simpmusic.composeapp.generated.resources.app_icon_subtitle
 import simpmusic.composeapp.generated.resources.theme
+import simpmusic.composeapp.generated.resources.app_icon
+import simpmusic.composeapp.generated.resources.app_icon_subtitle
 import simpmusic.composeapp.generated.resources.theme_color
+import simpmusic.composeapp.generated.resources.app_icon
+import simpmusic.composeapp.generated.resources.app_icon_subtitle
 import simpmusic.composeapp.generated.resources.theme_color_album_art
+import simpmusic.composeapp.generated.resources.app_icon
+import simpmusic.composeapp.generated.resources.app_icon_subtitle
 import simpmusic.composeapp.generated.resources.theme_color_custom
+import simpmusic.composeapp.generated.resources.app_icon
+import simpmusic.composeapp.generated.resources.app_icon_subtitle
 import simpmusic.composeapp.generated.resources.theme_color_default
+import simpmusic.composeapp.generated.resources.app_icon
+import simpmusic.composeapp.generated.resources.app_icon_subtitle
 import simpmusic.composeapp.generated.resources.theme_color_wallpaper
+import simpmusic.composeapp.generated.resources.app_icon
+import simpmusic.composeapp.generated.resources.app_icon_subtitle
 import simpmusic.composeapp.generated.resources.theme_mode_dark
+import simpmusic.composeapp.generated.resources.app_icon
+import simpmusic.composeapp.generated.resources.app_icon_subtitle
 import simpmusic.composeapp.generated.resources.theme_mode_light
+import simpmusic.composeapp.generated.resources.app_icon
+import simpmusic.composeapp.generated.resources.app_icon_subtitle
 import simpmusic.composeapp.generated.resources.theme_mode_system
 import simpmusic.composeapp.generated.resources.third_party_libraries
 import simpmusic.composeapp.generated.resources.thumbnail_cache
@@ -584,7 +606,7 @@ private fun isGroupMatch(key: String, query: String): Boolean {
     val q = query.trim().lowercase()
     val keywords = when (key) {
         "login_sync_section" -> "sync device pair account library local network login peer"
-        "user_interface" -> "interface theme dark light color dynamic accent liquid glass appearance font now playing lyrics style desktop window amoled sovereign gpu shader skia agsl beta spatial navigation transition motion hero shared element predictive back animation"
+        "user_interface" -> "interface theme dark light color dynamic accent liquid glass appearance font now playing lyrics style desktop window amoled sovereign gpu shader skia agsl beta spatial navigation transition motion hero shared element predictive back animation app icon logo launcher"
         "content" -> "content language location explicit country region stream video audio track filter search taste profile calibration artists genres home recommendations"
         "audio" -> "audio quality high opus 256kbps dolby atmos equalizer graphic eq delay reverb 8d spatial sound bit depth jiosaavn saavn 320kbps aac"
         "playback" -> "playback volume normalize skip silent silence crossfade dj mode gapless fade kill service state cast"
@@ -1253,6 +1275,71 @@ fun SettingScreen(
                             smallSubtitle = true,
                             onClick = { showColorPickerDialog = true },
                         )
+                    }
+                    if (AppIconController.isSupported) {
+                        val iconPlatformContext = rememberPlatformContext()
+                        var selectedAppIcon by remember {
+                            mutableStateOf(AppIconController.current(iconPlatformContext))
+                        }
+                        SettingItem(
+                            title = stringResource(Res.string.app_icon),
+                            subtitle = stringResource(Res.string.app_icon_subtitle),
+                            smallSubtitle = true,
+                        )
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(AppIconVariant.entries) { variant ->
+                                val isSelected = variant == selectedAppIcon
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .width(76.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable {
+                                                selectedAppIcon = variant
+                                                AppIconController.apply(iconPlatformContext, variant)
+                                            }.padding(vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Image(
+                                        painter = painterResource(variant.previewRes),
+                                        contentDescription = stringResource(variant.labelRes),
+                                        modifier =
+                                            Modifier
+                                                .size(56.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .then(
+                                                    if (isSelected) {
+                                                        Modifier.border(
+                                                            width = 2.dp,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            shape = RoundedCornerShape(14.dp),
+                                                        )
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                ),
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = stringResource(variant.labelRes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        color =
+                                            if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                }
+                            }
+                        }
                     }
                     SettingItem(
                         title = stringResource(Res.string.enable_liquid_glass_effect),

@@ -1582,4 +1582,14 @@
     <string name="prioritize_syllable_sync">Prefer word-by-word lyrics</string>
     <string name="prioritize_syllable_sync_subtitle">Keep looking past a line-synced answer for one timed word by word</string>
     <string name="instrumental">Instrumental</string>
+    <string name="app_icon">App icon</string>
+    <string name="app_icon_subtitle">Choose your home screen launcher icon style</string>
+    <string name="app_icon_default">Default</string>
+    <string name="app_icon_obsidian">Obsidian</string>
+    <string name="app_icon_monochrome">Monochrome</string>
+    <string name="app_icon_cyan">Cyan</string>
+    <string name="app_icon_violet">Violet</string>
+    <string name="app_icon_crimson">Crimson</string>
+    <string name="app_icon_emerald">Emerald</string>
+    <string name="app_icon_amber">Amber</string>
 </resources>
