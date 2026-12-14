@@ -31,6 +31,10 @@ import com.maxrave.simpmusic.ui.navigation.destination.login.LoginDestination
 import com.maxrave.simpmusic.ui.navigation.destination.login.SpotifyLoginDestination
 import com.maxrave.simpmusic.ui.navigation.destination.player.FullscreenDestination
 import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultPreviewDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultStorageSettingsDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
 import com.streamify.navigation.MotionKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -69,6 +73,10 @@ class AppScreenPoliciesTest {
         AppScreenPolicies.routeKey<SpotifyLoginDestination>(),
         AppScreenPolicies.routeKey<DiscordLoginDestination>(),
         AppScreenPolicies.routeKey<LastfmLoginDestination>(),
+        AppScreenPolicies.routeKey<VaultGateDestination>(),
+        AppScreenPolicies.routeKey<VaultWorkspaceDestination>(),
+        AppScreenPolicies.routeKey<VaultPreviewDestination>(),
+        AppScreenPolicies.routeKey<VaultStorageSettingsDestination>(),
     )
 
     private fun policyFor(routeKey: String) =
@@ -79,11 +87,31 @@ class AppScreenPoliciesTest {
         )
 
     @Test
-    fun all30DestinationsHaveExplicitPolicies() {
-        assertEquals(30, allRouteKeys.size)
-        assertEquals(30, AppScreenPolicies.routes.size)
+    fun all34DestinationsHaveExplicitPolicies() {
+        assertEquals(34, allRouteKeys.size)
+        assertEquals(34, AppScreenPolicies.routes.size)
         for (key in allRouteKeys) {
             assertTrue(AppScreenPolicies.routes.containsKey(key), "Missing policy for $key")
+        }
+    }
+
+    @Test
+    fun vaultPoliciesMatchSecurityAndChromeContract() {
+        for (takeover in listOf(
+            AppScreenPolicies.routeKey<VaultGateDestination>(),
+            AppScreenPolicies.routeKey<VaultPreviewDestination>(),
+        )) {
+            val policy = policyFor(takeover)
+            assertFalse(policy.chrome.showNavBar)
+            assertFalse(policy.chrome.showMiniPlayer)
+        }
+        for (workspace in listOf(
+            AppScreenPolicies.routeKey<VaultWorkspaceDestination>(),
+            AppScreenPolicies.routeKey<VaultStorageSettingsDestination>(),
+        )) {
+            val policy = policyFor(workspace)
+            assertTrue(policy.chrome.showNavBar)
+            assertTrue(policy.chrome.showMiniPlayer)
         }
     }
 
