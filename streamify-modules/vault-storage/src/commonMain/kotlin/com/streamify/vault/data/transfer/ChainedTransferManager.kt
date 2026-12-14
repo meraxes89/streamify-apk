@@ -6,6 +6,7 @@ import com.streamify.vault.api.TransferDirection
 import com.streamify.vault.api.TransferState
 import com.streamify.vault.api.TransferStatus
 import com.streamify.vault.api.VaultError
+import com.streamify.vault.data.VaultSessionKeyHolder
 import com.streamify.vault.data.crypto.Blake3
 import com.streamify.vault.data.crypto.FramedSubchunkCipher
 import com.streamify.vault.data.crypto.VaultCryptoConstants
@@ -60,7 +61,7 @@ class ChainedTransferManager(
     private val cdnDownloader: VaultCdnDownloadPort,
     private val fileStore: VaultLocalFileStore,
     private val syncEngine: VaultDeltaSyncEngine,
-    private val umkProvider: () -> ByteArray?,
+    private val sessionKeyHolder: VaultSessionKeyHolder,
     private val scheduler: VaultTransferScheduler? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
@@ -328,9 +329,10 @@ class ChainedTransferManager(
             }
         if (!shouldRun) return Result.success(Unit)
 
+        var umkToZero: ByteArray? = null
         return try {
             val umk =
-                umkProvider()
+                sessionKeyHolder.umkSnapshot()
                     ?: return Result.failure<Unit>(VaultError.VaultLocked()).also {
                         queries.updateTransferProgress(
                             TransferStatus.PAUSED.name,
@@ -341,6 +343,7 @@ class ChainedTransferManager(
                             transferId,
                         )
                     }
+            umkToZero = umk
 
             when (row.direction) {
                 TransferDirection.UPLOAD.name -> executeLargeUpload(db, row, umk)
@@ -348,6 +351,7 @@ class ChainedTransferManager(
                 else -> Result.success(Unit)
             }
         } finally {
+            umkToZero?.fill(0)
             controlMutex.withLock {
                 activeWork.remove(transferId)
             }

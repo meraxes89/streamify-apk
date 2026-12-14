@@ -230,6 +230,7 @@ fun initWebKoin() {
             com.streamify.sync.v5.di.syncV5Module,
             com.streamify.brain.di.homeBrainModule,
             com.streamify.analytics.di.analyticsModule,
+            vaultIntegrationModule,
         )
     }
 }

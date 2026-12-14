@@ -31,6 +31,7 @@ through three mechanisms (decision record:
 | home-brain | `:streamify-home-brain` | Pure-KMP on-device personalization engine (`TasteCore` tripartite + co-play graph & circadian/acoustic profile; `HomeOrchestrator` 6-kernel feed composer with fatigue guards, vetoes, and viewport-locked reveal) |
 | navigation | `:streamify-navigation` | KMP spatial navigation, pair-based `MotionResolver`, reactive `ChromePolicy`, `StreamifyNavHost`, `StreamifySharedTransitionLayout`/`Modifier.sharedHero`, `LocalNavEntranceInfo`, and `PlatformPredictiveBackHandler` |
 | motion | `:streamify-motion` | KMP tactile & choreography primitives: `FelicityIndication` (sticky two-phase ripple), `Modifier.tactilePress`, `StaggeredEntranceHost`/`Modifier.staggeredEnter`, `AnimatedIconSwap`, and `MotionConfig` |
+| vault-storage | `:streamify-vault-storage` | Streamify Vault V3 (`S28`, ADR-033): zero-knowledge private cloud drive engine with isolated SQLDelight + FTS5 local catalog, Argon2id/XChaCha20-Poly1305/BLAKE3 crypto, Packfile Arena, resumable transfers, CDN Range hydration, and `vaultStorageModule` Koin DI (`UNSUPPORTED` capability stubs on `wasmJs`/`iOS`) |
 
 ## lyrics-slyr (PR #253)
 

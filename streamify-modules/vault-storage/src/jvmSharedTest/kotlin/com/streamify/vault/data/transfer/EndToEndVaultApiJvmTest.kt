@@ -7,6 +7,7 @@ import com.streamify.vault.api.VaultCapabilities
 import com.streamify.vault.api.VaultFeature
 import com.streamify.vault.api.VaultUnlockState
 import com.streamify.vault.data.DefaultVaultApi
+import com.streamify.vault.data.VaultSessionKeyHolder
 import com.streamify.vault.data.crypto.FramedSubchunkCipher
 import com.streamify.vault.data.crypto.LibsodiumCryptoEngine
 import com.streamify.vault.data.crypto.VaultKeyringEngine
@@ -320,7 +321,12 @@ class EndToEndVaultApiJvmTest {
                 val syncEngine = VaultDeltaSyncEngine(db, metadata, auth, SupabaseVaultMetadataClient.defaultJson)
                 val catalog = VaultCatalogRepositoryImpl(db, auth, Dispatchers.Unconfined)
 
-                lateinit var api: DefaultVaultApi
+                val caps =
+                    VaultCapabilities(
+                        supported = true,
+                        features = VaultFeature.entries.toSet(),
+                    )
+                val sessionKeyHolder = VaultSessionKeyHolder(caps)
                 val transferManager =
                     ChainedTransferManager(
                         database = db,
@@ -336,7 +342,7 @@ class EndToEndVaultApiJvmTest {
                         cdnDownloader = gateway,
                         fileStore = fileStore,
                         syncEngine = syncEngine,
-                        umkProvider = { api.currentUmkSnapshot() },
+                        sessionKeyHolder = sessionKeyHolder,
                         ioDispatcher = Dispatchers.Unconfined,
                     )
                 val previewManager =
@@ -351,16 +357,13 @@ class EndToEndVaultApiJvmTest {
                         packfileArenaBuilder = packBuilder,
                         fileStore = fileStore,
                     )
-                api =
+                val api =
                     DefaultVaultApi(
-                        vaultCapabilities =
-                            VaultCapabilities(
-                                supported = true,
-                                features = VaultFeature.entries.toSet(),
-                            ),
+                        vaultCapabilities = caps,
                         authTokenPort = auth,
                         keystore = keystore,
                         keyringEngine = keyring,
+                        sessionKeyHolder = sessionKeyHolder,
                         metadata = metadata,
                         catalog = catalog,
                         syncEngine = syncEngine,

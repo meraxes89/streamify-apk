@@ -36,6 +36,7 @@ fun initKoinIos(versionName: String = BuildKonfig.versionName) {
             com.streamify.sync.v5.di.syncV5Module,
             com.streamify.brain.di.homeBrainModule,
             com.streamify.analytics.di.analyticsModule,
+            com.maxrave.simpmusic.di.vaultIntegrationModule,
         )
     }
 

@@ -90,7 +90,7 @@ jobs:
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
             :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
-            :streamify-amazon-catalog:jvmTest \
+            :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Package installers
@@ -203,7 +203,7 @@ jobs:
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
             :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
-            :streamify-amazon-catalog:jvmTest \
+            :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Install WiX Toolset 3.14
@@ -318,7 +318,7 @@ jobs:
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
             :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
-            :streamify-amazon-catalog:jvmTest \
+            :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Package installers

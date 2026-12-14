@@ -160,6 +160,7 @@ kotlin {
             api(projects.streamifyMediaHal)
             api(projects.streamifyLyricsSlyr)
             api(projects.streamifySupabase)
+            api(projects.streamifyVaultStorage)
             api(projects.streamifyModules.streamifyGraphics)
             api(projects.streamifyAmazonCatalog)
             api(projects.streamifyHomeBrain)

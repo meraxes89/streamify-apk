@@ -22,10 +22,6 @@ import com.streamify.vault.data.transfer.ThumbnailAndPreviewManager
 import com.streamify.vault.spi.PlatformVaultKeystore
 import com.streamify.vault.spi.VaultAuthTokenPort
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * UI-agnostic production implementation of [VaultApi].
@@ -37,27 +33,16 @@ class DefaultVaultApi(
     private val authTokenPort: VaultAuthTokenPort,
     private val keystore: PlatformVaultKeystore,
     private val keyringEngine: VaultKeyringEngine,
+    private val sessionKeyHolder: VaultSessionKeyHolder,
     private val metadata: VaultMetadataPort,
     private val catalog: VaultCatalogRepositoryImpl,
     private val syncEngine: VaultDeltaSyncEngine,
     private val transferManager: ChainedTransferManager,
     private val previewManager: ThumbnailAndPreviewManager,
 ) : VaultApi {
-    private val keyMutex = Mutex()
-    private var umkInMemory: ByteArray? = null
-
-    private val unlockStateFlow =
-        MutableStateFlow(
-            if (!vaultCapabilities.supported) {
-                VaultUnlockState.UNSUPPORTED
-            } else {
-                VaultUnlockState.LOCKED
-            },
-        )
-
     override fun capabilities(): VaultCapabilities = vaultCapabilities
 
-    override fun observeUnlockState(): Flow<VaultUnlockState> = unlockStateFlow.asStateFlow()
+    override fun observeUnlockState(): Flow<VaultUnlockState> = sessionKeyHolder.observeState()
 
     /**
      * Checks local keystore cache or remote keyring initialization state and updates
@@ -65,7 +50,6 @@ class DefaultVaultApi(
      */
     suspend fun refreshUnlockState(): VaultUnlockState {
         if (!vaultCapabilities.supported) {
-            unlockStateFlow.value = VaultUnlockState.UNSUPPORTED
             return VaultUnlockState.UNSUPPORTED
         }
         val userId = authTokenPort.currentUserId()
@@ -74,22 +58,21 @@ class DefaultVaultApi(
             return VaultUnlockState.LOCKED
         }
 
-        keyMutex.withLock {
-            if (umkInMemory != null) {
-                unlockStateFlow.value = VaultUnlockState.UNLOCKED
-                return VaultUnlockState.UNLOCKED
-            }
-            val cached = keystore.loadCachedUmk(userId)
-            if (cached != null && cached.size == 32) {
-                umkInMemory = cached
-                unlockStateFlow.value = VaultUnlockState.UNLOCKED
-                return VaultUnlockState.UNLOCKED
-            }
+        if (sessionKeyHolder.umkSnapshot()?.also { it.fill(0) } != null) {
+            sessionKeyHolder.setState(VaultUnlockState.UNLOCKED)
+            return VaultUnlockState.UNLOCKED
+        }
+
+        val cached = keystore.loadCachedUmk(userId)
+        if (cached != null && cached.size == 32) {
+            sessionKeyHolder.setUmk(cached)
+            cached.fill(0)
+            return VaultUnlockState.UNLOCKED
         }
 
         val remoteKeys = metadata.fetchUserVaultKeys().getOrNull()
         val state = if (remoteKeys == null) VaultUnlockState.NOT_INITIALIZED else VaultUnlockState.LOCKED
-        unlockStateFlow.value = state
+        sessionKeyHolder.setState(state)
         return state
     }
 
@@ -103,7 +86,8 @@ class DefaultVaultApi(
             val bundle = keyringEngine.createKeyring(userId, passphrase)
             metadata.upsertUserVaultKeys(bundle.record).getOrThrow()
             keystore.cacheUmk(userId, bundle.umk)
-            setInMemoryUmk(bundle.umk)
+            sessionKeyHolder.setUmk(bundle.umk)
+            bundle.umk.fill(0)
             runCatching { syncEngine.syncNow() }
             Result.success(bundle.recoveryPhrase)
         } catch (err: VaultError) {
@@ -122,12 +106,13 @@ class DefaultVaultApi(
         return try {
             val remoteRecord = metadata.fetchUserVaultKeys().getOrThrow()
             if (remoteRecord == null) {
-                unlockStateFlow.value = VaultUnlockState.NOT_INITIALIZED
+                sessionKeyHolder.setState(VaultUnlockState.NOT_INITIALIZED)
                 return Result.failure(VaultError.VaultLocked("Vault passphrase has not been set up yet"))
             }
             val umk = keyringEngine.unwrapUmkWithPassphrase(remoteRecord, passphrase)
             keystore.cacheUmk(userId, umk)
-            setInMemoryUmk(umk)
+            sessionKeyHolder.setUmk(umk)
+            umk.fill(0)
             runCatching { syncEngine.syncNow() }
             Result.success(Unit)
         } catch (err: VaultError) {
@@ -146,12 +131,13 @@ class DefaultVaultApi(
         return try {
             val remoteRecord = metadata.fetchUserVaultKeys().getOrThrow()
             if (remoteRecord == null) {
-                unlockStateFlow.value = VaultUnlockState.NOT_INITIALIZED
+                sessionKeyHolder.setState(VaultUnlockState.NOT_INITIALIZED)
                 return Result.failure(VaultError.VaultLocked("Vault has not been initialized"))
             }
             val umk = keyringEngine.unwrapUmkWithRecoveryKey(remoteRecord, recoveryPhrase)
             keystore.cacheUmk(userId, umk)
-            setInMemoryUmk(umk)
+            sessionKeyHolder.setUmk(umk)
+            umk.fill(0)
             runCatching { syncEngine.syncNow() }
             Result.success(Unit)
         } catch (err: VaultError) {
@@ -162,16 +148,8 @@ class DefaultVaultApi(
     }
 
     override suspend fun lockVault() {
-        keyMutex.withLock {
-            umkInMemory?.fill(0)
-            umkInMemory = null
-            if (vaultCapabilities.supported) {
-                unlockStateFlow.value = VaultUnlockState.LOCKED
-            }
-        }
+        sessionKeyHolder.clearUmk()
     }
-
-    internal fun currentUmkSnapshot(): ByteArray? = umkInMemory?.copyOf()
 
     override fun observeFolder(
         folderId: String?,
@@ -276,7 +254,7 @@ class DefaultVaultApi(
     ): Result<List<String>> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
         val umk =
-            currentUmkSnapshot()
+            sessionKeyHolder.umkSnapshot()
                 ?: return Result.failure(VaultError.VaultLocked())
         return try {
             transferManager.enqueueUploads(localPaths, targetFolderId, umk)
@@ -288,7 +266,7 @@ class DefaultVaultApi(
     override suspend fun enqueueDownloads(fileIds: List<String>): Result<List<String>> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
         val umk =
-            currentUmkSnapshot()
+            sessionKeyHolder.umkSnapshot()
                 ?: return Result.failure(VaultError.VaultLocked())
         umk.fill(0)
         return transferManager.enqueueDownloads(fileIds)
@@ -305,7 +283,7 @@ class DefaultVaultApi(
     override suspend fun hydrateThumbnails(fileIds: List<String>): Result<Unit> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
         val umk =
-            currentUmkSnapshot()
+            sessionKeyHolder.umkSnapshot()
                 ?: return Result.failure(VaultError.VaultLocked())
         return try {
             previewManager.hydrateThumbnails(fileIds, umk)
@@ -317,7 +295,7 @@ class DefaultVaultApi(
     override suspend fun prepareInlinePreview(fileId: String): Result<InlinePreviewHandle> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
         val umk =
-            currentUmkSnapshot()
+            sessionKeyHolder.umkSnapshot()
                 ?: return Result.failure(VaultError.VaultLocked())
         return try {
             previewManager.prepareInlinePreview(fileId, umk)
@@ -333,13 +311,5 @@ class DefaultVaultApi(
     override suspend fun triggerSync(): Result<Unit> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
         return syncEngine.syncNow()
-    }
-
-    private suspend fun setInMemoryUmk(umk: ByteArray) {
-        keyMutex.withLock {
-            umkInMemory?.fill(0)
-            umkInMemory = umk.copyOf()
-            unlockStateFlow.value = VaultUnlockState.UNLOCKED
-        }
     }
 }

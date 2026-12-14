@@ -1,0 +1,49 @@
+package com.maxrave.simpmusic.di
+
+import com.streamify.supabase.SupabaseClient
+import com.streamify.vault.db.VaultDatabase
+import com.streamify.vault.spi.VaultTransferScheduler
+import io.ktor.client.HttpClient
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.serialization.json.Json
+import org.koin.core.annotation.KoinInternalApi
+import org.koin.core.module.flatten
+import org.koin.test.verify.verify
+import kotlin.reflect.KClass
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * Static Koin DI graph verification (`Module.verify()`) for [vaultIntegrationModule]
+ * and its included `vaultStorageModule` + `platformVaultStorageModule` bindings.
+ */
+@OptIn(KoinInternalApi::class)
+class VaultStorageModuleGraphTest {
+    @Test
+    fun vaultIntegrationModuleClosesWithSupabaseAndOptionalPlatformBindings() {
+        vaultIntegrationModule.verify(extraTypes = externalDependencySurface)
+    }
+
+    @Test
+    fun vaultIntegrationModuleIncludesVaultStorageSubmodules() {
+        assertTrue(
+            vaultIntegrationModule.includedModules.isNotEmpty(),
+            "vaultIntegrationModule must include vaultStorageModule",
+        )
+        flatten(listOf(vaultIntegrationModule)).forEach { module ->
+            module.verify(extraTypes = externalDependencySurface)
+        }
+    }
+
+    private companion object {
+        val externalDependencySurface: List<KClass<*>> =
+            listOf(
+                SupabaseClient::class,
+                VaultDatabase::class,
+                VaultTransferScheduler::class,
+                HttpClient::class,
+                Json::class,
+                CoroutineDispatcher::class,
+            )
+    }
+}
