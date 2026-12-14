@@ -58,4 +58,4 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 - Local Gradle compilation/tests are not run locally per `AGENTS.md`; Phases 2–5 Kotlin files are syntax/lint-checked locally via `ktlint`, with full KMP compilation, `VaultStorageModuleGraphTest`, and `:streamify-vault-storage:jvmTest` / `testAndroidHostTest` running in CI.
 - Current shard credentials use a single secondary-account PAT across 3 private repos (`5,000 req/hr`); migrating to 3 separate org GitHub Apps (`45,000 req/hr`) requires only updating Worker `GH_STORAGE_CONFIG_JSON` secret with zero code changes.
 
-<!-- doc-verified-against: 0ffdd4e013cc43f65f5e6a2228dd0ee93eb639af -->
+<!-- doc-verified-against: 9adc9829b3d1141caabe525173556f7940d094e4 -->
