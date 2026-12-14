@@ -167,6 +167,7 @@ class StreamifyAuthManagerTest {
         installMockClient { url, _ ->
             if (url.endsWith("/auth/v1/token?grant_type=refresh_token")) {
                 refreshCalls++
+                kotlinx.coroutines.delay(100)
                 HttpStatusCode.OK to """{"access_token":"rotated_access","refresh_token":"rotated_refresh","expires_in":3600}"""
             } else {
                 HttpStatusCode.OK to "{}"
