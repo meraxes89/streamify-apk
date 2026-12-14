@@ -56,10 +56,12 @@ actual object StreamifyAuthManager {
     private var initialized = false
 
     actual fun init(context: Any?) {
-        val ctx = context as? Context ?: return
-        val appCtx = ctx.applicationContext ?: ctx
-        PlatformTokenStore.init(appCtx)
-        val restored = SupabaseClient.restorePersistedSession()
+        val ctx = context as? Context
+        if (ctx != null) {
+            val appCtx = ctx.applicationContext ?: ctx
+            PlatformTokenStore.init(appCtx)
+        }
+        val restored = if (ctx != null) SupabaseClient.restorePersistedSession() else null
         if (restored != null) {
             _authState.value = AuthState.Authenticated(restored.user)
             val refreshToken = restored.refreshToken
@@ -68,6 +70,9 @@ actual object StreamifyAuthManager {
                     SupabaseClient.refreshSession(refreshToken)
                 }
             }
+        } else if (SupabaseClient.hasValidUserSession()) {
+            val user = SupabaseClient.currentUser.value
+            _authState.value = if (user != null) AuthState.Authenticated(user) else AuthState.Unauthenticated
         } else {
             _authState.value = AuthState.Unauthenticated
         }
@@ -162,7 +167,7 @@ actual object StreamifyAuthManager {
         }
     }
 
-    actual suspend fun handleAuthCallback(callbackUri: String, context: Any?): Result<UserProfile> = withContext(Dispatchers.Main) {
+    actual suspend fun handleAuthCallback(callbackUri: String, context: Any?): Result<UserProfile> = withContext(ioDispatcher) {
         val ctx = context as? Context
         val sp = ctx?.let { getPrefs(it) }
         try {

@@ -23,6 +23,8 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 
 ## Current truth
 
+- The nightly connected lane (#632) runs `androidApp/src/androidTest/LaunchSmokeTest` on the API-34 x86_64 emulator (`connectedDebugAndroidTest`, `testInstrumentationRunner = AndroidJUnitRunner`): launch-to-resumed-frame through the real launcher intent, with `androidx.test.ext`/espresso as `androidTestImplementation` deps; its HTML reports upload from `androidApp/`+`composeApp/build/reports/androidTests/connected/**` (the retired `app/` path was a no-op upload).
+- Shared transport controls now announce themselves (#632): the player's `ExpressiveTransportRow` icons carry real `contentDescription`s instead of `""` (see S23), so TalkBack reads play/pause/next/previous/shuffle/repeat on the Android shell.
 - Debug builds mirror all Kermit logs to logcat: `SimpMusicApplication.onCreate()` installs a `LogcatWriter(Severity.Verbose)` and `setMinSeverity(Verbose)` under `BuildConfig.DEBUG` only (direct `libs.kermit.logging` dependency in `androidApp`), so `adb logcat` captures adapter `Logger.d` diagnostics with no in-app toggle; release builds keep only the gated Info+ file writers (`AppLogCapture`).
 - Vivo variant is a separate shell (S02). `androidApp/build.gradle.kts` declares the packaging excludes; native packaging was removed with the retired engine.
 - `DataStoreManagerImpl` (`core.patch`) defaults unset `THEME_MODE` to `THEME_MODE_DARK`, and `StreamifyDefaultsInitializer` applies one-time defaults (guarded by `streamify_defaults_v2_applied`, `streamify_album_art_theme_default_v1_applied`, and `streamify_liquid_glass_default_v1_applied`, with `streamify_defaults_v4_all_applied` fast path) setting `THEME_MODE_SYSTEM`, `THEME_COLOR_ALBUM_ART` (upgrading `DEFAULT`/`WALLPAPER` while preserving `CUSTOM`), `normalizeVolume = true`, and `enableLiquidGlass = true` (with matching `MainActivity` `StartupThemeSnapshot` cold-start fallback) without overwriting subsequent user choices.
@@ -67,4 +69,4 @@ tests: [composeApp/src/commonTest/kotlin/com/maxrave/simpmusic/startup/ColdStart
 
 - Re-verify manifest permissions against current targetSdk.
 
-<!-- doc-verified-against: aa89f07a3bf93ca034ccf1f50960e0f8666cfac1 -->
+<!-- doc-verified-against: ea54603c56036be901d990d32428c3a5e3e24b48 -->
