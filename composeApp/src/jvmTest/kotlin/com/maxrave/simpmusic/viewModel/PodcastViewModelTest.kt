@@ -2,7 +2,7 @@ package com.maxrave.simpmusic.viewModel
 
 import com.maxrave.domain.data.model.searchResult.songs.Artist
 import com.maxrave.domain.data.model.podcast.PodcastBrowse
-import com.maxrave.domain.data.model.podcast.PodcastsEntity
+import com.maxrave.domain.data.entities.PodcastsEntity
 import com.maxrave.domain.repository.PodcastRepository
 import com.maxrave.domain.utils.Resource
 import kotlinx.coroutines.Dispatchers

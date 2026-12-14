@@ -148,7 +148,7 @@ class AlbumViewModelTest {
 
     @Test
     fun nullDataSurfacesTheErrorLoadState() = runTest(testDispatcher) {
-        val script = AlbumScript().apply { albumData = Resource.Success(null) }
+        val script = AlbumScript().apply { albumData = Resource.Success<AlbumBrowse?>(null) }
         val vm = AlbumViewModel(songRepo(script), script.repo())
         advanceUntilIdle()
 
@@ -171,7 +171,9 @@ class AlbumViewModelTest {
                     browseId = "alb-1",
                     audioPlaylistId = "PL-alb-1",
                     description = "",
+                    duration = "48:00",
                     durationSeconds = 2880,
+                    thumbnails = null,
                     title = "Random Access Memories",
                     trackCount = 1,
                     type = "album",

@@ -40,7 +40,7 @@ class ImportViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        tempDir = createTempDir(prefix = "import_vm_test")
+        tempDir = kotlin.io.path.createTempDirectory("import_vm_test").toFile()
     }
 
     @AfterTest

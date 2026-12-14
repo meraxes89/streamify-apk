@@ -5,6 +5,7 @@ import com.maxrave.domain.repository.CommonRepository
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -56,7 +57,7 @@ class NotificationViewModelTest {
     /** Deterministic wall-clock times, independent of the host timezone. */
     private fun atTime(epochMillis: Long): LocalDateTime =
         Instant.fromEpochMilliseconds(epochMillis)
-            .toLocalDateTime(TimeZone.UTC)
+            .toLocalDateTime(TimeZone.currentSystemDefault())
 
     private fun notificationEntity(
         id: Long,

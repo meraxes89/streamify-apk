@@ -64,7 +64,8 @@ class SearchViewModelTest {
         thumbnails = emptyList(),
         title = "Song $videoId",
         videoId = videoId,
-        views = "1M",
+        videoType = "song",
+        year = Unit,
     )
 
     private class SearchScript {

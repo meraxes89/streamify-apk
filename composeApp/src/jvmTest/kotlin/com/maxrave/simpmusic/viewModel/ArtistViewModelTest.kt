@@ -138,7 +138,7 @@ class ArtistViewModelTest {
 
     @Test
     fun nullDataSurfacesTheGenericErrorScreen() = runTest(testDispatcher) {
-        val script = ArtistScript().apply { artistData = Resource.Success(null) }
+        val script = ArtistScript().apply { artistData = Resource.Success<ArtistBrowse?>(null) }
         val vm = ArtistViewModel(
             artistRepository = script.repo(),
             songRepository = stubInterface<SongRepository> { _, _ -> flowOf<Any?>(null) },
