@@ -39,6 +39,14 @@ import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.SkipNext
 import com.maxrave.simpmusic.ui.icon.SkipPrevious
 import com.maxrave.simpmusic.viewModel.UIEvent
+import org.jetbrains.compose.resources.stringResource
+import simpmusic.composeapp.generated.resources.Res
+import simpmusic.composeapp.generated.resources.pause
+import simpmusic.composeapp.generated.resources.play
+import simpmusic.composeapp.generated.resources.repeat
+import simpmusic.composeapp.generated.resources.shuffle
+import simpmusic.composeapp.generated.resources.skip_to_next
+import simpmusic.composeapp.generated.resources.skip_to_previous
 
 // Base weights: prev 0.55 | play 1.2 | next 0.55. A pressed button grows ×1.15; because Row
 // normalizes weights, the other two shrink proportionally without any extra bookkeeping.
@@ -123,6 +131,7 @@ fun ExpressiveTransportRow(
         if (showShuffleAndRepeat) {
             ExpressiveToggleButton(
                 icon = SimpIcons.Shuffle,
+                contentDescription = stringResource(Res.string.shuffle),
                 active = controllerState.isShuffle,
                 onClick = { onUIEvent(UIEvent.Shuffle) },
             )
@@ -146,7 +155,7 @@ fun ExpressiveTransportRow(
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 Icon(
                     imageVector = SimpIcons.SkipPrevious,
-                    contentDescription = "",
+                    contentDescription = stringResource(Res.string.skip_to_previous),
                     tint =
                         colorScheme.onSecondaryContainer.copy(
                             alpha = if (controllerState.isPreviousAvailable) 1f else 0.4f,
@@ -197,8 +206,11 @@ fun ExpressiveTransportRow(
                         ) { isPlaying ->
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                                 Icon(
-                                    imageVector = if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
-                                    contentDescription = "",
+                                    imageVector = playPauseIconFor(isPlaying),
+                                    contentDescription =
+                                        stringResource(
+                                            if (isPlaying) Res.string.pause else Res.string.play,
+                                        ),
                                     tint = colorScheme.onPrimary,
                                     modifier = Modifier.size(36.dp),
                                 )
@@ -226,7 +238,7 @@ fun ExpressiveTransportRow(
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 Icon(
                     imageVector = SimpIcons.SkipNext,
-                    contentDescription = "",
+                    contentDescription = stringResource(Res.string.skip_to_next),
                     tint =
                         colorScheme.onSecondaryContainer.copy(
                             alpha = if (controllerState.isNextAvailable) 1f else 0.4f,
@@ -239,7 +251,8 @@ fun ExpressiveTransportRow(
             Spacer(modifier = Modifier.width(TOGGLE_SEPARATION))
             val repeatState = controllerState.repeatState
             ExpressiveToggleButton(
-                icon = if (repeatState is RepeatState.One) SimpIcons.RepeatOne else SimpIcons.Repeat,
+                icon = repeatIconFor(repeatState),
+                contentDescription = stringResource(Res.string.repeat),
                 active = repeatState !is RepeatState.None,
                 onClick = { onUIEvent(UIEvent.Repeat) },
             )
@@ -248,12 +261,25 @@ fun ExpressiveTransportRow(
 }
 
 /**
+ * Icon selection for the transport row, extracted so the accessibility
+ * contract test (#632) can pin what each control shows without a UI
+ * runner: the announced description must describe exactly this icon's
+ * action.
+ */
+internal fun playPauseIconFor(isPlaying: Boolean): ImageVector =
+    if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow
+
+internal fun repeatIconFor(repeatState: RepeatState): ImageVector =
+    if (repeatState is RepeatState.One) SimpIcons.RepeatOne else SimpIcons.Repeat
+
+/**
  * Shuffle or repeat as a pill beside the transport, in the connected group's colours: primary
  * container while on, surfaceContainerHigh while off — the same pair Now Playing uses for them.
  */
 @Composable
 private fun RowScope.ExpressiveToggleButton(
     icon: ImageVector,
+    contentDescription: String,
     active: Boolean,
     onClick: () -> Unit,
 ) {
@@ -270,7 +296,7 @@ private fun RowScope.ExpressiveToggleButton(
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
             Icon(
                 imageVector = icon,
-                contentDescription = "",
+                contentDescription = contentDescription,
                 tint = if (active) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp),
             )

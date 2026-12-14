@@ -98,7 +98,8 @@ jobs:
           name: log-android-connected
           path: |
             raw_emulator.log
-            app/build/reports/androidTests/connected/**
+            androidApp/build/reports/androidTests/connected/**
+            composeApp/build/reports/androidTests/connected/**
           if-no-files-found: ignore
 
   aggregate-and-publish-logs:
