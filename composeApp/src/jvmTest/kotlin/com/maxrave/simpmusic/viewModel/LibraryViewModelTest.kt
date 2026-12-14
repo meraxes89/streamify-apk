@@ -11,6 +11,10 @@ import com.maxrave.domain.repository.PlaylistRepository
 import com.maxrave.domain.repository.PodcastRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.LocalResource
+import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,12 +43,21 @@ class LibraryViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        stopKoin()
+        startKoin { modules(module { single<MediaPlayerHandler> { handler() } }) }
     }
 
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
+        stopKoin()
     }
+
+    private fun handler(): MediaPlayerHandler = Proxy.newProxyInstance(
+        MediaPlayerHandler::class.java.classLoader,
+        arrayOf(MediaPlayerHandler::class.java),
+    ) { _, _, _ -> null } as MediaPlayerHandler
+
 
     @Suppress("UNCHECKED_CAST")
     private inline fun <reified T> stubInterface(
@@ -144,7 +157,7 @@ class LibraryViewModelTest {
         advanceUntilIdle()
 
         assertEquals(LibraryChipType.LOCAL_PLAYLIST, vm.currentScreen.value)
-        assertEquals("local_playlist" to "local_playlist", script.written.single(), "the chip must be persisted through DataStore")
+        assertEquals("library_current_screen" to "local_playlist", script.written.single(), "the chip must be persisted through DataStore")
     }
 
     @Test

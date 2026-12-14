@@ -8,6 +8,10 @@ import com.maxrave.domain.data.model.browse.album.AlbumBrowse
 import com.maxrave.domain.repository.AlbumRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.Resource
+import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,12 +41,21 @@ class AlbumViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        stopKoin()
+        startKoin { modules(module { single<MediaPlayerHandler> { handler() } }) }
     }
 
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
+        stopKoin()
     }
+
+    private fun handler(): MediaPlayerHandler = Proxy.newProxyInstance(
+        MediaPlayerHandler::class.java.classLoader,
+        arrayOf(MediaPlayerHandler::class.java),
+    ) { _, _, _ -> null } as MediaPlayerHandler
+
 
     @Suppress("UNCHECKED_CAST")
     private inline fun <reified T> stubInterface(

@@ -4,6 +4,10 @@ import com.maxrave.domain.data.model.home.BrowsePage
 import com.maxrave.domain.data.model.home.Content
 import com.maxrave.domain.repository.HomeRepository
 import com.maxrave.domain.utils.Resource
+import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flow
@@ -34,12 +38,21 @@ class BrowseViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        stopKoin()
+        startKoin { modules(module { single<MediaPlayerHandler> { handler() } }) }
     }
 
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
+        stopKoin()
     }
+
+    private fun handler(): MediaPlayerHandler = Proxy.newProxyInstance(
+        MediaPlayerHandler::class.java.classLoader,
+        arrayOf(MediaPlayerHandler::class.java),
+    ) { _, _, _ -> null } as MediaPlayerHandler
+
 
     @Suppress("UNCHECKED_CAST")
     private inline fun <reified T> stubInterface(
@@ -136,7 +149,7 @@ class BrowseViewModelTest {
         advanceUntilIdle()
         assertTrue(vm.uiState.value is BrowseUIState.Error)
 
-        // Second call must pass through Loading again before the result.
+        // Second call must reset to Loading synchronously before the result.
         vm.getBrowsePage("FEmusic_moods", "next-token")
         assertEquals(BrowseUIState.Loading, vm.uiState.value, "getBrowsePage must reset to Loading before the new fetch")
         advanceUntilIdle()

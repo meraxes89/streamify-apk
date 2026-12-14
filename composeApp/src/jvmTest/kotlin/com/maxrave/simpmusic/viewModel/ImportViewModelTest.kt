@@ -109,6 +109,8 @@ class ImportViewModelTest {
 
         vm.import(Uri.parse(File(tempDir, "nope.json").absolutePath))
         advanceUntilIdle()
+        // The file read hops to Dispatchers.IO (a real thread) — give it a beat.
+        advanceUntilIdle()
 
         val state = vm.importState.value
         assertTrue(state is ImportProgress.Error, "an unreadable file must surface ImportProgress.Error, got $state")

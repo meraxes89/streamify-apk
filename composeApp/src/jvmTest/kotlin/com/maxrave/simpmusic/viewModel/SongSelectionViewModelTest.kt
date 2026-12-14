@@ -4,6 +4,10 @@ import com.maxrave.domain.data.entities.LocalPlaylistEntity
 import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.repository.LocalPlaylistRepository
 import com.maxrave.domain.repository.SongRepository
+import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,12 +40,21 @@ class SongSelectionViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        stopKoin()
+        startKoin { modules(module { single<MediaPlayerHandler> { handler() } }) }
     }
 
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
+        stopKoin()
     }
+
+    private fun handler(): MediaPlayerHandler = Proxy.newProxyInstance(
+        MediaPlayerHandler::class.java.classLoader,
+        arrayOf(MediaPlayerHandler::class.java),
+    ) { _, _, _ -> null } as MediaPlayerHandler
+
 
     @Suppress("UNCHECKED_CAST")
     private inline fun <reified T> stubInterface(
@@ -148,11 +161,15 @@ class SongSelectionViewModelTest {
         val script = SongScript()
         val vm = SongSelectionViewModel(script.repo(), localPlaylistRepo("Mixtape", "Favourites"))
 
+        // WhileSubscribed(5000): the sheet's list only flows to a collector.
+        val collected = mutableListOf<List<com.maxrave.domain.data.entities.LocalPlaylistEntity>>()
+        val job = kotlinx.coroutines.launch { vm.listLocalPlaylist.collect { collected.add(it) } }
         advanceUntilIdle()
+        job.cancel()
 
         assertEquals(
             listOf("Mixtape", "Favourites"),
-            vm.listLocalPlaylist.value.map { it.title },
+            collected.last().map { it.title },
             "the add-to-playlist sheet must offer the repository's local playlists",
         )
     }
