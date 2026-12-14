@@ -194,4 +194,54 @@ class AdminDtoTest {
         assertEquals("u-ada", sent["p_target_id"]?.jsonPrimitive?.content)
         assertEquals("false", sent["p_metadata"]?.jsonObject?.get("previous_is_admin")?.jsonPrimitive?.content)
     }
+
+    @Test
+    fun clientDecodesFleetOverviewAndListenerDevices() = runTest {
+        val executor = FakeExecutor(
+            mapOf(
+                "get_admin_fleet_overview" to """{
+                    "computed_at": "2026-12-14T10:00:00Z",
+                    "fleet": [{
+                        "app_version": "2.0.0",
+                        "version_code": 72,
+                        "platform": "android",
+                        "build_flavor": "standard",
+                        "online_devices_5m": 4,
+                        "active_devices_24h": 19,
+                        "total_registered_devices": 42,
+                        "online_users_5m": 4
+                    }]
+                }""",
+                "get_admin_listener_devices" to """{
+                    "user_id": "u-ada",
+                    "devices": [{
+                        "device_id": "dev-1",
+                        "platform": "android",
+                        "app_version": "2.0.0",
+                        "version_code": 72,
+                        "build_flavor": "standard",
+                        "last_active_at": "2026-12-14T09:58:00Z",
+                        "is_revoked": false
+                    }]
+                }""",
+            ),
+        )
+        val client = PlaneFCompanionClient(executor)
+
+        val fleet = client.getAdminFleetOverviewTyped()
+        assertTrue(fleet is RpcResult.Ok)
+        val fleetRow = (fleet as RpcResult.Ok).data.fleet.single()
+        assertEquals("2.0.0", fleetRow.appVersion)
+        assertEquals(72, fleetRow.versionCode)
+        assertEquals(19, fleetRow.activeDevices24h)
+
+        val devices = client.getAdminListenerDevices("u-ada")
+        assertTrue(devices is RpcResult.Ok)
+        val sentBody = executor.calls.single { it.first == "get_admin_listener_devices" }.second
+        assertEquals("u-ada", SupabaseRpcExecutor.DefaultJson.parseToJsonElement(sentBody).jsonObject["p_user_id"]?.jsonPrimitive?.content)
+        val dev = (devices as RpcResult.Ok).data.devices.single()
+        assertEquals("2.0.0", dev.appVersion)
+        assertEquals(72, dev.versionCode)
+        assertEquals("android", dev.platform)
+    }
 }

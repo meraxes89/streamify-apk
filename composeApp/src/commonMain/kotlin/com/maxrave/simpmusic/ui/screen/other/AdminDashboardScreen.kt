@@ -43,6 +43,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -127,6 +128,9 @@ import com.streamify.navigation.MotionResolver
 import com.streamify.sdui.SduiRuntimeConfig
 import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.AdminDashboardStatsDto
+import com.streamify.supabase.v5.AdminFleetOverviewResponseDto
+import com.streamify.supabase.v5.AdminFleetRowDto
+import com.streamify.supabase.v5.AdminListenerDeviceDto
 import com.streamify.supabase.v5.AdminTopTrackDto
 import kotlinx.coroutines.launch
 import multiplatform.network.cmptoast.ToastGravity
@@ -300,6 +304,7 @@ fun AdminDashboardScreen(
                 when (tab) {
                     0 -> AdminOverviewTab(
                         overview = state.overview,
+                        fleetOverview = state.fleetOverview,
                         onRetry = viewModel::retryOverview,
                     )
                     1 -> AdminTopTracksTab(
@@ -344,6 +349,7 @@ fun AdminDashboardScreen(
         AdminListenerDetailSheet(
             user = user,
             isSelf = state.detailIsSelf,
+            devices = state.detailDevices,
             roleActionInFlight = state.roleActionInFlight,
             onDismiss = viewModel::closeListenerDetail,
             onRequestRoleChange = viewModel::requestRoleChange,
@@ -432,6 +438,7 @@ private fun computedAtAgeMinutes(isoInstant: String?): Long? {
 @Composable
 private fun AdminOverviewTab(
     overview: AdminSectionState<AdminDashboardStatsDto>,
+    fleetOverview: AdminSectionState<AdminFleetOverviewResponseDto>,
     onRetry: () -> Unit,
 ) {
     Box(
@@ -609,6 +616,100 @@ private fun AdminOverviewTab(
                         AdminSectionHeading(stringResource(Res.string.admin_section_trend))
                         Spacer(modifier = Modifier.height(12.dp))
                         AdminTrendChart(trend = data.trend14d)
+                    }
+
+                    item {
+                        AdminSectionHeading(stringResource(Res.string.admin_section_version_fleet))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        AdminVersionFleetSection(fleetOverview = fleetOverview)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminVersionFleetSection(
+    fleetOverview: AdminSectionState<AdminFleetOverviewResponseDto>,
+) {
+    when (fleetOverview) {
+        is AdminSectionState.Loading -> {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        is AdminSectionState.Error -> {
+            Text(
+                text = stringResource(Res.string.admin_fleet_error),
+                style = typo().bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is AdminSectionState.Content -> {
+            val rows = fleetOverview.data.fleet
+                .sortedWith(compareByDescending<AdminFleetRowDto> { it.versionCode }.thenByDescending { it.activeDevices24h })
+            if (rows.isEmpty()) {
+                Text(
+                    text = stringResource(Res.string.admin_fleet_empty),
+                    style = typo().bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                return
+            }
+            val totalRegistered = rows.sumOf { it.totalRegisteredDevices }.coerceAtLeast(1L)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                rows.take(15).forEach { row ->
+                    val fraction = (row.totalRegisteredDevices.toFloat() / totalRegistered.toFloat()).coerceIn(0.02f, 1f)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        Res.string.admin_fleet_version_title,
+                                        row.appVersion,
+                                        row.versionCode,
+                                    ),
+                                    style = typo().titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        Res.string.admin_fleet_platform_flavor,
+                                        row.platform,
+                                        row.buildFlavor,
+                                    ),
+                                    style = typo().labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                            )
+                            Text(
+                                text = stringResource(
+                                    Res.string.admin_fleet_counts,
+                                    formatCount(row.activeDevices24h.toLong()),
+                                    formatCount(row.onlineUsers5m.toLong()),
+                                    formatCount(row.totalRegisteredDevices),
+                                ),
+                                style = typo().bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -1648,6 +1749,7 @@ private fun AdminBadge() {
 private fun AdminListenerDetailSheet(
     user: UserProfile,
     isSelf: Boolean,
+    devices: AdminSectionState<List<AdminListenerDeviceDto>>,
     roleActionInFlight: Boolean,
     onDismiss: () -> Unit,
     onRequestRoleChange: (UserProfile, Boolean) -> Unit,
@@ -1732,6 +1834,11 @@ private fun AdminListenerDetailSheet(
                 )
             }
 
+            Spacer(modifier = Modifier.height(12.dp))
+            AdminSectionHeading(stringResource(Res.string.admin_listener_devices_heading))
+            Spacer(modifier = Modifier.height(8.dp))
+            AdminListenerDevicesSection(devices = devices)
+
             Spacer(modifier = Modifier.height(16.dp))
 
             if (user.isAdmin) {
@@ -1796,6 +1903,95 @@ private fun AdminListenerDetailSheet(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(text = stringResource(Res.string.admin_promote_to_admin))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminListenerDevicesSection(
+    devices: AdminSectionState<List<AdminListenerDeviceDto>>,
+) {
+    when (devices) {
+        is AdminSectionState.Loading -> {
+            Text(
+                text = stringResource(Res.string.admin_listener_devices_loading),
+                style = typo().bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is AdminSectionState.Error -> {
+            Text(
+                text = stringResource(Res.string.admin_listener_devices_error),
+                style = typo().bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is AdminSectionState.Content -> {
+            val list = devices.data
+            if (list.isEmpty()) {
+                Text(
+                    text = stringResource(Res.string.admin_listener_devices_empty),
+                    style = typo().bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                return
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                list.take(5).forEach { device ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        Res.string.admin_fleet_version_title,
+                                        device.appVersion,
+                                        device.versionCode,
+                                    ),
+                                    style = typo().labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (device.isRevoked) {
+                                    Text(
+                                        text = stringResource(Res.string.admin_listener_device_revoked),
+                                        style = typo().labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                            val lastSeen = device.lastActiveAt?.takeIf { it.isNotBlank() }?.let { relativeAgoLabel(it) }
+                            val subtitle = buildString {
+                                append(
+                                    stringResource(
+                                        Res.string.admin_fleet_platform_flavor,
+                                        device.platform,
+                                        device.buildFlavor,
+                                    ),
+                                )
+                                if (!lastSeen.isNullOrBlank()) {
+                                    append(" · ")
+                                    append(lastSeen)
+                                }
+                            }
+                            Text(
+                                text = subtitle,
+                                style = typo().bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

@@ -21,6 +21,8 @@ class SettingsSyncRegistryTest {
             "equalizer_bands",
             "proxy_host",
             "local_tracking_enabled",
+            "now_playing_style",
+            "enable_liquid_glass",
         )
         for (key in forbidden) {
             assertFalse(key in SettingsSyncRegistry.keys, "Sensitive/local key '$key' must not be synced")

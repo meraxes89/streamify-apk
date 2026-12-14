@@ -434,6 +434,18 @@ BEGIN
     EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
         NULL; -- expected
     END;
+    BEGIN
+        PERFORM public.get_admin_fleet_overview();
+        RAISE EXCEPTION 'S27 REGRESSION: non-admin get_admin_fleet_overview succeeded';
+    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+        NULL; -- expected
+    END;
+    BEGIN
+        PERFORM public.get_admin_listener_devices('11111111-1111-4111-8111-111111111111');
+        RAISE EXCEPTION 'S27 REGRESSION: non-admin get_admin_listener_devices succeeded';
+    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+        NULL; -- expected
+    END;
 END $$;
 ROLLBACK;
 
@@ -454,6 +466,14 @@ BEGIN
     SELECT public.get_admin_top_tracks(7) INTO v_res;
     IF (v_res->>'computed_at') IS NULL OR NOT (v_res ? 'items') OR (v_res->>'window_days') IS NULL THEN
         RAISE EXCEPTION 'S27 REGRESSION: top-tracks envelope keys drifted from AdminDto: %', v_res;
+    END IF;
+    SELECT public.get_admin_fleet_overview() INTO v_res;
+    IF (v_res->>'computed_at') IS NULL OR NOT (v_res ? 'fleet') THEN
+        RAISE EXCEPTION 'S27 REGRESSION: fleet overview envelope keys drifted from AdminDto: %', v_res;
+    END IF;
+    SELECT public.get_admin_listener_devices('11111111-1111-4111-8111-111111111111') INTO v_res;
+    IF (v_res->>'user_id') IS NULL OR NOT (v_res ? 'devices') THEN
+        RAISE EXCEPTION 'S27 REGRESSION: listener devices envelope keys drifted from AdminDto: %', v_res;
     END IF;
 END $$;
 ROLLBACK;
