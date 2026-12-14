@@ -16,9 +16,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.Clock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlin.time.Clock
 
 /**
  * Single-flight cursor-based delta sync engine.
@@ -38,15 +38,18 @@ class VaultDeltaSyncEngine(
 
     suspend fun syncNow(): Result<Unit> =
         mutex.withLock {
-            val db =
-                database ?: return@withLock Result.failure(VaultError.UnsupportedPlatform()).also {
-                    _syncStatus.value = VaultSyncStatus.Failed(VaultError.UnsupportedPlatform())
-                }
-            val userId =
-                authTokenPort.currentUserId()
-                    ?: return@withLock Result.failure(VaultError.Unauthenticated()).also {
-                        _syncStatus.value = VaultSyncStatus.Failed(VaultError.Unauthenticated())
-                    }
+            val db = database
+            if (db == null) {
+                val err = VaultError.UnsupportedPlatform()
+                _syncStatus.value = VaultSyncStatus.Failed(err)
+                return@withLock Result.failure(err)
+            }
+            val userId = authTokenPort.currentUserId()
+            if (userId == null) {
+                val err = VaultError.Unauthenticated()
+                _syncStatus.value = VaultSyncStatus.Failed(err)
+                return@withLock Result.failure(err)
+            }
 
             _syncStatus.value = VaultSyncStatus.Syncing
 

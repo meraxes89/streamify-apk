@@ -6,6 +6,7 @@ import com.streamify.vault.data.crypto.VaultCryptoConstants
 import com.streamify.vault.data.crypto.VaultKeyringEngine
 import com.streamify.vault.spi.PackItemDescriptor
 import com.streamify.vault.spi.VaultLocalFileStore
+import com.streamify.vault.spi.useStream
 import okio.Buffer
 
 data class PendingSmallFileInput(
@@ -98,7 +99,7 @@ class PackfileArenaBuilder(
 
                 val fileCipherBuf = Buffer()
                 val summary =
-                    fileStore.openRangeSource(item.localPath, 0L, item.sizeBytes).use { src ->
+                    fileStore.openRangeSource(item.localPath, 0L, item.sizeBytes).useStream { src ->
                         cipher.encryptChunkStream(
                             fileId = item.fileId,
                             version = 1,

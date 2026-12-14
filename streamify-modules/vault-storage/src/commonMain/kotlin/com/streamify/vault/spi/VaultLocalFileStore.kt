@@ -2,6 +2,7 @@ package com.streamify.vault.spi
 
 import okio.BufferedSink
 import okio.BufferedSource
+import okio.Closeable
 
 data class VaultStorageDirectories(
     val thumbsDir: String,
@@ -53,4 +54,12 @@ interface VaultLocalFileStore {
         parent: String,
         child: String,
     ): String
+}
+
+internal inline fun <T : Closeable, R> T.useStream(block: (T) -> R): R {
+    try {
+        return block(this)
+    } finally {
+        runCatching { close() }
+    }
 }

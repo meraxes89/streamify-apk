@@ -11,6 +11,7 @@ import com.streamify.vault.spi.StorageGatewayPort
 import com.streamify.vault.spi.VaultAuthTokenPort
 import com.streamify.vault.spi.VaultCdnDownloadPort
 import com.streamify.vault.spi.VaultLocalFileStore
+import com.streamify.vault.spi.useStream
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -153,7 +154,7 @@ class ThumbnailAndPreviewManager(
             val dek = keyringEngine.unwrapDek(umk, row.wrapped_dek_b64, fileId)
             try {
                 val cipherSrc = Buffer().write(cipherBytes)
-                fileStore.openSink(tempPath).use { sink ->
+                fileStore.openSink(tempPath).useStream { sink ->
                     cipher.decryptChunkStream(
                         fileId = fileId,
                         version = row.version.toInt(),

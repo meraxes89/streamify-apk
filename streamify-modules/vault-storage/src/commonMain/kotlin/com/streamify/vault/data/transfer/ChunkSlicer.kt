@@ -5,6 +5,7 @@ import com.streamify.vault.data.crypto.ChunkCryptoSummary
 import com.streamify.vault.data.crypto.FramedSubchunkCipher
 import com.streamify.vault.data.crypto.VaultCryptoConstants
 import com.streamify.vault.spi.VaultLocalFileStore
+import com.streamify.vault.spi.useStream
 import okio.Buffer
 
 /**
@@ -30,7 +31,7 @@ class ChunkSlicer(
         if (totalSize == 0L) return hasher.digestHex()
 
         val buf = ByteArray(HASH_BUFFER_BYTES)
-        fileStore.openRangeSource(localPath, 0L, totalSize).use { source ->
+        fileStore.openRangeSource(localPath, 0L, totalSize).useStream { source ->
             while (true) {
                 val n = source.read(buf, 0, buf.size)
                 if (n < 0) break
@@ -62,8 +63,8 @@ class ChunkSlicer(
                 minOf(VaultCryptoConstants.CHUNK_SIZE_BYTES.toLong(), (totalFileSize - chunkOffset).coerceAtLeast(0L))
             }
 
-        fileStore.openRangeSource(localPath, chunkOffset, plainSize).use { plainSrc ->
-            fileStore.openSink(stagingCipherPath).use { cipherSink ->
+        fileStore.openRangeSource(localPath, chunkOffset, plainSize).useStream { plainSrc ->
+            fileStore.openSink(stagingCipherPath).useStream { cipherSink ->
                 return cipher.encryptChunkStream(
                     fileId = fileId,
                     version = version,
@@ -98,7 +99,7 @@ class ChunkSlicer(
             }
         val outBuffer = Buffer()
         val summary =
-            fileStore.openRangeSource(localPath, chunkOffset, plainSize).use { plainSrc ->
+            fileStore.openRangeSource(localPath, chunkOffset, plainSize).useStream { plainSrc ->
                 cipher.encryptChunkStream(
                     fileId = fileId,
                     version = version,

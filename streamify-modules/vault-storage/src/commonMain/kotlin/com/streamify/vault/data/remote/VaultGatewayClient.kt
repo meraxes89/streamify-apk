@@ -5,6 +5,7 @@ import com.streamify.vault.spi.PackItemDescriptor
 import com.streamify.vault.spi.SignedChunkUrl
 import com.streamify.vault.spi.StorageGatewayPort
 import com.streamify.vault.spi.VaultCdnDownloadPort
+import com.streamify.vault.spi.useStream
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -172,7 +173,7 @@ class VaultGatewayClient(
                             override val contentLength: Long = contentLength
 
                             override suspend fun writeTo(channel: ByteWriteChannel) {
-                                sourceProvider().use { src ->
+                                sourceProvider().useStream { src ->
                                     val buf = ByteArray(STREAM_BUFFER_BYTES)
                                     while (true) {
                                         val n = src.read(buf, 0, buf.size)
@@ -290,7 +291,7 @@ class VaultGatewayClient(
      * Downloads either a full asset or a byte-range slice (`bytes=start-end`) directly
      * from the pre-signed CDN URL without attaching gateway authorization headers.
      */
-    suspend fun downloadRangeBytes(
+    override suspend fun downloadRangeBytes(
         signedUrl: String,
         packOffset: Long? = null,
         storedSize: Int? = null,
@@ -310,7 +311,7 @@ class VaultGatewayClient(
     /**
      * Streams a signed CDN object or byte-range directly into an Okio [BufferedSink].
      */
-    suspend fun downloadToSink(
+    override suspend fun downloadToSink(
         signedUrl: String,
         sink: BufferedSink,
         packOffset: Long? = null,

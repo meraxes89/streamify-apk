@@ -23,6 +23,7 @@ import com.streamify.vault.spi.VaultAuthTokenPort
 import com.streamify.vault.spi.VaultCdnDownloadPort
 import com.streamify.vault.spi.VaultLocalFileStore
 import com.streamify.vault.spi.VaultTransferScheduler
+import com.streamify.vault.spi.useStream
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +41,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.yield
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 
 /**
  * Coordinates resumable background uploads (64 MiB chunk streaming + `< 4 MiB` Packfile Arena)
@@ -624,7 +625,7 @@ class ChainedTransferManager(
             var remainingFilePlain = fileRow.size_bytes
             var bytesTransferred = 0L
 
-            fileStore.openSink(partPath).use { plainSink ->
+            fileStore.openSink(partPath).useStream { plainSink ->
                 for (windowStart in 0 until totalChunks step VaultGatewayClient.MAX_SIGN_BATCH) {
                     when (checkInterrupted(row.transfer_id)) {
                         TransferStatus.PAUSED -> {
@@ -673,7 +674,7 @@ class ChainedTransferManager(
                                                 signedWindow[chunkIdx]
                                                     ?: throw VaultError.GatewayUnavailable("Missing signed URL for chunk $chunkIdx")
                                             val staged = fileStore.joinPath(dirs.stagingDir, "${fileRow.file_id}_dl_$chunkIdx.enc")
-                                            fileStore.openSink(staged).use { stagedSink ->
+                                            fileStore.openSink(staged).useStream { stagedSink ->
                                                 cdnDownloader
                                                     .downloadToSink(
                                                         signedUrl = entry.url,
@@ -701,7 +702,7 @@ class ChainedTransferManager(
                                 minOf(fileRow.chunk_size, remainingFilePlain).toInt()
                             }
                         try {
-                            fileStore.openRangeSource(staged, 0L, stagedLen).use { cipherSrc ->
+                            fileStore.openRangeSource(staged, 0L, stagedLen).useStream { cipherSrc ->
                                 cipher.decryptChunkStream(
                                     fileId = fileRow.file_id,
                                     version = version,
