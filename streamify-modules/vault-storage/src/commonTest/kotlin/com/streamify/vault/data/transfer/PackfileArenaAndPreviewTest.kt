@@ -14,6 +14,7 @@ import okio.BufferedSink
 import okio.BufferedSource
 import okio.Sink
 import okio.Timeout
+import okio.buffer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -105,7 +106,7 @@ class PackfileArenaAndPreviewTest {
 
         override fun openSink(path: String): BufferedSink {
             val buf = Buffer()
-            return okio.buffer(
+            return (
                 object : Sink {
                     override fun write(
                         source: Buffer,
@@ -121,8 +122,8 @@ class PackfileArenaAndPreviewTest {
                     override fun close() {
                         files[path] = buf.readByteArray()
                     }
-                },
-            )
+                }
+            ).buffer()
         }
 
         override fun atomicMove(

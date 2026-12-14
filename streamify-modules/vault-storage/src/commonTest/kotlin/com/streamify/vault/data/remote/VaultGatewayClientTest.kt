@@ -132,7 +132,7 @@ class VaultGatewayClientTest {
                 MockEngine { req ->
                     when {
                         req.url.encodedPath == "/v2/sign" -> {
-                            val bodyStr = String(req.body.toByteArray())
+                            val bodyStr = req.body.toByteArray().decodeToString()
                             chunkBatches += bodyStr
                             val indices = Regex("\\d+").findAll(bodyStr.substringAfter("chunk_indices")).map { it.value }.toList()
                             val entries =
