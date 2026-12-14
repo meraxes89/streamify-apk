@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import com.maxrave.data.io.getHomeFolderPath
+import com.streamify.vault.api.VaultInputSource
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.KeyboardFocusManager
@@ -48,6 +49,37 @@ internal fun showOpenFileDialog(
         val chosen = dialog.file?.let { File(dialog.directory, it) }
         dialog.dispose()
         onResult(chosen)
+    }
+}
+
+@Composable
+actual fun rememberVaultSourcePicker(onResult: (List<VaultInputSource>) -> Unit): FilePickerLauncher {
+    val currentOnResult by rememberUpdatedState(onResult)
+    return remember {
+        object : FilePickerLauncher {
+            override fun launch() {
+                SwingUtilities.invokeLater {
+                    val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow as? Frame
+                    val dialog =
+                        FileDialog(owner, null, FileDialog.LOAD).apply {
+                            isMultipleMode = true
+                        }
+                    dialog.isVisible = true
+                    val chosen = dialog.files?.toList().orEmpty()
+                    dialog.dispose()
+                    currentOnResult(
+                        chosen.map { file ->
+                            VaultInputSource(
+                                platformHandle = file.absolutePath,
+                                displayName = file.name,
+                                sizeBytes = file.length(),
+                                lastModifiedMs = file.lastModified(),
+                            )
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 

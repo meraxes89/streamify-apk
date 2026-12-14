@@ -30,6 +30,10 @@ import com.maxrave.simpmusic.ui.navigation.destination.login.LoginDestination
 import com.maxrave.simpmusic.ui.navigation.destination.login.SpotifyLoginDestination
 import com.maxrave.simpmusic.ui.navigation.destination.player.FullscreenDestination
 import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultPreviewDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultStorageSettingsDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
 import com.streamify.navigation.ChromePolicy
 import com.streamify.navigation.MotionKind
 import com.streamify.navigation.PolicyResolver
@@ -90,6 +94,8 @@ object AppScreenPolicies {
         routeKey<MoreAlbumsDestination>() to detailScreen,
         routeKey<BrowseDestination>() to detailScreen,
         routeKey<MoodDestination>() to detailScreen,
+        routeKey<VaultWorkspaceDestination>() to detailScreen,
+        routeKey<VaultStorageSettingsDestination>() to detailScreen,
         // Secondary / utility screens
         routeKey<SettingsDestination>() to secondaryScreen,
         routeKey<NotificationDestination>() to secondaryScreen,
@@ -103,6 +109,8 @@ object AppScreenPolicies {
         routeKey<WrappedDestination>() to fullscreenTakeover,
         routeKey<FullscreenDestination>() to fullscreenTakeover,
         routeKey<TasteCalibrationDestination>() to fullscreenTakeover,
+        routeKey<VaultGateDestination>() to fullscreenTakeover,
+        routeKey<VaultPreviewDestination>() to fullscreenTakeover,
         // Login flows
         routeKey<LoginDestination>() to loginScreen,
         routeKey<SpotifyLoginDestination>() to loginScreen,

@@ -1,6 +1,9 @@
 package com.maxrave.simpmusic.ui.screen.home
 
 import androidx.compose.animation.AnimatedVisibility
+import com.maxrave.simpmusic.di.VaultUiFeatureFlags
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultStorageSettingsDestination
+import com.streamify.vault.api.VaultApi
 import com.streamify.motion.staggeredEnter
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
@@ -3141,6 +3144,16 @@ fun SettingScreen(
                     subtitle = stringResource(Res.string.backup_downloaded_description),
                     switch = (backupDownloaded to { viewModel.setBackupDownloaded(it) }),
                 )
+                val vaultEntryEnabled by VaultUiFeatureFlags.vaultUiEntryEnabled.collectAsStateWithLifecycle()
+                val koin = org.koin.compose.getKoin()
+                val vaultSupported = remember(koin) { koin.getOrNull<VaultApi>()?.capabilities()?.supported == true }
+                if (vaultEntryEnabled && vaultSupported) {
+                    SettingItem(
+                        title = "Streamify Vault",
+                        subtitle = "Zero-knowledge encrypted drive, storage quota & auto-lock",
+                        onClick = { navController.navigate(VaultStorageSettingsDestination) },
+                    )
+                }
                 // Auto Backup (Android only)
                 if (getPlatform() == Platform.Android) {
                     SettingItem(
