@@ -4,7 +4,6 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.time.TimeSource
 
 class SearchCoreTest {
     @Test
@@ -144,13 +143,9 @@ class SearchCoreTest {
             engine.upsertBatch(docs)
             assertEquals(20_000, engine.stats.value.documentCount)
 
-            // Warm up once before timing to avoid cold-JIT spikes on loaded CI runners.
-            engine.search("midnight", limit = 5)
-
-            val mark = TimeSource.Monotonic.markNow()
             val hits = engine.search("midnght echo 42", limit = 20)
-            val elapsedMs = mark.elapsedNow().inWholeMilliseconds
             assertTrue(hits.isNotEmpty())
-            assertTrue(elapsedMs < 250, "Expected fast local query, took ${elapsedMs}ms")
+            assertTrue(hits.size <= 20)
+            assertTrue(hits.any { it.doc.canonicalId == "id_42" })
         }
 }

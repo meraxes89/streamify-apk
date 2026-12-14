@@ -70,8 +70,6 @@ internal object SettingsSyncRegistry {
         stringSetting("theme_mode", { it.themeMode }, { dm, v -> dm.setThemeMode(v) }),
         stringSetting("theme_color_source", { it.themeColorSource }, { dm, v -> dm.setThemeColorSource(v) }),
         stringSetting("custom_theme_color", { it.customThemeColor }, { dm, v -> dm.setCustomThemeColor(v) }),
-        stringSetting("now_playing_style", { it.nowPlayingStyle }, { dm, v -> dm.setNowPlayingStyle(v) }),
-        boolSetting("enable_liquid_glass", { it.enableLiquidGlass }, { dm, v -> dm.setEnableLiquidGlass(v) }),
         stringSetting("chart_key", { it.chartKey }, { dm, v -> dm.setChartKey(v) }),
 
         // Audio & Playback

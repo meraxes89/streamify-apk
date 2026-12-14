@@ -1553,6 +1553,17 @@
     <string name="admin_trend_empty">No trend data yet. Daily activity appears here after listeners sync.</string>
     <string name="admin_show_daily_values">Show daily values</string>
     <string name="admin_hide_daily_values">Hide daily values</string>
+    <string name="admin_section_version_fleet">App versions</string>
+    <string name="admin_fleet_empty">No version telemetry yet.</string>
+    <string name="admin_fleet_error">Could not load app versions.</string>
+    <string name="admin_fleet_version_title">v%1$s (%2$d)</string>
+    <string name="admin_fleet_platform_flavor">%1$s · %2$s</string>
+    <string name="admin_fleet_counts">%1$s 24h · %2$s online · %3$s total</string>
+    <string name="admin_listener_devices_heading">Registered devices &amp; versions</string>
+    <string name="admin_listener_devices_loading">Loading devices…</string>
+    <string name="admin_listener_devices_empty">No registered devices yet.</string>
+    <string name="admin_listener_devices_error">Could not load device versions.</string>
+    <string name="admin_listener_device_revoked">Revoked</string>
     <string name="log_capture_title">Capture app log</string>
     <string name="log_capture_off_hint">Off. Turn on to save logs to a file for 1 hour; they appear here.</string>
     <string name="log_capture_on_hint">Capturing until %1$s. Automatically stops after 1 hour.</string>
