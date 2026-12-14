@@ -293,8 +293,8 @@ class VaultGatewayClient(
      */
     override suspend fun downloadRangeBytes(
         signedUrl: String,
-        packOffset: Long? = null,
-        storedSize: Int? = null,
+        packOffset: Long?,
+        storedSize: Int?,
     ): Result<ByteArray> =
         runVaultCall {
             val response =
@@ -314,8 +314,8 @@ class VaultGatewayClient(
     override suspend fun downloadToSink(
         signedUrl: String,
         sink: BufferedSink,
-        packOffset: Long? = null,
-        storedSize: Int? = null,
+        packOffset: Long?,
+        storedSize: Int?,
     ): Result<Long> =
         runVaultCall {
             val response =
