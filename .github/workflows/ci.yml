@@ -133,7 +133,7 @@ jobs:
             packaging:
               - 'desktopApp/build.gradle.kts'
               - 'composeApp/proguard-desktop-rules.pro'
-              - 'gradle/**'
+              - 'gradle/wrapper/**'
               - 'gradle.properties'
               - 'gradlew'
               - 'gradlew.bat'

@@ -67,7 +67,7 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew :composeApp:compileKotlinWasmJs :composeApp:wasmJsProcessResources \
-            --stacktrace \
+            --build-cache --stacktrace \
             -Dorg.gradle.jvmargs="-Xmx8g -XX:+UseParallelGC" \
             -Dkotlin.daemon.jvmargs="-Xmx8g"
 
@@ -79,7 +79,7 @@ jobs:
             echo "Attempt $attempt: Running wasmJsBrowserDistribution..."
             ./gradlew :composeApp:wasmJsBrowserDistribution \
               --no-daemon \
-              --stacktrace \
+              --build-cache --stacktrace \
               -Dorg.gradle.jvmargs="-Xmx10g -XX:+UseParallelGC" \
               -Dkotlin.daemon.jvmargs="-Xmx10g" && break || {
                 if [ $attempt -eq 3 ]; then
