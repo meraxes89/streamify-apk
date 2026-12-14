@@ -95,7 +95,7 @@ class SearchViewModelTest {
         when (method.name) {
             // The MoodAndGenres prelude in init — an Error resource keeps
             // the optional mood tiles empty without touching the network.
-            "getMoodAndMomentsData" -> flowOf<Any?>(Resource.Error("moods unavailable"))
+            "getMoodAndMomentsData" -> flowOf<Any?>(Resource.Error<Any?>("moods unavailable"))
             else -> flowOf<Any?>(null)
         }
     } as HomeRepository

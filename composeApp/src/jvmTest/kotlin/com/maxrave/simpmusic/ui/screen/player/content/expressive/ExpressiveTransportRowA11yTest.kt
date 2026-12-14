@@ -32,8 +32,8 @@ class ExpressiveTransportRowA11yTest {
 
     @Test
     fun repeatIconMirrorsRepeatState() {
-        assertEquals(SimpIcons.RepeatOne, repeatIconFor(RepeatState.One()), "repeat-one must show the RepeatOne icon")
-        assertEquals(SimpIcons.Repeat, repeatIconFor(RepeatState.All()), "repeat-all must show the plain Repeat icon")
-        assertEquals(SimpIcons.Repeat, repeatIconFor(RepeatState.None()), "repeat-off must show the plain Repeat icon")
+        assertEquals(SimpIcons.RepeatOne, repeatIconFor(RepeatState.One), "repeat-one must show the RepeatOne icon")
+        assertEquals(SimpIcons.Repeat, repeatIconFor(RepeatState.All), "repeat-all must show the plain Repeat icon")
+        assertEquals(SimpIcons.Repeat, repeatIconFor(RepeatState.None), "repeat-off must show the plain Repeat icon")
     }
 }
