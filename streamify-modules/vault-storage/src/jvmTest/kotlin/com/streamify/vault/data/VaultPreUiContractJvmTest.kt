@@ -357,6 +357,8 @@ class VaultPreUiContractJvmTest {
                             parentId = parentId,
                             name = name,
                             colorHex = colorHex,
+                            createdAt = "2026-12-14T00:00:00Z",
+                            updatedAt = "2026-12-14T00:00:00Z",
                         )
                     remoteFolders[id] = dto
                     return Result.success(dto)
@@ -481,6 +483,8 @@ class VaultPreUiContractJvmTest {
                                 wrappedDekB64 = item.wrappedDekB64 ?: "",
                                 blake3Hex = item.blake3Hex ?: "",
                                 state = "ACTIVE",
+                                createdAt = "2026-12-14T00:00:00Z",
+                                updatedAt = "2026-12-14T00:00:00Z",
                             )
                     }
                     return Result.success(assetId)

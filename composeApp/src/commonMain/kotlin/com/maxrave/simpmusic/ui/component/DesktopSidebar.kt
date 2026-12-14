@@ -86,7 +86,6 @@ import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.domain.data.model.library.LibraryCollectionPreview
 import com.maxrave.simpmusic.di.VaultUiFeatureFlags
 import com.maxrave.simpmusic.ui.icon.Memory
-import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.screen.vault.navigateToVaultEntry
 import com.streamify.vault.api.VaultApi
 import com.streamify.vault.api.VaultUnlockState

@@ -77,7 +77,7 @@ class PackfileArenaAndPreviewTest {
         val files = mutableMapOf<String, ByteArray>()
 
         override fun directories(): VaultStorageDirectories =
-            VaultStorageDirectories("/vault/thumbs", "/vault/offline", "/vault/previews", "/vault/staging")
+            VaultStorageDirectories("/vault/thumbs", "/vault/offline", "/vault/previews", "/vault/staging", "/vault/spool")
 
         override fun exists(path: String): Boolean = path in files
 

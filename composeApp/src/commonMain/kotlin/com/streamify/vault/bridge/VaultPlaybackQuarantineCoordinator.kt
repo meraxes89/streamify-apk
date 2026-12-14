@@ -59,8 +59,9 @@ class VaultPlaybackQuarantineCoordinator(
         runCatching { StreamifySyncEngine.flushActivePlaybackSession() }
 
         // 2. Ensure Listen Together does not broadcast private Vault playback
-        if (listenTogetherRepository?.room?.value?.inRoom == true) {
-            runCatching { listenTogetherRepository.leaveRoom() }
+        val ltRepo = listenTogetherRepository
+        if (ltRepo?.room?.value?.inRoom == true) {
+            runCatching { ltRepo.leaveRoom() }
         }
 
         // 3. Switch origin gate and hold active playback lease so evictOfflineCopy refuses deletion
@@ -129,7 +130,7 @@ class VaultPlaybackQuarantineCoordinator(
         val repo = songRepository ?: return
         runCatching {
             val savedQueue = repo.getSavedQueue().firstOrNull().orEmpty()
-            if (savedQueue.any { PlaybackOriginGate.isVaultPrivateMediaId(it.videoId) }) {
+            if (savedQueue.any { queue -> queue.listTrack.any { PlaybackOriginGate.isVaultPrivateMediaId(it.videoId) } }) {
                 repo.removeQueue()
             }
         }
