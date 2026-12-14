@@ -15,6 +15,8 @@ import com.streamify.supabase.SupabaseAdminClient
 import com.streamify.supabase.SupabaseClient
 import com.streamify.supabase.UserProfile
 import com.streamify.supabase.v5.AdminDashboardStatsDto
+import com.streamify.supabase.v5.AdminFleetOverviewResponseDto
+import com.streamify.supabase.v5.AdminListenerDeviceDto
 import com.streamify.supabase.v5.AdminTopTracksResponseDto
 import com.streamify.supabase.v5.PlaneFCompanionClient
 import com.streamify.supabase.v5.RpcResult
@@ -80,6 +82,7 @@ sealed interface AdminEvent {
 data class AdminUiState(
     val forbidden: Boolean = false,
     val overview: AdminSectionState<AdminDashboardStatsDto> = AdminSectionState.Loading,
+    val fleetOverview: AdminSectionState<AdminFleetOverviewResponseDto> = AdminSectionState.Loading,
     val topTracks: AdminSectionState<AdminTopTracksResponseDto> = AdminSectionState.Loading,
     val topWindowDays: Int = DEFAULT_TOP_WINDOW_DAYS,
     val isRefreshing: Boolean = false,
@@ -89,6 +92,7 @@ data class AdminUiState(
     val listenersLoadMoreFailed: Boolean = false,
     val detailUser: UserProfile? = null,
     val detailIsSelf: Boolean = false,
+    val detailDevices: AdminSectionState<List<AdminListenerDeviceDto>> = AdminSectionState.Loading,
     val pendingRoleChange: PendingRoleChange? = null,
     val roleActionInFlight: Boolean = false,
     val sduiSnapshot: SduiDiagnosticsSnapshot? = null,
@@ -136,6 +140,7 @@ class AdminViewModel(
     val events: SharedFlow<AdminEvent> = _events.asSharedFlow()
 
     private var listenersSearchJob: Job? = null
+    private var detailDevicesJob: Job? = null
 
     init {
         if (isAdminProvider()) {
@@ -151,6 +156,7 @@ class AdminViewModel(
             _uiState.update { it.copy(isRefreshing = true) }
             try {
                 loadOverview()
+                loadFleetOverview()
                 loadTopTracks(_uiState.value.topWindowDays)
                 loadListeners(_uiState.value.listenersQuery, offset = 0, append = false)
             } finally {
@@ -161,7 +167,10 @@ class AdminViewModel(
 
     fun retryOverview() {
         if (_uiState.value.forbidden) return
-        viewModelScope.launch { loadOverview() }
+        viewModelScope.launch {
+            loadOverview()
+            loadFleetOverview()
+        }
     }
 
     fun retryTopTracks() {
@@ -202,14 +211,30 @@ class AdminViewModel(
     }
 
     fun openListenerDetail(user: UserProfile) {
+        detailDevicesJob?.cancel()
         _uiState.update {
-            it.copy(detailUser = user, detailIsSelf = user.id == currentUserIdProvider())
+            it.copy(
+                detailUser = user,
+                detailIsSelf = user.id == currentUserIdProvider(),
+                detailDevices = AdminSectionState.Loading,
+            )
+        }
+        detailDevicesJob = viewModelScope.launch {
+            loadListenerDevices(user.id)
         }
     }
 
     fun closeListenerDetail() {
         if (!_uiState.value.roleActionInFlight) {
-            _uiState.update { it.copy(detailUser = null, detailIsSelf = false) }
+            detailDevicesJob?.cancel()
+            detailDevicesJob = null
+            _uiState.update {
+                it.copy(
+                    detailUser = null,
+                    detailIsSelf = false,
+                    detailDevices = AdminSectionState.Loading,
+                )
+            }
         }
     }
 
@@ -500,6 +525,78 @@ class AdminViewModel(
         }
     }
 
+    private suspend fun loadFleetOverview() {
+        val mark = TimeSource.Monotonic.markNow()
+        try {
+            when (val result = planeF.getAdminFleetOverviewTyped()) {
+                is RpcResult.Ok -> _uiState.update {
+                    it.copy(
+                        fleetOverview = AdminSectionState.Content(
+                            data = result.data,
+                            requestDurationMs = mark.elapsedNow().inWholeMilliseconds,
+                        ),
+                    )
+                }
+                else -> handleFailure(
+                    result = result,
+                    previous = _uiState.value.fleetOverview,
+                    applyError = { state, kind -> state.copy(fleetOverview = AdminSectionState.Error(kind)) },
+                    applyStale = { state, prev -> state.copy(fleetOverview = prev.copy(isStaleRefresh = true)) },
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(TAG, "Fleet overview load failed", e)
+            applySectionError(
+                previous = _uiState.value.fleetOverview,
+                kind = AdminErrorKind.Offline,
+                applyError = { state, kind -> state.copy(fleetOverview = AdminSectionState.Error(kind)) },
+                applyStale = { state, prev ->
+                    @Suppress("UNCHECKED_CAST")
+                    state.copy(
+                        fleetOverview = (prev as AdminSectionState.Content<AdminFleetOverviewResponseDto>).copy(isStaleRefresh = true),
+                    )
+                },
+            )
+        }
+    }
+
+    private suspend fun loadListenerDevices(userId: String) {
+        val mark = TimeSource.Monotonic.markNow()
+        try {
+            when (val result = planeF.getAdminListenerDevices(userId)) {
+                is RpcResult.Ok -> {
+                    if (_uiState.value.detailUser?.id != userId) return
+                    _uiState.update {
+                        it.copy(
+                            detailDevices = AdminSectionState.Content(
+                                data = result.data.devices,
+                                requestDurationMs = mark.elapsedNow().inWholeMilliseconds,
+                            ),
+                        )
+                    }
+                }
+                else -> {
+                    if (_uiState.value.detailUser?.id != userId) return
+                    handleFailure<List<AdminListenerDeviceDto>>(
+                        result = result,
+                        previous = _uiState.value.detailDevices,
+                        applyError = { state, kind -> state.copy(detailDevices = AdminSectionState.Error(kind)) },
+                        applyStale = { state, prev -> state.copy(detailDevices = prev.copy(isStaleRefresh = true)) },
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(TAG, "Listener devices load failed", e)
+            if (_uiState.value.detailUser?.id == userId) {
+                _uiState.update { it.copy(detailDevices = AdminSectionState.Error(AdminErrorKind.Offline)) }
+            }
+        }
+    }
+
     private suspend fun loadTopTracks(windowDays: Int) {
         val mark = TimeSource.Monotonic.markNow()
         try {
@@ -542,7 +639,7 @@ class AdminViewModel(
     }
 
     private fun <T> handleFailure(
-        result: RpcResult<T>,
+        result: RpcResult<*>,
         previous: AdminSectionState<*>,
         applyError: (AdminUiState, AdminErrorKind) -> AdminUiState,
         applyStale: (AdminUiState, AdminSectionState.Content<T>) -> AdminUiState,

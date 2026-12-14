@@ -24,12 +24,16 @@ object StreamifyDefaultsInitializer {
     private const val DEFAULTS_V2_KEY = "streamify_defaults_v2_applied"
     private const val DEFAULTS_V3_ALL_APPLIED_KEY = "streamify_defaults_v3_all_applied"
     private const val DEFAULTS_V4_ALL_APPLIED_KEY = "streamify_defaults_v4_all_applied"
+    const val DEFAULTS_V5_ALL_APPLIED_KEY = "streamify_defaults_v5_all_applied"
     const val LIQUID_GLASS_DEFAULT_V1_KEY = "streamify_liquid_glass_default_v1_applied"
     const val ALBUM_ART_THEME_DEFAULT_V1_KEY = "streamify_album_art_theme_default_v1_applied"
 
     suspend fun initialize(
         dataStoreManager: DataStoreManager,
         waitForInteractiveReady: Boolean = true,
+        onResetBestPart: (suspend () -> Unit)? = {
+            com.maxrave.simpmusic.data.bestpart.BestPartRepository.shared.setShowPill(true)
+        },
     ) {
         try {
             if (waitForInteractiveReady &&
@@ -40,7 +44,12 @@ object StreamifyDefaultsInitializer {
             }
 
             // Fast path: 1 read, 0 writes on every repeat launch after all defaults have been seeded.
+            if (dataStoreManager.getString(DEFAULTS_V5_ALL_APPLIED_KEY).first() == DataStoreManager.TRUE) {
+                return
+            }
+
             if (dataStoreManager.getString(DEFAULTS_V4_ALL_APPLIED_KEY).first() == DataStoreManager.TRUE) {
+                applyV200FeatureDefaults(dataStoreManager, onResetBestPart)
                 return
             }
 
@@ -58,6 +67,7 @@ object StreamifyDefaultsInitializer {
 
             if (dataStoreManager.getString(DEFAULTS_V3_ALL_APPLIED_KEY).first() == DataStoreManager.TRUE) {
                 dataStoreManager.putString(DEFAULTS_V4_ALL_APPLIED_KEY, DataStoreManager.TRUE)
+                applyV200FeatureDefaults(dataStoreManager, onResetBestPart)
                 return
             }
 
@@ -131,8 +141,26 @@ object StreamifyDefaultsInitializer {
 
             dataStoreManager.putString(DEFAULTS_V3_ALL_APPLIED_KEY, DataStoreManager.TRUE)
             dataStoreManager.putString(DEFAULTS_V4_ALL_APPLIED_KEY, DataStoreManager.TRUE)
+            applyV200FeatureDefaults(dataStoreManager, onResetBestPart)
         } catch (e: Exception) {
             Logger.e("Streamify: Failed to initialize defaults: ${e.message}", TAG)
         }
+    }
+
+    private suspend fun applyV200FeatureDefaults(
+        dataStoreManager: DataStoreManager,
+        onResetBestPart: (suspend () -> Unit)?,
+    ) {
+        Logger.d("Streamify: Applying v2.0.0 feature defaults (Apple Music, Liquid Glass, Sovereign GPU, JioSaavn, Best Part)", TAG)
+        dataStoreManager.setNowPlayingStyle(DataStoreManager.NOW_PLAYING_STYLE_APPLE_MUSIC)
+        dataStoreManager.setEnableLiquidGlass(true)
+        dataStoreManager.putString(LIQUID_GLASS_DEFAULT_V1_KEY, DataStoreManager.TRUE)
+        dataStoreManager.putString(
+            com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController.PREF_KEY_SOVEREIGN_GRAPHICS_BETA,
+            DataStoreManager.TRUE,
+        )
+        dataStoreManager.setJioSaavnEnabled(true)
+        onResetBestPart?.invoke()
+        dataStoreManager.putString(DEFAULTS_V5_ALL_APPLIED_KEY, DataStoreManager.TRUE)
     }
 }

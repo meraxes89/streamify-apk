@@ -64,6 +64,8 @@ class AdminViewModelTest {
     ) {
         val calls = mutableListOf<Pair<String, String>>()
         var dashboard: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(DASHBOARD_JSON)) }
+        var fleetOverview: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(FLEET_JSON)) }
+        var listenerDevices: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(LISTENER_DEVICES_JSON)) }
         var topTracks: () -> RpcResult<JsonObject> = { RpcResult.Ok(parse(TOP_TRACKS_JSON)) }
 
         override suspend fun <T> invoke(
@@ -73,7 +75,12 @@ class AdminViewModelTest {
             decode: (JsonObject) -> T,
         ): RpcResult<T> {
             calls += rpcName to bodyJson
-            val result = if (rpcName == "get_admin_dashboard_stats") dashboard() else topTracks()
+            val result = when (rpcName) {
+                "get_admin_dashboard_stats" -> dashboard()
+                "get_admin_fleet_overview" -> fleetOverview()
+                "get_admin_listener_devices" -> listenerDevices()
+                else -> topTracks()
+            }
             return when (result) {
                 is RpcResult.Ok -> RpcResult.Ok(decode(result.data))
                 else -> {
@@ -455,5 +462,34 @@ class AdminViewModelTest {
         val content = vm.uiState.value.listeners as AdminSectionState.Content
         assertFalse(content.data.users.single().isAdmin)
         assertFalse(vm.uiState.value.roleActionInFlight)
+    }
+
+    @Test
+    fun fleetOverviewAndListenerDetailDevicesLoad() = runTest(testDispatcher) {
+        val vm = listenersViewModel(
+            FakeExecutor(),
+            usersLoader = { _, _, _ -> Result.success(AdminUsersPage(users = listOf(listenerAda), totalCount = 1)) },
+        )
+        advanceUntilIdle()
+
+        val fleet = vm.uiState.value.fleetOverview as AdminSectionState.Content
+        assertEquals("2.0.0", fleet.data.fleet.single().appVersion)
+        assertEquals(72, fleet.data.fleet.single().versionCode)
+
+        vm.openListenerDetail(listenerAda)
+        advanceUntilIdle()
+
+        val devices = vm.uiState.value.detailDevices as AdminSectionState.Content
+        assertEquals("2.0.0", devices.data.single().appVersion)
+        assertEquals("android", devices.data.single().platform)
+
+        vm.closeListenerDetail()
+        assertEquals(null, vm.uiState.value.detailUser)
+        assertTrue(vm.uiState.value.detailDevices is AdminSectionState.Loading)
+    }
+
+    private companion object {
+        const val FLEET_JSON = """{"computed_at":"2026-12-14T10:00:00Z","fleet":[{"app_version":"2.0.0","version_code":72,"platform":"android","build_flavor":"standard","active_devices_24h":5,"online_users_5m":2,"total_registered_devices":10}]}"""
+        const val LISTENER_DEVICES_JSON = """{"user_id":"u-ada","devices":[{"device_id":"d1","platform":"android","app_version":"2.0.0","version_code":72,"build_flavor":"standard","last_active_at":"2026-12-14T09:50:00Z","is_revoked":false}]}"""
     }
 }

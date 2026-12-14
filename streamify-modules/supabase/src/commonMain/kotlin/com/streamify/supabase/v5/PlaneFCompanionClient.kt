@@ -153,6 +153,52 @@ data class AdminTopTracksResponseDto(
     @SerialName("items") val items: List<AdminTopTrackDto> = emptyList(),
 )
 
+/** Row from `admin_fleet_overview` returned inside `get_admin_fleet_overview`. */
+@Serializable
+data class AdminFleetRowDto(
+    @SerialName("app_version") val appVersion: String = "unknown",
+    @SerialName("version_code") val versionCode: Int = 0,
+    @SerialName("platform") val platform: String = "unknown",
+    @SerialName("build_flavor") val buildFlavor: String = "standard",
+    @SerialName("online_devices_5m") val onlineDevices5m: Int = 0,
+    @SerialName("playing_now_devices") val playingNowDevices: Int = 0,
+    @SerialName("active_devices_24h") val activeDevices24h: Int = 0,
+    @SerialName("active_devices_7d") val activeDevices7d: Int = 0,
+    @SerialName("active_devices_30d") val activeDevices30d: Int = 0,
+    @SerialName("total_registered_devices") val totalRegisteredDevices: Long = 0L,
+    @SerialName("online_users_5m") val onlineUsers5m: Int = 0,
+    @SerialName("dau_users_24h") val dauUsers24h: Int = 0,
+    @SerialName("wau_users_7d") val wauUsers7d: Int = 0,
+    @SerialName("mau_users_30d") val mauUsers30d: Int = 0,
+    @SerialName("distinct_registered_users") val distinctRegisteredUsers: Long = 0L,
+    @SerialName("latest_activity") val latestActivity: String? = null,
+)
+
+@Serializable
+data class AdminFleetOverviewResponseDto(
+    @SerialName("computed_at") val computedAt: String? = null,
+    @SerialName("fleet") val fleet: List<AdminFleetRowDto> = emptyList(),
+)
+
+/** Per-device row returned by `get_admin_listener_devices`. */
+@Serializable
+data class AdminListenerDeviceDto(
+    @SerialName("device_id") val deviceId: String = "",
+    @SerialName("platform") val platform: String = "unknown",
+    @SerialName("app_version") val appVersion: String = "unknown",
+    @SerialName("version_code") val versionCode: Int = 0,
+    @SerialName("build_flavor") val buildFlavor: String = "standard",
+    @SerialName("git_sha") val gitSha: String = "",
+    @SerialName("last_active_at") val lastActiveAt: String? = null,
+    @SerialName("is_revoked") val isRevoked: Boolean = false,
+)
+
+@Serializable
+data class AdminListenerDevicesResponseDto(
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("devices") val devices: List<AdminListenerDeviceDto> = emptyList(),
+)
+
 /**
  * Plane F Supabase RPC transport for companion handoff, k-anonymous home shelves,
  * and admin-gated analytics/fleet RPCs.
@@ -255,6 +301,20 @@ class PlaneFCompanionClient(
 
     suspend fun getAdminFleetOverview(): RpcResult<JsonObject> =
         executor.invoke("get_admin_fleet_overview", "{}") { it }
+
+    suspend fun getAdminFleetOverviewTyped(): RpcResult<AdminFleetOverviewResponseDto> =
+        executor.invoke("get_admin_fleet_overview", "{}") { root ->
+            json.decodeFromJsonElement<AdminFleetOverviewResponseDto>(root)
+        }
+
+    suspend fun getAdminListenerDevices(userId: String): RpcResult<AdminListenerDevicesResponseDto> {
+        val body = buildJsonObject {
+            put("p_user_id", userId)
+        }
+        return executor.invoke("get_admin_listener_devices", json.encodeToString(body)) { root ->
+            json.decodeFromJsonElement<AdminListenerDevicesResponseDto>(root)
+        }
+    }
 
     /**
      * Appends an audit row via `log_admin_action` (#527 cloud step). Role
