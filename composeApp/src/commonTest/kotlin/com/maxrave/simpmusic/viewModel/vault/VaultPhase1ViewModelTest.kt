@@ -8,10 +8,13 @@ import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultStorageSetting
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
 import com.maxrave.simpmusic.ui.screen.vault.formatVaultBytes
 import com.maxrave.simpmusic.ui.screen.vault.parseVaultColorHex
+import com.maxrave.simpmusic.ui.screen.vault.summarizeTransfers
 import com.streamify.vault.api.InlinePreviewHandle
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.RestoreOutcome
+import com.streamify.vault.api.TransferDirection
 import com.streamify.vault.api.TransferState
+import com.streamify.vault.api.TransferStatus
 import com.streamify.vault.api.VaultApi
 import com.streamify.vault.api.VaultAutoLockPolicy
 import com.streamify.vault.api.VaultCapabilities
@@ -396,4 +399,45 @@ class VaultPhase1ViewModelTest {
                 parseVaultColorHex("#4F86F7", androidx.compose.ui.graphics.Color.Black),
             )
         }
+
+    @Test
+    fun transferSummaryAggregatesActiveAndFailedStatesCleanly() {
+        assertNull(summarizeTransfers(emptyList()))
+
+        val completedOnly =
+            listOf(
+                TransferState(
+                    transferId = "t1",
+                    fileId = "f1",
+                    fileName = "done.zip",
+                    direction = TransferDirection.UPLOAD,
+                    status = TransferStatus.COMPLETED,
+                    bytesTransferred = 1_000L,
+                    totalBytes = 1_000L,
+                    completedChunks = 1,
+                    totalChunks = 1,
+                ),
+            )
+        assertNull(summarizeTransfers(completedOnly))
+
+        val runningMultiChunk =
+            listOf(
+                TransferState(
+                    transferId = "t2",
+                    fileId = "f2",
+                    fileName = "movie.mkv",
+                    direction = TransferDirection.UPLOAD,
+                    status = TransferStatus.RUNNING,
+                    bytesTransferred = 134_217_728L,
+                    totalBytes = 536_870_912L,
+                    completedChunks = 2,
+                    totalChunks = 8,
+                ),
+            )
+        val summary = summarizeTransfers(runningMultiChunk)!!
+        assertEquals(1, summary.activeCount)
+        assertEquals(0, summary.failedCount)
+        assertEquals("Uploading · Chunk 2/8", summary.headline)
+        assertTrue(summary.overallProgress in 0.24f..0.26f)
+    }
 }

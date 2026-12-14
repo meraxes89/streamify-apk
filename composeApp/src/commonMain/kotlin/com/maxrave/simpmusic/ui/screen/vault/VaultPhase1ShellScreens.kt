@@ -21,7 +21,6 @@ import androidx.navigation.NavController
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
-import com.maxrave.simpmusic.viewModel.vault.VaultGateViewModel
 import com.maxrave.simpmusic.viewModel.vault.VaultPreviewViewModel
 import com.streamify.vault.api.VaultUnlockState
 import org.koin.compose.viewmodel.koinViewModel
@@ -64,45 +63,6 @@ fun VaultPreviewScreen(
         ) {
             Text(
                 text = previewHandle?.mimeType ?: "Loading preview...",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun VaultStorageSettingsScreen(
-    innerPadding: PaddingValues,
-    navController: NavController,
-    gateViewModel: VaultGateViewModel = koinViewModel(),
-) {
-    val policy by gateViewModel.autoLockPolicy.collectAsStateWithLifecycle()
-    val windowClass = LocalAppWindowSizeClass.current
-
-    LaunchedEffect(Unit) {
-        gateViewModel.refresh()
-        recordVaultScreenBreadcrumb("VaultStorageSettings", windowClass, gateViewModel.unlockState.value)
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Vault Storage & Security") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(SimpIcons.ArrowBackIosNew, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Box(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(innerPadding),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "Auto-lock policy: ${policy.name} — Phase 4 UI pending",
                 style = MaterialTheme.typography.bodyLarge,
             )
         }

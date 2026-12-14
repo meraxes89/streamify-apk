@@ -106,6 +106,7 @@ fun VaultWorkspaceScreen(
 
     var showCreateMenu by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
+    var showTransferCenter by rememberSaveable { mutableStateOf(false) }
     var renamingItem by remember { mutableStateOf<VaultItem?>(null) }
     var showEmptyTrashConfirm by remember { mutableStateOf(false) }
     var headerHeightPx by remember { mutableStateOf(0) }
@@ -294,9 +295,38 @@ fun VaultWorkspaceScreen(
                             .align(Alignment.TopCenter)
                             .onGloballyPositioned { headerHeightPx = it.size.height },
                 )
+
+                VaultFloatingTransferPill(
+                    hazeState = hazeState,
+                    transfers = transfers,
+                    onClick = {
+                        viewModel.inspect(null)
+                        showTransferCenter = true
+                    },
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 16.dp, bottom = innerPadding.calculateBottomPadding() + 16.dp),
+                )
             }
 
             if (windowClass == AppWindowSizeClass.Expanded) {
+                AnimatedVisibility(visible = showTransferCenter && inspectedItem == null) {
+                    Surface(
+                        modifier = Modifier.width(320.dp).fillMaxHeight().padding(end = 12.dp, top = 12.dp, bottom = 12.dp),
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 1.dp,
+                    ) {
+                        VaultTransferListContent(
+                            transfers = transfers,
+                            onClose = { showTransferCenter = false },
+                            onPause = viewModel::pauseTransfer,
+                            onResume = viewModel::resumeTransfer,
+                            onCancel = viewModel::cancelTransfer,
+                        )
+                    }
+                }
                 AnimatedVisibility(visible = inspectedItem != null) {
                     inspectedItem?.let { item ->
                         Surface(
@@ -374,6 +404,19 @@ fun VaultWorkspaceScreen(
                     }
                 },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            )
+        }
+    }
+
+    if (windowClass != AppWindowSizeClass.Expanded && showTransferCenter) {
+        ModalBottomSheet(onDismissRequest = { showTransferCenter = false }) {
+            VaultTransferListContent(
+                transfers = transfers,
+                onClose = { showTransferCenter = false },
+                onPause = viewModel::pauseTransfer,
+                onResume = viewModel::resumeTransfer,
+                onCancel = viewModel::cancelTransfer,
+                modifier = Modifier.fillMaxWidth().height(420.dp),
             )
         }
     }
