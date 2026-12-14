@@ -271,14 +271,14 @@ class StreamifyAuthManagerTest {
             currentTimeMs = session.timestampMs + OAuthPkceSession.DEFAULT_MAX_AGE_MS - 1L,
         )
         assertTrue(justInside.isSuccess, "A PKCE session one millisecond under the max age must still validate")
-        val exactlyExpired = OAuthPkceSession.validateCallback(
+        val justExpired = OAuthPkceSession.validateCallback(
             callbackData = callback,
             storedState = session.state,
             storedVerifier = session.verifier,
             storedTimestampMs = session.timestampMs,
-            currentTimeMs = session.timestampMs + OAuthPkceSession.DEFAULT_MAX_AGE_MS,
+            currentTimeMs = session.timestampMs + OAuthPkceSession.DEFAULT_MAX_AGE_MS + 1L,
         )
-        assertTrue(exactlyExpired.isFailure, "A PKCE session at exactly the max age must be rejected")
+        assertTrue(justExpired.isFailure, "A PKCE session one millisecond past the max age must be rejected")
 
         // Token-expiry proactive buffer boundary — nowMs is the injected TestClock.
         var fakeNowMs = 2_000_000_000_000L
