@@ -5,10 +5,12 @@ import com.streamify.vault.spi.PackItemDescriptor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
@@ -132,7 +134,11 @@ class VaultGatewayClientTest {
                 MockEngine { req ->
                     when {
                         req.url.encodedPath == "/v2/sign" -> {
-                            val bodyStr = req.body.toByteArray().decodeToString()
+                            val bodyStr =
+                                when (val b = req.body) {
+                                    is TextContent -> b.text
+                                    else -> b.toByteArray().decodeToString()
+                                }
                             chunkBatches += bodyStr
                             val indices = Regex("\\d+").findAll(bodyStr.substringAfter("chunk_indices")).map { it.value }.toList()
                             val entries =
