@@ -74,7 +74,7 @@ download against it before installing. The Liquid Glass theme is beta, so
 [report](https://github.com/meraxes89/streamify-apk/issues) anything that
 breaks.
 
-**Platforms** (assets of the latest release, `v1.0.7` at the time of writing)
+**Platforms** (assets of the latest release, `v2.0.0` at the time of writing)
 
 - **Android** - `Streamify-v<tag>.apk` for most phones. Vivo phones get the
   separate `Streamify-vivo-v<tag>.apk` variant from `vivoAndroidApp`.
