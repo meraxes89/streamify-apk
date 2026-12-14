@@ -55,7 +55,7 @@ class AlbumViewModelTest {
     } as T
 
     private class AlbumScript {
-        var albumData: Resource<AlbumBrowse> = Resource.Error("album fetch failed")
+        var albumData: Resource<AlbumBrowse?> = Resource.Error("album fetch failed")
         val storedAlbum = MutableStateFlow<com.maxrave.domain.data.entities.AlbumEntity?>(null)
         var inserted: com.maxrave.domain.data.entities.AlbumEntity? = null
         var insertedSongs = 0
@@ -148,7 +148,7 @@ class AlbumViewModelTest {
 
     @Test
     fun nullDataSurfacesTheErrorLoadState() = runTest(testDispatcher) {
-        val script = AlbumScript().apply { albumData = Resource.Success<AlbumBrowse?>(null) }
+        val script = AlbumScript().apply { albumData = Resource.Success(null) }
         val vm = AlbumViewModel(songRepo(script), script.repo())
         advanceUntilIdle()
 

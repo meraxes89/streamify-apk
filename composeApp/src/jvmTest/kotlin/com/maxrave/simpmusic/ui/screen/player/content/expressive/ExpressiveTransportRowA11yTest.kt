@@ -1,6 +1,10 @@
 package com.maxrave.simpmusic.ui.screen.player.content.expressive
 
 import com.maxrave.domain.mediaservice.handler.RepeatState
+import com.maxrave.simpmusic.ui.icon.Pause
+import com.maxrave.simpmusic.ui.icon.PlayArrow
+import com.maxrave.simpmusic.ui.icon.Repeat
+import com.maxrave.simpmusic.ui.icon.RepeatOne
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import kotlin.test.Test
 import kotlin.test.assertEquals

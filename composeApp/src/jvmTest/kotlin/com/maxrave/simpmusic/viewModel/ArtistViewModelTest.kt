@@ -52,7 +52,7 @@ class ArtistViewModelTest {
     } as T
 
     private class ArtistScript {
-        var artistData: Resource<ArtistBrowse> = Resource.Error("artist fetch failed")
+        var artistData: Resource<ArtistBrowse?> = Resource.Error("artist fetch failed")
         val likedSongs = MutableStateFlow(emptyList<com.maxrave.domain.data.entities.SongEntity>())
         val storedArtist = MutableStateFlow<com.maxrave.domain.data.entities.ArtistEntity?>(null)
         var lastChannelId: String? = null
@@ -138,7 +138,7 @@ class ArtistViewModelTest {
 
     @Test
     fun nullDataSurfacesTheGenericErrorScreen() = runTest(testDispatcher) {
-        val script = ArtistScript().apply { artistData = Resource.Success<ArtistBrowse?>(null) }
+        val script = ArtistScript().apply { artistData = Resource.Success(null) }
         val vm = ArtistViewModel(
             artistRepository = script.repo(),
             songRepository = stubInterface<SongRepository> { _, _ -> flowOf<Any?>(null) },
