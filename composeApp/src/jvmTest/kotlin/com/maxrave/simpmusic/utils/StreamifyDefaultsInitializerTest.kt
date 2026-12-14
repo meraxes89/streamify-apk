@@ -16,7 +16,7 @@ class StreamifyDefaultsInitializerTest {
         val state = FakePrefsState()
         val ds = fakeDataStore(state)
 
-        StreamifyDefaultsInitializer.initialize(ds)
+        StreamifyDefaultsInitializer.initialize(ds, onResetBestPart = null)
 
         // No legacy provider key is written any more: the ladder is the path, and
         // the fake store's untouched value (SIMPMUSIC) is what remains stored.
@@ -24,6 +24,10 @@ class StreamifyDefaultsInitializerTest {
         assertEquals(DataStoreManager.TRUE, state.strings["streamify_defaults_v2_applied"])
         assertEquals(DataStoreManager.TRUE, ds.enableLiquidGlass.first())
         assertEquals(DataStoreManager.TRUE, state.strings[StreamifyDefaultsInitializer.LIQUID_GLASS_DEFAULT_V1_KEY])
+        assertEquals(DataStoreManager.TRUE, state.strings[com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController.PREF_KEY_SOVEREIGN_GRAPHICS_BETA])
+        assertEquals(DataStoreManager.TRUE, state.jioSaavnEnabled)
+        assertEquals(DataStoreManager.NOW_PLAYING_STYLE_APPLE_MUSIC, state.nowPlayingStyle)
+        assertEquals(DataStoreManager.TRUE, state.strings[StreamifyDefaultsInitializer.DEFAULTS_V5_ALL_APPLIED_KEY])
         assertEquals(com.maxrave.simpmusic.ui.theme.THEME_COLOR_ALBUM_ART, ds.themeColorSource.first())
         assertEquals(DataStoreManager.TRUE, state.strings[StreamifyDefaultsInitializer.ALBUM_ART_THEME_DEFAULT_V1_KEY])
     }
@@ -37,13 +41,13 @@ class StreamifyDefaultsInitializerTest {
             )
         val ds = fakeDataStore(state)
 
-        StreamifyDefaultsInitializer.initialize(ds, waitForInteractiveReady = false)
+        StreamifyDefaultsInitializer.initialize(ds, waitForInteractiveReady = false, onResetBestPart = null)
 
         assertEquals(DataStoreManager.THEME_COLOR_CUSTOM, ds.themeColorSource.first())
     }
 
     @Test
-    fun existingExplicitLiquidGlassDisableSurvivesInitialization() = runBlocking {
+    fun existingExplicitLiquidGlassDisableSurvivesAfterV5Sentinel() = runBlocking {
         val state =
             FakePrefsState(
                 enableLiquidGlass = DataStoreManager.FALSE,
@@ -51,11 +55,12 @@ class StreamifyDefaultsInitializerTest {
                     mutableMapOf(
                         "streamify_defaults_v2_applied" to DataStoreManager.TRUE,
                         StreamifyDefaultsInitializer.LIQUID_GLASS_DEFAULT_V1_KEY to DataStoreManager.TRUE,
+                        StreamifyDefaultsInitializer.DEFAULTS_V5_ALL_APPLIED_KEY to DataStoreManager.TRUE,
                     ),
             )
         val ds = fakeDataStore(state)
 
-        StreamifyDefaultsInitializer.initialize(ds)
+        StreamifyDefaultsInitializer.initialize(ds, onResetBestPart = null)
 
         assertEquals(DataStoreManager.FALSE, ds.enableLiquidGlass.first())
     }
@@ -69,25 +74,61 @@ class StreamifyDefaultsInitializerTest {
             )
         val ds = fakeDataStore(state)
 
-        StreamifyDefaultsInitializer.initialize(ds, waitForInteractiveReady = false)
+        StreamifyDefaultsInitializer.initialize(ds, waitForInteractiveReady = false, onResetBestPart = null)
 
         assertEquals(DataStoreManager.SIMPMUSIC, ds.lyricsProvider.first())
     }
 
     @Test
-    fun repeatLaunchWithV3SentinelPerformsZeroWrites() = runBlocking {
+    fun upgradeFromV3SentinelAppliesV200DefaultsOnce() = runBlocking {
         val state =
             FakePrefsState(
                 lyricsProvider = DataStoreManager.SIMPMUSIC,
-                strings = mutableMapOf("streamify_defaults_v3_all_applied" to DataStoreManager.TRUE),
+                enableLiquidGlass = DataStoreManager.FALSE,
+                jioSaavnEnabled = DataStoreManager.FALSE,
+                nowPlayingStyle = DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY,
+                strings = mutableMapOf(
+                    "streamify_defaults_v3_all_applied" to DataStoreManager.TRUE,
+                    com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController.PREF_KEY_SOVEREIGN_GRAPHICS_BETA to DataStoreManager.FALSE,
+                ),
             )
         val ds = fakeDataStore(state)
+        var bestPartResetCount = 0
 
-        StreamifyDefaultsInitializer.initialize(ds, waitForInteractiveReady = false)
+        StreamifyDefaultsInitializer.initialize(
+            ds,
+            waitForInteractiveReady = false,
+            onResetBestPart = { bestPartResetCount++ },
+        )
 
-        // With the v3 sentinel set, none of the legacy keys or lyricsProvider are overwritten.
+        assertEquals(DataStoreManager.SIMPMUSIC, ds.lyricsProvider.first())
+        assertEquals(DataStoreManager.TRUE, ds.enableLiquidGlass.first())
+        assertEquals(DataStoreManager.TRUE, state.jioSaavnEnabled)
+        assertEquals(DataStoreManager.NOW_PLAYING_STYLE_APPLE_MUSIC, state.nowPlayingStyle)
+        assertEquals(DataStoreManager.TRUE, state.strings[com.maxrave.simpmusic.ui.theme.SovereignGraphicsBetaController.PREF_KEY_SOVEREIGN_GRAPHICS_BETA])
+        assertEquals(1, bestPartResetCount)
+        assertEquals(DataStoreManager.TRUE, state.strings[StreamifyDefaultsInitializer.DEFAULTS_V5_ALL_APPLIED_KEY])
+    }
+
+    @Test
+    fun repeatLaunchWithV5SentinelPerformsZeroWrites() = runBlocking {
+        val state =
+            FakePrefsState(
+                lyricsProvider = DataStoreManager.SIMPMUSIC,
+                strings = mutableMapOf(StreamifyDefaultsInitializer.DEFAULTS_V5_ALL_APPLIED_KEY to DataStoreManager.TRUE),
+            )
+        val ds = fakeDataStore(state)
+        var bestPartResetCount = 0
+
+        StreamifyDefaultsInitializer.initialize(
+            ds,
+            waitForInteractiveReady = false,
+            onResetBestPart = { bestPartResetCount++ },
+        )
+
         assertEquals(DataStoreManager.SIMPMUSIC, ds.lyricsProvider.first())
         assertEquals(DataStoreManager.FALSE, ds.enableLiquidGlass.first())
+        assertEquals(0, bestPartResetCount)
     }
 
     private class FakePrefsState(
@@ -97,6 +138,8 @@ class StreamifyDefaultsInitializerTest {
         var downloadQuality: String = QUALITY.items[0].toString(),
         var videoQuality: String = VIDEO_QUALITY.items[0].toString(),
         var enableLiquidGlass: String = DataStoreManager.FALSE,
+        var jioSaavnEnabled: String = DataStoreManager.FALSE,
+        var nowPlayingStyle: String = DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY,
         var themeColorSource: String = DataStoreManager.THEME_COLOR_DEFAULT,
         val strings: MutableMap<String, String> = mutableMapOf(),
     )
@@ -137,6 +180,17 @@ class StreamifyDefaultsInitializerTest {
                 "setEnableLiquidGlass" -> {
                     state.enableLiquidGlass =
                         if (args[0] as Boolean) DataStoreManager.TRUE else DataStoreManager.FALSE
+                    Unit
+                }
+                "getJioSaavnEnabled" -> flowOf(state.jioSaavnEnabled)
+                "setJioSaavnEnabled" -> {
+                    state.jioSaavnEnabled =
+                        if (args[0] as Boolean) DataStoreManager.TRUE else DataStoreManager.FALSE
+                    Unit
+                }
+                "getNowPlayingStyle" -> flowOf(state.nowPlayingStyle)
+                "setNowPlayingStyle" -> {
+                    state.nowPlayingStyle = args[0] as String
                     Unit
                 }
                 "getString" -> flowOf(state.strings[args[0] as String])
