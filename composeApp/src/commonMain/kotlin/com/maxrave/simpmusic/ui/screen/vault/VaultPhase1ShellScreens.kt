@@ -23,65 +23,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.SimpIcons
-import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
 import com.maxrave.simpmusic.ui.theme.LocalAppWindowSizeClass
 import com.maxrave.simpmusic.viewModel.vault.VaultGateViewModel
 import com.maxrave.simpmusic.viewModel.vault.VaultPreviewViewModel
 import com.maxrave.simpmusic.viewModel.vault.VaultWorkspaceViewModel
 import com.streamify.vault.api.VaultUnlockState
 import org.koin.compose.viewmodel.koinViewModel
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun VaultGateScreen(
-    navController: NavController,
-    targetFolderId: String? = null,
-    viewModel: VaultGateViewModel = koinViewModel(),
-) {
-    val unlockState by viewModel.unlockState.collectAsStateWithLifecycle()
-    val windowClass = LocalAppWindowSizeClass.current
-
-    LaunchedEffect(Unit) {
-        viewModel.refresh()
-        recordVaultScreenBreadcrumb("VaultGate", windowClass, unlockState)
-    }
-
-    LaunchedEffect(unlockState) {
-        if (unlockState == VaultUnlockState.UNLOCKED) {
-            navController.navigate(VaultWorkspaceDestination(folderId = targetFolderId)) {
-                popUpTo(navController.currentDestination?.id ?: return@navigate) { inclusive = true }
-            }
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Streamify Vault") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(SimpIcons.ArrowBackIosNew, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Box(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text =
-                    if (unlockState == VaultUnlockState.UNSUPPORTED) {
-                        "Vault V3 is not available on this platform yet."
-                    } else {
-                        "Vault Gate (${unlockState.name}) — Phase 2 UI pending"
-                    },
-                style = MaterialTheme.typography.bodyLarge,
-            )
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

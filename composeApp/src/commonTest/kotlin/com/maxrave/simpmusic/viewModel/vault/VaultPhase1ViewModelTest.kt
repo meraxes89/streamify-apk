@@ -245,6 +245,31 @@ class VaultPhase1ViewModelTest {
         }
 
     @Test
+    fun passphraseStrengthAndRecoverySpotCheckBehaveDeterministically() =
+        runTest(testDispatcher) {
+            assertEquals(PassphraseStrength.TOO_SHORT, VaultGateViewModel.evaluatePassphraseStrength("abc"))
+            assertEquals(PassphraseStrength.WEAK, VaultGateViewModel.evaluatePassphraseStrength("abcdefgh"))
+            assertEquals(PassphraseStrength.FAIR, VaultGateViewModel.evaluatePassphraseStrength("Abcdefgh1"))
+            assertEquals(PassphraseStrength.STRONG, VaultGateViewModel.evaluatePassphraseStrength("Abcdefghijkl1"))
+            assertEquals(PassphraseStrength.VERY_STRONG, VaultGateViewModel.evaluatePassphraseStrength("Correct-Horse-99!"))
+
+            val api = FakeVaultApi()
+            val vm = VaultGateViewModel(api)
+            vm.setupPassphrase("Correct-Horse-99!")
+            advanceUntilIdle()
+
+            assertFalse(vm.verifyAndConfirmRecovery(0, "wrong", 3, "word4"))
+            assertTrue(vm.errorMessage.value?.contains("does not match") == true)
+            assertTrue(vm.verifyAndConfirmRecovery(0, "WORD1", 3, "word4"))
+            assertNull(vm.recoveryPhraseToConfirm.value)
+            assertNull(vm.errorMessage.value)
+
+            vm.unlockWithDeviceCredential()
+            advanceUntilIdle()
+            assertEquals(VaultUnlockState.UNLOCKED, api.observeUnlockState().first())
+        }
+
+    @Test
     fun workspaceViewModelDebouncesAndCapsThumbnailHydrationAndFormatsRestoreToasts() =
         runTest(testDispatcher) {
             val api = FakeVaultApi()

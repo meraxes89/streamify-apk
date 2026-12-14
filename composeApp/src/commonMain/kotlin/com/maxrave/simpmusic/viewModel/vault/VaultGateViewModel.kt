@@ -14,6 +14,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+enum class PassphraseStrength(
+    val label: String,
+    val progress: Float,
+) {
+    TOO_SHORT("Too short (min 8 chars)", 0.15f),
+    WEAK("Weak", 0.35f),
+    FAIR("Fair", 0.6f),
+    STRONG("Strong", 0.85f),
+    VERY_STRONG("Very strong", 1.0f),
+}
+
 class VaultGateViewModel(
     private val vaultApi: VaultApi,
 ) : ViewModel() {
@@ -73,6 +84,37 @@ class VaultGateViewModel(
 
     fun confirmRecoverySaved() {
         _recoveryPhraseToConfirm.value = null
+        _errorMessage.value = null
+    }
+
+    fun verifyAndConfirmRecovery(
+        indexA: Int,
+        wordA: String,
+        indexB: Int,
+        wordB: String,
+    ): Boolean {
+        val words =
+            _recoveryPhraseToConfirm.value
+                ?.trim()
+                ?.split(Regex("\\s+"))
+                .orEmpty()
+        if (indexA !in words.indices || indexB !in words.indices) {
+            _errorMessage.value = "Recovery phrase unavailable"
+            return false
+        }
+        val matchA = words[indexA].equals(wordA.trim(), ignoreCase = true)
+        val matchB = words[indexB].equals(wordB.trim(), ignoreCase = true)
+        return if (matchA && matchB) {
+            confirmRecoverySaved()
+            true
+        } else {
+            _errorMessage.value = "Word #${indexA + 1} or #${indexB + 1} does not match your 24-word phrase"
+            false
+        }
+    }
+
+    fun reportError(message: String) {
+        _errorMessage.value = message
     }
 
     fun unlockWithPassphrase(passphrase: String) {
@@ -144,5 +186,21 @@ class VaultGateViewModel(
 
     companion object {
         const val MIN_PASSPHRASE_LENGTH = 8
+
+        fun evaluatePassphraseStrength(passphrase: String): PassphraseStrength {
+            if (passphrase.length < MIN_PASSPHRASE_LENGTH) return PassphraseStrength.TOO_SHORT
+            var score = 0
+            if (passphrase.length >= 12) score++
+            if (passphrase.length >= 16) score++
+            if (passphrase.any { it.isLowerCase() } && passphrase.any { it.isUpperCase() }) score++
+            if (passphrase.any { it.isDigit() }) score++
+            if (passphrase.any { !it.isLetterOrDigit() }) score++
+            return when {
+                score <= 1 -> PassphraseStrength.WEAK
+                score == 2 -> PassphraseStrength.FAIR
+                score == 3 -> PassphraseStrength.STRONG
+                else -> PassphraseStrength.VERY_STRONG
+            }
+        }
     }
 }
