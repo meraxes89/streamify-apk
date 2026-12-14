@@ -70,10 +70,11 @@ class MetadataResilienceTest {
             """.trimIndent(),
         ).jsonObject
 
-        val executor = object : SupabaseRpcExecutor {
+        val executor = object : SupabaseRpcExecutor() {
             override suspend fun <T> invoke(
                 rpcName: String,
                 bodyJson: String,
+                deviceId: String?,
                 decode: (kotlinx.serialization.json.JsonObject) -> T,
             ): RpcResult<T> = RpcResult.Ok(decode(payload))
         }

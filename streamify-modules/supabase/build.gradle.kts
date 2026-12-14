@@ -1,6 +1,7 @@
 @file:OptIn(ExperimentalWasmDsl::class)
 
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+import java.time.Duration
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -68,5 +69,12 @@ kotlin {
                 implementation(libs.ktor.client.darwin)
             }
         }
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    timeout.set(Duration.ofMinutes(15))
+    testLogging {
+        events("started", "passed", "failed", "skipped")
     }
 }

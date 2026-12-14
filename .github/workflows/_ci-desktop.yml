@@ -84,7 +84,7 @@ jobs:
           ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
-            :streamify-media-hal:jvmTest \
+            :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
             :streamify-amazon-catalog:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
@@ -193,7 +193,7 @@ jobs:
           ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
-            :streamify-media-hal:jvmTest \
+            :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
             :streamify-amazon-catalog:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace
@@ -304,7 +304,7 @@ jobs:
           ./gradlew :composeApp:jvmTest :streamify-home-brain:jvmTest \
             :streamify-sdui-contract:jvmTest :streamify-sdui-core:jvmTest \
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
-            :streamify-media-hal:jvmTest \
+            :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
             :streamify-amazon-catalog:jvmTest \
             --parallel --build-cache --configuration-cache --stacktrace

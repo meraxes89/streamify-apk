@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.net.URI
 import java.security.MessageDigest
+import java.time.Duration
 import java.util.Properties
 import java.util.zip.ZipInputStream
 
@@ -1059,5 +1060,12 @@ configurations.matching { it.name.contains("wasmJs", ignoreCase = true) }.config
         substitute(module("androidx.datastore:datastore-core")).using(project(":room-wasm-stub"))
         substitute(module("androidx.datastore:datastore-preferences-core")).using(project(":room-wasm-stub"))
         substitute(module("io.ktor:ktor-client-cio")).using(project(":room-wasm-stub"))
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    timeout.set(Duration.ofMinutes(15))
+    testLogging {
+        events("started", "passed", "failed", "skipped")
     }
 }

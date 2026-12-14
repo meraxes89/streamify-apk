@@ -30,6 +30,7 @@ import kotlinx.serialization.json.putJsonObject
 import kotlin.math.max
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -417,5 +418,118 @@ class WrappedCompilerTest {
         assertEquals(kotlinx.datetime.LocalDate(2026, 3, 1), full.patterns.streakStartDate)
         assertEquals(kotlinx.datetime.LocalDate(2026, 3, 20), full.patterns.streakEndDate)
         assertTrue(full.patterns.playsByDay.isNotEmpty())
+    }
+
+    // ── Phase 8 (#626): empty history, tie-breaking, top-N bounds, ingestion guards ──
+
+    @Test
+    fun `empty history compiles to an EMPTY snapshot with no chapters and a fallback badge`() = runTest {
+        val writer = InMemorySegmentWriter()
+        val compiler = WrappedCompiler(ledger = MonthlyTelemetryLedger(writer), cacheStore = WrappedCacheStore(writer))
+
+        val snapshot = compiler.compile(year = 2026)
+
+        assertEquals(WrappedEligibilityTier.EMPTY, snapshot.tier)
+        assertEquals(0, snapshot.totalPlayCount)
+        assertEquals(0, snapshot.distinctTracks)
+        assertTrue(snapshot.topSongs.isEmpty())
+        assertTrue(snapshot.topArtists.isEmpty())
+        assertTrue(snapshot.topAlbums.isEmpty())
+        assertTrue(snapshot.chapters.isEmpty())
+        assertTrue(snapshot.soundtrackPlan.isEmpty())
+        assertEquals(WrappedRankingMode.COUNT_FALLBACK, snapshot.coverage.rankingMode)
+        assertEquals("Streamify • 0% timed • 2026", snapshot.coverage.compactBadgeText)
+        assertTrue(snapshot.coverage.activeSources.isEmpty())
+    }
+
+    @Test
+    fun `ties break deterministically by total count then canonical key`() = runTest {
+        val writer = InMemorySegmentWriter()
+        val ledger = MonthlyTelemetryLedger(writer)
+        val compiler = WrappedCompiler(ledger = ledger)
+
+        // Three tracks with IDENTICAL measured time (100s); vid-b gets there with 2 plays.
+        ledger.record(playEvent("tie-1", "vid-a", utcMs(2026, 6, 15, 10), listenedMs = 100_000L))
+        ledger.record(playEvent("tie-2", "vid-b", utcMs(2026, 6, 15, 11), listenedMs = 50_000L))
+        ledger.record(playEvent("tie-3", "vid-b", utcMs(2026, 6, 15, 12), listenedMs = 50_000L))
+        ledger.record(playEvent("tie-4", "vid-c", utcMs(2026, 6, 15, 13), listenedMs = 100_000L))
+
+        val snapshot = compiler.compile(year = 2026)
+
+        assertEquals(WrappedRankingMode.MEASURED_TIME, snapshot.coverage.rankingMode)
+        // MEASURED_TIME ties fall through to totalPlayCount (vid-b: 2), then canonical key
+        // (vid-a < vid-c) — identical inputs must always compile to the identical card order.
+        assertEquals(listOf("vid-b", "vid-a", "vid-c"), snapshot.topSongs.map { it.videoId })
+        assertEquals(listOf(1, 2, 3), snapshot.topSongs.map { it.rank })
+        assertEquals(
+            listOf("album-vid-b", "album-vid-a", "album-vid-c"),
+            snapshot.topAlbums.map { it.albumId },
+            "Albums follow the same deterministic tie-break as tracks",
+        )
+    }
+
+    @Test
+    fun `top-N lists are capped at ten songs, twelve artists, and five albums`() = runTest {
+        val writer = InMemorySegmentWriter()
+        val ledger = MonthlyTelemetryLedger(writer)
+        val compiler = WrappedCompiler(ledger = ledger)
+
+        // 15 tracks with strictly decreasing measured time so the intended order is unambiguous.
+        for (i in 1..15) {
+            val vid = "vid-" + i.toString().padStart(2, '0')
+            ledger.record(
+                playEvent(
+                    eventId = "cap-$i",
+                    videoId = vid,
+                    utcMs = utcMs(2026, 7, 10, 12),
+                    listenedMs = (16 - i) * 10_000L,
+                ),
+            )
+        }
+
+        val snapshot = compiler.compile(year = 2026)
+
+        assertEquals(WrappedCompiler.TOP_SONGS_LIMIT, snapshot.topSongs.size)
+        assertEquals(WrappedCompiler.TOP_ARTISTS_LIMIT, snapshot.topArtists.size)
+        assertEquals(WrappedCompiler.TOP_ALBUMS_LIMIT, snapshot.topAlbums.size)
+        assertEquals("vid-01", snapshot.topSongs.first().videoId, "The highest measured time ranks first")
+        assertEquals("vid-10", snapshot.topSongs.last().videoId, "Only the top 10 survive")
+        assertEquals(listOf(1, 2, 3, 4, 5), snapshot.topAlbums.map { it.rank })
+        assertEquals((1..WrappedCompiler.TOP_SONGS_LIMIT).toList(), snapshot.topSongs.map { it.rank })
+    }
+
+    @Test
+    fun `scrub passes, error aborts, and replayed eventIds collapse before compilation`() = runTest {
+        val writer = InMemorySegmentWriter()
+        val ledger = MonthlyTelemetryLedger(writer)
+        val compiler = WrappedCompiler(ledger = ledger)
+
+        // The two-tier gate: sub-1.5s scrub passes and error aborts never reach the shard.
+        assertFalse(
+            ledger.record(playEvent("gate-scrub", "v-gate", utcMs(2026, 6, 15, 10)).copy(outcome = PlayOutcome.SCRUB_PASS)),
+            "Scrub passes must be rejected by the ledger gate",
+        )
+        assertFalse(
+            ledger.record(playEvent("gate-error", "v-gate", utcMs(2026, 6, 15, 11)).copy(outcome = PlayOutcome.ERROR_ABORT)),
+            "Error aborts must be rejected by the ledger gate",
+        )
+
+        // A replayed row with the SAME eventId (e.g. WAL recovery re-append) counts once.
+        assertTrue(ledger.record(playEvent("ev-dup", "v-dup", utcMs(2026, 6, 15, 12))))
+        assertTrue(ledger.record(playEvent("ev-dup", "v-dup", utcMs(2026, 6, 15, 12))))
+        assertTrue(ledger.record(playEvent("ev-normal", "v-normal", utcMs(2026, 6, 15, 13))))
+
+        // Year-boundary events in the neighbouring shards are filtered by LOCAL time:
+        // Dec 31 23:00 UTC at +02:00 is locally Jan 1 2027, and Jan 1 00:30 UTC at -02:00
+        // is locally Dec 31 2025 — neither belongs to the 2026 Wrapped.
+        assertTrue(ledger.record(playEvent("ev-2027", "v-2027", utcMs(2026, 12, 31, 23), tzOffsetMin = 120)))
+        assertTrue(ledger.record(playEvent("ev-2025", "v-2025", utcMs(2026, 1, 1, 0, 30), tzOffsetMin = -120)))
+
+        val snapshot = compiler.compile(year = 2026)
+
+        assertEquals(2, snapshot.totalPlayCount, "Only the deduped pair + the normal play count")
+        assertEquals(setOf("v-dup", "v-normal"), snapshot.topSongs.map { it.videoId }.toSet())
+        assertTrue("v-2027" !in snapshot.topSongs.map { it.videoId })
+        assertTrue("v-2025" !in snapshot.topSongs.map { it.videoId })
     }
 }
