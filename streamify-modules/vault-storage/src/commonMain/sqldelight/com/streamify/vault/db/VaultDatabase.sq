@@ -1,9 +1,127 @@
--- Initial Vault V3 SQLDelight metadata anchor (expanded with full FTS5 catalog in Phase 3)
+-- Streamify Vault V3 (S28) Local Catalog Mirror, FTS5 Index & Transfer Queue
+
 CREATE TABLE local_sync_state (
     user_id TEXT NOT NULL PRIMARY KEY,
     last_sync_seq INTEGER NOT NULL DEFAULT 0,
     updated_at_ms INTEGER NOT NULL
 );
+
+CREATE TABLE local_quotas (
+    user_id TEXT NOT NULL PRIMARY KEY,
+    used_bytes INTEGER NOT NULL DEFAULT 0,
+    in_flight_bytes INTEGER NOT NULL DEFAULT 0,
+    trash_bytes INTEGER NOT NULL DEFAULT 0,
+    quota_bytes INTEGER NOT NULL DEFAULT 107374182400,
+    file_count INTEGER NOT NULL DEFAULT 0,
+    updated_at_ms INTEGER NOT NULL
+);
+
+CREATE TABLE local_folders (
+    folder_id TEXT NOT NULL PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    parent_id TEXT,
+    name TEXT NOT NULL,
+    color_hex TEXT,
+    is_starred INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'ACTIVE',
+    trash_root_id TEXT,
+    trashed_at_ms INTEGER,
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+);
+
+CREATE INDEX idx_local_folders_user_parent_state
+    ON local_folders(user_id, parent_id, state);
+
+CREATE INDEX idx_local_folders_user_state
+    ON local_folders(user_id, state);
+
+CREATE TABLE local_files (
+    file_id TEXT NOT NULL PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    folder_id TEXT,
+    name TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    size_bytes INTEGER NOT NULL,
+    mime_type TEXT NOT NULL,
+    media_category TEXT NOT NULL,
+    crypto_version INTEGER NOT NULL DEFAULT 1,
+    chunk_size INTEGER NOT NULL DEFAULT 67108864,
+    chunk_count INTEGER NOT NULL,
+    frame_size INTEGER NOT NULL DEFAULT 1048576,
+    wrapped_dek_b64 TEXT NOT NULL,
+    thumb_asset_id TEXT,
+    thumb_pack_offset INTEGER,
+    thumb_stored_size INTEGER,
+    blake3_hex TEXT NOT NULL,
+    is_starred INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'ACTIVE',
+    trash_root_id TEXT,
+    local_thumb_path TEXT,
+    local_offline_path TEXT,
+    is_offline_cached INTEGER NOT NULL DEFAULT 0,
+    last_opened_at_ms INTEGER,
+    trashed_at_ms INTEGER,
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+);
+
+CREATE INDEX idx_local_files_user_folder_state
+    ON local_files(user_id, folder_id, state);
+
+CREATE INDEX idx_local_files_user_state_opened
+    ON local_files(user_id, state, last_opened_at_ms DESC);
+
+CREATE INDEX idx_local_files_user_state_cat
+    ON local_files(user_id, state, media_category);
+
+CREATE VIRTUAL TABLE local_files_fts USING fts5(
+    file_id,
+    user_id,
+    name,
+    mime_type
+);
+
+CREATE TABLE local_chunks (
+    file_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    chunk_index INTEGER NOT NULL,
+    release_pk INTEGER NOT NULL,
+    remote_asset_id TEXT NOT NULL,
+    pack_offset INTEGER NOT NULL DEFAULT 0,
+    plain_size INTEGER NOT NULL,
+    stored_size INTEGER NOT NULL,
+    blake3_hex TEXT NOT NULL,
+    PRIMARY KEY (file_id, version, chunk_index)
+);
+
+CREATE INDEX idx_local_chunks_asset
+    ON local_chunks(remote_asset_id);
+
+CREATE TABLE local_transfers (
+    transfer_id TEXT NOT NULL PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    file_id TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    local_path TEXT,
+    target_folder_id TEXT,
+    direction TEXT NOT NULL,
+    status TEXT NOT NULL,
+    bytes_transferred INTEGER NOT NULL DEFAULT 0,
+    total_bytes INTEGER NOT NULL,
+    completed_chunks INTEGER NOT NULL DEFAULT 0,
+    total_chunks INTEGER NOT NULL,
+    error_message TEXT,
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+);
+
+CREATE INDEX idx_local_transfers_user_status
+    ON local_transfers(user_id, status, updated_at_ms DESC);
+
+-- ----------------------------------------------------------------------------
+-- Sync State Queries
+-- ----------------------------------------------------------------------------
 
 getSyncState:
 SELECT * FROM local_sync_state WHERE user_id = ?;
@@ -11,3 +129,211 @@ SELECT * FROM local_sync_state WHERE user_id = ?;
 upsertSyncState:
 INSERT OR REPLACE INTO local_sync_state(user_id, last_sync_seq, updated_at_ms)
 VALUES (?, ?, ?);
+
+-- ----------------------------------------------------------------------------
+-- Quota & Category Breakdown Queries
+-- ----------------------------------------------------------------------------
+
+observeQuota:
+SELECT * FROM local_quotas WHERE user_id = ?;
+
+upsertQuota:
+INSERT OR REPLACE INTO local_quotas(
+    user_id, used_bytes, in_flight_bytes, trash_bytes, quota_bytes, file_count, updated_at_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+observeCategoryBytes:
+SELECT media_category, COALESCE(SUM(size_bytes), 0) AS total_bytes
+FROM local_files
+WHERE user_id = ? AND state = 'ACTIVE'
+GROUP BY media_category;
+
+-- ----------------------------------------------------------------------------
+-- Folder Queries & Mutations
+-- ----------------------------------------------------------------------------
+
+getFolderById:
+SELECT * FROM local_folders WHERE folder_id = ?;
+
+observeRootFolders:
+SELECT * FROM local_folders
+WHERE user_id = ? AND parent_id IS NULL AND state = 'ACTIVE';
+
+observeChildFolders:
+SELECT * FROM local_folders
+WHERE user_id = ? AND parent_id = ? AND state = 'ACTIVE';
+
+observeStarredFolders:
+SELECT * FROM local_folders
+WHERE user_id = ? AND state = 'ACTIVE' AND is_starred = 1
+ORDER BY updated_at_ms DESC;
+
+observeTrashedFolders:
+SELECT * FROM local_folders
+WHERE user_id = ? AND state = 'TRASHED'
+ORDER BY trashed_at_ms DESC, updated_at_ms DESC;
+
+upsertFolder:
+INSERT OR REPLACE INTO local_folders(
+    folder_id, user_id, parent_id, name, color_hex, is_starred,
+    state, trash_root_id, trashed_at_ms, created_at_ms, updated_at_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteFolderById:
+DELETE FROM local_folders WHERE folder_id = ?;
+
+clearUserFolders:
+DELETE FROM local_folders WHERE user_id = ?;
+
+-- ----------------------------------------------------------------------------
+-- File Queries & Mutations
+-- ----------------------------------------------------------------------------
+
+getFileById:
+SELECT * FROM local_files WHERE file_id = ?;
+
+observeRootFiles:
+SELECT * FROM local_files
+WHERE user_id = ? AND folder_id IS NULL AND state = 'ACTIVE';
+
+observeChildFiles:
+SELECT * FROM local_files
+WHERE user_id = ? AND folder_id = ? AND state = 'ACTIVE';
+
+observeRecentFiles:
+SELECT * FROM local_files
+WHERE user_id = ? AND state = 'ACTIVE'
+ORDER BY COALESCE(last_opened_at_ms, updated_at_ms) DESC, updated_at_ms DESC
+LIMIT ?;
+
+observeStarredFiles:
+SELECT * FROM local_files
+WHERE user_id = ? AND state = 'ACTIVE' AND is_starred = 1
+ORDER BY updated_at_ms DESC;
+
+observeTrashedFiles:
+SELECT * FROM local_files
+WHERE user_id = ? AND state = 'TRASHED'
+ORDER BY trashed_at_ms DESC, updated_at_ms DESC;
+
+upsertFile:
+INSERT OR REPLACE INTO local_files(
+    file_id, user_id, folder_id, name, version, size_bytes, mime_type, media_category,
+    crypto_version, chunk_size, chunk_count, frame_size, wrapped_dek_b64,
+    thumb_asset_id, thumb_pack_offset, thumb_stored_size, blake3_hex,
+    is_starred, state, trash_root_id, local_thumb_path, local_offline_path,
+    is_offline_cached, last_opened_at_ms, trashed_at_ms, created_at_ms, updated_at_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateLocalThumbPath:
+UPDATE local_files
+SET local_thumb_path = ?
+WHERE file_id = ?;
+
+updateLocalOfflinePath:
+UPDATE local_files
+SET local_offline_path = ?, is_offline_cached = ?
+WHERE file_id = ?;
+
+deleteFileById:
+DELETE FROM local_files WHERE file_id = ?;
+
+clearUserFiles:
+DELETE FROM local_files WHERE user_id = ?;
+
+-- ----------------------------------------------------------------------------
+-- FTS5 Index Maintenance & Search Queries
+-- ----------------------------------------------------------------------------
+
+deleteFileFts:
+DELETE FROM local_files_fts WHERE file_id = ?;
+
+insertFileFts:
+INSERT INTO local_files_fts(file_id, user_id, name, mime_type)
+VALUES (?, ?, ?, ?);
+
+clearUserFilesFts:
+DELETE FROM local_files_fts WHERE user_id = ?;
+
+searchActiveFilesFts:
+SELECT local_files.*
+FROM local_files
+INNER JOIN local_files_fts ON local_files.file_id = local_files_fts.file_id
+WHERE local_files_fts MATCH ?
+  AND local_files.user_id = ?
+  AND local_files.state = 'ACTIVE'
+ORDER BY local_files.updated_at_ms DESC
+LIMIT ?;
+
+searchActiveFilesFtsByCategory:
+SELECT local_files.*
+FROM local_files
+INNER JOIN local_files_fts ON local_files.file_id = local_files_fts.file_id
+WHERE local_files_fts MATCH ?
+  AND local_files.user_id = ?
+  AND local_files.state = 'ACTIVE'
+  AND local_files.media_category = ?
+ORDER BY local_files.updated_at_ms DESC
+LIMIT ?;
+
+searchActiveFilesLike:
+SELECT * FROM local_files
+WHERE user_id = ?
+  AND state = 'ACTIVE'
+  AND (name LIKE ? OR mime_type LIKE ?)
+ORDER BY updated_at_ms DESC
+LIMIT ?;
+
+searchActiveFilesLikeByCategory:
+SELECT * FROM local_files
+WHERE user_id = ?
+  AND state = 'ACTIVE'
+  AND media_category = ?
+  AND (name LIKE ? OR mime_type LIKE ?)
+ORDER BY updated_at_ms DESC
+LIMIT ?;
+
+-- ----------------------------------------------------------------------------
+-- Chunk Cache Queries
+-- ----------------------------------------------------------------------------
+
+getChunksForFile:
+SELECT * FROM local_chunks
+WHERE file_id = ? AND version = ?
+ORDER BY chunk_index ASC;
+
+upsertChunk:
+INSERT OR REPLACE INTO local_chunks(
+    file_id, version, chunk_index, release_pk, remote_asset_id,
+    pack_offset, plain_size, stored_size, blake3_hex
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteChunksForFile:
+DELETE FROM local_chunks WHERE file_id = ?;
+
+-- ----------------------------------------------------------------------------
+-- Transfer Queue Queries
+-- ----------------------------------------------------------------------------
+
+observeTransfersForUser:
+SELECT * FROM local_transfers
+WHERE user_id = ?
+ORDER BY created_at_ms DESC;
+
+getTransferById:
+SELECT * FROM local_transfers WHERE transfer_id = ?;
+
+upsertTransfer:
+INSERT OR REPLACE INTO local_transfers(
+    transfer_id, user_id, file_id, file_name, local_path, target_folder_id,
+    direction, status, bytes_transferred, total_bytes, completed_chunks,
+    total_chunks, error_message, created_at_ms, updated_at_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateTransferProgress:
+UPDATE local_transfers
+SET status = ?, bytes_transferred = ?, completed_chunks = ?, error_message = ?, updated_at_ms = ?
+WHERE transfer_id = ?;
+
+deleteTransferById:
+DELETE FROM local_transfers WHERE transfer_id = ?;

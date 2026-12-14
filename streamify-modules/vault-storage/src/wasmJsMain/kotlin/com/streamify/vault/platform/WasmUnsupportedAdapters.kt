@@ -1,10 +1,12 @@
 package com.streamify.vault.platform
 
+import app.cash.sqldelight.db.SqlDriver
 import com.streamify.vault.api.VaultCapabilities
 import com.streamify.vault.api.VaultError
 import com.streamify.vault.data.crypto.Blake3
 import com.streamify.vault.spi.CryptoEnginePort
 import com.streamify.vault.spi.PlatformVaultKeystore
+import com.streamify.vault.spi.VaultSqlDriverFactory
 
 internal class UnsupportedCryptoEngine : CryptoEnginePort {
     override val isSupported: Boolean = false
@@ -49,6 +51,12 @@ internal class UnsupportedVaultKeystore : PlatformVaultKeystore {
     override suspend fun loadCachedUmk(userId: String): ByteArray? = null
 
     override suspend fun clearCachedUmk(userId: String) = Unit
+}
+
+internal class UnsupportedVaultSqlDriverFactory : VaultSqlDriverFactory {
+    override val isSupported: Boolean = false
+
+    override fun createDriver(dbName: String): SqlDriver? = null
 }
 
 internal val wasmVaultCapabilities: VaultCapabilities = VaultCapabilities.UNSUPPORTED
