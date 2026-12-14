@@ -77,6 +77,7 @@ class PodcastViewModelTest {
             "getPodcastData" -> flowOf(browse)
             "insertPodcast", "favoritePodcast" -> flowOf(1L)
             "insertEpisodes" -> flowOf(listOf(1L))
+            "updatePodcastInLibraryNow" -> flowOf(1)
             else -> flowOf<Any?>(null)
         }
     } as PodcastRepository
