@@ -1,6 +1,7 @@
 package com.streamify.sync.v5
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -84,7 +85,7 @@ class SyncWriteGuardAndLifecycleTest {
         val guard = ContextSyncWriteGuard()
 
         // A top-level coroutine OUTSIDE the guard never sees the marker.
-        val outside = kotlinx.coroutines.async { hasRemoteApplyContext() }
+        val outside = async { hasRemoteApplyContext() }
         assertFalse(outside.await(), "coroutines outside withRemoteApply must not see the marker")
 
         guard.withRemoteApply {

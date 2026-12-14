@@ -23,7 +23,7 @@ class PeerSyncBridgeTest {
         override suspend fun <T> withRemoteApply(block: suspend () -> T): T =
             withContext(com.streamify.sync.v5.StreamifyRemoteApplyContext) { block() }
 
-        override suspend fun isRemoteApplying(): Boolean = hasRemoteApplyContext()
+        override suspend fun isRemoteApplying(): Boolean = com.streamify.sync.v5.hasRemoteApplyContext()
     }
 
     /** Records every call; answers queries from in-memory sets. */
@@ -159,6 +159,7 @@ class PeerSyncBridgeTest {
         val storage = RecordingLocalStorage()
         val b = bridge(storage, InMemorySyncV5Store()) { null }
         val p = PeerLibraryPayload(
+            senderUserId = null,
             senderDeviceId = "sd",
             likedTrackIds = emptyList(),
             libraryTrackIds = emptyList(),
