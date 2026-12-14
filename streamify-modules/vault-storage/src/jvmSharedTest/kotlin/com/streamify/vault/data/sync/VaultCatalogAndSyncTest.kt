@@ -181,6 +181,7 @@ class VaultCatalogAndSyncTest {
                         wrappedDekB64: String,
                         blake3Hex: String,
                         mediaMeta: JsonElement?,
+                        fileId: String?,
                     ) = Result.failure<RemoteUploadReservationDto>(UnsupportedOperationException())
 
                     override suspend fun commitVaultFile(

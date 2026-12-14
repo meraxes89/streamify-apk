@@ -276,6 +276,7 @@ class SupabaseVaultMetadataClient(
         wrappedDekB64: String,
         blake3Hex: String,
         mediaMeta: JsonElement?,
+        fileId: String?,
     ): Result<RemoteUploadReservationDto> =
         withAuth { _, token ->
             val payload =
@@ -291,6 +292,7 @@ class SupabaseVaultMetadataClient(
                     put("p_wrapped_dek", wrappedDekB64)
                     put("p_blake3_hex", blake3Hex)
                     put("p_media_meta", mediaMeta ?: JsonNull)
+                    put("p_file_id", fileId?.let { JsonPrimitive(it) } ?: JsonNull)
                 }
             val rows: List<RemoteUploadReservationDto> = postRpc(token, "reserve_vault_upload", payload).body()
             rows.firstOrNull()

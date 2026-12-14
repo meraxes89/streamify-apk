@@ -78,6 +78,7 @@ interface VaultMetadataPort {
         wrappedDekB64: String,
         blake3Hex: String,
         mediaMeta: JsonElement? = null,
+        fileId: String? = null,
     ): Result<RemoteUploadReservationDto>
 
     suspend fun commitVaultFile(

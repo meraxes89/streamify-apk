@@ -19,4 +19,9 @@ internal object VaultCryptoConstants {
     const val ARGON2ID_PARALLELISM = 2
 
     const val WRAPPED_BLOB_VERSION_V1: Byte = 0x01
+
+    const val SMALL_FILE_PACK_THRESHOLD_BYTES = 4 * 1024 * 1024L // < 4 MiB packed into arena
+    const val INLINE_PREVIEW_MAX_BYTES = 16 * 1024 * 1024L // < 16 MiB decrypted inline preview
+    const val PACK_MAX_ITEMS = 500
+    const val THUMBNAIL_STREAM_VERSION = -1 // Domain-separated from data streams (version >= 1)
 }

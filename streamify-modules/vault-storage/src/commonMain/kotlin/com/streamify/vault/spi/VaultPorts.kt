@@ -1,6 +1,7 @@
 package com.streamify.vault.spi
 
 import com.streamify.vault.api.MediaCategory
+import okio.BufferedSink
 
 /**
  * Decouples `:streamify-vault-storage` from `:streamify-supabase`.
@@ -96,6 +97,8 @@ data class PackItemDescriptor(
     val blake3Hex: String? = null,
     val packOffset: Long,
     val storedSize: Int,
+    val thumbPackOffset: Long? = null,
+    val thumbStoredSize: Int? = null,
 )
 
 /**
@@ -132,4 +135,22 @@ interface StorageGatewayPort {
         accessToken: String,
         fileIds: List<String>,
     ): Result<Map<String, SignedChunkUrl>>
+}
+
+/**
+ * Direct CDN byte-range & stream downloader against pre-signed GitHub CDN URLs.
+ */
+interface VaultCdnDownloadPort {
+    suspend fun downloadRangeBytes(
+        signedUrl: String,
+        packOffset: Long? = null,
+        storedSize: Int? = null,
+    ): Result<ByteArray>
+
+    suspend fun downloadToSink(
+        signedUrl: String,
+        sink: BufferedSink,
+        packOffset: Long? = null,
+        storedSize: Int? = null,
+    ): Result<Long>
 }
