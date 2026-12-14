@@ -1,0 +1,12 @@
+name = "streamify-vault-gateway"
+main = "src/index.ts"
+compatibility_date = "2026-03-15"
+workers_dev = true
+preview_urls = false
+
+[vars]
+SUPABASE_URL = "https://dbgtvzgwixerhnwvhtil.supabase.co"
+SUPABASE_JWKS_URL = "https://dbgtvzgwixerhnwvhtil.supabase.co/auth/v1/.well-known/jwks.json"
+RELEASE_ASSET_SOFT_CAP = "940"
+ACTIVE_SHARD_KEYS = "sireendrive1/streamify-vault-shard-01,sireendrive1/streamify-vault-shard-02,sireendrive1/streamify-vault-shard-03"
+VAULT_READ_ONLY = "0"

@@ -40,6 +40,7 @@ decision requires a new ADR that links back.
 | [ADR-030](ADR-030-saavn-review-batch2.md) | Review batch 2 — transient error channel, epoch funnel, pending hygiene | Accepted |
 | [ADR-031](ADR-031-saavn-issue-578-fixes.md) | Issue #578 fixes — paused/pre-READY swap races, badge settles, wiring tests | Accepted |
 | [ADR-032](ADR-032-persistent-player-pool-and-dsp-sink.md) | Persistent 2-player pool, upstream DSP AudioSink, and 48 kHz Bluetooth output | Accepted |
+| [ADR-033](ADR-033-vault-v3-storage-architecture.md) | Streamify Vault V3 zero-cost multi-tenant storage architecture | Accepted |
 
 ## Format
 
@@ -77,4 +78,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: 7794a3133705c9b62281982ee26e671d33883988 -->
+<!-- doc-verified-against: d32098195ebc84ad54e94b5b0dbbd06e12ec69af -->
