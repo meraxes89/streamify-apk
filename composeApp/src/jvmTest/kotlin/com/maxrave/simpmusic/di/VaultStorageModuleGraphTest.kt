@@ -38,6 +38,13 @@ class VaultStorageModuleGraphTest {
     private companion object {
         val externalDependencySurface: List<KClass<*>> =
             listOf(
+                Boolean::class,
+                Int::class,
+                String::class,
+                Set::class,
+                java.io.File::class,
+                okio.FileSystem::class,
+                Function0::class,
                 SupabaseClient::class,
                 VaultDatabase::class,
                 VaultTransferScheduler::class,
