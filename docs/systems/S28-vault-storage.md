@@ -4,8 +4,8 @@ title: Streamify Vault Storage
 tier: feature
 status: active
 owner: core-engineering
-sources: [supabase/migrations/20261214000000_s28_vault_v3.sql, workers/vault-gateway/src/index.ts, workers/vault-gateway/src/auth/jwt.ts, workers/vault-gateway/src/drivers/github-release.ts, workers/vault-gateway/src/supabase/postgrest.ts]
-tests: [workers/vault-gateway/test/gateway.test.ts]
+sources: [supabase/migrations/20261214000000_s28_vault_v3.sql, workers/vault-gateway/src/index.ts, workers/vault-gateway/src/auth/jwt.ts, workers/vault-gateway/src/drivers/github-release.ts, workers/vault-gateway/src/supabase/postgrest.ts, streamify-modules/vault-storage/build.gradle.kts, streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/api/VaultApi.kt, streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/spi/VaultPorts.kt, streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/crypto/Blake3.kt, streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/crypto/VaultKeyringEngine.kt, streamify-modules/vault-storage/src/commonMain/kotlin/com/streamify/vault/data/crypto/FramedSubchunkCipher.kt]
+tests: [workers/vault-gateway/test/gateway.test.ts, streamify-modules/vault-storage/src/commonTest/kotlin/com/streamify/vault/data/crypto/Blake3Test.kt, streamify-modules/vault-storage/src/commonTest/kotlin/com/streamify/vault/data/crypto/VaultCryptoCommonTest.kt, streamify-modules/vault-storage/src/jvmSharedTest/kotlin/com/streamify/vault/data/crypto/LibsodiumCryptoEngineTest.kt]
 ---
 
 # S28 — Streamify Vault Storage
@@ -27,6 +27,7 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 ## Current truth
 
 - **Phase 1 Complete:** Supabase migration `20261214000000_s28_vault_v3.sql` is live on `dbgtvzgwixerhnwvhtil` with `pg_cron` reaper scheduled (`15 3 * * *`).
+- **Phase 2 Complete:** `:streamify-vault-storage` (`streamify-modules/vault-storage`) is registered in `settings.gradle.kts` with SQLDelight `2.4.1` scoped exclusively to this module (existing Room databases untouched), public `VaultApi` / `VaultCapabilities` / `spi/` contracts, pure-Kotlin streaming `Blake3` + 24-word `RecoveryMnemonic`, `VaultKeyringEngine` (Argon2id + UMK + per-file DEK wrapping), `FramedSubchunkCipher` (`1 MiB` sequential `XChaCha20-Poly1305` with `27B` `is_eof_frame` AAD), `LibsodiumCryptoEngine` (`androidMain`/`jvmMain`), `AndroidVaultKeystore`, `DesktopVaultKeystore`, and `UNSUPPORTED` stubs for `wasmJsMain`/`iosMain`.
 - Three isolated private GitHub storage repositories (`sireendrive1/streamify-vault-shard-01..03`) are provisioned and verified private by `GitHubReleaseDriver.ensurePrivateShard`.
 - `workers/vault-gateway` is deployed to `https://streamify-vault-gateway.zephyr4289.workers.dev`, passing `6/6` Vitest unit/contract tests (`workers/vault-gateway/test/gateway.test.ts`) and the live end-to-end smoke test (`workers/vault-gateway/scripts/smoke-test.mjs` covering JWT verification, root `NULLS NOT DISTINCT` uniqueness, chunk ingest + commit, Packfile Arena ingest + commit, `POST /v2/sign` batch + `206` CDN Range thumbnail slicing, recursive trash, orphaned single-file restore re-homing, and `empty_vault_trash`).
 - Note on `validate_vault_name`: PostgreSQL `TEXT` rejects NUL bytes at protocol input, so control characters are rejected via `v_clean ~ '[[:cntrl:]]'` rather than `chr(0)`.
@@ -45,7 +46,8 @@ Part of the [subsystem index](../SYSTEMS.md). Documentation rules: [../README.md
 
 ## Known limits / debt
 
-- Client KMP engine (`streamify-modules/vault-storage`), portable Argon2id + `1 MiB` XChaCha20-Poly1305 + BLAKE3 crypto, SQLDelight FTS5 mirror, and `composeApp` DI wiring are planned for Phases 2–5.
+- Local SQLDelight FTS5 catalog mirror + delta sync (Phase 3), Packfile Arena + `ChainedTransferManager` + thumbnail/inline-preview hydration (Phase 4), and `composeApp` Koin DI wiring + `Module.verify()` graph tests (Phase 5) are pending.
+- Local Gradle compilation/tests are not run locally per `AGENTS.md`; Phase 2 Kotlin files are syntax/lint-checked locally via `ktlint`, with full KMP compilation and `:streamify-vault-storage:jvmTest` / `testAndroidHostTest` deferred to CI.
 - Current shard credentials use a single secondary-account PAT across 3 private repos (`5,000 req/hr`); migrating to 3 separate org GitHub Apps (`45,000 req/hr`) requires only updating Worker `GH_STORAGE_CONFIG_JSON` secret with zero code changes.
 
 <!-- doc-verified-against: d32098195ebc84ad54e94b5b0dbbd06e12ec69af -->

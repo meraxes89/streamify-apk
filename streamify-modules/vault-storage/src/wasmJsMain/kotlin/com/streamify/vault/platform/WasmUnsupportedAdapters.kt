@@ -1,0 +1,54 @@
+package com.streamify.vault.platform
+
+import com.streamify.vault.api.VaultCapabilities
+import com.streamify.vault.api.VaultError
+import com.streamify.vault.data.crypto.Blake3
+import com.streamify.vault.spi.CryptoEnginePort
+import com.streamify.vault.spi.PlatformVaultKeystore
+
+internal class UnsupportedCryptoEngine : CryptoEnginePort {
+    override val isSupported: Boolean = false
+
+    override suspend fun ensureInitialized() = throw VaultError.UnsupportedPlatform()
+
+    override fun randomBytes(length: Int): ByteArray = throw VaultError.UnsupportedPlatform()
+
+    override fun deriveKekArgon2id(
+        passphrase: String,
+        salt: ByteArray,
+        memLimitBytes: Int,
+        opsLimit: ULong,
+        outputLength: Int,
+    ): ByteArray = throw VaultError.UnsupportedPlatform()
+
+    override fun aeadEncrypt(
+        plaintext: ByteArray,
+        associatedData: ByteArray,
+        nonce: ByteArray,
+        key: ByteArray,
+    ): ByteArray = throw VaultError.UnsupportedPlatform()
+
+    override fun aeadDecrypt(
+        ciphertextAndTag: ByteArray,
+        associatedData: ByteArray,
+        nonce: ByteArray,
+        key: ByteArray,
+    ): ByteArray = throw VaultError.UnsupportedPlatform()
+
+    override fun blake3(data: ByteArray): ByteArray = Blake3.hash(data)
+}
+
+internal class UnsupportedVaultKeystore : PlatformVaultKeystore {
+    override val isHardwareBacked: Boolean = false
+
+    override suspend fun cacheUmk(
+        userId: String,
+        umk: ByteArray,
+    ) = Unit
+
+    override suspend fun loadCachedUmk(userId: String): ByteArray? = null
+
+    override suspend fun clearCachedUmk(userId: String) = Unit
+}
+
+internal val wasmVaultCapabilities: VaultCapabilities = VaultCapabilities.UNSUPPORTED
