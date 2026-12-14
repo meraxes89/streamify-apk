@@ -205,8 +205,13 @@ class StreamifyDefaultsInitializerTest {
                 }
                 "setThemeMode",
                 "setNormalizeVolume",
+                "setVideoDownloadQuality",
+                "setLyricsStyle",
+                "setAMAnimatedArtwork",
+                "setLocation",
+                "setChartKey",
                 -> Unit
-                else -> flowOf<Any?>(null)
+                else -> if (kotlinx.coroutines.flow.Flow::class.java.isAssignableFrom(method.returnType)) flowOf("") else Unit
             }
         } as DataStoreManager
 }
