@@ -68,7 +68,7 @@ class LocalPlaylistViewModelFilterTest {
         arrayOf(DataStoreManager::class.java),
     ) { _, method, _ ->
         when (method.name) {
-            "localPlaylistFilter" -> MutableStateFlow(filter)
+            "getLocalPlaylistFilter", "localPlaylistFilter" -> MutableStateFlow(filter)
             else -> flowOf<Any?>(null)
         }
     } as DataStoreManager

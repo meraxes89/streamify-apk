@@ -96,7 +96,7 @@ class CommentsViewModelTest {
         arrayOf(DataStoreManager::class.java),
     ) { _, method, _ ->
         when (method.name) {
-            "cookie" -> flowOf(cookie)
+            "getCookie", "cookie" -> flowOf(cookie)
             else -> flowOf<Any?>(null)
         }
     } as DataStoreManager

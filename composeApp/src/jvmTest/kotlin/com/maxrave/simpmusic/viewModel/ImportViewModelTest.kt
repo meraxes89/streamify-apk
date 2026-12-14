@@ -10,7 +10,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -79,6 +81,16 @@ class ImportViewModelTest {
         }
     } as ImportRepository
 
+    private fun TestScope.awaitImportLeavingPreparing(vm: ImportViewModel) {
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline) {
+            runCurrent()
+            val state = vm.importState.value
+            if (state != null && state !is ImportProgress.Preparing) return
+            Thread.sleep(10)
+        }
+    }
+
     @Test
     fun happyImportRelaysProgressAndDone() = runTest(testDispatcher) {
         val file = File(tempDir, "library.json").apply {
@@ -95,6 +107,7 @@ class ImportViewModelTest {
 
         assertEquals(null, vm.importState.value, "importState must start null (idle)")
         vm.import(Uri.parse(file.absolutePath))
+        awaitImportLeavingPreparing(vm)
         advanceUntilIdle()
 
         assertTrue(vm.importState.value is ImportProgress.Success, "the final Success must be the shown state, got ${vm.importState.value}")
@@ -108,8 +121,7 @@ class ImportViewModelTest {
         val vm = ImportViewModel(script.repo())
 
         vm.import(Uri.parse(File(tempDir, "nope.json").absolutePath))
-        advanceUntilIdle()
-        // The file read hops to Dispatchers.IO (a real thread) — give it a beat.
+        awaitImportLeavingPreparing(vm)
         advanceUntilIdle()
 
         val state = vm.importState.value
@@ -132,7 +144,7 @@ class ImportViewModelTest {
         val vm = ImportViewModel(script.repo())
 
         vm.import(Uri.parse(file.absolutePath))
-        advanceUntilIdle() // processes the first emission, then parks on delay
+        awaitImportLeavingPreparing(vm) // processes the first emission, then parks on delay
         assertEquals(ImportProgress.Importing(1, 10_000), vm.importState.value)
 
         vm.dismiss()

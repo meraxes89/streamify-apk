@@ -8,6 +8,7 @@ import com.maxrave.domain.data.model.browse.album.AlbumBrowse
 import com.maxrave.domain.repository.AlbumRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.Resource
+import com.maxrave.domain.mediaservice.handler.DownloadHandler
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
@@ -42,7 +43,21 @@ class AlbumViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         stopKoin()
-        startKoin { modules(module { single<MediaPlayerHandler> { handler() } }) }
+        startKoin {
+            modules(
+                module {
+                    single<MediaPlayerHandler> { handler() }
+                    single<DownloadHandler> {
+                        stubInterface<DownloadHandler> { methodName, _ ->
+                            when (methodName) {
+                                "getDownloadTask", "downloadTask" -> MutableStateFlow(emptyMap<String, Int>())
+                                else -> flowOf<Any?>(null)
+                            }
+                        }
+                    }
+                },
+            )
+        }
     }
 
     @AfterTest

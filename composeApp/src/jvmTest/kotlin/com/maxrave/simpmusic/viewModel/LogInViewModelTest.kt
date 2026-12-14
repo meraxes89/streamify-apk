@@ -86,14 +86,19 @@ class LogInViewModelTest {
                     written["discordToken"] = args?.get(0) as String
                     Unit
                 }
-                "lastfmSessionKey" -> lastfmSessionKey
+                "getLastfmSessionKey", "lastfmSessionKey" -> lastfmSessionKey
                 else -> flowOf<Any?>(null)
             }
         } as DataStoreManager
     }
 
     private fun discordRepo(): DiscordRepository =
-        stubInterface<DiscordRepository> { _, _ -> flowOf<Any?>(null) }
+        stubInterface<DiscordRepository> { methodName, _ ->
+            when (methodName) {
+                "getLoggedIn", "loggedIn" -> flowOf(false)
+                else -> flowOf<Any?>(null)
+            }
+        }
 
     @Test
     fun spdcCookieFlipsSpotifyStatusAndIsStored() = runTest(testDispatcher) {

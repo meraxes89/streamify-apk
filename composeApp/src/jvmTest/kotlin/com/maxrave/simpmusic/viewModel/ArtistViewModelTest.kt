@@ -110,6 +110,13 @@ class ArtistViewModelTest {
         views = "1B views",
     )
 
+    private fun songRepo(): SongRepository = stubInterface<SongRepository> { methodName, _ ->
+        when (methodName) {
+            "getLikedSongsByArtist" -> flowOf(emptyList<com.maxrave.domain.data.entities.SongEntity>())
+            else -> flowOf<Any?>(null)
+        }
+    }
+
     @Test
     fun browseArtistSurfacesTheLoadedPage() = runTest(testDispatcher) {
         val script = ArtistScript().apply {
@@ -117,7 +124,7 @@ class ArtistViewModelTest {
         }
         val vm = ArtistViewModel(
             artistRepository = script.repo(),
-            songRepository = stubInterface<SongRepository> { _, _ -> flowOf<Any?>(null) },
+            songRepository = songRepo(),
             lyricsCanvasRepository = stubInterface<LyricsCanvasRepository> { _, _ -> flowOf<Any?>(null) },
         )
 
@@ -137,7 +144,7 @@ class ArtistViewModelTest {
         val script = ArtistScript().apply { artistData = Resource.Error("offline") }
         val vm = ArtistViewModel(
             artistRepository = script.repo(),
-            songRepository = stubInterface<SongRepository> { _, _ -> flowOf<Any?>(null) },
+            songRepository = songRepo(),
             lyricsCanvasRepository = stubInterface<LyricsCanvasRepository> { _, _ -> flowOf<Any?>(null) },
         )
 
@@ -154,7 +161,7 @@ class ArtistViewModelTest {
         val script = ArtistScript().apply { artistData = Resource.Success(null) }
         val vm = ArtistViewModel(
             artistRepository = script.repo(),
-            songRepository = stubInterface<SongRepository> { _, _ -> flowOf<Any?>(null) },
+            songRepository = songRepo(),
             lyricsCanvasRepository = stubInterface<LyricsCanvasRepository> { _, _ -> flowOf<Any?>(null) },
         )
 

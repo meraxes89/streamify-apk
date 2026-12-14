@@ -10,10 +10,13 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -69,6 +72,7 @@ class BrowseViewModelTest {
         var lastBrowseId: String? = null
         var lastParams: String? = null
         var result: Resource<BrowsePage> = Resource.Error("browse failed")
+        var resultFlow: Flow<Resource<BrowsePage>>? = null
     }
 
     private fun BrowseScript.repo(): HomeRepository = Proxy.newProxyInstance(
@@ -80,7 +84,7 @@ class BrowseViewModelTest {
                 getBrowsePageCalls++
                 lastBrowseId = args?.get(0) as String
                 lastParams = args?.get(1) as String?
-                flow { emit(result) }
+                resultFlow ?: flow { emit(result) }
             }
             else -> flowOf<Any?>(null)
         }
@@ -149,9 +153,13 @@ class BrowseViewModelTest {
         advanceUntilIdle()
         assertTrue(vm.uiState.value is BrowseUIState.Error)
 
-        // Second call must reset to Loading synchronously before the result.
+        // Second call must reset to Loading before the next result arrives.
+        val pending = MutableSharedFlow<Resource<BrowsePage>>(replay = 0)
+        script.resultFlow = pending
         vm.getBrowsePage("FEmusic_moods", "next-token")
+        runCurrent()
         assertEquals(BrowseUIState.Loading, vm.uiState.value, "getBrowsePage must reset to Loading before the new fetch")
+        pending.emit(Resource.Error("done"))
         advanceUntilIdle()
         assertEquals(2, script.getBrowsePageCalls)
         assertEquals("next-token", script.lastParams)
