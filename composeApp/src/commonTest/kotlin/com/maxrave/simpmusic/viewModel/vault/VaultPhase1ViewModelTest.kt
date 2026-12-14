@@ -6,6 +6,8 @@ import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestinatio
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultPreviewDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultStorageSettingsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
+import com.maxrave.simpmusic.ui.screen.vault.formatVaultBytes
+import com.maxrave.simpmusic.ui.screen.vault.parseVaultColorHex
 import com.streamify.vault.api.InlinePreviewHandle
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.RestoreOutcome
@@ -357,4 +359,41 @@ class VaultPhase1ViewModelTest {
         assertTrue(settingsPolicy.chrome.showMiniPlayer)
         assertTrue(settingsPolicy.chrome.showRailOnExpanded)
     }
+
+    @Test
+    fun workspaceBreadcrumbsSelectionAndFormattersWorkCleanly() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+
+            val folderA = VaultFolder("f-a", null, "Movies", "#4F86F7", createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+            val folderB = VaultFolder("f-b", "f-a", "Sci-Fi", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+
+            vm.openFolder(folderA)
+            vm.openFolder(folderB)
+            assertEquals(listOf("My Vault", "Movies", "Sci-Fi"), vm.breadcrumbs.value.map { it.label })
+            assertEquals("f-b", vm.currentFolderId.value)
+
+            vm.navigateToBreadcrumb("f-a")
+            assertEquals(listOf("My Vault", "Movies"), vm.breadcrumbs.value.map { it.label })
+            assertEquals("f-a", vm.currentFolderId.value)
+
+            vm.toggleGridMode()
+            assertFalse(vm.isGridMode.value)
+
+            vm.toggleSelection(VaultItem.Folder(folderA))
+            assertEquals(setOf("f-a"), vm.selectedFolderIds.value)
+            vm.clearSelection()
+            assertTrue(vm.selectedFolderIds.value.isEmpty())
+
+            assertEquals("512 B", formatVaultBytes(512L))
+            assertEquals("2 KB", formatVaultBytes(2_048L))
+            assertEquals("1.5 MB", formatVaultBytes(1_572_864L))
+            assertEquals("1.00 GB", formatVaultBytes(1_073_741_824L))
+            assertEquals(
+                androidx.compose.ui.graphics
+                    .Color(0xFF4F86F7),
+                parseVaultColorHex("#4F86F7", androidx.compose.ui.graphics.Color.Black),
+            )
+        }
 }

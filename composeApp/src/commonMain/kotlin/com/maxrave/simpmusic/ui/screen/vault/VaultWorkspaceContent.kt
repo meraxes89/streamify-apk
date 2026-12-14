@@ -1,0 +1,657 @@
+package com.maxrave.simpmusic.ui.screen.vault
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
+import com.maxrave.simpmusic.ui.icon.AddPhotoAlternate
+import com.maxrave.simpmusic.ui.icon.CheckCircle
+import com.maxrave.simpmusic.ui.icon.Close
+import com.maxrave.simpmusic.ui.icon.Delete
+import com.maxrave.simpmusic.ui.icon.DownloadForOffline
+import com.maxrave.simpmusic.ui.icon.Edit
+import com.maxrave.simpmusic.ui.icon.Memory
+import com.maxrave.simpmusic.ui.icon.Movie
+import com.maxrave.simpmusic.ui.icon.MusicNote
+import com.maxrave.simpmusic.ui.icon.PlayCircle
+import com.maxrave.simpmusic.ui.icon.ReceiptLong
+import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.icon.Star
+import com.maxrave.simpmusic.ui.icon.StarBorder
+import com.maxrave.simpmusic.ui.theme.AppWindowSizeClass
+import com.maxrave.simpmusic.ui.theme.typo
+import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.api.VaultFile
+import com.streamify.vault.api.VaultFolder
+import com.streamify.vault.api.VaultItem
+import com.streamify.vault.api.VaultItemState
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun VaultItemBrowser(
+    items: List<VaultItem>,
+    isGridMode: Boolean,
+    windowClass: AppWindowSizeClass,
+    selectedFolderIds: Set<String>,
+    selectedFileIds: Set<String>,
+    inTrash: Boolean,
+    contentPadding: PaddingValues,
+    onVisibleFileIdsSettled: (List<String>) -> Unit,
+    onItemClick: (VaultItem) -> Unit,
+    onItemLongClick: (VaultItem) -> Unit,
+    onToggleStar: (VaultItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) {
+        Box(
+            modifier = modifier.fillMaxSize().padding(contentPadding),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    SimpIcons.Memory,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(40.dp),
+                )
+                Text(
+                    text = if (inTrash) "Trash is empty" else "No files here yet",
+                    style = typo().titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!inTrash) {
+                    Text(
+                        text = "Upload files or create an encrypted folder to get started.",
+                        style = typo().bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    if (isGridMode) {
+        val gridState = rememberLazyGridState()
+        ObserveVisibleGridFiles(gridState, items, onVisibleFileIdsSettled)
+
+        val columns =
+            when (windowClass) {
+                AppWindowSizeClass.Compact -> 2
+                AppWindowSizeClass.Medium -> 3
+                AppWindowSizeClass.Expanded -> 4
+            }
+
+        Box(modifier = modifier.fillMaxSize()) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(columns),
+                contentPadding = contentPadding,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            ) {
+                items(items, key = { it.id }) { item ->
+                    val selected =
+                        when (item) {
+                            is VaultItem.Folder -> item.id in selectedFolderIds
+                            is VaultItem.File -> item.id in selectedFileIds
+                        }
+                    VaultGridCard(
+                        item = item,
+                        selected = selected,
+                        onClick = { onItemClick(item) },
+                        onLongClick = { onItemLongClick(item) },
+                        onToggleStar = { onToggleStar(item) },
+                    )
+                }
+            }
+        }
+    } else {
+        val listState = rememberLazyListState()
+        LaunchedEffect(listState, items) {
+            snapshotFlow {
+                if (listState.isScrollInProgress) {
+                    null
+                } else {
+                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+                        (items.getOrNull(info.index) as? VaultItem.File)?.file?.fileId
+                    }
+                }
+            }.filterNotNull()
+                .distinctUntilChanged()
+                .collect { visibleIds ->
+                    onVisibleFileIdsSettled(visibleIds)
+                }
+        }
+
+        Box(modifier = modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            ) {
+                items(items, key = { it.id }) { item ->
+                    val selected =
+                        when (item) {
+                            is VaultItem.Folder -> item.id in selectedFolderIds
+                            is VaultItem.File -> item.id in selectedFileIds
+                        }
+                    VaultListRow(
+                        item = item,
+                        selected = selected,
+                        onClick = { onItemClick(item) },
+                        onLongClick = { onItemLongClick(item) },
+                        onToggleStar = { onToggleStar(item) },
+                    )
+                }
+            }
+            VerticalScrollBar(
+                scrollState = listState,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ObserveVisibleGridFiles(
+    gridState: LazyGridState,
+    items: List<VaultItem>,
+    onVisibleFileIdsSettled: (List<String>) -> Unit,
+) {
+    LaunchedEffect(gridState, items) {
+        snapshotFlow {
+            if (gridState.isScrollInProgress) {
+                null
+            } else {
+                gridState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+                    (items.getOrNull(info.index) as? VaultItem.File)?.file?.fileId
+                }
+            }
+        }.filterNotNull()
+            .distinctUntilChanged()
+            .collect { visibleIds ->
+                onVisibleFileIdsSettled(visibleIds)
+            }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun VaultGridCard(
+    item: VaultItem,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onToggleStar: () -> Unit,
+) {
+    val containerColor =
+        if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        }
+    val borderModifier =
+        if (selected) {
+            Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp))
+        } else {
+            Modifier
+        }
+
+    Surface(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .then(borderModifier)
+                .clip(RoundedCornerShape(20.dp))
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = RoundedCornerShape(20.dp),
+        color = containerColor,
+        tonalElevation = if (selected) 3.dp else 1.dp,
+    ) {
+        when (item) {
+            is VaultItem.Folder -> {
+                val folderTint = parseVaultColorHex(item.folder.colorHex, MaterialTheme.colorScheme.primary)
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(folderTint.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(SimpIcons.Memory, contentDescription = null, tint = folderTint, modifier = Modifier.size(22.dp))
+                        }
+                        IconButton(onClick = onToggleStar, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                if (item.isStarred) SimpIcons.Star else SimpIcons.StarBorder,
+                                contentDescription = "Star folder",
+                                tint = if (item.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = item.name,
+                        style = typo().titleSmall.copy(fontWeight = FontWeight.Medium),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Encrypted Folder",
+                        style = typo().labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            is VaultItem.File -> {
+                val file = item.file
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(104.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!file.localThumbPath.isNullOrBlank()) {
+                            AsyncImage(
+                                model = file.localThumbPath,
+                                contentDescription = file.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                categoryIcon(file.mediaCategory),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+                        if (file.isOfflineCached) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
+                            ) {
+                                Text(
+                                    text = "Offline",
+                                    style = typo().labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = file.name,
+                            style = typo().bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = onToggleStar, modifier = Modifier.size(26.dp)) {
+                            Icon(
+                                if (file.isStarred) SimpIcons.Star else SimpIcons.StarBorder,
+                                contentDescription = "Star file",
+                                tint = if (file.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "${formatVaultBytes(file.sizeBytes)} · ${categoryDisplayName(file.mediaCategory)}",
+                        style = typo().labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun VaultListRow(
+    item: VaultItem,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onToggleStar: () -> Unit,
+) {
+    Surface(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (item) {
+                is VaultItem.Folder -> {
+                    val tint = parseVaultColorHex(item.folder.colorHex, MaterialTheme.colorScheme.primary)
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tint.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(SimpIcons.Memory, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            item.name,
+                            style = typo().bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text("Folder", style = typo().labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                is VaultItem.File -> {
+                    val file = item.file
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!file.localThumbPath.isNullOrBlank()) {
+                            AsyncImage(
+                                model = file.localThumbPath,
+                                contentDescription = file.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(categoryIcon(file.mediaCategory), contentDescription = null, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            file.name,
+                            style = typo().bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${formatVaultBytes(file.sizeBytes)} · ${if (file.isOfflineCached) "Offline Ready" else "Cloud Only"}",
+                            style = typo().labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            IconButton(onClick = onToggleStar, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    if (item.isStarred) SimpIcons.Star else SimpIcons.StarBorder,
+                    contentDescription = "Star",
+                    tint = if (item.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun VaultInspectorContent(
+    item: VaultItem,
+    onClose: () -> Unit,
+    onOpenFolder: (VaultFolder) -> Unit,
+    onPlayOfflineMedia: (VaultFile) -> Unit,
+    onOpenInlinePreview: (VaultFile) -> Unit,
+    onDownloadOffline: (VaultFile) -> Unit,
+    onEvictOfflineCopy: (VaultFile) -> Unit,
+    onRename: (VaultItem) -> Unit,
+    onTrash: (VaultItem) -> Unit,
+    onRestore: (VaultItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Inspector",
+                style = typo().titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onClose) {
+                Icon(SimpIcons.Close, contentDescription = "Close inspector")
+            }
+        }
+
+        when (item) {
+            is VaultItem.Folder -> {
+                val folder = item.folder
+                Text(folder.name, style = typo().titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text(
+                    text = "State: ${folder.state.name}",
+                    style = typo().bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider()
+                if (folder.state == VaultItemState.TRASHED) {
+                    Button(onClick = { onRestore(item) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Restore Folder")
+                    }
+                } else {
+                    Button(onClick = { onOpenFolder(folder) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Open Folder")
+                    }
+                    OutlinedButton(onClick = { onRename(item) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(SimpIcons.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Rename")
+                    }
+                    TextButton(onClick = { onTrash(item) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(SimpIcons.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Move to Trash", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            is VaultItem.File -> {
+                val file = item.file
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(148.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!file.localThumbPath.isNullOrBlank()) {
+                        AsyncImage(
+                            model = file.localThumbPath,
+                            contentDescription = file.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(categoryIcon(file.mediaCategory), contentDescription = null, modifier = Modifier.size(44.dp))
+                    }
+                }
+
+                Text(file.name, style = typo().titleMedium.copy(fontWeight = FontWeight.SemiBold))
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Size: ${formatVaultBytes(file.sizeBytes)}", style = typo().bodySmall)
+                        Text("Type: ${file.mimeType}", style = typo().bodySmall)
+                        Text(
+                            "Chunks: ${file.chunkCount} (${if (file.sizeBytes < 4_194_304L) "Packfile Arena" else "64 MiB chunks"})",
+                            style = typo().bodySmall,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(
+                                SimpIcons.CheckCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Text("XChaCha20-Poly1305 · BLAKE3 ${file.blake3Hex.take(10)}…", style = typo().labelSmall)
+                        }
+                    }
+                }
+
+                if (file.state == VaultItemState.TRASHED) {
+                    Button(onClick = { onRestore(item) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Restore File")
+                    }
+                } else {
+                    val isMedia = file.mediaCategory == MediaCategory.AUDIO || file.mediaCategory == MediaCategory.VIDEO
+                    if (isMedia) {
+                        if (file.isOfflineCached) {
+                            Button(onClick = { onPlayOfflineMedia(file) }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(SimpIcons.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Play in Streamify")
+                            }
+                        } else {
+                            Button(onClick = { onDownloadOffline(file) }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(SimpIcons.DownloadForOffline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Download to Play")
+                            }
+                        }
+                    } else if (file.sizeBytes <= 16L * 1024L * 1024L &&
+                        (file.mediaCategory == MediaCategory.IMAGE || file.mediaCategory == MediaCategory.DOCUMENT)
+                    ) {
+                        Button(onClick = { onOpenInlinePreview(file) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Open Inline Preview")
+                        }
+                    }
+
+                    if (file.isOfflineCached) {
+                        OutlinedButton(onClick = { onEvictOfflineCopy(file) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Remove Offline Download")
+                        }
+                    } else if (!isMedia) {
+                        OutlinedButton(onClick = { onDownloadOffline(file) }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(SimpIcons.DownloadForOffline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Download Offline")
+                        }
+                    }
+
+                    OutlinedButton(onClick = { onRename(item) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(SimpIcons.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Rename")
+                    }
+
+                    TextButton(onClick = { onTrash(item) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(SimpIcons.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Move to Trash", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun categoryIcon(category: MediaCategory): ImageVector =
+    when (category) {
+        MediaCategory.VIDEO -> SimpIcons.Movie
+        MediaCategory.AUDIO -> SimpIcons.MusicNote
+        MediaCategory.IMAGE -> SimpIcons.AddPhotoAlternate
+        MediaCategory.DOCUMENT -> SimpIcons.ReceiptLong
+        MediaCategory.ARCHIVE, MediaCategory.OTHER -> SimpIcons.Memory
+    }
