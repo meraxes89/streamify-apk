@@ -579,7 +579,7 @@ class AdminViewModel(
                 }
                 else -> {
                     if (_uiState.value.detailUser?.id != userId) return
-                    handleFailure(
+                    handleFailure<List<AdminListenerDeviceDto>>(
                         result = result,
                         previous = _uiState.value.detailDevices,
                         applyError = { state, kind -> state.copy(detailDevices = AdminSectionState.Error(kind)) },
@@ -639,7 +639,7 @@ class AdminViewModel(
     }
 
     private fun <T> handleFailure(
-        result: RpcResult<T>,
+        result: RpcResult<*>,
         previous: AdminSectionState<*>,
         applyError: (AdminUiState, AdminErrorKind) -> AdminUiState,
         applyStale: (AdminUiState, AdminSectionState.Content<T>) -> AdminUiState,
