@@ -2,6 +2,8 @@ package com.maxrave.simpmusic.di
 
 import com.streamify.supabase.SupabaseClient
 import com.streamify.vault.db.VaultDatabase
+import com.streamify.vault.di.VaultEndpointConfig
+import com.streamify.vault.spi.VaultAuthTokenPort
 import com.streamify.vault.spi.VaultTransferScheduler
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineDispatcher
@@ -46,6 +48,8 @@ class VaultStorageModuleGraphTest {
                 okio.FileSystem::class,
                 Function0::class,
                 SupabaseClient::class,
+                VaultEndpointConfig::class,
+                VaultAuthTokenPort::class,
                 VaultDatabase::class,
                 VaultTransferScheduler::class,
                 HttpClient::class,
