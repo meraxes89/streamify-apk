@@ -6,6 +6,8 @@ import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestinatio
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultPreviewDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultStorageSettingsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
+import com.maxrave.simpmusic.ui.screen.vault.VaultPreviewKind
+import com.maxrave.simpmusic.ui.screen.vault.classifyVaultPreviewKind
 import com.maxrave.simpmusic.ui.screen.vault.formatVaultBytes
 import com.maxrave.simpmusic.ui.screen.vault.parseVaultColorHex
 import com.maxrave.simpmusic.ui.screen.vault.summarizeTransfers
@@ -439,5 +441,14 @@ class VaultPhase1ViewModelTest {
         assertEquals(0, summary.failedCount)
         assertEquals("Uploading · Chunk 2/8", summary.headline)
         assertTrue(summary.overallProgress in 0.24f..0.26f)
+    }
+
+    @Test
+    fun classifyVaultPreviewKindMapsMimeTypesCorrectly() {
+        assertEquals(VaultPreviewKind.IMAGE, classifyVaultPreviewKind("image/webp"))
+        assertEquals(VaultPreviewKind.PDF, classifyVaultPreviewKind("application/pdf"))
+        assertEquals(VaultPreviewKind.TEXT, classifyVaultPreviewKind("text/markdown"))
+        assertEquals(VaultPreviewKind.TEXT, classifyVaultPreviewKind("application/json"))
+        assertEquals(VaultPreviewKind.OTHER, classifyVaultPreviewKind("application/zip"))
     }
 }
