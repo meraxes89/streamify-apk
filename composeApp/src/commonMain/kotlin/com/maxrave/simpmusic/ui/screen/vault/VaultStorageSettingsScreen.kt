@@ -25,6 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,8 +71,21 @@ fun VaultStorageSettingsScreen(
     val policy by gateViewModel.autoLockPolicy.collectAsStateWithLifecycle()
     val unlockState by gateViewModel.unlockState.collectAsStateWithLifecycle()
     val quota by workspaceViewModel.quotaSnapshot.collectAsStateWithLifecycle()
+    val syncStatus by workspaceViewModel.syncStatus.collectAsStateWithLifecycle()
+    val lastStatusMessage by workspaceViewModel.lastStatusMessage.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
     val windowClass = LocalAppWindowSizeClass.current
     var showEmptyTrashConfirm by rememberSaveable { mutableStateOf(false) }
+
+    // This screen owns a second WorkspaceVM instance (#642): collect its persistent status
+    // here or Empty-Trash/sync toasts fired from this screen are never shown.
+    LaunchedEffect(lastStatusMessage) {
+        val msg = lastStatusMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            workspaceViewModel.clearStatusMessage()
+        }
+    }
 
     LaunchedEffect(Unit) {
         gateViewModel.refresh()
@@ -87,6 +103,7 @@ fun VaultStorageSettingsScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Vault Storage & Security", style = typo().titleMedium) },
@@ -114,6 +131,12 @@ fun VaultStorageSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 VaultSegmentedQuotaCard(quota = quota)
+
+                VaultSyncStatusRow(
+                    syncStatus = syncStatus,
+                    onRetry = workspaceViewModel::triggerSync,
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
                 Surface(
                     shape = RoundedCornerShape(22.dp),

@@ -2,6 +2,9 @@ package com.maxrave.simpmusic.ui.screen.vault
 
 import androidx.compose.ui.graphics.Color
 import com.streamify.vault.api.MediaCategory
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 
 internal fun formatVaultBytes(bytes: Long): String {
     val safe = bytes.coerceAtLeast(0L)
@@ -21,6 +24,14 @@ internal fun formatVaultBytes(bytes: Long): String {
             "${hundredths / 100L}.${(hundredths % 100L).toString().padStart(2, '0')} GB"
         }
     }
+}
+
+/** Local wall-clock "HH:mm" for a sync timestamp; home-grown padding avoids locale-format DSL here. */
+internal fun formatVaultSyncTime(epochMs: Long): String {
+    val local = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(TimeZone.currentSystemDefault())
+    val hour = local.hour.toString().padStart(2, '0')
+    val minute = local.minute.toString().padStart(2, '0')
+    return "$hour:$minute"
 }
 
 internal fun categoryDisplayName(category: MediaCategory): String =

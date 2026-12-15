@@ -101,6 +101,8 @@ fun VaultWorkspaceScreen(
     val quotaSnapshot by viewModel.quotaSnapshot.collectAsStateWithLifecycle()
     val transfers by viewModel.transfers.collectAsStateWithLifecycle()
     val unlockState by viewModel.unlockState.collectAsStateWithLifecycle()
+    val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
+    val lastStatusMessage by viewModel.lastStatusMessage.collectAsStateWithLifecycle()
 
     val sourcePicker = rememberVaultSourcePicker { sources -> viewModel.enqueueUploads(sources) }
     VaultDropTargetEffect { sources -> viewModel.enqueueUploads(sources) }
@@ -147,9 +149,13 @@ fun VaultWorkspaceScreen(
         )
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.statusMessages.collect { msg ->
+    // Persistent status (#642): collected as state (not the replay=0 SharedFlow) so a message
+    // fired while this screen was not composed still shows on return. Cleared after showing.
+    LaunchedEffect(lastStatusMessage) {
+        val msg = lastStatusMessage
+        if (msg != null) {
             snackbarHostState.showSnackbar(msg)
+            viewModel.clearStatusMessage()
         }
     }
 
@@ -273,6 +279,7 @@ fun VaultWorkspaceScreen(
                     breadcrumbs = breadcrumbs,
                     showInlineSectionChips = windowClass == AppWindowSizeClass.Compact,
                     activeSection = section,
+                    syncStatus = syncStatus,
                     onSelectSection = viewModel::setSection,
                     onBack = {
                         if (breadcrumbs.size > 1 && section == VaultWorkspaceSection.HOME) {

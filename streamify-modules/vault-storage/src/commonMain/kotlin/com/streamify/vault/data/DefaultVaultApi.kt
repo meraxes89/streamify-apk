@@ -579,7 +579,11 @@ class DefaultVaultApi(
     override fun observeSyncStatus(): Flow<VaultSyncStatus> = syncEngine.syncStatus
 
     override suspend fun triggerSync(): Result<Unit> {
-        if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
+        if (!vaultCapabilities.supported) {
+            val err = VaultError.UnsupportedPlatform()
+            syncEngine.markFailed(err)
+            return Result.failure(err)
+        }
         return syncEngine.syncNow()
     }
 

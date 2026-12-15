@@ -90,6 +90,7 @@ class VaultPhase1ViewModelTest {
         val closedPreviewIds = mutableListOf<String>()
         var evictResult: Result<Int> = Result.success(1)
         var restoreResult: Result<List<RestoreOutcome>> = Result.success(emptyList())
+        var syncResult: Result<Unit> = Result.success(Unit)
 
         override fun capabilities() =
             VaultCapabilities(
@@ -230,7 +231,7 @@ class VaultPhase1ViewModelTest {
 
         override fun observeSyncStatus(): Flow<VaultSyncStatus> = flowOf(VaultSyncStatus.Idle)
 
-        override suspend fun triggerSync() = Result.success(Unit)
+        override suspend fun triggerSync() = syncResult
     }
 
     @Test
@@ -326,6 +327,28 @@ class VaultPhase1ViewModelTest {
             assertEquals("Open in player", messages.last())
 
             msgJob.cancel()
+        }
+
+    @Test
+    fun workspaceSyncFailureSurfacesAsPersistentStatusMessage() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+
+            // Success leaves no message behind.
+            vm.triggerSync()
+            advanceUntilIdle()
+            assertNull(vm.lastStatusMessage.value)
+
+            // Failure is surfaced (not discarded) and persists until the UI clears it,
+            // so it survives not being collected in the moment it was emitted.
+            api.syncResult = Result.failure(VaultError.Network("offline"))
+            vm.triggerSync()
+            advanceUntilIdle()
+            assertEquals("offline", vm.lastStatusMessage.value)
+
+            vm.clearStatusMessage()
+            assertNull(vm.lastStatusMessage.value)
         }
 
     @Test

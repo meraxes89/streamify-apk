@@ -36,6 +36,11 @@ class VaultDeltaSyncEngine(
     private val _syncStatus = MutableStateFlow<VaultSyncStatus>(VaultSyncStatus.Idle)
     val syncStatus: StateFlow<VaultSyncStatus> = _syncStatus.asStateFlow()
 
+    /** Records a failure that never entered [syncNow] (e.g. unsupported platform) so observers see it. */
+    fun markFailed(error: VaultError) {
+        _syncStatus.value = VaultSyncStatus.Failed(error)
+    }
+
     suspend fun syncNow(): Result<Unit> =
         mutex.withLock {
             val db = database

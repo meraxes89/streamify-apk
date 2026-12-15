@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -39,6 +40,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,9 +52,11 @@ import com.maxrave.simpmusic.expect.ui.isTier4SoftwareRasterizer
 import com.maxrave.simpmusic.extension.ultraThinBarStyle
 import com.maxrave.simpmusic.ui.icon.ArrowBackIosNew
 import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
+import com.maxrave.simpmusic.ui.icon.CheckCircle
 import com.maxrave.simpmusic.ui.icon.Close
 import com.maxrave.simpmusic.ui.icon.Delete
 import com.maxrave.simpmusic.ui.icon.DownloadForOffline
+import com.maxrave.simpmusic.ui.icon.Error
 import com.maxrave.simpmusic.ui.icon.FormatListBulleted
 import com.maxrave.simpmusic.ui.icon.GridView
 import com.maxrave.simpmusic.ui.icon.History
@@ -68,6 +74,7 @@ import com.maxrave.simpmusic.viewModel.vault.VaultWorkspaceSection
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.VaultQuotaSnapshot
 import com.streamify.vault.api.VaultSort
+import com.streamify.vault.api.VaultSyncStatus
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
@@ -84,6 +91,7 @@ internal fun VaultFloatingSearchHeader(
     breadcrumbs: List<VaultBreadcrumb>,
     showInlineSectionChips: Boolean,
     activeSection: VaultWorkspaceSection,
+    syncStatus: VaultSyncStatus,
     onSelectSection: (VaultWorkspaceSection) -> Unit,
     onBack: () -> Unit,
     onSearchChange: (String) -> Unit,
@@ -215,7 +223,17 @@ internal fun VaultFloatingSearchHeader(
                         }
                     }
                     IconButton(onClick = onSyncNow) {
-                        Icon(SimpIcons.Sync, contentDescription = "Sync Vault", modifier = Modifier.size(20.dp))
+                        Icon(
+                            SimpIcons.Sync,
+                            contentDescription = "Sync Vault",
+                            tint =
+                                when (syncStatus) {
+                                    is VaultSyncStatus.Failed -> MaterialTheme.colorScheme.error
+                                    is VaultSyncStatus.Synced -> MaterialTheme.colorScheme.primary
+                                    else -> Color.Unspecified
+                                },
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                     TextButton(onClick = onLockVault) {
                         Text("Lock")
@@ -223,6 +241,12 @@ internal fun VaultFloatingSearchHeader(
                 }
             }
         }
+
+        VaultSyncStatusRow(
+            syncStatus = syncStatus,
+            onRetry = onSyncNow,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        )
 
         if (showInlineSectionChips) {
             Row(
@@ -286,6 +310,71 @@ internal fun VaultFloatingSearchHeader(
                     onClick = { onCategorySelect(if (selectedCategory == cat) null else cat) },
                     label = { Text(categoryDisplayName(cat)) },
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Persistent sync visibility (issue #642 P0-1): spinner while syncing, "Synced HH:mm" after
+ * success, and a typed error + Retry after failure. Idle renders nothing. The row is a polite
+ * live region so TalkBack announces the outcome without stealing focus.
+ */
+@Composable
+internal fun VaultSyncStatusRow(
+    syncStatus: VaultSyncStatus,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (syncStatus == VaultSyncStatus.Idle) return
+    Row(
+        modifier =
+            modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        when (syncStatus) {
+            VaultSyncStatus.Syncing -> {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                Text(
+                    text = "Syncing Vault…",
+                    style = typo().labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            is VaultSyncStatus.Synced -> {
+                Icon(
+                    SimpIcons.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Synced ${formatVaultSyncTime(syncStatus.syncedAtEpochMs)}",
+                    style = typo().labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            is VaultSyncStatus.Failed -> {
+                Icon(
+                    SimpIcons.Error,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Sync failed: ${syncStatus.error.message}",
+                    style = typo().labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onRetry) {
+                    Text("Retry")
+                }
             }
         }
     }

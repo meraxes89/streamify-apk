@@ -80,6 +80,21 @@ class VaultWorkspaceViewModel(
     private val _statusMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val statusMessages: SharedFlow<String> = _statusMessages.asSharedFlow()
 
+    // Persistent copy of the latest status message: the SharedFlow above is replay=0, so
+    // messages fired while no Vault screen is collecting would vanish. UI collects this
+    // StateFlow, shows the message once, then calls clearStatusMessage().
+    private val _lastStatusMessage = MutableStateFlow<String?>(null)
+    val lastStatusMessage: StateFlow<String?> = _lastStatusMessage.asStateFlow()
+
+    fun clearStatusMessage() {
+        _lastStatusMessage.value = null
+    }
+
+    private fun emitStatus(message: String) {
+        _lastStatusMessage.value = message
+        _statusMessages.tryEmit(message)
+    }
+
     private var thumbHydrationJob: Job? = null
 
     val unlockState: StateFlow<VaultUnlockState> = vaultApi.observeUnlockState()
@@ -259,7 +274,7 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .createFolder(_currentFolderId.value, name.trim(), colorHex)
-                .onFailure { _statusMessages.tryEmit(it.message ?: "Failed to create folder") }
+                .onFailure { emitStatus(it.message ?: "Failed to create folder") }
         }
     }
 
@@ -272,7 +287,7 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .renameItem(id, isFolder, newName.trim())
-                .onFailure { _statusMessages.tryEmit(it.message ?: "Rename failed") }
+                .onFailure { emitStatus(it.message ?: "Rename failed") }
         }
     }
 
@@ -284,7 +299,7 @@ class VaultWorkspaceViewModel(
             vaultApi
                 .moveItems(folders, files, targetFolderId)
                 .onSuccess { clearSelection() }
-                .onFailure { _statusMessages.tryEmit(it.message ?: "Move failed") }
+                .onFailure { emitStatus(it.message ?: "Move failed") }
         }
     }
 
@@ -296,7 +311,7 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .setStarred(id, isFolder, starred)
-                .onFailure { _statusMessages.tryEmit(it.message ?: "Star update failed") }
+                .onFailure { emitStatus(it.message ?: "Star update failed") }
         }
     }
 
@@ -305,7 +320,7 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .enqueueSourceUploads(sources, _currentFolderId.value)
-                .onFailure { _statusMessages.tryEmit(it.message ?: "Upload failed to start") }
+                .onFailure { emitStatus(it.message ?: "Upload failed to start") }
         }
     }
 
@@ -314,7 +329,7 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .enqueueDownloads(fileIds)
-                .onFailure { _statusMessages.tryEmit(it.message ?: "Download failed to start") }
+                .onFailure { emitStatus(it.message ?: "Download failed to start") }
         }
     }
 
@@ -324,9 +339,9 @@ class VaultWorkspaceViewModel(
             vaultApi
                 .evictOfflineCopy(fileIds)
                 .onSuccess { count ->
-                    if (count > 0) _statusMessages.tryEmit("Removed $count offline download(s)")
+                    if (count > 0) emitStatus("Removed $count offline download(s)")
                 }.onFailure { err ->
-                    _statusMessages.tryEmit(err.message ?: "Cannot remove offline copy right now")
+                    emitStatus(err.message ?: "Cannot remove offline copy right now")
                 }
         }
     }
@@ -341,9 +356,9 @@ class VaultWorkspaceViewModel(
                 .moveToTrash(folderIds, fileIds)
                 .onSuccess {
                     clearSelection()
-                    _statusMessages.tryEmit("Moved to Trash")
+                    emitStatus("Moved to Trash")
                 }.onFailure { err ->
-                    _statusMessages.tryEmit(err.message ?: "Failed to move to Trash")
+                    emitStatus(err.message ?: "Failed to move to Trash")
                 }
         }
     }
@@ -365,9 +380,9 @@ class VaultWorkspaceViewModel(
                             outcomes.size == 1 -> "Restored ${outcomes.single().finalName}"
                             else -> "Restored ${outcomes.size} item(s)"
                         }
-                    _statusMessages.tryEmit(message)
+                    emitStatus(message)
                 }.onFailure { err ->
-                    _statusMessages.tryEmit(err.message ?: "Restore failed")
+                    emitStatus(err.message ?: "Restore failed")
                 }
         }
     }
@@ -376,8 +391,8 @@ class VaultWorkspaceViewModel(
         viewModelScope.launch {
             vaultApi
                 .emptyTrash()
-                .onSuccess { _statusMessages.tryEmit("Trash emptied permanently") }
-                .onFailure { err -> _statusMessages.tryEmit(err.message ?: "Failed to empty Trash") }
+                .onSuccess { emitStatus("Trash emptied permanently") }
+                .onFailure { err -> emitStatus(err.message ?: "Failed to empty Trash") }
         }
     }
 
@@ -394,7 +409,11 @@ class VaultWorkspaceViewModel(
     }
 
     fun triggerSync() {
-        viewModelScope.launch { vaultApi.triggerSync() }
+        viewModelScope.launch {
+            vaultApi
+                .triggerSync()
+                .onFailure { emitStatus(it.message ?: "Sync failed") }
+        }
     }
 
     fun lockVault() {
