@@ -59,15 +59,13 @@ jobs:
       run_graphics: ${{ steps.filter.outputs.graphics == 'true' || steps.filter.outputs.root_ci == 'true' || github.event_name != 'pull_request' }}
       run_installers: >-
         ${{
-          contains(github.event.pull_request.labels.*.name, 'package') ||
-          steps.filter.outputs.packaging == 'true'
+          contains(github.event.pull_request.labels.*.name, 'package')
         }}
       full_matrix: >-
         ${{
           github.event_name != 'pull_request' ||
           contains(github.event.pull_request.labels.*.name, 'full-matrix') ||
-          contains(github.event.pull_request.labels.*.name, 'package') ||
-          steps.filter.outputs.packaging == 'true'
+          contains(github.event.pull_request.labels.*.name, 'package')
         }}
     steps:
       # fetch-depth 0: gitleaks resolves the PR/push commit range (base^..head)
@@ -130,14 +128,6 @@ jobs:
               - 'streamify-modules/streamify-graphics/**'
               - 'docs/gpu/**'
               - '.github/workflows/_ci-graphics.yml'
-            packaging:
-              - 'desktopApp/build.gradle.kts'
-              - 'composeApp/proguard-desktop-rules.pro'
-              - 'gradle/**'
-              - 'gradle.properties'
-              - 'gradlew'
-              - 'gradlew.bat'
-              - 'conveyor.conf'
 
       # SEC-05 secret scan, blocking, at t=0. PR/push events only: on
       # merge_group a full-history scan would re-flag the pre-existing

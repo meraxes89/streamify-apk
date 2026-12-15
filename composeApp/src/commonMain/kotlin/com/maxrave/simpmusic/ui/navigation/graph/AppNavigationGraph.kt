@@ -135,6 +135,8 @@ fun AppNavigationGraph(
             listScreenGraph(navController = navController)
             // Login screen graph
             loginScreenGraph(navController = navController)
+            // Vault V3 screen graph
+            vaultScreenGraph(navController = navController)
         }
         }
     }

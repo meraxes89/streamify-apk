@@ -84,6 +84,11 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.kyant.backdrop.highlight.Highlight
 import com.maxrave.domain.data.model.library.LibraryCollectionPreview
+import com.maxrave.simpmusic.di.VaultUiFeatureFlags
+import com.maxrave.simpmusic.ui.icon.Memory
+import com.maxrave.simpmusic.ui.screen.vault.navigateToVaultEntry
+import com.streamify.vault.api.VaultApi
+import com.streamify.vault.api.VaultUnlockState
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.PlatformBackdrop
 import com.maxrave.simpmusic.expect.ui.VerticalScrollBar
@@ -216,6 +221,14 @@ fun DesktopSidebar(
     val overview by viewModel.overview.collectAsStateWithLifecycle()
     val libraryItems by viewModel.items.collectAsStateWithLifecycle()
     val playingQueueId by viewModel.playingQueueId.collectAsStateWithLifecycle()
+    val vaultEntryEnabled by VaultUiFeatureFlags.vaultUiEntryEnabled.collectAsStateWithLifecycle()
+    val koin = org.koin.compose.getKoin()
+    val vaultApi = remember(koin) { koin.getOrNull<VaultApi>() }
+    val vaultUnlockState by (
+        vaultApi?.observeUnlockState() ?: kotlinx.coroutines.flow.flowOf(VaultUnlockState.UNSUPPORTED)
+    ).collectAsStateWithLifecycle(
+        initialValue = if (vaultApi?.capabilities()?.supported == true) VaultUnlockState.LOCKED else VaultUnlockState.UNSUPPORTED,
+    )
 
     var filter by remember { mutableStateOf<LibrarySidebarKind?>(null) }
     var alphabetical by remember { mutableStateOf(false) }
@@ -278,6 +291,32 @@ fun DesktopSidebar(
             // edge, i.e. 72dp above this panel's), so the last row can scroll up clear of it.
             contentPadding = PaddingValues(top = with(LocalDensity.current) { headerHeightPx.toDp() }, bottom = 80.dp),
         ) {
+            if (vaultEntryEnabled && vaultApi?.capabilities()?.supported == true) {
+                item(key = "pinned_vault_drive") {
+                    SidebarLibraryRow(
+                        title = "Streamify Vault",
+                        subtitle = if (vaultUnlockState == VaultUnlockState.UNLOCKED) "Encrypted Drive · Unlocked" else "Encrypted Drive · Locked",
+                        pinned = true,
+                        playing = false,
+                        collapsed = collapsed,
+                        onClick = { navigateToVaultEntry(navController, vaultUnlockState) },
+                    ) {
+                        Box(
+                            Modifier
+                                .size(48.dp)
+                                .clip(ArtworkShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                SimpIcons.Memory,
+                                contentDescription = "Streamify Vault",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+            }
             pinned.forEachIndexed { index, collection ->
                 if (pinnedTitles[index].contains(activeQuery, ignoreCase = true)) {
                     item(key = "pinned_${collection.type.toStringParams()}") {

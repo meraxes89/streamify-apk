@@ -1,0 +1,454 @@
+package com.maxrave.simpmusic.viewModel.vault
+
+import com.maxrave.simpmusic.di.VaultUiFeatureFlags
+import com.maxrave.simpmusic.ui.navigation.AppScreenPolicies
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultPreviewDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultStorageSettingsDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
+import com.maxrave.simpmusic.ui.screen.vault.VaultPreviewKind
+import com.maxrave.simpmusic.ui.screen.vault.classifyVaultPreviewKind
+import com.maxrave.simpmusic.ui.screen.vault.formatVaultBytes
+import com.maxrave.simpmusic.ui.screen.vault.parseVaultColorHex
+import com.maxrave.simpmusic.ui.screen.vault.summarizeTransfers
+import com.streamify.vault.api.InlinePreviewHandle
+import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.api.RestoreOutcome
+import com.streamify.vault.api.TransferDirection
+import com.streamify.vault.api.TransferState
+import com.streamify.vault.api.TransferStatus
+import com.streamify.vault.api.VaultApi
+import com.streamify.vault.api.VaultAutoLockPolicy
+import com.streamify.vault.api.VaultCapabilities
+import com.streamify.vault.api.VaultError
+import com.streamify.vault.api.VaultFeature
+import com.streamify.vault.api.VaultFile
+import com.streamify.vault.api.VaultFolder
+import com.streamify.vault.api.VaultInputSource
+import com.streamify.vault.api.VaultItem
+import com.streamify.vault.api.VaultLockEvent
+import com.streamify.vault.api.VaultQuotaBreakdown
+import com.streamify.vault.api.VaultQuotaSnapshot
+import com.streamify.vault.api.VaultSort
+import com.streamify.vault.api.VaultSyncStatus
+import com.streamify.vault.api.VaultUnlockState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class VaultPhase1ViewModelTest {
+    private val testDispatcher = StandardTestDispatcher()
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        VaultUiFeatureFlags.updateFlags(
+            uiEntryEnabled = true,
+            glassChromeEnabled = true,
+            thumbHydrationEnabled = true,
+        )
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+        VaultUiFeatureFlags.updateFlags(
+            uiEntryEnabled = true,
+            glassChromeEnabled = true,
+            thumbHydrationEnabled = true,
+        )
+    }
+
+    private class FakeVaultApi : VaultApi {
+        val unlockFlow = MutableStateFlow(VaultUnlockState.NOT_INITIALIZED)
+        val autoLockFlow = MutableStateFlow(VaultAutoLockPolicy.FIVE_MINUTES)
+        val lockEventsFlow = MutableSharedFlow<VaultLockEvent>(extraBufferCapacity = 8)
+        val hydratedBatches = mutableListOf<List<String>>()
+        val closedPreviewIds = mutableListOf<String>()
+        var evictResult: Result<Int> = Result.success(1)
+        var restoreResult: Result<List<RestoreOutcome>> = Result.success(emptyList())
+
+        override fun capabilities() =
+            VaultCapabilities(
+                supported = true,
+                features = VaultFeature.entries.toSet(),
+            )
+
+        override val autoLockTimeout: StateFlow<VaultAutoLockPolicy> = autoLockFlow.asStateFlow()
+        override val lockEvents: SharedFlow<VaultLockEvent> = lockEventsFlow.asSharedFlow()
+
+        override fun observeUnlockState(): Flow<VaultUnlockState> = unlockFlow
+
+        override suspend fun setAutoLockPolicy(policy: VaultAutoLockPolicy) {
+            autoLockFlow.value = policy
+        }
+
+        override fun notifyAppBackgrounded() = Unit
+
+        override fun notifyAppForegrounded() = Unit
+
+        override suspend fun hasCachedDeviceCredential(): Boolean = true
+
+        override suspend fun unlockWithDeviceCredential(): Result<Unit> {
+            unlockFlow.value = VaultUnlockState.UNLOCKED
+            return Result.success(Unit)
+        }
+
+        override suspend fun setupVaultPassphrase(passphrase: String): Result<String> {
+            unlockFlow.value = VaultUnlockState.UNLOCKED
+            return Result.success("word1 word2 word3 word4")
+        }
+
+        override suspend fun unlockVault(passphrase: String): Result<Unit> {
+            unlockFlow.value = VaultUnlockState.UNLOCKED
+            return Result.success(Unit)
+        }
+
+        override suspend fun unlockWithRecoveryKey(recoveryPhrase: String): Result<Unit> {
+            unlockFlow.value = VaultUnlockState.UNLOCKED
+            return Result.success(Unit)
+        }
+
+        override suspend fun lockVault() {
+            unlockFlow.value = VaultUnlockState.LOCKED
+        }
+
+        override fun observeFolder(
+            folderId: String?,
+            sort: VaultSort,
+        ): Flow<List<VaultItem>> = flowOf(emptyList())
+
+        override fun observeRecent(limit: Int): Flow<List<VaultFile>> = flowOf(emptyList())
+
+        override fun observeStarred(): Flow<List<VaultItem>> = flowOf(emptyList())
+
+        override fun observeTrash(): Flow<List<VaultItem>> = flowOf(emptyList())
+
+        override fun search(
+            query: String,
+            category: MediaCategory?,
+        ): Flow<List<VaultFile>> = flowOf(emptyList())
+
+        override fun observeQuota(): Flow<VaultQuotaBreakdown> = flowOf(VaultQuotaBreakdown(0L, 0L, 0L, 1000L, 0))
+
+        override fun observeFolderQuotaBreakdown(folderId: String?): Flow<VaultQuotaSnapshot> = flowOf(VaultQuotaSnapshot(folderId = folderId))
+
+        override suspend fun createFolder(
+            parentId: String?,
+            name: String,
+            colorHex: String?,
+        ): Result<VaultFolder> =
+            Result.success(
+                VaultFolder("f1", parentId, name, colorHex, createdAtEpochMs = 1L, updatedAtEpochMs = 1L),
+            )
+
+        override suspend fun renameItem(
+            id: String,
+            isFolder: Boolean,
+            newName: String,
+        ) = Result.success(Unit)
+
+        override suspend fun moveItems(
+            folderIds: List<String>,
+            fileIds: List<String>,
+            targetFolderId: String?,
+        ) = Result.success(Unit)
+
+        override suspend fun setStarred(
+            id: String,
+            isFolder: Boolean,
+            starred: Boolean,
+        ) = Result.success(Unit)
+
+        override suspend fun moveToTrash(
+            folderIds: List<String>,
+            fileIds: List<String>,
+        ) = Result.success(Unit)
+
+        override suspend fun restoreFromTrash(
+            folderIds: List<String>,
+            fileIds: List<String>,
+        ): Result<List<RestoreOutcome>> = restoreResult
+
+        override suspend fun emptyTrash(): Result<Long> = Result.success(0L)
+
+        override suspend fun enqueueSourceUploads(
+            sources: List<VaultInputSource>,
+            targetFolderId: String?,
+        ) = Result.success(emptyList<String>())
+
+        override suspend fun enqueueDownloads(fileIds: List<String>) = Result.success(emptyList<String>())
+
+        override suspend fun evictOfflineCopy(fileIds: List<String>): Result<Int> = evictResult
+
+        override suspend fun pauseTransfer(transferId: String) = Unit
+
+        override suspend fun resumeTransfer(transferId: String) = Unit
+
+        override suspend fun cancelTransfer(transferId: String) = Unit
+
+        override fun observeTransfers(): Flow<List<TransferState>> = flowOf(emptyList())
+
+        override suspend fun hydrateThumbnails(fileIds: List<String>): Result<Unit> {
+            hydratedBatches += fileIds
+            return Result.success(Unit)
+        }
+
+        override suspend fun prepareInlinePreview(fileId: String): Result<InlinePreviewHandle> =
+            Result.success(InlinePreviewHandle(fileId, "image/png", "/tmp/$fileId.preview"))
+
+        override suspend fun closePreview(fileId: String) {
+            closedPreviewIds += fileId
+        }
+
+        override suspend fun acquirePlaybackLease(fileId: String) = Unit
+
+        override suspend fun releasePlaybackLease(fileId: String) = Unit
+
+        override fun observeSyncStatus(): Flow<VaultSyncStatus> = flowOf(VaultSyncStatus.Idle)
+
+        override suspend fun triggerSync() = Result.success(Unit)
+    }
+
+    @Test
+    fun gateViewModelValidatesPassphraseSetupAndRecoveryConfirmation() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultGateViewModel(api)
+
+            vm.setupPassphrase("short")
+            assertTrue(vm.errorMessage.value?.contains("8") == true)
+
+            vm.setupPassphrase("correct-horse-battery")
+            advanceUntilIdle()
+            assertEquals("word1 word2 word3 word4", vm.recoveryPhraseToConfirm.value)
+            assertEquals(VaultUnlockState.UNLOCKED, api.observeUnlockState().first())
+
+            vm.confirmRecoverySaved()
+            assertNull(vm.recoveryPhraseToConfirm.value)
+        }
+
+    @Test
+    fun passphraseStrengthAndRecoverySpotCheckBehaveDeterministically() =
+        runTest(testDispatcher) {
+            assertEquals(PassphraseStrength.TOO_SHORT, VaultGateViewModel.evaluatePassphraseStrength("abc"))
+            assertEquals(PassphraseStrength.WEAK, VaultGateViewModel.evaluatePassphraseStrength("abcdefgh"))
+            assertEquals(PassphraseStrength.FAIR, VaultGateViewModel.evaluatePassphraseStrength("Abcdefgh1"))
+            assertEquals(PassphraseStrength.STRONG, VaultGateViewModel.evaluatePassphraseStrength("Abcdefghijkl1"))
+            assertEquals(PassphraseStrength.VERY_STRONG, VaultGateViewModel.evaluatePassphraseStrength("Correct-Horse-99!"))
+
+            val api = FakeVaultApi()
+            val vm = VaultGateViewModel(api)
+            vm.setupPassphrase("Correct-Horse-99!")
+            advanceUntilIdle()
+
+            assertFalse(vm.verifyAndConfirmRecovery(0, "wrong", 3, "word4"))
+            assertTrue(vm.errorMessage.value?.contains("does not match") == true)
+            assertTrue(vm.verifyAndConfirmRecovery(0, "WORD1", 3, "word4"))
+            assertNull(vm.recoveryPhraseToConfirm.value)
+            assertNull(vm.errorMessage.value)
+
+            vm.unlockWithDeviceCredential()
+            advanceUntilIdle()
+            assertEquals(VaultUnlockState.UNLOCKED, api.observeUnlockState().first())
+        }
+
+    @Test
+    fun workspaceViewModelDebouncesAndCapsThumbnailHydrationAndFormatsRestoreToasts() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+            val messages = mutableListOf<String>()
+            val msgJob = launch { vm.statusMessages.collect { messages += it } }
+
+            // Fast scroll cancels stale batch; settled batch caps at 24 IDs
+            vm.onVisibleFileIdsSettled(listOf("stale-1", "stale-2"))
+            advanceTimeBy(60L)
+            val thirtyIds = (1..30).map { "file-$it" }
+            vm.onVisibleFileIdsSettled(thirtyIds)
+            advanceTimeBy(130L)
+            advanceUntilIdle()
+
+            assertEquals(1, api.hydratedBatches.size)
+            assertEquals(24, api.hydratedBatches.single().size)
+
+            // Disabled flag suppresses hydration
+            VaultUiFeatureFlags.updateFlags(thumbHydrationEnabled = false)
+            vm.onVisibleFileIdsSettled(listOf("file-99"))
+            advanceTimeBy(150L)
+            advanceUntilIdle()
+            assertEquals(1, api.hydratedBatches.size)
+
+            // RehomedToRoot toast
+            api.restoreResult =
+                Result.success(
+                    listOf(
+                        RestoreOutcome.RehomedToRoot(
+                            itemId = "f1",
+                            isFolder = false,
+                            originalPath = "Season 1/episode1.mkv",
+                            finalPath = "episode1.mkv",
+                            finalName = "episode1.mkv",
+                        ),
+                    ),
+                )
+            vm.restoreFromTrash(emptyList(), listOf("f1"))
+            advanceUntilIdle()
+            assertEquals("Restored to Vault Home as episode1.mkv", messages.last())
+
+            // ResourceInUse eviction failure toast
+            api.evictResult = Result.failure(VaultError.ResourceInUse("Open in player"))
+            vm.evictOfflineCopy(listOf("f1"))
+            advanceUntilIdle()
+            assertEquals("Open in player", messages.last())
+
+            msgJob.cancel()
+        }
+
+    @Test
+    fun previewViewModelOpensAndClosesLeaseCleanly() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultPreviewViewModel(api)
+
+            vm.openPreview("doc-1")
+            advanceUntilIdle()
+            assertEquals("image/png", vm.previewHandle.value?.mimeType)
+
+            vm.closePreview("doc-1")
+            advanceUntilIdle()
+            assertNull(vm.previewHandle.value)
+            assertEquals(listOf("doc-1"), api.closedPreviewIds)
+        }
+
+    @Test
+    fun screenPoliciesMapVaultRoutesCorrectly() {
+        val gatePolicy = AppScreenPolicies.routes[AppScreenPolicies.routeKey<VaultGateDestination>()]!!
+        assertFalse(gatePolicy.chrome.showNavBar)
+        assertFalse(gatePolicy.chrome.showMiniPlayer)
+        assertFalse(gatePolicy.chrome.showRailOnExpanded)
+
+        val previewPolicy = AppScreenPolicies.routes[AppScreenPolicies.routeKey<VaultPreviewDestination>()]!!
+        assertFalse(previewPolicy.chrome.showNavBar)
+        assertFalse(previewPolicy.chrome.showMiniPlayer)
+
+        val workspacePolicy = AppScreenPolicies.routes[AppScreenPolicies.routeKey<VaultWorkspaceDestination>()]!!
+        assertFalse(workspacePolicy.chrome.showNavBar)
+        assertTrue(workspacePolicy.chrome.showMiniPlayer)
+        assertTrue(workspacePolicy.chrome.showRailOnExpanded)
+
+        val settingsPolicy = AppScreenPolicies.routes[AppScreenPolicies.routeKey<VaultStorageSettingsDestination>()]!!
+        assertTrue(settingsPolicy.chrome.showMiniPlayer)
+        assertTrue(settingsPolicy.chrome.showRailOnExpanded)
+    }
+
+    @Test
+    fun workspaceBreadcrumbsSelectionAndFormattersWorkCleanly() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+
+            val folderA = VaultFolder("f-a", null, "Movies", "#4F86F7", createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+            val folderB = VaultFolder("f-b", "f-a", "Sci-Fi", null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L)
+
+            vm.openFolder(folderA)
+            vm.openFolder(folderB)
+            assertEquals(listOf("My Vault", "Movies", "Sci-Fi"), vm.breadcrumbs.value.map { it.label })
+            assertEquals("f-b", vm.currentFolderId.value)
+
+            vm.navigateToBreadcrumb("f-a")
+            assertEquals(listOf("My Vault", "Movies"), vm.breadcrumbs.value.map { it.label })
+            assertEquals("f-a", vm.currentFolderId.value)
+
+            vm.toggleGridMode()
+            assertFalse(vm.isGridMode.value)
+
+            vm.toggleSelection(VaultItem.Folder(folderA))
+            assertEquals(setOf("f-a"), vm.selectedFolderIds.value)
+            vm.clearSelection()
+            assertTrue(vm.selectedFolderIds.value.isEmpty())
+
+            assertEquals("512 B", formatVaultBytes(512L))
+            assertEquals("2 KB", formatVaultBytes(2_048L))
+            assertEquals("1.5 MB", formatVaultBytes(1_572_864L))
+            assertEquals("1.00 GB", formatVaultBytes(1_073_741_824L))
+            assertEquals(
+                androidx.compose.ui.graphics
+                    .Color(0xFF4F86F7),
+                parseVaultColorHex("#4F86F7", androidx.compose.ui.graphics.Color.Black),
+            )
+        }
+
+    @Test
+    fun transferSummaryAggregatesActiveAndFailedStatesCleanly() {
+        assertNull(summarizeTransfers(emptyList()))
+
+        val completedOnly =
+            listOf(
+                TransferState(
+                    transferId = "t1",
+                    fileId = "f1",
+                    fileName = "done.zip",
+                    direction = TransferDirection.UPLOAD,
+                    status = TransferStatus.COMPLETED,
+                    bytesTransferred = 1_000L,
+                    totalBytes = 1_000L,
+                    completedChunks = 1,
+                    totalChunks = 1,
+                ),
+            )
+        assertNull(summarizeTransfers(completedOnly))
+
+        val runningMultiChunk =
+            listOf(
+                TransferState(
+                    transferId = "t2",
+                    fileId = "f2",
+                    fileName = "movie.mkv",
+                    direction = TransferDirection.UPLOAD,
+                    status = TransferStatus.RUNNING,
+                    bytesTransferred = 134_217_728L,
+                    totalBytes = 536_870_912L,
+                    completedChunks = 2,
+                    totalChunks = 8,
+                ),
+            )
+        val summary = summarizeTransfers(runningMultiChunk)!!
+        assertEquals(1, summary.activeCount)
+        assertEquals(0, summary.failedCount)
+        assertEquals("Uploading · Chunk 2/8", summary.headline)
+        assertTrue(summary.overallProgress in 0.24f..0.26f)
+    }
+
+    @Test
+    fun classifyVaultPreviewKindMapsMimeTypesCorrectly() {
+        assertEquals(VaultPreviewKind.IMAGE, classifyVaultPreviewKind("image/webp"))
+        assertEquals(VaultPreviewKind.PDF, classifyVaultPreviewKind("application/pdf"))
+        assertEquals(VaultPreviewKind.TEXT, classifyVaultPreviewKind("text/markdown"))
+        assertEquals(VaultPreviewKind.TEXT, classifyVaultPreviewKind("application/json"))
+        assertEquals(VaultPreviewKind.OTHER, classifyVaultPreviewKind("application/zip"))
+    }
+}

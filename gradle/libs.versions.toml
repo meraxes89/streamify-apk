@@ -100,6 +100,9 @@ conveyor = "2.0"
 # Login sync: QR encode (Desktop) + decode (Android), and the Android scanner's camera
 zxing = "3.5.4"
 camerax = "1.6.2"
+# Vault V3 (S28): isolated SQLDelight catalog + Libsodium KMP crypto
+sqldelight = "2.4.1"
+libsodium-bindings = "0.9.6"
 
 [libraries]
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
@@ -273,6 +276,13 @@ material = { group = "com.google.android.material", name = "material", version.r
 play-services-cast-framework = { group = "com.google.android.gms", name = "play-services-cast-framework", version.ref = "play-services-cast-framework" }
 androidx-mediarouter = { group = "androidx.mediarouter", name = "mediarouter", version.ref = "mediarouter" }
 
+# Vault V3 (S28)
+sqldelight-coroutines = { module = "app.cash.sqldelight:coroutines-extensions", version.ref = "sqldelight" }
+sqldelight-android-driver = { module = "app.cash.sqldelight:android-driver", version.ref = "sqldelight" }
+sqldelight-sqlite-driver = { module = "app.cash.sqldelight:sqlite-driver", version.ref = "sqldelight" }
+sqldelight-sqlite-dialect = { module = "app.cash.sqldelight:sqlite-3-38-dialect", version.ref = "sqldelight" }
+libsodium-bindings = { module = "com.ionspin.kotlin:multiplatform-crypto-libsodium-bindings", version.ref = "libsodium-bindings" }
+
 [plugins]
 android-application = { id = "com.android.application", version.ref = "android" }
 android-library = { id = "com.android.library", version.ref = "android" }
@@ -298,3 +308,6 @@ packagedeps = { id = "io.github.kdroidfilter.compose.linux.packagedeps", version
 # JVM
 osdetector = { id = "com.google.osdetector", version.ref = "osdetector" }
 conveyor = { id = "dev.hydraulic.conveyor", version.ref = "conveyor" }
+
+# Vault V3 (S28) — scoped strictly to :streamify-vault-storage
+sqldelight = { id = "app.cash.sqldelight", version.ref = "sqldelight" }

@@ -1,0 +1,423 @@
+package com.maxrave.simpmusic.viewModel.vault
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.maxrave.simpmusic.di.VaultUiFeatureFlags
+import com.streamify.vault.api.MediaCategory
+import com.streamify.vault.api.RestoreOutcome
+import com.streamify.vault.api.TransferState
+import com.streamify.vault.api.VaultApi
+import com.streamify.vault.api.VaultFolder
+import com.streamify.vault.api.VaultInputSource
+import com.streamify.vault.api.VaultItem
+import com.streamify.vault.api.VaultQuotaSnapshot
+import com.streamify.vault.api.VaultSort
+import com.streamify.vault.api.VaultSyncStatus
+import com.streamify.vault.api.VaultUnlockState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class VaultWorkspaceSection {
+    HOME,
+    RECENT,
+    STARRED,
+    OFFLINE,
+    TRASH,
+}
+
+data class VaultBreadcrumb(
+    val folderId: String?,
+    val label: String,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class VaultWorkspaceViewModel(
+    private val vaultApi: VaultApi,
+) : ViewModel() {
+    private val _section = MutableStateFlow(VaultWorkspaceSection.HOME)
+    val section: StateFlow<VaultWorkspaceSection> = _section.asStateFlow()
+
+    private val _currentFolderId = MutableStateFlow<String?>(null)
+    val currentFolderId: StateFlow<String?> = _currentFolderId.asStateFlow()
+
+    private val _breadcrumbs = MutableStateFlow(listOf(VaultBreadcrumb(null, "My Vault")))
+    val breadcrumbs: StateFlow<List<VaultBreadcrumb>> = _breadcrumbs.asStateFlow()
+
+    private val _sort = MutableStateFlow(VaultSort.NAME_ASC)
+    val sort: StateFlow<VaultSort> = _sort.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _selectedCategory = MutableStateFlow<MediaCategory?>(null)
+    val selectedCategory: StateFlow<MediaCategory?> = _selectedCategory.asStateFlow()
+
+    private val _isGridMode = MutableStateFlow(true)
+    val isGridMode: StateFlow<Boolean> = _isGridMode.asStateFlow()
+
+    private val _selectedFolderIds = MutableStateFlow<Set<String>>(emptySet())
+    val selectedFolderIds: StateFlow<Set<String>> = _selectedFolderIds.asStateFlow()
+
+    private val _selectedFileIds = MutableStateFlow<Set<String>>(emptySet())
+    val selectedFileIds: StateFlow<Set<String>> = _selectedFileIds.asStateFlow()
+
+    private val _inspectedItem = MutableStateFlow<VaultItem?>(null)
+    val inspectedItem: StateFlow<VaultItem?> = _inspectedItem.asStateFlow()
+
+    private val _statusMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val statusMessages: SharedFlow<String> = _statusMessages.asSharedFlow()
+
+    private var thumbHydrationJob: Job? = null
+
+    val unlockState: StateFlow<VaultUnlockState> =
+        vaultApi
+            .observeUnlockState()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                initialValue = VaultUnlockState.LOCKED,
+            )
+
+    val transfers: StateFlow<List<TransferState>> =
+        vaultApi
+            .observeTransfers()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                initialValue = emptyList(),
+            )
+
+    val syncStatus: StateFlow<VaultSyncStatus> =
+        vaultApi
+            .observeSyncStatus()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                initialValue = VaultSyncStatus.Idle,
+            )
+
+    val quotaSnapshot: StateFlow<VaultQuotaSnapshot> =
+        _currentFolderId
+            .flatMapLatest { folderId -> vaultApi.observeFolderQuotaBreakdown(folderId) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                initialValue = VaultQuotaSnapshot(),
+            )
+
+    val items: StateFlow<List<VaultItem>> =
+        combine(
+            _section,
+            _currentFolderId,
+            _sort,
+            _searchQuery,
+            _selectedCategory,
+        ) { sec, folderId, sortOrder, query, category ->
+            QueryParams(sec, folderId, sortOrder, query.trim(), category)
+        }.flatMapLatest { params ->
+            when {
+                params.query.isNotEmpty() || params.category != null -> {
+                    vaultApi.search(params.query, params.category).map { files ->
+                        files.map { VaultItem.File(it) }
+                    }
+                }
+                params.section == VaultWorkspaceSection.RECENT -> {
+                    vaultApi.observeRecent(limit = 50).map { files ->
+                        files.map { VaultItem.File(it) }
+                    }
+                }
+                params.section == VaultWorkspaceSection.STARRED -> {
+                    vaultApi.observeStarred()
+                }
+                params.section == VaultWorkspaceSection.OFFLINE -> {
+                    vaultApi.search("", null).map { files ->
+                        files.filter { it.isOfflineCached }.map { VaultItem.File(it) }
+                    }
+                }
+                params.section == VaultWorkspaceSection.TRASH -> {
+                    vaultApi.observeTrash()
+                }
+                else -> {
+                    vaultApi.observeFolder(params.folderId, params.sort)
+                }
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList(),
+        )
+
+    fun setSection(section: VaultWorkspaceSection) {
+        _section.value = section
+        clearSelection()
+        if (section == VaultWorkspaceSection.HOME) {
+            _currentFolderId.value = null
+            _breadcrumbs.value = listOf(VaultBreadcrumb(null, "My Vault"))
+        }
+    }
+
+    fun openFolder(folder: VaultFolder) {
+        _section.value = VaultWorkspaceSection.HOME
+        _searchQuery.value = ""
+        _selectedCategory.value = null
+        _currentFolderId.value = folder.folderId
+        clearSelection()
+        val existingIdx = _breadcrumbs.value.indexOfFirst { it.folderId == folder.folderId }
+        _breadcrumbs.value =
+            if (existingIdx >= 0) {
+                _breadcrumbs.value.take(existingIdx + 1)
+            } else {
+                _breadcrumbs.value + VaultBreadcrumb(folder.folderId, folder.name)
+            }
+    }
+
+    fun navigateToBreadcrumb(folderId: String?) {
+        _section.value = VaultWorkspaceSection.HOME
+        _currentFolderId.value = folderId
+        clearSelection()
+        val idx = _breadcrumbs.value.indexOfFirst { it.folderId == folderId }
+        if (idx >= 0) {
+            _breadcrumbs.value = _breadcrumbs.value.take(idx + 1)
+        } else {
+            _breadcrumbs.value = listOf(VaultBreadcrumb(null, "My Vault"))
+        }
+    }
+
+    fun setSort(sort: VaultSort) {
+        _sort.value = sort
+    }
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun setCategory(category: MediaCategory?) {
+        _selectedCategory.value = category
+    }
+
+    fun toggleGridMode() {
+        _isGridMode.value = !_isGridMode.value
+    }
+
+    fun inspect(item: VaultItem?) {
+        _inspectedItem.value = item
+    }
+
+    fun toggleSelection(item: VaultItem) {
+        when (item) {
+            is VaultItem.Folder -> {
+                _selectedFolderIds.value =
+                    if (item.id in _selectedFolderIds.value) {
+                        _selectedFolderIds.value - item.id
+                    } else {
+                        _selectedFolderIds.value + item.id
+                    }
+            }
+            is VaultItem.File -> {
+                _selectedFileIds.value =
+                    if (item.id in _selectedFileIds.value) {
+                        _selectedFileIds.value - item.id
+                    } else {
+                        _selectedFileIds.value + item.id
+                    }
+            }
+        }
+    }
+
+    fun clearSelection() {
+        _selectedFolderIds.value = emptySet()
+        _selectedFileIds.value = emptySet()
+    }
+
+    /**
+     * Viewport-debounced thumbnail hydration: waits 120 ms after scroll settles,
+     * caps each batch at 24 IDs, and cancels stale requests on fast flings.
+     */
+    fun onVisibleFileIdsSettled(visibleFileIds: List<String>) {
+        thumbHydrationJob?.cancel()
+        if (!VaultUiFeatureFlags.vaultThumbHydrationEnabled.value) return
+        val batch = visibleFileIds.distinct().take(MAX_THUMB_HYDRATION_BATCH)
+        if (batch.isEmpty()) return
+        thumbHydrationJob =
+            viewModelScope.launch {
+                delay(THUMB_HYDRATION_DEBOUNCE_MS)
+                vaultApi.hydrateThumbnails(batch)
+            }
+    }
+
+    fun createFolder(
+        name: String,
+        colorHex: String? = null,
+    ) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            vaultApi
+                .createFolder(_currentFolderId.value, name.trim(), colorHex)
+                .onFailure { _statusMessages.tryEmit(it.message ?: "Failed to create folder") }
+        }
+    }
+
+    fun renameItem(
+        id: String,
+        isFolder: Boolean,
+        newName: String,
+    ) {
+        if (newName.isBlank()) return
+        viewModelScope.launch {
+            vaultApi
+                .renameItem(id, isFolder, newName.trim())
+                .onFailure { _statusMessages.tryEmit(it.message ?: "Rename failed") }
+        }
+    }
+
+    fun moveSelectionTo(targetFolderId: String?) {
+        val folders = _selectedFolderIds.value.toList()
+        val files = _selectedFileIds.value.toList()
+        if (folders.isEmpty() && files.isEmpty()) return
+        viewModelScope.launch {
+            vaultApi
+                .moveItems(folders, files, targetFolderId)
+                .onSuccess { clearSelection() }
+                .onFailure { _statusMessages.tryEmit(it.message ?: "Move failed") }
+        }
+    }
+
+    fun setStarred(
+        id: String,
+        isFolder: Boolean,
+        starred: Boolean,
+    ) {
+        viewModelScope.launch {
+            vaultApi
+                .setStarred(id, isFolder, starred)
+                .onFailure { _statusMessages.tryEmit(it.message ?: "Star update failed") }
+        }
+    }
+
+    fun enqueueUploads(sources: List<VaultInputSource>) {
+        if (sources.isEmpty()) return
+        viewModelScope.launch {
+            vaultApi
+                .enqueueSourceUploads(sources, _currentFolderId.value)
+                .onFailure { _statusMessages.tryEmit(it.message ?: "Upload failed to start") }
+        }
+    }
+
+    fun enqueueDownloads(fileIds: List<String>) {
+        if (fileIds.isEmpty()) return
+        viewModelScope.launch {
+            vaultApi
+                .enqueueDownloads(fileIds)
+                .onFailure { _statusMessages.tryEmit(it.message ?: "Download failed to start") }
+        }
+    }
+
+    fun evictOfflineCopy(fileIds: List<String>) {
+        if (fileIds.isEmpty()) return
+        viewModelScope.launch {
+            vaultApi
+                .evictOfflineCopy(fileIds)
+                .onSuccess { count ->
+                    if (count > 0) _statusMessages.tryEmit("Removed $count offline download(s)")
+                }.onFailure { err ->
+                    _statusMessages.tryEmit(err.message ?: "Cannot remove offline copy right now")
+                }
+        }
+    }
+
+    fun moveToTrash(
+        folderIds: List<String>,
+        fileIds: List<String>,
+    ) {
+        if (folderIds.isEmpty() && fileIds.isEmpty()) return
+        viewModelScope.launch {
+            vaultApi
+                .moveToTrash(folderIds, fileIds)
+                .onSuccess {
+                    clearSelection()
+                    _statusMessages.tryEmit("Moved to Trash")
+                }.onFailure { err ->
+                    _statusMessages.tryEmit(err.message ?: "Failed to move to Trash")
+                }
+        }
+    }
+
+    fun restoreFromTrash(
+        folderIds: List<String>,
+        fileIds: List<String>,
+    ) {
+        if (folderIds.isEmpty() && fileIds.isEmpty()) return
+        viewModelScope.launch {
+            vaultApi
+                .restoreFromTrash(folderIds, fileIds)
+                .onSuccess { outcomes ->
+                    val rehomed = outcomes.filterIsInstance<RestoreOutcome.RehomedToRoot>()
+                    val message =
+                        when {
+                            rehomed.size == 1 -> "Restored to Vault Home as ${rehomed.single().finalName}"
+                            rehomed.isNotEmpty() -> "Restored ${outcomes.size} item(s) (${rehomed.size} rehomed to Vault Home)"
+                            outcomes.size == 1 -> "Restored ${outcomes.single().finalName}"
+                            else -> "Restored ${outcomes.size} item(s)"
+                        }
+                    _statusMessages.tryEmit(message)
+                }.onFailure { err ->
+                    _statusMessages.tryEmit(err.message ?: "Restore failed")
+                }
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch {
+            vaultApi
+                .emptyTrash()
+                .onSuccess { _statusMessages.tryEmit("Trash emptied permanently") }
+                .onFailure { err -> _statusMessages.tryEmit(err.message ?: "Failed to empty Trash") }
+        }
+    }
+
+    fun pauseTransfer(transferId: String) {
+        viewModelScope.launch { vaultApi.pauseTransfer(transferId) }
+    }
+
+    fun resumeTransfer(transferId: String) {
+        viewModelScope.launch { vaultApi.resumeTransfer(transferId) }
+    }
+
+    fun cancelTransfer(transferId: String) {
+        viewModelScope.launch { vaultApi.cancelTransfer(transferId) }
+    }
+
+    fun triggerSync() {
+        viewModelScope.launch { vaultApi.triggerSync() }
+    }
+
+    fun lockVault() {
+        viewModelScope.launch { vaultApi.lockVault() }
+    }
+
+    private data class QueryParams(
+        val section: VaultWorkspaceSection,
+        val folderId: String?,
+        val sort: VaultSort,
+        val query: String,
+        val category: MediaCategory?,
+    )
+
+    companion object {
+        private const val THUMB_HYDRATION_DEBOUNCE_MS = 120L
+        private const val MAX_THUMB_HYDRATION_BATCH = 24
+    }
+}

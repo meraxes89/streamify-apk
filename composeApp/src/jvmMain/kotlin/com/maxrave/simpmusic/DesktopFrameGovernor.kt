@@ -73,6 +73,9 @@ object DesktopFrameGovernor : InfiniteAnimationPolicy {
     @Volatile
     private var appHidden = false
 
+    @Volatile
+    private var lastOnScreen: Boolean? = null
+
     override suspend fun <R> onInfiniteOperation(block: suspend () -> R): R {
         val interval = mode.filterIsInstance<Mode.OnScreen>().first().frameIntervalNanos
         if (interval > 0) {
@@ -129,7 +132,19 @@ object DesktopFrameGovernor : InfiniteAnimationPolicy {
             }
         if (next != mode.value) Logger.d(TAG, "Frames: $next")
         mode.value = next
-        AppOnScreen.set(next != Mode.OffScreen)
+        val nowOnScreen = next != Mode.OffScreen
+        AppOnScreen.set(nowOnScreen)
+        if (lastOnScreen != null && lastOnScreen != nowOnScreen) {
+            runCatching {
+                val vaultApi = org.koin.mp.KoinPlatform.getKoin().getOrNull<com.streamify.vault.api.VaultApi>()
+                if (nowOnScreen) {
+                    vaultApi?.notifyAppForegrounded()
+                } else {
+                    vaultApi?.notifyAppBackgrounded()
+                }
+            }
+        }
+        lastOnScreen = nowOnScreen
 
         // Skiko stops drawing a window only once its layer is not showing, and AWT counts a minimized
         // frame as showing, so a minimized SimpMusic went on drawing at full speed (~300 fps measured

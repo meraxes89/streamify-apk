@@ -1,6 +1,7 @@
 package com.maxrave.simpmusic.di
 
 import com.maxrave.common.AppIdentity
+import com.streamify.vault.api.VaultApi
 import com.maxrave.data.listentogether.ListenTogetherPlaybackBridge
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.mediaservice.handler.DownloadHandler
@@ -183,6 +184,7 @@ class ViewModelModuleGraphTest {
             // backend/bridge/lambda triple before createDefault adapts them.
             WrappedSoundtrackBackend::class,
             MainPlaybackBridge::class,
+            VaultApi::class,
         )
     }
 }

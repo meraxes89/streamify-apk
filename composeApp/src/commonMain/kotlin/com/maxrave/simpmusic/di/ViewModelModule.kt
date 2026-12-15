@@ -6,6 +6,9 @@ import com.maxrave.simpmusic.utils.VersionManager
 import com.maxrave.simpmusic.viewModel.AnalyticsViewModel
 import com.maxrave.simpmusic.viewModel.ListenTogetherSettingsViewModel
 import com.maxrave.simpmusic.viewModel.ListenTogetherViewModel
+import com.maxrave.simpmusic.viewModel.vault.VaultGateViewModel
+import com.maxrave.simpmusic.viewModel.vault.VaultPreviewViewModel
+import com.maxrave.simpmusic.viewModel.vault.VaultWorkspaceViewModel
 import com.maxrave.simpmusic.viewModel.ArtistAllSongsViewModel
 import com.maxrave.simpmusic.viewModel.ArtistViewModel
 import com.maxrave.simpmusic.viewModel.BrowseViewModel
@@ -371,6 +374,15 @@ val viewModelModule =
                 dataStore = get(),
                 bridge = get(),
             )
+        }
+        viewModel {
+            VaultGateViewModel(vaultApi = get())
+        }
+        viewModel {
+            VaultWorkspaceViewModel(vaultApi = get())
+        }
+        viewModel {
+            VaultPreviewViewModel(vaultApi = get())
         }
 
     }

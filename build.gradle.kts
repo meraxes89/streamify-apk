@@ -21,6 +21,7 @@ plugins {
     alias(libs.plugins.osdetector) apply false
     alias(libs.plugins.conveyor) apply false
     alias(libs.plugins.compose.hotReload) apply false
+    alias(libs.plugins.sqldelight) apply false
 }
 
 tasks.register<Delete>("Clean") {

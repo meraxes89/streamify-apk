@@ -112,9 +112,15 @@ import com.maxrave.simpmusic.ui.icon.Add
 import com.maxrave.simpmusic.ui.icon.Groups
 import com.maxrave.simpmusic.ui.icon.PeopleAlt
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.di.VaultUiFeatureFlags
+import com.maxrave.simpmusic.ui.icon.Memory
 import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.SettingsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.LocalPlaylistDestination
+import com.maxrave.simpmusic.ui.screen.vault.VaultLibraryEntryCard
+import com.maxrave.simpmusic.ui.screen.vault.navigateToVaultEntry
+import com.streamify.vault.api.VaultApi
+import com.streamify.vault.api.VaultUnlockState
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.streamify.motion.StaggeredEntranceHost
 import com.streamify.motion.staggeredEnter
@@ -616,6 +622,14 @@ private fun YourLibraryTabContent(
     val recentlyAdded by viewModel.recentlyAdded.collectAsStateWithLifecycle()
     val libraryOverview by viewModel.libraryOverview.collectAsStateWithLifecycle()
     val cachedPreview by viewModel.cachedPreview.collectAsStateWithLifecycle()
+    val vaultEntryEnabled by VaultUiFeatureFlags.vaultUiEntryEnabled.collectAsStateWithLifecycle()
+    val koin = org.koin.compose.getKoin()
+    val vaultApi = remember(koin) { koin.getOrNull<VaultApi>() }
+    val vaultUnlockState by (
+        vaultApi?.observeUnlockState() ?: kotlinx.coroutines.flow.flowOf(VaultUnlockState.UNSUPPORTED)
+    ).collectAsStateWithLifecycle(
+        initialValue = if (vaultApi?.capabilities()?.supported == true) VaultUnlockState.LOCKED else VaultUnlockState.UNSUPPORTED,
+    )
 
     LaunchedEffect(nowPlaying) {
         Logger.w("LibraryScreen", "Check nowPlaying: $nowPlaying")
@@ -672,6 +686,16 @@ private fun YourLibraryTabContent(
                 item(key = "library_tiling_box", contentType = "library_tiling_box") {
                     Box(modifier = Modifier.staggeredEnter(index = 0)) {
                         LibraryTilingBox(navController, libraryOverview, cachedPreview)
+                    }
+                }
+
+                if (vaultEntryEnabled && vaultApi?.capabilities()?.supported == true) {
+                    item(key = "vault_entry_card", contentType = "vault_entry_card") {
+                        VaultLibraryEntryCard(
+                            unlockState = vaultUnlockState,
+                            onClick = { navigateToVaultEntry(navController, vaultUnlockState) },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
                     }
                 }
 

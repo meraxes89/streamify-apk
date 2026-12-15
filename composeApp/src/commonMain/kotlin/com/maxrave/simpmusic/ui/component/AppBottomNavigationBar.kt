@@ -46,7 +46,16 @@ import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.maxrave.simpmusic.di.VaultUiFeatureFlags
 import com.maxrave.simpmusic.expect.ui.sovereignShadow
+import com.maxrave.simpmusic.ui.icon.Memory
+import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultGateDestination
+import com.maxrave.simpmusic.ui.navigation.destination.vault.VaultWorkspaceDestination
+import com.maxrave.simpmusic.ui.screen.vault.navigateToVaultEntry
+import com.streamify.vault.api.VaultApi
+import com.streamify.vault.api.VaultUnlockState
 import com.maxrave.simpmusic.ui.theme.LocalIsDarkTheme
 import com.maxrave.simpmusic.extension.greyScale
 import com.maxrave.simpmusic.ui.navigation.destination.home.AnalyticsDestination
@@ -521,6 +530,18 @@ fun AppNavigationRail(
                     .size(48.dp),
         )
         Spacer(Modifier.weight(1f))
+        val vaultEntryEnabled by VaultUiFeatureFlags.vaultUiEntryEnabled.collectAsStateWithLifecycle()
+        val koin = org.koin.compose.getKoin()
+        val vaultApi = remember(koin) { koin.getOrNull<VaultApi>() }
+        val vaultUnlockState by (
+            vaultApi?.observeUnlockState() ?: kotlinx.coroutines.flow.flowOf(VaultUnlockState.UNSUPPORTED)
+        ).collectAsStateWithLifecycle(
+            initialValue = if (vaultApi?.capabilities()?.supported == true) VaultUnlockState.LOCKED else VaultUnlockState.UNSUPPORTED,
+        )
+        val isVaultSelected =
+            currentBackStackEntry?.destination?.hierarchy?.any {
+                it.hasRoute(VaultWorkspaceDestination::class) || it.hasRoute(VaultGateDestination::class)
+            } == true
         bottomNavScreens.forEach { screen ->
             NavigationRailItem(
                 icon = screen.icon,
@@ -561,6 +582,19 @@ fun AppNavigationRail(
                         )
                     }
                 },
+            )
+        }
+        if (vaultEntryEnabled && vaultApi?.capabilities()?.supported == true) {
+            NavigationRailItem(
+                icon = { Icon(SimpIcons.Memory, contentDescription = "Vault") },
+                label = {
+                    Text(
+                        "Vault",
+                        style = if (isVaultSelected) typo().bodySmall else typo().bodySmall.greyScale(),
+                    )
+                },
+                selected = isVaultSelected,
+                onClick = { navigateToVaultEntry(navController, vaultUnlockState) },
             )
         }
         Spacer(Modifier.height(32.dp))

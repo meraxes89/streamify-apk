@@ -90,7 +90,8 @@ jobs:
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
             :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
-            :streamify-amazon-catalog:jvmTest \
+            :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest \
+            :desktopApp:jvmMainClasses \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Package installers
@@ -98,7 +99,12 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
+          EXTRA_ARGS=()
+          if [ "${{ inputs.release_mode }}" != "true" ]; then
+            EXTRA_ARGS+=("-Pstreamify.desktop.proguardOptimize=false")
+          fi
           ./gradlew :desktopApp:packageReleaseDistributionForCurrentOS \
+            "${EXTRA_ARGS[@]}" \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Verify size budget
@@ -203,7 +209,8 @@ jobs:
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
             :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
-            :streamify-amazon-catalog:jvmTest \
+            :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest \
+            :desktopApp:jvmMainClasses \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Install WiX Toolset 3.14
@@ -232,6 +239,7 @@ jobs:
             EXTRA_ARGS+=(
               "-Pstreamify.windows.upgradeUuid=a8f3d2c1-4b5e-4f9a-8c1d-9f1f0000004c"
               "-Pstreamify.windows.packageVersion=${MAJOR_MINOR}.${CI_BUILD}"
+              "-Pstreamify.desktop.proguardOptimize=false"
             )
           fi
           ./gradlew :desktopApp:packageReleaseDistributionForCurrentOS \
@@ -318,7 +326,8 @@ jobs:
             :streamify-sdui-compose:jvmTest :tools-sdui-studio:test \
             :streamify-media-hal:jvmTest :streamify-supabase:jvmTest \
             :streamify-lyrics-slyr:jvmTest :streamify-search-core:jvmTest \
-            :streamify-amazon-catalog:jvmTest \
+            :streamify-amazon-catalog:jvmTest :streamify-vault-storage:jvmTest \
+            :desktopApp:jvmMainClasses \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Package installers
@@ -326,7 +335,12 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
+          EXTRA_ARGS=()
+          if [ "${{ inputs.release_mode }}" != "true" ]; then
+            EXTRA_ARGS+=("-Pstreamify.desktop.proguardOptimize=false")
+          fi
           ./gradlew :desktopApp:packageReleaseDistributionForCurrentOS \
+            "${EXTRA_ARGS[@]}" \
             --parallel --build-cache --configuration-cache --stacktrace
 
       - name: Verify size budget

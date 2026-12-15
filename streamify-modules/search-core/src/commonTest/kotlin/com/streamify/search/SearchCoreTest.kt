@@ -110,7 +110,13 @@ class SearchCoreTest {
 
             engine.clearSource(CorpusSource.HARVESTED_CATALOG)
             assertEquals(1, engine.stats.value.documentCount)
-            assertEquals("lib1", engine.search("saved").first().doc.canonicalId)
+            assertEquals(
+                "lib1",
+                engine
+                    .search("saved")
+                    .first()
+                    .doc.canonicalId,
+            )
         }
 
     @Test

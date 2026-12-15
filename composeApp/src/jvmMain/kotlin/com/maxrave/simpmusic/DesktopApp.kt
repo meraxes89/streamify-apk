@@ -236,6 +236,7 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
         loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
         loadKoinModules(com.streamify.brain.di.homeBrainModule)
         loadKoinModules(com.streamify.analytics.di.analyticsModule)
+        loadKoinModules(com.maxrave.simpmusic.di.vaultIntegrationModule)
     }
 
     val telemetryMultiplexer = getKoin().get<com.streamify.analytics.StreamifyTelemetryMultiplexer>()
@@ -252,6 +253,10 @@ fun runDesktopApp(args: Array<String> = emptyArray()) {
 
     // Offload defaults initialization to background IO dispatcher
     startupScope.launch {
+        runCatching {
+            getKoin().getOrNull<com.streamify.vault.bridge.VaultPlaybackQuarantineCoordinator>()
+                ?.performColdStartHygiene()
+        }
         com.maxrave.simpmusic.utils.StreamifyDefaultsInitializer.initialize(dataStoreManager)
         analyticsRecorder.recoverPendingWal()
         runCatching {

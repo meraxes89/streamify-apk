@@ -173,6 +173,8 @@ class SimpMusicApplication :
         loadKoinModules(com.streamify.sync.v5.di.syncV5Module)
         loadKoinModules(com.streamify.brain.di.homeBrainModule)
         loadKoinModules(com.streamify.analytics.di.analyticsModule)
+        loadKoinModules(com.maxrave.simpmusic.di.vaultIntegrationModule)
+        registerVaultLifecycleObserver()
 
         CaocConfig.Builder
             .create()
@@ -219,6 +221,12 @@ class SimpMusicApplication :
                 LibrarySyncScheduler(this@SimpMusicApplication, get<LibrarySyncPhoneRepository>()).observeAndSchedule()
             }
             launch {
+                runCatching {
+                    get<com.streamify.vault.bridge.VaultPlaybackQuarantineCoordinator>()
+                        .performColdStartHygiene()
+                }
+            }
+            launch {
                 val notifStore = ensureNotificationRuntimeInitialized()
                 val pollHours = notifStore.getPollIntervalHours()
                 com.streamify.notifications.NotificationWorkScheduler.syncPeriodicSchedule(
@@ -237,6 +245,41 @@ class SimpMusicApplication :
         super.onTerminate()
 
         Logger.w("Terminate", "Checking")
+    }
+
+    private fun registerVaultLifecycleObserver() {
+        var startedCount = 0
+        var isChangingConfigs = false
+        registerActivityLifecycleCallbacks(
+            object : ActivityLifecycleCallbacks {
+                override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
+
+                override fun onActivityStarted(activity: android.app.Activity) {
+                    val wasBackgrounded = startedCount == 0 && !isChangingConfigs
+                    startedCount++
+                    isChangingConfigs = false
+                    if (wasBackgrounded) {
+                        runCatching { get<com.streamify.vault.api.VaultApi>().notifyAppForegrounded() }
+                    }
+                }
+
+                override fun onActivityResumed(activity: android.app.Activity) = Unit
+
+                override fun onActivityPaused(activity: android.app.Activity) = Unit
+
+                override fun onActivityStopped(activity: android.app.Activity) {
+                    isChangingConfigs = activity.isChangingConfigurations
+                    startedCount = (startedCount - 1).coerceAtLeast(0)
+                    if (startedCount == 0 && !isChangingConfigs) {
+                        runCatching { get<com.streamify.vault.api.VaultApi>().notifyAppBackgrounded() }
+                    }
+                }
+
+                override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) = Unit
+
+                override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+            },
+        )
     }
 
     @OptIn(ExperimentalCoilApi::class)

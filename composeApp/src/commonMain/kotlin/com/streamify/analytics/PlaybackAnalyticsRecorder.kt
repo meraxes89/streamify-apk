@@ -7,6 +7,7 @@ import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.repository.AnalyticsRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.logger.Logger
+import com.streamify.playback.PlaybackOriginGate
 import com.streamify.sync.synchronizedLock
 import com.streamify.telemetry.ExitReason
 import com.streamify.telemetry.ListeningTelemetrySpine
@@ -160,7 +161,8 @@ class PlaybackAnalyticsRecorder(
 
     override fun onTrackChanged(mediaId: String?, durationMs: Long) {
         val nowMs = monotonicNowMs()
-        val cleanId = mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)?.takeIf { it.isNotBlank() }
+        val rawCleanId = mediaId?.removePrefix(MERGING_DATA_TYPE.VIDEO)?.takeIf { it.isNotBlank() }
+        val cleanId = if (PlaybackOriginGate.isVaultPrivateMediaId(rawCleanId)) null else rawCleanId
         var finalizedCommit: PendingPlaybackWalEntry? = null
         var discardedSessionKey: String? = null
         var finalizedTelemetry: FinalizedTelemetry? = null
@@ -204,6 +206,7 @@ class PlaybackAnalyticsRecorder(
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean, durationMs: Long) {
+        if (PlaybackOriginGate.isVaultPrivateMediaId(loadedTrack?.mediaId)) return
         val nowMs = monotonicNowMs()
         var sessionToWatch: String? = null
         var pauseCheckpoint: PendingPlaybackWalEntry? = null
@@ -281,6 +284,7 @@ class PlaybackAnalyticsRecorder(
     }
 
     override fun onTrackEnded(mediaId: String?, durationMs: Long) {
+        if (PlaybackOriginGate.isVaultPrivateMediaId(mediaId)) return
         val nowMs = monotonicNowMs()
         var finalizedCommit: PendingPlaybackWalEntry? = null
         var discardedSessionKey: String? = null
