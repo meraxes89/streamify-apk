@@ -31,4 +31,4 @@ Former paths `docs/BACKEND_ARCHITECTURE_RFC.md` and
 `docs/architecture/GPU_DIRECT_DRIVER_OFFLOAD_RFC.md` are retired; both RFCs now
 live only in this directory.
 
-<!-- doc-verified-against: f405d998d8988ec0be1aef3f2680245ff9c005e0 -->
+<!-- doc-verified-against: cc857ec28ed3aea84202d300d1f80f923515436c -->

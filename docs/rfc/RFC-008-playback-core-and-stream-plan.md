@@ -22,4 +22,4 @@ Split the architecture into a pure-Kotlin KMP boundary and a two-phase rollout:
 3. **Phase 2 (Thin Driver, Shadow Mode & Cutover):**
    - Build thin `Media3SlotDriver` (~400 lines) keeping `StreamifyDspAudioSink` untouched, verify via read-only Shadow Mode and `PlaybackEngineMode` (`LEGACY` vs `FSM_V2`), then retire `CrossfadeExoPlayerAdapter` and collapse obsolete `patches/core/` patches (optionally adding `LibMpvSlotDriver` for S07).
 
-<!-- doc-verified-against: f405d998d8988ec0be1aef3f2680245ff9c005e0 -->
+<!-- doc-verified-against: cc857ec28ed3aea84202d300d1f80f923515436c -->
