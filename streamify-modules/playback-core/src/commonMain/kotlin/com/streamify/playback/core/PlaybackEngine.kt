@@ -69,16 +69,21 @@ object PlaybackEngine {
         is EngineIntent.SlotReady -> reduceSlotReady(state, intent)
         is EngineIntent.SlotError -> reduceSlotError(state, intent)
         is EngineIntent.SlotPositionUpdate -> reduceSlotPositionUpdate(state, intent)
+        is EngineIntent.SlotEnded -> reduceSlotEnded(state, intent)
         is EngineIntent.FadeTick -> reduceFadeTick(state, intent)
         is EngineIntent.HotSwapCommit -> reduceHotSwapCommit(state, intent)
-        is EngineIntent.HotSwapPrepareTimeout -> reduceStagingFailure(
-            state = state,
-            slotId = intent.slotId,
-            generation = intent.generation,
-            error = "hot-swap prepare budget expired",
-            failedPositionMs = state.slot(intent.slotId).positionMs,
-            atMs = intent.atMs,
-        )
+        is EngineIntent.HotSwapPrepareTimeout -> {
+            val slot = state.slotOrNull(intent.slotId)
+                ?: return dropped(state, "HotSwapPrepareTimeout for out-of-pool slot ${intent.slotId.index}")
+            reduceStagingFailure(
+                state = state,
+                slotId = intent.slotId,
+                generation = intent.generation,
+                error = "hot-swap prepare budget expired",
+                failedPositionMs = slot.positionMs,
+                atMs = intent.atMs,
+            )
+        }
 
         is EngineIntent.WatchElapsed -> reduceWatchElapsed(state, intent)
     }
@@ -92,6 +97,18 @@ object PlaybackEngine {
      * previous track die at the reducer.
      */
     private fun reduceLoadTrack(state: PlaybackEngineState, intent: EngineIntent.LoadTrack): Transition {
+        if (intent.startPositionMs < 0L) {
+            return dropped(state, "LoadTrack with negative startPositionMs ${intent.startPositionMs}")
+        }
+        // Command-plane lease fencing (#663): a lease for another track must
+        // never stage under this track's identity (PRIMARY would serve A's
+        // audio as B). The epoch fence cannot apply here — the load itself
+        // mints the new epoch — so media identity is the fence.
+        intent.lease?.let { lease ->
+            if (lease.mediaId != intent.mediaId) {
+                return dropped(state, "LoadTrack lease for foreign media ${lease.mediaId}, expected ${intent.mediaId}")
+            }
+        }
         val newEpoch = state.epoch.next()
         val effects = mutableListOf<DriverEffect>()
         var slots = state.slots.map { if (it.role != SlotRole.IDLE) released(it, effects) else it }
@@ -120,6 +137,7 @@ object PlaybackEngine {
             pendingUpgrade = null,
             crossfade = null,
             watch = null,
+            revertedContentKeys = emptySet(),
             // Selecting a track is an explicit play intent (documented choice).
             attention = state.attention.copy(playWhenReady = true),
         )
@@ -140,7 +158,19 @@ object PlaybackEngine {
      * then re-staged immediately at the new position while READY+playing.
      */
     private fun reduceSeek(state: PlaybackEngineState, intent: EngineIntent.Seek): Transition {
-        val primary = state.primarySlot ?: return Transition(state, emptyList())
+        if (intent.positionMs < 0L) {
+            return dropped(state, "Seek with negative positionMs ${intent.positionMs}")
+        }
+        val primary = state.primarySlot
+        if (primary == null) {
+            // No serving slot yet: buffer the seek as the logical track's start
+            // position so the staged precache lands there instead of vanishing.
+            val track = state.logicalTrack ?: return dropped(state, "Seek without primary or logical track")
+            return dropped(
+                state.copy(logicalTrack = track.copy(startPositionMs = intent.positionMs)),
+                "Seek without primary; buffered as startPositionMs",
+            )
+        }
         val effects = mutableListOf<DriverEffect>()
         val midFade = state.crossfade?.startedAtMs != null
         val primaryUpdated = primary.copy(
@@ -171,7 +201,16 @@ object PlaybackEngine {
             pending = pending.copy(phase = UpgradePhase.ARMED)
         }
 
-        var newState = state.copy(slots = slots, crossfade = crossfade, pendingUpgrade = pending)
+        var newState =
+            state.copy(
+                slots = slots,
+                crossfade = crossfade,
+                pendingUpgrade = pending,
+                // Cancelling the crossfade rewinds the epoch fence to the still-
+                // logical outgoing track, or later broker plans for it would be
+                // fenced as stale against the aborted crossfade's epoch.
+                epoch = state.logicalTrack?.epoch ?: state.epoch,
+            )
         newState = maybeRestageUpgrade(newState, effects, intent.atMs)
         return Transition(newState, effects)
     }
@@ -181,6 +220,20 @@ object PlaybackEngine {
      * a preparing ticket `ARMED`; playing re-stages it when eligible.
      */
     private fun reducePlayPause(state: PlaybackEngineState, playWhenReady: Boolean, atMs: Long): Transition {
+        // Duplicate transport is a no-op (#663): re-issuing Play while already
+        // playing used to re-publish every slot spec with playWhenReady=false
+        // on non-PRIMARY slots, spuriously pausing PREPARING stagings into
+        // prepare-timeouts/retries. Play still gets its re-staging evaluation.
+        if (playWhenReady == state.attention.playWhenReady) {
+            val effects = mutableListOf<DriverEffect>()
+            val evaluated =
+                if (playWhenReady) {
+                    maybeRestageUpgrade(state, effects, atMs)
+                } else {
+                    state
+                }
+            return Transition(evaluated, effects)
+        }
         val effects = mutableListOf<DriverEffect>()
         var slots = state.slots
 
@@ -211,6 +264,9 @@ object PlaybackEngine {
             slots = slots,
             crossfade = crossfade,
             pendingUpgrade = pending,
+            // Pause cancelling a crossfade rewinds the epoch fence to the
+            // still-logical outgoing track (see reduceSeek).
+            epoch = if (!playWhenReady) state.logicalTrack?.epoch ?: state.epoch else state.epoch,
             attention = state.attention.copy(playWhenReady = playWhenReady),
         )
 
@@ -235,9 +291,36 @@ object PlaybackEngine {
 
     /** Transient focus loss: the primary ducks but never to zero gain. */
     private fun reduceDuck(state: PlaybackEngineState, intent: EngineIntent.Duck): Transition {
+        if (intent.ducked == state.attention.ducked) return Transition(state, emptyList())
         val attention = state.attention.copy(ducked = intent.ducked)
         var newState = state.copy(attention = attention)
         val effects = mutableListOf<DriverEffect>()
+
+        // Mid-fade duck/unduck must re-derive BOTH gains from the fade progress:
+        // setting the primary straight to effectiveGain would destroy the
+        // interpolation (and the next tick would snap it back).
+        val plan = state.crossfade
+        val startedAt = plan?.startedAtMs
+        if (plan != null && startedAt != null && plan.durationMs > 0L) {
+            val progress = ((intent.atMs - startedAt).toFloat() / plan.durationMs).coerceIn(0f, 1f)
+            val duckFactor = if (attention.ducked) state.config.duckGain else 1f
+            val incoming = newState.slotOrNull(plan.incomingSlotId)
+            if (incoming != null && incoming.role == SlotRole.CROSSFADE_INCOMING) {
+                val updated = incoming.copy(gain = progress * duckFactor)
+                newState = newState.copy(slots = replaceSlot(newState.slots, updated))
+                effects += DriverEffect.ConfigureSlot(specOf(updated, ownsDspSink = false))
+            }
+            plan.outgoingSlotId?.let { outId ->
+                val outgoing = newState.slotOrNull(outId)
+                if (outgoing != null && outgoing.role == SlotRole.PRIMARY) {
+                    val updated = outgoing.copy(gain = (1f - progress) * duckFactor)
+                    newState = newState.copy(slots = replaceSlot(newState.slots, updated))
+                    effects += DriverEffect.ConfigureSlot(specOf(updated, ownsDspSink = newState.isLeaseOwner(updated)))
+                }
+            }
+            return Transition(newState, effects)
+        }
+
         val primary = newState.primarySlot
         if (primary != null) {
             val updated = primary.copy(gain = newState.effectiveGain())
@@ -254,6 +337,18 @@ object PlaybackEngine {
      * (staged as `PRECACHE`, promoted by its READY callback).
      */
     private fun reduceCrossfadeStart(state: PlaybackEngineState, intent: EngineIntent.CrossfadeStart): Transition {
+        if (intent.durationMs <= 0L) {
+            return dropped(state, "CrossfadeStart with non-positive durationMs ${intent.durationMs}")
+        }
+        // A paused engine has no audible outgoing track to fade from: staging
+        // an incoming slot at full playWhenReady would fade it in audibly
+        // behind the pause (the upgrade path gates on READY+playing likewise).
+        if (!state.attention.playWhenReady) {
+            return dropped(state, "CrossfadeStart while paused")
+        }
+        if (intent.lease.mediaId != intent.mediaId) {
+            return dropped(state, "CrossfadeStart lease for foreign media ${intent.lease.mediaId}, expected ${intent.mediaId}")
+        }
         val newEpoch = state.epoch.next()
         val effects = mutableListOf<DriverEffect>()
         var slots = state.slots
@@ -300,6 +395,7 @@ object PlaybackEngine {
                 logicalTrack = logicalTrack,
                 crossfade = null,
                 pendingUpgrade = pending,
+                revertedContentKeys = emptySet(),
             )
             staged = stagePreCache(staged, intent.lease, 0L, effects)
             return Transition(staged, effects)
@@ -312,7 +408,14 @@ object PlaybackEngine {
             // epoch fence still advances.
             effects += DriverEffect.DroppedStaleEvent("CrossfadeStart dropped: no free slot in the fixed pool")
             return Transition(
-                state.copy(epoch = newEpoch, slots = slots, crossfade = null, pendingUpgrade = pending),
+                // Epoch reconciled back to the still-logical track: the aborted
+                // crossfade must not fence out its own track's broker plans.
+                state.copy(
+                    epoch = state.logicalTrack?.epoch ?: state.epoch,
+                    slots = slots,
+                    crossfade = null,
+                    pendingUpgrade = pending,
+                ),
                 effects,
             )
         }
@@ -322,7 +425,7 @@ object PlaybackEngine {
             generation = free.generation + 1L,
             lease = intent.lease,
             playerState = SlotPlayerState.PREPARING,
-            playWhenReady = true,
+            playWhenReady = state.attention.playWhenReady,
             gain = 0f,
             positionMs = 0L,
             hotSwapPromoted = false,
@@ -347,6 +450,7 @@ object PlaybackEngine {
                 logicalTrack = logicalTrack,
                 crossfade = crossfade,
                 pendingUpgrade = pending,
+                revertedContentKeys = emptySet(),
             ),
             effects,
         )
@@ -419,6 +523,12 @@ object PlaybackEngine {
             ?: return dropped(state, "UpgradeCandidateLease while primary holds no lease")
         val free = state.freeSlot
             ?: return dropped(state, "UpgradeCandidateLease dropped: fixed slot pool exhausted")
+        // A key whose promotion already failed and reverted inside the watch
+        // window is blacklisted for this logical instance: re-candidating it
+        // would loop revert → re-upgrade → revert.
+        if (event.lease.contentKey in state.revertedContentKeys) {
+            return dropped(state, "UpgradeCandidateLease for previously reverted key ${event.lease.contentKey.cacheKey}")
+        }
 
         val aligned = primary.positionMs
         val effects = mutableListOf<DriverEffect>()
@@ -483,7 +593,8 @@ object PlaybackEngine {
     // ── Driver callbacks ──
 
     private fun reduceSlotReady(state: PlaybackEngineState, intent: EngineIntent.SlotReady): Transition {
-        val slot = state.slot(intent.slotId)
+        val slot = state.slotOrNull(intent.slotId)
+            ?: return dropped(state, "SlotReady for out-of-pool slot ${intent.slotId.index}")
         if (slot.generation != intent.generation || slot.role == SlotRole.IDLE) {
             return dropped(state, "SlotReady for stale generation ${intent.generation} on slot ${slot.slotId.index}, current ${slot.generation}")
         }
@@ -492,11 +603,18 @@ object PlaybackEngine {
             SlotRole.HOT_SWAP_STAGING -> beginHotSwapRamp(state, slot, intent.positionMs, intent.atMs)
             SlotRole.CROSSFADE_INCOMING -> onIncomingReady(state, slot, intent.positionMs, intent.atMs)
             SlotRole.PRIMARY -> {
+                // Adopt the driver's authoritative position and re-publish the
+                // spec so engine/driver volume+playWhenReady models reconverge
+                // (a duplicate READY previously rewound silently, no effects).
                 val updated = slot.copy(playerState = SlotPlayerState.READY, positionMs = intent.positionMs)
-                Transition(state.copy(slots = replaceSlot(state.slots, updated)), emptyList())
+                val newState = state.copy(slots = replaceSlot(state.slots, updated))
+                Transition(
+                    newState,
+                    listOf(DriverEffect.ConfigureSlot(specOf(updated, ownsDspSink = newState.isLeaseOwner(updated)))),
+                )
             }
 
-            SlotRole.OUTGOING_WATCH -> Transition(state, emptyList()) // paused watch slot: nothing to do
+            SlotRole.OUTGOING_WATCH -> dropped(state, "SlotReady on paused OUTGOING_WATCH slot")
             SlotRole.IDLE -> dropped(state, "SlotReady for IDLE slot") // unreachable: fenced above
         }
     }
@@ -531,6 +649,19 @@ object PlaybackEngine {
             effects += DriverEffect.CancelTimer(EngineTimer.OutgoingWatchTimer)
             watch = null
         }
+        // A fresh load supersedes every in-flight plan from the previous
+        // instance: their slots were swept above, so clear ticket/crossfade
+        // and disarm their timers — an orphan ticket would block all future
+        // upgrade candidates forever.
+        state.pendingUpgrade?.let { ticket ->
+            if (ticket.phase == UpgradePhase.PREPARING) {
+                effects += DriverEffect.CancelTimer(EngineTimer.HotSwapPrepareTimer(ticket.stagingSlotId))
+                effects += DriverEffect.CancelTimer(EngineTimer.HotSwapRampTimer)
+            }
+        }
+        if (state.crossfade != null) {
+            effects += DriverEffect.CancelTimer(EngineTimer.CrossfadeFadeTimer)
+        }
         val lease = AudioOutputLease(promoted.slotId, state.config.audioSessionId, ownsDspSink = true)
         effects += DriverEffect.ApplyAudioLease(lease)
         effects += DriverEffect.ConfigureSlot(specOf(promoted, ownsDspSink = true))
@@ -544,7 +675,16 @@ object PlaybackEngine {
                 ),
             )
         }
-        return Transition(state.copy(slots = slots, audioLease = lease, watch = watch), effects)
+        return Transition(
+            state.copy(
+                slots = slots,
+                audioLease = lease,
+                watch = watch,
+                pendingUpgrade = null,
+                crossfade = null,
+            ),
+            effects,
+        )
     }
 
     /**
@@ -565,8 +705,25 @@ object PlaybackEngine {
             return dropped(state, "SlotReady on staging without a PREPARING ticket")
         }
         val effects = mutableListOf<DriverEffect>()
-        val ready = slot.copy(playerState = SlotPlayerState.READY, positionMs = readyPositionMs)
-        effects += DriverEffect.RampGain(slot.slotId, fromGain = 0f, toGain = 1f, durationMs = state.config.hotSwapRampMs)
+        // The prepare budget is spent: disarm it so a late timeout cannot
+        // fail a staging slot that is already ramping.
+        effects += DriverEffect.CancelTimer(EngineTimer.HotSwapPrepareTimer(slot.slotId))
+        // Alignment recheck (#663): the staging slot was seeked once at ticket
+        // acceptance; if it drifted from the live primary position, re-seek
+        // under the ramp (legacy #575 behaviour) instead of committing stale.
+        val aligned = state.primarySlot?.positionMs ?: readyPositionMs
+        val ready = slot.copy(playerState = SlotPlayerState.READY, positionMs = aligned)
+        if (aligned != readyPositionMs) {
+            effects += DriverEffect.SeekSlot(slot.slotId, aligned)
+        }
+        // Ramp to the *effective* gain: a ducked staging slot must not ramp to
+        // full volume over the ducked primary.
+        effects += DriverEffect.RampGain(
+            slot.slotId,
+            fromGain = 0f,
+            toGain = state.effectiveGain(),
+            durationMs = state.config.hotSwapRampMs,
+        )
         effects += DriverEffect.ArmTimer(
             EngineTimer.HotSwapRampTimer,
             slot.generation,
@@ -588,56 +745,9 @@ object PlaybackEngine {
         }
         val effects = mutableListOf<DriverEffect>()
 
-        if (plan.outgoingSlotId == null) {
-            // Hard-switch fallback: promote directly, lease + logical track flip atomically.
-            var slots = state.slots.map {
-                if (it.slotId != slot.slotId && it.role != SlotRole.IDLE) released(it, effects) else it
-            }
-            val promoted = slot.copy(
-                role = SlotRole.PRIMARY,
-                playerState = SlotPlayerState.READY,
-                positionMs = readyPositionMs,
-                playWhenReady = state.attention.playWhenReady,
-                gain = state.effectiveGain(),
-                hotSwapPromoted = false,
-            )
-            slots = replaceSlot(slots, promoted)
-            var watch = state.watch
-            if (watch != null && slots[watch.slotId.index].role == SlotRole.IDLE) {
-                effects += DriverEffect.CancelTimer(EngineTimer.OutgoingWatchTimer)
-                watch = null
-            }
-            val lease = AudioOutputLease(promoted.slotId, state.config.audioSessionId, ownsDspSink = true)
-            effects += DriverEffect.ApplyAudioLease(lease)
-            effects += DriverEffect.ConfigureSlot(specOf(promoted, ownsDspSink = true))
-            effects += DriverEffect.EmitDomainEvent(
-                PlaybackDomainEvent.LogicalTrackChanged(
-                    epoch = state.epoch,
-                    mediaId = plan.mediaId,
-                    queueIndex = plan.queueIndex,
-                    reason = TrackChangeReason.AUTO_ADVANCE,
-                ),
-            )
-            return Transition(
-                state.copy(
-                    slots = slots,
-                    audioLease = lease,
-                    logicalTrack = LogicalTrackState(
-                        epoch = state.epoch,
-                        mediaId = plan.mediaId,
-                        queueIndex = plan.queueIndex,
-                        reason = TrackChangeReason.AUTO_ADVANCE,
-                    ),
-                    crossfade = null,
-                    watch = watch,
-                ),
-                effects,
-            )
-        }
-
         if (plan.startedAtMs != null) {
-            // Fade already in flight; a redundant READY re-confirmation is ignored.
-            return Transition(state, emptyList())
+            // Fade already in flight; a redundant READY re-confirmation is fenced.
+            return dropped(state, "SlotReady on CROSSFADE_INCOMING after fade started")
         }
         val incoming = slot.copy(playerState = SlotPlayerState.READY, positionMs = readyPositionMs)
         effects += DriverEffect.ConfigureSlot(specOf(incoming, ownsDspSink = false))
@@ -661,14 +771,18 @@ object PlaybackEngine {
      *  - `OUTGOING_WATCH` → release the watched slot early, the new primary keeps serving.
      */
     private fun reduceSlotError(state: PlaybackEngineState, intent: EngineIntent.SlotError): Transition {
-        val slot = state.slot(intent.slotId)
+        val slot = state.slotOrNull(intent.slotId)
+            ?: return dropped(state, "SlotError for out-of-pool slot ${intent.slotId.index}")
         if (slot.generation != intent.generation || slot.role == SlotRole.IDLE) {
             return dropped(state, "SlotError for stale generation ${intent.generation} on slot ${slot.slotId.index}, current ${slot.generation}")
         }
         return when (slot.role) {
             SlotRole.PRIMARY -> {
                 val watch = state.watch
-                if (watch != null) {
+                // Revert only strictly inside the window: an error timestamped at
+                // or past watch.untilMs must never resurrect a slot the spec
+                // says is released for good — inbox order must not decide this.
+                if (watch != null && intent.atMs < watch.untilMs) {
                     revertFromWatch(state, watch, slot, intent)
                 } else {
                     val effects = mutableListOf<DriverEffect>()
@@ -682,9 +796,28 @@ object PlaybackEngine {
                             effects += DriverEffect.CancelTimer(EngineTimer.HotSwapRampTimer)
                         }
                     }
+                    // An in-flight crossfade dies with its outgoing primary:
+                    // release the incoming slot and disarm the fade timer, or
+                    // it strands PREPARING forever and rejects all upgrades.
+                    state.crossfade?.let { plan ->
+                        slots = releaseSlotIn(slots, plan.incomingSlotId, effects)
+                        effects += DriverEffect.CancelTimer(EngineTimer.CrossfadeFadeTimer)
+                    }
+                    // Window already expired (WatchElapsed lost the race): the
+                    // watched slot is released for good below, never reverted to.
+                    if (watch != null) {
+                        slots = releaseSlotIn(slots, watch.slotId, effects)
+                        effects += DriverEffect.CancelTimer(EngineTimer.OutgoingWatchTimer)
+                    }
                     effects += DriverEffect.ApplyAudioLease(null)
                     Transition(
-                        state.copy(slots = slots, audioLease = null, pendingUpgrade = null),
+                        state.copy(
+                            slots = slots,
+                            audioLease = null,
+                            pendingUpgrade = null,
+                            crossfade = null,
+                            watch = null,
+                        ),
                         effects,
                     )
                 }
@@ -711,13 +844,47 @@ object PlaybackEngine {
                 var slots = state.slots
                 slots = replaceSlot(slots, released(slot, effects))
                 effects += DriverEffect.CancelTimer(EngineTimer.CrossfadeFadeTimer)
-                Transition(state.copy(slots = slots, crossfade = null), effects)
+                // Mid-fade failure: restore the outgoing primary's gain (it was
+                // faded toward zero; leaving it there strands it near-silent).
+                state.crossfade?.outgoingSlotId?.let { outId ->
+                    val outgoing = slots.firstOrNull { it.slotId == outId && it.role == SlotRole.PRIMARY }
+                    if (outgoing != null) {
+                        val restored = outgoing.copy(gain = state.effectiveGain())
+                        slots = replaceSlot(slots, restored)
+                        effects += DriverEffect.ConfigureSlot(
+                            specOf(restored, ownsDspSink = state.isLeaseOwner(restored)),
+                        )
+                    }
+                }
+                Transition(
+                    state.copy(
+                        slots = slots,
+                        crossfade = null,
+                        // Aborted crossfade: rewind the epoch fence to the
+                        // still-logical outgoing track (see reduceSeek).
+                        epoch = state.logicalTrack?.epoch ?: state.epoch,
+                    ),
+                    effects,
+                )
             }
 
             SlotRole.PRECACHE -> {
+                // A fresh load whose only slot died must not stall silently:
+                // re-resolve within the same bounded budget reduceResolutionFailed
+                // uses, then fail honestly (expiry-class driver errors land here).
                 val effects = mutableListOf<DriverEffect>()
                 val slots = replaceSlot(state.slots, released(slot, effects))
-                Transition(state.copy(slots = slots), effects)
+                val track = state.logicalTrack
+                var logicalTrack = track
+                if (track != null && track.resolveAttempts < state.config.maxResolveAttempts) {
+                    logicalTrack = track.copy(resolveAttempts = track.resolveAttempts + 1)
+                    effects += DriverEffect.ResolveStream(
+                        track.mediaId,
+                        track.epoch,
+                        ResolutionOrigin.FOREGROUND_PLAY,
+                    )
+                }
+                Transition(state.copy(slots = slots, logicalTrack = logicalTrack), effects)
             }
 
             SlotRole.IDLE -> dropped(state, "SlotError for IDLE slot") // unreachable: fenced above
@@ -729,12 +896,14 @@ object PlaybackEngine {
      * transition** the failed slot is released, the audio lease moves back
      * atomically and the watched player seeks to the failed position.
      *
-     * The epoch deliberately does NOT advance: this is the same logical
-     * playback instance continuing (the restored slot keeps its lease and its
-     * callbacks valid), and the failed slot is fenced by its generation bump.
-     * No `LogicalTrackChanged` is emitted — the listener never changed track,
-     * so scrobble/history/Discord RPC must not restart; only the
-     * `ActivePlaybackQuality` projection flips back to the previous key.
+     * The epoch DOES advance (contract: "recovery revert" increments, see
+     * `StreamPlan.kt`): the failed promotion's instance is fenced off, so an
+     * in-flight upgrade candidate for the failed key arrives stale and dies
+     * at the broker fence — and the key is additionally blacklisted for this
+     * logical track (`revertedContentKeys`) so a fresh candidate cannot loop
+     * revert → re-upgrade → revert. No `LogicalTrackChanged` is emitted — the
+     * listener never changed track, so scrobble/history/Discord RPC must not
+     * restart; only the `ActivePlaybackQuality` projection flips back.
      */
     private fun revertFromWatch(
         state: PlaybackEngineState,
@@ -758,8 +927,19 @@ object PlaybackEngine {
         effects += DriverEffect.ConfigureSlot(specOf(restored, ownsDspSink = true))
         effects += DriverEffect.SeekSlot(restored.slotId, intent.positionMs)
         effects += DriverEffect.CancelTimer(EngineTimer.OutgoingWatchTimer)
+        val newEpoch = state.epoch.next()
+        val revertedKey = failed.lease?.contentKey
         return Transition(
-            state.copy(slots = slots, audioLease = lease, watch = null, pendingUpgrade = null),
+            state.copy(
+                epoch = newEpoch,
+                slots = slots,
+                audioLease = lease,
+                watch = null,
+                pendingUpgrade = null,
+                logicalTrack = state.logicalTrack?.copy(epoch = newEpoch),
+                revertedContentKeys =
+                    if (revertedKey != null) state.revertedContentKeys + revertedKey else state.revertedContentKeys,
+            ),
             effects,
         )
     }
@@ -773,13 +953,15 @@ object PlaybackEngine {
         failedPositionMs: Long,
         atMs: Long,
     ): Transition {
-        val slot = state.slot(slotId)
+        val slot = state.slotOrNull(slotId)
+            ?: return dropped(state, "staging failure for out-of-pool slot ${slotId.index}")
         if (slot.generation != generation || slot.role != SlotRole.HOT_SWAP_STAGING) {
             return dropped(state, "staging failure for stale generation $generation on slot ${slot.slotId.index}, current ${slot.generation}")
         }
         val effects = mutableListOf<DriverEffect>()
         var slots = replaceSlot(state.slots, released(slot, effects))
         effects += DriverEffect.CancelTimer(EngineTimer.HotSwapPrepareTimer(slotId))
+        effects += DriverEffect.CancelTimer(EngineTimer.HotSwapRampTimer)
 
         val ticket = state.pendingUpgrade
         val primary = state.primarySlot
@@ -824,7 +1006,8 @@ object PlaybackEngine {
     }
 
     private fun reduceSlotPositionUpdate(state: PlaybackEngineState, intent: EngineIntent.SlotPositionUpdate): Transition {
-        val slot = state.slot(intent.slotId)
+        val slot = state.slotOrNull(intent.slotId)
+            ?: return dropped(state, "SlotPositionUpdate for out-of-pool slot ${intent.slotId.index}")
         if (slot.generation != intent.generation || slot.role == SlotRole.IDLE) {
             return dropped(state, "SlotPositionUpdate for stale generation ${intent.generation} on slot ${slot.slotId.index}, current ${slot.generation}")
         }
@@ -836,6 +1019,55 @@ object PlaybackEngine {
             newState = maybeRestageUpgrade(newState, effects, intent.atMs)
         }
         return Transition(newState, effects)
+    }
+
+    /**
+     * Natural media completion (driver ENDED report). A PRIMARY end is NOT a
+     * failure: no watch-revert (the track is simply over), the served slot and
+     * lease are released and any in-flight upgrade/crossfade/watch plans for
+     * the dead instance are torn down. Non-primary ends reuse the matching
+     * [SlotError] recovery (staging retry, incoming cancel, precache retry).
+     */
+    private fun reduceSlotEnded(state: PlaybackEngineState, intent: EngineIntent.SlotEnded): Transition {
+        val slot = state.slotOrNull(intent.slotId)
+            ?: return dropped(state, "SlotEnded for out-of-pool slot ${intent.slotId.index}")
+        if (slot.generation != intent.generation || slot.role == SlotRole.IDLE) {
+            return dropped(state, "SlotEnded for stale generation ${intent.generation} on slot ${slot.slotId.index}, current ${slot.generation}")
+        }
+        if (slot.role != SlotRole.PRIMARY) {
+            return reduceSlotError(
+                state,
+                EngineIntent.SlotError(intent.slotId, intent.generation, "ended before ready", intent.positionMs, intent.atMs),
+            )
+        }
+        val effects = mutableListOf<DriverEffect>()
+        var slots = replaceSlot(state.slots, released(slot, effects))
+        state.pendingUpgrade?.let { ticket ->
+            if (ticket.phase == UpgradePhase.PREPARING) {
+                slots = releaseSlotIn(slots, ticket.stagingSlotId, effects)
+                effects += DriverEffect.CancelTimer(EngineTimer.HotSwapPrepareTimer(ticket.stagingSlotId))
+                effects += DriverEffect.CancelTimer(EngineTimer.HotSwapRampTimer)
+            }
+        }
+        state.crossfade?.let { plan ->
+            slots = releaseSlotIn(slots, plan.incomingSlotId, effects)
+            effects += DriverEffect.CancelTimer(EngineTimer.CrossfadeFadeTimer)
+        }
+        state.watch?.let { watch ->
+            slots = releaseSlotIn(slots, watch.slotId, effects)
+            effects += DriverEffect.CancelTimer(EngineTimer.OutgoingWatchTimer)
+        }
+        effects += DriverEffect.ApplyAudioLease(null)
+        return Transition(
+            state.copy(
+                slots = slots,
+                audioLease = null,
+                pendingUpgrade = null,
+                crossfade = null,
+                watch = null,
+            ),
+            effects,
+        )
     }
 
     // ──────────────────────── Virtual-time timer plane ───────────────────────
@@ -908,10 +1140,19 @@ object PlaybackEngine {
             )
         }
 
-        val incomingGain = progress
-        val outgoingGain = 1f - progress
+        // Duck scales the whole fade (never an un-ducked incoming over a ducked
+        // primary); tick specs follow the attention state, never forced playing.
+        val duckFactor = if (state.attention.ducked) state.config.duckGain else 1f
+        val incomingGain = progress * duckFactor
+        val outgoingGain = (1f - progress) * duckFactor
         var slots = replaceSlot(state.slots, incoming.copy(gain = incomingGain))
-        effects += DriverEffect.ConfigureSlot(specOf(incoming.copy(gain = incomingGain), ownsDspSink = false, playWhenReady = true))
+        effects += DriverEffect.ConfigureSlot(
+            specOf(
+                incoming.copy(gain = incomingGain),
+                ownsDspSink = false,
+                playWhenReady = state.attention.playWhenReady,
+            ),
+        )
         plan.outgoingSlotId?.let {
             val outgoing = state.slot(it)
             if (outgoing.role == SlotRole.PRIMARY) {
@@ -946,6 +1187,11 @@ object PlaybackEngine {
         if (staging.role != SlotRole.HOT_SWAP_STAGING || staging.generation != ticket.generation) {
             return dropped(state, "HotSwapCommit for a stale staging slot")
         }
+        // Never promote a still-PREPARING staging slot (a leaked ramp timer
+        // re-firing after a retry used to force-READY it here).
+        if (staging.playerState != SlotPlayerState.READY) {
+            return dropped(state, "HotSwapCommit while staging is ${staging.playerState}, not READY")
+        }
         val primary = state.primarySlot
             ?: return dropped(state, "HotSwapCommit without a primary")
         val track = state.logicalTrack
@@ -964,9 +1210,17 @@ object PlaybackEngine {
         val lease = AudioOutputLease(promoted.slotId, state.config.audioSessionId, ownsDspSink = true)
         val watchUntilMs = intent.atMs + state.config.outgoingWatchWindowMs
 
+        effects += DriverEffect.CancelTimer(EngineTimer.HotSwapPrepareTimer(staging.slotId))
+        effects += DriverEffect.CancelTimer(EngineTimer.HotSwapRampTimer)
+        // Demote-before-lease (sibling order): the outgoing slot's muted spec
+        // lands before the lease moves, so no frame shows two owners.
+        effects += DriverEffect.ConfigureSlot(specOf(watched, ownsDspSink = false))
         effects += DriverEffect.ApplyAudioLease(lease)
         effects += DriverEffect.ConfigureSlot(specOf(promoted, ownsDspSink = true))
-        effects += DriverEffect.ConfigureSlot(specOf(watched, ownsDspSink = false))
+        // Zero-gap alignment at commit: the primary kept playing through the
+        // ramp, so seek the promoted slot to its live position, not the
+        // position captured when the ramp began.
+        effects += DriverEffect.SeekSlot(promoted.slotId, primary.positionMs)
         effects += DriverEffect.ArmTimer(EngineTimer.OutgoingWatchTimer, watched.generation, watchUntilMs)
         effects += DriverEffect.EmitDomainEvent(
             PlaybackDomainEvent.StreamQualityUpgraded(
@@ -994,7 +1248,7 @@ object PlaybackEngine {
      * longer revert (revert only happens strictly inside the window).
      */
     private fun reduceWatchElapsed(state: PlaybackEngineState, intent: EngineIntent.WatchElapsed): Transition {
-        val watch = state.watch ?: return Transition(state, emptyList())
+        val watch = state.watch ?: return dropped(state, "WatchElapsed without an active watch")
         if (intent.atMs < watch.untilMs) {
             return dropped(state, "WatchElapsed at ${intent.atMs} before window end ${watch.untilMs}")
         }
@@ -1090,6 +1344,7 @@ object PlaybackEngine {
         playWhenReady = playWhenReady,
         volume = volume,
         ownsDspSink = ownsDspSink,
+        generation = slot.generation,
     )
 
     /** Return the slot's IDLE form (generation bumped to fence late callbacks) plus its release spec effect. */

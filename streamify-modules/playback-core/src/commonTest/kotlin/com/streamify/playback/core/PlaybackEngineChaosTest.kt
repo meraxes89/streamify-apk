@@ -38,20 +38,24 @@ class PlaybackEngineChaosTest {
         val slot = h.state.slots[rnd.nextInt(h.state.config.slotCount)]
         val currentMedia = h.state.logicalTrack?.mediaId ?: tracks[rnd.nextInt(tracks.size)]
         val staleGeneration = slot.generation - 1L - rnd.nextLong(0L, 2L)
+        // Command-plane leases are media-fenced (#663): the lease must name the
+        // intent's own track, or the load is (correctly) dropped as foreign.
+        val targetMedia = tracks[rnd.nextInt(tracks.size)]
+        val targetVariant = listOf("251", "140", "18")[rnd.nextInt(3)]
         return when (rnd.nextInt(18)) {
             0 -> EngineIntent.LoadTrack(
-                mediaId = tracks[rnd.nextInt(tracks.size)],
+                mediaId = targetMedia,
                 queueIndex = rnd.nextInt(tracks.size),
-                lease = testLease(EpochId(h.state.epoch.value + 1L), currentMedia, variant = "${rnd.nextInt(3)}"),
+                lease = testLease(EpochId(h.state.epoch.value + 1L), targetMedia, variant = targetVariant),
                 startPositionMs = 0L,
                 atMs = now,
                 reason = if (rnd.nextBoolean()) TrackChangeReason.USER_SELECT else TrackChangeReason.QUEUE_MUTATION,
             )
 
             1 -> EngineIntent.ManualSkip(
-                mediaId = tracks[rnd.nextInt(tracks.size)],
+                mediaId = targetMedia,
                 queueIndex = rnd.nextInt(tracks.size),
-                lease = testLease(EpochId(h.state.epoch.value + 1L), currentMedia),
+                lease = testLease(EpochId(h.state.epoch.value + 1L), targetMedia, variant = targetVariant),
                 atMs = now,
             )
 
@@ -62,9 +66,9 @@ class PlaybackEngineChaosTest {
             6 -> EngineIntent.FocusLost(now)
             7 -> EngineIntent.AudioRouteChanged(if (rnd.nextBoolean()) AudioRoute.A2DP else AudioRoute.SPEAKER)
             8 -> EngineIntent.CrossfadeStart(
-                mediaId = tracks[rnd.nextInt(tracks.size)],
+                mediaId = targetMedia,
                 queueIndex = rnd.nextInt(tracks.size),
-                lease = testLease(EpochId(h.state.epoch.value + 1L), currentMedia, variant = "cf"),
+                lease = testLease(EpochId(h.state.epoch.value + 1L), targetMedia, variant = targetVariant),
                 durationMs = 100L + rnd.nextLong(700L),
                 atMs = now,
             )
@@ -103,7 +107,7 @@ class PlaybackEngineChaosTest {
                 } else {
                     EngineIntent.StreamPlanArrived(
                         StreamPlanEvent.InitialLease(
-                            testLease(h.state.epoch, currentMedia, variant = "init"),
+                            testLease(h.state.epoch, currentMedia, variant = "251"),
                         ),
                         now,
                     )
@@ -112,11 +116,11 @@ class PlaybackEngineChaosTest {
         }
     }
 
-    private fun driveChaos(h: EngineHarness, seed: Int, steps: Int) {
+    private fun driveChaos(h: EngineHarness, seed: Int, steps: Int, failures: Boolean = true) {
         val rnd = Random(seed)
         // Randomized driver latencies & failures for this seed.
         h.driver.prepareDelayMs = { 20L + rnd.nextLong(200L) }
-        h.driver.failureInjection = { _, _ -> rnd.nextFloat() < 0.12f }
+        h.driver.failureInjection = { _, _ -> failures && rnd.nextFloat() < 0.12f }
 
         h.dispatch(
             EngineIntent.LoadTrack(
@@ -193,7 +197,7 @@ class PlaybackEngineChaosTest {
                 EngineIntent.CrossfadeStart(
                     mediaId = tracks[1],
                     queueIndex = 1,
-                    lease = testLease(EpochId(h.state.epoch.value + 1L), current, variant = "cf"),
+                    lease = testLease(EpochId(h.state.epoch.value + 1L), tracks[1], variant = "251"),
                     durationMs = 300L,
                     atMs = now,
                 ),
@@ -201,7 +205,7 @@ class PlaybackEngineChaosTest {
                 EngineIntent.ManualSkip(
                     mediaId = tracks[2],
                     queueIndex = 2,
-                    lease = testLease(EpochId(h.state.epoch.value + 1L), current),
+                    lease = testLease(EpochId(h.state.epoch.value + 1L), tracks[2]),
                     atMs = now,
                 ),
             )
@@ -299,5 +303,37 @@ class PlaybackEngineChaosTest {
         assertEquals(40, h.domainEvents.count { it is PlaybackDomainEvent.LogicalTrackChanged })
         assertEquals(1, h.state.slots.count { it.role != SlotRole.IDLE })
         assertEquals(SlotId(0), h.state.audioLease!!.ownerSlot)
+    }
+
+    @Test
+    fun zeroFailureChaosStillLivesAfterAfreshLoad() = runTest {
+        // Liveness (#663 P1-6): with failures disabled, a chaos stream must
+        // settle into a state where a fresh valid load ends with exactly one
+        // READY PRIMARY owning the lease — invariants permitting zero PRIMARY
+        // forever would let a pool-killing regression pass the matrix above.
+        for (seed in 0 until 8) {
+            val h = chaosHarness(this, seed)
+            driveChaos(h, seed, steps = 80, failures = false)
+            h.driver.failureInjection = { _, _ -> false }
+
+            h.dispatch(
+                EngineIntent.LoadTrack(
+                    mediaId = tracks[0],
+                    queueIndex = 0,
+                    lease = testLease(EpochId(h.state.epoch.value + 1L), tracks[0]),
+                    startPositionMs = 0L,
+                    atMs = h.nowMs,
+                    reason = TrackChangeReason.USER_SELECT,
+                ),
+            )
+            h.settle()
+
+            val primary = h.state.primarySlot
+            assertTrue(primary != null, "seed $seed: exactly one PRIMARY must survive a fresh valid load")
+            assertEquals(SlotPlayerState.READY, primary.playerState)
+            assertEquals(primary.slotId, h.state.audioLease?.ownerSlot)
+            assertEquals(tracks[0], h.state.logicalTrack?.mediaId)
+            assertEquals(1, h.state.slots.count { it.role != SlotRole.IDLE })
+        }
     }
 }

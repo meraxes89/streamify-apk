@@ -855,4 +855,270 @@ class PlaybackEngineTest {
         }
         assertTrue(h.configureEffects.isNotEmpty())
     }
+
+    // ─────────────────── #663 Phase 2 hardening pins ───────────────────
+
+    @Test
+    fun foreignLeaseOnCommandPlaneIsFenced() = runTest {
+        val h = harness(this)
+        h.dispatch(
+            EngineIntent.LoadTrack(
+                mediaId = "track-2",
+                queueIndex = 0,
+                lease = testLease(EpochId(1L), "track-1"), // lease names another track
+                startPositionMs = 0L,
+                atMs = 0L,
+                reason = TrackChangeReason.USER_SELECT,
+            ),
+        )
+        h.flush()
+        assertEquals(EpochId.INITIAL, h.state.epoch)
+        assertEquals(null, h.state.logicalTrack)
+        assertTrue(h.state.slots.all { it.role == SlotRole.IDLE })
+        assertEquals(1, h.state.droppedStaleEvents)
+    }
+
+    @Test
+    fun outOfPoolSlotReportsAreFencedNotCrashing() = runTest {
+        val h = harness(this).playingTrackOne()
+        val before = h.state
+        h.dispatch(EngineIntent.SlotReady(SlotId(99), generation = 0L, positionMs = 0L, atMs = h.nowMs))
+        h.dispatch(EngineIntent.SlotError(SlotId(99), generation = 0L, error = "x", positionMs = 0L, atMs = h.nowMs))
+        h.dispatch(EngineIntent.SlotPositionUpdate(SlotId(99), generation = 0L, positionMs = 0L, atMs = h.nowMs))
+        h.dispatch(EngineIntent.HotSwapPrepareTimeout(SlotId(99), generation = 0L, atMs = h.nowMs))
+        h.flush()
+        assertEquals(before.droppedStaleEvents + 4, h.state.droppedStaleEvents)
+        assertEquals(before.primarySlot, h.state.primarySlot)
+    }
+
+    @Test
+    fun crossfadeStartWhilePausedOrWithBadDurationIsDropped() = runTest {
+        val h = harness(this).playingTrackOne()
+        h.dispatch(EngineIntent.Pause(h.nowMs))
+        h.flush()
+        val epochBefore = h.state.epoch
+        h.dispatch(
+            EngineIntent.CrossfadeStart(
+                mediaId = "track-2",
+                queueIndex = 1,
+                lease = testLease(EpochId(2L), "track-2"),
+                durationMs = 500L,
+                atMs = h.nowMs,
+            ),
+        )
+        h.flush()
+        assertEquals(epochBefore, h.state.epoch)
+        assertTrue(h.state.slots.none { it.role == SlotRole.CROSSFADE_INCOMING })
+
+        h.dispatch(EngineIntent.Play(h.nowMs))
+        h.flush()
+        h.dispatch(
+            EngineIntent.CrossfadeStart(
+                mediaId = "track-2",
+                queueIndex = 1,
+                lease = testLease(EpochId(2L), "track-2"),
+                durationMs = 0L,
+                atMs = h.nowMs,
+            ),
+        )
+        h.flush()
+        assertEquals(epochBefore, h.state.epoch)
+        assertTrue(h.state.slots.none { it.role == SlotRole.CROSSFADE_INCOMING })
+    }
+
+    @Test
+    fun duplicatePlayDoesNotDegradeStagingSlot() = runTest {
+        val h = harness(this).playingTrackOne()
+        h.dispatch(
+            EngineIntent.StreamPlanArrived(
+                StreamPlanEvent.UpgradeCandidateLease(
+                    testLease(h.state.epoch, "track-1", provider = StreamProvider.SAAVN, variant = "320000"),
+                ),
+                h.nowMs,
+            ),
+        )
+        h.flush()
+        val staging = h.state.slots.first { it.role == SlotRole.HOT_SWAP_STAGING }
+
+        h.dispatch(EngineIntent.Play(h.nowMs)) // redundant: already playing
+        h.flush()
+
+        val after = h.state.slots.first { it.role == SlotRole.HOT_SWAP_STAGING }
+        assertEquals(staging.slotId, after.slotId)
+        assertTrue(after.playWhenReady)
+        assertEquals(UpgradePhase.PREPARING, h.state.pendingUpgrade!!.phase)
+    }
+
+    @Test
+    fun watchBoundaryIsByTimestampNotInboxOrder() = runTest {
+        val h = harness(this).playingTrackOne()
+        val (oldPrimary, newPrimary) = h.hotSwapCommitted()
+        val commitAt = h.nowMs
+
+        // The error is reduced BEFORE the clock passes the window, but its
+        // timestamp is past watch.untilMs: no revert may resurrect the old slot.
+        h.dispatch(
+            EngineIntent.SlotError(
+                slotId = newPrimary,
+                generation = h.state.slot(newPrimary).generation,
+                error = "late failure",
+                positionMs = 30_000L,
+                atMs = commitAt + 10_050L,
+            ),
+        )
+        h.flush()
+
+        assertEquals(null, h.state.primarySlot)
+        assertEquals(null, h.state.watch)
+        assertEquals(SlotRole.IDLE, h.state.slots.first { it.slotId == oldPrimary }.role)
+        assertEquals(SlotRole.IDLE, h.state.slots.first { it.slotId == newPrimary }.role)
+    }
+
+    @Test
+    fun revertedKeyIsBlacklistedForTheLogicalInstance() = runTest {
+        val h = harness(this).playingTrackOne()
+        val (oldPrimary, newPrimary) = h.hotSwapCommitted()
+        val commitAt = h.nowMs
+
+        h.dispatch(
+            EngineIntent.SlotError(
+                slotId = newPrimary,
+                generation = h.state.slot(newPrimary).generation,
+                error = "decoder died",
+                positionMs = 40_000L,
+                atMs = commitAt + 9_900L,
+            ),
+        )
+        h.flush()
+        assertEquals(oldPrimary, h.state.primarySlot!!.slotId)
+        val failedKey = ContentKey(StreamProvider.SAAVN, "track-1", "320000")
+        assertTrue(failedKey in h.state.revertedContentKeys)
+
+        // The same failed key re-candidated under the post-revert epoch: fenced.
+        val drops = h.state.droppedStaleEvents
+        h.dispatch(
+            EngineIntent.StreamPlanArrived(
+                StreamPlanEvent.UpgradeCandidateLease(
+                    testLease(h.state.epoch, "track-1", provider = StreamProvider.SAAVN, variant = "320000"),
+                ),
+                h.nowMs,
+            ),
+        )
+        h.flush()
+        assertEquals(null, h.state.pendingUpgrade)
+        assertEquals(drops + 1, h.state.droppedStaleEvents)
+    }
+
+    @Test
+    fun precacheDriverErrorRetriesResolutionWithinBudget() = runTest {
+        val h = harness(this)
+        h.dispatch(
+            EngineIntent.LoadTrack(
+                mediaId = "track-1",
+                queueIndex = 0,
+                lease = testLease(EpochId(1L), "track-1"),
+                startPositionMs = 0L,
+                atMs = 0L,
+                reason = TrackChangeReason.USER_SELECT,
+            ),
+        )
+        h.flush()
+        val staged = h.state.slots.first { it.role == SlotRole.PRECACHE }
+
+        h.dispatch(
+            EngineIntent.SlotError(
+                slotId = staged.slotId,
+                generation = staged.generation,
+                error = "cdn 403 on GET",
+                positionMs = 0L,
+                atMs = h.nowMs,
+            ),
+        )
+        h.flush()
+
+        assertEquals(SlotRole.IDLE, h.state.slots.first { it.slotId == staged.slotId }.role)
+        assertEquals(1, h.allEffects.count { it is DriverEffect.ResolveStream })
+        assertEquals(1, h.state.logicalTrack!!.resolveAttempts)
+    }
+
+    @Test
+    fun seekWithoutPrimaryBuffersIntoStartPosition() = runTest {
+        val h = harness(this)
+        h.dispatch(
+            EngineIntent.LoadTrack(
+                mediaId = "track-1",
+                queueIndex = 0,
+                lease = null,
+                startPositionMs = 0L,
+                atMs = 0L,
+                reason = TrackChangeReason.USER_SELECT,
+            ),
+        )
+        h.flush()
+        h.dispatch(EngineIntent.Seek(45_000L, h.nowMs))
+        h.flush()
+        assertEquals(45_000L, h.state.logicalTrack!!.startPositionMs)
+    }
+
+    @Test
+    fun hotSwapCommitWhileStagingStillPreparingIsDropped() = runTest {
+        val h = harness(this).playingTrackOne()
+        val oldPrimary = h.state.primarySlot!!.slotId
+        h.dispatch(
+            EngineIntent.StreamPlanArrived(
+                StreamPlanEvent.UpgradeCandidateLease(
+                    testLease(h.state.epoch, "track-1", provider = StreamProvider.SAAVN, variant = "320000"),
+                ),
+                h.nowMs,
+            ),
+        )
+        h.flush()
+        assertEquals(SlotPlayerState.PREPARING, h.state.slots.first { it.role == SlotRole.HOT_SWAP_STAGING }.playerState)
+
+        h.dispatch(EngineIntent.HotSwapCommit(h.nowMs))
+        h.flush()
+
+        assertEquals(oldPrimary, h.state.primarySlot!!.slotId)
+        assertEquals(UpgradePhase.PREPARING, h.state.pendingUpgrade!!.phase)
+    }
+
+    @Test
+    fun nullLeaseLoadResolvesThroughBrokerAndStaleDeliveryIsFenced() = runTest {
+        val h = harness(this)
+        h.broker.scriptInitial("track-1", { epoch -> testLease(epoch, "track-1") }, delayMs = 50L)
+        h.broker.scriptInitial("track-2", { epoch -> testLease(epoch, "track-2") }, delayMs = 50L)
+
+        h.dispatch(
+            EngineIntent.LoadTrack(
+                mediaId = "track-1",
+                queueIndex = 0,
+                lease = null,
+                startPositionMs = 0L,
+                atMs = h.nowMs,
+                reason = TrackChangeReason.USER_SELECT,
+            ),
+        )
+        h.flush()
+        assertEquals(1, h.broker.resolveCount["track-1"])
+
+        // Skip before the broker answers: the epoch-1 delivery must fence.
+        h.dispatch(
+            EngineIntent.LoadTrack(
+                mediaId = "track-2",
+                queueIndex = 1,
+                lease = null,
+                startPositionMs = 0L,
+                atMs = h.nowMs,
+                reason = TrackChangeReason.USER_SELECT,
+            ),
+        )
+        h.flush()
+        h.advanceTimeBy(50L) // both deliveries land; epoch-1 lease is stale
+        h.advanceTimeBy(100L) // track-2 precache READY -> PRIMARY
+
+        assertEquals("track-2", h.state.logicalTrack?.mediaId)
+        assertEquals("track-2", h.state.primarySlot?.lease?.mediaId)
+        assertEquals(h.state.epoch, h.state.primarySlot?.lease?.epoch)
+        assertTrue(h.state.slots.none { it.lease?.mediaId == "track-1" })
+    }
 }

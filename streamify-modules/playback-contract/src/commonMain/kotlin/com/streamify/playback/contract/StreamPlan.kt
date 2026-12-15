@@ -15,7 +15,8 @@ data class EpochId(
         require(value >= 0L) { "EpochId must be non-negative, got $value" }
     }
 
-    fun next(): EpochId = EpochId(value + 1L)
+    /** Next fence value; saturates at [Long.MAX_VALUE] instead of overflowing/throwing inside a reducer. */
+    fun next(): EpochId = EpochId((value + 1L).coerceAtMost(Long.MAX_VALUE))
 
     companion object {
         val INITIAL: EpochId = EpochId(0L)
