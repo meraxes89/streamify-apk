@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
  * the shadow could not mirror are reported through the structured sink.
  */
 class PlaybackEngineShadowTest {
-    private val now = 10_000L
+    private var now = 10_000L
     private val clock = { now }
 
     private class Collector : ShadowDivergenceSink {
@@ -100,7 +100,18 @@ class PlaybackEngineShadowTest {
         val quality = shadow.state.activePlaybackQuality
         assertEquals(key("track-1", "320000"), quality?.key)
         assertEquals(320_000, quality?.bitrateBps)
+        // Post-commit the engine holds the promoted PRIMARY plus the old rendition
+        // demoted to a paused 10 s OUTGOING_WATCH (#575) — 2 non-IDLE slots.
+        assertEquals(1, shadow.state.slots.count { it.role == SlotRole.PRIMARY })
+        assertEquals(1, shadow.state.slots.count { it.role == SlotRole.OUTGOING_WATCH })
+
+        // Past the watch window, the next live tick expires the watched slot.
+        now += 10_000L
+        shadow.onLiveSnapshot(snapshot("track-1", playing = true, contentKey = key("track-1", "320000"), positionMs = 1_000L))
+
+        assertTrue(collector.divergences.isEmpty(), collector.divergences.joinToString { it.asLogLine() })
         assertEquals(1, shadow.state.slots.count { it.role != SlotRole.IDLE })
+        assertEquals(key("track-1", "320000"), shadow.state.activePlaybackQuality?.key)
     }
 
     @Test

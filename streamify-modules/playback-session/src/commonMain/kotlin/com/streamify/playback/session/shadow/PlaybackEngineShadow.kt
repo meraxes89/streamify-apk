@@ -136,6 +136,13 @@ class PlaybackEngineShadowComparator(
         live: LivePlaybackSnapshot,
         now: Long,
     ) {
+        // Expire a due OUTGOING_WATCH first (#575 10 s window): the shadow owns
+        // no timers, so without this the watched slot leaks forever — and the
+        // engine drops every later upgrade candidate while a watch is open.
+        if (state.watch?.let { now >= it.untilMs } == true) {
+            step(EngineIntent.WatchElapsed(now))
+        }
+
         if (live.mediaId != mirroredMediaId) {
             // The engine's real load path: epoch fence + staged promotion.
             mirroredMediaId = live.mediaId
