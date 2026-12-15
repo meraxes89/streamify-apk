@@ -67,6 +67,20 @@ interface VaultApi {
 
     fun observeFolderQuotaBreakdown(folderId: String? = null): Flow<VaultQuotaSnapshot>
 
+    /**
+     * Point lookup by id for playback/thumbnail/deep-link resolution. Default
+     * falls back to a blank recent search (bounded — fakes only); `DefaultVaultApi`
+     * overrides with a catalog snapshot read. Added for the PR #651 review fixes
+     * (recent-100 search misses silently failed older files).
+     */
+    suspend fun getFileById(fileId: String): VaultFile? =
+        search("", null)
+            .firstOrNull()
+            ?.firstOrNull { it.fileId == fileId }
+
+    /** Point lookup by id (deep-link folder resolution). Default null for fakes. */
+    suspend fun getFolderById(folderId: String): VaultFolder? = null
+
     // 3. Folder & File Mutations
     suspend fun createFolder(
         parentId: String?,

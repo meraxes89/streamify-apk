@@ -42,6 +42,7 @@ decision requires a new ADR that links back.
 | [ADR-032](ADR-032-persistent-player-pool-and-dsp-sink.md) | Persistent 2-player pool, upstream DSP AudioSink, and 48 kHz Bluetooth output | Accepted |
 | [ADR-033](ADR-033-vault-v3-storage-architecture.md) | Streamify Vault V3 zero-cost multi-tenant storage architecture | Accepted |
 | [ADR-034](ADR-034-playback-contract-phase0-freeze.md) | Phase 0 playback contract freeze (`:streamify-playback-contract`) | Accepted |
+| [ADR-035](ADR-035-vault-ui-foundation.md) | Vault UI foundation — TeleDrive `:ui` transplant into `:streamify-vault-ui` | Accepted |
 
 ## Format
 
@@ -79,4 +80,4 @@ When you change code covered by a pinned document, re-verify the document's
 claims against the new tree and update the pin in the same commit.
 
 ---
-<!-- doc-verified-against: cc857ec28ed3aea84202d300d1f80f923515436c -->
+<!-- doc-verified-against: 069daca487619ab9edbdcde7522f200841acca20 -->

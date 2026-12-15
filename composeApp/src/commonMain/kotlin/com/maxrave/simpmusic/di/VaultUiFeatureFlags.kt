@@ -18,14 +18,24 @@ object VaultUiFeatureFlags {
     private val _vaultThumbHydrationEnabled = MutableStateFlow(true)
     val vaultThumbHydrationEnabled: StateFlow<Boolean> = _vaultThumbHydrationEnabled.asStateFlow()
 
+    /**
+     * RFC-008 TeleDrive-based UI: default since phase 3.4 cutover. Setting false
+     * falls back to the pre-TeleDrive workspace (kept intact for one release as
+     * the rollback path; deletion is a follow-up after device QA).
+     */
+    private val _vaultNewUiEnabled = MutableStateFlow(true)
+    val vaultNewUiEnabled: StateFlow<Boolean> = _vaultNewUiEnabled.asStateFlow()
+
     fun updateFlags(
         uiEntryEnabled: Boolean? = null,
         glassChromeEnabled: Boolean? = null,
         thumbHydrationEnabled: Boolean? = null,
+        newUiEnabled: Boolean? = null,
     ) {
         uiEntryEnabled?.let { _vaultUiEntryEnabled.value = it }
         glassChromeEnabled?.let { _vaultGlassChromeEnabled.value = it }
         thumbHydrationEnabled?.let { _vaultThumbHydrationEnabled.value = it }
+        newUiEnabled?.let { _vaultNewUiEnabled.value = it }
     }
 }
 

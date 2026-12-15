@@ -83,9 +83,9 @@ actual fun fileSaverResult(
 ): FilePickerLauncher {
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mimeType)) { uri ->
-            if (uri != null) {
-                onResultUri(uri.toString())
-            }
+            // Always call back (null on cancel): queue-driven callers (the vault
+            // export queue) deadlock if a cancelled save never clears their head.
+            onResultUri(uri?.toString())
         }
     return object : FilePickerLauncher {
         override fun launch() {

@@ -116,6 +116,7 @@ if (streamifyDir.exists()) {
         ":streamify-sdui-compose",
         ":streamify-search-core",
         ":streamify-vault-storage",
+        ":streamify-vault-ui",
         ":streamify-playback-contract",
     )
     project(":streamify-media-hal").projectDir = File(streamifyDir, "media-hal")
@@ -135,6 +136,7 @@ if (streamifyDir.exists()) {
     project(":streamify-sdui-compose").projectDir = File(streamifyDir, "sdui-compose")
     project(":streamify-search-core").projectDir = File(streamifyDir, "search-core")
     project(":streamify-vault-storage").projectDir = File(streamifyDir, "vault-storage")
+    project(":streamify-vault-ui").projectDir = File(streamifyDir, "vault-ui")
     project(":streamify-playback-contract").projectDir = File(streamifyDir, "playback-contract")
 }
 val sduiStudioDir = File(rootDir, "tools/sdui-studio")
