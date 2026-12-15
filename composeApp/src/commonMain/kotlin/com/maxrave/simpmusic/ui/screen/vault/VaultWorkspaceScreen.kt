@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.maxrave.simpmusic.expect.ui.VaultDropTargetEffect
+import com.maxrave.simpmusic.expect.ui.fileSaverResult
 import com.maxrave.simpmusic.expect.ui.rememberVaultSourcePicker
 import com.maxrave.simpmusic.ui.icon.Add
 import com.maxrave.simpmusic.ui.icon.ArrowForwardIos
@@ -139,6 +140,32 @@ fun VaultWorkspaceScreen(
 
     val sourcePicker = rememberVaultSourcePicker { sources -> viewModel.enqueueUploads(sources) }
     VaultDropTargetEffect { sources -> viewModel.enqueueUploads(sources) }
+
+    // "Save a copy outside Streamify" queue: one save dialog per file, sequential.
+    // Cancelling a dialog aborts the rest of the queue.
+    var exportQueue by remember { mutableStateOf<List<VaultFile>>(emptyList()) }
+    val exportTarget = exportQueue.firstOrNull()
+    val exportSaver =
+        fileSaverResult(
+            fileName = exportTarget?.name ?: "vault_export",
+            mimeType = exportTarget?.mimeType ?: "application/octet-stream",
+        ) { destinationUri ->
+            val target = exportQueue.firstOrNull()
+            exportQueue =
+                if (destinationUri == null) {
+                    emptyList()
+                } else {
+                    exportQueue.drop(1)
+                }
+            if (destinationUri != null && target != null) {
+                viewModel.exportFile(target, destinationUri)
+            }
+        }
+    LaunchedEffect(exportTarget?.fileId) {
+        if (exportTarget != null) {
+            exportSaver.launch()
+        }
+    }
 
     var showCreateMenu by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
@@ -381,6 +408,15 @@ fun VaultWorkspaceScreen(
                                 viewModel.restoreFromTrash(selectedFolderIds.toList(), selectedFileIds.toList())
                             },
                             onMoveSelection = { showMoveSheet = true },
+                            onExportSelection = {
+                                val files =
+                                    items
+                                        .orEmpty()
+                                        .filterIsInstance<VaultItem.File>()
+                                        .map { it.file }
+                                        .filter { it.fileId in selectedFileIds }
+                                if (files.isNotEmpty()) exportQueue = files
+                            },
                             onBreadcrumbClick = viewModel::navigateToBreadcrumb,
                         ),
                     modifier =
@@ -440,6 +476,7 @@ fun VaultWorkspaceScreen(
                     },
                     onDownloadOffline = { file -> viewModel.enqueueDownloads(listOf(file.fileId)) },
                     onEvictOfflineCopy = { file -> viewModel.evictOfflineCopy(listOf(file.fileId)) },
+                    onExport = { file -> exportQueue = listOf(file) },
                     onRename = { target -> renamingItem = target },
                     onMove = { target ->
                         moveInspectorItem = target
@@ -559,6 +596,7 @@ private fun VaultInspectorHost(
     onOpenInlinePreview: (VaultFile) -> Unit,
     onDownloadOffline: (VaultFile) -> Unit,
     onEvictOfflineCopy: (VaultFile) -> Unit,
+    onExport: (VaultFile) -> Unit,
     onRename: (VaultItem) -> Unit,
     onMove: (VaultItem) -> Unit,
     onTrash: (VaultItem) -> Unit,
@@ -579,6 +617,7 @@ private fun VaultInspectorHost(
                 onOpenInlinePreview = onOpenInlinePreview,
                 onDownloadOffline = onDownloadOffline,
                 onEvictOfflineCopy = onEvictOfflineCopy,
+                onExport = onExport,
                 onRename = onRename,
                 onMove = onMove,
                 onTrash = onTrash,
@@ -595,6 +634,7 @@ private fun VaultInspectorHost(
                 onOpenInlinePreview = onOpenInlinePreview,
                 onDownloadOffline = onDownloadOffline,
                 onEvictOfflineCopy = onEvictOfflineCopy,
+                onExport = onExport,
                 onRename = onRename,
                 onMove = onMove,
                 onTrash = onTrash,

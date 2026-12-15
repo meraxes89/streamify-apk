@@ -701,6 +701,7 @@ internal fun VaultInspectorContent(
     onOpenInlinePreview: (VaultFile) -> Unit,
     onDownloadOffline: (VaultFile) -> Unit,
     onEvictOfflineCopy: (VaultFile) -> Unit,
+    onExport: (VaultFile) -> Unit,
     onRename: (VaultItem) -> Unit,
     onMove: (VaultItem) -> Unit,
     onTrash: (VaultItem) -> Unit,
@@ -889,6 +890,12 @@ internal fun VaultInspectorContent(
                             Spacer(Modifier.width(8.dp))
                             Text("Download Offline")
                         }
+                    }
+
+                    OutlinedButton(onClick = { onExport(file) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(SimpIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Save a copy outside Streamify")
                     }
 
                     OutlinedButton(onClick = { onRename(item) }, modifier = Modifier.fillMaxWidth()) {

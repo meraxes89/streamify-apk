@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import com.maxrave.data.io.getHomeFolderPath
 import com.streamify.vault.api.VaultInputSource
 import java.awt.FileDialog
 import java.awt.Frame
@@ -88,9 +87,24 @@ actual fun fileSaverResult(
     fileName: String,
     mimeType: String,
     onResultUri: (String?) -> Unit,
-): FilePickerLauncher =
-    object : FilePickerLauncher {
-        override fun launch() {
-            onResultUri(File(getHomeFolderPath(emptyList()), fileName).absolutePath)
+): FilePickerLauncher {
+    val currentOnResultUri by rememberUpdatedState(onResultUri)
+    return remember(fileName) {
+        object : FilePickerLauncher {
+            override fun launch() {
+                // Queued rather than run inside the click handler: the dialog is modal.
+                SwingUtilities.invokeLater {
+                    val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow as? Frame
+                    val dialog =
+                        FileDialog(owner, "Save as", FileDialog.SAVE).apply {
+                            file = fileName
+                        }
+                    dialog.isVisible = true
+                    val chosen = dialog.file?.let { File(dialog.directory, it) }
+                    dialog.dispose()
+                    currentOnResultUri(chosen?.absolutePath)
+                }
+            }
         }
     }
+}

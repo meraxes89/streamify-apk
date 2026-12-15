@@ -663,32 +663,66 @@ class ChainedTransferManager(
         return Result.failure(lastErr ?: VaultError.GatewayUnavailable("Chunk upload failed"))
     }
 
-    private suspend fun executeDownload(
-        db: VaultDatabase,
-        row: Local_transfers,
+    /** Pause/cancel signal escaping [downloadDecryptedToLocal] to its transfer-row owner. */
+    private class DownloadInterrupted(
+        val status: TransferStatus,
+        val bytesTransferred: Long,
+        val completedChunks: Long,
+    ) : Exception("Download interrupted: ${status.name}")
+
+    /**
+     * Synchronous decrypt-download of [fileId] to its offline path, for callers
+     * that need the plaintext now (export) rather than a tracked transfer.
+     * Registers the offline copy exactly like a completed download transfer.
+     */
+    suspend fun downloadDecryptedNow(
+        fileId: String,
         umk: ByteArray,
-    ): Result<Unit> {
+    ): Result<String> {
+        val db = database ?: return Result.failure(VaultError.UnsupportedPlatform())
+        val finalPath =
+            offlineFinalPath(db, fileId)
+                ?: return Result.failure(VaultError.Network("File missing from local catalog: $fileId"))
+        return downloadDecryptedToLocal(db, fileId, finalPath, umk, markOffline = true)
+    }
+
+    private fun offlineFinalPath(
+        db: VaultDatabase,
+        fileId: String,
+    ): String? {
+        val row = db.vaultDatabaseQueries.getFileById(fileId).executeAsOneOrNull() ?: return null
+        val dirs = fileStore.directories()
+        return fileStore.joinPath(dirs.offlineDir, "${row.file_id}_${safeFileName(row.name)}")
+    }
+
+    /**
+     * Shared chunk-window decrypt loop behind [executeDownload] and
+     * [downloadDecryptedNow]: sign <=8 chunks, pull <=3 in parallel, decrypt
+     * streaming into `<finalPath>.part`, whole-file BLAKE3 gate, atomic move.
+     * [DownloadInterrupted] (pause/cancel) propagates after `.part` cleanup so
+     * the transfer-row owner can persist progress; other failures return
+     * [Result.failure] with `.part` deleted.
+     */
+    private suspend fun downloadDecryptedToLocal(
+        db: VaultDatabase,
+        fileId: String,
+        finalPath: String,
+        umk: ByteArray,
+        markOffline: Boolean,
+        onProgress: suspend (bytesTransferred: Long, completedChunks: Long) -> Unit = { _, _ -> },
+        interruptCheck: suspend () -> TransferStatus = { TransferStatus.RUNNING },
+    ): Result<String> {
         val queries = db.vaultDatabaseQueries
         val fileRow =
-            queries.getFileById(row.file_id).executeAsOneOrNull()
-                ?: return failTransfer(queries, row, "File missing from local catalog")
+            queries.getFileById(fileId).executeAsOneOrNull()
+                ?: return Result.failure(VaultError.Network("File missing from local catalog"))
         val token =
             authTokenPort.currentAccessToken()
-                ?: return failTransfer(queries, row, "User signed out")
+                ?: return Result.failure(VaultError.Unauthenticated("User signed out"))
         val dirs = fileStore.directories()
-
-        queries.updateTransferProgress(
-            TransferStatus.RUNNING.name,
-            0L,
-            0L,
-            null,
-            nowMs(),
-            row.transfer_id,
-        )
 
         val totalChunks = fileRow.chunk_count.toInt().coerceAtLeast(1)
         val version = fileRow.version.toInt()
-        val finalPath = fileStore.joinPath(dirs.offlineDir, "${fileRow.file_id}_${safeFileName(fileRow.name)}")
         val partPath = "$finalPath.part"
         val dek = keyringEngine.unwrapDek(umk, fileRow.wrapped_dek_b64, fileRow.file_id)
         val fileHasher = Blake3.newHasher()
@@ -699,36 +733,10 @@ class ChainedTransferManager(
 
             fileStore.openSink(partPath).useStream { plainSink ->
                 for (windowStart in 0 until totalChunks step VaultGatewayClient.MAX_SIGN_BATCH) {
-                    when (checkInterrupted(row.transfer_id)) {
-                        TransferStatus.PAUSED -> {
-                            fileStore.deleteIfExists(partPath)
-                            queries.updateTransferProgress(
-                                TransferStatus.PAUSED.name,
-                                bytesTransferred,
-                                windowStart.toLong(),
-                                null,
-                                nowMs(),
-                                row.transfer_id,
-                            )
-                            return Result.success(Unit)
-                        }
-
-                        TransferStatus.CANCELLED -> {
-                            fileStore.deleteIfExists(partPath)
-                            queries.updateTransferProgress(
-                                TransferStatus.CANCELLED.name,
-                                bytesTransferred,
-                                windowStart.toLong(),
-                                null,
-                                nowMs(),
-                                row.transfer_id,
-                            )
-                            return Result.success(Unit)
-                        }
-
-                        else -> {
-                            Unit
-                        }
+                    val interrupt = interruptCheck()
+                    if (interrupt == TransferStatus.PAUSED || interrupt == TransferStatus.CANCELLED) {
+                        fileStore.deleteIfExists(partPath)
+                        throw DownloadInterrupted(interrupt, bytesTransferred, windowStart.toLong())
                     }
 
                     val windowIndices = (windowStart until minOf(totalChunks, windowStart + VaultGatewayClient.MAX_SIGN_BATCH)).toList()
@@ -790,14 +798,7 @@ class ChainedTransferManager(
                             }
                             remainingFilePlain = (remainingFilePlain - expectedChunkPlain).coerceAtLeast(0L)
                             bytesTransferred += expectedChunkPlain
-                            queries.updateTransferProgress(
-                                TransferStatus.RUNNING.name,
-                                bytesTransferred,
-                                (chunkIdx + 1).toLong(),
-                                null,
-                                nowMs(),
-                                row.transfer_id,
-                            )
+                            onProgress(bytesTransferred, (chunkIdx + 1).toLong())
                         } finally {
                             fileStore.deleteIfExists(staged)
                         }
@@ -813,22 +814,95 @@ class ChainedTransferManager(
             }
 
             fileStore.atomicMove(partPath, finalPath)
-            queries.updateLocalOfflinePath(finalPath, 1L, fileRow.file_id)
+            if (markOffline) {
+                queries.updateLocalOfflinePath(finalPath, 1L, fileRow.file_id)
+                runCatching { metadata.touchFileOpened(fileRow.file_id) }
+            }
+            return Result.success(finalPath)
+        } catch (err: DownloadInterrupted) {
+            throw err
+        } catch (err: Throwable) {
+            fileStore.deleteIfExists(partPath)
+            val failure =
+                if (err is VaultError) {
+                    err
+                } else {
+                    VaultError.Network(err.message ?: "Download failed", err)
+                }
+            return Result.failure(failure)
+        } finally {
+            dek.fill(0)
+        }
+    }
+
+    private suspend fun executeDownload(
+        db: VaultDatabase,
+        row: Local_transfers,
+        umk: ByteArray,
+    ): Result<Unit> {
+        val queries = db.vaultDatabaseQueries
+        val fileRow =
+            queries.getFileById(row.file_id).executeAsOneOrNull()
+                ?: return failTransfer(queries, row, "File missing from local catalog")
+        authTokenPort.currentAccessToken()
+            ?: return failTransfer(queries, row, "User signed out")
+        val finalPath =
+            offlineFinalPath(db, row.file_id)
+                ?: return failTransfer(queries, row, "File missing from local catalog")
+
+        queries.updateTransferProgress(
+            TransferStatus.RUNNING.name,
+            0L,
+            0L,
+            null,
+            nowMs(),
+            row.transfer_id,
+        )
+
+        return try {
+            downloadDecryptedToLocal(
+                db = db,
+                fileId = row.file_id,
+                finalPath = finalPath,
+                umk = umk,
+                markOffline = true,
+                onProgress = { bytesTransferred, completedChunks ->
+                    queries.updateTransferProgress(
+                        TransferStatus.RUNNING.name,
+                        bytesTransferred,
+                        completedChunks,
+                        null,
+                        nowMs(),
+                        row.transfer_id,
+                    )
+                },
+                interruptCheck = { checkInterrupted(row.transfer_id) ?: TransferStatus.RUNNING },
+            ).fold(
+                onSuccess = {
+                    queries.updateTransferProgress(
+                        TransferStatus.COMPLETED.name,
+                        fileRow.size_bytes,
+                        maxOf(1L, fileRow.chunk_count),
+                        null,
+                        nowMs(),
+                        row.transfer_id,
+                    )
+                    Result.success(Unit)
+                },
+                onFailure = { err ->
+                    failTransfer(queries, row, err.message ?: "Download failed", err)
+                },
+            )
+        } catch (err: DownloadInterrupted) {
             queries.updateTransferProgress(
-                TransferStatus.COMPLETED.name,
-                fileRow.size_bytes,
-                totalChunks.toLong(),
+                err.status.name,
+                err.bytesTransferred,
+                err.completedChunks,
                 null,
                 nowMs(),
                 row.transfer_id,
             )
-            runCatching { metadata.touchFileOpened(fileRow.file_id) }
-            return Result.success(Unit)
-        } catch (err: Throwable) {
-            fileStore.deleteIfExists(partPath)
-            return failTransfer(queries, row, err.message ?: "Download failed", err)
-        } finally {
-            dek.fill(0)
+            Result.success(Unit)
         }
     }
 

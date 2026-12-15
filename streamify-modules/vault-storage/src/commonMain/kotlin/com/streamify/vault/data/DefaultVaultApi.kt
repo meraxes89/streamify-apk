@@ -27,6 +27,7 @@ import com.streamify.vault.data.transfer.ChainedTransferManager
 import com.streamify.vault.data.transfer.ThumbnailAndPreviewManager
 import com.streamify.vault.spi.PlatformVaultKeystore
 import com.streamify.vault.spi.VaultAuthTokenPort
+import com.streamify.vault.spi.VaultExportPort
 import com.streamify.vault.spi.VaultLocalFileStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +66,7 @@ class DefaultVaultApi(
     private val previewManager: ThumbnailAndPreviewManager,
     private val leaseRegistry: VaultLeaseRegistry = VaultLeaseRegistry(),
     private val fileStore: VaultLocalFileStore? = null,
+    private val exportPort: VaultExportPort? = null,
     ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val monotonicNowMs: () -> Long = defaultMonotonicClock(),
     private val nowEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
@@ -532,6 +534,34 @@ class DefaultVaultApi(
     override suspend fun evictOfflineCopy(fileIds: List<String>): Result<Int> {
         if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
         return transferManager.evictOfflineCopy(fileIds)
+    }
+
+    override suspend fun exportFile(
+        fileId: String,
+        destination: String,
+    ): Result<Unit> {
+        if (!vaultCapabilities.supported) return Result.failure(VaultError.UnsupportedPlatform())
+        val port = exportPort ?: return Result.failure(VaultError.UnsupportedPlatform())
+        val file =
+            catalog.getFileSnapshot(fileId)
+                ?: return Result.failure(VaultError.Network("File not found: $fileId"))
+        val umk =
+            sessionKeyHolder.umkSnapshot()
+                ?: return Result.failure(VaultError.VaultLocked())
+        return try {
+            val sourcePath =
+                file.localOfflinePath
+                    ?.takeIf { file.isOfflineCached && fileStore?.exists(it) == true }
+                    ?: transferManager.downloadDecryptedNow(fileId, umk).getOrThrow()
+            port.copyToDestination(sourcePath, destination).getOrThrow()
+            Result.success(Unit)
+        } catch (err: VaultError) {
+            Result.failure(err)
+        } catch (t: Throwable) {
+            Result.failure(VaultError.Network(t.message ?: "Export failed", t))
+        } finally {
+            umk.fill(0)
+        }
     }
 
     override suspend fun pauseTransfer(transferId: String) = transferManager.pauseTransfer(transferId)

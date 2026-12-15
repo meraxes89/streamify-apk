@@ -102,6 +102,8 @@ class VaultPhase1ViewModelTest {
         var restoreResult: Result<List<RestoreOutcome>> = Result.success(emptyList())
         var syncResult: Result<Unit> = Result.success(Unit)
         var moveResult: Result<Unit> = Result.success(Unit)
+        var exportResult: Result<Unit> = Result.success(Unit)
+        val exportedFiles = mutableListOf<Pair<String, String>>()
         val movedBatches = mutableListOf<Triple<List<String>, List<String>, String?>>()
         var folderItems: List<VaultItem> = emptyList()
         val searchQueries = mutableListOf<String>()
@@ -226,6 +228,14 @@ class VaultPhase1ViewModelTest {
         override suspend fun enqueueDownloads(fileIds: List<String>) = Result.success(emptyList<String>())
 
         override suspend fun evictOfflineCopy(fileIds: List<String>): Result<Int> = evictResult
+
+        override suspend fun exportFile(
+            fileId: String,
+            destination: String,
+        ): Result<Unit> {
+            exportedFiles += fileId to destination
+            return exportResult
+        }
 
         override suspend fun pauseTransfer(transferId: String) = Unit
 
@@ -371,6 +381,36 @@ class VaultPhase1ViewModelTest {
 
             vm.clearStatusMessage()
             assertNull(vm.lastStatusMessage.value)
+        }
+
+    @Test
+    fun workspaceExportDelegatesToApiAndReportsStatus() =
+        runTest(testDispatcher) {
+            val api = FakeVaultApi()
+            val vm = VaultWorkspaceViewModel(api)
+            val file =
+                VaultFile(
+                    fileId = "file-1",
+                    folderId = null,
+                    name = "notes.zip",
+                    sizeBytes = 10L,
+                    mimeType = "application/zip",
+                    mediaCategory = MediaCategory.ARCHIVE,
+                    chunkCount = 1,
+                    blake3Hex = "abc123",
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L,
+                )
+
+            vm.exportFile(file, "content://dest/notes.zip")
+            advanceUntilIdle()
+            assertEquals(listOf("file-1" to "content://dest/notes.zip"), api.exportedFiles)
+            assertEquals("Exported notes.zip", vm.lastStatusMessage.value)
+
+            api.exportResult = Result.failure(VaultError.Network("disk full"))
+            vm.exportFile(file, "content://dest/notes.zip")
+            advanceUntilIdle()
+            assertEquals("disk full", vm.lastStatusMessage.value)
         }
 
     @Test

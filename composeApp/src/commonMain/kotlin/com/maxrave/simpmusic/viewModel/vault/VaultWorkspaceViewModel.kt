@@ -7,6 +7,7 @@ import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.api.RestoreOutcome
 import com.streamify.vault.api.TransferState
 import com.streamify.vault.api.VaultApi
+import com.streamify.vault.api.VaultFile
 import com.streamify.vault.api.VaultFolder
 import com.streamify.vault.api.VaultInputSource
 import com.streamify.vault.api.VaultItem
@@ -376,6 +377,21 @@ class VaultWorkspaceViewModel(
                     if (count > 0) emitStatus("Removed $count offline download(s)")
                 }.onFailure { err ->
                     emitStatus(err.message ?: "Cannot remove offline copy right now")
+                }
+        }
+    }
+
+    /** Streams the decrypted file to a user-chosen destination (download outside Streamify). */
+    fun exportFile(
+        file: VaultFile,
+        destination: String,
+    ) {
+        viewModelScope.launch {
+            vaultApi
+                .exportFile(file.fileId, destination)
+                .onSuccess { emitStatus("Exported ${file.name}") }
+                .onFailure { err ->
+                    emitStatus(err.message ?: "Export failed")
                 }
         }
     }

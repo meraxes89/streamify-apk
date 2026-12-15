@@ -131,6 +131,7 @@ class ThumbnailAndPreviewManager(
                     fileId = fileId,
                     mimeType = row.mime_type,
                     localPreviewPath = cachedOffline,
+                    fileName = row.name,
                 ),
             )
         }
@@ -182,6 +183,7 @@ class ThumbnailAndPreviewManager(
                     fileId = fileId,
                     mimeType = row.mime_type,
                     localPreviewPath = previewPath,
+                    fileName = row.name,
                 ),
             )
         } catch (err: VaultError) {

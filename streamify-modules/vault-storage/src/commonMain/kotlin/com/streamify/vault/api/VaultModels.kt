@@ -141,6 +141,8 @@ data class InlinePreviewHandle(
     val fileId: String,
     val mimeType: String,
     val localPreviewPath: String,
+    /** Original vault filename, so exports keep it instead of an opaque id. */
+    val fileName: String = "",
 )
 
 @Serializable

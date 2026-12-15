@@ -109,7 +109,7 @@ fun VaultPreviewScreen(
     var isExportingCopy by remember { mutableStateOf(false) }
     val saverLauncher =
         fileSaverResult(
-            fileName = "vault_preview_${fileId.take(8)}",
+            fileName = currentHandle?.fileName?.takeIf { it.isNotBlank() } ?: "vault_preview_${fileId.take(8)}",
             mimeType = currentHandle?.mimeType ?: "application/octet-stream",
         ) { destinationUri ->
             isExportingCopy = false

@@ -123,6 +123,18 @@ interface VaultApi {
 
     suspend fun evictOfflineCopy(fileIds: List<String>): Result<Int>
 
+    /**
+     * Decrypts [fileId] (downloading it first when not offline-cached) and
+     * streams the plaintext to a user-chosen [destination] — a SAF `content://`
+     * URI on Android, a plain path on Desktop. This is the "download outside
+     * Streamify" path; offline caching alone stays inside the private vault dir.
+     * Default: unsupported (fakes and platforms without an export port).
+     */
+    suspend fun exportFile(
+        fileId: String,
+        destination: String,
+    ): Result<Unit> = Result.failure(VaultError.UnsupportedPlatform())
+
     suspend fun pauseTransfer(transferId: String)
 
     suspend fun resumeTransfer(transferId: String)

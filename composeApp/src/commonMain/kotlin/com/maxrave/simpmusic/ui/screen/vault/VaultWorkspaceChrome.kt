@@ -123,6 +123,7 @@ internal data class VaultHeaderActions(
     val onTrashSelection: () -> Unit,
     val onRestoreSelection: () -> Unit,
     val onMoveSelection: () -> Unit,
+    val onExportSelection: () -> Unit,
     val onBreadcrumbClick: (String?) -> Unit,
 )
 
@@ -161,6 +162,7 @@ internal fun VaultFloatingSearchHeader(
         onTrashSelection,
         onRestoreSelection,
         onMoveSelection,
+        onExportSelection,
         onBreadcrumbClick,
     ) = actions
     val useGlass = glassEnabled
@@ -216,6 +218,9 @@ internal fun VaultFloatingSearchHeader(
                     } else {
                         TextButton(onClick = onMoveSelection) {
                             Text("Move")
+                        }
+                        IconButton(onClick = onExportSelection) {
+                            Icon(SimpIcons.Download, contentDescription = "Save a copy outside Streamify")
                         }
                         IconButton(onClick = onTrashSelection) {
                             Icon(SimpIcons.Delete, contentDescription = "Move to Trash")

@@ -10,6 +10,7 @@ import com.streamify.vault.spi.PlatformRandomAccessSource
 import com.streamify.vault.spi.PlatformThumbnailGenerator
 import com.streamify.vault.spi.PlatformVaultKeystore
 import com.streamify.vault.spi.ResolvedVaultInput
+import com.streamify.vault.spi.VaultExportPort
 import com.streamify.vault.spi.VaultLocalFileStore
 import com.streamify.vault.spi.VaultSqlDriverFactory
 import com.streamify.vault.spi.VaultStorageDirectories
@@ -133,6 +134,13 @@ internal class UnsupportedRandomAccessSource : PlatformRandomAccessSource {
     ): BufferedSource = throw VaultError.UnsupportedPlatform()
 
     override fun cleanupIfSpooled(platformHandle: String) = Unit
+}
+
+internal class UnsupportedVaultExportPort : VaultExportPort {
+    override suspend fun copyToDestination(
+        sourcePath: String,
+        destination: String,
+    ): Result<Unit> = Result.failure(VaultError.UnsupportedPlatform())
 }
 
 internal val wasmVaultCapabilities: VaultCapabilities = VaultCapabilities.UNSUPPORTED
