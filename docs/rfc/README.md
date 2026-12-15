@@ -15,6 +15,7 @@ immutable. Keep rejected RFCs — the "why not" is the valuable part.
 | [RFC-006](RFC-006-kmp-navigation-module.md) | `:streamify-navigation` KMP module boundary | Accepted | [ADR-016](../adr/ADR-016-streamify-navigation-module.md) | Core engineering |
 | [RFC-007](RFC-007-sovereign-notifications.md) | Sovereign zero-Firebase notification architecture | Proposed | [ADR-015](../adr/ADR-015-sovereign-notification-architecture.md) | Core engineering |
 | [RFC-008](RFC-008-vault-ui-foundation.md) | Vault UI foundation — adapt TeleDrive `:ui` (+ Findex/AdbFileManager donors) | Draft | — | Vault UI team |
+| [RFC-009](RFC-009-playback-core-and-stream-plan.md) | Pure-Kotlin Playback Core & Ahead-of-Time StreamPlan | Accepted | [ADR-034](../adr/ADR-034-playback-contract-phase0-freeze.md) | Core engineering / playback |
 
 ## Rules
 
@@ -31,4 +32,4 @@ Former paths `docs/BACKEND_ARCHITECTURE_RFC.md` and
 `docs/architecture/GPU_DIRECT_DRIVER_OFFLOAD_RFC.md` are retired; both RFCs now
 live only in this directory.
 
-<!-- doc-verified-against: 3ff252b1356b43656e4dfd783116659466eb4f06 -->
+<!-- doc-verified-against: 2dab8eea6f5e04d26a3e5e29f4ee4922f8a7989b -->
