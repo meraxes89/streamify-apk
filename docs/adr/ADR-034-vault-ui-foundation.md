@@ -2,7 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-15
-* Verified against: 9754d6bdae28991aa02729abe21ab06558beea12
+* Verified against: 5a07faada25a83acebce7abc8aba9ab37d0b839f
 
 ## Context
 
