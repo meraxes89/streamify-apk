@@ -216,7 +216,7 @@ class PlaybackEngineTest {
                 StreamPlanEvent.UpgradeCandidateLease(
                     testLease(EpochId(0L), "track-1", provider = StreamProvider.SAAVN),
                 ),
-                nowMs,
+                h.nowMs,
             ),
         )
         h.flush()
@@ -227,14 +227,14 @@ class PlaybackEngineTest {
         // Stale generation: a late SlotReady from a re-tasked slot is dropped.
         val before2 = h.state
         val primary = h.state.primarySlot!!
-        h.dispatch(EngineIntent.SlotReady(primary.slotId, generation = primary.generation - 1L, positionMs = 999L, atMs = nowMs))
+        h.dispatch(EngineIntent.SlotReady(primary.slotId, generation = primary.generation - 1L, positionMs = 999L, atMs = h.nowMs))
         h.flush()
         assertEquals(before2.droppedStaleEvents + 1, h.state.droppedStaleEvents)
         assertEquals(before2.slots, h.state.slots)
         assertEquals(before2.epoch, h.state.epoch)
 
         // Stale fade tick: no crossfade plan in flight.
-        h.dispatch(EngineIntent.FadeTick(nowMs))
+        h.dispatch(EngineIntent.FadeTick(h.nowMs))
         h.flush()
         assertTrue(h.staleDrops.last().contains("FadeTick"))
     }
@@ -248,7 +248,7 @@ class PlaybackEngineTest {
                 queueIndex = 1,
                 lease = testLease(EpochId(2L), "track-2"),
                 startPositionMs = 0L,
-                atMs = nowMs,
+                atMs = h.nowMs,
                 reason = TrackChangeReason.QUEUE_MUTATION,
             ),
         )
@@ -259,7 +259,7 @@ class PlaybackEngineTest {
                 StreamPlanEvent.UpgradeCandidateLease(
                     testLease(EpochId(1L), "track-1", provider = StreamProvider.SAAVN),
                 ),
-                nowMs,
+                h.nowMs,
             ),
         )
         h.flush()
@@ -281,7 +281,7 @@ class PlaybackEngineTest {
                 StreamPlanEvent.UpgradeCandidateLease(
                     testLease(h.state.epoch, "track-1", provider = StreamProvider.SAAVN, variant = "320000", bitrateBps = 320_000),
                 ),
-                nowMs,
+                h.nowMs,
             ),
         )
         h.flush()
@@ -336,7 +336,7 @@ class PlaybackEngineTest {
                 StreamPlanEvent.UpgradeCandidateLease(
                     testLease(h.state.epoch, "track-1", provider = StreamProvider.SAAVN, variant = "320000"),
                 ),
-                nowMs,
+                h.nowMs,
             ),
         )
         h.flush()
@@ -366,7 +366,7 @@ class PlaybackEngineTest {
                 StreamPlanEvent.UpgradeCandidateLease(
                     testLease(h.state.epoch, "track-1", provider = StreamProvider.SAAVN, variant = "320000"),
                 ),
-                nowMs,
+                h.nowMs,
             ),
         )
         h.flush()
@@ -476,11 +476,11 @@ class PlaybackEngineTest {
         h.advanceTimeBy(150L) // mid-fade
         val progress = (h.nowMs - fadeStart).toFloat() / fadeDurationMs
         val incomingGain = h.state.slots.first { it.slotId == incoming.slotId }.gain
-        assertEquals(progress, incomingGain, 1e-3)
+        assertEquals(progress.toDouble(), incomingGain.toDouble(), 1e-3)
         // #606: the OUTGOING primary still owns the single DSP sink mid-crossfade.
         assertEquals(oldPrimary, h.state.audioLease!!.ownerSlot)
         assertEquals(SlotRole.PRIMARY, h.state.slots.first { it.slotId == oldPrimary }.role)
-        assertEquals(1f - progress, h.state.slots.first { it.slotId == oldPrimary }.gain, 1e-3)
+        assertEquals((1f - progress).toDouble(), h.state.slots.first { it.slotId == oldPrimary }.gain.toDouble(), 1e-3)
 
         h.advanceTimeBy(350L) // fade completes
         val committed = h.state.primarySlot!!
@@ -670,7 +670,7 @@ class PlaybackEngineTest {
                 StreamPlanEvent.UpgradeCandidateLease(
                     testLease(h.state.epoch, "track-1", provider = StreamProvider.SAAVN, variant = "320000"),
                 ),
-                nowMs,
+                h.nowMs,
             ),
         )
         h.flush()
@@ -730,7 +730,7 @@ class PlaybackEngineTest {
                 StreamPlanEvent.UpgradeCandidateLease(
                     testLease(h.state.epoch, "track-1", provider = StreamProvider.SAAVN, variant = "320000", bitrateBps = 320_000),
                 ),
-                nowMs,
+                h.nowMs,
             ),
         )
         h.flush()
@@ -778,7 +778,7 @@ class PlaybackEngineTest {
                 StreamPlanEvent.UpgradeCandidateLease(
                     testLease(h.state.epoch, "track-1", provider = StreamProvider.SAAVN),
                 ),
-                nowMs,
+                h.nowMs,
             ),
         )
         h.advanceTimeBy(50L)
