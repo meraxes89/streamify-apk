@@ -210,10 +210,10 @@ object PlaybackEngine {
                 slots = slots,
                 crossfade = crossfade,
                 pendingUpgrade = pending,
-                // Cancelling the crossfade rewinds the epoch fence to the still-
-                // logical outgoing track, or later broker plans for it would be
-                // fenced as stale against the aborted crossfade's epoch.
-                epoch = state.logicalTrack?.epoch ?: state.epoch,
+                // Cancelling the crossfade adopts its epoch into the still-
+                // logical outgoing track (epoch stays monotonic — rewinding
+                // would reissue fence values and break monotonicity).
+                logicalTrack = state.logicalTrack?.copy(epoch = state.epoch),
             )
         newState = maybeRestageUpgrade(newState, effects, intent.atMs)
         return Transition(newState, effects)
@@ -268,9 +268,10 @@ object PlaybackEngine {
             slots = slots,
             crossfade = crossfade,
             pendingUpgrade = pending,
-            // Pause cancelling a crossfade rewinds the epoch fence to the
-            // still-logical outgoing track (see reduceSeek).
-            epoch = if (!playWhenReady) state.logicalTrack?.epoch ?: state.epoch else state.epoch,
+            // Pause cancelling a crossfade adopts its epoch into the still-
+            // logical outgoing track (see reduceSeek — monotonic, never rewound).
+            logicalTrack =
+                if (!playWhenReady) state.logicalTrack?.copy(epoch = state.epoch) else state.logicalTrack,
             attention = state.attention.copy(playWhenReady = playWhenReady),
         )
 
@@ -347,8 +348,27 @@ object PlaybackEngine {
         // A paused engine has no audible outgoing track to fade from: staging
         // an incoming slot at full playWhenReady would fade it in audibly
         // behind the pause (the upgrade path gates on READY+playing likewise).
+        // The crossfade still supersedes any upgrade ticket (it dies with the
+        // crossfade in ANY phase — see the teardown below), then drops.
         if (!state.attention.playWhenReady) {
-            return dropped(state, "CrossfadeStart while paused")
+            val effects = mutableListOf<DriverEffect>()
+            var slots = state.slots
+            state.pendingUpgrade?.let { ticket ->
+                if (ticket.phase == UpgradePhase.PREPARING) {
+                    slots = releaseSlotIn(slots, ticket.stagingSlotId, effects)
+                    effects += DriverEffect.CancelTimer(EngineTimer.HotSwapPrepareTimer(ticket.stagingSlotId))
+                    effects += DriverEffect.CancelTimer(EngineTimer.HotSwapRampTimer)
+                }
+            }
+            effects += DriverEffect.DroppedStaleEvent("CrossfadeStart while paused")
+            return Transition(
+                state.copy(
+                    slots = slots,
+                    pendingUpgrade = null,
+                    droppedStaleEvents = state.droppedStaleEvents + 1,
+                ),
+                effects,
+            )
         }
         if (intent.lease.mediaId != intent.mediaId) {
             return dropped(state, "CrossfadeStart lease for foreign media ${intent.lease.mediaId}, expected ${intent.mediaId}")
@@ -412,11 +432,13 @@ object PlaybackEngine {
             // epoch fence still advances.
             effects += DriverEffect.DroppedStaleEvent("CrossfadeStart dropped: no free slot in the fixed pool")
             return Transition(
-                // Epoch reconciled back to the still-logical track: the aborted
-                // crossfade must not fence out its own track's broker plans.
+                // Epoch adopted into the still-logical track: the aborted
+                // crossfade must not fence out its own track's broker plans,
+                // and the fence never rewinds.
                 state.copy(
-                    epoch = state.logicalTrack?.epoch ?: state.epoch,
+                    epoch = newEpoch,
                     slots = slots,
+                    logicalTrack = state.logicalTrack?.copy(epoch = newEpoch),
                     crossfade = null,
                     pendingUpgrade = pending,
                 ),
@@ -865,9 +887,9 @@ object PlaybackEngine {
                     state.copy(
                         slots = slots,
                         crossfade = null,
-                        // Aborted crossfade: rewind the epoch fence to the
-                        // still-logical outgoing track (see reduceSeek).
-                        epoch = state.logicalTrack?.epoch ?: state.epoch,
+                        // Aborted crossfade: adopt its epoch into the still-
+                        // logical outgoing track (see reduceSeek).
+                        logicalTrack = state.logicalTrack?.copy(epoch = state.epoch),
                     ),
                     effects,
                 )

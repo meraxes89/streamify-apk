@@ -46,6 +46,8 @@ class PlaybackEngineActorTest {
         assertTrue(batches.isNotEmpty())
         assertEquals(0L, actor.failedSteps.value)
         assertEquals(0L, actor.failedEffectBatches.value)
+        actor.close()
+        advanceUntilIdle()
     }
 
     @Test
@@ -88,6 +90,8 @@ class PlaybackEngineActorTest {
         advanceUntilIdle()
         assertEquals(EpochId(2L), actor.state.value.epoch)
         assertTrue(failures >= 1)
+        actor.close()
+        advanceUntilIdle()
     }
 
     @Test

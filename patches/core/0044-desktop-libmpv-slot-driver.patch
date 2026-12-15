@@ -19,10 +19,10 @@ index 0422c1e..650ec17 100644
 \ No newline at end of file
 diff --git a/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriver.kt b/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriver.kt
 new file mode 100644
-index 0000000..c60191e
+index 0000000..8316905
 --- /dev/null
 +++ b/media/media-jvm/src/main/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriver.kt
-@@ -0,0 +1,560 @@
+@@ -0,0 +1,564 @@
 +package com.simpmusic.media_jvm.mpv
 +
 +import com.maxrave.domain.data.player.AudioEffects
@@ -516,7 +516,11 @@ index 0000000..c60191e
 +                    // Conflation (<=10 Hz per slot): telemetry must never starve
 +                    // SlotReady/SlotError behind hundreds of stale positions.
 +                    val now = nowMs()
-+                    if (now - mirror.lastPositionPostMs < POSITION_MIN_INTERVAL_MS) return@postFenced
++                    if (mirror.lastPositionPostMs != Long.MIN_VALUE &&
++                        now - mirror.lastPositionPostMs < POSITION_MIN_INTERVAL_MS
++                    ) {
++                        return@postFenced
++                    }
 +                    mirror.lastPositionPostMs = now
 +                    post(
 +                        EngineIntent.SlotPositionUpdate(
@@ -720,10 +724,10 @@ index 0000000..00099fc
 +    MpvPlayer.create(audioOnly = true)?.let(::MpvSlotHandle)
 diff --git a/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt b/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt
 new file mode 100644
-index 0000000..64af9f2
+index 0000000..9aa08b8
 --- /dev/null
 +++ b/media/media-jvm/src/test/java/com/simpmusic/media_jvm/mpv/LibMpvSlotDriverTest.kt
-@@ -0,0 +1,596 @@
+@@ -0,0 +1,601 @@
 +package com.simpmusic.media_jvm.mpv
 +
 +import com.maxrave.domain.data.player.AudioEffects
@@ -1046,8 +1050,12 @@ index 0000000..64af9f2
 +        assertTrue(oldHandle.calls.contains("release"))
 +        val newHandle = host.handle(host.state.slots.first { it.role == SlotRole.PRECACHE }.slotId.index)
 +        assertTrue(newHandle.calls.contains("loadFile|https://example.test/yt/m2/251|paused=false|start=0"))
-+        assertTrue(newHandle.calls.contains("seekTo|500"))
 +        assertTrue(newHandle.calls.contains("fade|0"))
++        // The alignment seek arrived mid-load: it is deferred (never raced into
++        // loadfile) and applies on the first PLAYBACK_RESTART.
++        newHandle.restart()
++        host.pump()
++        assertTrue(newHandle.calls.contains("seekTo|500"))
 +    }
 +
 +    // ───────────────────────── position sync & failure reports ─────────────────────────
@@ -1168,7 +1176,6 @@ index 0000000..64af9f2
 +        val stagingHandle = host.handle(stagingSlot)
 +        // Staging prepares muted at the live position — aligned by the engine.
 +        assertTrue(stagingHandle.calls.contains("loadFile|https://example.test/yt/m1/401|paused=false|start=0"))
-+        assertTrue(stagingHandle.calls.contains("seekTo|4200"))
 +        assertTrue(stagingHandle.calls.contains("fade|0"))
 +        // The staging slot does not own the DSP sink yet; the old primary still does.
 +        assertTrue(stagingHandle.calls.contains("boost|1.0"))
@@ -1176,6 +1183,8 @@ index 0000000..64af9f2
 +        stagingHandle.timeValue = 4200L
 +        stagingHandle.restart()
 +        host.pump()
++        // The alignment seek deferred during load lands on the first restart.
++        assertTrue(stagingHandle.calls.contains("seekTo|4200"))
 +        // RampGain(0 -> 1): let the (1 ms) ramp land on the staging handle.
 +        Thread.sleep(150L)
 +        assertTrue(stagingHandle.calls.contains("fade|100"))
