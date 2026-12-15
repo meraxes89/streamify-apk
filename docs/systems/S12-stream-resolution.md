@@ -70,4 +70,4 @@ tests: [core/service/kotlinYtmusicScraper/src/commonTest/, streamify-modules/pla
 
 - Add one shared retry schedule and document tier fallback order.
 
-<!-- doc-verified-against: e699901ab0d866f1d01dd675ac0357ed5707e321 -->
+<!-- doc-verified-against: fec41f8c334606766e8392e0d37c9072043d9024 -->
