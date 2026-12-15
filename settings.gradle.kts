@@ -10,6 +10,8 @@ pluginManagement {
         eachPlugin {
             if (requested.id.id == "io.sentry.android.gradle") {
                 useModule("io.sentry:sentry-android-gradle-plugin:${requested.version}")
+            } else if (requested.id.id == "app.cash.sqldelight") {
+                useModule("app.cash.sqldelight:gradle-plugin:${requested.version}")
             }
         }
     }
