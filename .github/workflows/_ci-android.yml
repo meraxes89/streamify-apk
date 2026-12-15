@@ -110,7 +110,9 @@ jobs:
           # StreamUrlRefreshPolicyTest for the 0040 refresh seam) — the tests
           # live in data's jvmTest source set, so jvmTest (not the empty
           # androidUnitTest task) is the executing lane here.
-          ./gradlew :androidApp:testDebugUnitTest :composeApp:testAndroidHostTest :data:jvmTest \
+          # #663 Phase 2: :media3:testDebugUnitTest gates the 0042 slot-driver
+          # logic suite (Media3SlotDriverLogicTest previously ran in no lane).
+          ./gradlew :androidApp:testDebugUnitTest :composeApp:testAndroidHostTest :data:jvmTest :media3:testDebugUnitTest \
             :streamify-media-hal:testAndroidHostTest \
             :streamify-supabase:testAndroidHostTest \
             :streamify-lyrics-slyr:testAndroidHostTest :streamify-search-core:testAndroidHostTest \
@@ -129,6 +131,7 @@ jobs:
             androidApp/build/reports/tests/**
             composeApp/build/reports/tests/**
             data/build/reports/tests/**
+            core/media/media3/build/reports/tests/**
             streamify-modules/vault-ui/build/reports/tests/**
           if-no-files-found: ignore
 

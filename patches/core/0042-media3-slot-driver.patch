@@ -16,18 +16,21 @@ index 12d6476..fe3222a 100644
      implementation(libs.koin.core)
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/EngineVirtualPlayer.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/EngineVirtualPlayer.kt
 new file mode 100644
-index 0000000..2a8ccf9
+index 0000000..939c93f
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/EngineVirtualPlayer.kt
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,276 @@
 +package com.maxrave.media3.exoplayer
 +
++import androidx.media3.common.C
 +import androidx.media3.common.ForwardingPlayer
 +import androidx.media3.common.MediaItem
 +import androidx.media3.common.MediaMetadata
 +import androidx.media3.common.Player
++import androidx.media3.common.Timeline
 +import androidx.media3.common.util.UnstableApi
 +import com.maxrave.logger.Logger
++import java.util.concurrent.CopyOnWriteArrayList
 +
 +private const val TAG = "EngineVirtualPlayer"
 +
@@ -37,7 +40,8 @@ index 0000000..2a8ccf9
 + * Slim MediaSession-side player for the S06 engine runtime: reads a volatile
 + * [VirtualPlayerSnapshot] published by `playback-core`'s runtime and forwards
 + * incoming **MediaSession transport commands** (`seekTo`, `play`, `pause`,
-+ * `skip`) into the engine's intent inbox via [CommandForwarder].
++ * `skip`, repeat/shuffle/speed) into the engine's intent inbox via
++ * [CommandForwarder].
 + *
 + * The delegate is a never-playing dummy [Player] (the engine owns real audio
 + * through the slot driver); all observable state is served from the snapshot:
@@ -46,13 +50,22 @@ index 0000000..2a8ccf9
 + *   snapshot carries (notification metadata needs it);
 + * - `getCurrentPosition`/`getDuration`/`getBufferedPercentage` — snapshot
 + *   values only; no live ExoPlayer is queried (the engine's position
-+ *   telemetry is the single authority);
++ *   telemetry is the single authority). Duration reads `C.TIME_UNSET` when
++ *   unknown, never a fake 0;
 + * - `getPlayWhenReady`/`getPlaybackState` — snapshot projection (`isPlaying`
-+ *   → `READY`/`BUFFERING` mapping);
++ *   → `READY`/`BUFFERING` mapping), each getter reading the volatile snapshot
++ *   exactly once so a concurrent publish can never tear field pairs;
++ * - timeline/index surface — [Timeline.EMPTY] with the snapshot's index/count
++ *   (the host MediaSession reads item+index from the snapshot; a multi-window
++ *   timeline is the runtime host's Phase 3 concern, documented there);
 + * - transport overrides (`seekTo`, `play`, `pause`, `seekToNext/Previous`,
-+ *   `setPlayWhenReady`) — forwarded to the intent inbox, never executed on a
-+ *   raw player (the #606 lesson: executing on the delegate desyncs the
-+ *   engine's attention state).
++ *   `setPlayWhenReady`, repeat/shuffle/speed) — forwarded to the intent
++ *   inbox, never executed on a raw player (the #606 lesson: executing on the
++ *   delegate desyncs the engine's attention state);
++ * - listener notifications — [publish] dispatches media-item/playback-state/
++ *   isPlaying events to registered listeners from the publishing thread's
++ *   caller discipline (the runtime publishes on the session looper), so the
++ *   notification reflects track changes instead of freezing at attach time.
 + */
 +@UnstableApi
 +internal class EngineVirtualPlayer(
@@ -62,7 +75,9 @@ index 0000000..2a8ccf9
 +
 +    /**
 +     * The bridge into `playback-core`'s intent inbox. Implemented by the
-+     * engine runtime wiring (Phase 2 runtime host).
++     * engine runtime wiring (Phase 2 runtime host). Shuffle/repeat/speed have
++     * no-op defaults so existing hosts keep compiling; the runtime host wires
++     * them to queue/engine state when it lands.
 +     */
 +    interface CommandForwarder {
 +        fun seekTo(positionMs: Long)
@@ -74,6 +89,12 @@ index 0000000..2a8ccf9
 +        fun skipNext()
 +
 +        fun skipPrevious()
++
++        fun setRepeatMode(mode: Int) = Unit
++
++        fun setShuffleMode(enabled: Boolean) = Unit
++
++        fun setPlaybackSpeed(speed: Float) = Unit
 +    }
 +
 +    /** Immutable playback projection the runtime publishes after each transition. */
@@ -87,6 +108,7 @@ index 0000000..2a8ccf9
 +        val playWhenReady: Boolean = false,
 +        val hasNext: Boolean = false,
 +        val hasPrevious: Boolean = false,
++        val queueIndex: Int = 0,
 +    ) {
 +        companion object {
 +            val EMPTY = VirtualPlayerSnapshot()
@@ -97,12 +119,62 @@ index 0000000..2a8ccf9
 +    var snapshot: VirtualPlayerSnapshot = VirtualPlayerSnapshot.EMPTY
 +        private set
 +
-+    /** Runtime publishes the projection (called from the engine loop thread). */
-+    fun publish(newSnapshot: VirtualPlayerSnapshot) {
-+        snapshot = newSnapshot
++    private val listeners = CopyOnWriteArrayList<Player.Listener>()
++
++    override fun addListener(listener: Player.Listener) {
++        listeners.add(listener)
++        super.addListener(listener)
 +    }
 +
-+    // ── observable state: snapshot-only ──
++    override fun removeListener(listener: Player.Listener) {
++        listeners.remove(listener)
++        super.removeListener(listener)
++    }
++
++    /**
++     * Runtime publishes the projection (called from the engine loop thread).
++     * Normalizes the position against the duration, swaps the volatile
++     * snapshot atomically, then notifies listeners — a MediaSession attached
++     * before any publish still learns track/state changes from here, instead
++     * of keeping the dummy delegate's frozen state forever.
++     */
++    fun publish(newSnapshot: VirtualPlayerSnapshot) {
++        val previous = snapshot
++        val previousState = playbackStateOf(previous)
++        val normalized =
++            if (newSnapshot.durationMs > 0L) {
++                newSnapshot.copy(
++                    positionMs = newSnapshot.positionMs.coerceIn(0L, newSnapshot.durationMs),
++                    bufferedPercentage = newSnapshot.bufferedPercentage.coerceIn(0, 100),
++                )
++            } else {
++                newSnapshot.copy(
++                    positionMs = newSnapshot.positionMs.coerceAtLeast(0L),
++                    bufferedPercentage = newSnapshot.bufferedPercentage.coerceIn(0, 100),
++                )
++            }
++        snapshot = normalized
++        if (normalized.mediaItem != previous.mediaItem) {
++            listeners.forEach { it.onMediaItemTransition(normalized.mediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) }
++        }
++        val playbackState = playbackStateOf(normalized)
++        if (playbackState != previousState) {
++            listeners.forEach { it.onPlaybackStateChanged(playbackState) }
++        }
++        if (normalized.isPlaying != previous.isPlaying) {
++            listeners.forEach { it.onIsPlayingChanged(normalized.isPlaying) }
++        }
++    }
++
++    private fun playbackStateOf(snap: VirtualPlayerSnapshot): Int =
++        when {
++            snap.mediaItem == null -> Player.STATE_IDLE
++            snap.isPlaying -> Player.STATE_READY
++            snap.durationMs > 0L -> Player.STATE_READY
++            else -> Player.STATE_BUFFERING
++        }
++
++    // ── observable state: snapshot-only (each getter reads the snapshot once) ──
 +
 +    override fun getCurrentMediaItem(): MediaItem? = snapshot.mediaItem
 +
@@ -110,7 +182,8 @@ index 0000000..2a8ccf9
 +
 +    override fun getCurrentPosition(): Long = snapshot.positionMs
 +
-+    override fun getDuration(): Long = snapshot.durationMs
++    override fun getDuration(): Long =
++        snapshot.durationMs.takeIf { it > 0L } ?: C.TIME_UNSET
 +
 +    override fun getBufferedPercentage(): Int = snapshot.bufferedPercentage
 +
@@ -118,26 +191,38 @@ index 0000000..2a8ccf9
 +
 +    override fun isPlaying(): Boolean = snapshot.isPlaying
 +
-+    override fun getPlaybackState(): Int =
-+        when {
-+            snapshot.mediaItem == null -> Player.STATE_IDLE
-+            snapshot.isPlaying -> Player.STATE_READY
-+            snapshot.durationMs > 0L -> Player.STATE_READY
-+            else -> Player.STATE_BUFFERING
-+        }
++    override fun getPlaybackState(): Int = playbackStateOf(snapshot)
 +
 +    override fun hasNextMediaItem(): Boolean = snapshot.hasNext
 +
 +    override fun hasPreviousMediaItem(): Boolean = snapshot.hasPrevious
 +
++    override fun getCurrentMediaItemIndex(): Int = snapshot.queueIndex.coerceAtLeast(0)
++
++    override fun getMediaItemCount(): Int = if (snapshot.mediaItem != null) 1 else 0
++
++    override fun getTimeline(): Timeline = Timeline.EMPTY
++
 +    override fun getAvailableCommands(): Player.Commands {
++        val snap = snapshot
 +        val builder = Player.Commands.EMPTY.buildUpon()
 +        builder.add(Player.COMMAND_PLAY_PAUSE)
 +        builder.add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
-+        if (snapshot.hasNext) builder.add(Player.COMMAND_SEEK_TO_NEXT)
-+        if (snapshot.hasPrevious) builder.add(Player.COMMAND_SEEK_TO_PREVIOUS)
++        builder.add(Player.COMMAND_SET_REPEAT_MODE)
++        builder.add(Player.COMMAND_SET_SHUFFLE_MODE)
++        builder.add(Player.COMMAND_SET_PLAYBACK_SPEED)
++        if (snap.hasNext) {
++            builder.add(Player.COMMAND_SEEK_TO_NEXT)
++            builder.add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
++        }
++        if (snap.hasPrevious) {
++            builder.add(Player.COMMAND_SEEK_TO_PREVIOUS)
++            builder.add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
++        }
 +        return builder.build()
 +    }
++
++    override fun isCommandAvailable(command: Int): Boolean = availableCommands.contains(command)
 +
 +    // ── transport: forwarded, never executed ──
 +
@@ -161,9 +246,26 @@ index 0000000..2a8ccf9
 +        commandForwarder.skipNext()
 +    }
 +
++    override fun seekToNextMediaItem() {
++        if (snapshot.hasNext) seekToNext()
++    }
++
 +    override fun seekToPrevious() {
-+        Logger.d(TAG, "MediaSession seekToPrevious() -> engine inbox")
-+        commandForwarder.skipPrevious()
++        val snap = snapshot
++        if (snap.positionMs > PREVIOUS_RESTART_THRESHOLD_MS) {
++            // >3 s convention (legacy parity): restart the current track.
++            Logger.d(TAG, "MediaSession seekToPrevious() past 3s -> restart")
++            commandForwarder.seekTo(0L)
++        } else {
++            Logger.d(TAG, "MediaSession seekToPrevious() -> engine inbox")
++            commandForwarder.skipPrevious()
++        }
++    }
++
++    override fun seekToPreviousMediaItem() {
++        if (snapshot.positionMs <= PREVIOUS_RESTART_THRESHOLD_MS && snapshot.hasPrevious) {
++            seekToPrevious()
++        }
 +    }
 +
 +    override fun setPlayWhenReady(playWhenReady: Boolean) {
@@ -173,21 +275,44 @@ index 0000000..2a8ccf9
 +            commandForwarder.pause()
 +        }
 +    }
++
++    override fun setRepeatMode(mode: Int) {
++        Logger.d(TAG, "MediaSession setRepeatMode($mode) -> engine inbox")
++        commandForwarder.setRepeatMode(mode)
++    }
++
++    override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) {
++        Logger.d(TAG, "MediaSession setShuffleMode($shuffleModeEnabled) -> engine inbox")
++        commandForwarder.setShuffleMode(shuffleModeEnabled)
++    }
++
++    override fun setPlaybackSpeed(speed: Float) {
++        Logger.d(TAG, "MediaSession setPlaybackSpeed($speed) -> engine inbox")
++        commandForwarder.setPlaybackSpeed(speed)
++    }
++
++    companion object {
++        /** Position beyond which SKIP_PREVIOUS restarts the track (legacy parity). */
++        const val PREVIOUS_RESTART_THRESHOLD_MS: Long = 3_000L
++    }
 +}
 diff --git a/media/media3/src/main/java/com/maxrave/media3/exoplayer/Media3SlotDriver.kt b/media/media3/src/main/java/com/maxrave/media3/exoplayer/Media3SlotDriver.kt
 new file mode 100644
-index 0000000..22f161fd22bc
+index 0000000..1e83f40
 --- /dev/null
 +++ b/media/media3/src/main/java/com/maxrave/media3/exoplayer/Media3SlotDriver.kt
-@@ -0,0 +1,545 @@
+@@ -0,0 +1,742 @@
 +package com.maxrave.media3.exoplayer
 +
 +import android.content.Context
 +import android.os.Handler
 +import android.os.HandlerThread
 +import android.os.Looper
++import android.os.Bundle
 +import androidx.media3.common.AudioAttributes
++import androidx.media3.common.C
 +import androidx.media3.common.MediaItem
++import androidx.media3.common.MediaMetadata
 +import androidx.media3.common.PlaybackException
 +import androidx.media3.common.Player
 +import androidx.media3.common.audio.SonicAudioProcessor
@@ -338,7 +463,13 @@ index 0000000..22f161fd22bc
 +        /** Non-player effects the wiring layer owns (broker resolves, domain-event emission). */
 +        fun onResolveStream(mediaId: String, epoch: com.streamify.playback.contract.EpochId, origin: com.streamify.playback.contract.ResolutionOrigin)
 +
-+        /** Wall-clock ms for `ArmTimer` scheduling (virtual in tests, uptime on host). */
++        /**
++         * Monotonic ms on the SAME clock the engine stamps intents with
++         * (uptimeMillis on host; virtual in tests). Timers fire with their
++         * ACTUAL fire time read from here — never the scheduled time — so a
++         * late fire cannot masquerade as on-time (watch windows, fade
++         * progress all compare against real timestamps).
++         */
 +        fun nowMs(): Long
 +
 +        /** Gain ramp tick cadence override; default [RAMP_TICK_MS]. */
@@ -361,9 +492,24 @@ index 0000000..22f161fd22bc
 +        var lastSetMediaId: String? = null
 +        var rampTickRunnable: Runnable? = null
 +        var rampActive = false
++        var listener: Player.Listener? = null
++        var positionPollRunnable: Runnable? = null
++        var readyForwarded = false
 +
 +        val tag: String get() = "slot[${slotId.index}]"
 +    }
++
++    init {
++        // #606 pin integrity: a 0 (global) session id would silently defeat
++        // the shared-session pin — refuse it at construction.
++        require(sharedAudioSessionId > 0) { "sharedAudioSessionId must be > 0, got $sharedAudioSessionId" }
++    }
++
++    /** Application context only: the driver outlives any Activity host. */
++    private val appContext: Context = context.applicationContext
++
++    @Volatile
++    private var released = false
 +
 +    private val looperHolder = PlaybackLooper()
 +    private val handler: Handler = looperHolder.handler
@@ -377,7 +523,12 @@ index 0000000..22f161fd22bc
 +     * possible interleave from another batch (the Looper is single-threaded).
 +     */
 +    fun execute(effects: List<DriverEffect>) {
++        if (released) {
++            Logger.w(TAG, "execute() after release(): dropping ${effects.size} effect(s)")
++            return
++        }
 +        handler.post {
++            if (released) return@post
 +            effects.forEach(::applyEffect)
 +        }
 +    }
@@ -385,12 +536,21 @@ index 0000000..22f161fd22bc
 +    /** Single-effect convenience (e.g. broker bridge forwarding a reconcile). */
 +    fun execute(effect: DriverEffect) = execute(listOf(effect))
 +
++    /**
++     * Synchronous teardown on the playback looper: cancel every timer/ramp/
++     * poll, remove listeners, release players inline, then quitSafely after
++     * the drain — a delayed quit() under backlog could discard queued
++     * releases and leave ghost audio playing (zombie FSM player + legacy).
++     */
 +    fun release() {
++        if (released) return
++        released = true
 +        handler.post {
++            timerRunnables.values.forEach { handler.removeCallbacks(it) }
++            timerRunnables.clear()
 +            slots.forEach { releaseSlot(it, alsoDropPlayer = true) }
++            looperHolder.looper.quitSafely()
 +        }
-+        // Quit the looper thread after the final drain settles.
-+        handler.postDelayed({ looperHolder.looper.quit() }, 50L)
 +    }
 +
 +    // ───────────────────────── effect interpretation ─────────────────────────
@@ -421,13 +581,21 @@ index 0000000..22f161fd22bc
 +     * Reconcile a slot to [spec] via the pure [slotActionFor] decision table:
 +     *  1. **IDLE** — release everything the slot held;
 +     *  2. **fresh content** (lease instance changed, non-IDLE) — release the
-+     *     old player and build a new one for the lease URI, generation bumped
-+     *     (all late callbacks from the old player die at the reducer);
++     *     old player synchronously and build a new one for the lease URI under
++     *     the spec's generation (all late callbacks from the old player die at
++     *     the old listener's captured-generation fence, then the reducer's);
 +     *  3. **parameter-only change** — set volume/playWhenReady in place; the
 +     *     player is never rebuilt (a READY promotion must not re-buffer).
 +     */
 +    private fun configure(spec: SlotTargetSpec) {
-+        val entry = slots[spec.slotId.index]
++        val entry = slots.getOrNull(spec.slotId.index)
++        if (entry == null) {
++            Logger.w(TAG, "configure for out-of-pool slot ${spec.slotId.index} dropped (pool=$slotCount)")
++            return
++        }
++        // T1 (#663): the spec's generation is adopted verbatim — the engine is
++        // the only counter; a driver-local bump desyncs fencing permanently.
++        entry.generation = spec.generation
 +        when (slotActionFor(SlotMirror(entry.lease, entry.role), spec)) {
 +            SlotAction.RELEASE -> {
 +                releaseSlot(entry, alsoDropPlayer = true)
@@ -462,129 +630,262 @@ index 0000000..22f161fd22bc
 +    /** Builds the pooled player for a fresh lease and arms the raw listener. */
 +    private fun buildPlayerFor(entry: SlotEntry, spec: SlotTargetSpec) {
 +        val lease = spec.lease!!
-+        val sinkAudioSessionId = sharedAudioSessionId
++        val capturedGeneration = spec.generation
++
++        // Expired signed URLs fail honestly at build instead of error-looping
++        // through the loader (the engine's retry/re-resolve owns recovery).
++        val expiresAtMs = lease.expiresAtMs
++        if (expiresAtMs != null && expiresAtMs <= callbacks.nowMs()) {
++            Logger.w(TAG, "${entry.tag} lease already expired (expiresAtMs=$expiresAtMs); failing slot")
++            entry.role = spec.role
++            entry.lease = lease
++            callbacks.onEngineIntent(
++                EngineIntent.SlotError(
++                    slotId = entry.slotId,
++                    generation = capturedGeneration,
++                    error = "lease expired before build",
++                    positionMs = 0L,
++                    atMs = callbacks.nowMs(),
++                ),
++            )
++            return
++        }
 +
 +        val player =
-+            ExoPlayer
-+                .Builder(context)
-+                .setAudioAttributes(audioAttributes, false)
-+                .setLoadControl(
-+                    DefaultLoadControl
-+                        .Builder()
-+                        .setBufferDurationsMs(
-+                            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS * 4,
-+                            DefaultLoadControl.DEFAULT_MAX_BUFFER_MS * 4,
-+                            1000,
-+                            2000,
-+                        ).build(),
-+                ).setLooper(looperHolder.looper)
-+                .setMediaSourceFactory(mediaSourceFactory)
-+                .setRenderersFactory(
-+                    object : DefaultRenderersFactory(context) {
-+                        override fun buildAudioSink(
-+                            context: Context,
-+                            enableFloatOutput: Boolean,
-+                            enableAudioTrackPlaybackParams: Boolean,
-+                        ): AudioSink =
-+                            // Stock Media3 sink chain (ADR-032 Phase 2 moved Streamify's DSP
-+                            // upstream into `StreamifyDspAudioSink`; the slot driver keeps the
-+                            // stock chain — DSP bridging stays with Phase 2D's sink wiring).
-+                            DefaultAudioSink
-+                                .Builder(context)
-+                                .setEnableFloatOutput(enableFloatOutput)
-+                                .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
-+                                .setAudioProcessorChain(
-+                                    DefaultAudioSink.DefaultAudioProcessorChain(
-+                                        emptyArray(),
-+                                        SilenceSkippingAudioProcessor(
-+                                            2_000_000,
-+                                            (20_000 / 2_000_000).toFloat(),
-+                                            2_000_000,
-+                                            0,
-+                                            256,
++            try {
++                ExoPlayer
++                    .Builder(appContext)
++                    .setAudioAttributes(audioAttributes, false)
++                    .setHandleAudioBecomingNoisy(true)
++                    .setLoadControl(
++                        DefaultLoadControl
++                            .Builder()
++                            .setBufferDurationsMs(
++                                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS * 4,
++                                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS * 4,
++                                1000,
++                                2000,
++                            ).build(),
++                    ).setLooper(looperHolder.looper)
++                    .setMediaSourceFactory(mediaSourceFactory)
++                    .setRenderersFactory(
++                        object : DefaultRenderersFactory(appContext) {
++                            override fun buildAudioSink(
++                                context: Context,
++                                enableFloatOutput: Boolean,
++                                enableAudioTrackPlaybackParams: Boolean,
++                            ): AudioSink =
++                                // Stock Media3 sink chain (ADR-032 Phase 2 moved Streamify's DSP
++                                // upstream into `StreamifyDspAudioSink`; the slot driver keeps the
++                                // stock chain — DSP bridging stays with Phase 2D's sink wiring.
++                                // FSM_V2 must not be enabled for users until that bridging lands:
++                                // this chain has no EQ/echo/reverb/crossfade-filter parity).
++                                DefaultAudioSink
++                                    .Builder(context)
++                                    .setEnableFloatOutput(enableFloatOutput)
++                                    .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
++                                    .setAudioProcessorChain(
++                                        DefaultAudioSink.DefaultAudioProcessorChain(
++                                            emptyArray(),
++                                            SilenceSkippingAudioProcessor(
++                                                2_000_000,
++                                                (20_000 / 2_000_000).toFloat(),
++                                                2_000_000,
++                                                0,
++                                                256,
++                                            ),
++                                            SonicAudioProcessor(),
 +                                        ),
-+                                        SonicAudioProcessor(),
-+                                    ),
-+                                ).build()
-+                    },
-+                ).build()
++                                    ).build()
++                        },
++                    ).build()
++            } catch (e: Exception) {
++                // Codec/audio-init failure must fence as a slot error, not kill
++                // the looper thread (and every pooled player with it).
++                Logger.e(TAG, "${entry.tag} player build failed: ${e.message}")
++                entry.role = spec.role
++                entry.lease = lease
++                callbacks.onEngineIntent(
++                    EngineIntent.SlotError(
++                        slotId = entry.slotId,
++                        generation = capturedGeneration,
++                        error = "build failed: ${e.message ?: e::class.simpleName}",
++                        positionMs = 0L,
++                        atMs = callbacks.nowMs(),
++                    ),
++                )
++                return
++            }
 +
-+        if (sinkAudioSessionId > 0) {
-+            player.audioSessionId = sinkAudioSessionId
-+        }
++        player.audioSessionId = sharedAudioSessionId
++        runCatching { player.setWakeMode(C.WAKE_MODE_NETWORK) }
 +        player.volume = spec.volume
 +        player.playWhenReady = spec.playWhenReady
 +
-+        val item = MediaItem.Builder().setMediaId(lease.mediaId).setUri(lease.uri).build()
++        // Per-lease headers/format ride in MediaItem metadata extras: the host
++        // MediaSourceFactory reads them back per-item (documented contract) —
++        // a single fixed factory otherwise drops header-required URLs to 403s.
++        val extras = Bundle()
++        if (lease.headers.isNotEmpty()) {
++            extras.putStringArray("streamify.headers.keys", lease.headers.keys.toTypedArray())
++            extras.putStringArray("streamify.headers.values", lease.headers.values.toTypedArray())
++        }
++        val metadata =
++            MediaMetadata
++                .Builder()
++                .setMimeType(lease.format.mimeType)
++                .setExtras(extras)
++                .build()
++        val item =
++            MediaItem
++                .Builder()
++                .setMediaId(lease.mediaId)
++                .setUri(lease.uri)
++                .setMediaMetadata(metadata)
++                .build()
 +        player.setMediaItem(item)
 +        player.prepare()
 +
 +        entry.player = player
-+        entry.generation += 1L
++        entry.generation = capturedGeneration
 +        entry.role = spec.role
 +        entry.lease = lease
 +        entry.volume = spec.volume
 +        entry.playWhenReady = spec.playWhenReady
 +        entry.ownsDspSink = spec.ownsDspSink
 +        entry.lastSetMediaId = lease.mediaId
++        entry.readyForwarded = false
 +
-+        player.addListener(
++        // T2 (#663): capture generation + player identity at build time. A late
++        // callback from this (possibly released) player is fenced HERE against
++        // the captured pair — reading entry.generation at callback time would
++        // tag it with the NEXT occupant's generation and promote/tear down the
++        // wrong task. The listener is also removed on release.
++        val listener =
 +            object : Player.Listener {
++                private fun isCurrent(): Boolean =
++                    entry.player === player && entry.generation == capturedGeneration
++
 +                override fun onPlaybackStateChanged(playbackState: Int) {
-+                    val generation = entry.generation
++                    if (!isCurrent()) return
 +                    when (playbackState) {
 +                        Player.STATE_READY -> {
-+                            Logger.i(TAG, "${entry.tag} READY (gen=$generation id=${lease.mediaId})")
++                            // Forward READY once per build: mid-stream rebuffer
++                            // recoveries re-fire READY and must not restart ramps.
++                            if (entry.readyForwarded) return
++                            entry.readyForwarded = true
++                            Logger.i(TAG, "${entry.tag} READY (gen=$capturedGeneration id=${lease.mediaId})")
 +                            callbacks.onEngineIntent(
 +                                EngineIntent.SlotReady(
 +                                    slotId = entry.slotId,
-+                                    generation = generation,
++                                    generation = capturedGeneration,
++                                    positionMs = player.currentPosition,
++                                    atMs = callbacks.nowMs(),
++                                ),
++                            )
++                            startPositionPoll(entry, player, capturedGeneration)
++                        }
++
++                        Player.STATE_ENDED -> {
++                            Logger.i(TAG, "${entry.tag} ENDED (gen=$capturedGeneration)")
++                            callbacks.onEngineIntent(
++                                EngineIntent.SlotEnded(
++                                    slotId = entry.slotId,
++                                    generation = capturedGeneration,
 +                                    positionMs = player.currentPosition,
 +                                    atMs = callbacks.nowMs(),
 +                                ),
 +                            )
 +                        }
 +
-+                        Player.STATE_ENDED -> {
-+                            Logger.i(TAG, "${entry.tag} ENDED (gen=$generation)")
-+                            // SlotPlayerState.ENDED feeds CrossfadeStart from the orchestrator
-+                            // layer; the raw driver surfaces it as a state report, not an intent
-+                            // the engine defines (the contract has no SlotEnded intent — the
-+                            // orchestrator's near-end detection owns that plane).
-+                        }
-+
 +                        Player.STATE_IDLE, Player.STATE_BUFFERING -> Unit // position telemetry covers these
 +                    }
 +                }
 +
++                override fun onPositionDiscontinuity(
++                    oldPosition: Player.PositionInfo,
++                    newPosition: Player.PositionInfo,
++                    reason: Int,
++                ) {
++                    if (!isCurrent()) return
++                    callbacks.onEngineIntent(
++                        EngineIntent.SlotPositionUpdate(
++                            slotId = entry.slotId,
++                            generation = capturedGeneration,
++                            positionMs = newPosition.positionMs,
++                            atMs = callbacks.nowMs(),
++                        ),
++                    )
++                }
++
 +                override fun onPlayerError(error: PlaybackException) {
-+                    val generation = entry.generation
-+                    Logger.e(TAG, "${entry.tag} ERROR (gen=$generation): ${error.message}")
++                    if (!isCurrent()) return
++                    Logger.e(TAG, "${entry.tag} ERROR (gen=$capturedGeneration): ${error.message}")
 +                    callbacks.onEngineIntent(
 +                        EngineIntent.SlotError(
 +                            slotId = entry.slotId,
-+                            generation = generation,
++                            generation = capturedGeneration,
 +                            error = error.errorCodeName,
 +                            positionMs = player.currentPosition,
 +                            atMs = callbacks.nowMs(),
 +                        ),
 +                    )
 +                }
-+            },
-+        )
++            }
++        entry.listener = listener
++        player.addListener(listener)
 +        Logger.i(
 +            TAG,
 +            "${entry.tag} built: gen=${entry.generation} role=${spec.role} id=${lease.mediaId} " +
-+                "session=$sinkAudioSessionId pwr=${spec.playWhenReady} vol=${spec.volume} ownsDsp=${spec.ownsDspSink}",
++                "session=$sharedAudioSessionId pwr=${spec.playWhenReady} vol=${spec.volume} ownsDsp=${spec.ownsDspSink}",
 +        )
++    }
++
++    /**
++     * Periodic position telemetry (F3): the engine's position model otherwise
++     * freezes at the READY value (hot-swap aligns to ~0). Posts
++     * [EngineIntent.SlotPositionUpdate] on change while the build is current;
++     * cancelled with the slot's other runnables on release/rebuild.
++     */
++    private fun startPositionPoll(entry: SlotEntry, player: ExoPlayer, generation: Long) {
++        entry.positionPollRunnable?.let { handler.removeCallbacks(it) }
++        var lastPositionMs = player.currentPosition
++        val poll =
++            object : Runnable {
++                override fun run() {
++                    if (entry.player !== player || entry.generation != generation) return
++                    val positionMs = player.currentPosition
++                    if (positionMs != lastPositionMs) {
++                        lastPositionMs = positionMs
++                        callbacks.onEngineIntent(
++                            EngineIntent.SlotPositionUpdate(
++                                slotId = entry.slotId,
++                                generation = generation,
++                                positionMs = positionMs,
++                                atMs = callbacks.nowMs(),
++                            ),
++                        )
++                    }
++                    entry.positionPollRunnable = this
++                    handler.postDelayed(this, POSITION_POLL_INTERVAL_MS)
++                }
++            }
++        entry.positionPollRunnable = poll
++        handler.postDelayed(poll, POSITION_POLL_INTERVAL_MS)
 +    }
 +
 +    // ─────────────────────────── primitives ───────────────────────────
 +
 +    private fun seek(slotId: SlotId, positionMs: Long) {
-+        val entry = slots[slotId.index]
++        val entry = slots.getOrNull(slotId.index) ?: run {
++            Logger.w(TAG, "seek for out-of-pool slot ${slotId.index} dropped")
++            return
++        }
 +        val player = entry.player ?: return
-+        handler.post { player.seekTo(positionMs) }
++        // Synchronous on the playback looper (applyEffect already runs there):
++        // a nested post could land behind a queued release/rebuild batch and
++        // seek a replaced player or throw on a released one.
++        player.seekTo(positionMs)
 +        Logger.d(TAG, "${entry.tag} seekTo($positionMs)")
 +    }
 +
@@ -595,8 +896,14 @@ index 0000000..22f161fd22bc
 +     * is needed — the FSM's `HotSwapRampTimer`/`FadeTimer` owns the clock.
 +     */
 +    private fun rampGain(effect: DriverEffect.RampGain) {
-+        val entry = slots[effect.slotId.index]
++        val entry = slots.getOrNull(effect.slotId.index) ?: return
 +        val player = entry.player ?: return
++        // A new ramp supersedes any in-flight chain for this slot: cancel the
++        // previous tick chain first, or two chains interleave absolute volumes.
++        entry.rampTickRunnable?.let { handler.removeCallbacks(it) }
++        entry.rampTickRunnable = null
++        entry.rampActive = false
++        val rampGeneration = entry.generation
 +        val tickMs = callbacks.rampTickMs()
 +        // Pure schedule (unit-tested): the per-tick volumes, final tick == toGain.
 +        val schedule = rampSchedule(effect.fromGain, effect.toGain, effect.durationMs, tickMs)
@@ -610,7 +917,7 @@ index 0000000..22f161fd22bc
 +        var stepped = 0
 +        val tick = object : Runnable {
 +            override fun run() {
-+                if (entry.player !== player) return // re-tasked mid-ramp: ramp dies silently
++                if (entry.player !== player || entry.generation != rampGeneration) return // re-tasked mid-ramp: dies silently
 +                val target = schedule[stepped.coerceAtMost(schedule.size - 1)]
 +                stepped += 1
 +                player.volume = target
@@ -642,7 +949,11 @@ index 0000000..22f161fd22bc
 +            Logger.i(TAG, "audio lease released (no owner)")
 +            return
 +        }
-+        val owner = slots[lease.ownerSlot.index]
++        val owner = slots.getOrNull(lease.ownerSlot.index)
++        if (owner == null) {
++            Logger.w(TAG, "audio lease for out-of-pool slot ${lease.ownerSlot.index} dropped (pool=$slotCount)")
++            return
++        }
 +        Logger.i(
 +            TAG,
 +            "audio lease -> ${owner.tag} session=${lease.audioSessionId} ownsDsp=${lease.ownsDspSink} " +
@@ -661,16 +972,17 @@ index 0000000..22f161fd22bc
 +        val timer = effect.timer
 +        val runnable =
 +            Runnable {
-+                // Timer fires on the playback Looper as an engine intent; the reducer
-+                // fences it by the generation carried in the effect (the harness
-+                // mirrors this exactly: a re-tasked slot drops the late timer).
++                // Fire with the ACTUAL fire time, never the scheduled time: a
++                // late fire timestamped on-time would shrink watch windows and
++                // burst catch-up fade ticks. The reducer fences by generation.
++                val firedAtMs = callbacks.nowMs()
 +                callbacks.onEngineIntent(
 +                    when (timer) {
-+                        EngineTimer.OutgoingWatchTimer -> EngineIntent.WatchElapsed(effect.atMs)
-+                        EngineTimer.CrossfadeFadeTimer -> EngineIntent.FadeTick(effect.atMs)
-+                        EngineTimer.HotSwapRampTimer -> EngineIntent.HotSwapCommit(effect.atMs)
++                        EngineTimer.OutgoingWatchTimer -> EngineIntent.WatchElapsed(firedAtMs)
++                        EngineTimer.CrossfadeFadeTimer -> EngineIntent.FadeTick(firedAtMs)
++                        EngineTimer.HotSwapRampTimer -> EngineIntent.HotSwapCommit(firedAtMs)
 +                        is EngineTimer.HotSwapPrepareTimer ->
-+                            EngineIntent.HotSwapPrepareTimeout(timer.slotId, effect.generation, effect.atMs)
++                            EngineIntent.HotSwapPrepareTimeout(timer.slotId, effect.generation, firedAtMs)
 +                    },
 +                )
 +            }
@@ -694,23 +1006,27 @@ index 0000000..22f161fd22bc
 +        entry.rampTickRunnable?.let { handler.removeCallbacks(it) }
 +        entry.rampTickRunnable = null
 +        entry.rampActive = false
++        entry.positionPollRunnable?.let { handler.removeCallbacks(it) }
++        entry.positionPollRunnable = null
++        entry.readyForwarded = false
 +        val player = entry.player
 +        if (player != null) {
-+            handler.post {
-+                try {
-+                    player.stop()
-+                    player.clearMediaItems()
-+                } catch (e: Exception) {
-+                    Logger.w(TAG, "${entry.tag} release stop failed: ${e.message}")
-+                } finally {
-+                    if (alsoDropPlayer) {
-+                        player.release()
-+                        if (entry.player === player) entry.player = null
-+                    }
-+                }
++            // Synchronous on the looper (applyEffect already runs there): a
++            // nested post could land AFTER the rebuild behind it in the same
++            // batch (wrong-track tail) or be discarded by quit() (ghost audio).
++            entry.listener?.let { runCatching { player.removeListener(it) } }
++            entry.listener = null
++            try {
++                player.stop()
++                player.clearMediaItems()
++            } catch (e: Exception) {
++                Logger.w(TAG, "${entry.tag} release stop failed: ${e.message}")
++            }
++            if (alsoDropPlayer) {
++                player.release()
++                if (entry.player === player) entry.player = null
 +            }
 +        }
-+        entry.generation += 1L
 +        entry.role = SlotRole.IDLE
 +        entry.lease = null
 +        entry.volume = 0f
@@ -723,6 +1039,9 @@ index 0000000..22f161fd22bc
 +    companion object {
 +        /** Gain ramp granularity of the driver's interpretation of `RampGain`. */
 +        const val RAMP_TICK_MS: Long = 25L
++
++        /** Position telemetry cadence while a slot is built (F3). */
++        const val POSITION_POLL_INTERVAL_MS: Long = 500L
 +    }
 +}
 diff --git a/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverLogicTest.kt b/media/media3/src/test/java/com/maxrave/media3/exoplayer/Media3SlotDriverLogicTest.kt
