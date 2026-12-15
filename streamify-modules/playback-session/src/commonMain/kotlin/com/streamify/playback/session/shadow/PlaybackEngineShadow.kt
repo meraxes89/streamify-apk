@@ -13,6 +13,7 @@ import com.streamify.playback.core.EngineIntent
 import com.streamify.playback.core.PlaybackEngine
 import com.streamify.playback.core.PlaybackEngineConfig
 import com.streamify.playback.core.PlaybackEngineState
+import com.streamify.playback.core.activePlaybackQuality
 
 /**
  * The live facts Shadow Mode needs from the legacy stack (RFC-009 Phase 2B,

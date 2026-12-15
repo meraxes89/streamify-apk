@@ -48,6 +48,7 @@ kotlin {
         androidMain {
             dependencies {
                 // #657: Koin registration of the PlaybackEngineModeProvider + Android shell.
+                implementation(platform(libs.koin.bom))
                 implementation(libs.koin.core)
                 implementation(libs.koin.android)
             }
