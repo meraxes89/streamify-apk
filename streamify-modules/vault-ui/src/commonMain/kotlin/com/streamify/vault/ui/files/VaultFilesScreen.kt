@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +47,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,9 +66,11 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.streamify.vault.api.MediaCategory
 import com.streamify.vault.ui.VaultUiState
+import com.streamify.vault.ui.model.VaultClickAction
 import com.streamify.vault.ui.model.VaultUiItem
 import com.streamify.vault.ui.model.VaultUiSection
 import com.streamify.vault.ui.model.VaultUiSort
+import com.streamify.vault.ui.model.vaultClickAction
 import com.streamify.vault.ui.theme.VaultDimens
 import com.streamify.vault.ui.theme.vaultCategoryTone
 import com.streamify.vault.ui.thumbnail.VaultThumbnailRequest
@@ -93,6 +105,7 @@ fun VaultFilesScreen(
     onZoomIn: () -> Unit = {},
     onZoomOut: () -> Unit = {},
     onToggleSelection: (VaultUiItem) -> Unit = {},
+    onSelectRangeTo: (VaultUiItem) -> Unit = {},
     onClearSelection: () -> Unit = {},
     onSelectAllVisible: () -> Unit = {},
     onStarSelection: () -> Unit = {},
@@ -111,9 +124,24 @@ fun VaultFilesScreen(
     var showMoveDialog by remember { mutableStateOf(false) }
     var inspectedItem by remember { mutableStateOf<VaultUiItem?>(null) }
     var showInspectorMove by remember { mutableStateOf(false) }
+    // Desktop pointer parity (phase 3.1): held modifiers tracked from preview key
+    // events (never consumed — search-field text selection keeps working).
+    var shiftHeld by remember { mutableStateOf(false) }
+    var ctrlHeld by remember { mutableStateOf(false) }
     val visibleItems = state.items
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { event ->
+                    when (event.key) {
+                        Key.ShiftLeft, Key.ShiftRight -> shiftHeld = event.type == KeyEventType.KeyDown
+                        Key.CtrlLeft, Key.CtrlRight, Key.MetaLeft, Key.MetaRight -> ctrlHeld = event.type == KeyEventType.KeyDown
+                    }
+                    false
+                },
+    ) {
         if (state.selection.isActive) {
             VaultSelectionBar(
                 state = state,
@@ -172,9 +200,19 @@ fun VaultFilesScreen(
                             imageLoader = imageLoader,
                             onToggleStarred = { onToggleStarred(item) },
                             onClick = {
-                                handleItemClick(item, state, onToggleSelection, onOpenFolder) { inspectedItem = it }
+                                handleItemClick(
+                                    item = item,
+                                    state = state,
+                                    shiftHeld = shiftHeld,
+                                    ctrlHeld = ctrlHeld,
+                                    onToggleSelection = onToggleSelection,
+                                    onSelectRangeTo = onSelectRangeTo,
+                                    onOpenFolder = onOpenFolder,
+                                    onInspect = { inspectedItem = it },
+                                )
                             },
                             onLongClick = { onToggleSelection(item) },
+                            onSecondaryInspect = { inspectedItem = item },
                         )
                     }
                 }
@@ -192,9 +230,19 @@ fun VaultFilesScreen(
                             imageLoader = imageLoader,
                             onToggleStarred = { onToggleStarred(item) },
                             onClick = {
-                                handleItemClick(item, state, onToggleSelection, onOpenFolder) { inspectedItem = it }
+                                handleItemClick(
+                                    item = item,
+                                    state = state,
+                                    shiftHeld = shiftHeld,
+                                    ctrlHeld = ctrlHeld,
+                                    onToggleSelection = onToggleSelection,
+                                    onSelectRangeTo = onSelectRangeTo,
+                                    onOpenFolder = onOpenFolder,
+                                    onInspect = { inspectedItem = it },
+                                )
                             },
                             onLongClick = { onToggleSelection(item) },
+                            onSecondaryInspect = { inspectedItem = item },
                         )
                     }
                 }
@@ -258,16 +306,27 @@ fun VaultFilesScreen(
 private fun handleItemClick(
     item: VaultUiItem,
     state: VaultUiState,
+    shiftHeld: Boolean,
+    ctrlHeld: Boolean,
     onToggleSelection: (VaultUiItem) -> Unit,
+    onSelectRangeTo: (VaultUiItem) -> Unit,
     onOpenFolder: (VaultUiItem) -> Unit,
     onInspect: (VaultUiItem) -> Unit,
 ) {
-    if (state.selection.isActive) {
-        onToggleSelection(item)
-    } else if (item.isFolder) {
-        onOpenFolder(item)
-    } else {
-        onInspect(item)
+    when (vaultClickAction(state.selection.isActive, shiftHeld, ctrlHeld)) {
+        VaultClickAction.RANGE_SELECT -> {
+            onSelectRangeTo(item)
+        }
+        VaultClickAction.TOGGLE_SELECTION -> {
+            onToggleSelection(item)
+        }
+        VaultClickAction.INSPECT_OR_OPEN -> {
+            if (item.isFolder) {
+                onOpenFolder(item)
+            } else {
+                onInspect(item)
+            }
+        }
     }
 }
 
@@ -532,8 +591,11 @@ private fun VaultItemCell(
     onToggleStarred: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onSecondaryInspect: () -> Unit = {},
 ) {
     val tone = vaultCategoryTone(item.category, MaterialTheme.colorScheme)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
     val shape = RoundedCornerShape(20.dp)
     val borderModifier =
         if (selected) {
@@ -544,17 +606,19 @@ private fun VaultItemCell(
     Surface(
         shape = shape,
         color =
-            if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
+            when {
+                selected -> MaterialTheme.colorScheme.primaryContainer
+                isHovered -> MaterialTheme.colorScheme.surfaceContainerHigh
+                else -> MaterialTheme.colorScheme.surfaceContainerLow
             },
         modifier =
             Modifier
                 .fillMaxWidth()
                 .then(borderModifier)
                 .clip(shape)
+                .hoverable(interactionSource)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .vaultSecondaryClickInspect(item.id, onSecondaryInspect)
                 .semantics(mergeDescendants = true) {
                     if (selected) {
                         stateDescription = "Selected"
@@ -627,20 +691,25 @@ private fun VaultListRow(
     onToggleStarred: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onSecondaryInspect: () -> Unit = {},
 ) {
     val tone = vaultCategoryTone(item.category, MaterialTheme.colorScheme)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
     Surface(
         shape = RoundedCornerShape(14.dp),
         color =
-            if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
+            when {
+                selected -> MaterialTheme.colorScheme.primaryContainer
+                isHovered -> MaterialTheme.colorScheme.surfaceContainerHigh
+                else -> MaterialTheme.colorScheme.surfaceContainerLow
             },
         modifier =
             Modifier
                 .fillMaxWidth()
+                .hoverable(interactionSource)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .vaultSecondaryClickInspect(item.id, onSecondaryInspect)
                 .semantics(mergeDescendants = true) {
                     if (selected) {
                         stateDescription = "Selected"
@@ -778,3 +847,27 @@ private fun vaultItemMonogram(item: VaultUiItem): String {
     val ext = item.name.substringAfterLast('.', "").uppercase()
     return ext.ifBlank { vaultCategoryLabel(item.category).take(3).uppercase() }
 }
+
+/**
+ * Desktop secondary-click (right-click) inspect. CMP common `combinedClickable`
+ * has no secondary param; raw pointer events expose buttons in commonMain.
+ * Observes without consuming — click/long-press handling is unaffected.
+ */
+private fun Modifier.vaultSecondaryClickInspect(
+    itemId: String,
+    onSecondaryClick: () -> Unit,
+): Modifier =
+    pointerInput(itemId) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull()
+                if (event.type == PointerEventType.Press &&
+                    change?.type == PointerType.Mouse &&
+                    event.buttons.isSecondaryPressed
+                ) {
+                    onSecondaryClick()
+                }
+            }
+        }
+    }

@@ -65,6 +65,16 @@ class VaultSelectionStateTest {
     }
 
     @Test
+    fun clickRoutingCoversModifiers() {
+        assertEquals(VaultClickAction.INSPECT_OR_OPEN, vaultClickAction(selectionActive = false, shiftHeld = false, ctrlHeld = false))
+        assertEquals(VaultClickAction.INSPECT_OR_OPEN, vaultClickAction(selectionActive = false, shiftHeld = true, ctrlHeld = false))
+        assertEquals(VaultClickAction.TOGGLE_SELECTION, vaultClickAction(selectionActive = false, shiftHeld = false, ctrlHeld = true))
+        assertEquals(VaultClickAction.TOGGLE_SELECTION, vaultClickAction(selectionActive = true, shiftHeld = false, ctrlHeld = false))
+        assertEquals(VaultClickAction.RANGE_SELECT, vaultClickAction(selectionActive = true, shiftHeld = true, ctrlHeld = false))
+        assertEquals(VaultClickAction.RANGE_SELECT, vaultClickAction(selectionActive = true, shiftHeld = true, ctrlHeld = true))
+    }
+
+    @Test
     fun selectedBytesSumsSelectedFilesOnly() {
         val items = listOf(file("a"), file("b"), folder("f"))
         val state = VaultSelectionState().toggled(items[0]).toggled(items[2])
